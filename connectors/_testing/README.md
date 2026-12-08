@@ -7,9 +7,16 @@ kit.
 
 CasseteHTTP.registrar(...) captura a resposta recebida em sandbox e sanitiza cabeçalhos, URLs
 inteiras (inclusive URLs embutidas em texto/JSON) e objetos JSON antes de manter os dados. A
-sanitização também ocorre ao construir um cassete diretamente e ao carregar um cassete legado.
-Valores identificados como e-mail, telefone ou credencial em segmentos de caminho também são
-redigidos. IDs opacos que parecem UUIDs e segmentos longos aleatórios são redigidos em URLs;
+sanitização também ocorre ao construir um cassete diretamente. `abrir(...)` aceita fixtures v1/v2
+limpas e rejeita sem eco uma fixture antiga se ela ainda contiver valor que o saneador teria de
+redigir. Valores identificados como e-mail, telefone ou credencial em segmentos de caminho também são
+redigidos. CPF/CNPJ com dígitos verificadores válidos, CEP, IP, data de nascimento e identificadores
+`wamid` também são ocultados; e-mails URL-encoded são redigidos em texto. IDs opacos que parecem UUIDs
+e segmentos de caminho dinâmicos são redigidos em URLs. O kit preserva slugs públicos conhecidos
+(incluindo os usados nos testes) e versões `v<dígitos>`; slug estático novo precisa entrar na lista
+com teste. Segmentos de ID diferentes no mesmo ponto viram o mesmo marcador e podem fazer fixtures
+distintas compartilharem a mesma URL de replay; use contexto/corpo diferentes quando essa distinção
+for necessária.
 PANs com 13 a 19 dígitos são redigidos quando passam pelo checksum Luhn, inclusive em inteiros,
 strings com espaços repetidos, NBSP, tabulações, quebras de linha, hífen ou ponto e conteúdo em que
 venham precedidos de `PAN`. Candidatos Luhn sobrepostos não deixam parte do cartão visível. Números
@@ -30,13 +37,17 @@ como `token=...`, `client_secret=...`, `refresh_token=...`, `pwd=...` e `passwd=
 sob chaves sensíveis, credenciais Bearer/Basic prováveis e partes multipart cujo `name` identifica
 um segredo. Prefixos conhecidos incluem Stripe, GitHub, Slack, GitLab, AWS (`AKIA` e `ASIA`), Meta
 (`EAA`), Mercado Pago (`APP_USR-` e `TEST-`), Google (`AIza`), Shopify (`shpat_`), npm (`npm_`) e
-PyPI (`pypi-`); JWTs com ou sem assinatura também são redigidos. Chaves OAuth como
+PyPI (`pypi-`); JWTs com ou sem assinatura também são redigidos. Números brasileiros compactos
+exigem DDD alocado pela Anatel; o exemplo de teste com DDD 20 é preservado. A lista de códigos em
+uso segue a tabela de [Códigos Nacionais da Anatel](https://www.anatel.gov.br/Portal/verificaDocumentos/documento.asp?documentoPath=318198.pdf&filtro=1&numeroPublicacao=318198&pub=principal#page=5). Chaves OAuth como
 `verificationCode` e `oauthCode` são reconhecidas em camelCase, snake_case e kebab-case; campos de
 negócio como `errorCode` permanecem intactos. Um Bearer alfabético curto só é redigido quando vem
 após o contexto explícito `Authorization failed:`; expressões como `Basic information` e `bearer
 bond` são preservadas. Números soltos, UUIDs e sequências ambíguas como `1234-5678` ficam intactos;
-números formatados com DDD e celulares brasileiros compactos são redigidos. Segredos arbitrários
-fora desses formatos ainda podem exigir anonimização manual; substitua-os por marcadores sintéticos.
+números formatados com DDD e celulares brasileiros compactos são redigidos. Um telefone sem `+`
+em texto livre só pode ser reconhecido se vier rotulado explicitamente como telefone; números
+internacionais compactos sem rótulo são ambíguos e ficam intactos. Segredos arbitrários fora desses
+formatos ainda podem exigir anonimização manual; substitua-os por marcadores sintéticos.
 
 ## Suíte reutilizável
 

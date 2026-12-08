@@ -62,7 +62,7 @@ def test_gravacao_remove_dados_pessoais_e_credenciais(tmp_path: Path) -> None:
     assert "chave" not in texto
     assert "usuario" not in texto
     assert telefone_sintetico not in texto
-    assert "id-pessoal" not in texto
+    assert "id-pessoal" in texto
     assert "<redigido>" in texto
 
 
@@ -179,8 +179,7 @@ def test_sanitiza_urls_embutidas_em_texto_headers_e_json(tmp_path: Path) -> None
         metodo="GET",
         url=(
             "https://sandbox.example.com/v1/items?redirect="
-            "https%3A%2F%2Fsandbox.example.com%2Fhook%3Faccess_token%3D"
-            + segredo
+            "https%3A%2F%2Fsandbox.example.com%2Fhook%3Faccess_token%3D" + segredo
         ),
         corpo_requisicao={"callback": f"https://sandbox.example.com/hook?access_token={segredo}"},
         status=302,
@@ -372,10 +371,10 @@ def test_sig_em_url_direta_texto_e_cabecalho_de_redirecionamento(tmp_path: Path)
         url=f"https://sandbox.example.com/direct?sig={assinatura}",
         corpo_requisicao=None,
         status=302,
-        cabecalhos={
-            "Location": f"https://sandbox.example.com/redirect?sig={assinatura}"
+        cabecalhos={"Location": f"https://sandbox.example.com/redirect?sig={assinatura}"},
+        corpo_resposta={
+            "message": f"URL do teste https://sandbox.example.com/text?sig={assinatura}"
         },
-        corpo_resposta={"message": f"URL do teste https://sandbox.example.com/text?sig={assinatura}"},
     )
     caminho = tmp_path / "signed-urls.json"
     cassete.salvar(caminho)

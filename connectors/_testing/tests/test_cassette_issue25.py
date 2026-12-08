@@ -180,16 +180,24 @@ def test_fixo_compacto_e_telefone_numerico_redigem_sem_redigir_codigos() -> None
     celular = int("".join(("11", "9", "8765", "4321")))
     numero_pedido = 123456
 
-    resultado = sanitizar({"phone": fixo, "telefone": celular, "order_number": numero_pedido})
+    resultado = sanitizar({"contacts": [fixo, celular], "order_number": numero_pedido})
 
-    assert resultado["phone"] == "<redigido>"
-    assert resultado["telefone"] == "<redigido>"
+    assert resultado["contacts"] == ["<redigido>", "<redigido>"]
     assert resultado["order_number"] == numero_pedido
 
 
 def test_wamid_redige_identificador_que_carrega_telefone_codificado() -> None:
     telefone = "".join(("+55", "11", "9", "8765", "4321"))
-    identificador = "wamid." + base64.b64encode((telefone + "|evento-sintetico").encode()).decode()
+    payload = (telefone + "|evento-sintetico").encode()
+    codificado = next(
+        base64.b64encode(payload + bytes((sufixo,))).decode()
+        for sufixo in range(256)
+        if any(
+            caractere in base64.b64encode(payload + bytes((sufixo,))).decode() for caractere in "+/"
+        )
+    )
+    identificador = "wamid." + codificado
+    assert "+" in codificado or "/" in codificado
 
     resultado = sanitizar({"id": identificador})
 
@@ -394,6 +402,24 @@ def test_url_com_segredo_curto_no_caminho_nao_persiste_valor(tmp_path: Path) -> 
     cassete.salvar(arquivo)
 
     assert segredo not in arquivo.read_text(encoding="utf-8")
+
+
+def test_segmentos_dinamicos_das_urls_sao_normalizados() -> None:
+    primeiro = sanitizar_url("https://sandbox.example.com/v1/items/clientealfa")
+    segundo = sanitizar_url("https://sandbox.example.com/v1/items/clientebeta")
+
+    assert primeiro == segundo
+    assert "/v1/items/" in primeiro
+    assert "clientealfa" not in primeiro
+    assert "clientebeta" not in segundo
+
+
+def test_segmentos_de_rota_e_versao_publicos_sao_preservados() -> None:
+    url = "https://sandbox.example.com/api/v1/events/v2/items"
+
+    resultado = sanitizar_url(url)
+
+    assert urlsplit(resultado).path == "/api/v1/events/v2/items"
 
 
 def test_erro_de_sanitizacao_nao_ecoa_nome_de_chave_sensivel() -> None:
