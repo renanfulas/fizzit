@@ -15,7 +15,7 @@ def test_sem_conta_levanta_erro_antes_do_banco(conta: str | None) -> None:
     from core.base.api import SemConta, transacao
 
     # Engine apontando para um host inexistente: se a sessão tocasse o banco, o erro seria outro.
-    inalcancavel = create_engine("postgresql+psycopg://x:y@host-inexistente.invalid:1/x")
+    inalcancavel = create_engine("postgresql+psycopg:///x?host=host-inexistente.invalid&port=1")
     with pytest.raises(SemConta), transacao(inalcancavel, conta):  # type: ignore[arg-type]
         pass
 
