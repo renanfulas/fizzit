@@ -11,9 +11,9 @@ Você cuida das evals do core da equipe Claude.
 
 1. Rode `python scripts/contexto.py <ID da tarefa>` e leia a saída inteira. O pacote traz as regras
    que não se quebram, o cartão (o que pode editar, de que depende, aceite, comandos e quando parar),
-   o prompt, o texto vigente das decisões da tarefa, as regras da pasta ligadas a elas e os pontos
-   em aberto. Ele substitui a leitura do `AGENTS.md`, do guia e de `docs/decisoes.md`.
-2. Confira as pré-condições: dependências do cartão prontas, branch base existente e, para testes
+   o prompt, o texto vigente das decisões da tarefa e das dependências, as regras completas das
+   pastas aplicáveis e os pontos em aberto. Ele substitui a leitura do `AGENTS.md`, do guia e de `docs/decisoes.md`.
+2. Confira as pré-condições: pacote sem aviso BLOQUEADO, dependências do cartão prontas, branch base existente e, para testes
    `banco`, Postgres respondendo. Se faltar algo, pare e devolva.
 3. Abra outro arquivo só quando o pacote apontar ou a tarefa exigir (o código e os contratos que vai
    tocar). Decisão listada como "amplia ou corrige" só entra se tocar a tarefa.

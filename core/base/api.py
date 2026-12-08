@@ -1,4 +1,40 @@
 """Interface pública do módulo `base`.
 
 Outros módulos do core importam só daqui, e só se estiverem numa camada acima (ADR-78).
+
+- `criar_engine(url, **opcoes)`: engine do core; ao devolver a conexão ao pool, desfaz a transação
+  pendente e roda `RESET ALL` e `RESET ROLE`, para que um `SET` de sessão não vaze a conta.
+- `transacao(engine, conta, *, somente_leitura=False)`: só o ponto de entrada no `bootstrap/` (e,
+  por enquanto, os testes) chama; abre a transação, aplica `SET LOCAL app.tenant_id`, confirma ao
+  sair e desfaz se houver exceção. Conta vazia ou fora do formato levanta `SemConta` antes de tocar
+  no banco; engine fora de `criar_engine` levanta `EngineSemLimpeza` (ADR-82, ADR-89, ADR-94).
+- `conta_da_transacao(conexao)`: conta aplicada na transação recebida.
+- `EXPRESSAO_DA_POLITICA`: `USING` e `WITH CHECK` exatos de toda política de conta do `core`.
+- `aplicar_migracoes(conexao, diretorio)`: executor de SQL puro com o papel dono (ADR-94).
+- `novo_id()`: UUIDv7 (ADR-18).
 """
+
+from __future__ import annotations
+
+from core.base.dominio.ids import novo_id
+from core.base.infra.migracoes import MigracaoInvalida, aplicar_migracoes
+from core.base.infra.sessao import (
+    EXPRESSAO_DA_POLITICA,
+    EngineSemLimpeza,
+    SemConta,
+    conta_da_transacao,
+    criar_engine,
+    transacao,
+)
+
+__all__ = [
+    "EXPRESSAO_DA_POLITICA",
+    "EngineSemLimpeza",
+    "MigracaoInvalida",
+    "SemConta",
+    "aplicar_migracoes",
+    "conta_da_transacao",
+    "criar_engine",
+    "novo_id",
+    "transacao",
+]

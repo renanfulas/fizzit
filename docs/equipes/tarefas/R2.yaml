@@ -6,6 +6,7 @@ agente: integrador
 modelo: barato
 risco: normal
 depende_de: [C0.4a, C0.7a, C0.1b]
+requer_decisoes_de: [C0.13]
 prompt: "Integrador (Claude Code, sessão principal)"
 pode_editar:
   - tests/conftest.py

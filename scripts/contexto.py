@@ -1,4 +1,4 @@
-"""Pacote de contexto por tarefa: o que um agente lê antes de trabalhar, e nada além.
+"""Pacote por tarefa: regras obrigatórias e decisões necessárias à execução.
 
 Uso:
     python scripts/contexto.py C0.4a            # imprime o pacote da tarefa
@@ -7,12 +7,13 @@ Uso:
 
 O pacote é montado a partir dos docs que já existem, em fatias com identidade estável:
 
-1. Parte fixa, igual para toda tarefa e sempre no começo (aproveita o cache de prompt): o
-   princípio, os critérios que bloqueiam, as fronteiras de pasta e as regras que não se quebram.
+1. Parte fixa, igual para toda tarefa e sempre no começo (aproveita o cache de prompt): AGENTS.md
+   integral e as regras que não se quebram do guia.
 2. O cartão da tarefa (docs/equipes/tarefas/<ID>.yaml) e o prompt dela no plano da fase.
-3. As decisões da tarefa com o texto vigente: ADR substituída é trocada pela que a substituiu, e as
-   ADRs que ampliam ou corrigem as citadas entram em uma linha, para o agente saber que existem.
-4. As regras do AGENTS.md das pastas que a tarefa edita, só as que citam as decisões da tarefa.
+3. As decisões da tarefa e as produzidas por suas dependências, com substituições e ampliações
+   transitivas em texto completo, sem repetir nem truncar regras obrigatórias.
+4. O AGENTS.md completo e as regras completas das pastas que a tarefa edita, inclusive listas
+   numeradas e regras sem ADR. Uma decisão de dependência pendente bloqueia a geração executável.
 5. As linhas do guia de arquitetura que o cartão cita, as camadas do core e os pontos em aberto
    que tocam a tarefa.
 
@@ -38,7 +39,9 @@ GUIA = RAIZ / "docs" / "arquitetura" / "README.md"
 DECISOES = RAIZ / "docs" / "decisoes.md"
 AGENTS = RAIZ / "AGENTS.md"
 
-ORCAMENTO_TOKENS = 9000
+# O bloco obrigatório completo (AGENTS + regras locais + decisões vigentes) passou a substituir
+# o recorte antigo. O limite é explícito e nunca autoriza truncar esse bloco.
+ORCAMENTO_TOKENS = 18000
 CAMPOS_OBRIGATORIOS = (
     "id", "titulo", "onda", "equipe", "agente", "modelo", "risco", "depende_de", "prompt",
     "pode_editar", "adrs", "aceite", "comandos", "pare_se",
@@ -143,11 +146,34 @@ def decisoes() -> dict[str, Decisao]:
 
 
 def vigente(adr: str, todas: dict[str, Decisao]) -> str:
-    vistas = set()
-    while todas[adr].substituida_por and adr not in vistas:
+    vistas: set[str] = set()
+    while True:
+        if adr not in todas:
+            raise ValueError(f"decisão referenciada não existe: {adr}")
+        if adr in vistas:
+            raise ValueError(f"ciclo de substituição de decisões em {adr}")
         vistas.add(adr)
-        adr = todas[adr].substituida_por or adr
-    return adr
+        substituta = todas[adr].substituida_por
+        if not substituta:
+            return adr
+        adr = substituta
+
+
+def fechamento_decisoes(adrs: list[str], todas: dict[str, Decisao]) -> list[str]:
+    """Inclui texto vigente e ampliações transitivas, uma vez por decisão."""
+    resultado: list[str] = []
+
+    def visitar(adr: str) -> None:
+        atual = vigente(adr, todas)
+        if atual in resultado:
+            return
+        resultado.append(atual)
+        for ampliacao in todas[atual].ampliacoes:
+            visitar(ampliacao)
+
+    for adr in adrs:
+        visitar(adr)
+    return resultado
 
 
 def donos() -> dict[str, list[str]]:
@@ -170,6 +196,48 @@ class Cartao:
     @property
     def id(self) -> str:
         return str(self.dados.get("id", self.arquivo.stem))
+
+
+class ContextoBloqueado(ValueError):
+    """Dependência ainda não publicou a decisão necessária à execução."""
+
+
+def produtoras_de_decisao(cartao: Cartao, todos: dict[str, Cartao]) -> set[str]:
+    """Descobre produtoras também pelas dependências transitivas dos cartões."""
+    produtoras: set[str] = set()
+    visitadas = {cartao.id}
+
+    def visitar(tarefa: str) -> None:
+        if tarefa in visitadas or tarefa not in todos:
+            return
+        visitadas.add(tarefa)
+        dependencia = todos[tarefa]
+        if dependencia.dados.get("produz_decisoes") is True:
+            produtoras.add(tarefa)
+        for anterior in dependencia.dados.get("depende_de", []):
+            visitar(anterior)
+
+    for tarefa in cartao.dados.get("depende_de", []):
+        visitar(tarefa)
+    return produtoras
+
+
+def bloqueios(cartao: Cartao, todos: dict[str, Cartao]) -> list[str]:
+    return [
+        f"{produtora} ainda não publicou decisoes_produzidas"
+        for produtora in sorted(produtoras_de_decisao(cartao, todos))
+        if not todos[produtora].dados.get("decisoes_produzidas")
+    ]
+
+
+def decisoes_das_dependencias(cartao: Cartao, todos: dict[str, Cartao]) -> list[str]:
+    resultado = []
+    for produtora in sorted(produtoras_de_decisao(cartao, todos)):
+        saidas = todos[produtora].dados.get("decisoes_produzidas")
+        if not isinstance(saidas, list) or not all(isinstance(adr, str) for adr in saidas):
+            raise ValueError(f"{produtora}: decisoes_produzidas deve ser lista de ADRs")
+        resultado.extend(saidas)
+    return resultado
 
 
 def cartoes() -> dict[str, Cartao]:
@@ -202,6 +270,56 @@ def validar(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao])
     for adr in d["adrs"]:
         if adr not in todas:
             erros.append(f"cita {adr}, que não existe")
+    if "produz_decisoes" in d and not isinstance(d["produz_decisoes"], bool):
+        erros.append("produz_decisoes deve ser booleano")
+    for campo in ("decisoes_produzidas", "requer_decisoes_de"):
+        if campo in d and (
+            not isinstance(d[campo], list)
+            or not all(isinstance(item, str) for item in d[campo])
+        ):
+            erros.append(f"{campo} deve ser uma lista de referências")
+            return erros
+    if d.get("decisoes_produzidas") and d.get("produz_decisoes") is not True:
+        erros.append("decisoes_produzidas exige produz_decisoes: true")
+    if d.get("produz_decisoes") is True and "decisoes_produzidas" not in d:
+        erros.append("produtora precisa declarar decisoes_produzidas, mesmo pendente")
+    for adr in d.get("decisoes_produzidas", []):
+        if adr not in todas:
+            erros.append(f"decisão produzida {adr} não existe")
+        else:
+            try:
+                atual = vigente(adr, todas)
+                if not todas[atual].status.startswith("Aceita"):
+                    erros.append(f"decisão produzida {adr} ainda não está aceita")
+            except ValueError as erro:
+                erros.append(str(erro))
+    produtoras = produtoras_de_decisao(cartao, todos)
+    declaradas = set(d.get("requer_decisoes_de", []))
+    if produtoras - declaradas:
+        erros.append("falta requer_decisoes_de: " + ", ".join(sorted(produtoras - declaradas)))
+    if declaradas - produtoras:
+        erros.append("requer_decisoes_de não é dependência produtora: "
+                     + ", ".join(sorted(declaradas - produtoras)))
+    try:
+        recebidas = decisoes_das_dependencias(cartao, todos)
+    except ValueError as erro:
+        erros.append(str(erro))
+        recebidas = []
+    for adr in recebidas:
+        if adr not in todas:
+            erros.append(f"dependência produziu {adr}, que não existe")
+        else:
+            try:
+                atual = vigente(adr, todas)
+                if not todas[atual].status.startswith("Aceita"):
+                    erros.append(f"decisão da dependência {adr} ainda não está aceita")
+            except ValueError as erro:
+                erros.append(str(erro))
+    if not erros:
+        try:
+            fechamento_decisoes([*d["adrs"], *recebidas], todas)
+        except ValueError as erro:
+            erros.append(str(erro))
     plano = PLANO.read_text(encoding="utf-8")
     for dep in d["depende_de"]:
         if dep not in todos and dep not in plano:
@@ -238,14 +356,9 @@ def validar(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao])
 def parte_fixa() -> str:
     agents = AGENTS.read_text(encoding="utf-8")
     guia = GUIA.read_text(encoding="utf-8")
-    fronteiras = secao(agents, "## Fronteiras de pasta")
-    tabela = "\n".join(linha for linha in fronteiras.splitlines() if linha.startswith("|"))
     return "\n\n".join([
         "## Parte fixa (igual para toda tarefa)",
-        "### Princípio que não se negocia\n\n" + secao(agents, "## Princípio que não se negocia"),
-        "### Critérios que bloqueiam qualquer entrega\n\n"
-        + secao(agents, "## Critérios que bloqueiam qualquer entrega"),
-        "### Fronteiras de pasta\n\n" + tabela,
+        "### Regras universais obrigatórias (`AGENTS.md` integral)\n\n" + agents.strip(),
         "### Regras que não se quebram\n\n" + secao_por_prefixo(guia, "## 1. "),
     ])
 
@@ -267,41 +380,25 @@ def bloco_cartao(d: dict[str, Any]) -> str:
 
 
 def bloco_decisoes(adrs: list[str], todas: dict[str, Decisao]) -> tuple[str, set[str]]:
-    diretas: list[str] = []
-    for adr in adrs:
-        atual = vigente(adr, todas)
-        if atual not in diretas:
-            diretas.append(atual)
+    incluidas = fechamento_decisoes(adrs, todas)
     partes = ["## Decisões da tarefa (texto vigente)"]
-    for adr in diretas:
+    for adr in incluidas:
         d = todas[adr]
         partes.append(f"### {adr} · {d.status}\n\n{d.texto}")
-    relacionadas: list[str] = []
-    for adr in diretas:
-        for outra in todas[adr].ampliacoes:
-            atual = vigente(outra, todas)
-            if atual not in diretas and atual not in relacionadas:
-                relacionadas.append(atual)
-    if relacionadas:
-        partes.append(
-            "### Decisões que ampliam ou corrigem as de cima (abra só se tocar a tarefa)\n\n"
-            + "\n".join(f"- {a}: {todas[a].resumo}" for a in relacionadas)
-        )
-    return "\n\n".join(partes), set(diretas)
+    return "\n\n".join(partes), set(incluidas)
 
 
 def bloco_regras_da_pasta(caminhos: list[str], adrs: set[str]) -> str:
+    # As regras locais são obrigatórias por escopo de edição, não por menção a uma ADR.
+    del adrs
     pastas = sorted({c.split("/")[0] for c in caminhos})
     partes = []
     for pasta in pastas:
         arquivo = RAIZ / pasta / "AGENTS.md"
         if not arquivo.is_file():
             continue
-        escolhidos = [t for t in topicos(arquivo.read_text(encoding="utf-8"))
-                      if adrs & {f"ADR-{int(n):02d}" for n in ADR.findall(t)}]
-        if escolhidos:
-            partes.append(f"### `{pasta}/AGENTS.md` (regras ligadas a estas decisões)\n\n"
-                          + "\n".join(escolhidos))
+        partes.append(f"### `{pasta}/AGENTS.md` (integral e obrigatório)\n\n"
+                      + arquivo.read_text(encoding="utf-8").strip())
     if not partes:
         return ""
     return "## Regras da pasta\n\n" + "\n\n".join(partes)
@@ -329,21 +426,33 @@ def bloco_guia(d: dict[str, Any], adrs: set[str]) -> str:
     return "## Guia de arquitetura\n\n" + "\n\n".join(partes) if partes else ""
 
 
-def montar(cartao: Cartao) -> str:
+def montar(cartao: Cartao, *, previa: bool = False) -> str:
     d = cartao.dados
     todas = decisoes()
-    decisoes_txt, diretas = bloco_decisoes(list(d["adrs"]), todas)
+    todos = cartoes()
+    todos[cartao.id] = cartao
+    erros = validar(cartao, todos, todas)
+    if erros:
+        raise ValueError("; ".join(erros))
+    pendencias = bloqueios(cartao, todos)
+    if pendencias and not previa:
+        raise ContextoBloqueado("; ".join(pendencias))
+    decisoes_txt, diretas = bloco_decisoes(
+        [*d["adrs"], *decisoes_das_dependencias(cartao, todos)], todas
+    )
     plano = PLANO.read_text(encoding="utf-8")
     prompt = secao(plano, f"### {d['prompt']}")
     anexos = "\n\n".join(f"### {a.lstrip('#').strip()}\n\n{secao(plano, a)}"
                          for a in d.get("anexos", []))
     partes = [
         "# Pacote de contexto",
-        "Leia este pacote inteiro antes de começar. Ele substitui a leitura de `AGENTS.md`, do "
-        "guia e de `docs/decisoes.md`; abra outro arquivo só quando o pacote apontar ou a tarefa "
-        "exigir.",
+        "Leia o pacote inteiro: regras universais e locais são integrais; as decisões listadas "
+        "incluem suas ampliações vigentes. Contratos, código e anexos explicitados pela tarefa "
+        "continuam sendo entradas obrigatórias; o recorte não substitui documentos não incluídos.",
         parte_fixa(),
         bloco_cartao(d),
+        ("## BLOQUEADO — prévia não executável\n\n" + "\n".join(f"- {p}" for p in pendencias))
+        if pendencias else "",
         "## Prompt da tarefa\n\n" + prompt,
         ("## Trechos do plano\n\n" + anexos) if anexos else "",
         decisoes_txt,
@@ -351,6 +460,10 @@ def montar(cartao: Cartao) -> str:
         bloco_guia(d, diretas),
     ]
     texto = "\n\n".join(p for p in partes if p).rstrip() + "\n"
+    tamanho = tokens(texto)
+    if tamanho > ORCAMENTO_TOKENS:
+        raise ValueError(f"pacote obrigatório com {tamanho} tokens excede o orçamento de "
+                         f"{ORCAMENTO_TOKENS}; ajuste o escopo ou orçamento, sem truncar regras")
     return texto + f"\n<!-- tamanho estimado: {tokens(texto)} tokens -->\n"
 
 
@@ -364,10 +477,10 @@ def verificar() -> list[str]:
         for erro in validar(cartao, todos, todas):
             erros.append(f"{cartao.arquivo.name}: {erro}")
         if not validar(cartao, todos, todas):
-            tamanho = tokens(montar(cartao))
-            if tamanho > ORCAMENTO_TOKENS:
-                erros.append(f"{cartao.arquivo.name}: pacote com {tamanho} tokens passa do "
-                             f"orçamento de {ORCAMENTO_TOKENS}")
+            try:
+                montar(cartao, previa=True)
+            except ValueError as erro:
+                erros.append(f"{cartao.arquivo.name}: {erro}")
     return erros
 
 
@@ -385,14 +498,27 @@ def main(argv: list[str] | None = None) -> int:
         erros = verificar()
         for erro in erros:
             print(f"ERRO: {erro}")
-        print("ok: cartões e pacotes válidos." if not erros else "")
+        if not erros:
+            todos = cartoes()
+            print("ok: estrutura e orçamento atual dos cartões válidos.")
+            for cartao in todos.values():
+                for motivo in bloqueios(cartao, todos):
+                    print(f"BLOQUEADO: {cartao.id}: {motivo}; prévia sem essa decisão futura.")
         return 1 if erros else 0
     todos = cartoes()
     if args.listar or not args.tarefa:
         for cartao in todos.values():
             d = cartao.dados
-            print(f"{cartao.id:10} {tokens(montar(cartao)):6} tokens  {d.get('agente', '?'):20} "
-                  f"{d.get('titulo', '')}")
+            try:
+                pacote = montar(cartao, previa=True)
+            except ValueError as falha:
+                print(f"ERRO: {cartao.id}: {falha}", file=sys.stderr)
+                return 1
+            estado = (
+                "BLOQUEADO (prévia incompleta)" if bloqueios(cartao, todos) else "contexto completo"
+            )
+            print(f"{cartao.id:10} {tokens(pacote):6} tokens  {estado}  "
+                  f"{d.get('agente', '?'):20} {d.get('titulo', '')}")
         return 0
     if args.tarefa not in todos:
         print(f"ERRO: não há cartão {args.tarefa} em docs/equipes/tarefas/", file=sys.stderr)
@@ -403,7 +529,12 @@ def main(argv: list[str] | None = None) -> int:
         for erro in erros:
             print(f"ERRO: {cartao.arquivo.name}: {erro}", file=sys.stderr)
         return 1
-    print(montar(cartao))
+    try:
+        pacote = montar(cartao)
+    except ValueError as falha:
+        print(f"ERRO: {cartao.id}: {falha}", file=sys.stderr)
+        return 1
+    print(pacote)
     return 0
 
 

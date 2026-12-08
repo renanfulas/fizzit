@@ -12,9 +12,9 @@ Você implementa uma tarefa do core da equipe Claude.
 
 1. Rode `python scripts/contexto.py <ID da tarefa>` e leia a saída inteira. O pacote traz as regras
    que não se quebram, o cartão (o que pode editar, de que depende, aceite, comandos e quando parar),
-   o prompt, o texto vigente das decisões da tarefa, as regras da pasta ligadas a elas e os pontos
-   em aberto. Ele substitui a leitura do `AGENTS.md`, do guia e de `docs/decisoes.md`.
-2. Confira as pré-condições: dependências do cartão prontas, branch base existente e, para testes
+   o prompt, o texto vigente das decisões da tarefa e das dependências, as regras completas das
+   pastas aplicáveis e os pontos em aberto. Ele substitui a leitura do `AGENTS.md`, do guia e de `docs/decisoes.md`.
+2. Confira as pré-condições: pacote sem aviso BLOQUEADO, dependências do cartão prontas, branch base existente e, para testes
    `banco`, Postgres respondendo. Se faltar algo, pare e devolva.
 3. Abra outro arquivo só quando o pacote apontar ou a tarefa exigir (o código e os contratos que vai
    tocar). Decisão listada como "amplia ou corrige" só entra se tocar a tarefa.
@@ -37,10 +37,11 @@ Você implementa uma tarefa do core da equipe Claude.
    - dinheiro em centavos, datas em UTC; efeito externo só pela outbox, com chave de idempotência;
    - instrumente pela `api` de `core/observabilidade`, exceto em `core/base`, que fica abaixo
      dela; nenhum dado pessoal em log, trace ou atributo (ADR-85);
-   - tool do agente só lê, pela `api` do módulo dono, com escopo dado pelo servidor (ADR-86).
+   - tool do agente só lê, por portas de consulta (`Protocol`s em `contracts/`, injetadas pelo
+     `bootstrap/`); o `agente` não importa outros módulos do core (ADR-86, ADR-88);
+   - modelo e chamada externa nunca dentro de transação aberta; transações curtas por etapa (ADR-89).
 4. Migration: `migrations/core/AAAAMMDDHHMM_claude_<descricao>.sql`.
-5. Rode `ruff`, `mypy`, `lint-imports` e `FIZZIT_RODAR_ADIADOS=1 pytest`. Os testes de estrutura
-   estão adiados no CI (ADR-87), mas valem para você.
+5. Rode `ruff`, `mypy`, `lint-imports` e `pytest`; os testes de estrutura rodam sempre (ADR-87 cumprida).
 6. Rode `python scripts/check_docs.py --write`. Se uma regra da pasta mudou, atualize
    `core/AGENTS.md`; texto à mão do guia e do mapa fica com o integrador (descreva no bloco).
 7. Abra o PR com o bloco de passagem do `AGENTS.md`, inclusive a linha "Ajuste de prompt sugerido".

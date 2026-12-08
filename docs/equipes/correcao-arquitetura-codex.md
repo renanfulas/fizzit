@@ -129,3 +129,38 @@ Docs: ADR-67 a ADR-71, critérios do piloto, cronograma, mapa e memória atualiz
 Pendências: perfil e orçamento reais, implementação do core e evidências dos gates operacionais
 Precisa da outra equipe: revisão Claude da exceção de ownership antes do merge
 ```
+
+## Seis correções selecionadas · 2026-12-08
+
+A orientação solicitou explicitamente: "Faça essas seis correções no plano técnico e nas regras do
+projeto, incluindo idempotência, versão e validação do estado atual do pedido ao iniciar o preparo."
+Isso autoriza a correção destes bloqueios do piloto, inclusive nos arquivos da equipe Claude e no
+congelamento de decisões da ADR-77, sem alterar os donos nem dispensar revisão antes de merge.
+As demais observações da auditoria, como os testes adiados da ADR-87 e o reespelhamento da ADR-75,
+não fazem parte desta seleção.
+
+O bootstrap já estava preparado no índice Git da `main`. Estas mudanças ficam na árvore de trabalho,
+sem novo estágio, branch, commit ou publicação, preservando o índice preparado antes da tarefa.
+
+| Correção | Regra e aceite |
+| --- | --- |
+| Portas de leitura | ADR-88: agente recebe Protocols de consulta por injeção; não importa fachada concreta de negócio. Regressão do lint preserva a composição no bootstrap e rejeita o caminho misto até efeitos |
+| Transações do turno | ADR-89: claim/contexto curto, modelo fora de conexão/locks, tools em leitura curta e aplicação da proposta em transação nova com revalidação. APIs sem dados não recebem transação artificial |
+| Início do preparo | ADR-90: notificação não autoriza; comando autenticado e idempotente confere revisão, versão, estado, aceite e pagamento. Iniciar e cancelar disputam a mesma transição; recibo repetido é histórico com estado atual |
+| Conta do comando da equipe | ADR-91: referência assinada resolve conta; sessão aplica SET LOCAL e verifica o crachá/escopo atuais da identidade autenticada antes da ação. Telefone do operador não escolhe tenant |
+| Links autenticados | ADR-92: autenticação e escopo antes do consumo e da exibição; preview não consome nem mostra dados, POST autenticado consome atomicamente. Encaminhamento e revogação são casos de aceite |
+| Contexto obrigatório | ADR-93: regras root/pasta integrais, decisões vigentes e ampliações necessárias, manifesto do produtor e consumidores explícitos; decisão pendente ou orçamento insuficiente impede gerar pacote executável |
+
+O manifesto usa `produz_decisoes` e `decisoes_produzidas` no produtor; consumidores declaram
+`requer_decisoes_de`. A C0.13 está legitimamente pendente: a validação estrutural pode passar enquanto
+a geração executável de seus consumidores é bloqueada. O teto estimado do pacote foi explicitamente
+ajustado de 9 mil para 18 mil tokens para incluir as regras obrigatórias, sem truncamento; o tamanho
+é estimativa, e a saída registra a condição de prévia incompleta quando falta a decisão futura.
+
+As alterações de código desta seleção são do gerador de contexto, de suas regressões e da fronteira
+de importação do agente. Nenhum comando de preparo, sessão autenticada ou serviço de pedido foi
+implementado no core; os cenários correspondentes foram inseridos nos aceites da F2.
+
+### Validação das seis correções
+
+Resultados finais registrados após integração, regeneração e revisão independente.

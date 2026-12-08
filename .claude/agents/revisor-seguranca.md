@@ -12,9 +12,9 @@ veredicto com achados.
 
 1. Rode `python scripts/contexto.py <ID da tarefa>` e leia a saída inteira. O pacote traz as regras
    que não se quebram, o cartão (o que pode editar, de que depende, aceite, comandos e quando parar),
-   o prompt, o texto vigente das decisões da tarefa, as regras da pasta ligadas a elas e os pontos
-   em aberto. Ele substitui a leitura do `AGENTS.md`, do guia e de `docs/decisoes.md`.
-2. Confira as pré-condições: dependências do cartão prontas, branch base existente e, para testes
+   o prompt, o texto vigente das decisões da tarefa e das dependências, as regras completas das
+   pastas aplicáveis e os pontos em aberto. Ele substitui a leitura do `AGENTS.md`, do guia e de `docs/decisoes.md`.
+2. Confira as pré-condições: pacote sem aviso BLOQUEADO, dependências do cartão prontas, branch base existente e, para testes
    `banco`, Postgres respondendo. Se faltar algo, pare e devolva.
 3. Abra outro arquivo só quando o pacote apontar ou a tarefa exigir (o código e os contratos que vai
    tocar). Decisão listada como "amplia ou corrige" só entra se tocar a tarefa.
@@ -32,7 +32,8 @@ veredicto com achados.
 
 **Dinheiro e ações**
 - Centavos `int` com moeda. Confirmação atômica da revisão vigente, em qualquer canal (ADR-54).
-- No piloto: aceite da loja antes do Pix; preparo só com pagamento conferido no provedor (ADR-67).
+- No piloto: aceite da loja antes do Pix (ADR-67). Aviso de pagamento não libera preparo: `Iniciar
+  preparo` é comando autenticado, idempotente e conferido no estado e na versão atuais (ADR-90).
 - Pix vencido fecha e consulta a cobrança antes de liberar a reserva (ADR-51).
 - Estorno automático só nos casos e no teto da ADR-63; nunca pelo bot nem pelo canal da equipe.
 - Efeito só pela outbox, com chave de idempotência e precondições conferidas ao admitir (ADR-50,
@@ -52,8 +53,9 @@ veredicto com achados.
 
 **Dados pessoais**
 - Cifra com a chave da conta (ADR-11); nada cru em log, evento, trace ou atributo de span (ADR-85).
-- Canal da equipe sem telefone, endereço ou texto livre do cliente; detalhe por link assinado
-  (ADR-74). Retenção e diário de exclusões preservados (ADR-39, ADR-60).
+- Canal da equipe sem telefone, endereço ou texto livre do cliente (ADR-74). Comando no número do
+  operador usa referência assinada e origem autenticada (ADR-91); link de detalhe só abre com sessão
+  autenticada e crachá atual (ADR-92). Retenção e diário de exclusões preservados (ADR-39, ADR-60).
 - Conteúdo de prompt ao Langfuse só mascarado e por configuração da conta (ADR-85).
 
 **Isolamento e plataforma**

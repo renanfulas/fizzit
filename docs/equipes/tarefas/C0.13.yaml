@@ -6,9 +6,13 @@ agente: integrador
 modelo: forte
 risco: normal
 depende_de: [P0.1]
+produz_decisoes: true
+# Preencher com as ADRs realmente publicadas ao concluir a C0.13; vazio bloqueia consumidores.
+decisoes_produzidas: [ADR-94]
 prompt: "Integrador (Claude Code, sessão principal)"
 pode_editar:
   - docs/decisoes.md
+  - docs/equipes/tarefas/C0.13.yaml
   - docs/arquitetura/
   - pyproject.toml
   - .github/workflows/
@@ -23,6 +27,7 @@ aceite:
   - A linha "Camada de dados e topologia dos bancos" sai da seção 7 do guia
   - Dependências da camada de dados no pyproject.toml
   - Prova mínima de RLS numa tabela de teste roda no CI com o marcador banco, conectada com o papel da aplicação
+  - Preencher decisoes_produzidas neste cartão com as ADRs publicadas e validar os pacotes dos consumidores; nenhum consumidor sai bloqueado sem a decisão necessária
 comandos:
   - FIZZIT_RODAR_ADIADOS=1 pytest -m banco -rs
   - python scripts/check_docs.py --write

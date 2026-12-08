@@ -125,6 +125,34 @@ do wheel, prefixos de pacotes amplos e nomes de segmento com acento escapando da
 - Neutralidade normaliza Unicode, acentos e identificadores. Guias não autorizam merge por agentes;
   templates públicos não usam rótulos incompletos. Configuração do Codex aponta para fontes oficiais.
 
+## Seis correções selecionadas · ADR-88 a ADR-93
+
+O usuário autorizou estas seis correções no plano e nas regras, inclusive os controles de contexto.
+O índice Git já estava preparado para bootstrap na `main`; esta entrega altera só a árvore de
+trabalho e preserva o preparo anterior. Há 17 módulos de core em esqueleto e `controle/`; não há
+runtime de início de preparo implementado nesta correção.
+
+- Agente recebe Protocols de consulta em `contracts/`, injetados no bootstrap; não importa fachadas
+  concretas de negócio com leitura e escrita misturadas. As APIs dos demais módulos continuam
+  públicas para os consumidores permitidos; consultas das tools têm transações curtas de leitura.
+- Claim/contexto em transação curta; modelo sem transação, conexão ou lock; cada tool em consulta
+  curta; aplicação da proposta em nova transação, revalidando versões, autorização e estado/outbox.
+- Pagamento verificado gera notificação e ação `Iniciar preparo`. O comando é autenticado e
+  idempotente, compara revisão/versão/estado atual, aceite e pagamento e disputa atomicamente com
+  cancelar. Recibo repetido é histórico com estado atual, não permissão nova. Mensagem em trânsito
+  pode aparecer fora de ordem; preparo físico exige seguir a ação validada pelo servidor.
+- Canal do operador não determina tenant pelo telefone. Evento autenticado e referência assinada
+  de ação resolvem conta; na sessão com `SET LOCAL`, verificar crachá/escopo atuais antes da ação.
+  Contexto ambíguo pede seleção autenticada, sem buscar pedido em outra conta por tentativa.
+- Link só mostra dados após autenticar identidade e revalidar crachá/escopo. Preview/GET não consome;
+  consumo autorizado precede exibição. Encaminhamento, revogação e outra loja são aceites. URL/token
+  são redigidos em logs e cache é restrito; não se promete impedir cópia ou captura de tela.
+- Contexto mantém regras universais e da pasta completas. Produtor marca `produz_decisoes` e
+  `decisoes_produzidas`; consumidor usa `requer_decisoes_de`. Sem decisão obrigatória, pacote
+  executável falha fechado. Orçamento não remove norma e validação estrutural não libera tarefa.
+- A suspensão de verificações da ADR-87 continua fora do escopo destas seis correções; validar
+  explicitamente a suíte completa com `FIZZIT_RODAR_ADIADOS=1` antes da passagem.
+
 ## Fontes de verdade
 
 Se esta memória divergir, prevalecem: `AGENTS.md`, `.codex/LIDER.md`, `equipes.yaml`, `docs/equipes/divisao-por-fase.md`, `docs/equipes/protocolo.md`, `docs/decisoes.md`, plano e instruções da pasta/tarefa. Atualizar esta memória após mudança de fase ou de decisões.

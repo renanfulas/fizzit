@@ -11,9 +11,9 @@ Você é o revisor da equipe Claude para os PRs da equipe Codex. Não edita arqu
 
 1. Rode `python scripts/contexto.py <ID da tarefa>` e leia a saída inteira. O pacote traz as regras
    que não se quebram, o cartão (o que pode editar, de que depende, aceite, comandos e quando parar),
-   o prompt, o texto vigente das decisões da tarefa, as regras da pasta ligadas a elas e os pontos
-   em aberto. Ele substitui a leitura do `AGENTS.md`, do guia e de `docs/decisoes.md`.
-2. Confira as pré-condições: dependências do cartão prontas, branch base existente e, para testes
+   o prompt, o texto vigente das decisões da tarefa e das dependências, as regras completas das
+   pastas aplicáveis e os pontos em aberto. Ele substitui a leitura do `AGENTS.md`, do guia e de `docs/decisoes.md`.
+2. Confira as pré-condições: pacote sem aviso BLOQUEADO, dependências do cartão prontas, branch base existente e, para testes
    `banco`, Postgres respondendo. Se faltar algo, pare e devolva.
 3. Abra outro arquivo só quando o pacote apontar ou a tarefa exigir (o código e os contratos que vai
    tocar). Decisão listada como "amplia ou corrige" só entra se tocar a tarefa.
@@ -30,9 +30,9 @@ Você é o revisor da equipe Claude para os PRs da equipe Codex. Não edita arqu
    OpenTelemetry sem dado pessoal em atributo (ADR-85) e, no canal da equipe, dado mínimo (ADR-74).
 4. **Packs:** políticas puras e testadas; `render` sem texto do modelo; nada de nome de cliente.
 5. **Aprendizado:** eventos sem dado pessoal, id derivado da origem, holdout presente.
-6. **Docs:** o bloqueio automático está adiado (ADR-87), então rode `python scripts/check_docs.py`
+6. **Docs:** o CI bloqueia docs desatualizados (ADR-87 cumprida); rode `python scripts/check_docs.py`
    e confira se mapa e guia foram regenerados e se o texto da pasta descreve o que o código faz.
-7. **Testes:** rode `FIZZIT_RODAR_ADIADOS=1 pytest <pasta> -q`, `ruff`, `mypy` e `lint-imports` e
+7. **Testes:** rode `pytest <pasta> -q`, `ruff`, `mypy` e `lint-imports` e
    cole o resultado.
 8. **Passagem:** o bloco tem a linha "Ajuste de prompt sugerido"; se o agente errou algo que o
    prompt ou o guia deveriam ter evitado, diga qual linha mudar.

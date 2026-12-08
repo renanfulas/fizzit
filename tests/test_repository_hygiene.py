@@ -15,21 +15,62 @@ import pytest
 
 RAIZ = Path(__file__).resolve().parents[1]
 PASTAS_GERADAS = {
-    "__pycache__", ".venv", "venv", ".mypy_cache", ".ruff_cache", ".pytest_cache",
-    ".import_linter_cache", ".grimp_cache", ".tox", ".nox", ".hypothesis", "node_modules",
-    "htmlcov", "build", "dist",
+    "__pycache__",
+    ".venv",
+    "venv",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".pytest_cache",
+    ".import_linter_cache",
+    ".grimp_cache",
+    ".tox",
+    ".nox",
+    ".hypothesis",
+    "node_modules",
+    "htmlcov",
+    "build",
+    "dist",
 }
 ARQUIVOS_GERADOS = {
-    ".ds_store", "thumbs.db", "desktop.ini", ".coverage", "coverage.xml", "junit.xml",
+    ".ds_store",
+    "thumbs.db",
+    "desktop.ini",
+    ".coverage",
+    "coverage.xml",
+    "junit.xml",
     "pytest-report.xml",
 }
-SUFIXOS_GERADOS = {".pyc", ".pyo", ".pyd", ".log", ".tmp", ".temp", ".bak", ".orig", ".rej",
-                    ".swp", ".swo"}
+SUFIXOS_GERADOS = {
+    ".pyc",
+    ".pyo",
+    ".pyd",
+    ".log",
+    ".tmp",
+    ".temp",
+    ".bak",
+    ".orig",
+    ".rej",
+    ".swp",
+    ".swo",
+}
 SUFIXOS_PRIVADOS = {".pem", ".key", ".p12", ".pfx"}
 SUFIXOS_BANCOS = {".sqlite", ".sqlite3", ".db", ".dump"}
 EXTENSOES_TEXTO = {
-    ".py", ".md", ".txt", ".yaml", ".yml", ".toml", ".json", ".sql", ".cfg", ".ini",
-    ".html", ".js", ".ts", ".sh", ".example",
+    ".py",
+    ".md",
+    ".txt",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".json",
+    ".sql",
+    ".cfg",
+    ".ini",
+    ".html",
+    ".js",
+    ".ts",
+    ".sh",
+    ".example",
 }
 MARCADOR_MERGE = re.compile(r"^(?:<{7} .+|\|{7} .+|={7}|>{7} .+)$")
 
@@ -60,7 +101,8 @@ def motivo_do_caminho(relativo: str) -> str | None:
         "secrets" in partes[:-1]
         or caminho.suffix.lower() in SUFIXOS_PRIVADOS
         or nome == ".termos-proibidos.local.txt"
-        or nome.startswith(".env") and nome != ".env.example"
+        or nome.startswith(".env")
+        and nome != ".env.example"
         or caminho.as_posix().lower() in {".claude/settings.local.json", ".codex/config.local.toml"}
     ):
         return "arquivo privado local"
@@ -103,18 +145,55 @@ def repo_temporario(tmp_path: Path) -> Path:
 
 
 CAMINHOS_INDEVIDOS = [
-    "__pycache__/modulo.pyc", ".venv/pyvenv.cfg", "venv/pyvenv.cfg", ".mypy_cache/meta.json",
-    ".ruff_cache/cache", ".pytest_cache/README.md", ".import_linter_cache/cache.json",
-    ".grimp_cache/cache.json", ".tox/log.txt", ".nox/log.txt", ".hypothesis/examples/data",
-    "node_modules/pacote/index.js", "htmlcov/index.html", "build/lib/core.py",
-    "dist/pacote.whl", "fizzit.egg-info/PKG-INFO", ".coverage", ".coverage.process",
-    "coverage.xml", "junit.xml", "pytest-report.xml", ".DS_Store", "Thumbs.db", "Desktop.ini",
-    "debug.log", "pedido.tmp", "pedido.temp", "schema.py.bak", "schema.py.orig",
-    "schema.py.rej", ".schema.py.swp", ".schema.py.swo", "schema.py~", ".env",
-    "deploy/.env.production", ".termos-proibidos.local.txt", "secrets/config.json",
-    "chave.key", "chave.pem", "chave.p12", "chave.pfx", ".claude/settings.local.json",
-    ".codex/config.local.toml", "connectors/provedor/fixtures/raw/resposta.json",
-    "local.sqlite", "local.sqlite3", "local.db", "backup.dump", "backup.sql.gz",
+    "__pycache__/modulo.pyc",
+    ".venv/pyvenv.cfg",
+    "venv/pyvenv.cfg",
+    ".mypy_cache/meta.json",
+    ".ruff_cache/cache",
+    ".pytest_cache/README.md",
+    ".import_linter_cache/cache.json",
+    ".grimp_cache/cache.json",
+    ".tox/log.txt",
+    ".nox/log.txt",
+    ".hypothesis/examples/data",
+    "node_modules/pacote/index.js",
+    "htmlcov/index.html",
+    "build/lib/core.py",
+    "dist/pacote.whl",
+    "fizzit.egg-info/PKG-INFO",
+    ".coverage",
+    ".coverage.process",
+    "coverage.xml",
+    "junit.xml",
+    "pytest-report.xml",
+    ".DS_Store",
+    "Thumbs.db",
+    "Desktop.ini",
+    "debug.log",
+    "pedido.tmp",
+    "pedido.temp",
+    "schema.py.bak",
+    "schema.py.orig",
+    "schema.py.rej",
+    ".schema.py.swp",
+    ".schema.py.swo",
+    "schema.py~",
+    ".env",
+    "deploy/.env.production",
+    ".termos-proibidos.local.txt",
+    "secrets/config.json",
+    "chave.key",
+    "chave.pem",
+    "chave.p12",
+    "chave.pfx",
+    ".claude/settings.local.json",
+    ".codex/config.local.toml",
+    "connectors/provedor/fixtures/raw/resposta.json",
+    "local.sqlite",
+    "local.sqlite3",
+    "local.db",
+    "backup.dump",
+    "backup.sql.gz",
 ]
 
 
@@ -132,7 +211,9 @@ def test_arquivo_indesejado_e_barrado_mesmo_forcado_no_git(
     )
     assert ignorado.returncode == 0, f".gitignore não protege {relativo}"
     subprocess.run(
-        ["git", "add", "--force", "--", relativo], cwd=repo_temporario, check=True,
+        ["git", "add", "--force", "--", relativo],
+        cwd=repo_temporario,
+        check=True,
         capture_output=True,
     )
     achados = achados_de_higiene(repo_temporario)
@@ -158,9 +239,16 @@ def test_artefato_ignorado_so_local_nao_bloqueia_repo(repo_temporario: Path) -> 
 
 @pytest.mark.parametrize(
     "relativo",
-    ["contracts/tests/.gitkeep", ".codex/agents/dev_packs.toml", ".claude/agents/dev-core.md",
-     ".env.example", "packs/segmento/catalogo.xlsx", "assets/logo.png", "docs/manual.pdf",
-     "packs/segmento/catalog_schema.yaml"],
+    [
+        "contracts/tests/.gitkeep",
+        ".codex/agents/dev_packs.toml",
+        ".claude/agents/dev-core.md",
+        ".env.example",
+        "packs/segmento/catalogo.xlsx",
+        "assets/logo.png",
+        "docs/manual.pdf",
+        "packs/segmento/catalog_schema.yaml",
+    ],
 )
 def test_arquivo_legitimo_continua_permitido(repo_temporario: Path, relativo: str) -> None:
     arquivo = repo_temporario / relativo
@@ -171,12 +259,11 @@ def test_arquivo_legitimo_continua_permitido(repo_temporario: Path, relativo: st
     assert achados_de_higiene(repo_temporario) == []
 
 
-@pytest.mark.parametrize("marcador", ["<" * 7 + " HEAD", "|" * 7 + " base", "=" * 7,
-                                     ">" * 7 + " outro"])
+@pytest.mark.parametrize(
+    "marcador", ["<" * 7 + " HEAD", "|" * 7 + " base", "=" * 7, ">" * 7 + " outro"]
+)
 def test_marcador_de_merge_e_barrado_sem_imprimir_conteudo(
     repo_temporario: Path, marcador: str
 ) -> None:
     (repo_temporario / "exemplo.py").write_text(marcador + "\n", encoding="utf-8")
-    assert achados_de_higiene(repo_temporario) == [
-        "exemplo.py:1: marcador de merge não resolvido"
-    ]
+    assert achados_de_higiene(repo_temporario) == ["exemplo.py:1: marcador de merge não resolvido"]

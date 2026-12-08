@@ -18,7 +18,7 @@ Ajuste de prompt sugerido:
 - [ ] Só toca pastas da minha equipe (`check_ownership.py` verde) ou tem o rótulo `excecao-dono` autorizado
 - [ ] Testes do cenário e do caso de borda
 - [ ] Docs atualizados no mesmo PR (`docs/MAPA.md` e guia de arquitetura regenerados, docs da pasta, changelog, decisões) ou rótulo `sem-impacto-em-docs` com justificativa abaixo
-- [ ] `FIZZIT_RODAR_ADIADOS=1 pytest` verde enquanto os testes de estrutura estiverem adiados no CI (ADR-87)
+- [ ] `pytest` verde, incluindo os testes de estrutura e de docs
 - [ ] Nenhum dos seis critérios de bloqueio do `AGENTS.md`
 - [ ] Toca dinheiro, tenant, webhook ou dado pessoal? Rótulo `seguranca` e revisão do `revisor-seguranca`
 

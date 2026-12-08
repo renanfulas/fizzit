@@ -70,9 +70,12 @@ atenda aos limites registrados e à ADR-65, sem inventar fornecedor, preço ou r
 ## Fluxo pago e ensaios obrigatórios
 
 O fluxo inicial é: confirmação do cliente da revisão vigente → reserva limitada → aceite da loja
-da mesma revisão → emissão do Pix → pagamento consultado e validado → preparo (ADR-67).
+da mesma revisão → emissão do Pix → pagamento consultado e validado → notificação com `Iniciar
+preparo` → ação autenticada e validada no estado atual → preparo (ADR-67, ADR-90).
 Os prazos vêm de dados publicados; o modelo não os escreve. Aceite tardio não revive uma solicitação
 expirada. Rejeição ou silêncio encerram sem emitir cobrança e liberam a reserva conforme seu estado.
+Aviso antigo, mesmo não duplicado, nunca autoriza preparo sozinho. A equipe segue o procedimento de
+iniciar no servidor; a interface apresenta recibo e estado atual.
 
 Antes do primeiro Pix real, registrar evidência sandbox dos seguintes casos:
 
@@ -86,9 +89,21 @@ Antes do primeiro Pix real, registrar evidência sandbox dos seguintes casos:
   Editar cria revisão recalculada pelo catálogo atual completo, mostra diferenças e exige confirmação
   e aceite novos; o cliente não recebe uma mistura silenciosa de versões.
 - A loja aceita e o cliente não paga: a loja recebe "expirada, não prepare", a reserva é liberada e o
-  cliente é avisado; aceite nunca libera preparo, só o aviso de pagamento confirmado (ADR-73).
-- Aviso à equipe não contém telefone, endereço nem texto livre do cliente; o link de detalhe expira,
-  não abre duas vezes e fica auditado (ADR-74).
+  cliente é avisado; aceite e aviso de pagamento não substituem a ação autenticada de início (ADR-90).
+- Aviso de pagamento atrasado chega depois do cancelamento; iniciar preparo é recusado por estado
+  ou versão incompatível. Iniciar e cancelar concorrem sobre a mesma versão: só uma transição vence,
+  e cancelamento de pedido já em preparo usa seu fluxo próprio.
+- Clique repetido em iniciar preparo não repete a transição. A resposta traz recibo histórico e
+  estado atual; um recibo antigo não é exibido como autorização vigente para pedido cancelado.
+- Comando no número compartilhado do operador verifica referência assinada de conta/loja/pedido,
+  revisão, ação, validade e identidade antes de resolver a conta. Sob `SET LOCAL`, crachá e escopo
+  atuais autorizam a operação. Uma pessoa em duas lojas não muda a conta por texto ambíguo;
+  referência alterada, expirada ou destinada a outra identidade é rejeitada (ADR-91).
+- Aviso à equipe não contém telefone, endereço nem texto livre do cliente. Link de detalhe exige
+  sessão da identidade destinatária e crachá/escopo revalidados antes do consumo e da exibição;
+  encaminhamento, revogação e outra loja não revelam dados. GET de prévia não consome, POST
+  autenticado consome uma vez; expiração, auditoria e `no-store` são verificadas, sem promessa de
+  impedir cópia ou captura pelo usuário autorizado (ADR-74, ADR-92).
 - Pagamento ocorre no limite ou é descoberto após cancelamento/liberação: não libera preparo de
   pedido encerrado; gera exceção e devolução com teto, ator e prazo conforme política publicada.
 - Crash antes/depois de chamada externa, resposta perdida, webhook repetido e evento fora de ordem.
@@ -96,6 +111,12 @@ Antes do primeiro Pix real, registrar evidência sandbox dos seguintes casos:
   conversacionais do bot; falta de atendente tem espera, prazo e alerta.
 - Restore anterior a envio, pagamento ou exclusão inicia suspenso e reconcilia antes de liberar.
 - Mídia e provedor indisponíveis geram alternativa sem bloquear o ACK durável; modo sem LLM funciona.
+
+Antes de observar o copiloto na F1, registrar também os aceites das ADR-88 e ADR-89: tools recebem
+apenas portas de consulta com escopo do servidor, não alcançam comandos ou escrevem no banco; cada
+consulta termina sua transação curta antes de devolver ao modelo. Um modelo lento não mantém conexão
+ou lock de banco; alteração de revisão/estado enquanto ele responde é recusada ou reavaliada na
+transação de aplicação, sem gravar proposta obsoleta.
 
 Antes de habilitar despacho na F3, repetir os cenários de operação na fila, cancelamento, timeout,
 duplicidade e compensação com o provedor de entrega escolhido. A integração de despacho não é

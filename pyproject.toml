@@ -16,6 +16,13 @@ classifiers = [
 dependencies = [
   "pydantic",
   "pyyaml",
+  "sqlalchemy>=2.0",
+  "psycopg[binary]>=3.2",
+  "psycopg-pool>=3.2",
+  "tzdata",
+  "opentelemetry-api>=1.40,<2",
+  "opentelemetry-sdk>=1.40,<2",
+  "opentelemetry-exporter-otlp-proto-http>=1.40,<2",
 ]
 
 [project.optional-dependencies]
@@ -102,10 +109,14 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "agente não importa módulos com efeito (ADR-86)"
+name = "agente consulta por portas, sem fachadas de negócio (ADR-88)"
 type = "forbidden"
 source_modules = ["core.agente"]
-forbidden_modules = ["core.efeitos", "core.pagamentos", "core.envio"]
+forbidden_modules = [
+  "core.conversas", "core.kernel", "core.pagamentos", "core.catalogo", "core.conhecimento",
+  "core.entrada", "core.envio", "core.midia", "core.contatos", "core.recursos", "core.efeitos",
+  "core.configuracao", "core.autorizacao", "core.organizacao",
+]
 
 [[tool.importlinter.contracts]]
 name = "plano de controle só importa contracts (ADR-81)"

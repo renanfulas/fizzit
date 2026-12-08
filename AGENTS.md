@@ -12,9 +12,11 @@ vale para as duas. O Claude Code o lê via `CLAUDE.md`; o Codex o lê direto.
 Leia o que a tarefa pede, não tudo. Um agente que lê o repositório inteiro gasta contexto e mistura
 regra antiga com nova.
 
-1. A tarefa. Se ela tem cartão em `docs/equipes/tarefas/`, rode `python scripts/contexto.py <ID>`
-   e leia só a saída: o pacote já traz os itens 2 a 4 recortados para a tarefa. Sem cartão, siga
-   os itens abaixo.
+1. A tarefa. Se ela tem cartão em `docs/equipes/tarefas/`, rode `python scripts/contexto.py <ID>`.
+   Só execute com pacote completo e geração bem-sucedida: regras universais e da pasta são
+   obrigatórias, junto das decisões vigentes da tarefa e das dependências (ADR-93). Dependência
+   sem decisão publicada bloqueia a execução; prévia e validação estrutural não liberam o trabalho.
+   Sem cartão, siga os itens abaixo.
 2. `docs/arquitetura/README.md`: as regras que não se quebram (seção 1), a linha da tarefa em
    "onde cada coisa entra" (seção 5) e os pontos em aberto (seção 7), onde não se constrói ainda.
 3. O `AGENTS.md` da pasta em que você vai trabalhar (`core/`, `controle/`, `contracts/`,
@@ -33,8 +35,7 @@ e o resumo do plano em `docs/plano.md`.
 ## Documentação viva (faz parte de pronto)
 
 Uma tarefa só está pronta quando os docs descrevem o código como ele ficou. Isso vale para toda
-mudança, por menor que seja. O bloqueio automático no CI está adiado até o fim da onda 2 da F0
-(ADR-87); até lá, os passos abaixo são obrigatórios na prática e conferidos na revisão.
+mudança, por menor que seja. O CI bloqueia a falta deles desde a R2 (ADR-87 cumprida); os passos abaixo valem para toda mudança.
 
 No mesmo PR da mudança:
 
@@ -109,20 +110,23 @@ procurar.
 | Entrada, webhooks, limites antes da conta e quarentena | ADR-02, ADR-55, ADR-57, ADR-71 |
 | Canais, capacidades e identidade por canal | ADR-07 |
 | Números de WhatsApp e canal da equipe | ADR-72, ADR-74, ADR-84 |
+| Comandos do operador com resolução segura de conta | ADR-91 |
 | Entrega de mensagem, templates e ordem por destinatário | ADR-32, ADR-62, ADR-79 |
+| Início do preparo, idempotência e estado atual do pedido | ADR-90 |
 | Handoff, controle no envio e aguardando humano | ADR-54, ADR-58, ADR-66 |
 | Rascunho, revisão, reserva e preço guardado | ADR-20, ADR-51, ADR-54, ADR-69 |
 | Aceite da loja e Pix no piloto | ADR-62, ADR-67, ADR-73 |
 | Preço decomposto, pagamento e estorno | ADR-09, ADR-10, ADR-25, ADR-63 |
 | Efeitos externos e outbox | ADR-50, ADR-68 |
-| Modelo, tools e modo sem LLM | ADR-04, ADR-27, ADR-34, ADR-86 |
+| Modelo, tools, portas de consulta e modo sem LLM | ADR-04, ADR-27, ADR-34, ADR-86, ADR-88, ADR-89 |
 | Compromissos com o consumidor | ADR-24 |
 | Organização da conta | ADR-19 |
 | Tenancy, chaves e armazenamento | ADR-18, ADR-41, ADR-49 |
 | RLS, camada de dados e cadastros | ADR-42, ADR-43, ADR-44 |
-| Módulos, camadas e transação do core | ADR-78, ADR-80, ADR-82 |
+| Módulos, camadas e transação do core | ADR-78, ADR-80, ADR-82, ADR-88, ADR-89 |
 | Plano de controle e roteamento | ADR-52, ADR-59, ADR-81 |
 | Autorização por crachás e revogação | ADR-21, ADR-47, ADR-56 |
+| Links de acesso autenticados e consumo de token | ADR-92 |
 | Classificação de dados e cifra por conta | ADR-11, ADR-37 |
 | Configuração publicada e dado operacional | ADR-12, ADR-22, ADR-64 |
 | Credenciais no escopo dono | ADR-45 |
@@ -134,6 +138,7 @@ procurar.
 | Aprendizado e gate de dados | ADR-05, ADR-70 |
 | Testes, CI e verificações adiadas | ADR-29, ADR-83, ADR-87 |
 | Escopo, avanço e congelamento de decisões | ADR-36, ADR-61, ADR-70, ADR-77 |
+| Contexto obrigatório, manifesto de decisões e orçamento | ADR-93 |
 | Dono do canal (ainda proposta) | ADR-01 |
 
 ## Repositório aberto
@@ -160,12 +165,23 @@ parceiro ou pessoa:
 - Toda tabela de dados de conta tem `tenant_id`. Acesso aos dados só pela camada que faz `SET LOCAL app.tenant_id`
   dentro da transação; nunca `SET` de sessão.
 - Toda chamada externa com efeito leva chave de idempotência. Retry só via outbox, nunca no turno.
+- Idempotência conserva o resultado da operação; não torna vigente uma autorização antiga.
+  `Iniciar preparo` é comando autenticado que confere revisão, versão e estado atuais do pedido,
+  aceite e pagamento, disputando a transição com cancelamento (ADR-90). Aviso recebido não autoriza
+  trabalho físico por si só. Repetição mostra recibo histórico e estado atual, sem reexecutar.
+- APIs que acessam dados recebem transação curta do ponto de entrada; modelo e rede ficam fora
+  dela. Claim/contexto e aplicação da proposta são transações distintas; tools usam consultas
+  curtas só de leitura e a gravação revalida as versões capturadas (ADR-89).
+- Tools recebem Protocols de consulta injetados; não importam fachadas concretas de negócio nem
+  recebem sessão de escrita ou provedor com efeito (ADR-88).
+- Comando do número compartilhado resolve conta por referência assinada verificada, nunca pelo
+  número do operador. Depois de abrir a sessão da conta, confira identidade, crachá e escopo atuais
+  antes da ação (ADR-91). Token de link não substitui autenticação do navegador (ADR-92).
 - Webhook é aviso, não verdade: consulte o recurso na API do provedor antes de mudar estado.
 - Nada de segredo no código, no repo do tenant ou em log. Variável nova entra no `.env.example`.
 - Telefone, nome, endereço e dado de saúde nunca crus em log, evento de aprendizado ou trace.
 - Teste que precisa de banco leva o marcador `banco` e roda contra Postgres real no CI (ADR-83).
-- Testes de estrutura e de docs estão adiados (lista em `tests/conftest.py`, ADR-87); rode-os com
-  `FIZZIT_RODAR_ADIADOS=1 pytest` antes de PR que mexa em módulos, camadas ou docs gerados.
+- Os testes de estrutura e de docs rodam sempre (a lista de adiados de `tests/conftest.py` está vazia desde a R2, ADR-87); `pytest` sem variável roda tudo.
 - Toda regra nova entra com o teste dela no mesmo commit. Todo comportamento do agente entra com um
   caso de eval.
 

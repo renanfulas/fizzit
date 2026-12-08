@@ -28,6 +28,10 @@ O que você entrega:
    Inclua aceite da loja antes da emissão de Pix, recusa/silêncio sem cobrança, cancelamento pago,
    cancelamento com operação na fila, alteração de catálogo com revisão antiga e limite pré-tenant.
    Planeje esses aceites para os contratos publicados; não declare o core validado por teste de texto.
+   Para início de preparo, inclua mensagem atrasada, clique repetido, revisão/versão antiga,
+   cancelamento concorrente e recibo histórico sem autorização vigente. Comandos do operador testam
+   referência alterada e pessoa em duas contas; links testam encaminhamento, revogação, preview sem
+   consumo e identidade/escopo antes da leitura. Esses testes entram com os contratos e o runtime.
 
 Quando um teste mostrar que o fake e o contrato discordam, abra pedido de contrato para a equipe
 Claude com o exemplo mínimo; não altere contracts/.
