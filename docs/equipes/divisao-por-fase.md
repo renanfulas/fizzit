@@ -187,6 +187,7 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   continuam sem validação em sandbox.
 - **X0.1 concluída:** ensaios e limites estão em [`../spikes/chatwoot.md`](../spikes/chatwoot.md). A repetição com `source_id` duplicou mensagens (7d = não); a ADR-96 publicada em `main` escolhe Chatwoot como transporte, sem espelhamento pela Meta. O ensaio 6a segue parcial.
 - **X0.2 entregue sem inbox externa:** `deploy/chatwoot/start.ps1` subiu instalação limpa com um comando. A inbox de WhatsApp/Meta depende de conta e número de teste ainda não disponíveis.
+- **X0.3a/X0.3b integradas no PR #19:** o cassete redige PAN, credenciais e PII conforme a política vigente da ADR-95 e rejeita fixtures contaminadas. A issue #25 permanece aberta para acompanhar o risco de WAMID em campos de replay e os limites documentados.
 - **X0.4 decidida, execução bloqueada:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; o PR #40 já alinhou a seção 7 em `main`. Antes do código, Codex precisa concluir R3 no issue #16; contexto não verifica R3. Depois, o conector ainda tem de provar reconciliação segura após timeout; a API não deduplica `source_id` e ausência imediata em GET não autoriza reenvio.
 
 ### Prompts de partida

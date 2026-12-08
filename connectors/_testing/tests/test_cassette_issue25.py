@@ -195,7 +195,7 @@ def test_chaves_incomuns_plural_e_cabecalhos_redigem_segredos() -> None:
     assert sanitizada["message"].startswith("Cookie: sessionid=<redigido>")
 
 
-def test_documentos_redigem_em_chaves_e_formatos_de_provedor() -> None:
+def test_documentos_estruturados_preservados_e_texto_livre_redigido() -> None:
     cpf = _cpf_sintetico()
     # Monta grupos sintéticos para não gravar documento em claro no fonte.
     cpf_formatado = f"{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}"
@@ -204,29 +204,31 @@ def test_documentos_redigem_em_chaves_e_formatos_de_provedor() -> None:
         "identification": {"number": cpf},
         "document": cnpj,
         "tax_id": cnpj,
-        "observacao": "CPF " + cpf_formatado,
+        "message": "CPF " + cpf_formatado,
     }
 
-    resultado = json.dumps(sanitizar(dados), ensure_ascii=False)
+    sanitizado = sanitizar(dados)
+    resultado = json.dumps(sanitizado, ensure_ascii=False)
 
-    assert cpf not in resultado
-    assert cpf_formatado not in resultado
-    assert cnpj not in resultado
+    assert sanitizado["identification"]["number"] == cpf
+    assert sanitizado["document"] == cnpj
+    assert sanitizado["tax_id"] == cnpj
+    assert cpf_formatado not in sanitizado["message"]
     assert "<redigido>" in resultado
 
 
-def test_fixo_compacto_e_telefone_numerico_redigem_sem_redigir_codigos() -> None:
+def test_telefone_em_payload_estruturado_e_preservado() -> None:
     fixo = int("".join(("11", "3333", "4444")))
     celular = int("".join(("11", "9", "8765", "4321")))
     numero_pedido = 123456
 
     resultado = sanitizar({"contacts": [fixo, celular], "order_number": numero_pedido})
 
-    assert resultado["contacts"] == ["<redigido>", "<redigido>"]
+    assert resultado["contacts"] == [fixo, celular]
     assert resultado["order_number"] == numero_pedido
 
 
-def test_wamid_redige_identificador_que_carrega_telefone_codificado() -> None:
+def test_wamid_estruturado_e_preservado_e_redigido_em_texto_livre() -> None:
     telefone = "".join(("+55", "11", "9", "8765", "4321"))
     payload = (telefone + "|evento-sintetico").encode()
     codificado = next(
@@ -239,14 +241,14 @@ def test_wamid_redige_identificador_que_carrega_telefone_codificado() -> None:
     identificador = "wamid." + codificado
     assert "+" in codificado or "/" in codificado
 
-    resultado = sanitizar({"id": identificador})
+    resultado = sanitizar({"id": identificador, "message": "id recebido: " + identificador})
 
-    assert identificador not in json.dumps(resultado)
-    assert telefone not in json.dumps(resultado)
-    assert resultado["id"] == "<redigido>"
+    assert resultado["id"] == identificador
+    assert identificador not in resultado["message"]
+    assert telefone not in resultado["message"]
 
 
-def test_cep_data_nascimento_usuario_ip_e_email_urlencoded_redigem() -> None:
+def test_campos_cep_data_usuario_ip_estruturados_sao_preservados() -> None:
     cep = "".join(("010", "01", "000"))
     email_codificado = quote("pessoa.teste@example.com", safe="")
     dados = {
@@ -257,10 +259,14 @@ def test_cep_data_nascimento_usuario_ip_e_email_urlencoded_redigem() -> None:
         "message": "contact=" + email_codificado,
     }
 
-    resultado = json.dumps(sanitizar(dados), ensure_ascii=False)
+    sanitizado = sanitizar(dados)
+    resultado = json.dumps(sanitizado, ensure_ascii=False)
 
-    for dado in (cep, "1990-01-02", "cliente-teste-123", "192.0.2.1", email_codificado):
-        assert dado not in resultado
+    assert sanitizado["cep"] == cep
+    assert sanitizado["birth_date"] == "1990-01-02"
+    assert sanitizado["username"] == "cliente-teste-123"
+    assert sanitizado["ip"] == "192.0.2.1"
+    assert email_codificado not in sanitizado["message"]
     assert "contact=" in resultado
 
 

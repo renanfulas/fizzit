@@ -30,7 +30,7 @@ def _pan_sintetico(comprimento: int) -> str:
     raise AssertionError("não foi possível montar PAN sintético")
 
 
-def test_gravacao_remove_dados_pessoais_e_credenciais(tmp_path: Path) -> None:
+def test_gravacao_redige_credenciais_e_preserva_telefone_estruturado(tmp_path: Path) -> None:
     cassete = CasseteHTTP()
     telefone_sintetico = "".join(("+5", "5 (1", "1) 9", "9999-0000"))
     cassete.registrar(
@@ -61,7 +61,7 @@ def test_gravacao_remove_dados_pessoais_e_credenciais(tmp_path: Path) -> None:
     assert "senha-url" not in texto
     assert "chave" not in texto
     assert "usuario" not in texto
-    assert telefone_sintetico not in texto
+    assert telefone_sintetico in texto
     assert "id-pessoal" in texto
     assert "<redigido>" in texto
 
@@ -407,15 +407,18 @@ def test_pan_sobreposto_a_prefixo_numerico_nao_deixa_digitos_visiveis() -> None:
     assert "<redigido>" in resultado
 
 
-def test_pan_nao_fica_em_memoria_arquivo_ou_replay(tmp_path: Path) -> None:
+def test_pan_em_texto_livre_e_chave_de_cartao_nao_fica_em_cassete(tmp_path: Path) -> None:
     pan = _pan_sintetico(16)
     formatado = "-".join(pan[indice : indice + 4] for indice in range(0, len(pan), 4))
     assinatura = "assinatura-sintetica-do-ciclo"
     url = f"https://sandbox.example.com/payments?sig={assinatura}"
     requisicao = {
-        "dados": {"valor_externo": int(pan), "notas": [f"PAN {pan}", {"texto": formatado}]}
+        "dados": {
+            "notas": [f"PAN {pan}", {"texto": formatado}],
+            "payment": {"card_number": int(pan)},
+        }
     }
-    resposta = {"mensagem": f"pagamento PAN:{pan}", "detalhes": [{"valor": int(pan)}]}
+    resposta = {"mensagem": f"pagamento PAN:{pan}", "detalhes": [{"texto": formatado}]}
     cassete = CasseteHTTP()
     cassete.registrar(
         contexto="pagamento-sandbox",

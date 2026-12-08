@@ -5,23 +5,27 @@ kit.
 
 ## Fixtures HTTP sem rede
 
-CasseteHTTP.registrar(...) captura a resposta recebida em sandbox e sanitiza cabeçalhos, URLs
-inteiras (inclusive URLs embutidas em texto/JSON) e objetos JSON antes de manter os dados. A
-sanitização também ocorre ao construir um cassete diretamente. `abrir(...)` aceita fixtures v1/v2
-limpas e rejeita sem eco uma fixture antiga se ela ainda contiver valor que o saneador teria de
-redigir. Valores identificados como e-mail, telefone ou credencial em segmentos de caminho também são
-redigidos. CPF/CNPJ com dígitos verificadores válidos, CEP, IP, data de nascimento e identificadores
-`wamid` também são ocultados; e-mails URL-encoded são redigidos em texto. IDs opacos que parecem UUIDs
-e segmentos de caminho dinâmicos são redigidos em URLs. O kit preserva slugs públicos conhecidos
+CasseteHTTP.registrar(...) captura a resposta recebida em sandbox e sanitiza credenciais em todos
+os campos, URLs inteiras (inclusive URLs embutidas em texto/JSON) e campos de texto livre antes de
+manter os dados. A redação de cartão e PII segue Privacidade v1 (ADR-95): aplica-se a texto livre,
+como `body`, `text`, `caption`, `message`, `content` e `description`; não altera `id`, `from`, `to`,
+`wa_id`, `phone`, `document` ou outros campos estruturados. Campos explícitos de cartão, proibidos
+pelos contratos do produto, continuam redigidos pela chave. Use apenas valores sintéticos nesses
+campos estruturados e nunca grave respostas com dados reais de clientes. `abrir(...)` aceita fixtures
+v1/v2 limpas e rejeita sem eco uma fixture antiga se ela ainda contiver valor que o saneador teria de
+redigir em texto livre ou credencial. E-mails URL-encoded são redigidos em texto livre. IDs opacos que
+parecem UUIDs e segmentos de caminho dinâmicos são redigidos em URLs. O kit preserva slugs públicos conhecidos
 (incluindo os usados nos testes) e versões `v<dígitos>`; slug estático novo precisa entrar na lista
 com teste. Segmentos de ID diferentes no mesmo ponto viram o mesmo marcador e podem fazer fixtures
 distintas compartilharem a mesma URL de replay; use contexto/corpo diferentes quando essa distinção
 for necessária.
-PANs com 13 a 19 dígitos são redigidos quando passam pelo checksum Luhn, inclusive em inteiros,
-strings com espaços repetidos, NBSP, tabulações, quebras de linha, hífen ou ponto e conteúdo em que
-venham precedidos de `PAN`. Candidatos Luhn sobrepostos não deixam parte do cartão visível. Números
-longos que não passam no checksum continuam intactos; identificadores curtos ou formatos
-desconhecidos ainda podem exigir anonimização manual.
+PANs com 13 a 19 dígitos são redigidos em texto livre quando passam pelo checksum Luhn, inclusive
+em strings com espaços repetidos, NBSP, tabulações, quebras de linha, hífen ou ponto e conteúdo em
+que venham precedidos de `PAN`. O kit usa `contracts.privacidade.redigir_cartoes` (ADR-95), que une
+candidatos sobrepostos sem deixar parte do cartão visível. Um campo estruturado não é varrido por
+Luhn: identificadores de telefone podem passar no checksum e precisam continuar válidos para o
+replay. Nunca use dados reais nesses campos; identificadores curtos ou formatos desconhecidos em
+texto livre ainda podem exigir anonimização manual.
 salvar(Path(...)) grava um cassete JSON v2; abrir(...) continua aceitando cassetes v1, que recebem
 o contexto legado default. abrir(...) e reproduzir(...) resolvem as chamadas de teste sem rede.
 Cada resposta só pode ser consumida uma vez.

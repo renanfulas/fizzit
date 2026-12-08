@@ -113,7 +113,6 @@ def test_impressao_hmac_nao_e_persistida(tmp_path: Path) -> None:
     cassete.salvar(arquivo)
 
     conteudo = arquivo.read_text(encoding="utf-8")
-    assert numero not in conteudo
     assert impressao is not None and impressao not in conteudo
     assert chave_hmac not in conteudo
     assert "impressao_requisicoes" not in conteudo

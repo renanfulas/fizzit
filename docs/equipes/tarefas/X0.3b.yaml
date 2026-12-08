@@ -5,14 +5,14 @@ equipe: codex
 agente: testador_contratos
 modelo: forte
 risco: alto
-depende_de: [X0.3a]
+depende_de: [X0.3a, C0.16]
 prompt: "`testador_contratos` · X0.3b · Fechar achados de segurança do cassete HTTP"
 pode_editar:
   - connectors/_testing/
   - docs/equipes/tarefas/
   - docs/equipes/divisao-por-fase.md
   - docs/equipes/plano-f0-corda.md
-adrs: [ADR-11, ADR-37, ADR-87, ADR-93]
+adrs: [ADR-11, ADR-37, ADR-87, ADR-93, ADR-95]
 guia: []
 etapas:
   - prioridade: P0
@@ -38,16 +38,20 @@ etapas:
       - test_prefixos_de_tokens_conhecidos_redigem_com_e_sem_limite_de_palavra
       - test_chaves_incomuns_plural_e_cabecalhos_redigem_segredos
   - prioridade: P1
-    foco: PII e identificadores derivados
+    foco: PII em texto livre e preservação da estrutura
     escopo:
-      - Redigir CPF e CNPJ em identification.number, document e tax_id, além de variantes textuais, fixo compacto e telefone recebido como número JSON.
-      - Cobrir wamid com telefone codificado, CEP, birth_date, username, IP e e-mail URL-encoded em texto e estruturas.
-      - Separar identificadores realmente pessoais de nomes de campo e valores de negócio preserváveis.
+      - Aplicar redação de cartão e PII somente a campos de texto livre, usando Privacidade v1 (ADR-95) para cartões.
+      - Preservar id, from, wa_id, telefone, documento e demais valores de payload estruturado; redação ampla pode invalidar a identidade ou a resposta do provedor.
+      - Redigir identificadores derivados apenas quando aparecerem em texto livre; dados estruturados de fixtures devem ser sintéticos.
+      - Manter a redação de credenciais em qualquer campo e por chave estruturada; nomes explícitos de campos de cartão são proibidos e continuam redigidos.
+      - Preservar valores de negócio e tipos públicos ao mesmo tempo que evita persistir credenciais ou PAN em texto livre.
     testes_antes_do_codigo:
-      - test_documentos_redigem_em_chaves_e_formatos_de_provedor
-      - test_fixo_compacto_e_telefone_numerico_redigem_sem_redigir_codigos
-      - test_wamid_redige_identificador_que_carrega_telefone_codificado
-      - test_cep_data_nascimento_usuario_ip_e_email_urlencoded_redigem
+      - test_documentos_estruturados_preservados_e_texto_livre_redigido
+      - test_telefone_em_payload_estruturado_e_preservado
+      - test_wamid_estruturado_e_preservado_e_redigido_em_texto_livre
+      - test_campos_cep_data_usuario_ip_estruturados_sao_preservados
+      - test_payload_estruturado_preserva_identidade_e_redige_somente_texto_livre
+      - test_campo_de_cartao_proibido_e_redigido_pela_chave
   - prioridade: P1
     foco: integridade de armazenamento e replay
     escopo:
@@ -106,14 +110,15 @@ etapas:
 aceite:
   - Todos os testes de aceite listados em etapas são adicionados e falham contra a implementação inicial antes de qualquer alteração de produção no kit.
   - Cada família de credencial listada em P0 desaparece do objeto sanitizado, de cassetes salvas e de mensagens de erro; valores públicos de controle permanecem intactos.
-  - PII e identificadores definidos em P1 são redigidos em estruturas JSON, texto e URLs cobertas, sem devolver conteúdo bruto em erro.
+  - Credenciais continuam redigidas em qualquer campo; PII e cartões só são redigidos em texto livre e URLs cobertas, e não são aplicados a id, from, wa_id, telefone ou outros campos estruturados.
+  - Os campos estruturados preservados em fixtures usam apenas valores sintéticos; campos explícitos de cartão continuam redigidos pela chave.
   - >-
     `abrir()` rejeita fixture v1/v2 contaminada sem persistir nem devolver o valor; fixtures limpas
     v1/v2 continuam reproduzíveis sem rede.
   - As codificações explicitamente suportadas são redigidas sem marcador repetido e sem consumir texto adjacente; README descreve a fronteira Base64.
   - Cada padrão avaliado em entradas adversariais de 200 mil caracteres termina dentro do limite determinístico aprovado nos testes, sem timeout global ou crescimento quadrático observável.
   - Chaves e valores de negócio explicitamente preservados permanecem byte a byte iguais; telefones só são redigidos em formatos aprovados pelos casos positivo e negativo.
-  - O ciclo registrar, salvar, abrir e reproduzir permanece offline, de consumo único e isolado por contexto; sem PAN, PII ou credenciais na memória observável ou no JSON.
+  - O ciclo registrar, salvar, abrir e reproduzir permanece offline, de consumo único e isolado por contexto; não mantém PAN/PII em texto livre nem credenciais, e preserva apenas valores estruturados sintéticos.
   - Segmentos dinâmicos e segredos curtos de caminho são redigidos; rotas públicas da allowlist e versões `v<dígitos>` permanecem. IDs distintos no mesmo segmento geram a mesma URL sanitizada e podem colidir em replay.
 comandos:
   - pytest connectors/_testing/tests/test_cassette.py -q

@@ -1,8 +1,9 @@
 """Gravação sanitizada e replay offline de chamadas HTTP de conectores.
 
-Este módulo é para testes, nunca para o caminho de produção. O gravador remove campos pessoais e
-credenciais antes de manter uma resposta em memória ou no arquivo da fixture. O replay não faz
-conexões de rede e consome cada chamada gravada uma única vez.
+Este módulo é para testes, nunca para o caminho de produção. O gravador redige credenciais em todos
+os campos e PII/cartões apenas em texto livre; preserva os campos estruturados exigidos pelo
+provedor. Fixtures usam exclusivamente valores sintéticos. O replay não faz conexões de rede e
+consome cada chamada gravada uma única vez.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
+
+from contracts.privacidade import contem_cartao, parece_numero_de_cartao, redigir_cartoes
 
 _SEGMENTOS_RESTRITOS = frozenset(
     {
@@ -86,6 +89,57 @@ _CHAVES_RESTRITAS_EXATAS = frozenset(
 _CHAVES_DE_NEGOCIO_PRESERVADAS = frozenset(
     {"product_name", "file_name", "idempotency_key", "customer_id", "recipient_type", "token_type"}
 )
+_CHAVES_PII_ESTRUTURADAS = frozenset(
+    {
+        "id",
+        "from",
+        "to",
+        "wa_id",
+        "wamid",
+        "phone",
+        "telefone",
+        "email",
+        "name",
+        "nome",
+        "address",
+        "endereco",
+        "endereço",
+        "customer",
+        "recipient",
+        "document",
+        "tax_id",
+        "cpf",
+        "cnpj",
+        "cep",
+        "birth_date",
+        "username",
+        "ip",
+        "identification",
+        "number",
+    }
+)
+_CHAVES_TEXTO_LIVRE = frozenset(
+    {
+        "body",
+        "text",
+        "caption",
+        "message",
+        "mensagem",
+        "texto",
+        "content",
+        "description",
+        "details",
+        "note",
+        "notas",
+        "observacao",
+        "comment",
+        "title",
+        "summary",
+        "error_description",
+        "display_text",
+    }
+)
+_CHAVES_URL_ESTRUTURADAS = frozenset({"url", "location", "href"})
 _EMAIL = re.compile(r"\b[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})*\.[A-Za-z]{2,63}\b")
 _EMAIL_CODIFICADO = re.compile(
     r"(?i)(?<![\w.+-])[\w.+%-]+%(?:40|2[eE])[\w.%-]+(?:%2[eE]|\.)[A-Z]{2,}(?![\w.-])"
@@ -97,7 +151,6 @@ _IPV4 = re.compile(
     r"(?<![\w.])(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
     r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}(?![\w.])"
 )
-_PAN_CANDIDATO = re.compile(r"(?<!\d)(?:\d[\s.-]*){12,18}\d(?!\d)")
 _TELEFONE = re.compile(
     r"(?<!\w)(?:\+\d{10,15}|(?:\+\d{1,3}[ .-]?)?"
     r"(?:\(?\d{2,3}\)?[ .-]?)\d{4,5}[ .-]\d{4})(?!\w)"
@@ -256,56 +309,113 @@ _DIGEST_RESPONSE = re.compile(r"(?i)(\bDigest\b[^\r\n]*?\bresponse\s*=\s*)(?:\"[
 
 
 def sanitizar(valor: Any, *, chave: str = "") -> Any:
-    """Redige valores sob chaves sensíveis e mantém tipos de campos públicos.
+    """Redige credenciais em estruturas e PII/cartões apenas em texto livre.
 
-    Qualquer valor JSON sob uma chave restrita vira um marcador estável. Strings públicas passam
-    por filtros de e-mail e telefone; para conteúdo livre, use um marcador explícito no teste.
+    Identificadores e demais valores estruturados de payload são preservados para manter o
+    contrato do provedor e o replay; fixtures devem conter somente dados sintéticos.
     """
-    if chave and (_chave_restrita(chave) or _normalizar_chave(chave) in _CHAVES_EXATAS_SENSIVEIS):
+    if chave and _chave_de_credencial(chave):
         return "<redigido>"
     if isinstance(valor, dict):
+        _rejeitar_pan_em_campo_estruturado(valor)
         resultado: dict[str, Any] = {}
         for chave_filha, valor_filho in valor.items():
             nome = str(chave_filha)
-            e_numero_identificacao = (
-                _normalizar_chave(chave) == "identification"
-                and _normalizar_chave(nome) == "number"
-                and _documento_valido(str(valor_filho))
-            )
-            resultado[nome] = (
-                "<redigido>" if e_numero_identificacao else sanitizar(valor_filho, chave=nome)
-            )
+            if _chave_de_credencial(nome):
+                resultado[nome] = "<redigido>"
+            else:
+                texto_livre = _normalizar_chave(nome) in _CHAVES_TEXTO_LIVRE
+                resultado[nome] = _sanitizar_valor(
+                    valor_filho, chave=nome, texto_livre=texto_livre
+                )
         return resultado
     if isinstance(valor, list):
-        return [sanitizar(item) for item in valor]
+        _rejeitar_pan_em_campo_estruturado(valor)
+        return [_sanitizar_valor(item, texto_livre=False) for item in valor]
     if isinstance(valor, tuple):
-        return [sanitizar(item) for item in valor]
+        _rejeitar_pan_em_campo_estruturado(valor)
+        return [_sanitizar_valor(item, texto_livre=False) for item in valor]
+    return _sanitizar_valor(valor, chave=chave, texto_livre=True)
+
+
+def _chave_de_credencial(chave: str) -> bool:
+    """Distingue credenciais de identificadores pessoais estruturados."""
+    normalizada = _normalizar_chave(chave)
+    if normalizada in _CHAVES_PII_ESTRUTURADAS or normalizada in _CHAVES_DE_NEGOCIO_PRESERVADAS:
+        return False
+    return _chave_restrita(chave) or normalizada in _CHAVES_EXATAS_SENSIVEIS
+
+
+def _rejeitar_pan_em_campo_estruturado(valor: Any, *, chave: str = "") -> None:
+    """Falha fechado se um PAN aparece num campo estrutural sem semântica de texto.
+
+    PANs textuais são redigidos. Identificadores pessoais conhecidos são preservados conforme
+    ADR-95; campos desconhecidos com PAN não podem ser persistidos nem classificados às cegas.
+    """
+    normalizada = _normalizar_chave(chave)
+    if chave and (
+        _chave_de_credencial(chave)
+        or normalizada in _CHAVES_PII_ESTRUTURADAS
+        or normalizada in _CHAVES_TEXTO_LIVRE
+        or normalizada in _CHAVES_URL_ESTRUTURADAS
+        or normalizada in _CHAVES_DE_NEGOCIO_PRESERVADAS
+    ):
+        return
+    if isinstance(valor, dict):
+        for chave_filha, valor_filho in valor.items():
+            _rejeitar_pan_em_campo_estruturado(valor_filho, chave=str(chave_filha))
+        return
+    if isinstance(valor, (list, tuple)):
+        for item in valor:
+            _rejeitar_pan_em_campo_estruturado(item)
+        return
+    if isinstance(valor, str) and contem_cartao(valor):
+        raise ValueError("cassete contém PAN em campo estruturado")
     if (
         isinstance(valor, int)
         and not isinstance(valor, bool)
         and valor >= 0
-        and (
-            _pan_valido(str(valor))
-            or (
-                _normalizar_chave(chave) not in {"epoch", "timestamp"}
-                and _telefone_br_compacto_valido(str(valor))
-            )
-        )
+        and parece_numero_de_cartao(str(valor))
+    ):
+        raise ValueError("cassete contém PAN em campo estruturado")
+
+
+def _sanitizar_valor(valor: Any, *, chave: str = "", texto_livre: bool) -> Any:
+    """Sanitiza um escalar segundo o campo que o contém, sem perder tipos públicos."""
+    if chave and _chave_de_credencial(chave):
+        return "<redigido>"
+    if isinstance(valor, dict):
+        return sanitizar(valor)
+    if isinstance(valor, (list, tuple)):
+        return [_sanitizar_valor(item, texto_livre=texto_livre) for item in valor]
+    if isinstance(valor, str):
+        return _sanitizar_texto(valor, texto_livre=texto_livre)
+    if (
+        texto_livre
+        and isinstance(valor, int)
+        and not isinstance(valor, bool)
+        and valor >= 0
+        and parece_numero_de_cartao(str(valor))
     ):
         return "<redigido>"
-    if isinstance(valor, str):
-        texto = _sanitizar_multipart(valor)
-        texto = _sanitizar_json_embutido(texto)
-        texto = _PORTADOR.sub(_sanitizar_portador, texto)
-        texto = _PROPRIEDADE_JSON_SENSIVEL.sub(
-            lambda match: f'{match.group("chave")}"<redigido>"', texto
-        )
-        texto = _DIGEST_RESPONSE.sub(r"\1<redigido>", texto)
+    return valor
+
+
+def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
+    """Redige credenciais em toda string e PII/cartões somente quando é texto livre."""
+    texto = _sanitizar_multipart(valor)
+    texto = _sanitizar_json_embutido(texto)
+    texto = _PORTADOR.sub(_sanitizar_portador, texto)
+    texto = _PROPRIEDADE_JSON_SENSIVEL.sub(
+        lambda match: f'{match.group("chave")}"<redigido>"', texto
+    )
+    texto = _DIGEST_RESPONSE.sub(r"\1<redigido>", texto)
+    texto = _TOKENS_SECRET.sub("<redigido>", texto)
+    texto = _URL_EM_TEXTO.sub(_sanitizar_url_embutida, texto)
+    texto = _ATRIBUICAO_SENSIVEL.sub(_sanitizar_atribuicao, texto)
+    if texto_livre:
         texto = _WAMID.sub("<redigido>", texto)
-        texto = _TOKENS_SECRET.sub("<redigido>", texto)
-        texto = _URL_EM_TEXTO.sub(_sanitizar_url_embutida, texto)
-        texto = _ATRIBUICAO_SENSIVEL.sub(_sanitizar_atribuicao, texto)
-        texto = _redigir_pans(texto)
+        texto = redigir_cartoes(texto).replace("<cartao-redigido>", "<redigido>")
         texto = _redigir_documentos(texto)
         texto = _CEP_FORMATO.sub("<redigido>", texto)
         texto = _IPV4.sub("<redigido>", texto)
@@ -313,8 +423,8 @@ def sanitizar(valor: Any, *, chave: str = "") -> Any:
         texto = _TELEFONE_BR_COMPACTO.sub(_redigir_telefone_br, texto)
         texto = _TELEFONE_SEM_MAIS_ROTULADO.sub(r"\g<rotulo><redigido>", texto)
         texto = _EMAIL_CODIFICADO.sub("<redigido>", texto)
-        return _EMAIL.sub("<redigido>", texto)
-    return valor
+        texto = _EMAIL.sub("<redigido>", texto)
+    return texto
 
 
 def _sanitizar_json_embutido(texto: str, *, profundidade: int = 0) -> str:
@@ -525,7 +635,7 @@ def sanitizar_url(url: str) -> str:
             _EMAIL.search(decodificado)
             or _TELEFONE.search(decodificado)
             or _tem_telefone_br(decodificado)
-            or _intervalos_pan(decodificado)
+            or contem_cartao(decodificado)
         )
         e_opaco = bool(_SEGMENTO_OPACO.fullmatch(decodificado))
         chave_sensivel = _chave_url_restrita(decodificado)
@@ -543,27 +653,6 @@ def sanitizar_url(url: str) -> str:
             caminho_seguro.append(_MARCADOR_URL)
     caminho = "/".join(caminho_seguro)
     return urlunsplit((partes.scheme, hostname, caminho, urlencode(query), ""))
-
-
-def _pan_valido(candidato: str) -> bool:
-    """Reconhece PANs de 13 a 19 dígitos pelo checksum Luhn."""
-    digitos = re.sub(r"\D", "", candidato)
-    if not 13 <= len(digitos) <= 19:
-        return False
-    soma = 0
-    paridade = len(digitos) % 2
-    for indice, digito in enumerate(digitos):
-        valor = int(digito)
-        if indice % 2 == paridade:
-            valor *= 2
-            if valor > 9:
-                valor -= 9
-        soma += valor
-    return soma % 10 == 0
-
-
-def _documento_valido(candidato: str) -> bool:
-    return _cpf_valido(candidato) or _cnpj_valido(candidato)
 
 
 def _cpf_valido(candidato: str) -> bool:
@@ -632,37 +721,6 @@ def _redigir_documentos(texto: str) -> str:
         lambda encontro: "<redigido>" if _cnpj_valido(encontro.group(0)) else encontro.group(0),
         texto,
     )
-
-
-def _intervalos_pan(texto: str) -> list[tuple[int, int]]:
-    """Encontra PANs válidos sobrepostos e une as faixas para não deixar dígitos parciais."""
-    faixas: list[tuple[int, int]] = []
-    for inicio in range(len(texto)):
-        if inicio and texto[inicio - 1].isdigit():
-            continue
-        candidato = _PAN_CANDIDATO.match(texto, inicio)
-        if candidato is not None and _pan_valido(candidato.group(0)):
-            fim = candidato.end()
-            if faixas and inicio <= faixas[-1][1]:
-                anterior, fim_anterior = faixas[-1]
-                faixas[-1] = (anterior, max(fim_anterior, fim))
-            else:
-                faixas.append((inicio, fim))
-    return faixas
-
-
-def _redigir_pans(texto: str) -> str:
-    """Redige PANs válidos sem perder candidatos que se sobrepõem a números adjacentes."""
-    faixas = _intervalos_pan(texto)
-    if not faixas:
-        return texto
-    partes: list[str] = []
-    inicio = 0
-    for inicio_pan, fim_pan in faixas:
-        partes.extend((texto[inicio:inicio_pan], "<redigido>"))
-        inicio = fim_pan
-    partes.append(texto[inicio:])
-    return "".join(partes)
 
 
 def _canonico(valor: Any) -> str:
