@@ -11,9 +11,10 @@ sanitização também ocorre ao construir um cassete diretamente e ao carregar u
 Valores identificados como e-mail, telefone ou credencial em segmentos de caminho também são
 redigidos. IDs opacos que parecem UUIDs e segmentos longos aleatórios são redigidos em URLs;
 PANs com 13 a 19 dígitos são redigidos quando passam pelo checksum Luhn, inclusive em inteiros,
-strings com separadores e conteúdo em que venham precedidos de `PAN`. Números longos que não
-passam no checksum continuam intactos; identificadores curtos ou formatos desconhecidos ainda
-podem exigir anonimização manual.
+strings com espaços repetidos, NBSP, tabulações, quebras de linha, hífen ou ponto e conteúdo em que
+venham precedidos de `PAN`. Candidatos Luhn sobrepostos não deixam parte do cartão visível. Números
+longos que não passam no checksum continuam intactos; identificadores curtos ou formatos
+desconhecidos ainda podem exigir anonimização manual.
 salvar(Path(...)) grava um cassete JSON v2; abrir(...) continua aceitando cassetes v1, que recebem
 o contexto legado default. abrir(...) e reproduzir(...) resolvem as chamadas de teste sem rede.
 Cada resposta só pode ser consumida uma vez.

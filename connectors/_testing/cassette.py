@@ -49,7 +49,7 @@ _CHAVES_URL_SENSIVEIS_EXATAS = frozenset(
     {"sig", "code", "auth_code", "oauth_code", "authorization_code", "verification_code"}
 )
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
-_PAN_CANDIDATO = re.compile(r"(?<!\d)(?:\d[ .-]?){12,18}\d(?!\d)")
+_PAN_CANDIDATO = re.compile(r"(?<!\d)(?:\d[\s.-]*){12,18}\d(?!\d)")
 _TELEFONE = re.compile(
     r"(?<!\w)(?:\+\d{10,15}|(?:\+\d{1,3}[ .-]?)?"
     r"(?:\(?\d{2,3}\)?[ .-]?)\d{4,5}[ .-]\d{4})(?!\w)"
@@ -127,7 +127,7 @@ def sanitizar(valor: Any, *, chave: str = "") -> Any:
         )
         texto = _TOKENS_SECRET.sub("<redigido>", texto)
         texto = _URL_EM_TEXTO.sub(_sanitizar_url_embutida, texto)
-        texto = _PAN_CANDIDATO.sub(_redigir_pan, texto)
+        texto = _redigir_pans(texto)
         texto = _TELEFONE.sub("<redigido>", texto)
         texto = _TELEFONE_BR_COMPACTO.sub("<redigido>", texto)
         return _EMAIL.sub("<redigido>", texto)
@@ -226,7 +226,7 @@ def sanitizar_url(url: str) -> str:
             _EMAIL.search(decodificado)
             or _TELEFONE.search(decodificado)
             or _TELEFONE_BR_COMPACTO.search(decodificado)
-            or any(_pan_valido(item.group(0)) for item in _PAN_CANDIDATO.finditer(decodificado))
+            or _intervalos_pan(decodificado)
         )
         e_opaco = bool(_SEGMENTO_OPACO.fullmatch(decodificado))
         chave_sensivel = _chave_url_restrita(decodificado)
@@ -263,9 +263,35 @@ def _pan_valido(candidato: str) -> bool:
     return soma % 10 == 0
 
 
-def _redigir_pan(encontro: re.Match[str]) -> str:
-    """Redige apenas sequências plausíveis pelo tamanho e checksum de PAN."""
-    return "<redigido>" if _pan_valido(encontro.group(0)) else encontro.group(0)
+def _intervalos_pan(texto: str) -> list[tuple[int, int]]:
+    """Encontra PANs válidos sobrepostos e une as faixas para não deixar dígitos parciais."""
+    faixas: list[tuple[int, int]] = []
+    for inicio in range(len(texto)):
+        if inicio and texto[inicio - 1].isdigit():
+            continue
+        candidato = _PAN_CANDIDATO.match(texto, inicio)
+        if candidato is not None and _pan_valido(candidato.group(0)):
+            fim = candidato.end()
+            if faixas and inicio <= faixas[-1][1]:
+                anterior, fim_anterior = faixas[-1]
+                faixas[-1] = (anterior, max(fim_anterior, fim))
+            else:
+                faixas.append((inicio, fim))
+    return faixas
+
+
+def _redigir_pans(texto: str) -> str:
+    """Redige PANs válidos sem perder candidatos que se sobrepõem a números adjacentes."""
+    faixas = _intervalos_pan(texto)
+    if not faixas:
+        return texto
+    partes: list[str] = []
+    inicio = 0
+    for inicio_pan, fim_pan in faixas:
+        partes.extend((texto[inicio:inicio_pan], "<redigido>"))
+        inicio = fim_pan
+    partes.append(texto[inicio:])
+    return "".join(partes)
 
 
 def _canonico(valor: Any) -> str:

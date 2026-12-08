@@ -388,15 +388,24 @@ def test_sig_em_url_direta_texto_e_cabecalho_de_redirecionamento(tmp_path: Path)
 @pytest.mark.parametrize("comprimento", [13, 16, 19])
 def test_redige_pan_valido_contiguo_e_com_separadores(comprimento: int) -> None:
     pan = _pan_sintetico(comprimento)
-    separador = {13: " ", 16: "-", 19: "."}[comprimento]
-    formatado = separador.join(
-        pan[indice : indice + 4] for indice in range(0, len(pan), 4)
-    )
+    grupos = [pan[indice : indice + 4] for indice in range(0, len(pan), 4)]
 
     assert sanitizar(pan) == "<redigido>"
     assert sanitizar(f"PAN{pan}") == "PAN<redigido>"
-    assert sanitizar(f"PAN: {formatado}") == "PAN: <redigido>"
     assert sanitizar(int(pan)) == "<redigido>"
+    for separador in (" ", "  ", "\u00a0", "\t", "\n", "-", "."):
+        formatado = separador.join(grupos)
+        assert sanitizar(f"PAN: {formatado}") == "PAN: <redigido>"
+
+
+def test_pan_sobreposto_a_prefixo_numerico_nao_deixa_digitos_visiveis() -> None:
+    pan = _pan_sintetico(16)
+    formatado = "  ".join(pan[indice : indice + 4] for indice in range(0, len(pan), 4))
+    resultado = sanitizar(f"20000 {formatado}")
+
+    digitos_restantes = "".join(caractere for caractere in resultado if caractere.isdigit())
+    assert digitos_restantes in {"", "20000"}
+    assert "<redigido>" in resultado
 
 
 def test_pan_nao_fica_em_memoria_arquivo_ou_replay(tmp_path: Path) -> None:

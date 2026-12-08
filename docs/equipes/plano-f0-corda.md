@@ -507,7 +507,8 @@ Escopo: `connectors/_testing/cassette.py`, testes do kit e README. A redação d
 no PR #19, que também resolve a parte correspondente da issue #15; não replique essa mudança.
 Use somente dados sintéticos nos testes. Não importe nem altere módulos do core ou de contracts.
 
-Aceite: detectar PAN válido de 13 a 19 dígitos, com ou sem separadores, usando checksum Luhn;
+Aceite: detectar PAN válido de 13 a 19 dígitos, com espaços repetidos, NBSP, tabulação, quebra de
+linha, hífen ou ponto, usando checksum Luhn; candidatos sobrepostos não deixam dígitos do cartão;
 tratar inteiros e strings (inclusive PAN precedido por `PAN`), estruturas aninhadas, corpo de
 requisição e de resposta; sanitizar antes de reter e novamente antes de salvar; comprovar no ciclo
 registrar → salvar → abrir → reproduzir que o valor não aparece na estrutura nem no JSON. Preservar
