@@ -9,33 +9,60 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 
-_CAMPOS_RESTRITOS = re.compile(
-    r"(?:authorization|cookie|token|secret|password|senha|email|e-mail|phone|telefone|"
-    r"api.?key|signature|credential|address|endereco|endereço|cpf|cnpj|name|nome|"
-    r"customer|cliente|recipient|recebedor)",
-    re.IGNORECASE,
+_SEGMENTOS_RESTRITOS = frozenset(
+    {
+        "authorization",
+        "cookie",
+        "token",
+        "secret",
+        "password",
+        "senha",
+        "email",
+        "phone",
+        "telefone",
+        "api_key",
+        "key",
+        "signature",
+        "sig",
+        "credential",
+        "address",
+        "endereco",
+        "endereço",
+        "cpf",
+        "cnpj",
+        "name",
+        "nome",
+        "customer",
+        "cliente",
+        "recipient",
+        "recebedor",
+    }
+)
+_CHAVES_URL_SENSIVEIS_EXATAS = frozenset(
+    {"sig", "code", "auth_code", "oauth_code", "authorization_code", "verification_code"}
 )
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
-_TELEFONE = re.compile(r"(?<!\w)(?:\+?\d[\d ().-]{7,}\d)(?!\w)")
+_TELEFONE = re.compile(
+    r"(?<!\w)(?:\+\d{10,15}|(?:\+\d{1,3}[ .-]?)?"
+    r"(?:\(?\d{2,3}\)?[ .-]?)?\d{4,5}[ .-]\d{4})(?!\w)"
+)
+_TELEFONE_BR_COMPACTO = re.compile(r"(?<!\d)(?:55)?[1-9][0-9]9[0-9]{8}(?!\d)")
 _PORTADOR = re.compile(
-    r"\b(?P<tipo>Bearer|Basic)(?P<espaco>\s+)[A-Za-z0-9._~+/=-]+",
+    r"\b(?P<tipo>Bearer|Basic)(?P<espaco>\s+)(?P<token>[A-Za-z0-9._~+/=-]+)",
     re.IGNORECASE,
 )
 _TOKENS_SECRET = re.compile(
     r"\b(?:sk_(?:live|test)_|rk_(?:live|test)_|sk-proj-|sk-ant-api\d+-|whsec_|"
-    r"xox[baprs]-|gh[pousr]_|glpat-)[A-Za-z0-9_-]{8,}\b",
+    r"xox[baprs]-|gh[pousr]_|glpat-|github_pat_|AKIA|sk-)[A-Za-z0-9_-]{4,}\b|"
+    r"\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\b",
     re.IGNORECASE,
 )
-_CAMPOS_URL_RESTRITOS = re.compile(
-    r"(?:token|secret|password|senha|key|auth|signature|credential|email|phone|telefone|"
-    r"cpf|cnpj|address|name|contact|customer|cliente|recipient|recebedor|user|tenant|inbox)",
-    re.IGNORECASE,
-)
+_SEGMENTOS_URL_RESTRITOS = frozenset({"auth", "contact", "user", "tenant", "inbox"})
 _PARAMETRO_SENSIVEL_EM_CAMINHO = re.compile(r"^(?P<chave>[^=:]+)(?P<separador>=|:)(?P<valor>.*)$")
 _SEGMENTO_OPACO = re.compile(
     r"^(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|[A-Za-z0-9._~-]{32,})$",
@@ -48,6 +75,17 @@ _URL_EM_TEXTO = re.compile(
 )
 _PONTUACAO_FINAL_URL = ".,;:!?)]}"
 _MARCADOR_URL = quote("<redigido>", safe="")
+_ATRIBUICAO_SENSIVEL = re.compile(
+    r"(?P<chave>(?<![A-Za-z0-9_-])(?:access[_-]?token|token|secret|password|senha|api[_-]?key|key|"
+    r"authorization|credential|signature|sig|code)(?![A-Za-z0-9_-]))(?P<sep>\s*[=:]\s*)"
+    r"(?P<aspas>[\"']?)(?P<valor>[^\s,;&\"']+)(?P=aspas)",
+    re.IGNORECASE,
+)
+_PROPRIEDADE_JSON_SENSIVEL = re.compile(
+    r'(?P<chave>"(?:access[_-]?token|token|secret|password|senha|api[_-]?key|key|'
+    r'authorization|credential|signature|sig|code)"\s*:\s*)"(?P<valor>(?:\\.|[^"\\])*)"',
+    re.IGNORECASE,
+)
 
 
 def sanitizar(valor: Any, *, chave: str = "") -> Any:
@@ -56,7 +94,7 @@ def sanitizar(valor: Any, *, chave: str = "") -> Any:
     Campos com nomes sensíveis são substituídos por marcadores estáveis. Strings restantes passam
     por filtros de e-mail e telefone; para conteúdo livre, use um marcador explícito no teste.
     """
-    if chave and _CAMPOS_RESTRITOS.search(chave):
+    if chave and _chave_restrita(chave):
         return "<redigido>"
     if isinstance(valor, dict):
         return {str(k): sanitizar(v, chave=str(k)) for k, v in valor.items()}
@@ -65,11 +103,71 @@ def sanitizar(valor: Any, *, chave: str = "") -> Any:
     if isinstance(valor, tuple):
         return [sanitizar(item) for item in valor]
     if isinstance(valor, str):
-        texto = _URL_EM_TEXTO.sub(_sanitizar_url_embutida, valor)
-        texto = _PORTADOR.sub(lambda match: f"{match.group('tipo')} <redigido>", texto)
+        texto = _sanitizar_json_embutido(valor)
+        texto = _PORTADOR.sub(_sanitizar_portador, texto)
+        texto = _PROPRIEDADE_JSON_SENSIVEL.sub(
+            lambda match: f'{match.group("chave")}"<redigido>"', texto
+        )
+        texto = _ATRIBUICAO_SENSIVEL.sub(
+            lambda match: (
+                f"{match.group('chave')}{match.group('sep')}"
+                f"{match.group('aspas')}<redigido>{match.group('aspas')}"
+            ),
+            texto,
+        )
         texto = _TOKENS_SECRET.sub("<redigido>", texto)
-        return _TELEFONE.sub("<redigido>", _EMAIL.sub("<redigido>", texto))
+        texto = _URL_EM_TEXTO.sub(_sanitizar_url_embutida, texto)
+        texto = _TELEFONE.sub("<redigido>", texto)
+        texto = _TELEFONE_BR_COMPACTO.sub("<redigido>", texto)
+        return _EMAIL.sub("<redigido>", texto)
     return valor
+
+
+def _sanitizar_json_embutido(texto: str) -> str:
+    """Sanitiza JSON inteiro serializado dentro de uma string sem guardar seus valores."""
+    try:
+        documento = json.loads(texto)
+    except (json.JSONDecodeError, TypeError):
+        return texto
+    if not isinstance(documento, (dict, list)):
+        return texto
+    return json.dumps(sanitizar(documento), ensure_ascii=False, separators=(",", ":"))
+
+
+def _sanitizar_portador(encontro: re.Match[str]) -> str:
+    """Redige credenciais prováveis sem transformar palavras em inglês em token."""
+    token = encontro.group("token")
+    parece_credencial = len(token) >= 16 or any(not char.isalpha() for char in token)
+    if parece_credencial:
+        return f"{encontro.group('tipo')}{encontro.group('espaco')}<redigido>"
+    return encontro.group(0)
+
+
+def _palavras_da_chave(chave: str) -> set[str]:
+    """Divide nomes snake_case, kebab-case e camelCase em palavras exatas."""
+    normalizada = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", chave)
+    return {palavra.casefold() for palavra in re.findall(r"[A-Za-zÀ-ÿ0-9]+", normalizada)}
+
+
+def _chave_restrita(chave: str) -> bool:
+    palavras = _palavras_da_chave(chave)
+    normalizada = chave.casefold().replace("-", "_")
+    compacta = re.sub(r"[^a-z]", "", normalizada)
+    return (
+        bool(palavras & _SEGMENTOS_RESTRITOS)
+        or compacta in {"apikey", "email"}
+        or normalizada in _CHAVES_URL_SENSIVEIS_EXATAS
+    )
+
+
+def _chave_url_restrita(chave: str) -> bool:
+    normalizada = chave.casefold().replace("-", "_")
+    palavras = _palavras_da_chave(chave)
+    return (
+        _chave_restrita(chave)
+        or normalizada in _CHAVES_URL_SENSIVEIS_EXATAS
+        or bool(palavras & _SEGMENTOS_URL_RESTRITOS)
+    )
 
 
 def _sanitizar_url_embutida(encontro: re.Match[str]) -> str:
@@ -91,7 +189,7 @@ def sanitizar_url(url: str) -> str:
     query = [
         (
             chave,
-            "<redigido>" if _CAMPOS_URL_RESTRITOS.search(chave) else sanitizar(valor),
+            "<redigido>" if _chave_url_restrita(chave) else sanitizar(valor),
         )
         for chave, valor in parse_qsl(partes.query, keep_blank_values=True)
     ]
@@ -101,13 +199,17 @@ def sanitizar_url(url: str) -> str:
     for segmento in segmentos:
         decodificado = unquote(segmento)
         parametro = _PARAMETRO_SENSIVEL_EM_CAMINHO.fullmatch(decodificado)
-        tem_pii = _EMAIL.search(decodificado) or _TELEFONE.search(decodificado)
+        tem_pii = (
+            _EMAIL.search(decodificado)
+            or _TELEFONE.search(decodificado)
+            or _TELEFONE_BR_COMPACTO.search(decodificado)
+        )
         e_opaco = bool(_SEGMENTO_OPACO.fullmatch(decodificado))
-        chave_sensivel = bool(_CAMPOS_URL_RESTRITOS.search(decodificado))
-        if redigir_proximo or tem_pii or e_opaco:
+        chave_sensivel = _chave_url_restrita(decodificado)
+        if redigir_proximo or tem_pii or e_opaco or _TOKENS_SECRET.search(decodificado):
             caminho_seguro.append(_MARCADOR_URL)
             redigir_proximo = chave_sensivel
-        elif parametro is not None and _CAMPOS_URL_RESTRITOS.search(parametro.group("chave")):
+        elif parametro is not None and _chave_url_restrita(parametro.group("chave")):
             chave = quote(parametro.group("chave"), safe="")
             separador = quote(parametro.group("separador"), safe="")
             caminho_seguro.append(f"{chave}{separador}{_MARCADOR_URL}")
@@ -143,7 +245,7 @@ class CasseteHTTP:
     VERSAO = 2
 
     def __init__(self, respostas: list[RespostaGravada] | None = None) -> None:
-        self._respostas = list(respostas or [])
+        self._respostas = [_sanitizar_resposta(resposta) for resposta in (respostas or [])]
         self._consumidas: set[int] = set()
 
     @classmethod
@@ -168,18 +270,20 @@ class CasseteHTTP:
         """Acrescenta uma resposta capturada do sandbox após sanitizar todo o conteúdo."""
         _validar_contexto(contexto)
         cabecalhos_seguros = {
-            nome: "<redigido>" if _CAMPOS_RESTRITOS.search(nome) else str(valor)
+            nome: "<redigido>" if _chave_restrita(nome) else str(valor)
             for nome, valor in cabecalhos.items()
         }
         self._respostas.append(
-            RespostaGravada(
-                metodo=metodo.upper(),
-                url=sanitizar_url(url),
-                corpo_requisicao=sanitizar(corpo_requisicao),
-                status=status,
-                cabecalhos=sanitizar(cabecalhos_seguros),
-                corpo_resposta=sanitizar(corpo_resposta),
-                contexto=contexto,
+            _sanitizar_resposta(
+                RespostaGravada(
+                    metodo=metodo,
+                    url=url,
+                    corpo_requisicao=corpo_requisicao,
+                    status=status,
+                    cabecalhos=cabecalhos_seguros,
+                    corpo_resposta=corpo_resposta,
+                    contexto=contexto,
+                )
             )
         )
 
@@ -228,9 +332,27 @@ def _validar_contexto(contexto: str) -> None:
     ):
         raise ValueError("contexto deve ser um rótulo público simples de até 64 caracteres")
     if (
-        _CAMPOS_RESTRITOS.search(contexto)
+        _chave_restrita(contexto)
         or _EMAIL.search(contexto)
         or _TELEFONE.search(contexto)
+        or _TELEFONE_BR_COMPACTO.search(contexto)
         or _SEGMENTO_OPACO.fullmatch(contexto)
     ):
         raise ValueError("contexto não pode conter PII nem termos de credencial")
+
+
+def _sanitizar_resposta(resposta: RespostaGravada) -> RespostaGravada:
+    """Sanitiza também respostas construídas diretamente ou lidas de cassete legado."""
+    _validar_contexto(resposta.contexto)
+    cabecalhos = {
+        nome: "<redigido>" if _chave_restrita(nome) else str(valor)
+        for nome, valor in resposta.cabecalhos.items()
+    }
+    return replace(
+        resposta,
+        metodo=resposta.metodo.upper(),
+        url=sanitizar_url(resposta.url),
+        corpo_requisicao=sanitizar(resposta.corpo_requisicao),
+        cabecalhos=sanitizar(cabecalhos),
+        corpo_resposta=sanitizar(resposta.corpo_resposta),
+    )

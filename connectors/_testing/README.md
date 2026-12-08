@@ -6,10 +6,11 @@ kit.
 ## Fixtures HTTP sem rede
 
 CasseteHTTP.registrar(...) captura a resposta recebida em sandbox e sanitiza cabeçalhos, URLs
-inteiras (inclusive URLs embutidas em texto/JSON) e objetos JSON antes de manter os dados. Valores
-identificados como e-mail, telefone ou credencial em segmentos de caminho também são redigidos.
-IDs opacos que parecem UUIDs e segmentos longos aleatórios são redigidos; identificadores curtos ou
-formatos desconhecidos ainda podem exigir anonimização manual.
+inteiras (inclusive URLs embutidas em texto/JSON) e objetos JSON antes de manter os dados. A
+sanitização também ocorre ao construir um cassete diretamente e ao carregar um cassete legado.
+Valores identificados como e-mail, telefone ou credencial em segmentos de caminho também são
+redigidos. IDs opacos que parecem UUIDs e segmentos longos aleatórios são redigidos em URLs;
+identificadores curtos ou formatos desconhecidos ainda podem exigir anonimização manual.
 salvar(Path(...)) grava um cassete JSON v2; abrir(...) continua aceitando cassetes v1, que recebem
 o contexto legado default. abrir(...) e reproduzir(...) resolvem as chamadas de teste sem rede.
 Cada resposta só pode ser consumida uma vez.
@@ -20,10 +21,11 @@ respostas de cenários/escopos diferentes colidam. Não use token, identificador
 telefone ou qualquer dado privado nesse rótulo; a API recusa formatos óbvios de PII e termos de
 credenciais, mas a pessoa que escreve o teste ainda precisa escolher um rótulo público.
 
-Revise o arquivo gerado antes de adicioná-lo ao repositório. Conteúdo livre também redige
-credenciais Bearer/Basic e prefixos conhecidos de tokens de API (Stripe, GitHub, Slack e assinaturas
-de webhook). Segredos arbitrários fora desses formatos, além de IDs curtos ou formatos não
-reconhecidos, não podem ser descobertos automaticamente; substitua-os por marcadores sintéticos.
+Revise o arquivo gerado antes de adicioná-lo ao repositório. Conteúdo livre também redige atribuições
+como `token=...`, valores JSON sob chaves sensíveis, credenciais Bearer/Basic prováveis, JWT e
+prefixos conhecidos de tokens (Stripe, GitHub, Slack, GitLab e AWS). Números soltos e UUIDs em texto
+livre são preservados para evitar falsos positivos. Segredos arbitrários fora desses formatos ainda
+podem exigir anonimização manual; substitua-os por marcadores sintéticos.
 
 ## Suíte reutilizável
 

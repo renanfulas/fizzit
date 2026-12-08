@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from connectors._testing import CasseteHTTP
+from connectors._testing import CasseteHTTP, RespostaGravada, sanitizar
 
 
 def test_gravacao_remove_dados_pessoais_e_credenciais(tmp_path: Path) -> None:
@@ -248,8 +248,122 @@ def test_sanitiza_tokens_conhecidos_em_texto_livre_antes_de_salvar(tmp_path: Pat
     texto_salvo = caminho.read_text(encoding="utf-8")
     for segredo in (bearer_valor, stripe_valor, github_valor, webhook_valor):
         assert segredo not in texto_salvo
-    assert "Bearer <redigido>" in texto_salvo
+    assert "Authorization: <redigido>" in texto_salvo
     assert texto_salvo.count("<redigido>") >= 8
+
+
+def test_sanitiza_credenciais_em_atribuicoes_json_e_tokens_adicionais() -> None:
+    jwt = (
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0."
+        "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+    )
+    valores_secretos = [
+        "token=abc123secret",
+        '{"password": "senha-ficticia", "event": "message.created"}',
+        "AKIAIOSFODNN7EXAMPLE",
+        "github_pat_abcdefghijklmnopqrstuvwxyz1234567890",
+        jwt,
+        "sk-abcdefghijklmnopqrstuvwxyz123456",
+    ]
+    texto = sanitizar(" | ".join(valores_secretos))
+
+    for segredo in valores_secretos:
+        assert segredo not in texto
+    assert '"password": "<redigido>"' in texto
+    assert '"event": "message.created"' in texto
+
+
+def test_sanitiza_sig_code_e_segredo_curto_no_caminho(tmp_path: Path) -> None:
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="api-publica",
+        metodo="GET",
+        url=(
+            "https://sandbox.example.com/v1/sk_live_ab12/items?sig=assinatura&code=autorizacao"
+            "&error_code=400&product_code=sku-ficticio&design=publico&limit=2"
+        ),
+        corpo_requisicao=None,
+        status=200,
+        cabecalhos={},
+        corpo_resposta={},
+    )
+    caminho = tmp_path / "short-secret.json"
+    cassete.salvar(caminho)
+    texto = caminho.read_text(encoding="utf-8")
+
+    for segredo in ("sk_live_ab12", "assinatura", "autorizacao"):
+        assert segredo not in texto
+    assert "sig=%3Credigido%3E" in texto
+    assert "code=%3Credigido%3E" in texto
+    assert "error_code=400" in texto
+    assert "product_code=sku-ficticio" in texto
+    assert "design=publico" in texto
+    assert "limit=2" in texto
+
+
+def test_sig_code_exatos_nao_redigem_campos_de_conteudo() -> None:
+    resultado = sanitizar(
+        {"sig": "assinatura", "code": "codigo-secreto", "error_code": 400, "product_code": "sku"}
+    )
+
+    assert resultado == {
+        "sig": "<redigido>",
+        "code": "<redigido>",
+        "error_code": 400,
+        "product_code": "sku",
+    }
+
+
+def test_sanitiza_construtor_publico_antes_de_salvar(tmp_path: Path) -> None:
+    segredo = "Bearer token-construtor-secreto"
+    cassete = CasseteHTTP(
+        [
+            RespostaGravada(
+                metodo="GET",
+                url="https://sandbox.example.com/v1/items?access_token=secreto-query",
+                corpo_requisicao={"token": "secreto-request"},
+                status=200,
+                cabecalhos={"X-Debug": segredo, "Authorization": segredo},
+                corpo_resposta={"message": segredo},
+                contexto="api-publica",
+            )
+        ]
+    )
+    caminho = tmp_path / "constructor.json"
+    cassete.salvar(caminho)
+    texto = caminho.read_text(encoding="utf-8")
+
+    for valor in (segredo, "secreto-query", "secreto-request"):
+        assert valor not in texto
+    assert "<redigido>" in texto
+
+
+def test_nao_redige_prosa_numeros_soltos_ou_uuid_parcialmente() -> None:
+    prosa = "Basic information about the order; a bearer bond was mentioned."
+    timestamp = "1733659876"
+    coordenadas = "37.7749, -122.4194"
+    uuid = "123e4567-e89b-12d3-a456-426614174000"
+
+    resultado = sanitizar(f"{prosa} timestamp={timestamp} coordenadas={coordenadas} id={uuid}")
+
+    assert prosa in resultado
+    assert timestamp in resultado
+    assert coordenadas in resultado
+    assert uuid in resultado
+
+
+def test_redige_numero_em_formato_de_telefone_sem_redigir_epoch() -> None:
+    epoch = "1733659876"
+    telefone = "+5511999990000"
+    telefone_br_compacto = "11999990000"
+
+    resultado = sanitizar(f"epoch={epoch} telefone={telefone} celular={telefone_br_compacto}")
+
+    assert epoch in resultado
+    assert telefone not in resultado
+    assert telefone_br_compacto not in resultado
+    assert "telefone=<redigido>" in resultado
+    assert "celular=<redigido>" in resultado
 
 
 def test_contexto_isola_respostas_de_escopos_diferentes() -> None:
