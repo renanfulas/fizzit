@@ -49,7 +49,7 @@ _CHAVES_URL_SENSIVEIS_EXATAS = frozenset(
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
 _TELEFONE = re.compile(
     r"(?<!\w)(?:\+\d{10,15}|(?:\+\d{1,3}[ .-]?)?"
-    r"(?:\(?\d{2,3}\)?[ .-]?)?\d{4,5}[ .-]\d{4})(?!\w)"
+    r"(?:\(?\d{2,3}\)?[ .-]?)\d{4,5}[ .-]\d{4})(?!\w)"
 )
 _TELEFONE_BR_COMPACTO = re.compile(r"(?<!\d)(?:55)?[1-9][0-9]9[0-9]{8}(?!\d)")
 _PORTADOR = re.compile(
@@ -137,7 +137,13 @@ def _sanitizar_json_embutido(texto: str) -> str:
 def _sanitizar_portador(encontro: re.Match[str]) -> str:
     """Redige credenciais prováveis sem transformar palavras em inglês em token."""
     token = encontro.group("token")
-    parece_credencial = len(token) >= 16 or any(not char.isalpha() for char in token)
+    prefixo = encontro.string[: encontro.start()]
+    contexto_autorizacao = re.search(r"\bAuthorization\s+failed\s*:\s*$", prefixo, re.IGNORECASE)
+    parece_credencial = (
+        len(token) >= 16
+        or any(not char.isalpha() for char in token)
+        or contexto_autorizacao is not None
+    )
     if parece_credencial:
         return f"{encontro.group('tipo')}{encontro.group('espaco')}<redigido>"
     return encontro.group(0)
@@ -149,9 +155,15 @@ def _palavras_da_chave(chave: str) -> set[str]:
     return {palavra.casefold() for palavra in re.findall(r"[A-Za-zÀ-ÿ0-9]+", normalizada)}
 
 
+def _normalizar_chave(chave: str) -> str:
+    """Normaliza camelCase e separadores para comparar nomes sensíveis completos."""
+    com_separadores = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", chave)
+    return re.sub(r"[-\s]+", "_", com_separadores).casefold()
+
+
 def _chave_restrita(chave: str) -> bool:
     palavras = _palavras_da_chave(chave)
-    normalizada = chave.casefold().replace("-", "_")
+    normalizada = _normalizar_chave(chave)
     compacta = re.sub(r"[^a-z]", "", normalizada)
     return (
         bool(palavras & _SEGMENTOS_RESTRITOS)
@@ -161,7 +173,7 @@ def _chave_restrita(chave: str) -> bool:
 
 
 def _chave_url_restrita(chave: str) -> bool:
-    normalizada = chave.casefold().replace("-", "_")
+    normalizada = _normalizar_chave(chave)
     palavras = _palavras_da_chave(chave)
     return (
         _chave_restrita(chave)

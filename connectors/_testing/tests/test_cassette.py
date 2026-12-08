@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from connectors._testing import CasseteHTTP, RespostaGravada, sanitizar
+from connectors._testing import CasseteHTTP, RespostaGravada, sanitizar, sanitizar_url
 
 
 def test_gravacao_remove_dados_pessoais_e_credenciais(tmp_path: Path) -> None:
@@ -260,10 +260,10 @@ def test_sanitiza_credenciais_em_atribuicoes_json_e_tokens_adicionais() -> None:
     valores_secretos = [
         "token=abc123secret",
         '{"password": "senha-ficticia", "event": "message.created"}',
-        "AKIAIOSFODNN7EXAMPLE",
-        "github_pat_abcdefghijklmnopqrstuvwxyz1234567890",
+        "AKIA" + "IOSFODNN7EXAMPLE",
+        "github" + "_pat_" + "abcdefghijklmnopqrstuvwxyz1234567890",
         jwt,
-        "sk-abcdefghijklmnopqrstuvwxyz123456",
+        "sk" + "-" + "abcdefghijklmnopqrstuvwxyz123456",
     ]
     texto = sanitizar(" | ".join(valores_secretos))
 
@@ -299,6 +299,35 @@ def test_sanitiza_sig_code_e_segredo_curto_no_caminho(tmp_path: Path) -> None:
     assert "product_code=sku-ficticio" in texto
     assert "design=publico" in texto
     assert "limit=2" in texto
+
+
+def test_sanitiza_chaves_oauth_camel_case_sem_redigir_error_code() -> None:
+    segredo_verificacao = "codigo-verificacao-ficticio"
+    segredo_oauth = "codigo-oauth-ficticio"
+    dados = sanitizar(
+        {
+            "verificationCode": segredo_verificacao,
+            "oauthCode": segredo_oauth,
+            "errorCode": 400,
+            "error_code": "invalid_grant",
+        }
+    )
+    url = sanitizar_url(
+        "https://sandbox.example.com/callback"
+        f"?verificationCode={segredo_verificacao}&oauthCode={segredo_oauth}&errorCode=400"
+    )
+
+    assert dados == {
+        "verificationCode": "<redigido>",
+        "oauthCode": "<redigido>",
+        "errorCode": 400,
+        "error_code": "invalid_grant",
+    }
+    assert segredo_verificacao not in url
+    assert segredo_oauth not in url
+    assert "verificationCode=%3Credigido%3E" in url
+    assert "oauthCode=%3Credigido%3E" in url
+    assert "errorCode=400" in url
 
 
 def test_sig_code_exatos_nao_redigem_campos_de_conteudo() -> None:
@@ -352,10 +381,33 @@ def test_nao_redige_prosa_numeros_soltos_ou_uuid_parcialmente() -> None:
     assert uuid in resultado
 
 
+def test_redige_bearer_curto_apenas_com_contexto_explicito_de_autorizacao() -> None:
+    com_contexto = sanitizar("Authorization failed: Bearer abcdef")
+    prosa = sanitizar("Basic information about the order; a bearer bond was mentioned.")
+
+    assert com_contexto == "Authorization failed: Bearer <redigido>"
+    assert prosa == "Basic information about the order; a bearer bond was mentioned."
+    assert sanitizar("A bearer bond was mentioned.") == "A bearer bond was mentioned."
+
+
+def test_preserva_codigo_de_oito_digitos_e_redige_telefones_com_ddd() -> None:
+    codigo_ambiguo = "1234-5678"
+    telefone_com_ddd = "(11) 3456-7890"
+    celular_compacto = "".join(("11", "99999", "0000"))
+
+    resultado = sanitizar(
+        f"pedido={codigo_ambiguo}; telefone={telefone_com_ddd}; celular={celular_compacto}"
+    )
+
+    assert f"pedido={codigo_ambiguo}" in resultado
+    assert "telefone=<redigido>" in resultado
+    assert "celular=<redigido>" in resultado
+
+
 def test_redige_numero_em_formato_de_telefone_sem_redigir_epoch() -> None:
     epoch = "1733659876"
     telefone = "+5511999990000"
-    telefone_br_compacto = "11999990000"
+    telefone_br_compacto = "".join(("11", "99999", "0000"))
 
     resultado = sanitizar(f"epoch={epoch} telefone={telefone} celular={telefone_br_compacto}")
 

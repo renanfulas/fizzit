@@ -23,9 +23,13 @@ credenciais, mas a pessoa que escreve o teste ainda precisa escolher um rótulo 
 
 Revise o arquivo gerado antes de adicioná-lo ao repositório. Conteúdo livre também redige atribuições
 como `token=...`, valores JSON sob chaves sensíveis, credenciais Bearer/Basic prováveis, JWT e
-prefixos conhecidos de tokens (Stripe, GitHub, Slack, GitLab e AWS). Números soltos e UUIDs em texto
-livre são preservados para evitar falsos positivos. Segredos arbitrários fora desses formatos ainda
-podem exigir anonimização manual; substitua-os por marcadores sintéticos.
+prefixos conhecidos de tokens (Stripe, GitHub, Slack, GitLab e AWS). Chaves OAuth como
+`verificationCode` e `oauthCode` são reconhecidas em camelCase, snake_case e kebab-case; campos de
+negócio como `errorCode` permanecem intactos. Um Bearer alfabético curto só é redigido quando vem
+após o contexto explícito `Authorization failed:`; expressões como `Basic information` e `bearer
+bond` são preservadas. Números soltos, UUIDs e sequências ambíguas como `1234-5678` ficam intactos;
+números formatados com DDD e celulares brasileiros compactos são redigidos. Segredos arbitrários
+fora desses formatos ainda podem exigir anonimização manual; substitua-os por marcadores sintéticos.
 
 ## Suíte reutilizável
 
