@@ -1,0 +1,64 @@
+# Mapa de donos de pasta. Fonte única para humanos, agentes e para o CI
+# (scripts/check_ownership.py). Uma pasta tem um dono só.
+#
+# Regras de casamento:
+# - O caminho mais específico vence (deploy/chatwoot/ ganha de deploy/).
+# - Caminho terminado em "/" casa a pasta inteira; sem "/" casa o arquivo exato.
+# - Arquivo que não casa com nada pertence ao integrador (equipe claude).
+#
+# Branches: equipe claude usa o prefixo "claude/", equipe codex usa "codex/".
+# Um PR de "codex/..." que toca caminho da equipe claude (ou o contrário) falha no CI.
+
+versao: 1
+
+equipes:
+  claude:
+    descricao: Core, contratos, integração, infraestrutura e evals do core.
+    prefixo_branch: claude/
+    caminhos:
+      - core/
+      - controle/
+      - contracts/
+      - cli/
+      - bootstrap/
+      - tests/
+      - deploy/
+      - evals/core/
+      - migrations/core/
+      - scripts/
+      - .github/
+      - .claude/
+      - docs/decisoes.md
+      - docs/arquitetura/
+      - AGENTS.md
+      - CLAUDE.md
+      - equipes.yaml
+      - pyproject.toml
+      - uv.lock
+      - README.md
+  codex:
+    descricao: Conectores, packs de segmento, aprendizado e evals dos packs.
+    prefixo_branch: codex/
+    caminhos:
+      - connectors/
+      - packs/
+      - learning/
+      - evals/packs/
+      - migrations/packs/
+      - migrations/learning/
+      - deploy/chatwoot/
+      - docs/spikes/
+      - .codex/
+
+# Caminhos que as duas equipes podem tocar no mesmo PR, com regra própria.
+compartilhados:
+  - caminho: docs/MAPA.md
+    regra: >-
+      Os blocos gerados mudam junto com o código de qualquer equipe; o texto escrito à mão de cada
+      pasta é da equipe dona.
+  - caminho: docs/equipes/
+    regra: Cada equipe edita só o próprio quadro de status; o protocolo muda por PR revisado pelas duas.
+  - caminho: pyproject.toml
+    regra: >-
+      A equipe codex pode adicionar dependência num commit separado
+      ("Adiciona dependência X"); o integrador resolve o lockfile.

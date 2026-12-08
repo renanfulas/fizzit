@@ -1,0 +1,27 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  qualidade:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check .
+      - name: Tipos
+        run: mypy
+      # Adiado até o fim da onda 2 da F0 (ADR-87). Para reativar, apague a linha `if`.
+      - name: Fronteiras de importação
+        if: ${{ false }}
+        run: lint-imports
+      # Roda só as proteções contra vazamento; os testes adiados estão em tests/conftest.py (ADR-87).
+      - name: Testes
+        run: pytest -q

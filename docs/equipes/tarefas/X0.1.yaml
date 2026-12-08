@@ -1,0 +1,23 @@
+id: X0.1
+titulo: "Spike do Chatwoot com as perguntas do plano e a proposta para a ADR-01"
+onda: 1
+equipe: codex
+agente: dev_conectores
+modelo: padrao
+risco: normal
+depende_de: [P0.1]
+prompt: "`dev_conectores` · X0.1 e X0.5"
+anexos: ["#### Perguntas do spike X0.1", "#### Regra de decisão da ADR-01"]
+pode_editar:
+  - docs/spikes/
+  - docs/equipes/
+adrs: [ADR-01, ADR-07, ADR-54, ADR-71]
+guia: ["Fazer spike de um provedor"]
+aceite:
+  - docs/spikes/chatwoot.md com resposta própria para cada item da tabela de perguntas
+  - Proposta para a ADR-01 pela regra de decisão
+comandos:
+  - pytest tests/test_sem_dados_sensiveis.py
+  - python scripts/check_docs.py
+pare_se:
+  - Faltar conta ou acesso que só o líder consegue (marque não verificado e siga com o resto)

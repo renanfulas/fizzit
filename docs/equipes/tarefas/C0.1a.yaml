@@ -1,0 +1,22 @@
+id: C0.1a
+titulo: "Inventário do projeto base mapeado para os módulos do core, sem trazer código"
+onda: 1
+equipe: claude
+agente: integrador
+modelo: padrao
+risco: normal
+depende_de: [P0.1]
+prompt: "Integrador (Claude Code, sessão principal)"
+pode_editar:
+  - docs/arquitetura/
+modulos: [conversas, contatos, conhecimento, entrada, efeitos, observabilidade]
+adrs: [ADR-36, ADR-61, ADR-78]
+guia: []
+aceite:
+  - Tabela módulo de origem, módulo do core, e trazer agora, depois ou nunca, em docs/arquitetura/
+  - Nenhum nome de cliente, marca ou caminho de máquina no inventário
+comandos:
+  - pytest tests/test_sem_dados_sensiveis.py
+  - python scripts/check_docs.py
+pare_se:
+  - Um módulo de origem não couber em nenhum módulo do core

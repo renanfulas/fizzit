@@ -1,0 +1,64 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.import_linter_cache/
+.grimp_cache/
+.tox/
+.nox/
+.hypothesis/
+node_modules/
+.coverage
+.coverage.*
+coverage.xml
+junit.xml
+pytest-report.xml
+htmlcov/
+build/
+dist/
+
+# Segredos e dados locais: nunca no repo
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+.claude/settings.local.json
+.codex/config.local.toml
+
+# Fixtures gravadas sem anonimização ficam fora do repo
+**/fixtures/raw/
+
+# Lista local de termos proibidos (nomes reais): nunca no repo
+.termos-proibidos.local.txt
+
+# Sistema
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Saídas de execução, arquivos temporários e restos de edição/merge
+*.log
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
+*.swp
+*.swo
+*~
+
+# Bancos locais e cópias de dados: nunca no repositório público
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.sql.gz

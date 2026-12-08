@@ -1,0 +1,164 @@
+[build-system]
+requires = ["setuptools>=70.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fizzit"
+version = "0.0.1"
+description = "Agente de atendimento e vendas multicanal, instalado e operado por segmento."
+readme = "README.md"
+requires-python = ">=3.12"
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Programming Language :: Python :: 3 :: Only",
+]
+# Versões ficam no lockfile gerado na primeira instalação (tarefa C0.1).
+dependencies = [
+  "pydantic",
+  "pyyaml",
+]
+
+[project.optional-dependencies]
+dev = [
+  "setuptools>=70.1",
+  "pytest",
+  "ruff",
+  "mypy",
+  "import-linter",
+  "types-PyYAML",
+]
+
+[project.scripts]
+fizzit = "cli.main:main"
+
+[tool.setuptools.packages.find]
+include = [
+  "contracts", "contracts.*", "core", "core.*", "bootstrap", "bootstrap.*", "cli", "cli.*",
+  "connectors", "connectors.*", "packs", "packs.*", "learning", "learning.*",
+  "controle", "controle.*",
+]
+exclude = ["*.tests", "*.tests.*"]
+namespaces = false
+
+[tool.pytest.ini_options]
+testpaths = [
+  "tests", "contracts", "core", "bootstrap", "cli", "connectors", "packs", "learning", "controle",
+]
+addopts = ["--import-mode=importlib"]
+markers = [
+  "banco: precisa de Postgres real; roda sempre no CI e pode ser pulado localmente (ADR-83)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = [
+  "contracts", "core", "bootstrap", "cli", "connectors", "packs", "learning", "controle", "scripts",
+  "tests",
+]
+
+# Fronteiras de importação (tabela "Fronteiras de pasta" do AGENTS.md).
+[tool.importlinter]
+root_packages = [
+  "contracts", "core", "bootstrap", "cli", "connectors", "packs", "learning", "controle",
+]
+
+[[tool.importlinter.contracts]]
+name = "contracts não importa nenhuma outra pasta do repo"
+type = "forbidden"
+source_modules = ["contracts"]
+forbidden_modules = ["core", "bootstrap", "cli", "connectors", "packs", "learning", "controle"]
+
+[[tool.importlinter.contracts]]
+name = "core só importa contracts"
+type = "forbidden"
+source_modules = ["core"]
+forbidden_modules = ["bootstrap", "cli", "connectors", "packs", "learning", "controle"]
+
+[[tool.importlinter.contracts]]
+name = "módulos do core seguem as camadas da ADR-78"
+type = "layers"
+containers = ["core"]
+layers = [
+    "conversas",
+    "agente",
+    "kernel",
+    "pagamentos",
+    "catalogo | conhecimento | entrada | envio",
+    "midia | contatos | recursos",
+    "efeitos",
+    "configuracao",
+    "autorizacao",
+    "organizacao",
+    "observabilidade",
+    "base",
+]
+
+[[tool.importlinter.contracts]]
+name = "agente não importa módulos com efeito (ADR-86)"
+type = "forbidden"
+source_modules = ["core.agente"]
+forbidden_modules = ["core.efeitos", "core.pagamentos", "core.envio"]
+
+[[tool.importlinter.contracts]]
+name = "plano de controle só importa contracts (ADR-81)"
+type = "forbidden"
+source_modules = ["controle"]
+forbidden_modules = ["core", "bootstrap", "cli", "connectors", "packs", "learning"]
+
+[[tool.importlinter.contracts]]
+name = "conectores só importam contracts"
+type = "forbidden"
+source_modules = ["connectors"]
+forbidden_modules = ["core", "bootstrap", "cli", "packs", "learning", "controle"]
+
+[[tool.importlinter.contracts]]
+name = "packs só importam contracts"
+type = "forbidden"
+source_modules = ["packs"]
+forbidden_modules = ["core", "bootstrap", "cli", "connectors", "learning", "controle"]
+ignore_imports = ["packs.*.tests.** -> connectors._testing.**"]
+unmatched_ignore_imports_alerting = "none"
+
+[[tool.importlinter.contracts]]
+name = "conectores independentes entre si"
+type = "independence"
+modules = ["connectors.*"]
+ignore_imports = ["connectors.*.tests.** -> connectors._testing.**"]
+unmatched_ignore_imports_alerting = "none"
+
+[[tool.importlinter.contracts]]
+name = "packs independentes entre si"
+type = "independence"
+modules = ["packs.*"]
+
+[[tool.importlinter.contracts]]
+name = "kit de contrato só é importado pelos testes"
+type = "protected"
+protected_modules = ["connectors._testing"]
+allowed_importers = ["connectors.*.tests", "packs.*.tests"]
+
+[[tool.importlinter.contracts]]
+name = "código de aplicação não importa suítes de teste"
+type = "protected"
+protected_modules = ["**.tests"]
+allowed_importers = ["**.tests"]
+
+[[tool.importlinter.contracts]]
+name = "aprendizado só importa contracts"
+type = "forbidden"
+source_modules = ["learning"]
+forbidden_modules = ["core", "bootstrap", "cli", "connectors", "packs", "controle"]
+
+[[tool.importlinter.contracts]]
+name = "cli monta pelo bootstrap, sem importar conectores, packs ou aprendizado direto"
+type = "forbidden"
+source_modules = ["cli"]
+forbidden_modules = ["connectors", "packs", "learning", "controle"]

@@ -1,0 +1,122 @@
+# Mapa do Fizzit
+
+O que existe hoje no repositório e onde encontrar cada coisa. É o primeiro doc a ler e o último a
+atualizar antes de abrir um PR.
+
+Este mapa tem duas partes:
+
+- **Blocos gerados** (entre os marcadores `gerado:inicio` e `gerado:fim`): saem do código. Não edite à
+  mão; rode `python scripts/check_docs.py --write`. O CI reprova o PR se eles não baterem com o código.
+- **Texto escrito à mão**: o que o código não diz sozinho (fase atual, o que está pronto, o que vem a
+  seguir). Quem muda o estado do projeto atualiza este texto no mesmo PR.
+
+## Os docs mestres
+
+| Pergunta | Doc |
+| --- | --- |
+| O que existe hoje e onde fica? | Este mapa |
+| Por que é assim? | [`decisoes.md`](decisoes.md) |
+| Como funciona e onde cada mudança entra? | [`arquitetura/README.md`](arquitetura/README.md) |
+
+Os demais docs detalham um assunto e apontam para estes três: regras de trabalho em
+[`AGENTS.md`](../AGENTS.md), divisão por fase em [`equipes/divisao-por-fase.md`](equipes/divisao-por-fase.md),
+protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o resumo público do plano em
+[`plano.md`](plano.md).
+
+## Fase atual
+
+**F0 · Fundação.** O repositório tem a estrutura, as regras das duas equipes e as verificações de
+fronteira, de dados sensíveis e de documentação. Ainda não há código do core: ele entra pela tarefa
+C0.1, a partir do projeto base. Próximos passos: contratos `ChannelTransport` e de domínio (C0.2 e
+C0.10) e modelo de dados da F0 (C0.4).
+
+A revisão de arquitetura corrigiu o desenho de efeitos externos, reserva/pagamento, roteamento,
+restauração, concorrência, captura de mídia e revogação remota. As verificações executáveis cobrem
+coleta de testes, independência entre plugins e arquivos de ambiente versionados. Implementar e
+ensaiar os fluxos do produto continua pendente nas tarefas da fase. O registro e as evidências da
+correção estão em [`equipes/correcao-arquitetura-codex.md`](equipes/correcao-arquitetura-codex.md).
+A checagem adicional de arquivos, conteúdo público e pacote Python está em
+[`equipes/higiene-repositorio-codex.md`](equipes/higiene-repositorio-codex.md).
+
+A correção do plano separa construção e observação do copiloto, define aceite antes do Pix no piloto
+e exige precondições por operação, snapshot comercial e limites antes do tenant. As metas propostas,
+os campos de medição ainda pendentes e os gates de avanço ficam em
+[`equipes/criterios-piloto.md`](equipes/criterios-piloto.md). Metas documentadas não são medições feitas.
+
+A sexta revisão separou o número do Fizzit (canal da equipe) do número da marca (consumidor), definiu
+a entrada do número do piloto antes do Gate Plataforma e congelou ADRs novas até o fim da F0
+(ADR-72 a ADR-77). Próximo passo: commit inicial aprovado na `main`; depois o spike do Chatwoot
+(X0.1), o levantamento de canais (X0.5) e a decisão de dados e hospedagem (C0.13).
+
+O core já tem o esqueleto dos 17 módulos da ADR-78, cada um com `api.py` e sem código ainda. A ordem
+das camadas está no contrato do `import-linter` e `tests/test_core_modulos.py` barra pasta não
+declarada, importação fora da `api`, domínio com dependência de infraestrutura e tabela sem dono.
+
+O guia de arquitetura ([`arquitetura/README.md`](arquitetura/README.md)) reúne o system design e os
+pontos em aberto. A revisão de 2026-12-08 virou as ADR-79 a ADR-84 (ordem de envio, camadas,
+`controle/`, transação, Postgres no CI e número em espera), e a ADR-85 fixou OpenTelemetry e
+Langfuse. O plano dos primeiros passos, com os prompts das duas equipes, está em
+[`equipes/plano-f0-corda.md`](equipes/plano-f0-corda.md).
+
+## Pastas de código
+
+<!-- gerado:inicio modulos -->
+| Pasta | Equipe dona | Arquivos Python | Regras da pasta |
+| --- | --- | --- | --- |
+| `contracts/` | claude | 0 | `AGENTS.md` |
+| `core/` | claude | 17 | `AGENTS.md` |
+| `controle/` | claude | 0 | `AGENTS.md` |
+| `bootstrap/` | claude | 0 | — |
+| `cli/` | claude | 1 | — |
+| `connectors/` | codex | 0 | `AGENTS.md` |
+| `packs/` | codex | 0 | `AGENTS.md` |
+| `learning/` | codex | 0 | `AGENTS.md` |
+<!-- gerado:fim modulos -->
+
+## Conectores e packs
+
+<!-- gerado:inicio plugins -->
+- Conectores: nenhum ainda
+- Packs: nenhum ainda
+<!-- gerado:fim plugins -->
+
+## Contratos publicados
+
+O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CHANGELOG.md).
+
+<!-- gerado:inicio contratos -->
+Nenhum contrato publicado ainda. O primeiro é o `ChannelTransport` v1 (tarefa C0.2).
+<!-- gerado:fim contratos -->
+
+## Migrations
+
+<!-- gerado:inicio migracoes -->
+Nenhuma migration ainda.
+<!-- gerado:fim migracoes -->
+
+## Decisões
+
+<!-- gerado:inicio decisoes -->
+- Total: 87 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-87.
+- Ainda propostas: ADR-01, ADR-30.
+<!-- gerado:fim decisoes -->
+
+## Verificações que o CI roda
+
+Até o fim da onda 2 da F0, só as proteções contra vazamento, o lint e os tipos bloqueiam; o resto
+está adiado (ADR-87, lista em `tests/conftest.py`) e roda com `FIZZIT_RODAR_ADIADOS=1 pytest`.
+
+| Verificação | Onde | Estado |
+| --- | --- | --- |
+| Lint e tipos | `ruff` e `mypy` | Ativa |
+| Nenhum dado sensível ou nome real | `tests/test_sem_dados_sensiveis.py` | Ativa |
+| Artefatos locais, arquivos forçados no Git e marcadores de merge | `tests/test_repository_hygiene.py` | Ativa |
+| Donos de pasta | `scripts/check_ownership.py` e `tests/test_ownership.py` | Adiada |
+| Fronteiras de importação | `lint-imports` (configurado no `pyproject.toml`) | Adiada no CI |
+| Coleta de todas as áreas e independência entre plugins | `tests/test_architecture_guards.py` | Adiada |
+| Módulos e camadas do core, `api` pública, domínio puro e dono de tabela | contrato de camadas no `pyproject.toml` e `tests/test_core_modulos.py` | Adiada |
+| Conteúdo e metadados do wheel real, construído sem rede nos testes | `tests/test_distribution.py` | Adiada |
+| Core sem nome de segmento | `tests/test_core_neutrality.py` | Adiada |
+| Docs acompanham o código | `scripts/check_docs.py` e `tests/test_docs.py` | Adiada |
+| Guia de arquitetura com seções, decisões, diagramas e módulos válidos | `tests/test_arquitetura.py` | Adiada |
+| Cartões de tarefa válidos e pacotes de contexto dentro do orçamento | `scripts/contexto.py --verificar` e `tests/test_contexto.py` | Adiada |

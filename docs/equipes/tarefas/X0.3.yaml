@@ -1,0 +1,22 @@
+id: X0.3
+titulo: "Kit de testes de contrato com replay sem rede"
+onda: 1
+equipe: codex
+agente: testador_contratos
+modelo: padrao
+risco: normal
+depende_de: [P0.1]
+prompt: "`testador_contratos` · X0.3"
+pode_editar:
+  - connectors/_testing/
+  - connectors/
+adrs: [ADR-07, ADR-50]
+guia: ["Integrar um canal novo"]
+aceite:
+  - A suíte roda no CI sem rede contra o fake
+  - Trocar o fake por uma implementação quebrada faz a suíte falhar
+comandos:
+  - FIZZIT_RODAR_ADIADOS=1 pytest connectors -q
+  - ruff check . && mypy && lint-imports
+pare_se:
+  - O fake e o contrato discordam (abra pedido de contrato)

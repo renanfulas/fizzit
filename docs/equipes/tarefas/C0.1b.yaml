@@ -1,0 +1,22 @@
+id: C0.1b
+titulo: "Trazer do projeto base só o que a fatia usa, já dentro dos módulos"
+onda: 2
+equipe: claude
+agente: integrador
+modelo: padrao
+risco: normal
+depende_de: [C0.1a, C0.4a]
+prompt: "Integrador (Claude Code, sessão principal)"
+pode_editar:
+  - core/
+  - tests/
+adrs: [ADR-61, ADR-78, ADR-82]
+guia: []
+aceite:
+  - Testes trazidos verdes
+  - Nenhuma pasta fora do mapa de módulos
+comandos:
+  - FIZZIT_RODAR_ADIADOS=1 pytest -q
+  - pytest tests/test_sem_dados_sensiveis.py
+pare_se:
+  - O código trazido exige módulo fora do mapa da ADR-78

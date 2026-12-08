@@ -1,0 +1,36 @@
+id: C0.4a
+titulo: "Primeiro schema com RLS em core/organizacao e sessão em core/base"
+onda: 2
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+depende_de: [C0.13, C0.10, R1]
+prompt: "`dev-core` · C0.4a (primeiro schema com RLS)"
+pode_editar:
+  - core/organizacao/
+  - core/base/
+  - migrations/core/
+modulos: [organizacao, base]
+adrs: [ADR-18, ADR-19, ADR-37, ADR-42, ADR-43, ADR-49, ADR-78, ADR-82, ADR-83]
+guia: ["Criar tabela", "Escrever teste que precisa de banco"]
+aceite:
+  - core/base/tests/test_sessao.py::test_sem_conta_levanta_erro_antes_do_banco
+  - core/base/tests/test_sessao.py::test_set_local_nao_vaza_entre_transacoes
+  - core/organizacao/tests/test_isolamento.py::test_duas_contas_nao_se_veem
+  - core/organizacao/tests/test_isolamento.py::test_conta_nao_altera_nem_apaga_linha_de_outra
+  - core/organizacao/tests/test_isolamento.py::test_insert_com_tenant_alheio_viola_with_check
+  - core/organizacao/tests/test_isolamento.py::test_fk_composta_impede_loja_de_apontar_empresa_alheia
+  - core/organizacao/tests/test_isolamento.py::test_consulta_sem_conta_falha
+  - core/organizacao/tests/test_rls_catalogo.py::test_toda_tabela_core_tem_rls_forcada_e_politica
+  - core/organizacao/tests/test_rls_catalogo.py::test_papel_app_nao_e_super_bypassrls_nem_dono
+  - core/organizacao/tests/test_rls_catalogo.py::test_sem_view_insegura_matview_ou_security_definer
+  - core/organizacao/tests/test_rls_catalogo.py::test_pk_fk_indices_comecam_por_tenant_id
+comandos:
+  - FIZZIT_RODAR_ADIADOS=1 pytest -m banco -rs
+  - ruff check . && mypy && lint-imports
+  - python scripts/check_docs.py --write
+pare_se:
+  - A ADR da C0.13 não existe ou a seção 7 do guia ainda lista a camada de dados
+  - A tarefa pede dado pessoal, CNPJ ou tabela de conta no core
+  - Algum teste banco é pulado

@@ -1,0 +1,26 @@
+name: docs-vivos
+
+# Adiado até o fim da onda 2 da F0 (ADR-87): só roda à mão. Para reativar, volte o gatilho abaixo.
+#   pull_request:
+#     types: [opened, synchronize, reopened, labeled, unlabeled]
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml
+      - name: Verifica se o mapa, os links e as ADRs batem com o código
+        run: python scripts/check_docs.py
+      - name: Verifica se o PR que muda código também muda docs
+        if: github.event_name == 'pull_request'
+        env:
+          DOCS_EXCEPTION: ${{ contains(github.event.pull_request.labels.*.name, 'sem-impacto-em-docs') && '1' || '0' }}
+        run: python scripts/check_docs.py --pr --base origin/${{ github.base_ref }}

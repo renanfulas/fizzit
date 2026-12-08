@@ -1,0 +1,23 @@
+id: X0.5
+titulo: "Levantamento de canais com colunas iguais aos campos do ChannelTransport"
+onda: 1
+equipe: codex
+agente: dev_conectores
+modelo: padrao
+risco: normal
+depende_de: [P0.1]
+prompt: "`dev_conectores` · X0.1 e X0.5"
+anexos: []
+pode_editar:
+  - docs/spikes/
+  - docs/equipes/
+adrs: [ADR-07, ADR-62, ADR-72, ADR-84]
+guia: ["Fazer spike de um provedor"]
+aceite:
+  - docs/spikes/canais.md cobre WhatsApp, API genérica, site e Instagram
+  - Grupos, app e API no mesmo número e conexão do número de outra empresa respondidos ou marcados como não verificados
+comandos:
+  - pytest tests/test_sem_dados_sensiveis.py
+  - python scripts/check_docs.py
+pare_se:
+  - Faltar conta ou acesso que só o líder consegue (marque não verificado e siga com o resto)

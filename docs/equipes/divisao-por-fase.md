@@ -1,0 +1,177 @@
+# Divisão do trabalho por fase
+
+Cada fase tem entregas das duas equipes em paralelo e um ponto de sincronia. A equipe Claude
+publica os contratos da fase primeiro; a equipe Codex começa pelo que não depende deles.
+Durações de referência e gates vêm do roadmap do plano técnico. A hipótese original de cerca de
+22 semanas é reestimada ao fechar a F0 e a observação do copiloto; não é uma promessa de calendário.
+Os critérios mensuráveis e seus campos pendentes ficam em [`criterios-piloto.md`](criterios-piloto.md).
+
+## Visão geral
+
+| Fase | Equipe Claude (core e integração) | Equipe Codex (conectores, packs, aprendizado) | Sincronia |
+| --- | --- | --- | --- |
+| F0 · referência de 4 semanas | Camada de dados antes do schema, RLS e autorização mínima, configuração, contratos, ingress sem download, limites antes do tenant, captura em job, outbox e recuperação, controle bot/humano, vínculos fixos, quarentena, cifra, PITR e restore suspenso | Spike e ambiente Chatwoot, transporte ou espelho conforme o spike, levantamento de canais e kit de contrato | Dia 3 é meta provisória de `ChannelTransport`, dependente do levantamento; `HumanInbox` só após o spike, antes do espelho |
+| F1a · referência de 2 semanas de construção | Agente e `Proposta`, `Catalog`/`Availability`, catálogo, copiloto em nota privada, evals, configuração versionada, transcrição, auditoria operacional, compromissos e versão datada do modelo; catálogo de tools só de leitura com tipos, limites e caso de eval por tool (ADR-86) | Sync da planilha, restaurante v0, evals e instrumentação do copiloto; API genérica apenas com consumidor do piloto | `Catalog` publicado antes do sync; copiloto utilizável, estável e instrumentado antes de iniciar F1b |
+| F1b · ao menos 14 dias após F1a pronta | Observação supervisionada, baseline com holdout de conversas sem sugestão (ADR-76), amostra de qualidade, custo e tempo humano | Medição de aproveitamento correto, tempo poupado, intervenção, abandono e conclusão | Janela mais amostra representativa e critérios registrados; amostra insuficiente estende observação |
+| F2 · referência de 4 semanas após gates anteriores | Kernel, confirmação atômica, aceite da loja antes do Pix (ADR-67), precondições da outbox (ADR-68), snapshot comercial e revalidação atual (ADR-69), modo sem LLM, cotas, circuit breaker, operações e reconciliação, alertas, templates de serviço com os avisos do aceite (ADR-73), canal da equipe com dado mínimo e link assinado (ADR-74), espera por humano, reservas e compensação Número em espera do operador e alerta fora do WhatsApp antes do primeiro aceite real (ADR-84). | Mercado Pago, geocoding, `criar_pedido`, `/aceitar` e `/pausar`, templates aprovados, consulta/cancelamento conforme provedor, estorno pelo teto e reconciliação de ações externas | `ActionSpec`, `PaymentProvider` e `TemplateSender` antes dos conectores; preparação de templates antecipada; ensaios, carga e orçamento antes do primeiro Pix real |
+| F3 · referência de 2 semanas após operação estável | Estender operações/outbox/precondições ao despacho; identidade e continuidade entre canais apenas com demanda | Um provedor escolhido entre Uber Direct e iFood, gatilho, taxa por zona, plano B e reentrega; site apenas com demanda | `DeliveryProvider` antes da integração; provedor único e plano B ensaiados; concorrência entre canais antes de habilitar continuidade |
+| F4 · referência de 3 semanas, conforme demanda/capacidade | Jornadas, política por canal, consentimentos e templates de marketing | Eventos com deduplicação/retenção, experimentos e holdout, relatório; partições só com métricas | Esquema versionado e atribuição confiável; os fatos comerciais mínimos já são registrados no primeiro fluxo pertinente |
+| F5 · depois do Gate de Dados de cada método | Leitura da decisão com timeout e controle, revisão dos modelos | Tabela de decisão por job, bandit, recompra e jornada correspondente; Instagram só com demanda e aprovação externa | Upsell com exposições/conversões e controle; recompra com ciclos e backtest; sem início automático na semana 16 |
+| F6 · referência de 6 semanas, condicionada | Dado sensível e mudanças exigidas por clínica validada | Pack clínica, Google Calendar e evals clínicos | Demanda real, restaurante estável e capacidade de suporte; revisão jurídica e nenhum `if pack` no core |
+
+API genérica, descoberta de plugins e novos canais preservam os contratos genéricos, mas deixam de
+ser entregas obrigatórias da F1 sem um consumidor do piloto. A referência de esforço de cada fase
+é reavaliada quando uma dependência ou gate muda; as frentes não se tornam paralelas só por terem agentes.
+F1a e F1b são subetapas da F1; mantêm o rótulo `fase:F1` e os prefixos de branch da fase, sem criar
+novas fases para o protocolo ou para o CI.
+
+## Gates e trilhas (ADR-36)
+
+O modelo de dados e os contratos nascem para muitas contas, marcas e lojas. A implementação segue só
+o que o piloto precisa. Plataforma, canais e clínica só recebem capacidade após demanda validada,
+operação estável e estimativa de trabalho disponível; nenhuma trilha começa automaticamente na F3.
+
+**Preparação antecipada:** acessos Meta/Chatwoot, sandbox de pagamento e entrega, credenciais por
+escopo, levantamento de canais e requisitos de templates começam na F0. Submeter templates assim
+que conteúdo e política estiverem validados, ainda durante a F1 quando possível; aprovação externa
+é dependência do piloto, não prazo controlado pela equipe. Não habilitar efeito real por antecipação.
+
+**Gate Copiloto (fim de F1b):** versão utilizável concluída em F1a, pelo menos 14 dias observados
+depois disso, amostra representativa e baseline comparável, conforme os critérios do piloto.
+
+**Gate Piloto (fim da F2):** pedido confirmado pelo cliente, aceito pela loja e pago ponta a ponta
+na empresa piloto (empresa XXXX, segmento alimentício), com revisão jurídica (ADR-24, ADR-25).
+Antes de habilitar o primeiro Pix real, preencher e atender metas, carga, orçamento e ensaios de
+[`criterios-piloto.md`](criterios-piloto.md). Um pedido pago sozinho não demonstra valor nem custo.
+
+Antes do pagamento real, o integrador registra evidência em sandbox de:
+
+- Novo pedido para gerente fora da janela de atendimento: sai por template, escalona sem aceite no
+  prazo e avisa o cliente (ADR-62); rejeição ou silêncio encerram sem cobrar (ADR-67). Pedido de humano sem ninguém disponível fica em espera com alerta
+  (ADR-66); estorno acima do teto vira exceção sem execução automática (ADR-63).
+- Queda entre gravar a operação, chamar o provedor e persistir o recibo; resultado desconhecido é
+  reconciliado, sem cobrança nova às cegas nem continuação duplicada.
+- Pagamento perto do vencimento e aviso atrasado: o fechamento da cobrança controla a liberação da
+  reserva; indisponibilidade do provedor termina em prazo, alerta e política de exceção explícitos.
+- Edição e confirmação concorrentes do mesmo rascunho, inclusive por duas conversas simuladas:
+  somente a revisão vigente pode ser congelada; uma confirmação repetida retorna o mesmo resultado.
+- Cancelamento enquanto cobrança aguarda admissão na outbox impede efeito novo; estorno e
+  cancelamento autorizados seguem suas próprias precondições. Efeito já submetido é reconciliado.
+- Resumo preserva preço até a validade, mas confirmação e execução revalidam estoque/reserva,
+  pausa, horário e autorização atuais; nova revisão usa catálogo atual completo e novo aceite.
+- Restauração de snapshot anterior a um pagamento ou envio já ocorrido: o sistema inicia suspenso,
+  reconcilia os efeitos e reaplica exclusões posteriores antes de voltar a executar trabalho.
+
+Esses ensaios são aceites de implementação futura. A existência desta lista não os marca como feitos.
+Os cenários equivalentes de despacho são obrigatórios na F3 antes de habilitar a entrega, sem criar
+dependência da F2 em uma integração ainda não publicada.
+
+**Gate Operação Estável:** um ciclo operacional representativo, definido antes do piloto e incluindo
+pico real, com metas de desempenho/recuperação, custo técnico, tempo FDE/suporte e valor medidos.
+Falha de critério mantém a expansão bloqueada até correção e novo ensaio ou nova meta registrada.
+
+**Gate de Dados (antes da F5):** schema, exposição e atribuição completos para os fluxos existentes;
+limiar de amostra, janela e validação declarados antes do experimento por hipótese. Upsell depende de
+exposições/conversões suficientes; recompra exige também ciclos observáveis e backtest. Um método
+não é liberado pelo calendário nem bloqueado só por faltar evidência exclusiva de outro. Sem volume
+ou qualidade suficientes para a hipótese, manter ofertas fixas e experiências simples com controle.
+
+**Trilha Plataforma, até o Gate Plataforma (antes da primeira agência externa):**
+
+| Item | Equipe | ADR |
+| --- | --- | --- |
+| Agência como relação com vigência e API de console com papéis de agência | Claude | ADR-18, ADR-21 |
+| Publicação de configuração com evals e conversa de simulação, e volta em um clique | Claude | ADR-22 |
+| Importação de cardápio por foto, PDF ou link, com revisão humana | Codex | ADR-22 |
+| Verificação da agência, teto de marketing, nota de qualidade por número, suspensão | Claude e Codex | ADR-28 |
+| Tech Provider da Meta aprovado, com Embedded Signup | integrador | ADR-28 |
+| Licença decidida e repositório público | integrador | ADR-30 |
+| Economia unitária técnica e humana já medida na operação estável; preço definido antes de ampliar atendimento | integrador | ADR-35, ADR-70 |
+| Lista fechada e assinatura de plugins na versão hospedada | Claude | ADR-23 |
+| Restauração de uma conta ensaiada: importação suspensa, reconciliação, reaplicação de exclusões e bloqueio do destino antigo antes de mudar de célula | Claude | ADR-18, ADR-38 |
+| Espelho no inbox com revogação remota durável, confirmação no destino, reconciliação e alerta; janela de propagação medida e publicada, ou barreira própria de autorização para garantia imediata | Codex e Claude | ADR-31, ADR-47 |
+| Pacote de conta com recorte por empresa ou marca; modos de restauração, migração, portabilidade e teste validados separadamente, com efeitos e credenciais desabilitados fora da produção | Claude | ADR-38 |
+| Teste de carga do pico simultâneo de todas as lojas; carga de uma loja já ensaiada antes do primeiro Pix | integrador | ADR-48, ADR-70 |
+| Segunda pessoa de plantão, runbooks e página de status | integrador | ADR-48 |
+| Troca de titular com verificação de identidade | Claude | ADR-21 |
+| Pedido agendado com capacidade da cozinha por janela | Claude e Codex | ADR-20 |
+| Janela de expiração dos backups documentada no contrato | integrador | ADR-39 |
+| Relação agência–conta com vigência, recursos administrativos e recortes de exportação completos; F0 mantém somente o mínimo do piloto | Claude | ADR-18, ADR-36 |
+| Particionamento de históricos justificado por métricas; chave inclui a coluna temporal; expiração por conta não depende de apagar dados de outras contas | Claude e Codex | ADR-41 |
+| Troca de vínculo de canal ou célula: bloquear geração antiga, drenar efeitos e aguardar revogação ou vencimento dos leases antes da ativação; ensaiar perda de invalidação | Claude | ADR-52 |
+| Validade de rota por célula renovada em lote, com alertas antes do vencimento; queda do plano de controle menor que a validade não afeta a entrada, maior leva à quarentena sem perda | Claude | ADR-59 |
+
+**Gate Plataforma:** todos os itens acima feitos e ensaiados com uma agência de teste.
+Abrir essa trilha exige agência com demanda validada, orçamento e equipe disponíveis, além do
+Gate Operação Estável; aprovação técnica não substitui esses critérios comerciais e operacionais.
+
+## F0 em detalhe
+
+### Pré-requisitos (antes do dia 1)
+
+- [x] Nome do produto: Fizzit (repositório criado com este kit aplicado)
+- [x] Autorização para reaproveitar o código do projeto base e publicar o Fizzit como open source
+- [ ] Instância de teste do Chatwoot e número de teste na Meta Cloud API
+- [ ] Licença decidida antes de tornar o repositório público (ADR-30)
+- [ ] Empresa piloto (empresa XXXX, segmento alimentício) de acordo com o copiloto
+- [ ] Portfólio empresarial do Fizzit verificado na Meta, número do Fizzit para o canal da equipe e
+      pedido de Tech Provider iniciado (ADR-72)
+- [ ] Acesso ao número da marca piloto pelo portfólio da empresa dona, com token de usuário do
+      sistema guardado no escopo dela (ADR-72)
+
+### Equipe Claude
+
+| # | Tarefa | Subagente | Aceite |
+| --- | --- | --- | --- |
+| C0.1 | Trazer o código do projeto base como snapshot limpo, **sem histórico git**, já distribuído nos módulos do core da ADR-78: sem marca, logos, domínios, artigos, evals ou dados de cliente; textos de instalação viram exemplo neutro (empresa XXXX). O conteúdo de cliente vai para um repo de tenant privado | integrador | `main` roda; testes herdados verdes; `tests/test_sem_dados_sensiveis.py` verde, inclusive com a lista local de termos |
+| C0.2 | Contrato `ChannelTransport` v1 genérico (ADR-07), capacidades, identidades, política, mensagens, conversa, handoff e contexto; exemplos e fakes para canais planejados; referências de loja/mídia e recibo/status de entrega. Depende de X0.5 para capacidades e limites verificados | `arquiteto-contratos` | Dia 3 é meta provisória, não autorização para publicar contrato não validado; X0.5 antes do merge, consumidores avisados na sincronia |
+| C0.3 | Trocar configuração global por variáveis de ambiente por configuração e flags por tenant e por unidade, guardadas versionadas no banco, com importação de YAML (ADR-03, ADR-08, ADR-12) | `dev-core` | Dois tenants, um deles com duas unidades, com configurações diferentes no mesmo processo; mudar uma regra não exige deploy
+| C0.4 | Épico do modelo de dados, dividido nas fatias C0.4a a C0.4d abaixo; começa somente depois de C0.13. Implementar apenas entidades e campos usados pelo piloto, cada tabela com o prefixo do módulo dono (ADR-78), preservando as referências de empresa, marca, loja e local de estoque dos contratos | `dev-core` | Cada fatia tem PR, testes e revisão próprios; o épico fecha após os quatro aceites |
+| C0.5 | Migrar os canais Meta e Web para `ChannelTransport` | `dev-core` | Testes de canal herdados verdes pelo contrato |
+| C0.6 | Ingress durável depois de C0.4a, C0.4c e C0.4d: autenticar e limitar tamanho/taxa antes de tenant/quarentena (ADR-71), persistir envelope e captura, confirmar transação e responder 200 sem download; captura prioritária, worker por conversa, controle bot/humano e admissão de efeito com precondições próprias | `dev-core` | Queda não perde entrada; repetição não duplica turno; download lento não segura ACK; evento não autenticado não é guardado; excesso pré-tenant é contido sem 200 de dado não persistido; handoff invalida só mensagem conversacional antiga |
+| C0.7 | Tempo-limite em chamadas de pack e conector; id de correlação da entrada ao recibo como contexto de trace do OpenTelemetry, gravado no envelope, na fila e na outbox; SDK e exportador OTLP no `bootstrap/`, spans do modelo para o Langfuse com conteúdo desligado por padrão (ADR-06, ADR-85) | `dev-core` | Um trace liga entrada, fila, turno, outbox e envio; nenhum atributo contém telefone, nome ou texto do cliente; sem endpoint configurado, o SDK fica desligado e nada quebra |
+| C0.8 | PITR e backup base diário (ADR-60), diário de exclusões externo pseudonimizado e restore suspenso; outbox recuperada fica desconhecida até reconciliação, sem reenvio cego. Pagamentos entram no ensaio da F2; recorte de conta só na Plataforma | integrador | RPO e RTO medidos e comparados às metas de `criterios-piloto.md`; restaurar antes de envio não repete efeito; exclusão é reaplicada; runbook inclui chaves, mídia e dependências; o inbox restaurado num ponto anterior ao core é reespelhado a partir do core sem duplicar, perder ou reenviar mensagem (ADR-75) |
+| C0.9 | Integrar transporte e inbox conforme a decisão do spike, depois de C0.2, X0.4 e C0.14 quando aplicável | integrador | Uma mensagem de teste entra e recebe resposta pelo transporte escolhido; com ADR-01 aceita, entrada e resposta são pela Meta, espelho pelo `HumanInbox`, sem reenviar ao cliente pelo Chatwoot |
+| C0.10 | Contratos de domínio base: `Money`, referências da conta, `PriceBreakdown`, `PaymentPolicy`, recurso/reserva com validade, mídia, entrega, uso e eventos. Referências comerciais têm versão/origem/validade; operação declara agregado e precondições necessárias às ações da fase. Exemplos e fakes acompanham o contrato | `arquiteto-contratos` | Versão mínima publicada antes do consumidor; contratos de F2 detalham aceite, snapshot e recuperação antes dos conectores, sem antecipar kernel de clínica |
+| C0.11 | Ponto único de autorização (ADR-21): `pode()` e `escopos_visiveis()`, crachás com escopo, classes de dados e três níveis de detalhe; matriz mínima (titular, gerente, atendente, bot) como teste do CI; auditoria de acesso a dado pessoal, financeiro e exportação; crachás da agência e canal da equipe derivados, nunca gravados (ADR-47); classes de dados que podem sair no canal da equipe (ADR-74) | `dev-core` | Teste da matriz verde; o contexto do bot de uma loja não contém dado que ela não pode ver; template da equipe com campo pessoal reprova |
+| C0.12 | Gerador de dados fictícios: contas, empresas, marcas, lojas, catálogos e conversas, para testes e demonstrações (nenhum dado real no repositório) | `dev-core` | `fizzit` gera uma conta de demonstração completa com um comando; os testes usam só esses dados |
+| C0.13 | Antes de C0.4a: decidir acesso a dados, chaves, cifra e provas de RLS; comparar topologias dos três bancos lógicos, custo fixo, conexões, domínio de falha, PITR e papel da réplica. Registrar orçamento antes de provisionar, metas de latência/RPO/RTO e perfil de carga do piloto (ADR-65, ADR-70); registrar a hospedagem do Langfuse com custo, região e retenção (ADR-85); subir o Postgres de serviço no CI na versão escolhida e marcar os testes de banco com `banco` (ADR-83); definir papéis do banco, executor de migrations, `FIZZIT_TEST_DATABASE_URL`, mecanismo de classe de dado e dependências da camada de dados | integrador | Decisão e prova mínima antes do schema; metas, perfil, orçamento e plano de medição registrados; resultados ainda não executados ficam pendentes para C0.8/F1b/F2 conforme o critério; não exigir partições nem três clusters sem justificativa; CI roda a prova mínima de RLS contra Postgres real; a decisão vira ADR e sai da seção 7 do guia |
+| C0.14 | Se o spike aceitar a ADR-01: publicar `HumanInbox` v1, exemplos, fake, changelog e testes de espelhamento idempotente, identidade, eventos do atendente e alteração de membros; distinguir status do espelho de entrega ao cliente. Depende de X0.1 e precede X0.4 | `arquiteto-contratos` | Contrato em `main` e aviso na sincronia antes de implementar espelho; se a ADR-01 não for aceita, registrar tarefa como dispensada e seguir `ChannelTransport` |
+| C0.15 | Entrada dos números (ADR-72): vínculo do número do Fizzit como canal da equipe e do número da marca piloto como canal do consumidor; credencial da marca no escopo da empresa dona; decisão com a loja sobre manter o número atual no app junto com a API, migrar ou adotar número novo, conforme o X0.5 | integrador | Mensagem de teste entra e sai pelo número da marca; aviso de teste à equipe sai pelo número do Fizzit; nenhum aviso de equipe aparece na conversa do consumidor; plano de aviso aos clientes registrado se o número mudar |
+
+### Fatias do modelo de dados da F0
+
+| Fatia | Depende de | Entrega mínima | Aceite |
+| --- | --- | --- | --- |
+| C0.4a | C0.13, C0.10 | Schema operacional com chave `(tenant_id, id)`, UUIDv7, FKs/índices por conta, RLS forçada e `SET LOCAL`; referências de empresa, marca, loja e local de estoque com um de cada no piloto | Duas contas isoladas, uma com duas lojas; erro sem conta; consulta e FK não atravessam conta; papel sem posse nem bypass de RLS |
+| C0.4b | C0.4a | Classe de dado em cada campo usado, cifra por conta, chave de índice cego quando houver busca pessoal, credenciais no escopo dono e retenção legal quando existir dado retido; payload de pack versionado | Campo sem classe reprova; dado pessoal não aparece cru em log; teste de chave e credencial distingue duas contas e dois recebedores fictícios |
+| C0.4c | C0.4a | Diretório com uma célula e vínculos fixos; geração sem validade aplicada na F0. Quarentena cifrada própria, com retenção, limite de bytes/backlog, taxa por célula/origem autenticada e deduplicação antes do tenant (ADR-57, ADR-71); reprocessa pelo ingress normal; código do plano de controle em `controle/` e contrato de rotas publicado em `contracts/` pelo `arquiteto-contratos` (ADR-81) | Conta desconhecida autenticada entra nos limites; evento sem autenticação não é guardado; saturação é contida e alerta agregado, sem ACK de entrada não persistida; reprocessar não duplica; reatribuição desabilitada |
+| C0.4d | C0.4a, C0.4b | Entrada, operações e outbox por classe, deduplicação durável, recibos, alertas, uso idempotente e trava por conta. Classe transacional não dispensa as precondições de domínio da operação; políticas de cobrança/despacho são completadas na F2/F3 (ADR-68); sequência por destinatário na outbox e uma tentativa em voo por destinatário (ADR-79); transação aberta e confirmada só no ponto de entrada (ADR-82) | Queda não perde trabalho nem repete efeito cegamente; repetir origem não duplica uso; operação inválida na admissão não inicia; resultado desconhecido é recuperável e observável; duas mensagens ao mesmo destinatário saem na ordem gravada mesmo com dois dispatchers |
+
+Entregas de autorização mínima (C0.11), classificação e roteamento continuam obrigatórias para o
+piloto. API de agência, heranças administrativas completas, várias células, recortes de exportação
+e particionamento por volume ficam na Trilha Plataforma; não são pré-requisitos destas fatias.
+
+### Equipe Codex
+
+| # | Tarefa | Subagente | Aceite |
+| --- | --- | --- | --- |
+| X0.1 | Spike do Chatwoot: responder às sete perguntas do plano com evidência (requests, respostas, latência p95), incluindo a inbox do tipo API que decide a ADR-01 | `dev-conectores` | `docs/spikes/chatwoot.md` com sim ou não por pergunta e o impacto de cada "não" |
+| X0.2 | Ambiente Chatwoot de desenvolvimento (compose, conta de teste, inbox WhatsApp de teste, agent bot) | `dev-conectores` | `deploy/chatwoot/` sobe do zero com um comando documentado |
+| X0.3 | Kit de testes de contrato: gravação de fixtures de provedor, replay sem rede, verificação contra os fakes de `contracts/` | `testador-contratos` | Usado por X0.4; roda no CI sem rede |
+| X0.5 | Levantamento de canais: capacidades, tipos de mídia aceitos, janela de resposta, regras de envio proativo, identidade e exigências de aprovação de WhatsApp, site e Instagram, para validar o C0.2; confirmar se a API do WhatsApp envia para grupos e como templates de serviço são aprovados (ADR-62); verificar se um número em uso no app WhatsApp Business pode seguir no app junto com a API, e o caminho para conectar o número de outra empresa antes e depois de virar Tech Provider (ADR-72) | `dev_conectores` | `docs/spikes/canais.md` entregue antes do merge do C0.2; o que não foi verificado fica marcado; resposta sobre o número da loja piloto antes da C0.15 |
+| X0.4 | Depois de X0.1: implementar `ChannelTransport` v1 se Chatwoot for o transporte escolhido; com ADR-01 aceita, implementar o espelho por `HumanInbox` v1 e aguardar C0.14 em `main`. Não confundir recibo do espelho com entrega ao cliente | `dev-conectores` | Testes de contrato sem rede contra fake e conector; deduplicação por origem; status do transporte mapeado para `DeliveryStatus`; nenhuma mensagem duplicada por espelhamento; revisão cruzada Claude aprova |
+
+### Prompts de partida
+
+Os prompts operacionais das duas equipes, a ordem das ondas e os checks de falha dos primeiros
+passos estão em [`plano-f0-corda.md`](plano-f0-corda.md). Use aqueles prompts; este quadro guarda
+só tarefas, donos e aceites.
+
+## F1 a F6
+
+O integrador detalha cada fase no mesmo formato (tarefas numeradas, subagente, aceite e prompts
+de partida) antes de iniciar a fase, a partir dos gates e da capacidade disponível. Não se usa
+uma semana de calendário como autorização automática. Instrumentação mínima de fatos existentes
+entra no primeiro fluxo pertinente, pelo contrato e pela outbox; os jobs de aprendizado continuam
+fora do turno e só avançam após o Gate de Dados.

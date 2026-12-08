@@ -1,0 +1,326 @@
+# Arquitetura do Fizzit
+
+Este é o guia de arquitetura para pessoas e agentes de IA: como o sistema funciona, onde cada coisa
+entra e o que não pode ser quebrado. Ele resume decisões; não as cria.
+
+- **Ordem de precedência.** Em conflito, vale a ADR mais recente em [`../decisoes.md`](../decisoes.md),
+  depois este guia, depois o resto. Se achar um conflito, corrija este guia no mesmo PR.
+- **Blocos gerados.** As camadas do core e as regras de importação abaixo saem do `pyproject.toml`
+  e dos docstrings dos módulos (`python scripts/check_docs.py --write`). Não edite à mão.
+- **O que existe hoje** está em [`../MAPA.md`](../MAPA.md); **por que é assim**, em
+  [`../decisoes.md`](../decisoes.md). Este guia responde **como funciona e onde entra**.
+
+## 1. Regras que não se quebram
+
+Toda mudança respeita estas regras. Cada uma tem a decisão de origem e uma verificação ou ensaio.
+
+1. O modelo só propõe: devolve IDs e intenções numa `Proposta`, e suas tools só leem, com escopo
+   dado pelo servidor. O kernel decide e executa, e o servidor monta todo texto com preço, horário,
+   prazo ou política (ADR-24, ADR-69, ADR-86).
+2. Nenhuma ação executa sem a confirmação da revisão vigente do rascunho, feita por atualização
+   condicional atômica, em qualquer canal (ADR-54, ADR-67).
+3. A conta (`tenant_id`) é a fronteira: toda tabela de dados de conta tem `tenant_id`, RLS forçada
+   e acesso só por sessão com `SET LOCAL app.tenant_id` (ADR-18, ADR-42, ADR-49).
+4. Efeito externo só pela outbox: estado, intenção e chave de idempotência na mesma transação;
+   timeout é resultado desconhecido, consultado antes de repetir (ADR-50, ADR-68).
+5. Webhook é aviso, não verdade: grava, responde depois do commit e consulta o provedor antes de
+   mudar estado (ADR-02, ADR-55, ADR-71).
+6. Dinheiro é `int` em centavos com moeda e vai direto para a empresa da loja; o Fizzit não recebe,
+   não segura e não divide (ADR-09, ADR-25, ADR-63).
+7. Todo campo declara uma classe de dado; dado pessoal é cifrado com a chave da conta e nunca vai cru
+   para log, trace ou evento de aprendizado (ADR-11, ADR-37, ADR-74).
+8. O bot não fala enquanto um humano tem a conversa: a tomada e a admissão de envio usam a mesma
+   versão de controle (ADR-54, ADR-58, ADR-66).
+9. O core não conhece segmento nem canal: nada de `if pack`, `if tenant` ou `if canal`; o core lê
+   capacidades declaradas (ADR-07, ADR-17).
+10. Dependências seguem a tabela de pastas e as camadas do core; quem precisa de algo que o contrato
+    não oferece pede um contrato novo (ADR-78).
+
+## 2. System design
+
+### 2.1 Contexto
+
+```mermaid
+flowchart LR
+  consumidor([Consumidor]) <--> canal[Provedores de canal<br/>WhatsApp, site, API genérica]
+  equipe([Equipe da loja]) <--> canal
+  atendente([Atendente]) <--> inbox[Inbox humano<br/>Chatwoot, decisão do spike]
+  canal <--> fizzit[Instalação do Fizzit]
+  inbox <--> fizzit
+  fizzit <--> pagamento[Pagamento<br/>Mercado Pago]
+  fizzit <--> entrega[Entrega<br/>Uber Direct ou iFood]
+  fizzit <--> llm[Provedor de LLM]
+  fizzit <--> planilha[Planilha de catálogo]
+  fizzit --> sistemas[Sistemas da loja<br/>eventos assinados]
+```
+
+- O consumidor fala com o número da marca, que pertence à empresa dona; a equipe da loja recebe
+  avisos pelo número do operador da instalação (ADR-72).
+- O dinheiro vai do consumidor direto para a empresa da loja, pelo provedor dela (ADR-25, ADR-45).
+- Integrações de cliente usam os eventos de saída assinados (ADR-16).
+
+### 2.2 Contêineres e processos
+
+```mermaid
+flowchart TB
+  subgraph celula[Célula]
+    web[api-web<br/>webhooks e API]
+    turno[worker de turno]
+    outbox[dispatcher da outbox]
+    captura[captura de mídia]
+    agendador[agendador de tarefas]
+    db[(Postgres da célula<br/>dados das contas com RLS,<br/>entrada, filas e outbox)]
+  end
+  controle[(Plano de controle, código em controle/<br/>contas, células, vínculos de canal)]
+  quarentena[(Quarentena de entrada<br/>schema próprio, chave própria)]
+  objetos[(Armazenamento de objetos<br/>mídia cifrada, diário de exclusões,<br/>arquivo do log)]
+  cofre[(Cofre<br/>chaves mestras e credenciais)]
+  inbox[Chatwoot<br/>com Postgres e Redis próprios]
+  otel[Backend OTLP do operador<br/>traces e métricas técnicos]
+  langfuse[Langfuse<br/>spans do agente e do modelo]
+
+  web -->|grava envelope e tarefa| db
+  web -->|sem rota válida| quarentena
+  web -.->|cópia local das rotas,<br/>renovada em lote| controle
+  turno --> db
+  outbox --> db
+  captura --> db
+  captura --> objetos
+  agendador --> db
+  outbox -->|envio, cobrança, despacho,<br/>espelho, eventos| externos[Provedores externos]
+  turno -->|modelo| externos
+  web & turno & outbox & captura --> cofre
+  web & turno & outbox & captura & agendador -->|OpenTelemetry| otel
+  turno -->|spans do modelo, mascarados| langfuse
+  outbox --> inbox
+```
+
+| Processo | Faz | Escala por | Estado |
+| --- | --- | --- | --- |
+| `api-web` | Recebe webhooks de canal e de provedor, autentica, limita, deduplica, grava e responde depois do commit; serve a API | Réplicas sem estado | Nenhum além do banco |
+| Worker de turno | Processa uma conversa por vez: agrupa mensagens, monta contexto, chama o agente e o kernel | Réplicas; cota de turnos por conta | Fila no Postgres |
+| Dispatcher da outbox | Admite tentativas, confere precondições e versão de controle, chama o provedor com chave de idempotência, reconcilia; uma tentativa em voo por destinatário (ADR-79) | Réplicas com reivindicação com prazo | Outbox e operações |
+| Captura de mídia | Baixa, cifra por conta e publica a referência, com prazo e alternativa | Réplicas com prioridade | Tarefas de captura |
+| Agendador | Vencimento de reserva e Pix, reconciliação, retenção, renovação das rotas, jornadas | Uma instância ativa por tarefa | Tarefas agendadas no banco |
+
+- Todos os processos são papéis do mesmo pacote, montados pelo `bootstrap/` e iniciados pela CLI.
+  Rotas HTTP e workers chamam só a `api` dos módulos do core (ADR-78).
+- A fila é o próprio Postgres da célula (proposta do plano: `SKIP LOCKED`); não há Redis nem fila
+  externa no Fizzit. O Chatwoot traz o próprio Redis e Postgres.
+- Bancos: core, plano de controle e Chatwoot são bancos lógicos separados, com PITR. A topologia
+  (mesmo serviço gerenciado ou instalações separadas) é escolhida na C0.13 (ADR-65, ADR-70).
+- Observabilidade: o código usa só a API do OpenTelemetry; o `bootstrap/` liga SDK, exportador OTLP e
+  amostragem. O contexto do trace viaja gravado no envelope, na fila e na outbox, e é o id de
+  correlação. Spans do agente e do modelo vão para o Langfuse, com conteúdo mascarado só quando a
+  conta permite (ADR-06, ADR-85).
+
+### 2.3 Mensagem de entrada até a resposta
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant P as Provedor do canal
+  participant E as entrada (api-web)
+  participant DB as Postgres da célula
+  participant W as worker de turno
+  participant A as agente
+  participant K as kernel
+  participant O as dispatcher da outbox
+  P->>E: webhook assinado
+  E->>E: autentica, limita e resolve a conta pela rota local
+  E->>DB: grava envelope e tarefa de captura, com deduplicação
+  E-->>P: 200 depois do commit
+  W->>DB: reivindica a próxima conversa livre
+  W->>A: contexto montado pelo servidor, filtrado pelos crachás
+  A-->>W: Proposta com IDs e intenções
+  W->>K: aplica a proposta
+  K->>DB: rascunho, revisão e mensagem na outbox na mesma transação
+  O->>DB: reivindica a tentativa e confere precondições e controle
+  O->>P: envia com chave de idempotência
+  P-->>E: status de entrega
+```
+
+Sem conta conhecida ou com rota vencida, o envelope vai para a quarentena (ADR-57, ADR-71). Se o
+modelo falhar, estiver lento ou o teto de gasto acabar, o turno segue por botões e listas (ADR-04).
+Durante o turno, o agente consulta tools só de leitura; conta, loja e crachá vêm do servidor, e
+todo ID que o modelo devolve é conferido contra esse escopo (ADR-86).
+O dispatcher só manda a próxima mensagem a um destinatário depois que a anterior foi aceita pelo
+provedor, então o cliente recebe resumo, Pix e confirmação na ordem gravada (ADR-79). Só o ponto de
+entrada abre e confirma a transação; os módulos recebem a transação pela `api` (ADR-82).
+
+### 2.4 Pedido pago no piloto
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor C as Consumidor
+  participant F as Fizzit
+  actor L as Equipe da loja
+  participant MP as Mercado Pago
+  C->>F: toca confirmar na revisão exibida
+  F->>F: congela a revisão e reserva com prazo, de forma atômica
+  F->>L: template de novo pedido pelo número do operador
+  L->>F: toca aceitar
+  F->>L: aguardando pagamento, não prepare
+  F->>MP: cria a cobrança Pix pela outbox
+  F->>C: Pix com valor vindo do banco
+  MP-->>F: aviso de pagamento
+  F->>MP: consulta o pagamento
+  F->>L: pagamento confirmado, pode preparar
+  F->>C: pedido confirmado
+  Note over F,L: Sem aceite no prazo: lembrete, segundo contato, alerta e aviso ao cliente; nada é cobrado
+  Note over F,MP: Pix vencido: fecha e consulta a cobrança antes de liberar a reserva
+```
+
+Decisões do fluxo: ADR-51, ADR-62, ADR-63, ADR-67, ADR-69, ADR-73.
+
+### 2.5 Falhas e o que o sistema faz
+
+| Falha | Comportamento | Decisão |
+| --- | --- | --- |
+| Webhook repetido ou fora de ordem | Deduplica pela origem; estado do provedor só avança | ADR-02, ADR-71 |
+| Queda entre gravar e chamar o provedor | A outbox retoma a operação com a mesma chave | ADR-50 |
+| Timeout depois de chamar o provedor | Resultado desconhecido; consulta antes de repetir; alerta se não der | ADR-50 |
+| Modelo fora, lento ou sem orçamento | Modo sem LLM por botões e listas | ADR-04 |
+| Rota vencida ou conta desconhecida | Quarentena cifrada com limites e alerta | ADR-57, ADR-59, ADR-71 |
+| Mídia indisponível ou expirada | ACK não espera; turno recebe alternativa ou handoff | ADR-55 |
+| Humano assume com envio em trânsito | Mensagens conversacionais antigas caem; efeitos válidos seguem | ADR-54, ADR-58, ADR-68 |
+| Ninguém assume a conversa | Aguardando humano com prazo e alerta | ADR-66 |
+| Loja não aceita no prazo | Escalona, avisa o cliente e encerra sem cobrança | ADR-62, ADR-67 |
+| Pix pago depois de liberar a reserva | Nova reserva atômica ou exceção com estorno pelo teto | ADR-51, ADR-63 |
+| Banco perdido | PITR, restore suspenso, reconciliação, diário de exclusões e reespelhamento | ADR-53, ADR-60, ADR-75 |
+| Mensagem anterior sem resposta do provedor | Segura só aquele destinatário até o prazo de reconciliação; depois segue com alerta | ADR-79 |
+| Número do operador restringido | Ativa o número em espera; alerta ao operador fora do WhatsApp; pedido sem aceite segue o escalonamento | ADR-84 |
+
+## 3. Pastas e fronteiras
+
+| Pasta | Dono | Papel |
+| --- | --- | --- |
+| `contracts/` | claude | Portas: `Protocol`, modelos Pydantic, exemplos e fakes; só biblioteca padrão e Pydantic |
+| `core/` | claude | Regra do produto, em módulos e camadas (seção 4) |
+| `connectors/` | codex | Adaptadores de canal e de provedor; só importam `contracts/` |
+| `packs/` | codex | Comportamento de segmento; só importam `contracts/` |
+| `learning/` | codex | Aprendizado fora do caminho crítico; só importa `contracts/` |
+| `bootstrap/` | claude | Ponto de montagem: liga core, conectores e packs pela configuração da conta; rotas e workers |
+| `cli/` | claude | Comando `fizzit`; monta pelo `bootstrap/` |
+| `controle/` | claude | Plano de controle: contas, células, vínculos de canal, agência, provisionamento; só importa `contracts/` |
+
+Regras de importação aplicadas pelo `lint-imports` no CI:
+
+<!-- gerado:inicio regras-de-importacao -->
+- contracts não importa nenhuma outra pasta do repo
+- core só importa contracts
+- módulos do core seguem as camadas da ADR-78
+- agente não importa módulos com efeito (ADR-86)
+- plano de controle só importa contracts (ADR-81)
+- conectores só importam contracts
+- packs só importam contracts
+- conectores independentes entre si
+- packs independentes entre si
+- kit de contrato só é importado pelos testes
+- código de aplicação não importa suítes de teste
+- aprendizado só importa contracts
+- cli monta pelo bootstrap, sem importar conectores, packs ou aprendizado direto
+<!-- gerado:fim regras-de-importacao -->
+
+## 4. Módulos e camadas do core
+
+<!-- gerado:inicio camadas -->
+| Camada | Módulo | Responsabilidade (docstring do módulo) |
+| --- | --- | --- |
+| 1 | `core/conversas/` | Worker do turno, histórico da conversa, handoff e estado aguardando humano. |
+| 2 | `core/agente/` | Monta o contexto e devolve a Proposta do modelo; só leitura, sem efeito. |
+| 3 | `core/kernel/` | Rascunho, revisão, confirmação, aceite da loja, execução de ações e registro de decisão. |
+| 4 | `core/pagamentos/` | Cobrança, estorno e reconciliação com o provedor de pagamento. |
+| 5 | `core/catalogo/` | Catálogo e dado operacional de venda: itens, preço, esgotado e validação de carga. |
+| 5 | `core/conhecimento/` | Base de conhecimento para dúvidas abertas: políticas e perguntas frequentes. Nunca responde preço nem disponibilidade. |
+| 5 | `core/entrada/` | Webhooks de canal e de provedor: autenticação, limites, deduplicação, roteamento e quarentena. |
+| 5 | `core/envio/` | Controle bot/humano e sua versão, admissão de envio, status de entrega, templates e canal da equipe. |
+| 6 | `core/midia/` | Captura, cifra por conta e referência de mídia, com prazo e alternativa. |
+| 6 | `core/contatos/` | Contato com uma identidade por canal, consentimento e opt-in de marketing. |
+| 6 | `core/recursos/` | Recursos com dono configurável (estoque, agenda) e reserva atômica ligada à revisão. |
+| 7 | `core/efeitos/` | Outbox, operações externas duráveis, eventos de domínio e registro de uso. |
+| 8 | `core/configuracao/` | Publicação de comportamento e dado operacional versionado, com auditoria e volta. |
+| 9 | `core/autorizacao/` | Crachás, pode() e escopos_visiveis(); contexto do bot passa por aqui. |
+| 10 | `core/organizacao/` | Conta, empresa, marca, loja e local de estoque, ligados por relações. |
+| 11 | `core/observabilidade/` | Logs sanitizados, traces e métricas com id de correlação. |
+| 12 | `core/base/` | Sessão de banco com SET LOCAL, UUIDv7, relógio UTC e cifra por conta. |
+<!-- gerado:fim camadas -->
+
+- Um módulo importa só a `api` de módulo de camada inferior. De baixo para cima, só evento de
+  domínio pela outbox, com o assinante registrado no `bootstrap/` (ADR-78).
+- Dentro do módulo: `api.py` (interface pública), `dominio/` (regra pura, sem banco, web, HTTP nem
+  SDK de provedor), `servicos/` (orquestração e transação) e `infra/` (SQL e clientes).
+- Toda tabela do schema `core` começa com o nome do módulo dono e nenhum módulo toca tabela de outro.
+- Só o ponto de entrada no `bootstrap/` abre e confirma a transação, pela sessão de `core/base/`; a
+  `api` recebe a transação de quem chama e nunca confirma, desfaz nem abre outra (ADR-82).
+- `tests/test_core_modulos.py` confere pastas, `api`, domínio puro, donos de tabela e commit só em
+  `core/base/`.
+
+## 5. Onde cada coisa entra
+
+| Se você vai... | Faça em | Leia antes |
+| --- | --- | --- |
+| Fazer spike de um provedor | `docs/spikes/<assunto>.md`, com sim, não ou não verificado e evidência anonimizada; código do spike fora do repositório | ADR-01, ADR-70 |
+| Integrar um canal novo | `connectors/<canal>/`, pelo `ChannelTransport` | ADR-07, `connectors/AGENTS.md` |
+| Atender um segmento novo | `packs/<nome>/`, declarando capacidades | ADR-03, ADR-17, `packs/AGENTS.md` |
+| Mudar uma regra de venda | `core/kernel/` (`dominio/`), com teste e caso de eval | ADR-54, ADR-67, ADR-69 |
+| Chamar um provedor com efeito | Operação em `core/efeitos/` e chamada no conector | ADR-50, ADR-68 |
+| Mexer em estoque, agenda ou reserva | `core/recursos/` | ADR-20, ADR-51 |
+| Mexer em cobrança ou estorno | `core/pagamentos/` | ADR-25, ADR-51, ADR-63 |
+| Mandar mensagem à equipe da loja | `core/envio/`, por template e com dado mínimo | ADR-62, ADR-72, ADR-73, ADR-74 |
+| Tratar handoff ou espera por humano | `core/conversas/`, tomada pela `api` de `core/envio/` | ADR-54, ADR-66 |
+| Receber webhook de um provedor | `core/entrada/` | ADR-02, ADR-55, ADR-71 |
+| Guardar dado pessoal | Classe de dado, cifra por conta, em `core/contatos/` quando for do consumidor | ADR-11, ADR-37 |
+| Decidir quem vê o quê | `core/autorizacao/` (`pode()`, `escopos_visiveis()`) | ADR-21, ADR-47 |
+| Mudar configuração ou dado operacional | `core/configuracao/` ou `core/catalogo/` | ADR-22, ADR-64 |
+| Criar tabela | `migrations/core/`, prefixo do módulo dono, RLS forçada, classe de dado | ADR-37, ADR-42, ADR-49, ADR-78 |
+| Agendar tarefa recorrente | Agendador no `bootstrap/`, chamando a `api` do módulo dono | ADR-78 |
+| Escrever texto com preço, horário ou política | Montado pelo servidor a partir do banco, nunca pelo modelo | ADR-24, ADR-69 |
+| Criar uma tool do agente | `core/agente/`, só leitura, pela `api` do módulo dono; escopo do servidor, tipos Pydantic, limite e caso de eval | ADR-86 |
+| Instrumentar código | `core/observabilidade/` no core; API do OpenTelemetry nos conectores | ADR-06, ADR-85 |
+| Ler rota de canal ou dado do plano de controle | Contrato de rotas em `contracts/`, implementado em `controle/` | ADR-52, ADR-81 |
+| Escrever teste que precisa de banco | Marcador `banco`, contra Postgres real no CI | ADR-83 |
+
+## 6. Escala
+
+- **Por conta:** RLS e cotas por conta (turnos, gasto de modelo, mídia) isolam uma loja barulhenta
+  (ADR-06).
+- **Por célula:** várias contas dividem um Postgres de célula; crescer é abrir célula nova e
+  roteá-la pelo plano de controle, sem mudar o código (ADR-40, ADR-52, ADR-59).
+- **Por processo:** `api-web`, worker de turno, dispatcher e captura escalam com réplicas; o
+  agendador tem uma instância ativa por tarefa.
+- **Dados:** histórico só é particionado com volume medido; busca vetorial exata por conta (ADR-41,
+  ADR-49).
+- **Primeiros limites esperados:** conexões do Postgres da célula, latência e custo do modelo,
+  limites de envio da Meta por número e o Chatwoot. As metas de latência, fila, RPO e RTO estão em
+  [`../equipes/criterios-piloto.md`](../equipes/criterios-piloto.md).
+- **Modelar para muitos, operar com um:** o esquema nasce multi-conta, multi-marca e multi-loja; a
+  implementação segue o que o piloto pede (ADR-36, ADR-61).
+
+## 7. Pontos em aberto
+
+Não construa em cima destes pontos antes de a decisão sair. Ao resolver um, troque o item pela
+decisão e pela ADR no mesmo PR.
+
+| Ponto | Situação | Bloqueia |
+| --- | --- | --- |
+| Dono do canal | ADR-01 proposta; decide o spike do Chatwoot (X0.1) | Espelho e integração do inbox (C0.9, C0.14, X0.4) |
+| Licença | ADR-30 proposta | Tornar o repositório público |
+| Camada de dados e topologia dos bancos | Escolha na C0.13; sai daqui quando a decisão virar ADR | Primeiro schema (C0.4a) |
+| Hospedagem do Langfuse | Na nuvem ou hospedado, com custo, região e retenção, na C0.13 (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
+| Versão do Postgres e serviço no CI | Sai da escolha da C0.13 (ADR-83) | Testes `banco` da C0.4a |
+| Catálogo de tools do agente | Regras fixadas na ADR-86; quais tools existem e o formato de cada uma ficam para a F1a | Agente do copiloto (F1a) |
+
+## 8. Como manter este guia
+
+- Mudou camada, módulo ou regra de importação: rode `python scripts/check_docs.py --write`; os
+  blocos gerados acompanham.
+- Mudou fluxo, processo, falha ou ponto em aberto: atualize a seção escrita à mão no mesmo PR.
+- `scripts/contexto.py` recorta as seções 1, 4, 5 e 7 deste guia para os pacotes de contexto dos
+  agentes: mantenha os títulos e o formato das tabelas, ou rode `python scripts/contexto.py
+  --verificar` depois de mudar.
+- `tests/test_arquitetura.py` reprova seção obrigatória faltando, regra sem ADR, diagrama
+  malformado, pasta de código ausente e caminho de módulo que não existe. Ele e os testes de
+  módulos estão adiados até o fim da onda 2 da F0 (ADR-87); rode-os com `FIZZIT_RODAR_ADIADOS=1 pytest`
+  antes de mexer neste guia.

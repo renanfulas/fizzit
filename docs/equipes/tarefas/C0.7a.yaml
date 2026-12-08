@@ -1,0 +1,26 @@
+id: C0.7a
+titulo: "Observabilidade mínima com OpenTelemetry e Langfuse desligado por padrão"
+onda: 2
+equipe: claude
+agente: dev-core
+modelo: padrao
+risco: normal
+depende_de: [C0.13]
+prompt: "`dev-core` · C0.7a (observabilidade mínima)"
+pode_editar:
+  - core/observabilidade/
+  - bootstrap/
+  - pyproject.toml
+  - .env.example
+modulos: [observabilidade]
+adrs: [ADR-06, ADR-78, ADR-85]
+guia: ["Instrumentar código"]
+aceite:
+  - Um teste com exportador em memória mostra span pai e filho no mesmo trace
+  - Um teste prova que atributo com dado pessoal é recusado ou mascarado
+  - Sem endpoint configurado, o SDK fica desligado e nada quebra
+comandos:
+  - FIZZIT_RODAR_ADIADOS=1 pytest core/observabilidade -q
+  - ruff check . && mypy && lint-imports
+pare_se:
+  - A hospedagem do Langfuse não foi decidida (entregue só o OpenTelemetry)

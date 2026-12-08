@@ -1,0 +1,23 @@
+id: R1
+titulo: "Religar lint-imports no CI e test_core_modulos antes da C0.4a"
+onda: 2
+equipe: claude
+agente: integrador
+modelo: barato
+risco: normal
+depende_de: [C0.13]
+prompt: "Integrador (Claude Code, sessão principal)"
+pode_editar:
+  - tests/conftest.py
+  - .github/workflows/
+  - docs/decisoes.md
+adrs: [ADR-78, ADR-82, ADR-87]
+guia: []
+aceite:
+  - lint-imports roda no CI e bloqueia
+  - tests/test_core_modulos.py sai da lista de adiados e passa
+comandos:
+  - pytest -q
+  - lint-imports
+pare_se:
+  - Algum teste religado falhar no estado atual

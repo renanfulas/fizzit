@@ -1,0 +1,22 @@
+id: C0.10
+titulo: "Tipos base mínimos de domínio: Money, referências da conta e TenantContext"
+onda: 1
+equipe: claude
+agente: arquiteto-contratos
+modelo: forte
+risco: normal
+depende_de: [P0.1]
+prompt: "`arquiteto-contratos` · C0.2 e C0.10 mínimos"
+pode_editar:
+  - contracts/
+adrs: [ADR-09, ADR-18, ADR-19, ADR-37]
+guia: []
+aceite:
+  - Contrato, exemplo e fake publicados, com nota em contracts/CHANGELOG.md
+  - O fake passa na suíte de contrato do X0.3
+  - Todo campo com classe de dado
+comandos:
+  - FIZZIT_RODAR_ADIADOS=1 pytest contracts -q
+  - ruff check . && mypy && lint-imports
+pare_se:
+  - Uma capacidade de canal não foi verificada no X0.5 e muda o formato do contrato

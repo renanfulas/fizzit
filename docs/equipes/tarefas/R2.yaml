@@ -1,0 +1,23 @@
+id: R2
+titulo: "Reativar todas as verificações adiadas"
+onda: 2
+equipe: claude
+agente: integrador
+modelo: barato
+risco: normal
+depende_de: [C0.4a, C0.7a, C0.1b]
+prompt: "Integrador (Claude Code, sessão principal)"
+pode_editar:
+  - tests/conftest.py
+  - .github/workflows/
+  - docs/decisoes.md
+  - docs/MAPA.md
+adrs: [ADR-87]
+guia: []
+aceite:
+  - pytest sem variável roda tudo e passa
+  - Workflows de docs e de donos voltam a rodar em PR
+comandos:
+  - pytest -q
+pare_se:
+  - Algum teste reativado falha

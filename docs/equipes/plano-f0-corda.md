@@ -1,0 +1,482 @@
+<!--
+ARQUIVO: plano técnico dos primeiros passos da F0, no formato C.O.R.D.A., com os prompts
+operacionais das duas equipes de agentes.
+
+TIPO DE DOCUMENTO:
+- plano de implementação em ondas curtas
+- prompts operacionais reutilizáveis (Claude Code e Codex)
+
+AUTORIDADE:
+- alta para a ordem de execução das ondas 0 a 2 da F0
+- subordinado a docs/decisoes.md (por quê) e a docs/arquitetura/README.md (como funciona)
+
+DOCUMENTOS PAIS:
+- [../MAPA.md](../MAPA.md)
+- [../arquitetura/README.md](../arquitetura/README.md)
+- [divisao-por-fase.md](divisao-por-fase.md)
+- [criterios-piloto.md](criterios-piloto.md)
+
+QUANDO USAR:
+- para começar a F0 sem inflar escopo
+- para delegar uma tarefa das ondas 0 a 2 a um agente com um prompt pronto
+
+POR QUE ELE EXISTE:
+- 85 decisões e nenhuma linha de core: o risco agora é construir plataforma antes de provar o
+  caminho mais curto. Este plano para de propósito na onda 2; a onda 3 é escrita com o que as
+  ondas 1 e 2 ensinarem (ADR-70, ADR-77).
+-->
+
+# C.O.R.D.A. · F0, primeiros passos
+
+## C · Contexto
+
+- O repositório tem estrutura, regras das duas equipes, 85 decisões, o guia de arquitetura e o
+  esqueleto dos 17 módulos do core. Não tem código de produto nem commit.
+- A equipe é uma pessoa mais agentes: a equipe Claude (core, contratos, integração) e a equipe Codex
+  (conectores, packs, aprendizado), cada uma dona das próprias pastas (`equipes.yaml`).
+- O piloto é uma empresa XXXX, segmento alimentício, atendida por WhatsApp.
+- Dependências externas têm prazo que não controlamos: verificação na Meta, números, Tech Provider,
+  aprovação de templates, sandbox de pagamento.
+
+Visão das fases (detalhe de tarefas e aceites em [`divisao-por-fase.md`](divisao-por-fase.md)):
+
+| Fase | Entrega em uma linha | Neste plano |
+| --- | --- | --- |
+| F0 · Fundação | Conversa de teste durável, isolada, rastreada e recuperável | Ondas 0 a 2 em detalhe |
+| F1 · Copiloto | Agente com tools só de leitura (ADR-86) e catálogo; 14 dias de observação | Não detalhado |
+| F2 · Pedido e Pix | Aceite da loja antes do Pix, outbox com recuperação, templates de serviço | Não detalhado |
+| F3 · Entrega | Um provedor de entrega com plano B | Não detalhado |
+| F4 · Jornadas | Eventos, opt-in, holdout | Não detalhado |
+| F5 · Aprendizado | Upsell e recompra com gate de dados | Não detalhado |
+| F6 · Clínica | Segundo segmento, só com demanda | Não detalhado |
+
+## O · Objetivo
+
+Chegar ao fim da onda 2 com quatro coisas provadas, nada além:
+
+1. O repositório tem histórico: commit inicial na `main` e mudanças só por PR (ADR-77).
+2. As decisões que travam o primeiro schema estão tomadas: camada de dados, topologia dos bancos,
+   dono do canal (spike) e capacidades reais dos canais.
+3. O primeiro schema existe com RLS forçada, provada contra Postgres real no CI (ADR-42, ADR-83).
+4. Um trace do OpenTelemetry nasce numa requisição e atravessa o código instrumentado, sem dado
+   pessoal (ADR-85).
+
+## R · Riscos
+
+1. **Plataforma antes do piloto.** Construir células, agências, plugins ou jornadas agora consome a
+   única pessoa e não prova nada do piloto.
+2. **Spike que derruba o desenho.** Se o Chatwoot não servir como espelho, a ADR-01 muda; por isso
+   nada de inbox é implementado antes do X0.1.
+3. **Prazo externo no caminho crítico.** Meta e Tech Provider podem levar semanas; começam na onda 0.
+4. **Teste vazio.** Teste de RLS que roda sem banco passa sem provar nada; por isso a ADR-83.
+5. **Agente fora da pasta.** Um agente que corrige "rapidinho" a pasta da outra equipe quebra o
+   histórico de donos; o CI de donos reprova.
+6. **Reuso que vira reescrita.** O projeto base é de uma conta só; trazer tudo de uma vez arrasta
+   código que a chave `(tenant_id, id)` e a RLS vão reescrever.
+
+## D · Direção
+
+### Tese central
+
+Provar o caminho mais curto e mais estreito: decidir o que trava o schema, criar o schema com RLS
+provada e um trace limpo. Todo o resto espera a evidência dessas ondas.
+
+### O que respeitar
+
+- As regras que não se quebram do [guia de arquitetura](../arquitetura/README.md) e as fronteiras do
+  `AGENTS.md`.
+- Um cenário por PR, com teste, docs vivos e bloco de passagem.
+- Pontos em aberto do guia: nada é construído em cima deles antes da decisão.
+
+### O que NÃO fazer nas ondas 0 a 2
+
+- Kernel, rascunho, pagamento, entrega, jornadas, aprendizado, packs.
+- Mais de uma célula, troca de vínculo, particionamento, console, descoberta de plugins.
+- Integração com inbox antes do resultado do spike.
+- Trazer o projeto base inteiro: só o que a fatia da onda 2 usa, já dentro dos módulos da ADR-78.
+- Hospedar Langfuse ou qualquer serviço novo antes da escolha registrada na C0.13.
+
+### Contrato alvo ao fim da onda 2
+
+- `main` com CI verde, incluindo um job com Postgres de serviço.
+- `core/organizacao` e `core/base` com as primeiras tabelas prefixadas, RLS forçada e testes `banco`
+  provando isolamento entre duas contas fictícias.
+- `core/observabilidade` com a API do OpenTelemetry e o `bootstrap/` ligando o SDK só quando há
+  endpoint configurado.
+- Contratos mínimos publicados (`ChannelTransport` v1 e tipos base de domínio) com fakes e changelog.
+- Spike do Chatwoot e levantamento de canais entregues em `docs/spikes/`.
+
+## A · Ações
+
+### Onda 0 · Terreno (sem código de produto)
+
+| ID | Tarefa | Quem | Aceite |
+| --- | --- | --- | --- |
+| P0.1 | Commit inicial na `main` com identidade genérica | Pessoa que orienta, com o integrador | CI verde na `main`; nada fora do repositório entrou |
+| P0.2 | Pedidos com prazo externo: portfólio do operador verificado, número do operador e número em espera, pedido de Tech Provider, número de teste, sandbox do Mercado Pago (ADR-72, ADR-84) | Pessoa que orienta | Situação registrada na instalação privada; o issue de sincronia diz só "pedido feito" ou "aprovado" |
+| P0.3 | Issues da F0 e issue de sincronia abertos com o modelo de tarefa | Integrador e líder Codex | Cada tarefa das ondas 1 e 2 tem issue, dono e aceite |
+
+### Onda 1 · Decisões que travam o schema (em paralelo)
+
+| ID | Tarefa | Quem | Depende de | Aceite |
+| --- | --- | --- | --- | --- |
+| X0.1 | Spike do Chatwoot (sete perguntas, inbox do tipo API) | `dev_conectores` (Codex) | P0.1 | `docs/spikes/chatwoot.md` com sim ou não por pergunta e evidência |
+| X0.5 | Levantamento de canais, grupos, coexistência do app com a API e caminho para conectar o número de outra empresa | `dev_conectores` (Codex) | P0.1 | `docs/spikes/canais.md`; o que não foi verificado fica marcado |
+| X0.3 | Kit de testes de contrato com replay sem rede | `testador_contratos` (Codex) | P0.1 | Roda no CI sem rede contra os fakes |
+| C0.13 | Camada de dados e dependências, topologia dos bancos, papéis do banco (dono das migrations e papel da aplicação sem superusuário, sem `BYPASSRLS` e sem posse das tabelas, criados no provisionamento), executor de migrations, variável `FIZZIT_TEST_DATABASE_URL`, mecanismo de classe de dado (ADR-37), hospedagem do Langfuse, Postgres no CI | Integrador (Claude) | P0.1 | Decisão registrada como ADR e retirada da seção 7 do guia; dependências no `pyproject.toml`; prova mínima de RLS numa tabela de teste rodando no CI com marcador `banco`, conectada com o papel da aplicação |
+| C0.1a | Inventário do projeto base mapeado para os módulos da ADR-78, sem trazer código | Integrador (Claude) | P0.1 | Tabela módulo de origem → módulo do core → trazer agora, depois ou nunca |
+| C0.2 e C0.10 | `ChannelTransport` v1 e tipos base mínimos (`Money`, referências da conta, `TenantContext`) | `arquiteto-contratos` (Claude) | X0.5 antes do merge | Contratos, exemplos, fakes e changelog em `main`; aviso no issue de sincronia |
+
+Ponto de sincronia: o X0.5 sai antes do merge do C0.2; a C0.13 sai antes da onda 2.
+
+#### Perguntas do spike X0.1
+
+Cada item tem resposta própria (sim, não ou não verificado), com evidência. "Conta do Chatwoot" é a conta dentro do Chatwoot, uma por empresa cliente.
+
+| # | Pergunta | Sim quando | Decisões |
+| --- | --- | --- | --- |
+| 1 | O bot recebe cada mensagem pela Agent Bot API com o id original do WhatsApp? | O mesmo id da Meta chega em 100% das mensagens, inclusive na reentrega | ADR-02, ADR-71 |
+| 2 | O bot envia botões e listas do WhatsApp pelo Chatwoot e recebe o id da opção clicada? | Chega o id da opção, não só o texto | ADR-07 |
+| 3 | O Chatwoot envia template aprovado da Meta pela API, com variáveis, fora da janela? | Status entregue com as variáveis certas | ADR-62 |
+| 4a | As chamadas do Chatwoot ao bot e aos webhooks são autenticáveis? | Assinatura verificável, ou token secreto em rede privada; chamada forjada é recusada | ADR-71 |
+| 4b | Quanto o Chatwoot acrescenta à latência? | Acréscimo p95 de até 1,5 s (10% da meta de 15 s de resposta de texto em [`criterios-piloto.md`](criterios-piloto.md)), medido com pelo menos 200 mensagens | ADR-35 |
+| 5 | A troca entre `pending` e `open` serve de handoff e de devolução ao bot, inclusive com mensagem do cliente no meio da troca? | O bot para de receber em `open` e volta em `pending`, sem mensagem perdida | ADR-54, ADR-58, ADR-66 |
+| 6a | Contas do Chatwoot de empresas diferentes ficam isoladas (usuários, tokens, conversas)? | Nenhum acesso cruzado nos testes | ADR-21, ADR-31 |
+| 6b | Dá para restaurar uma conta do Chatwoot sem afetar as outras? | Restauração ensaiada de uma conta só | ADR-53, ADR-75 |
+| 6c | Atualizar a versão do Chatwoot para todos? | Tempo fora do ar medido e registrado | ADR-48 |
+| 7a | A inbox do tipo API aceita mensagem de entrada e de saída criadas pelo core? | Sim, sem reenviar ao cliente | ADR-01 |
+| 7b | Aceita nota privada, anexo e atribuição criados pelo core? | Os três funcionam | ADR-01, ADR-55 |
+| 7c | Avisa por webhook quando o atendente responde, distinguindo do que o core criou? | Webhook chega e a origem é distinguível | ADR-01, ADR-54 |
+| 7d | Repetir a mesma criação gera duplicata? | Não gera, ou há chave para deduplicar | ADR-01, ADR-50 |
+
+Latência só se mede nas perguntas do caminho da mensagem (1, 2, 4b, 5 e 7).
+
+#### Regra de decisão da ADR-01
+
+Se 7a a 7d forem sim, o integrador propõe aceitar a ADR-01 (o core fala
+com a Meta e espelha no Chatwoot), e as perguntas 1 a 5 viram só referência. Se qualquer item da 7
+for não, o integrador propõe o Chatwoot como transporte, e 1 a 5 decidem se ele serve. As perguntas
+6a a 6c não decidem a ADR-01: decidem se o Chatwoot é compartilhado ou um por cliente. Quem aceita ou
+recusa a ADR é a pessoa que orienta o projeto.
+
+### Onda 2 · Primeira fatia vertical
+
+| ID | Tarefa | Quem | Depende de | Aceite |
+| --- | --- | --- | --- | --- |
+| R1 | No início da C0.4a, religar o `lint-imports` no CI e tirar `test_core_modulos.py` da lista de adiados | Integrador (Claude) | C0.13 | CI barra importação fora das camadas e commit fora de `core/base/`; os dois rodam em segundos |
+| C0.4a | Primeiras tabelas de `organizacao` com chave `(tenant_id, id)`, UUIDv7, RLS forçada e sessão com `SET LOCAL` em `core/base` | `dev-core` (Claude), worktree própria | C0.13, C0.10 | Testes `banco`: duas contas isoladas, erro sem conta, papel sem bypass; revisão do `revisor-seguranca` |
+| C0.7a | `core/observabilidade` com a API do OpenTelemetry; `bootstrap/` liga SDK e exportador só com endpoint | `dev-core` (Claude), outra worktree | C0.13 | Um trace de teste com spans pai e filho; nenhum atributo com dado pessoal; sem endpoint, nada quebra |
+| C0.1b | Trazer do projeto base só o que a fatia usa, já nos módulos | Integrador (Claude) | C0.1a, C0.4a | Testes trazidos verdes; nenhum módulo fora do mapa |
+| X0.2 | Ambiente de desenvolvimento do Chatwoot com um comando | `dev_conectores` (Codex) | X0.1 | `deploy/chatwoot/` sobe do zero |
+| R2 | Reativar as verificações adiadas: esvaziar a lista de `tests/conftest.py`, voltar o lint de importação e os gatilhos de PR dos workflows | Integrador (Claude) | C0.4a, C0.7a, C0.1b | `pytest` sem variável roda tudo e passa; workflows de docs e donos voltam a rodar em PR; ADR-87 marcada como cumprida |
+
+Fim do plano. A onda 3 (roteamento fixo, entrada durável, outbox com sequência, canal Meta, primeira
+conversa ponta a ponta) é escrita depois do bloco de passagem da onda 2, com estimativas refeitas.
+
+## Multiagentes
+
+| Papel | Ferramenta | Faz nestas ondas | Não faz |
+| --- | --- | --- | --- |
+| Integrador (sessão principal) | Claude Code | P0.3, C0.13, C0.1a, C0.1b; delega e integra | Merge, aprovação do próprio PR |
+| `arquiteto-contratos` | Claude Code | C0.2 e C0.10 mínimos | Código do core |
+| `dev-core` (uma instância por tarefa) | Claude Code | C0.4a e C0.7a em worktrees separadas | Contratos, pastas da Codex |
+| `revisor-seguranca` | Claude Code | Revisa o PR da C0.4a (tenant e RLS) | Editar código |
+| `revisor-cruzado` | Claude Code | Revisa os PRs da Codex contra contratos e `AGENTS.md` | Editar código |
+| Líder Codex (sessão principal) | Codex | P0.3 do lado Codex; delega X0.1, X0.2, X0.3, X0.5 | Pastas da equipe Claude |
+| `dev_conectores` | Codex | X0.1, X0.5, X0.2 | Implementar conector antes do contrato em `main` |
+| `testador_contratos` | Codex | X0.3 | Testes que dependem de rede |
+| `revisor_cruzado` | Codex | Revisa os PRs de contrato da equipe Claude | Editar código |
+
+Pré-condições que o integrador e o líder Codex conferem antes de delegar qualquer tarefa:
+
+0. A tarefa tem cartão válido (`python scripts/contexto.py --verificar`); em risco alto, os testes de
+   aceite do cartão já estão na branch, falhando.
+
+1. A `main` existe (P0.1) e a branch ou worktree do agente parte dela, não de uma árvore vazia.
+2. As decisões de que a tarefa depende viraram ADR e saíram da seção 7 do guia.
+3. Para tarefa com testes `banco`: o Postgres responde em `FIZZIT_TEST_DATABASE_URL` e o papel da
+   aplicação não é superusuário nem dono das tabelas.
+4. Antes da C0.4a, a R1 foi feita.
+
+Paralelismo seguro: na onda 1 rodam juntos X0.1, X0.3, X0.5 (Codex), C0.13 e C0.1a (integrador) e os
+contratos (`arquiteto-contratos`), porque não dividem pasta. Na onda 2, C0.4a e C0.7a rodam em
+worktrees separadas: uma toca `core/organizacao` e `core/base`, a outra `core/observabilidade` e
+`bootstrap/`. Toda entrega termina com o bloco de passagem do `AGENTS.md`.
+
+## Como os agentes recebem a tarefa
+
+- **Cartão:** cada tarefa das ondas 0 a 2 tem um cartão em [`tarefas/`](tarefas/) com o que pode
+  editar, de que depende, aceite, comandos, quando parar, risco e modelo.
+- **Pacote de contexto:** `python scripts/contexto.py <ID>` monta o que o agente lê: parte fixa
+  primeiro (aproveita o cache de prompt), depois o cartão, o prompt, o texto vigente das decisões,
+  as regras da pasta ligadas a elas e os pontos em aberto. `--listar` mostra o tamanho de cada
+  pacote; `--verificar` valida todos os cartões e o orçamento de tokens.
+- **Teste como especificação:** em cartão de risco alto, quem delega escreve os testes de aceite na
+  branch da tarefa antes de delegar, e eles começam falhando. A missão do agente é fazê-los passar
+  sem apagar nem afrouxar nenhum.
+- **Modelo por papel:** o cartão diz `forte`, `padrao` ou `barato`. No Claude Code, `forte` é Opus,
+  `padrao` é Sonnet e `barato` é Haiku. No Codex, é o nível de raciocínio alto, médio ou baixo.
+  Revisor de segurança e arquiteto de contratos usam o forte.
+- **Depois, quando houver código:** um índice do código gerado por AST (funções da `api` de cada
+  módulo com a primeira linha do docstring, tabelas e contratos usados) entra no pacote, para o
+  agente abrir só os arquivos de que precisa. Começa depois da C0.4a.
+
+## Prompts operacionais
+
+Cada prompt segue a mesma forma: papel, missão, contexto, entradas, regras, formato de saída,
+critério de qualidade e o que fazer quando faltar algo. Cole na sessão indicada, na raiz do repo.
+
+### Integrador (Claude Code, sessão principal)
+
+```text
+Você é o integrador da equipe Claude no Fizzit.
+
+Missão: levar a F0 do commit inicial até o fim da onda 2 de docs/equipes/plano-f0-corda.md, e parar.
+
+Contexto: leia CLAUDE.md, AGENTS.md, docs/arquitetura/README.md (regras e pontos em aberto),
+docs/equipes/divisao-por-fase.md (F0) e este plano. Ainda não há código de produto.
+
+Entradas: o issue de sincronia, os issues da F0 e os blocos de passagem das tarefas.
+
+Regras obrigatórias:
+- Execute nesta ordem: P0.3, depois C0.13 e C0.1a em paralelo com o arquiteto-contratos, depois a
+  onda 2. Não comece a onda 2 sem a C0.13 registrada. Faça a R1 antes de delegar a C0.4a e a R2 ao
+  fim da onda 2.
+- Ao fim de cada onda, junte as linhas "Ajuste de prompt sugerido" e corrija o prompt ou o guia.
+- Delegue C0.4a e C0.7a a instâncias separadas do dev-core, em worktrees separadas, só depois de
+  conferir as pré-condições de delegação deste plano. Delegue pelo ID do cartão, com o modelo que o
+  cartão pede; na C0.4a, escreva antes os testes de aceite do cartão na branch.
+- Todo PR que toque tenant ou RLS passa pelo revisor-seguranca; todo PR da Codex, pelo revisor-cruzado.
+- Não implemente nada da lista "O que NÃO fazer" do plano nem nada em cima de ponto em aberto.
+- Não faça merge nem aprove o próprio PR.
+
+Formato de saída ao fim de cada onda:
+1. Feito, com evidência (comando e resultado).
+2. Parcial, com o que falta.
+3. Bloqueios, com dono.
+4. Docs atualizados (mapa e guia regenerados).
+5. Bloco de passagem do AGENTS.md.
+
+Critério de qualidade: cada aceite é demonstrado por teste ou comando, nunca por descrição.
+
+Se faltar algo: se uma decisão da C0.13 depender de custo ou conta que só a pessoa que orienta tem,
+pare e pergunte em até 3 perguntas. Se docs e código divergirem, o código é a verdade atual e a
+divergência vira item do bloco de passagem.
+```
+
+### Líder da equipe Codex (Codex, sessão principal)
+
+```text
+Você é o líder da equipe Codex no Fizzit.
+
+Missão: entregar X0.1, X0.3, X0.5 e depois X0.2 de docs/equipes/plano-f0-corda.md, e parar.
+
+Contexto: leia .codex/LIDER.md, AGENTS.md, docs/arquitetura/README.md, docs/equipes/protocolo.md e
+este plano. O spike decide a ADR-01; até lá, nenhum código de inbox.
+
+Entradas: issues X0.1 a X0.5 e o issue de sincronia.
+
+Regras obrigatórias:
+- Use dev_conectores para X0.1, X0.5 e X0.2 e testador_contratos para X0.3, em paralelo.
+- O X0.5 sai antes do merge do C0.2; avise no issue de sincronia.
+- Edite só caminhos da equipe codex em equipes.yaml. Fixtures de provedor são anonimizadas.
+- Revise os PRs de contrato da equipe Claude com o revisor_cruzado antes do merge deles.
+- Não implemente conector antes de o contrato estar em main. Não faça merge.
+
+Formato de saída: por tarefa, o bloco de passagem do AGENTS.md e o caminho do doc entregue.
+
+Critério de qualidade: cada "sim" ou "não" do spike tem request, resposta e latência medidos.
+
+Se faltar algo: sem acesso a uma API ou conta de teste, marque a pergunta como "não verificado",
+diga o que faltou e siga com as demais.
+```
+
+### `arquiteto-contratos` · C0.2 e C0.10 mínimos
+
+```text
+Papel: arquiteto de contratos do Fizzit.
+
+Missão: publicar ChannelTransport v1 e os tipos base mínimos de domínio que a onda 2 usa.
+
+Contexto: contracts/AGENTS.md, ADR-07, ADR-09, ADR-18, ADR-72 e docs/spikes/canais.md (X0.5).
+
+Regras obrigatórias:
+- Só biblioteca padrão e Pydantic. Dinheiro em centavos com moeda.
+- Mínimo: ChannelTransport, capacidades, identidade por canal, mensagem descrita pelo conteúdo,
+  recibo com status de entrega, Money, referências de conta, empresa, marca e loja, TenantContext.
+- Cada contrato com exemplo, fake e nota em contracts/CHANGELOG.md.
+- Não antecipe kernel, pagamento, entrega nem clínica.
+
+Formato de saída: lista de contratos publicados, versão de cada um e o aviso para o issue de sincronia.
+
+Critério de qualidade: o fake passa na suíte de contrato do X0.3; nenhum campo sem classe de dado.
+
+Se faltar algo: capacidade de canal não verificada no X0.5 vira campo opcional com nota no changelog.
+```
+
+### `dev-core` · C0.4a (primeiro schema com RLS)
+
+```text
+Papel: dev-core do Fizzit, numa worktree própria.
+
+Missão: criar as primeiras tabelas de core/organizacao e a sessão com SET LOCAL em core/base, com
+isolamento provado contra Postgres real.
+
+Contexto: core/AGENTS.md (módulos e camadas), a ADR que registrou a C0.13 (camada de dados,
+papéis, executor de migrations, FIZZIT_TEST_DATABASE_URL, mecanismo de classe de dado), ADR-18,
+ADR-19, ADR-37, ADR-42, ADR-43, ADR-49, ADR-78, ADR-82, ADR-83 e as que as ampliam.
+
+Escopo:
+- Tabelas core.organizacao_empresa, core.organizacao_marca, core.organizacao_loja,
+  core.organizacao_local_estoque e as relações loja-marca e local de estoque-loja. Só colunas
+  públicas e internas (nome, fuso da loja, chaves); CNPJ e dado pessoal entram na C0.4b, com cifra.
+- A conta não vira tabela no core: o diretório de contas é do plano de controle (ADR-81); o core usa
+  o tenant_id da sessão.
+- Só app.tenant_id; leitura agregada por app.tenant_ids fica para quando houver consumidor.
+- Dependências da camada de dados já vieram no PR da C0.13; não mexa no pyproject.toml.
+
+Regras obrigatórias:
+- Chave (tenant_id, id), UUIDv7, FKs compostas e índices começando por tenant_id, RLS com FORCE ROW
+  LEVEL SECURITY e política por conta, classe de dado em cada coluna pelo mecanismo da C0.13.
+- core/base oferece a sessão: abre a transação, aplica SET LOCAL app.tenant_id e confirma. Quem a
+  chama é o ponto de entrada no bootstrap/; nesta tarefa, os testes fazem esse papel. A api de
+  core/organizacao recebe a transação de quem chama e nunca confirma nem desfaz.
+- Sem conta, a sessão levanta erro antes do banco, e a política usa current_setting sem missing_ok:
+  consulta sem conta falha no banco, não devolve zero linhas.
+- Testes de banco com o marcador banco, conectados com o papel da aplicação (não superusuário, não
+  dono, sem BYPASSRLS), com dados fictícios criados no próprio teste (empresa-aaaa, empresa-bbbb).
+- core/base não instrumenta (fica abaixo de observabilidade); nada de view sem security_invoker ou
+  SECURITY DEFINER.
+
+Formato de saída: migration, código, testes e o bloco de passagem com os comandos e o resultado de
+pytest -m banco -rs, mostrando que nenhum teste banco foi pulado.
+
+Critério de qualidade: duas contas fictícias não se veem nem se alteram; FK não aponta para linha de
+outra conta; consulta sem conta falha; o papel da aplicação não pula a RLS.
+
+Se faltar algo: se a ADR da C0.13 não existir ou a seção 7 do guia ainda listar a camada de dados
+como aberta, pare e devolva ao integrador.
+```
+
+### `dev-core` · C0.7a (observabilidade mínima)
+
+```text
+Papel: dev-core do Fizzit, numa worktree própria.
+
+Missão: instrumentar o mínimo com OpenTelemetry e deixar o Langfuse pronto para os spans do modelo.
+
+Contexto: ADR-06, ADR-85, decisão da C0.13 sobre hospedagem do Langfuse, .env.example.
+
+Regras obrigatórias:
+- core/observabilidade expõe na api só a criação de spans e atributos, usando a API do OpenTelemetry.
+  core/base fica abaixo dela e não instrumenta; quem chama a sessão instrumenta.
+- SDK, exportador OTLP e amostragem só no bootstrap/; sem endpoint configurado, o SDK fica desligado.
+- Atributo de span nunca leva telefone, nome, endereço ou texto do cliente.
+- Conteúdo de prompt fica desligado por padrão; dependências entram neste PR, com teste.
+
+Formato de saída: código, testes e o bloco de passagem.
+
+Critério de qualidade: um teste com exportador em memória mostra span pai e filho com o mesmo trace;
+um teste prova que um atributo com dado pessoal é recusado ou mascarado.
+
+Se faltar algo: se a hospedagem do Langfuse não foi decidida, entregue só o OpenTelemetry e deixe o
+Langfuse desligado.
+```
+
+### `dev_conectores` · X0.1 e X0.5
+
+```text
+Papel: dev de conectores da equipe Codex.
+
+Missão: responder com evidência o spike do Chatwoot (X0.1) e o levantamento de canais (X0.5).
+
+Contexto: connectors/AGENTS.md, a tabela "Perguntas do spike X0.1" de
+docs/equipes/plano-f0-corda.md (com as ADRs de cada pergunta e o limiar de "sim") e a regra de
+decisão da ADR-01 logo abaixo dela. Para o X0.5: ADR-07, ADR-62, ADR-72 e ADR-84.
+
+Regras obrigatórias:
+- Siga o perfil de spike da sua definição: branch codex/f0-x01-x05-spikes a partir de main, código
+  do spike fora do repositório, entrega só de docs.
+- Cada item da tabela tem resposta própria: sim, não ou não verificado, com request e resposta
+  anonimizados; latência só nos itens do caminho da mensagem.
+- X0.5 cobre WhatsApp, API genérica, site e Instagram. Em docs/spikes/canais.md, a tabela de
+  capacidades usa como colunas os campos do ChannelTransport (botões, listas, mídia, templates,
+  envio proativo, janela, fora da janela, status de entrega, identidade). Cobre também templates de
+  serviço, envio a grupos, app e API no mesmo número e o caminho para conectar o número de outra
+  empresa antes e depois de virar Tech Provider.
+- Nenhum dado real, número real ou token no repositório.
+
+Formato de saída: docs/spikes/chatwoot.md (tabela das perguntas, impacto de cada "não" e a proposta
+para a ADR-01 pela regra de decisão) e docs/spikes/canais.md, mais o bloco de passagem.
+
+Critério de qualidade: a ADR-01 pode ser decidida só com o que está no doc.
+
+Se faltar algo: sem acesso, marque "não verificado" e diga o que faltou.
+```
+
+### `dev_conectores` · X0.2 (Chatwoot de desenvolvimento)
+
+```text
+Papel: dev de conectores da equipe Codex.
+
+Missão: deixar o Chatwoot de desenvolvimento subindo do zero com um comando, na versão que o spike
+X0.1 usou.
+
+Regras obrigatórias:
+- Tudo em deploy/chatwoot/, com versão fixada, segredos só por variável (troque-aqui no exemplo) e
+  nenhum dado real.
+- Um README curto com o comando, a conta de teste e como ligar a inbox ao número de teste.
+
+Formato de saída: compose, README e o bloco de passagem com o comando rodado e o resultado.
+
+Critério de qualidade: outra pessoa sobe o ambiente só com o README.
+
+Se faltar algo: sem acesso ao número de teste, entregue o ambiente sem a inbox e marque a pendência.
+```
+
+### `testador_contratos` · X0.3
+
+```text
+Papel: testador de contratos da equipe Codex.
+
+Missão: entregar o kit que roda a mesma suíte contra o fake de contracts/ e contra um conector,
+com fixtures gravadas e replay sem rede.
+
+Contexto: connectors/_testing/, connectors/AGENTS.md, AGENTS.md (exceção do kit nos testes).
+
+Regras obrigatórias: sem rede no CI; fixtures anonimizadas; o kit só é importado por testes.
+
+Formato de saída: o kit, um exemplo usando o fake do ChannelTransport assim que publicado e o bloco
+de passagem.
+
+Critério de qualidade: trocar o fake por uma implementação quebrada faz a suíte falhar.
+
+Se faltar algo: antes do contrato em main, use um contrato de exemplo dentro dos testes do kit.
+```
+
+## Failure checks
+
+O plano está sendo executado de forma frouxa se qualquer um destes aparecer:
+
+1. Código de kernel, pagamento, jornada, pack ou aprendizado antes do fim da onda 2.
+2. Teste de RLS que passa sem Postgres ou sem o marcador `banco`.
+3. Commit ou rollback fora de `core/base/`.
+4. Tabela sem o prefixo do módulo dono.
+5. Atributo de trace com telefone, nome ou texto do cliente.
+6. Código de inbox antes do resultado do spike.
+7. Agente editando pasta da outra equipe.
+8. Entrega sem bloco de passagem ou sem mapa e guia regenerados.
+9. Projeto base trazido inteiro, ou para fora dos módulos da ADR-78.
+
+## Avaliação de cada onda
+
+| Onda | Pronta quando |
+| --- | --- |
+| 0 | `main` existe com CI verde; pedidos externos feitos; issues abertos |
+| 1 | Spike, levantamento e C0.13 registrados; contratos mínimos em `main`; inventário do projeto base pronto |
+| 2 | Isolamento provado no CI com Postgres; trace mínimo testado; fatia do projeto base dentro dos módulos; verificações adiadas reativadas (ADR-87) |
+
+## Fórmula curta
+
+Primeiro histórico, depois decisões, depois uma fatia estreita com isolamento e trace provados. O
+resto do plano é escrito com a evidência dessas três coisas.

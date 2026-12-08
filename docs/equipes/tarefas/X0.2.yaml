@@ -1,0 +1,19 @@
+id: X0.2
+titulo: "Chatwoot de desenvolvimento subindo do zero com um comando"
+onda: 2
+equipe: codex
+agente: dev_conectores
+modelo: barato
+risco: normal
+depende_de: [X0.1]
+prompt: "`dev_conectores` · X0.2 (Chatwoot de desenvolvimento)"
+pode_editar:
+  - deploy/chatwoot/
+adrs: [ADR-01, ADR-65]
+guia: []
+aceite:
+  - deploy/chatwoot/ sobe do zero com um comando documentado
+comandos:
+  - pytest tests/test_sem_dados_sensiveis.py
+pare_se:
+  - Sem acesso ao número de teste (entregue sem a inbox e marque a pendência)

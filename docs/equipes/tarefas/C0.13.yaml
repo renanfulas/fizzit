@@ -1,0 +1,31 @@
+id: C0.13
+titulo: "Camada de dados, bancos, papéis, executor de migrations e Postgres no CI"
+onda: 1
+equipe: claude
+agente: integrador
+modelo: forte
+risco: normal
+depende_de: [P0.1]
+prompt: "Integrador (Claude Code, sessão principal)"
+pode_editar:
+  - docs/decisoes.md
+  - docs/arquitetura/
+  - pyproject.toml
+  - .github/workflows/
+  - tests/
+  - core/base/
+  - migrations/core/
+  - .env.example
+adrs: [ADR-37, ADR-42, ADR-43, ADR-49, ADR-65, ADR-70, ADR-83, ADR-85]
+guia: ["Criar tabela", "Escrever teste que precisa de banco"]
+aceite:
+  - ADR nova registra camada de dados, topologia, papéis, executor de migrations, FIZZIT_TEST_DATABASE_URL, mecanismo de classe de dado e hospedagem do Langfuse
+  - A linha "Camada de dados e topologia dos bancos" sai da seção 7 do guia
+  - Dependências da camada de dados no pyproject.toml
+  - Prova mínima de RLS numa tabela de teste roda no CI com o marcador banco, conectada com o papel da aplicação
+comandos:
+  - FIZZIT_RODAR_ADIADOS=1 pytest -m banco -rs
+  - python scripts/check_docs.py --write
+pare_se:
+  - A escolha depender de custo ou conta que só a pessoa que orienta tem
+  - O serviço escolhido não oferecer PITR
