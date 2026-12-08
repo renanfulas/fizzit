@@ -322,17 +322,18 @@ class PoliticaDeEnvio(BaseModel):
 
         ``None`` em ``ultima_entrada_em`` é envio proativo. A janela vale enquanto
         ``agora - ultima_entrada_em`` for menor que ``janela_segundos`` (no limite exato, já está
-        fechada). Última entrada no futuro (relógios divergentes) conta como dentro da janela.
+        fechada). Última entrada no futuro (relógios divergentes) conta como janela
+        fechada: evento adiantado não mantém texto livre liberado.
         Levanta ``ValueError`` se alguma data não tem fuso.
         """
         _exigir_fuso(agora, "agora")
         if ultima_entrada_em is None:
             return self.envio_proativo or ModoDeEnvio.NAO_ENVIA
         _exigir_fuso(ultima_entrada_em, "ultima_entrada_em")
-        if self.janela_segundos is not None and agora - ultima_entrada_em < timedelta(
-            seconds=self.janela_segundos
-        ):
-            return ModoDeEnvio.LIVRE
+        if self.janela_segundos is not None:
+            decorrido = agora - ultima_entrada_em
+            if timedelta(0) <= decorrido < timedelta(seconds=self.janela_segundos):
+                return ModoDeEnvio.LIVRE
         return self.fora_da_janela or ModoDeEnvio.NAO_ENVIA
 
 

@@ -1,0 +1,69 @@
+# Levantamento de canais · X0.5
+
+Data da consulta: 2026-12-08. Este documento registra capacidades públicas documentadas; não houve
+acesso às contas de teste Meta nem validação de ponta a ponta. Onde a documentação oficial não
+confirma o comportamento necessário ou depende de elegibilidade, a capacidade fica marcada como
+condicional ou não verificada. Não assumir capacidade anunciada como implementação do Fizzit.
+
+## Capacidades para o contrato
+
+Os campos abaixo acompanham as capacidades do `ChannelTransport` descritas na ADR-07 e no cartão
+X0.5. `Não implementado` significa que não existe conector Fizzit nesta etapa; não é uma limitação
+do provedor.
+
+| Canal | Botões | Listas | Mídia | Templates | Envio proativo | Janela | Fora da janela | Status de entrega | Identidade |
+|---|---|---|---|---|---|---|---|---|---|
+| WhatsApp Cloud API | Sim: até 3 botões de resposta interativa, com ID de payload; templates interativos também permitem quick replies. | Sim: mensagem interativa com até 10 opções. | Sim: tipos documentados incluem imagem, áudio, vídeo e documento; limites e formatos devem ser consultados por tipo na versão fixada da API. | Sim: mensagens iniciadas pela empresa usam template aprovado; templates interativos permitem quick reply e CTA. Templates de serviço para a loja e mensagens críticas ao cliente pertencem ao escopo da ADR-62/F2. | Sim, sujeito a template aprovado e política de opt-in/qualidade; envio livre depende da janela de atendimento. | 24 h após mensagem do usuário, para resposta livre pela Cloud API. | Template aprovado. Mensagens interativas de botão/lista não servem como notificação e ficam limitadas à janela de 24 h. | Sim: envio retorna ID; webhooks de status informam estados como enviado, entregue, lido e falha. É preciso tratar webhook como aviso e reconciliar conforme o contrato. | WhatsApp ID/identificador por conta de negócio; guardar identidade no escopo do canal, sem unir com site/Instagram sem verificação. |
+| API genérica (HTTP + webhook) | Configurável pelo consumidor; capacidade não padronizada antes de um contrato/provedor concreto. | Configurável pelo consumidor; não há semântica geral garantida. | Configurável, limitada ao contrato e ao transporte do consumidor. | Não há conceito universal; consumidor declara templates e sua aprovação. | Configurável pelo consumidor e sua política; sem política comum inferível. | Definida pelo sistema conectado; não há janela padrão. | Definido pelo consumidor; nenhuma garantia universal. | Payload de retorno/webhook definido pelo consumidor; mapear para `DeliveryStatus` por integração. | ID opaco e escopado à integração/canal; não usar como identidade global. |
+| Site (canal próprio futuro) | Ainda não implementado; controle web pode renderizar ações estruturadas depois que o contrato e o consumidor forem definidos. | Ainda não implementado; componente de interface próprio. | Ainda não implementado; formatos e limites dependem da UI e do endpoint de mídia aprovados. | Não se aplica como template de provedor no desenho atual; texto transacional é renderizado pelo servidor com dados atuais. | Não verificado; eventual notificação fora de uma sessão web exige opt-in e decisão de produto/infra. | Não há janela de provedor definida; sessão/autenticação e regra do canal precisam ser especificadas. | Não verificado; não assumir que sessão expirada autoriza contato externo. | Não implementado; servidor pode registrar aceitação de requisição, mas isso não equivale a entrega ao usuário. | Identificador de conta autenticada ou sessão própria, com escopo e consentimento; não unir a outra identidade sem verificação. |
+| Instagram Messaging API | A API Messenger para Instagram documenta templates estruturados com botões (até 3 no changelog oficial); validar o fluxo exato no produto/login escolhido e na revisão do app. | Não verificado como lista equivalente à lista do WhatsApp. Não declarar suportada sem ensaio da API e da UI. | Sim para conteúdo suportado pelo Send API; documentação/changelog atual registra imagens, envio múltiplo de imagens e anexos PDF. Outros tipos dependem do formato aceito. | A documentação de Instagram tem páginas de templates; template utilitário/marketing aplicável a esta integração, elegibilidade e aprovação estão não verificados. Não tratar como equivalente aos templates WhatsApp. | Condicional: respostas e atualizações seguem políticas do Send API; fora da janela só exceções explicitamente permitidas, não campanha genérica. | Normalmente 24 h desde mensagem/ação que abre a janela; algumas conversas iniciadas por anúncios Click-to-Direct documentam janela de até 7 dias. | Exceção de Human Agent pode permitir resposta manual até 7 dias com permissão e para atendimento; não serve para bot ou marketing. Private Reply a comentário é uma mensagem dentro de até 7 dias, não um template de notificação recorrente. | Webhooks e Send API fornecem IDs/eventos, sujeitos à configuração; confirmar estados e erros na versão do Graph API escolhida. | Instagram-scoped ID (ou ID escopado à integração); acesso exige conta profissional e permissões/revisão; não unir com identidade WhatsApp/site sem verificação. |
+
+### Referências usadas para a matriz
+
+- WhatsApp Cloud API, tipos de mensagem e capacidades da plataforma: [documentação WhatsApp Business Platform](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview/).
+- Botões, listas e limite de janela das mensagens interativas: [Interactive Messages](https://developers.facebook.com/docs/whatsapp/guides/interactive-messages).
+- Aprovação, uso e callbacks de templates interativos: [Interactive Message Templates](https://developers.facebook.com/docs/whatsapp/api/messages/message-templates/interactive-message-templates/).
+- Políticas de janela, IDs de destinatário e tipos de envio do Instagram/Messenger: [Send API e messaging windows](https://developers.facebook.com/docs/messenger-platform/send-messages/).
+- Tipos de anexos e mudanças recentes no Instagram Direct: [Instagram Messaging changelog](https://developers.facebook.com/documentation/business-messaging/instagram-messaging/changelog/).
+- Escopos e uso de conta Instagram profissional: [Instagram Messaging](https://developers.facebook.com/documentation/business-messaging/instagram-messaging/).
+
+## Perguntas exigidas pelo plano
+
+| Pergunta | Resposta | Evidência e consequência |
+|---|---|---|
+| A API do WhatsApp envia mensagens para grupos? | **Sim, condicional; não verificado na conta do piloto.** | A documentação atual da Meta descreve Groups API. A elegibilidade exige Official Business Account (OBA); grupos têm máximo documentado de 8 participantes e não aceitam mensagens interativas. Não está disponível a números de WhatsApp Business app / Coexistence. Portanto, o canal da equipe não pode depender de grupo: para este projeto, só habilitar depois de elegibilidade e ensaio real; contatos individuais continuam necessários. Fonte: [Groups API](https://developers.facebook.com/documentation/business-messaging/whatsapp/groups). |
+| Um número já usado no WhatsApp Business app pode continuar no app junto com a Cloud API? | **Sim, com condições e limitações documentadas; não verificado para o número do piloto.** | O fluxo Embedded Signup para coexistência permite manter o mesmo número no app e na Cloud API. Exige Tech Provider ou Solution Partner, Embedded Signup e app do cliente na versão mínima publicada pela Meta; throughput fixo indicado de 20 mensagens por segundo. Chats em grupo não sincronizam com a Cloud API e alguns recursos do app ficam indisponíveis na API. Ver [Onboard WhatsApp Business app users (Coexistence)](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users). O número exato do piloto e o fluxo real ainda precisam de confirmação na sandbox/conta da empresa. |
+| Como conectar o número de outra empresa antes e depois da aprovação como Tech Provider? | **Antes: fluxo de piloto/manual conforme ADR-72; depois: Embedded Signup como Tech Provider, sujeito a permissões/revisão.** | Antes da aprovação, a decisão vigente ADR-72 é a loja manter número e ativos no próprio portfólio empresarial e fornecer ao Fizzit um token de usuário do sistema guardado no escopo dono; sem acesso/sandbox não foi possível validar esse caminho para uma conta concreta (**não verificado operacionalmente**). Após aprovação, a Meta documenta onboarding de empresas clientes por Embedded Signup; o app precisa ser Tech Provider para solicitar acesso às permissões avançadas necessárias, e App Review/Advanced Access continua separado da verificação do negócio. Fontes: [Tech Providers](https://developers.facebook.com/docs/development/release/tech-providers/), [Embedded Signup para Tech Providers](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-customers-as-a-tech-provider/), [onboarding de clientes](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/). |
+
+### Aprovação de templates de serviço no WhatsApp
+
+Para uma mensagem transacional de serviço, o caminho documentado é criar o template no WhatsApp
+Manager/Business Manager ou pela aresta `/{whatsapp_business_account_id}/message_templates`, declarar
+a categoria `UTILITY` e enviar componentes com exemplos de variáveis. A API devolve um status de
+revisão (`PENDING`, `APPROVED`, `REJECTED`, entre outros); só tratar como utilizável para envio
+proativo depois de consultar o estado aprovado na conta dona. A Meta pode reclassificar ou rejeitar
+um template mal categorizado; a categoria e a aprovação de um template concreto da loja piloto
+continuam não verificadas sem conta/sandbox. Fontes: [criação e status de Message Templates](https://developers.facebook.com/docs/graph-api/reference/whats-app-business-account/message_templates/) e [templates interativos](https://developers.facebook.com/docs/whatsapp/api/messages/message-templates/interactive-message-templates/).
+
+## Decisões de integração para esta fase
+
+1. O levantamento não autoriza construir conector de Instagram, site ou API genérica agora. A ADR-07 mantém
+   a ordem WhatsApp (F0–F2), API genérica (F1, se houver consumidor), site (F3) e Instagram após F4 e
+   revisão de app na Meta.
+2. A tabela representa capacidades do provedor/desenho; os conectores Fizzit ainda não foram ensaiados
+   e não podem anunciar esses recursos como disponíveis.
+3. Canal da equipe: usar contatos individuais por padrão. Groups API é uma opção condicional, exige OBA,
+   tem limitações de conteúdo e precisa de teste de elegibilidade e de entrega antes de ser ativada.
+4. Janela, template, envio proativo, mídia e status são capacidades por canal. O core deve consumi-las
+   pelo `ChannelTransport`, nunca por `if canal` (ADR-07). Falha/limite de provedor não muda a fonte de
+   verdade do pedido ou da confirmação.
+
+## Limitações do levantamento
+
+- Não houve chamada autenticada à Graph API, sandbox do WhatsApp, app Meta revisado ou número de teste.
+- Não medimos latência, taxa de entrega, coorte de falhas nem disponibilidade de qualquer endpoint.
+- A decisão de conexão do número atual da empresa piloto continua dependendo da conta, elegibilidade e
+  escolha da loja; a documentação pública não substitui a confirmação do número concreto.
+- A API genérica e o canal de site são possibilidades de arquitetura Fizzit, não provedores testados.
+- Capacidades do Instagram variam com o caminho de login (Facebook Login/Instagram Login), permissões,
+  revisão e versão do app; validar as duas variantes antes de fixar o contrato de implementação.

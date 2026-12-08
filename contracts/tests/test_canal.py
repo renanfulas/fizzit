@@ -97,7 +97,9 @@ def test_limite_exato_da_janela_ja_esta_fechado() -> None:
 def test_politica_de_envio() -> None:
     politica = whatsapp().politica
     assert politica.modo(None, AGORA) is ModoDeEnvio.SO_TEMPLATE
-    assert politica.modo(AGORA + timedelta(minutes=5), AGORA) is ModoDeEnvio.LIVRE
+    # Última entrada no futuro (relógios divergentes): janela fechada, nunca livre.
+    assert politica.modo(AGORA + timedelta(minutes=5), AGORA) is ModoDeEnvio.SO_TEMPLATE
+    assert politica.modo(AGORA, AGORA) is ModoDeEnvio.LIVRE
     sem_janela = PoliticaDeEnvio(fora_da_janela=ModoDeEnvio.LIVRE, envio_proativo=ModoDeEnvio.LIVRE)
     assert sem_janela.modo(AGORA - timedelta(days=30), AGORA) is ModoDeEnvio.LIVRE
     assert PoliticaDeEnvio().modo(None, AGORA) is ModoDeEnvio.NAO_ENVIA
@@ -195,3 +197,11 @@ def test_classes_de_dado() -> None:
 
 def test_protocolo_e_verificavel_em_tempo_de_execucao() -> None:
     assert not isinstance(object(), ChannelTransport)
+
+
+def test_entrada_no_futuro_nao_libera_texto_livre() -> None:
+    envio = Envio.model_validate(
+        exemplos.ENVIO_TEXTO | {"ultima_entrada_em": (AGORA + timedelta(days=2)).isoformat()}
+    )
+    with pytest.raises(ForaDaJanela):
+        whatsapp().conferir_envio(envio, AGORA)
