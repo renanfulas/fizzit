@@ -105,7 +105,7 @@ Nenhuma migration ainda.
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 93 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-93.
+- Total: 94 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-94.
 - Ainda propostas: ADR-01, ADR-30.
 <!-- gerado:fim decisoes -->
 

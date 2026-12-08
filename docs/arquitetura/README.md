@@ -366,9 +366,8 @@ decisão e pela ADR no mesmo PR.
 | --- | --- | --- |
 | Dono do canal | ADR-01 proposta; decide o spike do Chatwoot (X0.1) | Espelho e integração do inbox (C0.9, C0.14, X0.4) |
 | Licença | ADR-30 proposta | Tornar o repositório público |
-| Camada de dados e topologia dos bancos | Escolha na C0.13; sai daqui quando a decisão virar ADR | Primeiro schema (C0.4a) |
-| Hospedagem do Langfuse | Na nuvem ou hospedado, com custo, região e retenção, na C0.13 (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
-| Versão do Postgres e serviço no CI | Sai da escolha da C0.13 (ADR-83) | Testes `banco` da C0.4a |
+| Hospedagem do Langfuse | Adiada e desligada (ADR-94); decidir com custo, região e retenção antes de enviar conteúdo (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
+| Provedor do Postgres gerenciado | Requisitos na ADR-94 (PITR, Postgres 16); provedor, custo e restore medido são da pessoa que orienta | Primeiro provisionamento e ensaio de restore (C0.8) |
 | Catálogo de tools do agente | Regras fixadas na ADR-86; quais tools existem e o formato de cada uma ficam para a F1a | Agente do copiloto (F1a) |
 
 ## 8. Como manter este guia

@@ -8,7 +8,7 @@ risco: normal
 depende_de: [P0.1]
 produz_decisoes: true
 # Preencher com as ADRs realmente publicadas ao concluir a C0.13; vazio bloqueia consumidores.
-decisoes_produzidas: []
+decisoes_produzidas: [ADR-94]
 prompt: "Integrador (Claude Code, sessão principal)"
 pode_editar:
   - docs/decisoes.md

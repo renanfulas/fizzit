@@ -8,6 +8,23 @@ on:
 jobs:
   qualidade:
     runs-on: ubuntu-latest
+    # Postgres 16 de serviço para os testes `banco` (ADR-83, ADR-94). Senhas só de CI descartável.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: troque-aqui
+          POSTGRES_DB: fizzit_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      FIZZIT_TEST_ADMIN_DATABASE_URL: postgresql://postgres:troque-aqui@localhost:5432/fizzit_test
+      FIZZIT_TEST_DATABASE_URL: postgresql://fizzit_app:troque-aqui@localhost:5432/fizzit_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
