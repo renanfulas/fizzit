@@ -205,3 +205,15 @@ def test_entrada_no_futuro_nao_libera_texto_livre() -> None:
     )
     with pytest.raises(ForaDaJanela):
         whatsapp().conferir_envio(envio, AGORA)
+
+
+@pytest.mark.parametrize("nome", ["aviso", "template+v2", "template/v2", "aviso@loja", "a=b"])
+def test_nome_do_template_aceita_formato_do_provedor(nome: str) -> None:
+    """Issue #24: o nome do template é do provedor (``IdExterno``), não id nosso."""
+    assert Template(nome=nome, idioma="pt_BR").nome == nome
+
+
+@pytest.mark.parametrize("nome", ["", "com espaço", "quebra\nde linha", "largura​zero"])
+def test_nome_do_template_recusa_espaco_e_invisivel(nome: str) -> None:
+    with pytest.raises(ValidationError):
+        Template(nome=nome, idioma="pt_BR")

@@ -10,12 +10,15 @@ import pytest
 from contracts import privacidade
 from contracts.examples import privacidade as exemplos
 from contracts.privacidade import (
+    FAIXAS_DE_BANDEIRA,
     MARCADOR_CARTAO,
     AchadoDeCartao,
     ChaveDeIndiceInvalida,
+    FaixaDeBandeira,
     FinalidadeDoIndice,
     IdentificadorInvalido,
     achar_cartoes,
+    comprimentos_da_bandeira,
     contem_cartao,
     indice_cego,
     indices_iguais,
@@ -32,6 +35,16 @@ VISA_TESTE = "4111111111111111"
 MASTERCARD_TESTE = "5555555555554444"
 AMEX_TESTE = "378282246310005"
 ELO_OU_MP_TESTE = "5031433215406351"
+# Os sete números de teste públicos que o scanner do repositório isenta (ADR-95).
+PANS_DE_TESTE_PUBLICADOS = (
+    VISA_TESTE,
+    "4242424242424242",
+    MASTERCARD_TESTE,
+    AMEX_TESTE,
+    "6011111111111117",
+    ELO_OU_MP_TESTE,
+    "4509953566233704",
+)
 
 CHAVE_A = bytes(range(32))
 CHAVE_B = bytes(range(1, 33))
@@ -52,10 +65,185 @@ def telefone_ficticio() -> str:
 # --- Luhn --------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("numero", [VISA_TESTE, MASTERCARD_TESTE, AMEX_TESTE, ELO_OU_MP_TESTE])
+@pytest.mark.parametrize("numero", PANS_DE_TESTE_PUBLICADOS)
 def test_luhn_aceita_numeros_de_teste_publicados(numero: str) -> None:
     assert passa_luhn(numero)
     assert parece_numero_de_cartao(numero)
+
+
+@pytest.mark.parametrize("numero", PANS_DE_TESTE_PUBLICADOS)
+def test_numeros_de_teste_publicados_continuam_redigidos(numero: str) -> None:
+    for texto in (numero, agrupado(numero), agrupado(numero, "-"), agrupado(numero, " ")):
+        assert redigir_cartoes(f"cartão {texto} ok") == f"cartão {MARCADOR_CARTAO} ok"
+
+
+# --- Tabela de comprimento por bandeira (IIN) ----------------------------------------------------
+
+
+def pan_da_faixa(faixa: FaixaDeBandeira, comprimento: int, sorteio: random.Random) -> str:
+    """PAN fictício com prefixo sorteado dentro da faixa, no comprimento pedido e Luhn válido."""
+    prefixo = str(sorteio.randint(int(faixa.inicio), int(faixa.fim))).zfill(len(faixa.inicio))
+    corpo = prefixo + "".join(
+        sorteio.choice("0123456789") for _ in range(comprimento - len(prefixo) - 1)
+    )
+    return com_digito_verificador(corpo)
+
+
+@pytest.mark.parametrize(
+    ("numero", "esperado"),
+    [
+        ("4", {13, 16, 19}),  # Visa
+        ("51", {16}),
+        ("55", {16}),  # Mastercard
+        ("2221", {16}),
+        ("2720", {16}),  # Mastercard série 2
+        ("34", {15}),
+        ("37", {15}),  # American Express
+        ("300", set(range(14, 20))),
+        ("305", set(range(14, 20))),
+        ("36", set(range(14, 20))),
+        ("38", set(range(14, 20))),  # Diners
+        ("3528", set(range(16, 20))),
+        ("3589", set(range(16, 20))),  # JCB
+        ("6011", set(range(13, 20))),
+        ("62", set(range(13, 20))),
+        ("65", set(range(13, 20))),  # Discover, UnionPay e Maestro (6 inteiro)
+        ("50", set(range(13, 20))),  # Aura e Maestro
+        ("2200", set(range(16, 20))),  # Mir
+    ],
+)
+def test_comprimentos_da_bandeira_pelo_prefixo(numero: str, esperado: set[int]) -> None:
+    assert comprimentos_da_bandeira(numero + "0" * 12) == frozenset(esperado)
+
+
+@pytest.mark.parametrize(
+    "prefixo",
+    [
+        "0",
+        "1",
+        "7",
+        "8",
+        "9",
+        "20",
+        "2100",
+        "2220",
+        "2721",
+        "306",
+        "31",
+        "33",
+        "3500",
+        "3527",
+        "3590",
+    ],
+)
+def test_prefixo_fora_da_tabela_nao_e_cartao(prefixo: str) -> None:
+    assert comprimentos_da_bandeira(prefixo + "0" * 12) == frozenset()
+    for comprimento in range(13, 20):
+        numero = com_digito_verificador(prefixo + "3" * (comprimento - len(prefixo) - 1))
+        assert not parece_numero_de_cartao(numero), numero
+
+
+@pytest.mark.parametrize(
+    ("base", "comprimento"),
+    [
+        ("4", 14),
+        ("4", 15),
+        ("4", 17),
+        ("4", 18),  # Visa só 13, 16 e 19
+        ("55", 13),
+        ("55", 15),
+        ("55", 19),  # Mastercard só 16
+        ("2221", 13),
+        ("2720", 19),
+        ("37", 16),
+        ("34", 14),  # Amex só 15
+        ("36", 13),  # Diners a partir de 14
+        ("3528", 15),  # JCB a partir de 16
+    ],
+)
+def test_comprimento_incompativel_com_a_bandeira_nao_e_cartao(base: str, comprimento: int) -> None:
+    numero = com_digito_verificador(base + "3" * (comprimento - len(base) - 1))
+    assert passa_luhn(numero)
+    assert not parece_numero_de_cartao(numero)
+    assert not contem_cartao(f"id {numero}")
+
+
+def test_docstrings_descrevem_a_tabela_iin() -> None:
+    assert "IIN" in _doc_do_modulo()
+    assert "bandeira" in (parece_numero_de_cartao.__doc__ or "")
+    # A tabela IIN foi decidida; só a dos grupos colados segue pendente.
+    pendente = _doc_do_modulo().split("Decisão pendente")[1].split("O custo")[0]
+    assert "IIN" not in pendente and "colados" in pendente
+
+
+def test_tabela_tem_fonte_e_so_comprimentos_de_cartao() -> None:
+    for faixa in FAIXAS_DE_BANDEIRA:
+        assert faixa.bandeira and faixa.fonte
+        assert len(faixa.inicio) == len(faixa.fim) and faixa.inicio <= faixa.fim
+        assert faixa.inicio[0] in "23456"
+        assert faixa.comprimentos and faixa.comprimentos <= frozenset(range(13, 20))
+    bandeiras = {faixa.bandeira for faixa in FAIXAS_DE_BANDEIRA}
+    for esperada in ("Visa", "Mastercard", "American Express", "Diners", "Discover", "JCB"):
+        assert esperada in bandeiras
+    for esperada in ("Maestro", "UnionPay", "Elo", "Hipercard", "Aura"):
+        assert esperada in bandeiras
+
+
+@pytest.mark.parametrize("faixa", FAIXAS_DE_BANDEIRA, ids=lambda f: f"{f.bandeira}-{f.inicio}")
+def test_pan_de_toda_faixa_e_comprimento_e_redigido_inteiro(faixa: FaixaDeBandeira) -> None:
+    """Fuzz: todo PAN de bandeira conhecida que a versão anterior redigia continua redigido."""
+    sorteio = random.Random(f"{faixa.bandeira}{faixa.inicio}")
+    for comprimento in sorted(faixa.comprimentos):
+        for _ in range(20):
+            pan = pan_da_faixa(faixa, comprimento, sorteio)
+            if pan.count(pan[0]) == len(pan):
+                continue
+            # Critério da versão anterior: 13 a 19 dígitos, primeiro de 2 a 6, Luhn.
+            assert 13 <= len(pan) <= 19 and pan[0] in "23456" and passa_luhn(pan)
+            assert parece_numero_de_cartao(pan), pan
+            separador = sorteio.choice([" ", "-", ".", " ", "\n", "​", "  "])
+            formatado = sorteio.choice([pan, agrupado(pan, separador)])
+            vizinho = str(sorteio.randint(0, 99_999))
+            for texto in (
+                f"cartão {formatado} ok",
+                f"x {vizinho} {formatado} y",
+                f"x {formatado}{separador}{vizinho} y",
+                f"pedido{formatado}abc",
+            ):
+                assert_cartao_some_inteiro(texto, formatado)
+
+
+# --- Telefone com DDI 55 (decisão IIN, ADR-95) ---------------------------------------------------
+
+
+def _wa_ids(sorteio: random.Random) -> list[str]:
+    return [
+        "55" + "11" + "".join(sorteio.choice("0123456789") for _ in range(9)) for _ in range(10_000)
+    ]
+
+
+def test_wa_id_brasileiro_nunca_e_redigido() -> None:
+    """``5511XXXXXXXXX`` tem 13 dígitos e começa por 55: Mastercard só existe com 16."""
+    sorteio = random.Random(55)
+    redigidos = [wa_id for wa_id in _wa_ids(sorteio) if redigir_cartoes(wa_id) != wa_id]
+    assert redigidos == []
+
+
+def test_telefone_brasileiro_com_mascara_nunca_e_redigido() -> None:
+    sorteio = random.Random(11)
+    for _ in range(10_000):
+        meio = "".join(sorteio.choice("0123456789") for _ in range(4))
+        fim = "".join(sorteio.choice("0123456789") for _ in range(4))
+        ddd = sorteio.choice(["11", "21", "31", "41", "51", "61", "71", "81", "91", "99"])
+        telefone = f"+55 {ddd} 9{meio}-{fim}"
+        assert redigir_cartoes(f"meu número é {telefone}") == f"meu número é {telefone}"
+
+
+def test_wa_id_com_luhn_valido_nao_e_cartao() -> None:
+    wa_id = wa_id_ficticio_com_luhn()
+    assert passa_luhn(wa_id)
+    assert not parece_numero_de_cartao(wa_id)
+    assert redigir_cartoes(wa_id) == wa_id
 
 
 @pytest.mark.parametrize(
@@ -256,6 +444,9 @@ RISCOS_RESIDUAIS = {
     "asterisco": agrupado(VISA_TESTE, "*"),
     "mais": agrupado(VISA_TESTE, "+"),
     "aspas": agrupado(VISA_TESTE, "'"),
+    # Decisão IIN: prefixo fora da tabela ou comprimento fora da bandeira não é cartão.
+    "bandeira fora da tabela": agrupado(com_digito_verificador("2100" + "3" * 11)),
+    "comprimento fora da bandeira": com_digito_verificador("5" + "3" * 17),
 }
 
 
@@ -263,6 +454,7 @@ RISCOS_RESIDUAIS = {
 def test_riscos_residuais_documentados_continuam_sem_deteccao(texto: str) -> None:
     assert not contem_cartao(texto)
     assert "Risco residual" in _doc_do_modulo()
+    assert "bandeira desconhecida" in _doc_do_modulo()
 
 
 def _doc_do_modulo() -> str:
@@ -277,11 +469,12 @@ def wa_id_ficticio_com_luhn() -> str:
     return com_digito_verificador("55" + "11" + "9" + "0000" + "000")
 
 
-def test_telefone_com_ddi_pode_parecer_cartao() -> None:
-    """Cerca de 1 em 10 ``wa_id`` passa no Luhn: por isso a redação não vale para campo de id."""
-    wa_id = wa_id_ficticio_com_luhn()
-    assert parece_numero_de_cartao(wa_id)
-    assert redigir_cartoes(wa_id) == MARCADOR_CARTAO
+def test_telefone_estrangeiro_ainda_pode_parecer_cartao() -> None:
+    """Com 13 dígitos e começando por 4 (Visa de 13), cerca de 1 em 10 passa: por isso a redação
+    continua sem valer para campo de id, mesmo depois da tabela IIN."""
+    telefone = com_digito_verificador("49" + "1" + "5" + "0000" + "0000")
+    assert parece_numero_de_cartao(telefone)
+    assert redigir_cartoes(telefone) == MARCADOR_CARTAO
 
 
 def test_docstrings_restringem_a_redacao_a_texto_livre() -> None:
@@ -298,6 +491,20 @@ def test_exemplo_de_payload_redige_so_o_texto_livre() -> None:
     assert redigido["from"] == payload["from"]  # id intacto
     assert redigir_cartoes(payload["from"]) != payload["from"]  # o erro que o exemplo evita
     assert MARCADOR_CARTAO in redigido["text"]
+
+
+def test_exemplo_de_wa_id_brasileiro_com_luhn_fica_intacto() -> None:
+    wa_id = exemplos.WA_ID_BRASILEIRO_COM_LUHN
+    assert wa_id.startswith("55") and len(wa_id) == 13 and passa_luhn(wa_id)
+    assert redigir_cartoes(wa_id) == wa_id
+
+
+def test_vizinho_que_forma_outro_cartao_sai_junto() -> None:
+    """Caso sobreposto que ainda existe com a tabela: 4 dígitos 55xx + 12 do PAN = Mastercard."""
+    texto, esperado = exemplos.BORDAS["vizinho sobreposto"]
+    assert redigir_cartoes(texto) == esperado == MARCADOR_CARTAO
+    [achado] = achar_cartoes(texto)
+    assert (achado.inicio, achado.fim) == (0, len(texto))
 
 
 def test_candidato_sobreposto_nao_deixa_parte_do_cartao() -> None:
@@ -331,8 +538,8 @@ def test_dois_cartoes_separados_por_espaco_viram_dois_marcadores() -> None:
 
 
 def cnpj_formatado_com_luhn() -> str:
-    """CNPJ fictício na máscara oficial cujos 14 dígitos passam no Luhn e começam por 4."""
-    digitos = com_digito_verificador("4" + "0" * 12)
+    """CNPJ fictício na máscara oficial, 14 dígitos com Luhn válido começando por 36 (Diners)."""
+    digitos = com_digito_verificador("36" + "0" * 11)
     return f"{digitos[:2]}.{digitos[2:5]}.{digitos[5:8]}/{digitos[8:12]}-{digitos[12:]}"
 
 
@@ -400,6 +607,26 @@ def test_busca_concorda_com_a_forca_bruta(semente: int) -> None:
         assert [(a.inicio, a.fim) for a in achar_cartoes(texto)] == esperado, texto
 
 
+@pytest.mark.parametrize("semente", range(5))
+def test_busca_concorda_com_a_forca_bruta_perto_de_cartoes(semente: int) -> None:
+    """Grupos tirados de PANs de bandeira com ruído em volta: exercita a tabela nas janelas."""
+    sorteio = random.Random(1000 + semente)
+    for _ in range(300):
+        faixa = sorteio.choice(FAIXAS_DE_BANDEIRA)
+        pan = pan_da_faixa(faixa, sorteio.choice(sorted(faixa.comprimentos)), sorteio)
+        ruido = "".join(sorteio.choice("0123456789") for _ in range(sorteio.randint(0, 8)))
+        fluxo = ruido[: len(ruido) // 2] + pan + ruido[len(ruido) // 2 :]
+        grupos = []
+        posicao = 0
+        while posicao < len(fluxo):
+            tamanho = sorteio.randint(1, 6)
+            grupos.append(fluxo[posicao : posicao + tamanho])
+            posicao += tamanho
+        texto = " ".join(grupos)
+        esperado = referencia_por_forca_bruta(grupos, " ")
+        assert [(a.inicio, a.fim) for a in achar_cartoes(texto)] == esperado, texto
+
+
 ORCAMENTO_SEGUNDOS = 2.0
 ENTRADAS_GRANDES = {
     "dígitos": "4111" * 50_000,
@@ -409,6 +636,8 @@ ENTRADAS_GRANDES = {
     "um e espaço": "1 " * 100_000,
     "quatro e um": "4 1 " * 50_000,
     "grupos de cartão": "4111 " * 40_000,
+    "prefixos de bandeira": "6011 " * 40_000,
+    "wa_id repetido": ("55" + "11" + "900000000 ") * 14_285 + "0" * 10,
     "invisível entre dígitos": "4\u200b" * 100_000,
 }
 

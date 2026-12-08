@@ -269,7 +269,8 @@ class Template(_Conteudo):
     """
 
     tipo: Annotated[Literal["template"], classe(ClasseDeDado.PUBLICA)] = "template"
-    nome: Annotated[IdOpaco, classe(ClasseDeDado.INTERNA)]
+    # Nome dado ao template no provedor, não id nosso: aceita ``+``, ``/``, ``=`` e ``@``.
+    nome: Annotated[IdExterno, classe(ClasseDeDado.INTERNA)]
     idioma: Annotated[str, Field(pattern=r"^[a-z]{2,3}(_[A-Z]{2})?$"), classe(ClasseDeDado.PUBLICA)]
     parametros: Annotated[tuple[TextoDaMensagem, ...], classe(ClasseDeDado.PESSOAL)] = ()
 

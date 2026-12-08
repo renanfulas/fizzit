@@ -1,7 +1,8 @@
 """Exemplos do contrato de privacidade v1 (ADR-95): redação de cartão e índice cego.
 
 Só o PAN de teste público ``"4" + "1" * 15``; textos com número vizinho são montados em partes para
-o scanner do repositório não ver um candidato literal. Chave do índice fictícia.
+o scanner do repositório não ver um candidato literal. Chave do índice fictícia. Desde a tabela de
+comprimento por bandeira (IIN), o vizinho só sai junto quando forma outro cartão de bandeira.
 """
 
 from __future__ import annotations
@@ -13,6 +14,9 @@ from contracts.privacidade import passa_luhn, redigir_cartoes
 PAN_DE_TESTE: Final = "4" + "1" * 15
 AGRUPADO: Final = " ".join(PAN_DE_TESTE[i : i + 4] for i in range(0, 16, 4))
 MARCADOR: Final = "<cartao-redigido>"
+VIZINHO_MASTERCARD: Final = next(
+    str(n) for n in range(5500, 5600) if passa_luhn(str(n) + PAN_DE_TESTE[:12])
+)
 
 # Caminho feliz: texto livre -> texto redigido por ``redigir_cartoes``.
 REDACOES: Final[dict[str, tuple[str, str]]] = {
@@ -27,7 +31,10 @@ BORDAS: Final[dict[str, tuple[str, str]]] = {
     "NBSP": ("cartão " + " ".join(AGRUPADO.split(" ")), f"cartão {MARCADOR}"),
     "quebra de linha": ("cartão " + "\n".join(AGRUPADO.split(" ")), f"cartão {MARCADOR}"),
     "largura zero": ("cartão " + "​".join(PAN_DE_TESTE), f"cartão {MARCADOR}"),
-    "vizinho sobreposto": ("20000 " + AGRUPADO, MARCADOR),
+    # 4 dígitos 55xx + os 12 primeiros do PAN formam um Mastercard de 16 com Luhn válido.
+    "vizinho sobreposto": (VIZINHO_MASTERCARD + " " + AGRUPADO, MARCADOR),
+    # Com a tabela IIN, ``20000`` + parte do PAN não tem comprimento de bandeira: fica de fora.
+    "vizinho do issue #22": ("20000 " + AGRUPADO, f"20000 {MARCADOR}"),
     "vizinho que não forma candidato": ("12 " + AGRUPADO, f"12 {MARCADOR}"),
 }
 
@@ -39,12 +46,21 @@ INTACTOS: Final[tuple[str, ...]] = (
     "pedido " + "9" * 25,
 )
 
-# Campo estruturado fica fora da redação. Cerca de 1 em 10 telefones com DDI 55 (``wa_id``,
-# ``from``) passa no Luhn; este, fictício, foi escolhido entre eles. Redigir o payload inteiro o
-# trocaria pelo marcador e a resposta ao cliente se perderia sem alerta. Só o texto livre sai.
-WA_ID_COM_FORMA_DE_CARTAO: Final = next(
+# Telefone com DDI 55 (13 dígitos começando por 55) nunca tem comprimento de Mastercard (16):
+# mesmo passando no Luhn, como este fictício, fica intacto desde a tabela IIN.
+WA_ID_BRASILEIRO_COM_LUHN: Final = next(
     numero
     for numero in ("55" + "11" + "9" + "0000" + f"000{d}" for d in "0123456789")
+    if passa_luhn(numero)
+)
+
+# Campo estruturado continua fora da redação. Telefone estrangeiro de 13 dígitos começando por 4
+# tem comprimento de Visa; cerca de 1 em 10 passa no Luhn. Este, fictício, foi escolhido entre
+# eles. Redigir o payload inteiro o trocaria pelo marcador e a resposta ao cliente se perderia sem
+# alerta. Só o texto livre sai.
+WA_ID_COM_FORMA_DE_CARTAO: Final = next(
+    numero
+    for numero in ("49" + "15" + "0000" + f"0000{d}" for d in "0123456789")
     if passa_luhn(numero)
 )
 PAYLOAD_DO_PROVEDOR: Final[dict[str, str]] = {
