@@ -94,11 +94,21 @@ def test_referencia_ausente_ou_ciclo_de_substituicao_falha(ausente: str) -> None
 
 def cartao_minimo(**mudancas: Any) -> dict[str, Any]:
     dados: dict[str, Any] = {
-        "id": "T0.1", "titulo": "teste", "onda": 1, "equipe": "claude", "agente": "dev-core",
-        "modelo": "padrao", "risco": "normal", "depende_de": [], "guia": [],
+        "id": "T0.1",
+        "titulo": "teste",
+        "onda": 1,
+        "equipe": "claude",
+        "agente": "dev-core",
+        "modelo": "padrao",
+        "risco": "normal",
+        "depende_de": [],
+        "guia": [],
         "prompt": "`dev-core` · C0.4a (primeiro schema com RLS)",
-        "pode_editar": ["core/organizacao/"], "adrs": ["ADR-78"], "aceite": ["um teste"],
-        "comandos": ["pytest"], "pare_se": ["algo"],
+        "pode_editar": ["core/organizacao/"],
+        "adrs": ["ADR-78"],
+        "aceite": ["um teste"],
+        "comandos": ["pytest"],
+        "pare_se": ["algo"],
     }
     dados.update(mudancas)
     return dados
