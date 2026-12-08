@@ -1,0 +1,37 @@
+# Kit de testes de contrato
+
+`connectors._testing` só deve ser importado por testes de conectores e packs. Produção não usa o
+kit.
+
+## Fixtures HTTP sem rede
+
+CasseteHTTP.registrar(...) captura a resposta recebida em sandbox e sanitiza cabeçalhos, URLs
+inteiras (inclusive URLs embutidas em texto/JSON) e objetos JSON antes de manter os dados. Valores
+identificados como e-mail, telefone ou credencial em segmentos de caminho também são redigidos.
+IDs opacos que parecem UUIDs e segmentos longos aleatórios são redigidos; identificadores curtos ou
+formatos desconhecidos ainda podem exigir anonimização manual.
+salvar(Path(...)) grava um cassete JSON v2; abrir(...) continua aceitando cassetes v1, que recebem
+o contexto legado default. abrir(...) e reproduzir(...) resolvem as chamadas de teste sem rede.
+Cada resposta só pode ser consumida uma vez.
+
+Passe contexto a registrar(...) e reproduzir(...) como um rótulo público e estável, por exemplo
+chatwoot-publico ou mp-sandbox-publico. Esse valor participa do casamento do replay para impedir que
+respostas de cenários/escopos diferentes colidam. Não use token, identificador de tenant, e-mail,
+telefone ou qualquer dado privado nesse rótulo; a API recusa formatos óbvios de PII e termos de
+credenciais, mas a pessoa que escreve o teste ainda precisa escolher um rótulo público.
+
+Revise o arquivo gerado antes de adicioná-lo ao repositório. Conteúdo livre também redige
+credenciais Bearer/Basic e prefixos conhecidos de tokens de API (Stripe, GitHub, Slack e assinaturas
+de webhook). Segredos arbitrários fora desses formatos, além de IDs curtos ou formatos não
+reconhecidos, não podem ser descobertos automaticamente; substitua-os por marcadores sintéticos.
+
+## Suíte reutilizável
+
+O contrato de cada integração fornece seus `VerificacaoContrato` (operação + asserção). Um teste
+passa a mesma lista a `verificar_contrato(factory, casos)` para o fake e para cada implementação.
+Assim, a implementação quebrada falha pelo mesmo critério. O contrato ChannelTransport v1 já está
+publicado em contracts/canal.py; contracts/fakes/canal.py fornece TransporteFalso e
+casos_de_contrato(). O teste test_channel_contract.py aplica esses casos ao fake pelo kit e prova
+que uma implementação que ignora a janela de envio falha na mesma suíte. A pasta contracts não
+importa o kit: conectores podem passar casos_de_contrato() ao mesmo verificador em seus próprios
+testes, usando uma factory da implementação e sem rede.

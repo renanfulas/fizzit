@@ -1,0 +1,340 @@
+"""Testes offline do gravador e replay de fixtures."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from connectors._testing import CasseteHTTP
+
+
+def test_gravacao_remove_dados_pessoais_e_credenciais(tmp_path: Path) -> None:
+    cassete = CasseteHTTP()
+    telefone_sintetico = "".join(("+5", "5 (1", "1) 9", "9999-0000"))
+    cassete.registrar(
+        contexto="chatwoot-publico",
+        metodo="get",
+        url=(
+            "https://"
+            + "usuario"
+            + ":"
+            + "senha-url"
+            + "@"
+            + "sandbox.example.com/messages?access_token=segredo&api_key=chave&limit=10"
+        ),
+        corpo_requisicao={"customer_id": "id-pessoal", "limit": 10},
+        status=200,
+        cabecalhos={
+            "Authorization": "Bearer segredo",
+            "X-API-Key": "chave",
+            "Content-Type": "application/json",
+        },
+        corpo_resposta={"id": "msg-1", "phone": telefone_sintetico, "text": "retorno"},
+    )
+    caminho = tmp_path / "fixtures" / "resposta.json"
+    cassete.salvar(caminho)
+
+    texto = caminho.read_text(encoding="utf-8")
+    assert "segredo" not in texto
+    assert "senha-url" not in texto
+    assert "chave" not in texto
+    assert "usuario" not in texto
+    assert telefone_sintetico not in texto
+    assert "id-pessoal" not in texto
+    assert "<redigido>" in texto
+
+
+def test_replay_e_offline_e_consumido_uma_vez(tmp_path: Path) -> None:
+    gravador = CasseteHTTP()
+    gravador.registrar(
+        contexto="chatwoot-publico",
+        metodo="POST",
+        url="https://sandbox.example.com/events?limit=2",
+        corpo_requisicao={"event": "message.created"},
+        status=202,
+        cabecalhos={"Content-Type": "application/json"},
+        corpo_resposta={"accepted": True},
+    )
+    caminho = tmp_path / "fixture.json"
+    gravador.salvar(caminho)
+    replay = CasseteHTTP.abrir(caminho)
+
+    resposta = replay.reproduzir(
+        contexto="chatwoot-publico",
+        metodo="post",
+        url="https://sandbox.example.com/events?limit=2",
+        corpo_requisicao={"event": "message.created"},
+    )
+    assert resposta.status == 202
+    assert resposta.corpo_resposta == {"accepted": True}
+    replay.verificar_consumidas()
+    with pytest.raises(LookupError, match="nenhuma resposta gravada"):
+        replay.reproduzir(
+            contexto="chatwoot-publico",
+            metodo="post",
+            url="https://sandbox.example.com/events?limit=2",
+            corpo_requisicao={"event": "message.created"},
+        )
+
+
+def test_replay_nao_mascara_corpo_de_requisicao_diferente(tmp_path: Path) -> None:
+    gravador = CasseteHTTP()
+    gravador.registrar(
+        contexto="chatwoot-publico",
+        metodo="POST",
+        url="https://sandbox.example.com/events",
+        corpo_requisicao={"event": "message.created"},
+        status=202,
+        cabecalhos={},
+        corpo_resposta={},
+    )
+    caminho = tmp_path / "fixture.json"
+    gravador.salvar(caminho)
+    replay = CasseteHTTP.abrir(caminho)
+
+    with pytest.raises(LookupError):
+        replay.reproduzir(
+            contexto="chatwoot-publico",
+            metodo="POST",
+            url="https://sandbox.example.com/events",
+            corpo_requisicao={"event": "message.deleted"},
+        )
+
+
+def test_fixture_tem_schema_versionado(tmp_path: Path) -> None:
+    cassete = CasseteHTTP()
+    caminho = tmp_path / "fixture.json"
+    cassete.salvar(caminho)
+    assert json.loads(caminho.read_text(encoding="utf-8"))["versao"] == CasseteHTTP.VERSAO
+
+
+def test_sanitiza_pii_e_segredo_em_segmentos_de_caminho(tmp_path: Path) -> None:
+    cassete = CasseteHTTP()
+    email = "cliente.teste@example.com"
+    telefone = "+5511999990000"
+    segredo = "credencial-super-secreta"
+    inbox_identifier = "inbox-identifier-secret-0123456789"
+    uuid = "123e4567-e89b-12d3-a456-426614174000"
+    cassete.registrar(
+        contexto="api-publica",
+        metodo="GET",
+        url=(
+            "https://sandbox.example.com/v1/contacts/"
+            + email
+            + "/users/"
+            + telefone
+            + "/access_token/"
+            + segredo
+            + "/inboxes/"
+            + inbox_identifier
+            + "/messages/"
+            + uuid
+            + "?limit=3"
+        ),
+        corpo_requisicao=None,
+        status=200,
+        cabecalhos={},
+        corpo_resposta={"ok": True},
+    )
+    caminho = tmp_path / "path.json"
+    cassete.salvar(caminho)
+
+    texto = caminho.read_text(encoding="utf-8")
+    assert email not in texto
+    assert telefone not in texto
+    assert segredo not in texto
+    assert inbox_identifier not in texto
+    assert uuid not in texto
+    assert "%3Credigido%3E" in texto
+    assert "limit=3" in texto
+
+
+def test_sanitiza_urls_embutidas_em_texto_headers_e_json(tmp_path: Path) -> None:
+    cassete = CasseteHTTP()
+    segredo = "token-embutido-na-url"
+    cassete.registrar(
+        contexto="api-publica",
+        metodo="GET",
+        url=(
+            "https://sandbox.example.com/v1/items?redirect="
+            "https%3A%2F%2Fsandbox.example.com%2Fhook%3Faccess_token%3D"
+            + segredo
+        ),
+        corpo_requisicao={"callback": f"https://sandbox.example.com/hook?access_token={segredo}"},
+        status=302,
+        cabecalhos={
+            "Location": f"https://sandbox.example.com/contacts/cliente@example.com?token={segredo}"
+        },
+        corpo_resposta={"description": f"Veja https://sandbox.example.com/path?api_key={segredo}."},
+    )
+    caminho = tmp_path / "embedded.json"
+    cassete.salvar(caminho)
+
+    texto = caminho.read_text(encoding="utf-8")
+    assert segredo not in texto
+    assert "cliente@example.com" not in texto
+    assert "access_token" in texto
+    assert "%3Credigido%3E" in texto
+    assert texto.count("%3Credigido%3E") >= 3
+
+
+def test_sanitiza_urls_relativas_sem_remover_texto_adjacente(tmp_path: Path) -> None:
+    cassete = CasseteHTTP()
+    token_login = "segredo-login-relativo"
+    token_location = "segredo-location-relativo"
+    email = "pessoa.teste@example.com"
+    cassete.registrar(
+        contexto="api-publica",
+        metodo="GET",
+        url="https://sandbox.example.com/v1/items",
+        corpo_requisicao=None,
+        status=302,
+        cabecalhos={"Location": f"/path?access_token={token_location}"},
+        corpo_resposta={
+            "message": (
+                f"Acesse /login?token={token_login} agora; "
+                f"depois consulte ../contacts/{email} por favor."
+            )
+        },
+    )
+    caminho = tmp_path / "relative.json"
+    cassete.salvar(caminho)
+
+    documento = json.loads(caminho.read_text(encoding="utf-8"))
+    texto = caminho.read_text(encoding="utf-8")
+    assert token_login not in texto
+    assert token_location not in texto
+    assert email not in texto
+    assert "/login?token=%3Credigido%3E" in texto
+    assert "/path?access_token=%3Credigido%3E" in texto
+    assert "../contacts/%3Credigido%3E" in texto
+    mensagem = documento["respostas"][0]["corpo_resposta"]["message"]
+    assert mensagem.startswith("Acesse ")
+    assert mensagem.endswith(" por favor.")
+    assert " agora; depois consulte " in mensagem
+
+
+def test_sanitiza_tokens_conhecidos_em_texto_livre_antes_de_salvar(tmp_path: Path) -> None:
+    cassete = CasseteHTTP()
+    bearer_valor = "token-bearer-comprido-123456789"
+    stripe_valor = "".join(("sk_", "live_", "abcdefghijklmnopqrstuvwxyz123456"))
+    github_valor = "".join(("ghp", "_", "abcdefghijklmnopqrstuvwxyz1234567890"))
+    webhook_valor = "".join(("whsec_", "abcdefghijklmnopqrstuvwxyz123456"))
+    texto_com_segredos = (
+        "Authorization: "
+        + "Bearer "
+        + bearer_valor
+        + "; pagamento: "
+        + stripe_valor
+        + "; repositório: "
+        + github_valor
+        + "; webhook: "
+        + webhook_valor
+    )
+    cassete.registrar(
+        contexto="api-publica",
+        metodo="POST",
+        url="https://sandbox.example.com/v1/events",
+        corpo_requisicao={"message": texto_com_segredos},
+        status=200,
+        cabecalhos={"X-Debug-Reply": texto_com_segredos},
+        corpo_resposta={"message": texto_com_segredos},
+    )
+    caminho = tmp_path / "known-tokens.json"
+    cassete.salvar(caminho)
+
+    texto_salvo = caminho.read_text(encoding="utf-8")
+    for segredo in (bearer_valor, stripe_valor, github_valor, webhook_valor):
+        assert segredo not in texto_salvo
+    assert "Bearer <redigido>" in texto_salvo
+    assert texto_salvo.count("<redigido>") >= 8
+
+
+def test_contexto_isola_respostas_de_escopos_diferentes() -> None:
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="conta-teste-a",
+        metodo="GET",
+        url="https://sandbox.example.com/v1/items",
+        corpo_requisicao=None,
+        status=200,
+        cabecalhos={},
+        corpo_resposta={"scope": "a"},
+    )
+    cassete.registrar(
+        contexto="conta-teste-b",
+        metodo="GET",
+        url="https://sandbox.example.com/v1/items",
+        corpo_requisicao=None,
+        status=200,
+        cabecalhos={},
+        corpo_resposta={"scope": "b"},
+    )
+
+    resposta = cassete.reproduzir(
+        contexto="conta-teste-b",
+        metodo="GET",
+        url="https://sandbox.example.com/v1/items",
+    )
+    assert resposta.corpo_resposta == {"scope": "b"}
+    resposta = cassete.reproduzir(
+        contexto="conta-teste-a",
+        metodo="GET",
+        url="https://sandbox.example.com/v1/items",
+    )
+    assert resposta.corpo_resposta == {"scope": "a"}
+
+
+def test_contexto_nao_aceita_termo_de_credencial_ou_pii() -> None:
+    cassete = CasseteHTTP()
+    with pytest.raises(ValueError, match="contexto"):
+        cassete.registrar(
+            contexto="access-token-secreto",
+            metodo="GET",
+            url="https://sandbox.example.com/v1/items",
+            corpo_requisicao=None,
+            status=200,
+            cabecalhos={},
+            corpo_resposta={},
+        )
+    with pytest.raises(ValueError, match="contexto"):
+        cassete.registrar(
+            contexto="123e4567-e89b-12d3-a456-426614174000",
+            metodo="GET",
+            url="https://sandbox.example.com/v1/items",
+            corpo_requisicao=None,
+            status=200,
+            cabecalhos={},
+            corpo_resposta={},
+        )
+
+
+def test_abre_cassete_v1_sem_contexto_com_contexto_default(tmp_path: Path) -> None:
+    caminho = tmp_path / "v1.json"
+    caminho.write_text(
+        json.dumps(
+            {
+                "versao": 1,
+                "respostas": [
+                    {
+                        "metodo": "GET",
+                        "url": "https://sandbox.example.com/v1/items",
+                        "corpo_requisicao": None,
+                        "status": 200,
+                        "cabecalhos": {},
+                        "corpo_resposta": {"ok": True},
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    resposta = CasseteHTTP.abrir(caminho).reproduzir(
+        contexto="default",
+        metodo="GET",
+        url="https://sandbox.example.com/v1/items",
+    )
+    assert resposta.corpo_resposta == {"ok": True}
