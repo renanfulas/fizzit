@@ -29,7 +29,8 @@ Toda mudança respeita estas regras. Cada uma tem a decisão de origem e uma ver
 6. Dinheiro é `int` em centavos com moeda e vai direto para a empresa da loja; o Fizzit não recebe,
    não segura e não divide (ADR-09, ADR-25, ADR-63).
 7. Todo campo declara uma classe de dado; dado pessoal é cifrado com a chave da conta e nunca vai cru
-   para log, trace ou evento de aprendizado (ADR-11, ADR-37, ADR-74).
+   para log, trace ou evento de aprendizado. Busca por igualdade usa índice cego com chave por conta,
+   e número de cartão (Luhn) nunca é gravado nem logado (ADR-11, ADR-37, ADR-74, ADR-95).
 8. O bot não fala enquanto um humano tem a conversa: a tomada e a admissão de envio usam a mesma
    versão de controle (ADR-54, ADR-58, ADR-66).
 9. O core não conhece segmento nem canal: nada de `if pack`, `if tenant` ou `if canal`; o core lê
@@ -332,7 +333,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | Mandar mensagem à equipe da loja | `core/envio/`, por template e com dado mínimo; comando tem referência assinada e autorização atual, e aviso não libera preparo sozinho | ADR-62, ADR-72, ADR-73, ADR-74, ADR-90, ADR-91, ADR-92 |
 | Tratar handoff ou espera por humano | `core/conversas/`, tomada pela `api` de `core/envio/` | ADR-54, ADR-66 |
 | Receber webhook de um provedor | `core/entrada/` | ADR-02, ADR-55, ADR-71 |
-| Guardar dado pessoal | Classe de dado, cifra por conta, em `core/contatos/` quando for do consumidor | ADR-11, ADR-37 |
+| Guardar dado pessoal | Classe de dado, cifra por conta, em `core/contatos/` quando for do consumidor; busca por igualdade por índice cego, cartão nunca gravado | ADR-11, ADR-37, ADR-95 |
 | Decidir quem vê o quê | `core/autorizacao/` (`pode()`, `escopos_visiveis()`) | ADR-21, ADR-47 |
 | Mudar configuração ou dado operacional | `core/configuracao/` ou `core/catalogo/` | ADR-22, ADR-64 |
 | Criar tabela | `migrations/core/`, prefixo do módulo dono, RLS forçada, classe de dado | ADR-37, ADR-42, ADR-49, ADR-78 |

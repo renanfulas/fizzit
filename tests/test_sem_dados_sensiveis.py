@@ -9,12 +9,29 @@ from __future__ import annotations
 
 import re
 import subprocess
+import unicodedata
 from pathlib import Path
 
 import pytest
 
+from contracts.privacidade import achar_cartoes, passa_luhn
+
 RAIZ = Path(__file__).resolve().parents[1]
 LISTA_LOCAL = RAIZ / ".termos-proibidos.local.txt"
+
+# Números de teste que os provedores de pagamento publicam em documentação; nenhum cartão real.
+# Só estes podem aparecer no repositório, colados ou agrupados (ADR-95).
+CARTOES_DE_TESTE_PUBLICADOS = frozenset(
+    {
+        "4111111111111111",
+        "4242424242424242",
+        "5555555555554444",
+        "378282246310005",
+        "6011111111111117",
+        "5031433215406351",
+        "4509953566233704",
+    }
+)
 
 # Domínios reservados para exemplo (RFC 2606) podem aparecer em e-mails de exemplo.
 DOMINIOS_DE_EXEMPLO = ("example.com", "example.org", "example.net", "exemplo.com")
@@ -34,6 +51,22 @@ PADROES: dict[str, re.Pattern[str]] = {
         r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"
     ),
 }
+
+
+def cartoes_no_texto(texto: str) -> list[tuple[int, str]]:
+    """(linha, dígitos) de cada número com forma de cartão no arquivo, menos os de teste publicados.
+
+    Lê o arquivo inteiro, não linha a linha, para pegar o cartão partido em quebra de linha. Um
+    achado só é dispensado quando os dígitos dele são exatamente um número de teste publicado.
+    """
+    resultado = []
+    for achado in achar_cartoes(texto):
+        trecho = texto[achado.inicio : achado.fim]
+        # Dígito de outro sistema decimal (largura total) conta como o ASCII equivalente.
+        digitos = "".join(str(unicodedata.decimal(c)) for c in trecho if c.isdecimal())
+        if digitos not in CARTOES_DE_TESTE_PUBLICADOS:
+            resultado.append((texto.count("\n", 0, achado.inicio) + 1, digitos))
+    return resultado
 
 
 def inventario_git(raiz: Path, *, incluir_novos: bool = False) -> set[str]:
@@ -87,6 +120,9 @@ def achados(raiz: Path = RAIZ) -> list[str]:
     for arquivo in arquivos_de_texto(raiz):
         relativo = arquivo.relative_to(raiz).as_posix()
         texto = arquivo.read_text(encoding="utf-8", errors="ignore")
+        resultado.extend(
+            f"{relativo}:{numero}: cartão (Luhn)" for numero, _ in cartoes_no_texto(texto)
+        )
         for numero, linha in enumerate(texto.splitlines(), start=1):
             for nome, padrao in PADROES.items():
                 for achado in padrao.finditer(linha):
@@ -168,3 +204,70 @@ def test_chave_privada_em_texto_comum_e_barrada(tmp_path: Path, tipo: str) -> No
 
 def test_arquivo_do_proprio_scanner_nao_tem_isencao() -> None:
     assert Path(__file__).resolve() in arquivos_de_texto()
+
+
+def numero_valido(base: str) -> str:
+    """Número com Luhn válido montado em tempo de teste, para não deixar cartão literal no repo."""
+    return next(base + d for d in "0123456789" if passa_luhn(base + d))
+
+
+PAN_FICTICIO = numero_valido("453201511283361")
+
+
+def agrupar(numero: str, separador: str = " ") -> str:
+    return separador.join(numero[i : i + 4] for i in range(0, len(numero), 4))
+
+
+def test_numero_com_forma_de_cartao_e_luhn_valido_e_barrado(tmp_path: Path) -> None:
+    preparar_repo(tmp_path)
+    (tmp_path / "exemplo.py").write_text(f"PAN = {PAN_FICTICIO}\n", encoding="utf-8")
+    assert achados(tmp_path) == ["exemplo.py:1: cartão (Luhn)"]
+
+
+@pytest.mark.parametrize(
+    "separador",
+    [" ", "-", "  ", " ", "\t", ".", "/", " - ", "​", "⁠"],
+    ids=["espaço", "hífen", "dois espaços", "NBSP", "tab", "ponto", "barra", "traço", "ZWSP", "WJ"],
+)
+def test_cartao_agrupado_com_separador_variado_e_barrado(tmp_path: Path, separador: str) -> None:
+    preparar_repo(tmp_path)
+    texto = f"cartao {agrupar(PAN_FICTICIO, separador)}\n"
+    (tmp_path / "exemplo.txt").write_text(texto, encoding="utf-8")
+    assert achados(tmp_path) == ["exemplo.txt:1: cartão (Luhn)"]
+
+
+def test_cartao_partido_em_quebra_de_linha_e_barrado(tmp_path: Path) -> None:
+    preparar_repo(tmp_path)
+    partido = PAN_FICTICIO[:8] + "\n" + PAN_FICTICIO[8:]
+    (tmp_path / "exemplo.txt").write_text(f"titulo\ncartao {partido}\n", encoding="utf-8")
+    assert achados(tmp_path) == ["exemplo.txt:2: cartão (Luhn)"]
+
+
+def test_cartao_com_numero_vizinho_sobreposto_e_barrado(tmp_path: Path) -> None:
+    preparar_repo(tmp_path)
+    texto = f"20000 {agrupar(PAN_FICTICIO)}\n"
+    (tmp_path / "exemplo.txt").write_text(texto, encoding="utf-8")
+    assert achados(tmp_path) == ["exemplo.txt:1: cartão (Luhn)"]
+
+
+@pytest.mark.parametrize("pan", sorted(CARTOES_DE_TESTE_PUBLICADOS))
+def test_numero_de_teste_publicado_pelo_provedor_e_permitido(tmp_path: Path, pan: str) -> None:
+    preparar_repo(tmp_path)
+    texto = f"cartao de teste {pan}\nagrupado {agrupar(pan)}\nhifen {agrupar(pan, '-')}\n"
+    (tmp_path / "exemplo.txt").write_text(texto, encoding="utf-8")
+    assert achados(tmp_path) == []
+
+
+def test_numero_de_teste_publicado_com_vizinho_nao_ganha_isencao(tmp_path: Path) -> None:
+    """A exceção vale para os dígitos exatos; vizinho que forme outro candidato é acusado."""
+    preparar_repo(tmp_path)
+    texto = f"20000 {agrupar('4' + '1' * 15)}\n"
+    (tmp_path / "exemplo.txt").write_text(texto, encoding="utf-8")
+    assert achados(tmp_path) == ["exemplo.txt:1: cartão (Luhn)"]
+
+
+def test_numero_longo_sem_luhn_nao_e_acusado(tmp_path: Path) -> None:
+    preparar_repo(tmp_path)
+    invalido = PAN_FICTICIO[:-1] + str((int(PAN_FICTICIO[-1]) + 1) % 10)
+    (tmp_path / "exemplo.txt").write_text(f"id {invalido}\n", encoding="utf-8")
+    assert achados(tmp_path) == []
