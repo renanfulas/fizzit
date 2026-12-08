@@ -53,14 +53,10 @@ def test_core_nao_cita_pack() -> None:
     "segmento",
     ["clinica", "clínica", "CLÍNICA", "cli\u0301nica", "cliente_clinica", "ClienteClinica"],
 )
-def test_segmento_com_acento_e_em_identificador_nao_escapa(
-    tmp_path: Path, segmento: str
-) -> None:
+def test_segmento_com_acento_e_em_identificador_nao_escapa(tmp_path: Path, segmento: str) -> None:
     (tmp_path / "packs").mkdir()
     (tmp_path / "core").mkdir()
-    (tmp_path / "core" / "politica.py").write_text(
-        f'POLITICA = "{segmento}"\n', encoding="utf-8"
-    )
+    (tmp_path / "core" / "politica.py").write_text(f'POLITICA = "{segmento}"\n', encoding="utf-8")
     assert ocorrencias_de_pack_no_core(tmp_path) == ["core/politica.py:1"]
 
 
