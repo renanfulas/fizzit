@@ -1,0 +1,469 @@
+"""Transporte de canal: capacidades, identidade, conteúdo, envio e recibo. Versão: v1.
+
+Decisões: ADR-07 (canais por contrato) e ADR-32 (status de entrega).
+
+O ``ChannelTransport`` é a porta pela qual o core entrega uma mensagem de saída a um canal
+(WhatsApp, API genérica, site, Instagram). O core nunca decide pelo nome do canal: lê as
+capacidades que o canal declara (``CapacidadesDoCanal``) e descreve a mensagem pelo conteúdo
+(texto, escolha entre opções, mídia, template); o conector desenha no formato do canal.
+
+Regras do v1:
+
+- Capacidade com valor ``None`` não foi verificada (levantamento X0.5) e vale como sem suporte.
+  O core não usa capacidade não verificada; o conector a declara quando ela for ensaiada.
+- A identidade do contato é escopada ao canal configurado da conta (``CanalRef``); identidades de
+  canais diferentes nunca são unidas por este contrato.
+- O transporte só entrega. Ordem por destinatário, repetição e alternativa em falha crítica são
+  da outbox e do core (ADR-32, ADR-50, ADR-68, ADR-79).
+- Recebimento de mensagens e de avisos de status (webhook) não faz parte deste contrato; o recibo
+  só sabe avançar o status de forma monotônica quando o core aplica um aviso já conferido.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from enum import StrEnum
+from typing import Annotated, Literal, Protocol, Self, runtime_checkable
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+
+from contracts.classificacao import ClasseDeDado, classe
+from contracts.conta import IdOpaco, LojaRef, MarcaRef, _Referencia
+from contracts.midia import MidiaRef, TipoDeMidia
+
+# Quantidade declarada por um canal: 0 é "sem suporte"; ``None`` no campo é "não verificado".
+Limite = Annotated[int, Field(strict=True, ge=0)]
+# Texto livre de uma mensagem: não vazio. Limites de tamanho são do provedor (ver erros).
+TextoDaMensagem = Annotated[str, Field(min_length=1)]
+
+
+# ---------------------------------------------------------------------------------------------
+# Erros
+# ---------------------------------------------------------------------------------------------
+
+
+class ErroDeCanal(Exception):
+    """Base dos erros do ``ChannelTransport`` v1. Nenhum erro carrega dado pessoal na mensagem."""
+
+
+class CanalDivergente(ErroDeCanal):
+    """O destinatário é de outro canal ou de outra conta. Nada foi enviado; não repita."""
+
+
+class ConteudoNaoSuportado(ErroDeCanal):
+    """O conteúdo pede capacidade que o canal não declarou. Nada foi enviado; não repita igual."""
+
+    def __init__(self, motivo: str) -> None:
+        super().__init__(motivo)
+        self.motivo = motivo
+
+
+class ForaDaJanela(ErroDeCanal):
+    """A política de envio do canal não admite este conteúdo agora. Nada foi enviado."""
+
+    def __init__(self, modo: ModoDeEnvio) -> None:
+        super().__init__(f"modo de envio atual: {modo.value}")
+        self.modo = modo
+
+
+class ChaveDeIdempotenciaReutilizada(ErroDeCanal):
+    """A chave já foi usada com outro envio. Nada foi enviado."""
+
+
+class RecusadoPeloProvedor(ErroDeCanal):
+    """O provedor recusou o envio. Nada foi entregue.
+
+    ``codigo`` é o código do provedor, sem dado pessoal. ``definitivo`` diz se repetir o mesmo
+    envio pode dar certo (``False``: limite de taxa, indisponibilidade) ou não (``True``: número
+    inválido, template recusado, conteúdo acima do limite do provedor).
+    """
+
+    def __init__(self, codigo: str, *, definitivo: bool) -> None:
+        super().__init__(f"recusado pelo provedor: {codigo}")
+        self.codigo = codigo
+        self.definitivo = definitivo
+
+
+class ResultadoDesconhecido(ErroDeCanal):
+    """Tempo esgotado ou resposta perdida: a mensagem pode ter saído ou não.
+
+    O transporte não promete deduplicar no provedor depois deste erro: repetir com a mesma chave
+    pode gerar mensagem duplicada. Quem chama segura a fila do destinatário até reconciliar
+    (ADR-68, ADR-79).
+    """
+
+
+# ---------------------------------------------------------------------------------------------
+# Canal e identidade
+# ---------------------------------------------------------------------------------------------
+
+
+class CanalRef(_Referencia):
+    """Referência a um canal configurado da conta (um número, um site, uma integração). Versão: v1.
+
+    Imutável, comparável por valor e conferível por ``TenantContext.conferir``. O id é opaco: não
+    contém nome de provedor nem número.
+    """
+
+    tipo: Annotated[Literal["canal"], classe(ClasseDeDado.PUBLICA)] = "canal"
+
+
+class IdentidadeNoCanal(BaseModel):
+    """Identidade de um contato dentro de um canal da conta (ADR-07). Versão: v1.
+
+    ``id_no_canal`` é o identificador que o provedor usa (no WhatsApp pode ser o número), por isso
+    é dado pessoal. A mesma pessoa em dois canais tem duas identidades; unir exige verificação
+    fora deste contrato.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    canal: Annotated[CanalRef, classe(ClasseDeDado.INTERNA)]
+    id_no_canal: Annotated[IdOpaco, classe(ClasseDeDado.PESSOAL)]
+
+
+class TipoDeIdentidade(StrEnum):
+    """Que tipo de identificador o canal usa para o contato. Versão: v1."""
+
+    TELEFONE = "telefone"
+    ID_ESCOPADO = "id_escopado"
+    CONTA_AUTENTICADA = "conta_autenticada"
+
+
+# ---------------------------------------------------------------------------------------------
+# Status de entrega e recibo
+# ---------------------------------------------------------------------------------------------
+
+
+class DeliveryStatus(StrEnum):
+    """Status de entrega de uma mensagem de saída (ADR-32). Versão: v1.
+
+    ``enviada``: o provedor aceitou e devolveu um id. ``entregue`` e ``lida`` vêm de aviso do
+    provedor. ``falhou`` é terminal.
+    """
+
+    ENVIADA = "enviada"
+    ENTREGUE = "entregue"
+    LIDA = "lida"
+    FALHOU = "falhou"
+
+
+_ORDEM_DO_STATUS = {DeliveryStatus.ENVIADA: 1, DeliveryStatus.ENTREGUE: 2, DeliveryStatus.LIDA: 3}
+
+
+class Recibo(BaseModel):
+    """Recibo de uma mensagem aceita pelo provedor. Versão: v1.
+
+    Garantias:
+    - Não contém destinatário nem conteúdo: pode ir para log e trace.
+    - ``codigo_erro`` só existe com status ``falhou``.
+    - ``atualizado_em`` tem fuso; o transporte grava em UTC.
+    - Imutável; ``avancar`` devolve outro recibo.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    chave_idempotencia: Annotated[IdOpaco, classe(ClasseDeDado.INTERNA)]
+    canal: Annotated[CanalRef, classe(ClasseDeDado.INTERNA)]
+    id_externo: Annotated[IdOpaco, classe(ClasseDeDado.INTERNA)]
+    status: Annotated[DeliveryStatus, classe(ClasseDeDado.INTERNA)]
+    atualizado_em: Annotated[AwareDatetime, classe(ClasseDeDado.INTERNA)]
+    codigo_erro: Annotated[IdOpaco | None, classe(ClasseDeDado.INTERNA)] = None
+
+    @model_validator(mode="after")
+    def _erro_so_com_falha(self) -> Self:
+        if self.codigo_erro is not None and self.status is not DeliveryStatus.FALHOU:
+            raise ValueError("codigo_erro só existe com status falhou")
+        return self
+
+    def avancar(
+        self, status: DeliveryStatus, em: datetime, codigo_erro: str | None = None
+    ) -> Recibo:
+        """Aplica um status já conferido, sem regredir.
+
+        Ordem: ``enviada`` < ``entregue`` < ``lida``. Status igual ou anterior ao atual (aviso
+        repetido ou fora de ordem) devolve o próprio recibo. ``falhou`` só vale a partir de
+        ``enviada``; depois de ``falhou`` nada muda. ``atualizado_em`` nunca volta no tempo.
+        Levanta ``ValidationError`` se ``em`` não tem fuso ou se ``codigo_erro`` vem sem falha.
+        """
+        if self.status is DeliveryStatus.FALHOU:
+            return self
+        if status is DeliveryStatus.FALHOU:
+            if self.status is not DeliveryStatus.ENVIADA:
+                return self
+        elif _ORDEM_DO_STATUS[status] <= _ORDEM_DO_STATUS[self.status]:
+            return self
+        dados = self.model_dump()
+        novo = Recibo.model_validate(
+            dados | {"status": status, "atualizado_em": em, "codigo_erro": codigo_erro}
+        )
+        if novo.atualizado_em < self.atualizado_em:
+            novo = Recibo.model_validate(dados | {"status": status, "codigo_erro": codigo_erro})
+        return novo
+
+
+# ---------------------------------------------------------------------------------------------
+# Conteúdo
+# ---------------------------------------------------------------------------------------------
+
+
+class _Conteudo(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class Texto(_Conteudo):
+    """Mensagem de texto livre, montada pelo servidor. Versão: v1."""
+
+    tipo: Annotated[Literal["texto"], classe(ClasseDeDado.PUBLICA)] = "texto"
+    corpo: Annotated[TextoDaMensagem, classe(ClasseDeDado.PESSOAL)]
+
+
+class Opcao(BaseModel):
+    """Uma opção de escolha. ``id`` volta ao core quando o contato escolhe. Versão: v1.
+
+    O ``id`` é opaco para o conector (por exemplo ``confirmar:<rascunho>:<revisão>``) e deve
+    voltar intacto; o conector não o mostra ao contato.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: Annotated[IdOpaco, classe(ClasseDeDado.INTERNA)]
+    rotulo: Annotated[TextoDaMensagem, classe(ClasseDeDado.PESSOAL)]
+    descricao: Annotated[TextoDaMensagem | None, classe(ClasseDeDado.PESSOAL)] = None
+
+
+class Escolha(_Conteudo):
+    """Pergunta com opções. O conector desenha como botões ou lista, conforme o canal. Versão: v1.
+
+    Garantias: pelo menos uma opção, ids de opção únicos. Se o número de opções passa do limite
+    declarado pelo canal, o envio é recusado com ``ConteudoNaoSuportado`` (nada de degradar para
+    texto em silêncio).
+    """
+
+    tipo: Annotated[Literal["escolha"], classe(ClasseDeDado.PUBLICA)] = "escolha"
+    corpo: Annotated[TextoDaMensagem, classe(ClasseDeDado.PESSOAL)]
+    opcoes: Annotated[tuple[Opcao, ...], Field(min_length=1), classe(ClasseDeDado.PESSOAL)]
+
+    @model_validator(mode="after")
+    def _ids_unicos(self) -> Self:
+        ids = [opcao.id for opcao in self.opcoes]
+        if len(ids) != len(set(ids)):
+            raise ValueError("ids de opção repetidos")
+        return self
+
+
+class MidiaAnexa(_Conteudo):
+    """Mensagem com uma mídia guardada pela conta e legenda opcional. Versão: v1."""
+
+    tipo: Annotated[Literal["midia"], classe(ClasseDeDado.PUBLICA)] = "midia"
+    midia: Annotated[MidiaRef, classe(ClasseDeDado.INTERNA)]
+    legenda: Annotated[TextoDaMensagem | None, classe(ClasseDeDado.PESSOAL)] = None
+
+
+class Template(_Conteudo):
+    """Mensagem por template aprovado no provedor, com parâmetros posicionais. Versão: v1.
+
+    O contrato não confere a aprovação: template inexistente ou não aprovado volta como
+    ``RecusadoPeloProvedor`` definitivo. Botões de template ficam para a fase dos templates
+    (ADR-62).
+    """
+
+    tipo: Annotated[Literal["template"], classe(ClasseDeDado.PUBLICA)] = "template"
+    nome: Annotated[IdOpaco, classe(ClasseDeDado.INTERNA)]
+    idioma: Annotated[str, Field(pattern=r"^[a-z]{2,3}(_[A-Z]{2})?$"), classe(ClasseDeDado.PUBLICA)]
+    parametros: Annotated[tuple[TextoDaMensagem, ...], classe(ClasseDeDado.PESSOAL)] = ()
+
+
+Conteudo = Annotated[Texto | Escolha | MidiaAnexa | Template, Field(discriminator="tipo")]
+"""Conteúdo de uma mensagem, distinguido pelo campo ``tipo``. Versão: v1."""
+
+
+# ---------------------------------------------------------------------------------------------
+# Capacidades e política de envio
+# ---------------------------------------------------------------------------------------------
+
+
+class ModoDeEnvio(StrEnum):
+    """O que o canal admite numa situação de envio. Versão: v1."""
+
+    LIVRE = "livre"
+    SO_TEMPLATE = "so_template"
+    NAO_ENVIA = "nao_envia"
+
+
+def _exigir_fuso(valor: datetime, nome: str) -> None:
+    if valor.tzinfo is None or valor.utcoffset() is None:
+        raise ValueError(f"{nome} precisa de fuso")
+
+
+class PoliticaDeEnvio(BaseModel):
+    """Política de envio do canal: janela de atendimento, fora dela e envio proativo. Versão: v1.
+
+    - ``janela_segundos``: duração da janela aberta pela última mensagem do contato. Dentro dela o
+      envio é livre. ``None``: canal sem janela declarada ou não verificada; vale só
+      ``fora_da_janela``.
+    - ``fora_da_janela``: o que vale depois que a janela fechou.
+    - ``envio_proativo``: o que vale quando o contato nunca escreveu.
+    - ``None`` em qualquer modo: não verificado, tratado como ``nao_envia``.
+    Canal sem janela que envia sempre declara ``fora_da_janela`` e ``envio_proativo`` como
+    ``livre``.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    janela_segundos: Annotated[
+        Annotated[int, Field(strict=True, gt=0)] | None, classe(ClasseDeDado.INTERNA)
+    ] = None
+    fora_da_janela: Annotated[ModoDeEnvio | None, classe(ClasseDeDado.INTERNA)] = None
+    envio_proativo: Annotated[ModoDeEnvio | None, classe(ClasseDeDado.INTERNA)] = None
+
+    def modo(self, ultima_entrada_em: datetime | None, agora: datetime) -> ModoDeEnvio:
+        """Modo de envio para um contato cuja última mensagem chegou em ``ultima_entrada_em``.
+
+        ``None`` em ``ultima_entrada_em`` é envio proativo. A janela vale enquanto
+        ``agora - ultima_entrada_em`` for menor que ``janela_segundos`` (no limite exato, já está
+        fechada). Última entrada no futuro (relógios divergentes) conta como dentro da janela.
+        Levanta ``ValueError`` se alguma data não tem fuso.
+        """
+        _exigir_fuso(agora, "agora")
+        if ultima_entrada_em is None:
+            return self.envio_proativo or ModoDeEnvio.NAO_ENVIA
+        _exigir_fuso(ultima_entrada_em, "ultima_entrada_em")
+        if self.janela_segundos is not None and agora - ultima_entrada_em < timedelta(
+            seconds=self.janela_segundos
+        ):
+            return ModoDeEnvio.LIVRE
+        return self.fora_da_janela or ModoDeEnvio.NAO_ENVIA
+
+
+class CapacidadesDoCanal(BaseModel):
+    """O que o canal declara suportar, nas colunas do levantamento X0.5. Versão: v1.
+
+    ``None`` em qualquer campo: não verificado, tratado como sem suporte. ``0`` ou conjunto vazio:
+    verificado e sem suporte. O core lê estes campos; nunca o nome do canal (ADR-07).
+
+    - ``max_botoes``: opções desenhadas como botões de resposta.
+    - ``max_opcoes_lista``: opções desenhadas como lista.
+    - ``tipos_de_midia``: tipos que o canal anexa.
+    - ``templates``: envia template aprovado no provedor.
+    - ``status_informados``: status que o canal informa depois de ``enviada``.
+    - ``identidade``: tipo de identificador do contato.
+    - ``politica``: janela, fora da janela e envio proativo.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    identidade: Annotated[TipoDeIdentidade, classe(ClasseDeDado.INTERNA)]
+    politica: Annotated[PoliticaDeEnvio, classe(ClasseDeDado.INTERNA)] = PoliticaDeEnvio()
+    max_botoes: Annotated[Limite | None, classe(ClasseDeDado.INTERNA)] = None
+    max_opcoes_lista: Annotated[Limite | None, classe(ClasseDeDado.INTERNA)] = None
+    tipos_de_midia: Annotated[frozenset[TipoDeMidia] | None, classe(ClasseDeDado.INTERNA)] = None
+    templates: Annotated[bool | None, classe(ClasseDeDado.INTERNA)] = None
+    status_informados: Annotated[frozenset[DeliveryStatus] | None, classe(ClasseDeDado.INTERNA)] = (
+        None
+    )
+
+    @property
+    def max_opcoes(self) -> int:
+        """Maior número de opções que uma ``Escolha`` pode ter neste canal (0: nenhuma)."""
+        return max(self.max_botoes or 0, self.max_opcoes_lista or 0)
+
+    def conferir_conteudo(self, conteudo: Texto | Escolha | MidiaAnexa | Template) -> None:
+        """Levanta ``ConteudoNaoSuportado`` se o conteúdo pede capacidade não declarada.
+
+        Texto é sempre suportado. Não olha a janela; para isso use ``conferir_envio``.
+        """
+        if isinstance(conteudo, Escolha) and len(conteudo.opcoes) > self.max_opcoes:
+            raise ConteudoNaoSuportado(
+                f"escolha com {len(conteudo.opcoes)} opções; o canal aceita {self.max_opcoes}"
+            )
+        if isinstance(conteudo, MidiaAnexa) and conteudo.midia.tipo_de_midia not in (
+            self.tipos_de_midia or frozenset()
+        ):
+            raise ConteudoNaoSuportado(f"mídia {conteudo.midia.tipo_de_midia.value} não suportada")
+        if isinstance(conteudo, Template) and not self.templates:
+            raise ConteudoNaoSuportado("canal sem template declarado")
+
+    def conferir_envio(self, envio: Envio, agora: datetime) -> None:
+        """Confere conteúdo e política de envio, nesta ordem, sem efeito.
+
+        Levanta ``ConteudoNaoSuportado`` ou ``ForaDaJanela`` (``so_template`` admite só
+        ``Template``; ``nao_envia`` não admite nada) e ``ValueError`` se ``agora`` não tem fuso.
+        """
+        self.conferir_conteudo(envio.conteudo)
+        modo = self.politica.modo(envio.ultima_entrada_em, agora)
+        if modo is ModoDeEnvio.LIVRE:
+            return
+        if modo is ModoDeEnvio.SO_TEMPLATE and isinstance(envio.conteudo, Template):
+            return
+        raise ForaDaJanela(modo)
+
+
+class DescricaoDoCanal(BaseModel):
+    """O canal configurado, de quem ele é e o que declara suportar. Versão: v1.
+
+    ``dono`` é a marca ou a loja cujo número ou integração o canal usa (ADR-19, ADR-72), na mesma
+    conta do canal; conta diferente levanta ``ValidationError``.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    canal: Annotated[CanalRef, classe(ClasseDeDado.INTERNA)]
+    dono: Annotated[MarcaRef | LojaRef, Field(discriminator="tipo"), classe(ClasseDeDado.INTERNA)]
+    capacidades: Annotated[CapacidadesDoCanal, classe(ClasseDeDado.INTERNA)]
+
+    @model_validator(mode="after")
+    def _mesma_conta(self) -> Self:
+        if self.dono.tenant_id != self.canal.tenant_id:
+            raise ValueError("dono do canal pertence a outra conta")
+        return self
+
+
+# ---------------------------------------------------------------------------------------------
+# Envio e porta
+# ---------------------------------------------------------------------------------------------
+
+
+class Envio(BaseModel):
+    """Pedido de envio de uma mensagem a um contato num canal. Versão: v1.
+
+    - ``chave_idempotencia``: estável entre repetições do mesmo envio (vem da outbox).
+    - ``ultima_entrada_em``: quando chegou a última mensagem do contato neste canal, com fuso;
+      ``None`` se ele nunca escreveu. O transporte usa para aplicar a política de envio.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    destinatario: Annotated[IdentidadeNoCanal, classe(ClasseDeDado.PESSOAL)]
+    conteudo: Annotated[Conteudo, classe(ClasseDeDado.PESSOAL)]
+    chave_idempotencia: Annotated[IdOpaco, classe(ClasseDeDado.INTERNA)]
+    ultima_entrada_em: Annotated[AwareDatetime | None, classe(ClasseDeDado.INTERNA)] = None
+
+
+@runtime_checkable
+class ChannelTransport(Protocol):
+    """Porta de saída de um canal configurado. Versão: v1.
+
+    Implementada por cada conector de canal; o bootstrap liga uma instância por canal da conta.
+    Síncrona e sem transação de banco aberta (ADR-89): quem chama é a outbox.
+    """
+
+    def descrever(self) -> DescricaoDoCanal:
+        """Canal, dono e capacidades declaradas. Sem efeito; o mesmo valor a cada chamada."""
+        ...
+
+    def enviar(self, envio: Envio) -> Recibo:
+        """Entrega a mensagem ao provedor e devolve o recibo com status ``enviada``.
+
+        Garantias, na ordem em que são conferidas:
+        1. Destinatário de outro canal ou conta: ``CanalDivergente``.
+        2. Chave já usada com o mesmo envio e recibo devolvido: devolve o mesmo recibo (com o
+           status mais recente conhecido), sem enviar de novo. Chave usada com envio diferente:
+           ``ChaveDeIdempotenciaReutilizada``.
+        3. Conteúdo fora das capacidades: ``ConteudoNaoSuportado``. Política de envio que não
+           admite o conteúdo agora: ``ForaDaJanela``. Nos dois casos nada sai.
+        4. Recusa do provedor: ``RecusadoPeloProvedor``; tempo esgotado: ``ResultadoDesconhecido``
+           (a chave não fica registrada e repetir pode duplicar).
+        A mensagem do erro nunca inclui destinatário nem conteúdo.
+        """
+        ...

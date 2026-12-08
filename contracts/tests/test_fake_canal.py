@@ -1,0 +1,178 @@
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any
+
+import pytest
+
+from contracts.canal import (
+    CanalDivergente,
+    CapacidadesDoCanal,
+    ChannelTransport,
+    ChaveDeIdempotenciaReutilizada,
+    DeliveryStatus,
+    DescricaoDoCanal,
+    Envio,
+    ForaDaJanela,
+    ModoDeEnvio,
+    PoliticaDeEnvio,
+    Recibo,
+    RecusadoPeloProvedor,
+    ResultadoDesconhecido,
+    TipoDeIdentidade,
+)
+from contracts.examples import canal as exemplos
+from contracts.fakes.canal import (
+    INSTANTE_PADRAO,
+    CasoDeContrato,
+    TransporteFalso,
+    casos_de_contrato,
+    descricao_ficticia,
+)
+
+AGORA = datetime.fromisoformat(exemplos.INSTANTE_DO_ENVIO)
+assert AGORA == INSTANTE_PADRAO
+
+
+def relogio() -> datetime:
+    return AGORA
+
+
+def verificar(factory: Callable[[], Any], casos: Iterable[CasoDeContrato]) -> None:
+    """Mesmo laço de ``verificar_contrato`` do kit X0.3, que ``contracts`` não pode importar."""
+    for caso in casos:
+        resultado = caso.executar(factory())
+        try:
+            caso.verificar(resultado)
+        except AssertionError as erro:
+            raise AssertionError(f"contrato falhou em {caso.nome}: {erro}") from erro
+
+
+CAPACIDADES = {
+    "completas": None,
+    "whatsapp": exemplos.CAPACIDADES_WHATSAPP,
+    "api_generica": exemplos.CAPACIDADES_API_GENERICA,
+    "instagram": exemplos.CAPACIDADES_INSTAGRAM,
+    "site": exemplos.CAPACIDADES_SITE,
+}
+
+
+@pytest.mark.parametrize("nome", list(CAPACIDADES))
+def test_fake_passa_nos_casos_de_contrato(nome: str) -> None:
+    payload = CAPACIDADES[nome]
+    capacidades = None if payload is None else CapacidadesDoCanal.model_validate(payload)
+    descricao = descricao_ficticia(capacidades=capacidades)
+    verificar(
+        lambda: TransporteFalso(descricao=descricao, relogio=relogio),
+        casos_de_contrato(relogio=relogio),
+    )
+
+
+@dataclass
+class TransporteQueIgnoraJanela(TransporteFalso):
+    """Implementação quebrada: envia texto fora da janela."""
+
+    def enviar(self, envio: Envio) -> Recibo:
+        return super().enviar(envio.model_copy(update={"ultima_entrada_em": self.relogio()}))
+
+
+@dataclass
+class TransporteSemIdempotencia(TransporteFalso):
+    """Implementação quebrada: reenvia a cada chamada."""
+
+    def enviar(self, envio: Envio) -> Recibo:
+        self._recibos.clear()
+        return super().enviar(envio)
+
+
+@pytest.mark.parametrize(
+    ("quebrado", "caso"),
+    [
+        (TransporteQueIgnoraJanela, "texto fora da janela"),
+        (TransporteSemIdempotencia, "repetição devolve o mesmo recibo"),
+    ],
+)
+def test_casos_reprovam_implementacao_quebrada(
+    quebrado: Callable[..., TransporteFalso], caso: str
+) -> None:
+    with pytest.raises(AssertionError, match=caso):
+        verificar(lambda: quebrado(relogio=relogio), casos_de_contrato(relogio=relogio))
+
+
+def test_fake_cumpre_o_protocolo() -> None:
+    assert isinstance(TransporteFalso(), ChannelTransport)
+
+
+def test_envio_feliz_e_duplicata() -> None:
+    fake = TransporteFalso()
+    envio = Envio.model_validate(exemplos.ENVIO_TEXTO)
+    recibo = fake.enviar(envio)
+    assert recibo.status is DeliveryStatus.ENVIADA
+    assert recibo.atualizado_em == AGORA
+    assert fake.enviar(envio) == recibo
+    assert len(fake.enviadas) == 1
+    with pytest.raises(ChaveDeIdempotenciaReutilizada):
+        fake.enviar(Envio.model_validate(exemplos.ENVIO_COM_CHAVE_REPETIDA))
+    assert len(fake.enviadas) == 1
+
+
+def test_repeticao_devolve_status_mais_recente() -> None:
+    fake = TransporteFalso()
+    envio = Envio.model_validate(exemplos.ENVIO_TEXTO)
+    recibo = fake.enviar(envio)
+    lida = fake.simular_status(recibo.id_externo, DeliveryStatus.LIDA, AGORA + timedelta(1))
+    assert fake.enviar(envio) == lida
+    atrasado = fake.simular_status(recibo.id_externo, DeliveryStatus.ENTREGUE, AGORA)
+    assert atrasado.status is DeliveryStatus.LIDA
+    with pytest.raises(KeyError):
+        fake.simular_status("ext-inexistente", DeliveryStatus.LIDA, AGORA)
+
+
+def test_janela_e_capacidade_antes_do_provedor() -> None:
+    fake = TransporteFalso()
+    fake.programar_falha(RecusadoPeloProvedor("limite", definitivo=False))
+    with pytest.raises(ForaDaJanela):
+        fake.enviar(Envio.model_validate(exemplos.ENVIO_NO_LIMITE_DA_JANELA))
+    assert fake.enviadas == []
+    # A falha programada continua esperando o próximo envio que passar das conferências.
+    with pytest.raises(RecusadoPeloProvedor) as erro:
+        fake.enviar(Envio.model_validate(exemplos.ENVIO_TEMPLATE_FORA_DA_JANELA))
+    assert erro.value.definitivo is False
+    assert fake.enviadas == []
+
+
+def test_resultado_desconhecido_nao_registra_chave_e_pode_duplicar() -> None:
+    fake = TransporteFalso()
+    envio = Envio.model_validate(exemplos.ENVIO_TEXTO)
+    fake.programar_falha(ResultadoDesconhecido("tempo esgotado"), saiu_mesmo_assim=True)
+    with pytest.raises(ResultadoDesconhecido):
+        fake.enviar(envio)
+    recibo = fake.enviar(envio)
+    assert [m.confirmada for m in fake.enviadas] == [False, True]
+    assert fake.enviadas[0].id_externo != recibo.id_externo
+    with pytest.raises(ValueError):
+        fake.programar_falha(RecusadoPeloProvedor("x", definitivo=True), saiu_mesmo_assim=True)
+
+
+def test_destinatario_de_outra_conta() -> None:
+    fake = TransporteFalso(descricao=descricao_ficticia("empresa-bbbb"))
+    with pytest.raises(CanalDivergente):
+        fake.enviar(Envio.model_validate(exemplos.ENVIO_TEXTO))
+
+
+def test_canal_sem_janela_envia_proativo() -> None:
+    capacidades = CapacidadesDoCanal(
+        identidade=TipoDeIdentidade.ID_ESCOPADO,
+        politica=PoliticaDeEnvio(
+            fora_da_janela=ModoDeEnvio.LIVRE, envio_proativo=ModoDeEnvio.LIVRE
+        ),
+    )
+    fake = TransporteFalso(descricao=descricao_ficticia(capacidades=capacidades))
+    envio = Envio.model_validate(exemplos.ENVIO_TEXTO | {"ultima_entrada_em": None})
+    assert fake.enviar(envio).status is DeliveryStatus.ENVIADA
+
+
+def test_descricao_do_fake_bate_com_o_exemplo() -> None:
+    assert descricao_ficticia() == DescricaoDoCanal.model_validate(exemplos.DESCRICAO)

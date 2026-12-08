@@ -1,0 +1,197 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Any
+
+import pytest
+from pydantic import TypeAdapter, ValidationError
+
+from contracts.canal import (
+    CanalRef,
+    CapacidadesDoCanal,
+    ChannelTransport,
+    Conteudo,
+    ConteudoNaoSuportado,
+    DeliveryStatus,
+    DescricaoDoCanal,
+    Envio,
+    Escolha,
+    ForaDaJanela,
+    ModoDeEnvio,
+    PoliticaDeEnvio,
+    Recibo,
+    Template,
+    Texto,
+)
+from contracts.classificacao import ClasseDeDado, campos_sem_classe, classe_do_campo
+from contracts.conta import ContaDivergente, TenantContext
+from contracts.examples import canal as exemplos
+from contracts.midia import MidiaRef, TipoDeMidia
+
+AGORA = datetime.fromisoformat(exemplos.INSTANTE_DO_ENVIO)
+CONTEUDO: TypeAdapter[Conteudo] = TypeAdapter(Conteudo)
+
+
+def whatsapp() -> CapacidadesDoCanal:
+    return CapacidadesDoCanal.model_validate(exemplos.CAPACIDADES_WHATSAPP)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        exemplos.CAPACIDADES_WHATSAPP,
+        exemplos.CAPACIDADES_API_GENERICA,
+        exemplos.CAPACIDADES_INSTAGRAM,
+        exemplos.CAPACIDADES_SITE,
+    ],
+)
+def test_capacidades_do_x05_validam_e_voltam_iguais_do_json(payload: dict[str, Any]) -> None:
+    capacidades = CapacidadesDoCanal.model_validate(payload)
+    assert CapacidadesDoCanal.model_validate_json(capacidades.model_dump_json()) == capacidades
+
+
+def test_nao_verificado_vale_como_sem_suporte() -> None:
+    site = CapacidadesDoCanal.model_validate(exemplos.CAPACIDADES_SITE)
+    assert site.max_botoes is None and site.templates is None and site.tipos_de_midia is None
+    assert site.max_opcoes == 0
+    with pytest.raises(ConteudoNaoSuportado):
+        site.conferir_conteudo(CONTEUDO.validate_python(exemplos.ENVIO_CONFIRMACAO["conteudo"]))
+    with pytest.raises(ConteudoNaoSuportado):
+        site.conferir_conteudo(Template(nome="aviso", idioma="pt_BR"))
+    envio = Envio.model_validate(exemplos.ENVIO_TEXTO)
+    with pytest.raises(ForaDaJanela) as erro:
+        site.conferir_envio(envio, AGORA)
+    assert erro.value.modo is ModoDeEnvio.NAO_ENVIA
+
+
+def test_instagram_nao_verificado_responde_so_dentro_da_janela() -> None:
+    instagram = CapacidadesDoCanal.model_validate(exemplos.CAPACIDADES_INSTAGRAM)
+    instagram.conferir_envio(Envio.model_validate(exemplos.ENVIO_TEXTO), AGORA)
+    with pytest.raises(ForaDaJanela):
+        instagram.conferir_envio(Envio.model_validate(exemplos.ENVIO_NO_LIMITE_DA_JANELA), AGORA)
+
+
+def test_envios_do_exemplo() -> None:
+    capacidades = whatsapp()
+    for payload in (exemplos.ENVIO_TEXTO, exemplos.ENVIO_CONFIRMACAO):
+        capacidades.conferir_envio(Envio.model_validate(payload), AGORA)
+    template = Envio.model_validate(exemplos.ENVIO_TEMPLATE_FORA_DA_JANELA)
+    capacidades.conferir_envio(template, AGORA)
+    texto_fora = template.model_copy(update={"conteudo": Texto(corpo="Atrasou.")})
+    with pytest.raises(ForaDaJanela) as erro:
+        capacidades.conferir_envio(texto_fora, AGORA)
+    assert erro.value.modo is ModoDeEnvio.SO_TEMPLATE
+
+
+def test_limite_exato_da_janela_ja_esta_fechado() -> None:
+    envio = Envio.model_validate(exemplos.ENVIO_NO_LIMITE_DA_JANELA)
+    assert envio.ultima_entrada_em is not None
+    politica = whatsapp().politica
+    assert politica.modo(envio.ultima_entrada_em, AGORA) is ModoDeEnvio.SO_TEMPLATE
+    quase = envio.ultima_entrada_em + timedelta(seconds=1)
+    assert politica.modo(quase, AGORA) is ModoDeEnvio.LIVRE
+    with pytest.raises(ForaDaJanela):
+        whatsapp().conferir_envio(envio, AGORA)
+
+
+def test_politica_de_envio() -> None:
+    politica = whatsapp().politica
+    assert politica.modo(None, AGORA) is ModoDeEnvio.SO_TEMPLATE
+    assert politica.modo(AGORA + timedelta(minutes=5), AGORA) is ModoDeEnvio.LIVRE
+    sem_janela = PoliticaDeEnvio(fora_da_janela=ModoDeEnvio.LIVRE, envio_proativo=ModoDeEnvio.LIVRE)
+    assert sem_janela.modo(AGORA - timedelta(days=30), AGORA) is ModoDeEnvio.LIVRE
+    assert PoliticaDeEnvio().modo(None, AGORA) is ModoDeEnvio.NAO_ENVIA
+    with pytest.raises(ValueError, match="fuso"):
+        politica.modo(None, datetime(2027, 1, 4, 12, 0))
+    with pytest.raises(ValueError, match="fuso"):
+        politica.modo(datetime(2027, 1, 4, 11, 0), AGORA)
+
+
+def test_escolha_e_midia_conforme_capacidade() -> None:
+    capacidades = whatsapp()
+    opcoes = [{"id": f"o-{n}", "rotulo": f"Opção {n}"} for n in range(11)]
+    grande = Escolha.model_validate({"corpo": "Qual?", "opcoes": opcoes})
+    with pytest.raises(ConteudoNaoSuportado):
+        capacidades.conferir_conteudo(grande)
+    capacidades.conferir_conteudo(grande.model_copy(update={"opcoes": grande.opcoes[:10]}))
+    instagram = CapacidadesDoCanal.model_validate(exemplos.CAPACIDADES_INSTAGRAM)
+    audio = CONTEUDO.validate_python(
+        {
+            "tipo": "midia",
+            "midia": {"tenant_id": "empresa-aaaa", "id": "midia-0001", "tipo_de_midia": "audio"},
+        }
+    )
+    capacidades.conferir_conteudo(audio)
+    with pytest.raises(ConteudoNaoSuportado, match="audio"):
+        instagram.conferir_conteudo(audio)
+
+
+@pytest.mark.parametrize("nome", list(exemplos.ENVIOS_INVALIDOS))
+def test_envios_invalidos(nome: str) -> None:
+    with pytest.raises(ValidationError):
+        Envio.model_validate(exemplos.ENVIOS_INVALIDOS[nome])
+
+
+@pytest.mark.parametrize("nome", list(exemplos.DESCRICOES_INVALIDAS))
+def test_descricoes_invalidas(nome: str) -> None:
+    with pytest.raises(ValidationError):
+        DescricaoDoCanal.model_validate(exemplos.DESCRICOES_INVALIDAS[nome])
+
+
+@pytest.mark.parametrize("nome", list(exemplos.RECIBOS_INVALIDOS))
+def test_recibos_invalidos(nome: str) -> None:
+    with pytest.raises(ValidationError):
+        Recibo.model_validate(exemplos.RECIBOS_INVALIDOS[nome])
+
+
+def test_status_fora_de_ordem_nao_regride() -> None:
+    recibo = Recibo.model_validate(exemplos.RECIBO)
+    for aviso in exemplos.STATUS_FORA_DE_ORDEM:
+        recibo = recibo.avancar(
+            DeliveryStatus(aviso["status"]),
+            datetime.fromisoformat(aviso["em"]),
+            aviso.get("codigo_erro"),
+        )
+    assert recibo.status is DeliveryStatus.LIDA
+    assert recibo.codigo_erro is None
+    assert recibo.atualizado_em == datetime.fromisoformat("2027-01-04T12:02:00+00:00")
+
+
+def test_falha_e_terminal_e_so_vem_de_enviada() -> None:
+    recibo = Recibo.model_validate(exemplos.RECIBO)
+    depois = AGORA + timedelta(minutes=1)
+    falhou = recibo.avancar(DeliveryStatus.FALHOU, depois, "erro-ficticio")
+    assert falhou.status is DeliveryStatus.FALHOU and falhou.codigo_erro == "erro-ficticio"
+    assert falhou.avancar(DeliveryStatus.LIDA, depois) is falhou
+    assert recibo.avancar(DeliveryStatus.ENVIADA, depois) is recibo
+    antes = recibo.avancar(DeliveryStatus.ENTREGUE, AGORA - timedelta(minutes=1))
+    assert antes.status is DeliveryStatus.ENTREGUE and antes.atualizado_em == AGORA
+    with pytest.raises(ValidationError):
+        recibo.avancar(DeliveryStatus.ENTREGUE, depois, "erro-ficticio")
+    with pytest.raises(ValidationError):
+        recibo.avancar(DeliveryStatus.ENTREGUE, datetime(2027, 1, 4, 12, 5))
+
+
+def test_canal_e_midia_sao_referencias_da_conta() -> None:
+    contexto = TenantContext(tenant_id="empresa-aaaa", fuso_horario="America/Sao_Paulo")
+    canal = CanalRef.model_validate(exemplos.CANAL)
+    assert contexto.conferir(canal) is canal
+    alheio = MidiaRef(tenant_id="empresa-bbbb", id="midia-0001", tipo_de_midia=TipoDeMidia.IMAGEM)
+    with pytest.raises(ContaDivergente):
+        contexto.conferir(alheio)
+
+
+def test_classes_de_dado() -> None:
+    for modelo in (Envio, Recibo, DescricaoDoCanal, CapacidadesDoCanal, Escolha, Template):
+        assert campos_sem_classe(modelo) == []
+    assert classe_do_campo(Envio, "destinatario") is ClasseDeDado.PESSOAL
+    assert classe_do_campo(Envio, "conteudo") is ClasseDeDado.PESSOAL
+    assert classe_do_campo(Texto, "corpo") is ClasseDeDado.PESSOAL
+    # Recibo vai para log: nenhum campo pessoal.
+    assert all(
+        classe_do_campo(Recibo, nome) is not ClasseDeDado.PESSOAL for nome in Recibo.model_fields
+    )
+
+
+def test_protocolo_e_verificavel_em_tempo_de_execucao() -> None:
+    assert not isinstance(object(), ChannelTransport)
