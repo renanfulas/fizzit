@@ -12,6 +12,18 @@ vazar dado de cliente:
   dígito de 2 a 6) que passa no algoritmo de Luhn, colado ou em grupos. O Fizzit nunca guarda, loga
   nem manda ao modelo número de cartão; quem recebe texto livre redige antes de gravar.
 
+Alcance da redação: só texto livre
+----------------------------------
+
+A redação vale **só para campo de texto livre**: corpo de mensagem, nota, legenda, descrição
+digitada. **Nunca** se aplica a id, telefone, ``wa_id``, chave de idempotência nem a outro campo
+estruturado de payload do provedor. Cerca de 1 em cada 10 telefones E.164 brasileiros (13 dígitos
+começando por 5, como o ``wa_id`` e o ``from`` do WhatsApp) passa no Luhn e tem forma de cartão
+(medido: 9,96% sem máscara, 10,12% com ``+55 11 9XXXX-XXXX``). Redigir o payload estruturado
+inteiro troca o ``from`` ou o ``wa_id`` desse cliente pelo marcador, e a mensagem dele fica sem
+resposta sem alerta (critério 6 do ``AGENTS.md``). Redija o campo de texto livre; o campo
+estruturado é validado pelo contrato dele e protegido pela classe de dado (ADR-37).
+
 Como o texto livre é lido para achar cartão
 -------------------------------------------
 
@@ -19,9 +31,10 @@ Como o texto livre é lido para achar cartão
   dígitos de largura total). Dígitos colados formam um número só.
 * Dois grupos seguidos se juntam quando o que há entre eles é só separador: até
   ``SEPARADORES_POR_INTERVALO`` caracteres visíveis entre espaço de qualquer tipo (NBSP, tabulação,
-  quebra de linha), hífen ou traço Unicode, ponto, barra ou sublinhado; caracteres de formato e
-  marcas invisíveis (largura zero, word joiner, BOM, hífen suave, seletor de variação) não contam e
-  não separam.
+  quebra de linha), hífen, traço Unicode ou sinal de menos, ponto, barra, sublinhado, preenchimento
+  hangul (U+3164, U+115F) ou braille em branco (U+2800); caracteres de formato e marcas invisíveis
+  (largura zero, word joiner, BOM, hífen suave, seletor de variação) não contam e não separam.
+  Vírgula e dois-pontos nunca juntam.
 * **Toda** janela de grupos consecutivos com forma de cartão é candidata, inclusive as que se
   sobrepõem. O achado é a **união** das janelas válidas que se tocam: o cartão sai inteiro mesmo
   quando um número vizinho forma outro candidato Luhn com parte dele. O preço é redigir o vizinho
@@ -35,11 +48,36 @@ Formatos ambíguos e como ficam
 * Vírgula e dois-pontos não juntam grupos: preservam valores (``1.234,50``) e horários.
 * Mais de ``SEPARADORES_POR_INTERVALO`` separadores visíveis seguidos não juntam grupos (colunas,
   parágrafos e tabelas).
-* CNPJ na máscara oficial ``NN.NNN.NNN/NNNN-NN`` nunca é cartão, mesmo passando no Luhn; os mesmos
-  14 dígitos sem a máscara são tratados como cartão.
-* UUID, EAN brasileiro (começa por 7), CPF (11 dígitos), datas e versões ficam de fora pelo tamanho,
-  pelo primeiro dígito ou pelas letras entre os grupos. Número comum de 13 a 19 dígitos que comece
-  por 2 a 6 e passe no Luhn é redigido (falso positivo aceito).
+* A janela exata da máscara do CNPJ (``NN.NNN.NNN/NNNN-NN``) nunca é cartão, mesmo passando no
+  Luhn. Com número vizinho separado por espaço ou ponto, outra janela inclui parte do CNPJ e é
+  redigida (``NN.NNN.NNN/NNNN-NN NN``: 9,7% dos CNPJs com vizinho de dois dígitos); os mesmos 14
+  dígitos sem a máscara são tratados como cartão.
+* EAN brasileiro (começa por 7), CPF (11 dígitos), datas e versões curtas ficam de fora pelo
+  tamanho ou pelo primeiro dígito. UUID quase sempre fica de fora pelas letras entre os grupos, mas
+  cerca de 0,2% tem dígitos vizinhos que formam candidato e é redigido em parte.
+* Número comum de 13 a 19 dígitos (sozinho ou juntado pelos separadores) que comece por 2 a 6 e
+  passe no Luhn é redigido. Falsos positivos medidos, aceitos como erro do lado seguro **em texto
+  livre** (em campo estruturado não se redige, veja acima): chave da NF-e em grupos de 4, 37%;
+  linha digitável de boleto, 30%; versão como ``N.N.NNNNN.NNNNNNNN``, 19%; lista de ids de 6
+  dígitos separados por espaço, 14%; protocolo de 16 dígitos, cerca de 10%; EAN-14 começando por
+  2, 10%; epoch em milissegundos depois de 2033, 10%; CNPJ sem máscara, 5%; UUID e chave Pix
+  aleatória, 0,2%.
+
+Risco residual medido (não detectado no v1)
+-------------------------------------------
+
+* Cartão colado ao CVV sem separador: os 19 dígitos só são testados inteiros, e o cartão vaza em
+  cerca de 90% dos casos. Colado à validade (20 dígitos), vira identificador e não é achado.
+* Mais de ``SEPARADORES_POR_INTERVALO`` separadores seguidos (``4012 8888 \\r\\n 8888 1881``) e
+  linha em branco entre grupos (``\\r\\n\\r\\n``).
+* HTML entre os grupos (``<br>``), array JSON (``["4111", "1111", …]``) e ``*``, ``+`` ou aspas
+  como separador.
+
+Decisões pendentes (da pessoa que orienta o projeto, sem implementação no v1): tabela de
+comprimento por prefixo de bandeira (IIN), que eliminaria a classe de telefone com DDI ao custo de
+detectar menos; e testar também prefixos de 13 a 19 dígitos de grupos colados de 14 a 23 dígitos
+que comecem por 2 a 6 (pega cartão colado ao CVV ou à validade, ao custo de mais falsos positivos
+em ids longos).
 
 O custo é linear no tamanho do texto: as expressões não têm retrocesso aninhado e cada início de
 janela olha no máximo 19 dígitos.
@@ -67,6 +105,7 @@ SEPARADORES_POR_INTERVALO: Final = 3
 
 _PREFIXO_DA_MENSAGEM: Final = b"fizzit/indice-cego/v1"
 _SEPARADOR: Final = b"\x1f"
+_VERSAO_MAXIMA: Final = 0xFFFF  # a versão entra na mensagem em dois bytes
 
 
 class FinalidadeDoIndice(StrEnum):
@@ -91,9 +130,36 @@ class ChaveDeIndiceInvalida(ValueError):
     """Chave curta demais. O texto da exceção nunca inclui a chave."""
 
 
+def _sem_invisiveis(valor: str) -> str:
+    """Tira caracteres de formato (largura zero, word joiner, BOM, hífen suave)."""
+    return "".join(c for c in valor if unicodedata.category(c) != "Cf")
+
+
+def _digitos_ascii(valor: str) -> str:
+    """Dígitos decimais do valor, de qualquer sistema Unicode, convertidos para ASCII."""
+    return "".join(str(unicodedata.decimal(c)) for c in valor if c.isdecimal())
+
+
 def normalizar_telefone(valor: str) -> str:
-    """Só dígitos com código do país (``5511...``); com 10 ou 11 dígitos, assume Brasil."""
-    digitos = re.sub(r"\D", "", valor).removeprefix("00")
+    """Só dígitos ASCII com código do país (``5511...``).
+
+    Dígitos Unicode (largura total, árabe-índicos) viram ASCII. Com ``+`` explícito, o número já
+    é internacional: nunca ganha ``55`` (7 a 15 dígitos, sem começar por 0). Sem ``+``: o prefixo
+    ``00`` sai; um único ``0`` de tronco do formato nacional brasileiro (``(011) 9XXXX-XXXX``) sai
+    quando sobram 10 ou 11 dígitos; com 10 ou 11 dígitos, assume Brasil e acrescenta ``55``.
+    Ambíguo e não tratado: ``00`` seguido de 10 ou 11 dígitos é lido como nacional (número
+    estrangeiro curto precisa do ``+``), e código de operadora (``0 XX 11 …``) não é removido.
+    """
+    texto = unicodedata.normalize("NFKC", _sem_invisiveis(valor)).strip()
+    digitos = _digitos_ascii(texto)
+    if texto.startswith("+"):
+        if not 7 <= len(digitos) <= 15 or digitos.startswith("0"):
+            raise IdentificadorInvalido("telefone fora do formato internacional")
+        return digitos
+    if digitos.startswith("00"):
+        digitos = digitos[2:]
+    elif digitos.startswith("0") and len(digitos) in (11, 12):
+        digitos = digitos[1:]
     if len(digitos) in (10, 11):
         digitos = "55" + digitos
     if not 12 <= len(digitos) <= 15:
@@ -102,17 +168,35 @@ def normalizar_telefone(valor: str) -> str:
 
 
 def normalizar_email(valor: str) -> str:
-    """Minúsculas, sem espaços nas pontas, exatamente um ``@`` com algo dos dois lados."""
-    texto = valor.strip().casefold()
+    """Forma canônica para igualdade: exatamente um ``@`` com algo dos dois lados.
+
+    Tira caracteres de formato (largura zero, word joiner, BOM), aplica NFKC (largura total vira
+    ASCII, ``＠`` vira ``@``), casefold e de novo NFKC, tira espaços das pontas e um ponto final do
+    domínio (``example.com.``). Não normaliza: pontos e ``+etiqueta`` da parte local (dependem do
+    provedor), domínio internacional em Unicode contra punycode (``xn--``) e parte local entre
+    aspas; esses formatos geram índices diferentes.
+    """
+    texto = unicodedata.normalize("NFKC", _sem_invisiveis(valor)).strip().casefold()
+    texto = unicodedata.normalize("NFKC", texto)
     local, arroba, dominio = texto.partition("@")
-    if not (local and arroba and dominio) or "@" in dominio or any(c.isspace() for c in texto):
+    dominio = dominio.removesuffix(".")
+    if (
+        not (local and arroba and dominio)
+        or "@" in dominio
+        or dominio.startswith(".")
+        or dominio.endswith(".")
+        or any(c.isspace() for c in texto)
+    ):
         raise IdentificadorInvalido("e-mail fora do formato")
-    return texto
+    return f"{local}@{dominio}"
 
 
 def normalizar_documento(valor: str) -> str:
-    """CPF (11 dígitos) ou CNPJ (14), só dígitos, sem pontuação."""
-    digitos = re.sub(r"\D", "", valor)
+    """CPF (11 dígitos) ou CNPJ (14), só dígitos ASCII, sem pontuação.
+
+    Dígitos Unicode (largura total, árabe-índicos) viram ASCII antes de contar.
+    """
+    digitos = _digitos_ascii(valor)
     if len(digitos) not in (11, 14):
         raise IdentificadorInvalido("documento precisa ter 11 (CPF) ou 14 (CNPJ) dígitos")
     return digitos
@@ -134,12 +218,12 @@ def indice_cego(
     índice. ``chave`` é a chave do índice **da conta** (nunca uma chave global). ``versao`` vai no
     resultado para permitir rotação: reindexar é gravar o índice novo e abandonar o antigo.
     Levanta ``ChaveDeIndiceInvalida`` (chave curta), ``IdentificadorInvalido`` (valor fora do
-    formato) e ``ValueError`` (versão menor que 1). Determinístico; sem efeito colateral.
+    formato) e ``ValueError`` (versão fora de 1 a 65535). Determinístico; sem efeito colateral.
     """
     if len(chave) < TAMANHO_MINIMO_DA_CHAVE:
         raise ChaveDeIndiceInvalida(f"chave do índice precisa de {TAMANHO_MINIMO_DA_CHAVE} bytes")
-    if versao < 1:
-        raise ValueError("versão do índice começa em 1")
+    if not 1 <= versao <= _VERSAO_MAXIMA:
+        raise ValueError(f"versão do índice vai de 1 a {_VERSAO_MAXIMA}")
     normalizado = _NORMALIZADORES[finalidade](valor)
     mensagem = _SEPARADOR.join(
         (
@@ -166,7 +250,9 @@ _MAXIMO_DE_DIGITOS: Final = _DIGITOS_DE_CARTAO[-1]
 # Primeiro dígito fora de 2 a 6 não é cartão de pagamento, e isso tira timestamp em milissegundos.
 _PRIMEIRO_DIGITO: Final = frozenset("23456")
 _DOBRO_DE_LUHN: Final = str.maketrans("0123456789", "0246813579")
-_SEPARADORES_VISIVEIS: Final = frozenset("-./_")
+# Sinal de menos (U+2212), preenchimentos hangul (U+3164, U+115F) e braille em branco (U+2800)
+# aparecem como traço ou espaço e não são espaço nem traço para o Unicode.
+_SEPARADORES_VISIVEIS: Final = frozenset("-./_" + "\u2212\u3164\u115f\u2800")
 # Formato (Cf: largura zero, word joiner, BOM, hífen suave) e marcas (Mn, Me: seletor de variação,
 # keycap) não aparecem como separação e não podem esconder o cartão.
 _CATEGORIAS_INVISIVEIS: Final = frozenset({"Cf", "Mn", "Me"})
@@ -200,7 +286,11 @@ def passa_luhn(digitos: str) -> bool:
 
 
 def parece_numero_de_cartao(digitos: str) -> bool:
-    """13 a 19 dígitos ASCII, primeiro dígito de 2 a 6, nem todos iguais, e Luhn válido."""
+    """13 a 19 dígitos ASCII, primeiro dígito de 2 a 6, nem todos iguais, e Luhn válido.
+
+    Recusa o PAN em dígitos de largura total (ou outro sistema Unicode), que ``achar_cartoes``
+    detecta porque converte para ASCII antes. Para texto, use ``achar_cartoes``.
+    """
     return (
         len(digitos) in _DIGITOS_DE_CARTAO
         and digitos[0] in _PRIMEIRO_DIGITO
@@ -327,6 +417,9 @@ def achar_cartoes(texto: str) -> list[AchadoDeCartao]:
     número vizinho forma outro candidato Luhn com parte dele: o achado é a união das janelas que se
     sobrepõem, então nenhum dígito do cartão fica de fora. Sequência de 20 dígitos ou mais sem
     separador é identificador, não cartão. Função pura, custo linear no tamanho do texto.
+
+    Só para texto livre: nunca aplique a id, telefone, ``wa_id`` ou campo estruturado de payload
+    (cerca de 1 em 10 telefones com DDI 55 tem forma de cartão; veja o docstring do módulo).
     """
     achados: list[AchadoDeCartao] = []
     for corrida in _corridas(texto):
@@ -347,7 +440,10 @@ def contem_cartao(texto: str) -> bool:
 def redigir_cartoes(texto: str, marcador: str = MARCADOR_CARTAO) -> str:
     """Troca cada trecho com número de cartão por ``marcador``; o resto fica intacto.
 
-    Idempotente com o marcador padrão: redigir de novo não muda o texto.
+    Idempotente com o marcador padrão: redigir de novo não muda o texto. Só para campo de
+    texto livre (corpo de mensagem, nota, legenda): nunca aplique a id, telefone, ``wa_id`` ou campo
+    estruturado de payload do provedor, que perderia o ``from`` de cerca de 1 em 10 clientes com
+    DDI 55, sem alerta.
     """
     partes: list[str] = []
     cursor = 0

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Final
 
+from contracts.privacidade import passa_luhn, redigir_cartoes
+
 PAN_DE_TESTE: Final = "4" + "1" * 15
 AGRUPADO: Final = " ".join(PAN_DE_TESTE[i : i + 4] for i in range(0, 16, 4))
 MARCADOR: Final = "<cartao-redigido>"
@@ -36,6 +38,36 @@ INTACTOS: Final[tuple[str, ...]] = (
     "entrega 08/12/2026 às 19:30",
     "pedido " + "9" * 25,
 )
+
+# Campo estruturado fica fora da redação. Cerca de 1 em 10 telefones com DDI 55 (``wa_id``,
+# ``from``) passa no Luhn; este, fictício, foi escolhido entre eles. Redigir o payload inteiro o
+# trocaria pelo marcador e a resposta ao cliente se perderia sem alerta. Só o texto livre sai.
+WA_ID_COM_FORMA_DE_CARTAO: Final = next(
+    numero
+    for numero in ("55" + "11" + "9" + "0000" + f"000{d}" for d in "0123456789")
+    if passa_luhn(numero)
+)
+PAYLOAD_DO_PROVEDOR: Final[dict[str, str]] = {
+    "from": WA_ID_COM_FORMA_DE_CARTAO,
+    "id": "wamid.ficticio-0001",
+    "text": f"meu cartão é {AGRUPADO}",
+}
+CAMPOS_DE_TEXTO_LIVRE: Final = frozenset({"text"})
+
+
+def redigir_payload(payload: dict[str, str]) -> dict[str, str]:
+    """Redige só os campos de texto livre; id, telefone e ``wa_id`` passam intactos."""
+    return {
+        campo: redigir_cartoes(valor) if campo in CAMPOS_DE_TEXTO_LIVRE else valor
+        for campo, valor in payload.items()
+    }
+
+
+PAYLOAD_REDIGIDO: Final[dict[str, str]] = {
+    "from": WA_ID_COM_FORMA_DE_CARTAO,
+    "id": "wamid.ficticio-0001",
+    "text": f"meu cartão é {MARCADOR}",
+}
 
 # Índice cego: o mesmo telefone fictício em formatos diferentes dá o mesmo índice na mesma conta.
 CHAVE_FICTICIA: Final = bytes(range(32))

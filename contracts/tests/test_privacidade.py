@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from contracts import privacidade
 from contracts.examples import privacidade as exemplos
 from contracts.privacidade import (
     MARCADOR_CARTAO,
@@ -186,6 +187,11 @@ SEPARADORES = {
     "hífen suave": "\u00ad",
     "espaço e largura zero": " \u200b",
     "ponto e espaço": ". ",
+    # Revisão do PR #27: caracteres que aparecem como traço ou espaço em branco.
+    "sinal de menos": "\u2212",
+    "preenchimento hangul": "\u3164",
+    "preenchimento inicial hangul": "\u115f",
+    "braille em branco": "\u2800",
 }
 
 
@@ -208,6 +214,90 @@ def test_digitos_unicode_de_largura_total_sao_redigidos() -> None:
     largura_total = VISA_TESTE.translate(str.maketrans("0123456789", "０１２３４５６７８９"))
     texto = f"cartão {agrupado(largura_total)}"
     assert redigir_cartoes(texto) == f"cartão {MARCADOR_CARTAO}"
+
+
+def test_largura_total_e_recusada_pela_forma_mas_achada_no_texto() -> None:
+    """``parece_numero_de_cartao`` só aceita ASCII; ``achar_cartoes`` converte antes (docstring)."""
+    largura_total = VISA_TESTE.translate(str.maketrans("0123456789", "０１２３４５６７８９"))
+    assert not parece_numero_de_cartao(largura_total)
+    assert contem_cartao(largura_total)
+    assert "largura total" in (parece_numero_de_cartao.__doc__ or "")
+
+
+@pytest.mark.parametrize("separador", ["\u2212", "\u3164", "\u115f", "\u2800"])
+def test_separadores_disfarcados_nao_criam_falso_positivo(separador: str) -> None:
+    """Os separadores novos não juntam o que já não juntava por outro motivo."""
+    for texto in (
+        f"total R$ 12,50 {separador} 3,00",
+        f"versão 2{separador}13{separador}4",
+        f"id 123e4567{separador}e89b{separador}12d3",
+        f"pedido 4111{separador}1111{separador}1111{separador}1112",  # Luhn inválido
+        "CNPJ 00.000." + f"000/0000-00{separador}{'4' * 25}",
+    ):
+        assert redigir_cartoes(texto) == texto, texto
+
+
+# Riscos residuais medidos na revisão do PR #27 e registrados na ADR-95. Se um destes passar a
+# ser detectado, atualize a ADR e o docstring do módulo junto com este teste.
+def _cvv_que_vaza() -> str:
+    for cvv in range(1000):
+        if not passa_luhn(VISA_TESTE + f"{cvv:03d}"):
+            return f"{cvv:03d}"
+    raise AssertionError("sempre existe CVV que quebra o Luhn de 19 dígitos")
+
+
+RISCOS_RESIDUAIS = {
+    "colado ao CVV": VISA_TESTE + _cvv_que_vaza(),
+    "colado à validade": VISA_TESTE + "1230",
+    "quatro separadores": agrupado(VISA_TESTE, " \r\n "),
+    "linha em branco": agrupado(VISA_TESTE, "\r\n\r\n"),
+    "HTML": agrupado(VISA_TESTE, "<br>"),
+    "array JSON": "[" + agrupado(VISA_TESTE, '", "').join('""') + "]",
+    "asterisco": agrupado(VISA_TESTE, "*"),
+    "mais": agrupado(VISA_TESTE, "+"),
+    "aspas": agrupado(VISA_TESTE, "'"),
+}
+
+
+@pytest.mark.parametrize("texto", RISCOS_RESIDUAIS.values(), ids=RISCOS_RESIDUAIS.keys())
+def test_riscos_residuais_documentados_continuam_sem_deteccao(texto: str) -> None:
+    assert not contem_cartao(texto)
+    assert "Risco residual" in _doc_do_modulo()
+
+
+def _doc_do_modulo() -> str:
+    return privacidade.__doc__ or ""
+
+
+# --- Campo estruturado fica fora da redação (revisão do PR #27, achado 1) --------------------
+
+
+def wa_id_ficticio_com_luhn() -> str:
+    """Telefone E.164 brasileiro fictício (13 dígitos, começa por 5) que passa no Luhn."""
+    return com_digito_verificador("55" + "11" + "9" + "0000" + "000")
+
+
+def test_telefone_com_ddi_pode_parecer_cartao() -> None:
+    """Cerca de 1 em 10 ``wa_id`` passa no Luhn: por isso a redação não vale para campo de id."""
+    wa_id = wa_id_ficticio_com_luhn()
+    assert parece_numero_de_cartao(wa_id)
+    assert redigir_cartoes(wa_id) == MARCADOR_CARTAO
+
+
+def test_docstrings_restringem_a_redacao_a_texto_livre() -> None:
+    for doc in (_doc_do_modulo(), redigir_cartoes.__doc__ or "", achar_cartoes.__doc__ or ""):
+        assert "texto livre" in doc
+        assert "wa_id" in doc
+        assert "nunca" in doc.lower()
+
+
+def test_exemplo_de_payload_redige_so_o_texto_livre() -> None:
+    payload = exemplos.PAYLOAD_DO_PROVEDOR
+    redigido = exemplos.redigir_payload(payload)
+    assert redigido == exemplos.PAYLOAD_REDIGIDO
+    assert redigido["from"] == payload["from"]  # id intacto
+    assert redigir_cartoes(payload["from"]) != payload["from"]  # o erro que o exemplo evita
+    assert MARCADOR_CARTAO in redigido["text"]
 
 
 def test_candidato_sobreposto_nao_deixa_parte_do_cartao() -> None:
@@ -368,6 +458,73 @@ def test_email_invalido_e_recusado(valor: str) -> None:
 def test_documento_aceita_cpf_e_cnpj_com_ou_sem_pontuacao() -> None:
     assert normalizar_documento("000.000." + "000-00") == "0" * 11
     assert normalizar_documento("00.000." + "000/0000-00") == "0" * 14
+
+
+LARGURA_TOTAL = str.maketrans("0123456789", "０１２３４５６７８９")
+ARABE_INDICO = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
+
+
+@pytest.mark.parametrize("tabela", [LARGURA_TOTAL, ARABE_INDICO], ids=["largura total", "árabe"])
+def test_digitos_unicode_dao_o_mesmo_indice_do_ascii(tabela: dict[int, str]) -> None:
+    telefone = telefone_ficticio()
+    documento = "000.000." + "000-00"
+    assert normalizar_telefone(telefone.translate(tabela)) == normalizar_telefone(telefone)
+    assert normalizar_documento(documento.translate(tabela)) == "0" * 11
+    assert indice_cego(
+        FinalidadeDoIndice.TELEFONE, telefone.translate(tabela), chave=CHAVE_A
+    ) == indice_cego(FinalidadeDoIndice.TELEFONE, telefone, chave=CHAVE_A)
+
+
+@pytest.mark.parametrize(
+    ("valor", "esperado"),
+    [
+        ("+1 212 555 " + "0100", "1212555" + "0100"),
+        ("+44 20 7946 " + "0000", "44207946" + "0000"),
+        ("+55 " + telefone_ficticio(), "55" + "11" + "900000000"),
+    ],
+)
+def test_mais_explicito_nunca_ganha_55(valor: str, esperado: str) -> None:
+    assert normalizar_telefone(valor) == esperado
+
+
+@pytest.mark.parametrize(
+    "valor", ["(011) 9" + "0000-0000", "011 9" + "0000 0000", "(011) " + "3000-0000"]
+)
+def test_prefixo_de_tronco_zero_sai_do_formato_nacional(valor: str) -> None:
+    sem_tronco = valor.replace("011", "11", 1)
+    assert normalizar_telefone(valor) == normalizar_telefone(sem_tronco)
+    assert normalizar_telefone(valor).startswith("55" + "11")
+
+
+@pytest.mark.parametrize(
+    "valor",
+    [
+        "Cliente.Teste@Example.COM.",  # ponto final do domínio
+        "cliente.teste\u200b@example.com",  # largura zero
+        "\ufeffcliente.teste@exam\u2060ple.com",  # BOM e word joiner
+        "ｃｌｉｅｎｔｅ.ｔｅｓｔｅ@ｅｘａｍｐｌｅ.ｃｏｍ",  # largura total (NFKC)
+        "CLIENTE.TESTE＠EXAMPLE.COM",  # arroba de largura total
+    ],
+)
+def test_email_equivalente_normaliza_igual(valor: str) -> None:
+    assert normalizar_email(valor) == "cliente.teste@example.com"
+
+
+@pytest.mark.parametrize("valor", ["a@.", "a@example.com..", "\u200b@example.com"])
+def test_email_que_esvazia_depois_de_normalizar_e_recusado(valor: str) -> None:
+    with pytest.raises(IdentificadorInvalido):
+        normalizar_email(valor)
+
+
+def test_email_documenta_o_que_nao_normaliza() -> None:
+    doc = normalizar_email.__doc__ or ""
+    assert "não normaliza" in doc.lower() and "+etiqueta" in doc
+
+
+def test_versao_alem_de_dois_bytes_levanta_value_error() -> None:
+    assert indice_cego(FinalidadeDoIndice.EMAIL, "a@example.com", chave=CHAVE_A, versao=65535)
+    with pytest.raises(ValueError, match="versão"):
+        indice_cego(FinalidadeDoIndice.EMAIL, "a@example.com", chave=CHAVE_A, versao=65536)
 
 
 @pytest.mark.parametrize("valor", ["", "123", "0" * 12])

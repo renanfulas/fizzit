@@ -181,9 +181,10 @@ parceiro ou pessoa:
 - Webhook é aviso, não verdade: consulte o recurso na API do provedor antes de mudar estado.
 - Nada de segredo no código, no repo do tenant ou em log. Variável nova entra no `.env.example`.
 - Telefone, nome, endereço e dado de saúde nunca crus em log, evento de aprendizado ou trace.
-- Número de cartão (13 a 19 dígitos, Luhn válido, colado ou em grupos com qualquer separador
-  comum) nunca é gravado, logado nem enviado ao modelo: texto livre passa por
-  `contracts.privacidade.redigir_cartoes` antes de gravar. Busca por telefone, e-mail ou documento
+- Número de cartão (13 a 19 dígitos, Luhn válido, colado ou em grupos com até três separadores,
+  sem vírgula nem dois-pontos) nunca é gravado, logado nem enviado ao modelo: campo de texto livre
+  passa por `contracts.privacidade.redigir_cartoes` antes de gravar; id, telefone, `wa_id` e campo
+  estruturado de payload nunca passam (1 em 10 telefones com DDI 55 tem forma de cartão). Busca por telefone, e-mail ou documento
   usa índice cego com chave por conta (`indice_cego`), nunca o valor em claro nem `LIKE` (ADR-95).
 - Teste que precisa de banco leva o marcador `banco` e roda contra Postgres real no CI (ADR-83).
 - Os testes de estrutura e de docs rodam sempre (a lista de adiados de `tests/conftest.py` está vazia desde a R2, ADR-87); `pytest` sem variável roda tudo.

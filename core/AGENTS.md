@@ -68,8 +68,11 @@ obrigatória; o detalhe e o porquê estão na ADR citada. System design e "onde 
   dado nela precisa ser retido (ADR-49).
 - Identificador pessoal buscado por igualdade (telefone, e-mail, documento) tem coluna cifrada e
   coluna de índice cego (`contracts.privacidade.indice_cego`), com chave de índice derivada da chave
-  da conta. Texto livre de entrada, log, trace, cassette e provedor passa por `redigir_cartoes`
-  antes de gravar; número de cartão nunca persiste (ADR-95).
+  da conta. Campo de texto livre (corpo de mensagem, nota, legenda) de entrada, log, trace,
+  cassette e provedor passa por `redigir_cartoes` antes de gravar; número de cartão nunca persiste.
+  A redação **nunca** se aplica a id, telefone, `wa_id` ou campo estruturado de payload: cerca de 1
+  em 10 telefones com DDI 55 passa no Luhn, e redigir o payload inteiro perde o `from` ou o `wa_id`
+  desse cliente sem alerta (critério 6 do `AGENTS.md`). Redija só o campo de texto livre (ADR-95).
 - Toda coluna com classe de dado; dado pessoal cifrado com a chave da conta; nenhuma view sem
   `security_invoker`, view materializada sobre dado de conta ou `SECURITY DEFINER`; retenção legal
   com chave própria; busca vetorial exata por conta; cadastro variável em `JSONB` validado
