@@ -35,9 +35,8 @@ jobs:
         run: ruff check .
       - name: Tipos
         run: mypy
-      # Adiado até o fim da onda 2 da F0 (ADR-87). Para reativar, apague a linha `if`.
+      # Religado na R1 (ADR-87).
       - name: Fronteiras de importação
-        if: ${{ false }}
         run: lint-imports
       # Roda só as proteções contra vazamento; os testes adiados estão em tests/conftest.py (ADR-87).
       - name: Testes
