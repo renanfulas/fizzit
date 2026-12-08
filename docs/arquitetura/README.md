@@ -367,7 +367,7 @@ decisão e pela ADR no mesmo PR.
 
 | Ponto | Situação | Bloqueia |
 | --- | --- | --- |
-| Dono do canal | ADR-01 proposta; decide o spike do Chatwoot (X0.1) | Espelho e integração do inbox (C0.9, C0.14, X0.4) |
+| Dono do canal | ADR-96 aceita (condicional): Chatwoot é o transporte; a ADR-01 foi recusada | `ChannelTransport` sobre o Chatwoot (X0.4) e integração (C0.9); `HumanInbox` e C0.14 não serão executados |
 | Licença | ADR-30 proposta | Tornar o repositório público |
 | Hospedagem do Langfuse | Adiada e desligada (ADR-94); decidir com custo, região e retenção antes de enviar conteúdo (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
 | Provedor do Postgres gerenciado | Requisitos na ADR-94 (PITR, Postgres 16); provedor, custo e restore medido são da pessoa que orienta | Primeiro provisionamento e ensaio de restore (C0.8) |
