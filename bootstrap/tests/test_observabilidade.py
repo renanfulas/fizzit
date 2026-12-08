@@ -1,14 +1,33 @@
-"""O bootstrap liga SDK e exportador só quando há endpoint configurado (ADR-85)."""
+"""O bootstrap liga SDK e exportador só quando há endpoint configurado (ADR-85).
+
+Dados pessoais fictícios são montados em tempo de execução, nunca como literal.
+"""
 
 from __future__ import annotations
 
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.sdk.trace.sampling import ParentBased
+from opentelemetry.trace import Status, StatusCode
 
-from bootstrap.observabilidade import configurar_observabilidade
+from bootstrap.observabilidade import (
+    NOME_SUBSTITUTO,
+    configurar_observabilidade,
+    parametros_otlp,
+)
+from core.observabilidade import api
 
 ENDPOINT = {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://localhost:4318"}
+TELEFONE = "55" + "11" + "9" * 5 + "0" * 4
+EMAIL = "cliente" + "@" + "example.com"
+TEXTO = "quero uma pizza " + "de calabresa"
+RAIZ = Path(__file__).resolve().parents[2]
 
 
 def test_sem_endpoint_o_sdk_fica_desligado() -> None:
@@ -53,3 +72,141 @@ def test_exportador_injetado_recebe_os_spans() -> None:
     provedor.force_flush()
     assert [s.name for s in memoria.get_finished_spans()] == ["x"]
     provedor.shutdown()
+
+
+# A4: a sonda do revisor, com span cru do SDK; nada pessoal pode sair no span exportado.
+def test_saneador_limpa_span_cru_antes_do_exportador() -> None:
+    memoria = InMemorySpanExporter()
+    provedor = configurar_observabilidade(
+        {**ENDPOINT, "OTEL_TRACES_SAMPLER_ARG": "1"}, exportador=memoria, definir_global=False
+    )
+    assert provedor is not None
+    tracer = provedor.get_tracer("terceiro")
+    with tracer.start_as_current_span(
+        "turno " + TELEFONE, record_exception=False, set_status_on_exception=False
+    ) as span:
+        span.set_attribute("telefone", TELEFONE)
+        span.set_attribute("fizzit.motivo", "a" + TELEFONE)
+        span.set_attribute("fizzit.canal", "whatsapp")
+        span.record_exception(ValueError("falha com " + EMAIL))
+        span.add_event(TEXTO)
+        span.add_event("pedido.recebido", {"texto": TEXTO, "fizzit.itens": 2})
+        span.update_name("cliente " + EMAIL)
+        span.set_status(Status(StatusCode.ERROR, "falha com " + EMAIL))
+    provedor.force_flush()
+    (exportado,) = memoria.get_finished_spans()
+    provedor.shutdown()
+
+    assert exportado.name == NOME_SUBSTITUTO
+    assert dict(exportado.attributes or {}) == {
+        "fizzit.motivo": api.MASCARA,
+        "fizzit.canal": "whatsapp",
+    }
+    assert [e.name for e in exportado.events] == ["pedido.recebido"]
+    assert dict(exportado.events[0].attributes or {}) == {"fizzit.itens": 2}
+    assert exportado.status.status_code is StatusCode.ERROR
+    assert exportado.status.description is None
+    json = exportado.to_json()
+    for proibido in (TELEFONE, EMAIL, "example.com", TEXTO, "calabresa", "telefone"):
+        assert proibido not in json
+
+
+def test_span_do_core_passa_pelo_saneador_sem_perder_o_que_e_permitido() -> None:
+    memoria = InMemorySpanExporter()
+    provedor = configurar_observabilidade(
+        {**ENDPOINT, "OTEL_TRACES_SAMPLER_ARG": "1"}, exportador=memoria, definir_global=False
+    )
+    assert provedor is not None
+    with api.iniciar_span("turno", {"fizzit.canal": "whatsapp"}, provedor=provedor) as span:
+        span.definir_atributo("fizzit.itens", 3)
+    provedor.force_flush()
+    (exportado,) = memoria.get_finished_spans()
+    provedor.shutdown()
+    assert exportado.name == "turno"
+    assert dict(exportado.attributes or {}) == {"fizzit.canal": "whatsapp", "fizzit.itens": 3}
+
+
+# M1: só https fora de host local; parâmetros do mesmo mapping.
+@pytest.mark.parametrize(
+    "ambiente",
+    [
+        {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://coletor.example.com:4318"},
+        {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://localhost.example.com:4318"},
+        {"OTEL_EXPORTER_OTLP_ENDPOINT": "ftp://localhost:4318"},
+        {"OTEL_EXPORTER_OTLP_ENDPOINT": "localhost:4318"},
+        {"OTEL_EXPORTER_OTLP_ENDPOINT": "https://"},
+        {
+            "OTEL_EXPORTER_OTLP_ENDPOINT": "https://coletor.example.com",
+            "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://coletor.example.com/v1/traces",
+        },
+    ],
+)
+def test_endpoint_sem_https_fora_de_host_local_falha_na_partida(
+    ambiente: dict[str, str],
+) -> None:
+    with pytest.raises(ValueError, match="https"):
+        configurar_observabilidade(ambiente, definir_global=False)
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "https://coletor.example.com",
+        "http://localhost:4318",
+        "http://127.0.0.1:4318",
+        "http://[::1]:4318",
+    ],
+)
+def test_endpoint_https_ou_local_e_aceito(endpoint: str) -> None:
+    provedor = configurar_observabilidade(
+        {"OTEL_EXPORTER_OTLP_ENDPOINT": endpoint}, definir_global=False
+    )
+    assert provedor is not None
+    provedor.shutdown()
+
+
+def test_cabecalhos_e_certificado_vem_do_mapping_injetado() -> None:
+    parametros = parametros_otlp(
+        {
+            "OTEL_EXPORTER_OTLP_ENDPOINT": "https://coletor.example.com/",
+            "OTEL_EXPORTER_OTLP_HEADERS": "authorization=Bearer%20troque-aqui,x-tenant=geral",
+            "OTEL_EXPORTER_OTLP_CERTIFICATE": "/etc/ssl/ca.pem",
+        }
+    )
+    assert parametros["endpoint"] == "https://coletor.example.com/v1/traces"
+    assert parametros["headers"] == {"authorization": "Bearer troque-aqui", "x-tenant": "geral"}
+    assert parametros["certificate_file"] == "/etc/ssl/ca.pem"
+    especificos = parametros_otlp(
+        {
+            "OTEL_EXPORTER_OTLP_ENDPOINT": "https://coletor.example.com",
+            "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "https://traces.example.com/v1/traces",
+            "OTEL_EXPORTER_OTLP_HEADERS": "a=1",
+            "OTEL_EXPORTER_OTLP_TRACES_HEADERS": "b=2",
+        }
+    )
+    assert especificos["endpoint"] == "https://traces.example.com/v1/traces"
+    assert especificos["headers"] == {"b": "2"}
+
+
+# B1: em processo separado, para não tocar no provedor global da suíte.
+def test_segunda_troca_do_provedor_global_levanta_erro() -> None:
+    codigo = textwrap.dedent(
+        """
+        from opentelemetry import trace
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+        from bootstrap.observabilidade import configurar_observabilidade
+
+        env = {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://localhost:4318"}
+        primeiro = configurar_observabilidade(env, exportador=InMemorySpanExporter())
+        assert trace.get_tracer_provider() is primeiro
+        try:
+            configurar_observabilidade(env, exportador=InMemorySpanExporter())
+        except RuntimeError:
+            assert trace.get_tracer_provider() is primeiro
+            print("recusado")
+        """
+    )
+    saida = subprocess.run(
+        [sys.executable, "-c", codigo], cwd=RAIZ, capture_output=True, text=True, check=True
+    )
+    assert saida.stdout.strip() == "recusado"

@@ -122,7 +122,9 @@ flowchart TB
 - Bancos: core, plano de controle e Chatwoot são bancos lógicos separados, com PITR. A topologia
   (mesmo serviço gerenciado ou instalações separadas) é escolhida na C0.13 (ADR-65, ADR-70).
 - Observabilidade: o código usa só a API do OpenTelemetry; o `bootstrap/` liga SDK, exportador OTLP e
-  amostragem. O contexto do trace viaja gravado no envelope, na fila e na outbox, e é o id de
+  amostragem e um `ProcessadorSaneador` que reaplica a lista de permissão antes de exportar; o endpoint
+  exige https fora de localhost. A amostragem do SDK é por razão: guardar sempre erros e turnos com
+  efeito exige tail sampling no coletor (ADR-85, ainda sem dono). O contexto do trace viaja gravado no envelope, na fila e na outbox, e é o id de
   correlação. Spans do agente e do modelo vão para o Langfuse, com conteúdo mascarado só quando a
   conta permite (ADR-06, ADR-85).
 
@@ -295,7 +297,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | 8 | `core/configuracao/` | Publicação de comportamento e dado operacional versionado, com auditoria e volta. |
 | 9 | `core/autorizacao/` | Crachás, pode() e escopos_visiveis(); contexto do bot passa por aqui. |
 | 10 | `core/organizacao/` | Conta, empresa, marca, loja e local de estoque, ligados por relações. |
-| 11 | `core/observabilidade/` | Spans e atributos sobre a API do OpenTelemetry, com atributo sem dado pessoal e id de correlação (`api.iniciar_span`, `api.definir_atributo`, `api.id_correlacao_atual`). O SDK, o exportador OTLP e a amostragem ficam em `bootstrap/observabilidade.py` e só ligam com endpoint configurado. |
+| 11 | `core/observabilidade/` | Spans sobre a API do OpenTelemetry, entregues só como `SpanSeguro`, com atributo por lista de permissão e id de correlação (`api.iniciar_span`, `api.definir_atributo`, `api.id_correlacao_atual`). O SDK, o exportador OTLP, o saneador de spans e a amostragem ficam em `bootstrap/observabilidade.py` e só ligam com endpoint configurado. Amostragem: na origem é só `ParentBased(TraceIdRatioBased(OTEL_TRACES_SAMPLER_ARG))`, e `OTEL_TRACES_SAMPLER` é ignorada. Guardar sempre traces com erro e turnos com efeito (ADR-85) não cabe na amostragem da origem, que decide no início do trace: exige tail sampling no coletor. |
 | 12 | `core/base/` | Sessão de banco com SET LOCAL, UUIDv7, relógio UTC e cifra por conta. |
 <!-- gerado:fim camadas -->
 
