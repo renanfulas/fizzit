@@ -178,9 +178,9 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 - **X0.5 concluído como levantamento documental:** `docs/spikes/canais.md` está na `main` e registra
   capacidades, regras e itens não verificados. A elegibilidade e o comportamento da conta piloto
   continuam sem validação em sandbox.
-- **X0.4 bloqueado:** aguarda a decisão da ADR-01 e a conclusão publicada do X0.1; o resultado do
-  spike Chatwoot ainda não está registrado na `main`. Se a decisão escolher o espelho por inbox,
-  C0.14 é o gate contratual condicional antes da implementação.
+- **X0.1 concluída:** ensaios e limites estão em [`../spikes/chatwoot.md`](../spikes/chatwoot.md). A repetição com `source_id` duplicou mensagens (7d = não); pela regra do plano, a proposta é Chatwoot como transporte. A ADR-01 continua aguardando decisão humana.
+- **X0.2 entregue sem inbox externa:** `deploy/chatwoot/start.ps1` subiu instalação limpa com um comando. A inbox de WhatsApp/Meta depende de conta e número de teste ainda não disponíveis.
+- **X0.4 bloqueada:** X0.1 está concluída, mas ADR-01 aguarda decisão humana. Se a escolha for espelhar no inbox, C0.14 precisa ser publicado em `main` antes da implementação.
 
 ### Prompts de partida
 

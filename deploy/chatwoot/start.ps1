@@ -1,0 +1,52 @@
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+    throw "Docker não foi encontrado. Instale Docker Desktop com Docker Compose v2 e tente novamente."
+}
+
+docker info --format '{{.ServerVersion}}' *> $null
+if ($LASTEXITCODE -ne 0) {
+    throw "O Docker Engine não está em execução. Inicie o Docker Desktop e tente novamente."
+}
+
+if (-not (Test-Path ".env")) {
+    $envText = Get-Content ".env.example" -Raw
+    foreach ($name in @("SECRET_KEY_BASE", "POSTGRES_PASSWORD", "REDIS_PASSWORD")) {
+        $bytes = New-Object byte[] 32
+        $generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+        try {
+            $generator.GetBytes($bytes)
+        }
+        finally {
+            $generator.Dispose()
+        }
+        $value = [System.BitConverter]::ToString($bytes).Replace("-", "").ToLowerInvariant()
+        $envText = [regex]::Replace($envText, "(?m)^$name=.*$", "$name=$value")
+    }
+    [System.IO.File]::WriteAllText((Join-Path $PSScriptRoot ".env"), $envText, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+$envValues = @{}
+foreach ($line in Get-Content ".env") {
+    if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
+        $envValues[$matches[1]] = $matches[2].Trim()
+    }
+}
+foreach ($name in @("SECRET_KEY_BASE", "POSTGRES_PASSWORD", "REDIS_PASSWORD")) {
+    $value = $envValues[$name]
+    if ([string]::IsNullOrWhiteSpace($value) -or $value -match '^(troque-aqui|change-me|changeme)$') {
+        throw "A variável $name em .env está vazia ou ainda usa um placeholder. Apague .env e execute este script para gerar valores locais, ou substitua o valor manualmente."
+    }
+}
+
+docker compose -f compose.yaml config --quiet
+if ($LASTEXITCODE -ne 0) { throw "A configuração do Compose é inválida." }
+
+docker compose -f compose.yaml run --rm rails bundle exec rails db:chatwoot_prepare
+if ($LASTEXITCODE -ne 0) { throw "A preparação do banco falhou; consulte os logs com docker compose logs." }
+
+docker compose -f compose.yaml up -d
+if ($LASTEXITCODE -ne 0) { throw "Não foi possível iniciar o Chatwoot; consulte os logs com docker compose logs." }
+
+Write-Host "Chatwoot iniciado em http://localhost:3000"
