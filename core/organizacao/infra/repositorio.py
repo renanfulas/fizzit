@@ -1,0 +1,104 @@
+"""SQL de `organizacao`. Recebe a transação de quem chama; nunca confirma nem desfaz (ADR-82).
+
+A conta vem da sessão (`SET LOCAL app.tenant_id`), nunca de parâmetro de quem chama; a RLS confere
+de novo no banco (ADR-18, ADR-42).
+"""
+
+from __future__ import annotations
+
+import uuid
+
+from sqlalchemy import Connection, text
+
+from core.base.api import conta_da_transacao, novo_id
+
+
+def inserir_empresa(tx: Connection, nome: str) -> uuid.UUID:
+    ident = novo_id()
+    tx.execute(
+        text("INSERT INTO core.organizacao_empresa (tenant_id, id, nome) VALUES (:t, :i, :n)"),
+        {"t": conta_da_transacao(tx), "i": ident, "n": nome},
+    )
+    return ident
+
+
+def inserir_marca(tx: Connection, nome: str) -> uuid.UUID:
+    ident = novo_id()
+    tx.execute(
+        text("INSERT INTO core.organizacao_marca (tenant_id, id, nome) VALUES (:t, :i, :n)"),
+        {"t": conta_da_transacao(tx), "i": ident, "n": nome},
+    )
+    return ident
+
+
+def inserir_loja(tx: Connection, empresa_id: uuid.UUID, nome: str, fuso: str) -> uuid.UUID:
+    ident = novo_id()
+    tx.execute(
+        text(
+            "INSERT INTO core.organizacao_loja (tenant_id, id, empresa_id, nome, fuso) "
+            "VALUES (:t, :i, :e, :n, :f)"
+        ),
+        {"t": conta_da_transacao(tx), "i": ident, "e": empresa_id, "n": nome, "f": fuso},
+    )
+    return ident
+
+
+def inserir_local_estoque(tx: Connection, nome: str) -> uuid.UUID:
+    ident = novo_id()
+    tx.execute(
+        text(
+            "INSERT INTO core.organizacao_local_estoque (tenant_id, id, nome) VALUES (:t, :i, :n)"
+        ),
+        {"t": conta_da_transacao(tx), "i": ident, "n": nome},
+    )
+    return ident
+
+
+def inserir_loja_marca(tx: Connection, loja_id: uuid.UUID, marca_id: uuid.UUID) -> None:
+    tx.execute(
+        text(
+            "INSERT INTO core.organizacao_loja_marca (tenant_id, loja_id, marca_id) "
+            "VALUES (:t, :l, :m) ON CONFLICT DO NOTHING"
+        ),
+        {"t": conta_da_transacao(tx), "l": loja_id, "m": marca_id},
+    )
+
+
+def inserir_local_estoque_loja(
+    tx: Connection, local_estoque_id: uuid.UUID, loja_id: uuid.UUID
+) -> None:
+    tx.execute(
+        text(
+            "INSERT INTO core.organizacao_local_estoque_loja "
+            "(tenant_id, local_estoque_id, loja_id) VALUES (:t, :e, :l) ON CONFLICT DO NOTHING"
+        ),
+        {"t": conta_da_transacao(tx), "e": local_estoque_id, "l": loja_id},
+    )
+
+
+def ler_fuso_da_loja(tx: Connection, loja_id: uuid.UUID) -> str | None:
+    valor = tx.execute(
+        text("SELECT fuso FROM core.organizacao_loja WHERE id = :i"), {"i": loja_id}
+    ).scalar_one_or_none()
+    return None if valor is None else str(valor)
+
+
+def ler_marcas_da_loja(tx: Connection, loja_id: uuid.UUID) -> list[uuid.UUID]:
+    linhas = tx.execute(
+        text(
+            "SELECT marca_id FROM core.organizacao_loja_marca WHERE loja_id = :l ORDER BY marca_id"
+        ),
+        {"l": loja_id},
+    )
+    return [uuid.UUID(str(r[0])) for r in linhas]
+
+
+def ler_locais_da_loja(tx: Connection, loja_id: uuid.UUID) -> list[uuid.UUID]:
+    linhas = tx.execute(
+        text(
+            "SELECT local_estoque_id FROM core.organizacao_local_estoque_loja "
+            "WHERE loja_id = :l ORDER BY local_estoque_id"
+        ),
+        {"l": loja_id},
+    )
+    return [uuid.UUID(str(r[0])) for r in linhas]

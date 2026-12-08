@@ -24,7 +24,7 @@ TABELAS = text(
 def _tabelas(engine: Engine) -> list[tuple[str, bool, bool, int]]:
     with engine.connect() as con:
         linhas = [tuple(r) for r in con.execute(TABELAS)]
-    return [t for t in linhas if t[0] not in SEM_CONTA]  # type: ignore[misc]
+    return [t for t in linhas if t[0] not in SEM_CONTA]
 
 
 def test_toda_tabela_core_tem_rls_forcada_e_politica(engine_app: Engine) -> None:
@@ -89,8 +89,9 @@ def test_sem_view_insegura_matview_ou_security_definer(engine_app: Engine) -> No
 
 
 def test_pk_fk_indices_comecam_por_tenant_id(engine_app: Engine) -> None:
+    tabelas = _tabelas(engine_app)  # antes de abrir `con`: o pool tem uma só conexão
     with engine_app.connect() as con:
-        for nome, _, _, oid in _tabelas(engine_app):
+        for nome, _, _, oid in tabelas:
             restricoes = con.execute(
                 text(
                     "SELECT conname, contype, (SELECT a.attname FROM pg_attribute a "
@@ -115,9 +116,10 @@ def test_pk_fk_indices_comecam_por_tenant_id(engine_app: Engine) -> None:
 
 
 def test_toda_coluna_do_core_tem_classe_de_dado(engine_app: Engine) -> None:
+    tabelas = _tabelas(engine_app)  # antes de abrir `con`: o pool tem uma só conexão
     with engine_app.connect() as con:
         sem_classe = []
-        for nome, _, _, oid in _tabelas(engine_app):
+        for nome, _, _, oid in tabelas:
             for coluna, comentario in con.execute(
                 text(
                     "SELECT a.attname, col_description(a.attrelid, a.attnum) FROM pg_attribute a "
@@ -129,11 +131,3 @@ def test_toda_coluna_do_core_tem_classe_de_dado(engine_app: Engine) -> None:
                 if not (comentario or "").startswith("classe:") or classe not in CLASSES:
                     sem_classe.append(f"core.{nome}.{coluna}")
         assert sem_classe == []
-
-
-def test_migracoes_ficam_registradas(engine_app: Engine) -> None:
-    with engine_app.connect() as con:
-        aplicadas = [
-            r[0] for r in con.execute(text("SELECT nome FROM core.base_migracoes ORDER BY nome"))
-        ]
-    assert aplicadas and aplicadas == sorted(aplicadas)

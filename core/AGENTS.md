@@ -70,6 +70,8 @@ obrigatória; o detalhe e o porquê estão na ADR citada. System design e "onde 
   `security_invoker`, view materializada sobre dado de conta ou `SECURITY DEFINER`; retenção legal
   com chave própria; busca vetorial exata por conta; cadastro variável em `JSONB` validado
   (ADR-11, ADR-37 a ADR-44).
+- Política de RLS usa `core.base_conta_atual()` em `USING` e `WITH CHECK` (a consulta sem conta
+  falha). Migration sem `BEGIN`/`COMMIT` e imutável depois de aplicada (`core/base/README.md`).
 - Configuração vive versionada no banco. O tipo declarado no schema do pack decide o caminho:
   comportamento só vale publicado; dado operacional vale na hora, com auditoria e volta; preço novo
   vale para rascunho novo (ADR-12, ADR-22, ADR-64).

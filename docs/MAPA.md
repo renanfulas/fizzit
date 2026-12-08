@@ -70,7 +70,7 @@ os comandos do produto continuam como aceites futuros, sem implementação de pr
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 10 | `AGENTS.md` |
-| `core/` | claude | 21 | `AGENTS.md` |
+| `core/` | claude | 30 | `AGENTS.md` |
 | `controle/` | claude | 0 | `AGENTS.md` |
 | `bootstrap/` | claude | 0 | — |
 | `cli/` | claude | 1 | — |
@@ -99,7 +99,8 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Migrations
 
 <!-- gerado:inicio migracoes -->
-Nenhuma migration ainda.
+- `migrations/core/202612081000_claude_base_conta_atual.sql`
+- `migrations/core/202612081010_claude_organizacao.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões

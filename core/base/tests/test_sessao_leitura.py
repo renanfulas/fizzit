@@ -1,0 +1,37 @@
+"""Sessão de `core/base`: transação só de leitura e conta da transação (ADR-89, ADR-94)."""
+
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
+
+pytestmark = pytest.mark.banco
+
+
+def test_somente_leitura_recusa_escrita(engine_app: Engine) -> None:
+    from core.base.api import transacao
+
+    with (
+        pytest.raises(DBAPIError) as erro,
+        transacao(engine_app, "empresa-aaaa", somente_leitura=True) as tx,
+    ):
+        assert tx.execute(text("SELECT current_setting('app.tenant_id')")).scalar_one() == (
+            "empresa-aaaa"
+        )
+        tx.execute(text("CREATE TEMP TABLE escrita_proibida (x int)"))
+    assert getattr(erro.value.orig, "sqlstate", None) == "25006"
+
+
+def test_conta_da_transacao(engine_app: Engine) -> None:
+    from core.base.api import conta_da_transacao, transacao
+
+    with transacao(engine_app, "empresa-bbbb") as tx:
+        assert conta_da_transacao(tx) == "empresa-bbbb"
+
+
+def test_conta_com_espaco_nas_bordas_e_recusada(engine_app: Engine) -> None:
+    from core.base.api import SemConta, transacao
+
+    with pytest.raises(SemConta), transacao(engine_app, " empresa-aaaa"):
+        pass
