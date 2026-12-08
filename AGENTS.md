@@ -140,7 +140,7 @@ procurar.
 | Escopo, avanço e congelamento de decisões | ADR-36, ADR-61, ADR-70, ADR-77 |
 | Contexto obrigatório, manifesto de decisões e orçamento | ADR-93 |
 | Índice cego, número de cartão e PII (LGPD) | ADR-11, ADR-37, ADR-95 |
-| Dono do canal (ainda proposta) | ADR-01 |
+| Dono do canal e transporte | ADR-01 (recusada), ADR-96 |
 
 ## Repositório aberto
 
