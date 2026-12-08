@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Annotated, Literal, Protocol, Self, runtime_checkable
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import IdExterno, IdOpaco, LojaRef, MarcaRef, _Referencia
@@ -35,6 +35,26 @@ from contracts.midia import MidiaRef, TipoDeMidia
 Limite = Annotated[int, Field(strict=True, ge=0)]
 # Texto livre de uma mensagem: não vazio. Limites de tamanho são do provedor (ver erros).
 TextoDaMensagem = Annotated[str, Field(min_length=1)]
+
+
+def _sem_segmento_de_caminho(nome: str) -> str:
+    if ".." in nome:
+        raise ValueError("nome de template não pode ter '..'")
+    return nome
+
+
+NomeDeTemplate = Annotated[
+    str,
+    Field(min_length=1, max_length=512, pattern=r"^[A-Za-z0-9_.:+/-]{1,512}$"),
+    AfterValidator(_sem_segmento_de_caminho),
+]
+"""Nome do template no provedor. Versão: v1.
+
+ASCII de letras, dígitos e ``_ . : + / -``, até 512 caracteres, sem ``..``. Aceita tudo o que o
+``IdOpaco`` aceitava e nomes como ``template+v2`` e ``template/v2`` (issue #24). Recusa marcação,
+aspas, chaves de variável (``{{1}}``), espaço e invisível. Mesmo assim, o conector manda o nome no
+corpo da requisição e não o usa para montar caminho de URL nem texto exibido.
+"""
 
 
 # ---------------------------------------------------------------------------------------------
@@ -269,8 +289,7 @@ class Template(_Conteudo):
     """
 
     tipo: Annotated[Literal["template"], classe(ClasseDeDado.PUBLICA)] = "template"
-    # Nome dado ao template no provedor, não id nosso: aceita ``+``, ``/``, ``=`` e ``@``.
-    nome: Annotated[IdExterno, classe(ClasseDeDado.INTERNA)]
+    nome: Annotated[NomeDeTemplate, classe(ClasseDeDado.INTERNA)]
     idioma: Annotated[str, Field(pattern=r"^[a-z]{2,3}(_[A-Z]{2})?$"), classe(ClasseDeDado.PUBLICA)]
     parametros: Annotated[tuple[TextoDaMensagem, ...], classe(ClasseDeDado.PESSOAL)] = ()
 

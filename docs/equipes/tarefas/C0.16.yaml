@@ -6,7 +6,7 @@ agente: arquiteto-contratos
 modelo: forte
 risco: alto
 depende_de: [C0.10]
-prompt: "`arquiteto-contratos` · C0.2 e C0.10 mínimos"
+prompt: "`arquiteto-contratos` · ajuste de contrato publicado"
 pode_editar:
   - contracts/
   - docs/decisoes.md

@@ -6,7 +6,7 @@ agente: arquiteto-contratos
 modelo: forte
 risco: alto
 depende_de: [C0.16]
-prompt: "`arquiteto-contratos` · C0.2 e C0.10 mínimos"
+prompt: "`arquiteto-contratos` · ajuste de contrato publicado"
 pode_editar:
   - contracts/
   - docs/decisoes.md
@@ -15,6 +15,7 @@ pode_editar:
   - tests/test_sem_dados_sensiveis.py
   - docs/equipes/tarefas/
   - docs/equipes/divisao-por-fase.md
+  - docs/equipes/plano-f0-corda.md
 adrs: [ADR-11, ADR-37, ADR-95]
 guia: ["Guardar dado pessoal"]
 aceite:
@@ -22,9 +23,10 @@ aceite:
   - Só é cartão o número com Luhn válido e comprimento que a bandeira do prefixo emite; faixa não listada não é cartão; cada faixa tem fonte pública no código
   - Redação de `5511XXXXXXXXX` e `+55 DD 9XXXX-XXXX` é zero em 10 mil casos aleatórios
   - Os 7 PANs públicos de teste continuam redigidos; fuzz contra `origin/main:contracts/privacidade.py` mostra que nenhum PAN de bandeira conhecida deixou de ser redigido
+  - Lista independente de bandeiras ativas das fontes (BANDEIRAS_ATIVAS) é cartão; nenhuma bandeira ativa que main redigia fica de fora
   - Todo o PAN sai com separadores variados, invisíveis, vizinho sobreposto e junto a letras; UUID, EAN, dinheiro e ids longos sem Luhn intactos; 200 mil caracteres abaixo de 2 s
   - Nomes e assinaturas da API pública inalterados; ADR-95, C0.16, CHANGELOG, AGENTS.md e core/AGENTS.md descrevem a decisão, o falso positivo medido e o risco de bandeira desconhecida
-  - "Issue #24: `Template.nome` aceita nome de template do provedor (`IdExterno`), com teste e nota no CHANGELOG"
+  - "Issue #24: `Template.nome` aceita nome de template do provedor (`NomeDeTemplate`) e recusa marcação, aspas, `{{1}}` e `..`, com teste e nota no CHANGELOG"
 comandos:
   - pytest contracts tests/test_sem_dados_sensiveis.py -q
   - ruff check contracts tests/test_sem_dados_sensiveis.py && ruff format --check contracts tests/test_sem_dados_sensiveis.py && mypy && lint-imports

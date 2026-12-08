@@ -92,7 +92,7 @@ def pan_da_faixa(faixa: FaixaDeBandeira, comprimento: int, sorteio: random.Rando
 @pytest.mark.parametrize(
     ("numero", "esperado"),
     [
-        ("4", {13, 16, 19}),  # Visa
+        ("4", {13, 16, 18, 19}),  # Visa (18 pela braintree/credit-card-type)
         ("51", {16}),
         ("55", {16}),  # Mastercard
         ("2221", {16}),
@@ -105,11 +105,17 @@ def pan_da_faixa(faixa: FaixaDeBandeira, comprimento: int, sorteio: random.Rando
         ("38", set(range(14, 20))),  # Diners
         ("3528", set(range(16, 20))),
         ("3589", set(range(16, 20))),  # JCB
+        ("3088", set(range(16, 20))),
+        ("3349", set(range(16, 20))),  # JCB antiga na rede Discover
+        ("2131", set(range(16, 20))),  # JCB antiga
         ("6011", set(range(13, 20))),
         ("62", set(range(13, 20))),
         ("65", set(range(13, 20))),  # Discover, UnionPay e Maestro (6 inteiro)
         ("50", set(range(13, 20))),  # Aura e Maestro
         ("2200", set(range(16, 20))),  # Mir
+        ("2205", {16}),  # BORICA
+        ("3150", {19}),  # China T-Union (31 fora das faixas JCB)
+        ("1", {15}),  # UATP
     ],
 )
 def test_comprimentos_da_bandeira_pelo_prefixo(numero: str, esperado: set[int]) -> None:
@@ -120,16 +126,16 @@ def test_comprimentos_da_bandeira_pelo_prefixo(numero: str, esperado: set[int]) 
     "prefixo",
     [
         "0",
-        "1",
         "7",
         "8",
         "9",
         "20",
         "2100",
+        "2206",
         "2220",
         "2721",
         "306",
-        "31",
+        "3200",
         "33",
         "3500",
         "3527",
@@ -148,8 +154,7 @@ def test_prefixo_fora_da_tabela_nao_e_cartao(prefixo: str) -> None:
     [
         ("4", 14),
         ("4", 15),
-        ("4", 17),
-        ("4", 18),  # Visa só 13, 16 e 19
+        ("4", 17),  # Visa só 13, 16, 18 e 19
         ("55", 13),
         ("55", 15),
         ("55", 19),  # Mastercard só 16
@@ -159,6 +164,9 @@ def test_prefixo_fora_da_tabela_nao_e_cartao(prefixo: str) -> None:
         ("34", 14),  # Amex só 15
         ("36", 13),  # Diners a partir de 14
         ("3528", 15),  # JCB a partir de 16
+        ("31", 16),  # T-Union só 19
+        ("2205", 19),  # BORICA só 16
+        ("1", 16),  # UATP só 15
     ],
 )
 def test_comprimento_incompativel_com_a_bandeira_nao_e_cartao(base: str, comprimento: int) -> None:
@@ -171,22 +179,141 @@ def test_comprimento_incompativel_com_a_bandeira_nao_e_cartao(base: str, comprim
 def test_docstrings_descrevem_a_tabela_iin() -> None:
     assert "IIN" in _doc_do_modulo()
     assert "bandeira" in (parece_numero_de_cartao.__doc__ or "")
-    # A tabela IIN foi decidida; só a dos grupos colados segue pendente.
-    pendente = _doc_do_modulo().split("Decisão pendente")[1].split("O custo")[0]
-    assert "IIN" not in pendente and "colados" in pendente
+    # A tabela IIN foi decidida; só a dos grupos colados e a do primeiro dígito 7 a 9 seguem.
+    pendente = _doc_do_modulo().split("Decisões pendentes")[1].split("O custo")[0]
+    assert "colados" in pendente and "7 a 9" in pendente
+    assert "faixa incerta incluída" in _doc_do_modulo()
 
 
 def test_tabela_tem_fonte_e_so_comprimentos_de_cartao() -> None:
     for faixa in FAIXAS_DE_BANDEIRA:
         assert faixa.bandeira and faixa.fonte
         assert len(faixa.inicio) == len(faixa.fim) and faixa.inicio <= faixa.fim
-        assert faixa.inicio[0] in "23456"
+        assert faixa.inicio[0] in "123456"
         assert faixa.comprimentos and faixa.comprimentos <= frozenset(range(13, 20))
     bandeiras = {faixa.bandeira for faixa in FAIXAS_DE_BANDEIRA}
     for esperada in ("Visa", "Mastercard", "American Express", "Diners", "Discover", "JCB"):
         assert esperada in bandeiras
-    for esperada in ("Maestro", "UnionPay", "Elo", "Hipercard", "Aura"):
+    for esperada in ("Maestro", "UnionPay", "Elo", "Hipercard", "Aura", "China T-Union", "BORICA"):
         assert esperada in bandeiras
+
+
+# Lista independente da tabela (revisão de segurança do PR #31): bandeiras ativas nas fontes
+# citadas (Wikipedia "Payment card number", braintree/credit-card-type, faixas da rede Discover),
+# com prefixo e comprimentos. É o guarda contra lacuna: o fuzz por faixa só sorteia dentro da
+# tabela e nunca acharia bandeira que ficou de fora. Primeiro dígito 7 a 9 (GPN, UnionPay e RuPay
+# 81-82, Troy 9792, Humo, Uzcard 8600) fica fora, como na versão anterior (decisão pendente).
+_13_19 = tuple(range(13, 20))
+_14_19 = tuple(range(14, 20))
+_16_19 = tuple(range(16, 20))
+BANDEIRAS_ATIVAS: tuple[tuple[str, str, tuple[int, ...]], ...] = (
+    ("Visa", "4", (13, 16, 18, 19)),
+    ("Visa Electron", "4026", (16,)),
+    ("Visa Electron", "417500", (16,)),
+    ("Dankort co-branded Visa", "4571", (16,)),
+    ("Mastercard", "51", (16,)),
+    ("Mastercard", "55", (16,)),
+    ("Mastercard", "2221", (16,)),
+    ("Mastercard", "2720", (16,)),
+    ("Diners EUA e Canadá", "54", (16,)),
+    ("American Express", "34", (15,)),
+    ("American Express", "37", (15,)),
+    ("Diners", "300", _14_19),
+    ("Diners", "305", _14_19),
+    ("Diners", "3095", _14_19),
+    ("Diners", "36", _14_19),
+    ("Diners", "38", _14_19),
+    ("Diners", "39", _14_19),
+    ("Discover", "6011", _16_19),
+    ("Discover", "644", _16_19),
+    ("Discover", "649", _16_19),
+    ("Discover", "65", _16_19),
+    ("Discover", "622126", _16_19),
+    ("Discover", "624000", _16_19),
+    ("Discover", "628200", _16_19),
+    ("JCB", "3528", _16_19),
+    ("JCB", "3589", _16_19),
+    ("JCB", "2131", _16_19),
+    ("JCB na rede Discover", "3088", _16_19),
+    ("JCB na rede Discover", "3094", _16_19),
+    ("JCB na rede Discover", "3096", _16_19),
+    ("JCB na rede Discover", "3102", _16_19),
+    ("JCB na rede Discover", "3112", _16_19),
+    ("JCB na rede Discover", "3120", _16_19),
+    ("JCB na rede Discover", "3158", _16_19),
+    ("JCB na rede Discover", "3159", _16_19),
+    ("JCB na rede Discover", "3337", _16_19),
+    ("JCB na rede Discover", "3349", _16_19),
+    ("UnionPay", "62", (14, 15, 16, 17, 18, 19)),
+    ("China T-Union", "31", (19,)),
+    ("Maestro", "5018", _13_19),
+    ("Maestro", "5020", _13_19),
+    ("Maestro", "5038", _13_19),
+    ("Maestro", "5893", _13_19),
+    ("Maestro", "6304", _13_19),
+    ("Maestro", "6759", _13_19),
+    ("Maestro", "6761", _13_19),
+    ("Maestro", "6763", _13_19),
+    ("Maestro UK", "676770", _13_19),
+    ("Maestro", "493698", _13_19),
+    ("Dankort", "5019", (16,)),
+    ("Mir", "2200", _16_19),
+    ("Mir", "2204", _16_19),
+    ("BORICA", "2205", (16,)),
+    ("Elo", "401178", (16,)),
+    ("Elo", "504175", (16,)),
+    ("Elo", "506699", (16,)),
+    ("Elo", "509000", (16,)),
+    ("Elo", "627780", (16,)),
+    ("Elo", "636368", (16,)),
+    ("Elo", "650031", (16,)),
+    ("Elo", "655058", (16,)),
+    ("Hipercard", "606282", (16,)),
+    ("Hipercard", "384100", (16,)),
+    ("Hiper", "637095", (16,)),
+    ("Hiper", "63737423", (16,)),
+    ("Aura", "50", _16_19),
+    ("Verve", "506099", (16, 18, 19)),
+    ("Verve", "507865", (16, 18, 19)),
+    ("Verve", "650002", (16, 18, 19)),
+    ("RuPay", "60", (16,)),
+    ("RuPay", "65", (16,)),
+    ("RuPay", "508", (16,)),
+    ("RuPay", "353", (16,)),
+    ("RuPay", "356", (16,)),
+    ("Troy", "65", (16,)),
+    ("InterPayment", "636", _16_19),
+    ("InstaPayment", "637", (16,)),
+    ("InstaPayment", "639", (16,)),
+    ("LankaPay", "357111", (16,)),
+    ("UkrCard", "60400100", _16_19),
+    ("NPS Pridnestrovie", "6054740", (16,)),
+    ("Uzcard", "5614", (16,)),
+    ("GPN", "50", (16, 18, 19)),
+    ("GPN", "56", (16, 18, 19)),
+    ("GPN", "58", (16, 18, 19)),
+    ("GPN", "6", (16, 18, 19)),
+    ("UATP", "1", (15,)),
+)
+
+
+@pytest.mark.parametrize(
+    ("bandeira", "prefixo", "comprimentos"),
+    BANDEIRAS_ATIVAS,
+    ids=[f"{b}-{p}" for b, p, _ in BANDEIRAS_ATIVAS],
+)
+def test_bandeira_ativa_das_fontes_e_cartao(
+    bandeira: str, prefixo: str, comprimentos: tuple[int, ...]
+) -> None:
+    sorteio = random.Random(f"{bandeira}{prefixo}")
+    for comprimento in comprimentos:
+        for _ in range(5):
+            miolo = "".join(
+                sorteio.choice("0123456789") for _ in range(comprimento - len(prefixo) - 1)
+            )
+            pan = com_digito_verificador(prefixo + miolo)
+            assert parece_numero_de_cartao(pan), (bandeira, pan)
+            assert redigir_cartoes(f"cartão {agrupado(pan)} ok") == f"cartão {MARCADOR_CARTAO} ok"
 
 
 @pytest.mark.parametrize("faixa", FAIXAS_DE_BANDEIRA, ids=lambda f: f"{f.bandeira}-{f.inicio}")
@@ -198,8 +325,10 @@ def test_pan_de_toda_faixa_e_comprimento_e_redigido_inteiro(faixa: FaixaDeBandei
             pan = pan_da_faixa(faixa, comprimento, sorteio)
             if pan.count(pan[0]) == len(pan):
                 continue
-            # Critério da versão anterior: 13 a 19 dígitos, primeiro de 2 a 6, Luhn.
-            assert 13 <= len(pan) <= 19 and pan[0] in "23456" and passa_luhn(pan)
+            # Critério da versão anterior: 13 a 19 dígitos, primeiro de 2 a 6, Luhn. UATP
+            # (primeiro dígito 1) é detecção nova, que a versão anterior não tinha.
+            assert 13 <= len(pan) <= 19 and passa_luhn(pan)
+            assert pan[0] in "23456" or faixa.bandeira == "UATP"
             assert parece_numero_de_cartao(pan), pan
             separador = sorteio.choice([" ", "-", ".", " ", "\n", "​", "  "])
             formatado = sorteio.choice([pan, agrupado(pan, separador)])

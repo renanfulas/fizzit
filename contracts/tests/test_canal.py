@@ -207,13 +207,39 @@ def test_entrada_no_futuro_nao_libera_texto_livre() -> None:
         whatsapp().conferir_envio(envio, AGORA)
 
 
-@pytest.mark.parametrize("nome", ["aviso", "template+v2", "template/v2", "aviso@loja", "a=b"])
+@pytest.mark.parametrize(
+    "nome", ["aviso", "template+v2", "template/v2", "aviso_v2", "loja.aviso", "ns:aviso", "a-b"]
+)
 def test_nome_do_template_aceita_formato_do_provedor(nome: str) -> None:
-    """Issue #24: o nome do template é do provedor (``IdExterno``), não id nosso."""
+    """Issue #24: o nome do template é do provedor (``NomeDeTemplate``), não id nosso."""
     assert Template(nome=nome, idioma="pt_BR").nome == nome
 
 
-@pytest.mark.parametrize("nome", ["", "com espaço", "quebra\nde linha", "largura​zero"])
-def test_nome_do_template_recusa_espaco_e_invisivel(nome: str) -> None:
+@pytest.mark.parametrize(
+    "nome",
+    [
+        "",
+        "com espaço",
+        "quebra\nde linha",
+        "largura​zero",
+        "<script>",
+        '"aspas"',
+        "'aspas'",
+        "../../x",
+        "a/../b",
+        "{{1}}",
+        "a@b",
+        "a=b",
+        "x" * 513,
+    ],
+)
+def test_nome_do_template_recusa_marcacao_caminho_e_invisivel(nome: str) -> None:
+    """Revisão do PR #31: nada de marcação, aspas, chaves de variável nem ``..`` de caminho."""
     with pytest.raises(ValidationError):
         Template(nome=nome, idioma="pt_BR")
+
+
+def test_nome_do_template_aceita_tudo_que_o_id_opaco_aceitava() -> None:
+    """Compatível com o v1 de ``main`` (``IdOpaco``): letras, dígitos, ``._:-`` até 128."""
+    nome = "Aviso.v1:pedido_pronto-" + "x" * 100
+    assert Template(nome=nome, idioma="pt_BR").nome == nome

@@ -18,16 +18,25 @@ Tabela de comprimento por bandeira (IIN)
 
 Decisão da pessoa que orienta o projeto (ADR-95): só é cartão o número cujo comprimento é
 compatível com a bandeira indicada pelo prefixo **e** cujo Luhn fecha. Faixas (fonte em cada
-``FaixaDeBandeira``): Visa ``4`` com 13, 16 ou 19; Mastercard ``51``-``55`` e ``2221``-``2720``
-com 16; American Express ``34`` e ``37`` com 15; Diners ``300``-``305``, ``3095``, ``36``, ``38`` e
-``39`` com 14 a 19; JCB ``3528``-``3589`` com 16 a 19; Discover ``6011``, ``622126``-``622925``,
-``644``-``649`` e ``65`` com 16 a 19; UnionPay ``62`` com 16 a 19; Mir ``2200``-``2204`` com 16 a
-19; Maestro ``50``, ``56``-``69`` e ``493698`` com 13 a 19; Elo, Hipercard e Hiper nas faixas
-publicadas, com 16; Aura ``50`` com 16 a 19. Faixa incerta foi para o lado seguro (detectar mais):
-Maestro usa a faixa larga antiga (``50``, ``56``-``69``), que cobre também as bandeiras brasileiras
-de prefixo 6 sem tabela pública completa; Diners inclui ``3095`` e ``39`` da rede Discover. Ficam
-de fora as faixas extintas (JCB ``1800`` e ``2131``, enRoute ``2014`` e ``2149``) e as de primeiro
-dígito fora de 2 a 6 (UATP, UnionPay ``81``). **Faixa não listada não é cartão.**
+``FaixaDeBandeira``): Visa ``4`` com 13, 16, 18 ou 19; Mastercard ``51``-``55`` e
+``2221``-``2720`` com 16; American Express ``34`` e ``37`` com 15; Diners ``300``-``305``,
+``3095``, ``36``, ``38`` e ``39`` com 14 a 19; JCB ``3528``-``3589`` e ``2131`` com 16 a 19, mais
+as faixas JCB da rede Discover (``3088``-``3094``, ``3096``-``3102``, ``3112``-``3120``,
+``3158``-``3159``, ``3337``-``3349``) com 16 a 19; China T-Union ``31`` com 19; Discover ``6011``,
+``622126``-``622925``, ``624000``-``626999``, ``628200``-``628899``, ``644``-``649`` e ``65`` com
+16 a 19; UnionPay ``62`` com 14 a 19; Mir ``2200``-``2204`` com 16 a 19; BORICA ``2205`` com 16;
+Maestro ``50``, ``56``-``69`` e ``493698`` com 13 a 19; Elo, Hipercard e Hiper nas faixas
+publicadas, com 16; Aura ``50`` com 16 a 19; UATP ``1`` com 15.
+
+Lado seguro (detectar mais) nas incertezas: Visa soma os comprimentos das duas fontes (18 só na
+braintree); Maestro usa a faixa larga antiga (``50``, ``56``-``69``), que cobre também Verve,
+RuPay, GPN, Dankort, InterPayment, InstaPayment, UkrCard e as bandeiras brasileiras de prefixo 6
+sem tabela pública completa; Diners inclui ``3095`` e ``39`` da rede Discover; as faixas JCB da
+rede Discover são **faixa incerta incluída** (não conferidas offline na lista atual). Ficam de
+fora a enRoute (``2014``, ``2149``, inativa) e tudo com primeiro dígito 7 a 9 (GPN ``7``-``9``,
+UnionPay e RuPay ``81``-``82``, Uzcard ``8600``, Troy ``9792``, Humo ``9860``), como na versão
+anterior; ``1800`` (JCB) e ``1946`` (GPN) também. **Faixa não listada não é cartão.** O guarda
+contra lacuna é uma lista de bandeiras ativas das fontes, independente desta tabela, nos testes.
 
 Alcance da redação: só texto livre
 ----------------------------------
@@ -37,8 +46,9 @@ digitada. **Nunca** se aplica a id, telefone, ``wa_id``, chave de idempotência 
 estruturado de payload do provedor. Telefone E.164 brasileiro (13 dígitos começando por ``55``,
 como o ``wa_id`` e o ``from`` do WhatsApp) não é mais redigido: ``55`` é Mastercard, que só tem
 16 dígitos (antes da tabela, cerca de 1 em 10 era redigido pelo acaso do Luhn). Telefone
-estrangeiro de 13 dígitos que comece por 4 (comprimento de Visa) ou por 5 ou 6 em faixa Maestro,
-e id numérico de 16 dígitos, ainda passam no Luhn cerca de 1 em 10 vezes. Redigir o payload
+estrangeiro de 13 dígitos que comece por 4 (comprimento de Visa), por ``50``, ``56``-``59`` ou 6
+(faixa Maestro), e id numérico de 16 dígitos com prefixo de bandeira ainda passam no Luhn cerca de
+1 em 10 vezes. Redigir o payload
 estruturado inteiro trocaria esse ``from`` pelo marcador, e a mensagem ficaria sem resposta sem
 alerta (critério 6 do ``AGENTS.md``). Redija o campo de texto livre; o campo estruturado é validado
 pelo contrato dele e protegido pela classe de dado (ADR-37).
@@ -80,17 +90,18 @@ Formatos ambíguos e como ficam
   (20 mil casos cada), aceitos como erro do lado seguro **em texto livre** (em campo estruturado
   não se redige, veja acima): ``wa_id`` e ``+55 DD 9XXXX-XXXX``, de 9,7% a 0%; epoch em
   milissegundos depois de 2033, de 9,7% a 0%; EAN-14 começando por 2, de 10,2% a 0%; chave da NF-e
-  em grupos de 4, de 37% a 29%; linha digitável de boleto, de 30% a 16%; versão como
-  ``N.N.NNNNN.NNNNNNNN``, de 15% a 6,4%; lista de ids de 6 dígitos separados por espaço, de 14% a
-  6%; protocolo de 16 dígitos aleatório, de 5,3% a 4,2%; CNPJ sem máscara, de 5% a 1,8%; telefone
-  estrangeiro de 13 dígitos começando por 4 ou 6, 9,6% (sem mudança); UUID, 0,1%.
+  em grupos de 4, de 37% a 30%; linha digitável de boleto, de 30% a 19%; versão como
+  ``N.N.NNNNN.NNNNNNNN``, de 15% a 7,4%; lista de ids de 6 dígitos separados por espaço, de 14% a
+  9,1%; protocolo de 16 dígitos aleatório, de 5,3% a 4,2%; CNPJ sem máscara, de 5% a 1,8%;
+  telefone estrangeiro de 13 dígitos começando por 4 ou 6, 9,6% (sem mudança); UUID, 0,1%.
 
 Risco residual medido (não detectado no v1)
 -------------------------------------------
 
 * Cartão de bandeira desconhecida (prefixo fora de ``FAIXAS_DE_BANDEIRA``) ou com comprimento que a
   tabela não dá para a bandeira deixa de ser detectado: bandeira nova, faixa nova de bandeira
-  conhecida e PAN de tamanho fora do padrão passam. Faixa nova entra na tabela com teste e nota no
+  conhecida e PAN de tamanho fora do padrão passam. Bandeira de primeiro dígito 7 a 9 nunca foi
+  detectada. Faixa nova entra na tabela com teste e nota no
   changelog.
 * Cartão colado ao CVV sem separador: os 19 dígitos só são testados inteiros, e o cartão vaza em
   cerca de 90% dos casos. Colado à validade (20 dígitos), vira identificador e não é achado.
@@ -99,9 +110,11 @@ Risco residual medido (não detectado no v1)
 * HTML entre os grupos (``<br>``), array JSON (``["4111", "1111", …]``) e ``*``, ``+`` ou aspas
   como separador.
 
-Decisão pendente (da pessoa que orienta o projeto, sem implementação no v1): testar também
+Decisões pendentes (da pessoa que orienta o projeto, sem implementação no v1): testar também
 prefixos de 13 a 19 dígitos de grupos colados de 14 a 23 dígitos com prefixo de bandeira (pega
-cartão colado ao CVV ou à validade, ao custo de mais falsos positivos em ids longos).
+cartão colado ao CVV ou à validade, ao custo de mais falsos positivos em ids longos); e incluir
+bandeiras de primeiro dígito 7 a 9 (UnionPay e RuPay ``81``-``82``, GPN, Troy ``9792``), que nem a
+versão anterior detectava.
 
 O custo é linear no tamanho do texto: as expressões não têm retrocesso aninhado e cada início de
 janela olha no máximo 19 dígitos e consulta a tabela IIN por dicionário, com
@@ -304,7 +317,15 @@ _WIKIPEDIA_ANTIGA: Final = (
 )
 _BRAINTREE: Final = "braintree/credit-card-type (MIT), padrões de BIN públicos (consulta 2026-12)"
 _DISCOVER: Final = (
-    "Discover Global Network, faixas aceitas na rede (Diners 300-305, 3095, 36, 38-39)"
+    "Discover Global Network, faixas aceitas na rede (Diners 300-305, 3095, 36, 38-39; Discover "
+    "624000-626999 e 628200-628899)"
+)
+_JCB_NA_DISCOVER: Final = (
+    "Discover Global Network, faixas JCB aceitas na rede; faixa incerta incluída pelo lado seguro "
+    "(não conferida offline na lista atual)"
+)
+_VISA_18: Final = (
+    "Wikipedia (Visa 13, 16, 19) e braintree/credit-card-type (Visa 16, 18, 19): união das duas"
 )
 _AURA: Final = (
     "validadores públicos de bandeira brasileira (Aura: 50, 16 a 19); incerta, coberta também por "
@@ -328,14 +349,29 @@ def _faixas(
 
 
 FAIXAS_DE_BANDEIRA: Final[tuple[FaixaDeBandeira, ...]] = (
-    *_faixas("Visa", frozenset({13, 16, 19}), _WIKIPEDIA, "4"),
+    *_faixas("Visa", frozenset({13, 16, 18, 19}), _VISA_18, "4"),
+    *_faixas("UATP", frozenset({15}), _WIKIPEDIA, "1"),
     *_faixas("Mastercard", _16, _WIKIPEDIA, "51-55", "2221-2720"),
     *_faixas("American Express", frozenset({15}), _WIKIPEDIA, "34", "37"),
     *_faixas("Diners", _14_A_19, _DISCOVER, "300-305", "3095", "36", "38-39"),
     *_faixas("JCB", _16_A_19, _WIKIPEDIA, "3528-3589"),
+    *_faixas("JCB", _16_A_19, _BRAINTREE, "2131"),
+    *_faixas(
+        "JCB",
+        _16_A_19,
+        _JCB_NA_DISCOVER,
+        "3088-3094",
+        "3096-3102",
+        "3112-3120",
+        "3158-3159",
+        "3337-3349",
+    ),
     *_faixas("Discover", _16_A_19, _WIKIPEDIA, "6011", "622126-622925", "644-649", "65"),
-    *_faixas("UnionPay", _16_A_19, _WIKIPEDIA, "62"),
+    *_faixas("Discover", _16_A_19, _DISCOVER, "624000-626999", "628200-628899"),
+    *_faixas("UnionPay", _14_A_19, _BRAINTREE, "62"),
+    *_faixas("China T-Union", frozenset({19}), _WIKIPEDIA, "31"),
     *_faixas("Mir", _16_A_19, _WIKIPEDIA, "2200-2204"),
+    *_faixas("BORICA", _16, _WIKIPEDIA, "2205"),
     *_faixas("Maestro", _13_A_19, _WIKIPEDIA_ANTIGA, "50", "56-69"),
     *_faixas("Maestro", _13_A_19, _BRAINTREE, "493698"),
     *_faixas(
