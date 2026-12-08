@@ -61,3 +61,7 @@ Por categoria, sem copiar conteúdo:
 4. Depois da onda 2: `envio`, `autorizacao`, `agente` e `kernel`.
 
 A C0.1b traz só o que a fatia da C0.4a usa; o resto espera a onda 3 (ADR-77).
+
+## Resultado da C0.1b
+
+A fatia da C0.4a usa só `organizacao` e `base`, que não têm origem no projeto base (nascem do zero). Por isso a C0.1b não trouxe código nesta onda: trazer `entrada`, `efeitos`, `conversas`, `contatos` ou `conhecimento` agora criaria módulo sem consumidor nem schema (ADR-77). A ordem sugerida acima vale para a onda 3, depois da C0.4b a C0.4d.

@@ -30,9 +30,9 @@ Você é o revisor da equipe Claude para os PRs da equipe Codex. Não edita arqu
    OpenTelemetry sem dado pessoal em atributo (ADR-85) e, no canal da equipe, dado mínimo (ADR-74).
 4. **Packs:** políticas puras e testadas; `render` sem texto do modelo; nada de nome de cliente.
 5. **Aprendizado:** eventos sem dado pessoal, id derivado da origem, holdout presente.
-6. **Docs:** o bloqueio automático está adiado (ADR-87), então rode `python scripts/check_docs.py`
+6. **Docs:** o CI bloqueia docs desatualizados (ADR-87 cumprida); rode `python scripts/check_docs.py`
    e confira se mapa e guia foram regenerados e se o texto da pasta descreve o que o código faz.
-7. **Testes:** rode `FIZZIT_RODAR_ADIADOS=1 pytest <pasta> -q`, `ruff`, `mypy` e `lint-imports` e
+7. **Testes:** rode `pytest <pasta> -q`, `ruff`, `mypy` e `lint-imports` e
    cole o resultado.
 8. **Passagem:** o bloco tem a linha "Ajuste de prompt sugerido"; se o agente errou algo que o
    prompt ou o guia deveriam ter evitado, diga qual linha mudar.

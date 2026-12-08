@@ -41,6 +41,6 @@ jobs:
       # Religado na R1 (ADR-87).
       - name: Fronteiras de importação
         run: lint-imports
-      # Roda só as proteções contra vazamento; os testes adiados estão em tests/conftest.py (ADR-87).
+      # Roda toda a suíte; nenhum teste está adiado (ADR-87 cumprida na R2).
       - name: Testes
         run: pytest -q
