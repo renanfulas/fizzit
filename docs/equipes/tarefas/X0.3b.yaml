@@ -18,7 +18,8 @@ etapas:
   - prioridade: P0
     foco: credenciais funcionais
     escopo:
-      - Redigir client_secret, refresh_token, pwd e passwd em form-urlencoded, atribuições compostas, JSON não parseável e multipart.
+      - Redigir client_secret, refresh_token, pwd e passwd em form-urlencoded, atribuições compostas, JSON não parseável e multipart, encerrando parte apenas no boundary real.
+      - Substituir por marcador o valor de qualquer tipo JSON sob uma chave sensível, incluindo listas, objetos, números e booleanos.
       - Preservar a redação de chaves sensíveis concatenadas em minúsculas (accessToken/authtoken/clientsecret/SECRETKEY).
       - Restringir `code` genérico a query de URL; preservar tipos não textuais e redigir códigos OAuth por chaves compostas.
       - Comparar requisições registradas na mesma sessão por HMAC efêmero, sem persistir a impressão nem sua chave.
@@ -28,10 +29,12 @@ etapas:
       - test_form_urlencoded_redige_chaves_compostas_sem_vazar_valores
       - test_redige_chaves_compostas_sem_separadores
       - test_code_preserva_tipo_e_so_redige_contexto_oauth
+      - test_chave_sensivel_redige_valores_json_aninhados
       - test_replay_hmac_da_sessao_nao_casa_requisicao_com_pii_diferente
       - test_impressao_hmac_nao_e_persistida
       - test_json_nao_parseavel_redige_atribuicoes_compostas
       - test_multipart_redige_partes_com_nome_sensivel
+      - test_multipart_nao_encerra_parte_em_linha_com_prefixo_de_boundary
       - test_prefixos_de_tokens_conhecidos_redigem_com_e_sem_limite_de_palavra
       - test_chaves_incomuns_plural_e_cabecalhos_redigem_segredos
   - prioridade: P1
@@ -78,6 +81,7 @@ etapas:
     foco: erros seguros e tipos de entrada
     escopo:
       - Não incluir caminho de URL, nome de chave, payload ou valor sensível em LookupError, TypeError ou erros de validação.
+      - Tratar autoridade/porta inválida com erro genérico sem ecoar o valor cru.
       - Rejeitar no registro tipos que não pertençam ao domínio JSON, antes de reter estado, com erro estável e sem eco.
       - Redigir todo segmento de caminho não vazio que não esteja na lista de rotas públicas/versões; preserve slugs conhecidos do kit e `v<dígitos>`. Segmentos dinâmicos distintos normalizam para o mesmo marcador.
     testes_antes_do_codigo:
@@ -86,6 +90,7 @@ etapas:
       - test_segmentos_dinamicos_das_urls_sao_normalizados
       - test_segmentos_de_rota_e_versao_publicos_sao_preservados
       - test_erro_de_sanitizacao_nao_ecoa_nome_de_chave_sensivel
+      - test_porta_invalida_nao_vaza_valor_ao_registrar
       - test_registrar_rejeita_tipos_nao_json_sem_reter_valor
   - prioridade: P2
     foco: falsos positivos e formatos de telefone

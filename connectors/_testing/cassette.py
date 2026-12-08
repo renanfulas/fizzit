@@ -256,16 +256,12 @@ _DIGEST_RESPONSE = re.compile(r"(?i)(\bDigest\b[^\r\n]*?\bresponse\s*=\s*)(?:\"[
 
 
 def sanitizar(valor: Any, *, chave: str = "") -> Any:
-    """Redige dados sensíveis de uma estrutura JSON sem alterar tipos não textuais.
+    """Redige valores sob chaves sensíveis e mantém tipos de campos públicos.
 
-    Campos com nomes sensíveis são substituídos por marcadores estáveis. Strings restantes passam
+    Qualquer valor JSON sob uma chave restrita vira um marcador estável. Strings públicas passam
     por filtros de e-mail e telefone; para conteúdo livre, use um marcador explícito no teste.
     """
     if chave and (_chave_restrita(chave) or _normalizar_chave(chave) in _CHAVES_EXATAS_SENSIVEIS):
-        if isinstance(valor, str):
-            return "<redigido>"
-        if valor is None or isinstance(valor, (bool, int, float)):
-            return valor
         return "<redigido>"
     if isinstance(valor, dict):
         resultado: dict[str, Any] = {}
@@ -394,6 +390,11 @@ def _validar_json(valor: Any) -> None:
 def _sanitizar_multipart(texto: str) -> str:
     """Redige o conteúdo de partes form-data cujo nome identifica dado sensível."""
     linhas = texto.splitlines(keepends=True)
+    boundary: str | None = None
+    if linhas:
+        primeira = linhas[0].rstrip("\r\n")
+        if primeira.startswith("--") and len(primeira) > 2 and not primeira.endswith("--"):
+            boundary = primeira
     resultado: list[str] = []
     indice = 0
     while indice < len(linhas):
@@ -415,7 +416,10 @@ def _sanitizar_multipart(texto: str) -> str:
             indice += 1
 
         terminador = ""
-        while indice < len(linhas) and not linhas[indice].startswith("--"):
+        while indice < len(linhas):
+            linha_sem_quebra = linhas[indice].rstrip("\r\n")
+            if boundary is not None and linha_sem_quebra in {boundary, f"{boundary}--"}:
+                break
             terminador = "\r\n" if linhas[indice].endswith("\r\n") else "\n"
             indice += 1
         resultado.append("<redigido>" + terminador)
@@ -494,12 +498,16 @@ def _sanitizar_url_embutida(encontro: re.Match[str]) -> str:
 
 def sanitizar_url(url: str) -> str:
     """Preserva dados públicos; redige PII e segredos em query e segmentos de caminho."""
-    partes = urlsplit(url)
-    hostname = partes.hostname or ""
+    try:
+        partes = urlsplit(url)
+        hostname = partes.hostname or ""
+        porta = partes.port
+    except ValueError:
+        raise ValueError("URL inválida para cassete") from None
     if ":" in hostname and not hostname.startswith("["):
         hostname = f"[{hostname}]"
-    if partes.port is not None:
-        hostname = f"{hostname}:{partes.port}"
+    if porta is not None:
+        hostname = f"{hostname}:{porta}"
     query = [
         (
             chave,

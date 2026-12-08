@@ -102,6 +102,46 @@ def test_multipart_redige_partes_com_nome_sensivel() -> None:
     assert 'name="client_secret"' in resultado
 
 
+def test_multipart_nao_encerra_parte_em_linha_com_prefixo_de_boundary() -> None:
+    segredo = "credential-value-synthetic"
+    corpo = (
+        "--real-boundary\r\n"
+        'Content-Disposition: form-data; name="client_secret"\r\n\r\n'
+        "line one\r\n--looks-like-a-boundary\r\n"
+        + segredo
+        + "\r\n--real-boundary\r\n"
+        'Content-Disposition: form-data; name="event"\r\n\r\nmessage.created'
+        "\r\n--real-boundary--\r\n"
+    )
+
+    resultado = sanitizar(corpo)
+
+    assert segredo not in resultado
+    assert 'name="event"' in resultado
+
+
+def test_chave_sensivel_redige_valores_json_aninhados() -> None:
+    segredo = "secret-in-list-synthetic"
+    estrutura = {
+        "tokens": [segredo, {"access_token": "nested-token-synthetic"}],
+        "client_secret": {"active": True, "value": "nested-secret-synthetic"},
+        "otp": 123456,
+        "pin": 1234,
+    }
+
+    resultado = sanitizar(estrutura)
+
+    assert resultado == {
+        "tokens": "<redigido>",
+        "client_secret": "<redigido>",
+        "otp": "<redigido>",
+        "pin": "<redigido>",
+    }
+    assert segredo not in str(resultado)
+    assert "nested-token-synthetic" not in str(resultado)
+    assert "nested-secret-synthetic" not in str(resultado)
+
+
 def test_prefixos_de_tokens_conhecidos_redigem_com_e_sem_limite_de_palavra() -> None:
     tokens = [
         "EAA" + "A" * 32,
@@ -304,6 +344,7 @@ def test_abrir_preserva_fixtures_v1_v2_limpas_e_replay_offline(tmp_path: Path) -
         )
 
         replay = CasseteHTTP.abrir(caminho)
+        assert replay._impressao_requisicoes == [None]
         resposta_reproduzida = replay.reproduzir(
             contexto="fixture-limpa" if versao == 2 else "default",
             metodo="GET",
@@ -420,6 +461,23 @@ def test_segmentos_de_rota_e_versao_publicos_sao_preservados() -> None:
     resultado = sanitizar_url(url)
 
     assert urlsplit(resultado).path == "/api/v1/events/v2/items"
+
+
+def test_porta_invalida_nao_vaza_valor_ao_registrar() -> None:
+    segredo = "credential-synthetic"
+
+    with pytest.raises(ValueError) as excecao:
+        CasseteHTTP().registrar(
+            contexto="api-publica",
+            metodo="GET",
+            url=f"https://sandbox.example.com:{segredo}/items",
+            corpo_requisicao=None,
+            status=200,
+            cabecalhos={},
+            corpo_resposta=None,
+        )
+
+    assert segredo not in str(excecao.value)
 
 
 def test_erro_de_sanitizacao_nao_ecoa_nome_de_chave_sensivel() -> None:

@@ -40,7 +40,7 @@ valores sintéticos e campos públicos de controle que distingam as chamadas.
 
 Revise o arquivo gerado antes de adicioná-lo ao repositório. Conteúdo livre também redige atribuições
 como `token=...`, `client_secret=...`, `refresh_token=...`, `pwd=...` e `passwd=...`, valores JSON
-sob chaves sensíveis, credenciais Bearer/Basic prováveis e partes multipart cujo `name` identifica
+de qualquer tipo sob chaves sensíveis, credenciais Bearer/Basic prováveis e partes multipart cujo `name` identifica
 um segredo. Prefixos conhecidos incluem Stripe, GitHub, Slack, GitLab, AWS (`AKIA` e `ASIA`), Meta
 (`EAA`), Mercado Pago (`APP_USR-` e `TEST-`), Google (`AIza`), Shopify (`shpat_`), npm (`npm_`) e
 PyPI (`pypi-`); JWTs com ou sem assinatura também são redigidos. Números brasileiros compactos

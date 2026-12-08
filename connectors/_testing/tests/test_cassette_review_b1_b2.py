@@ -34,6 +34,8 @@ def test_code_preserva_tipo_e_so_redige_contexto_oauth() -> None:
         "authorization_code": "codigo-oauth-sintetico",
         "oauth_code_num": 123,
         "client_secret_num": 987,
+        "otp": 123456,
+        "pin": 1234,
         "message": "status code=404",
     }
 
@@ -44,7 +46,9 @@ def test_code_preserva_tipo_e_so_redige_contexto_oauth() -> None:
     assert resultado["error"] == {"code": 131026, "active": True, "details": None}
     assert resultado["authorization_code"] == "<redigido>"
     assert resultado["oauth_code_num"] == 123
-    assert resultado["client_secret_num"] == 987
+    assert resultado["client_secret_num"] == "<redigido>"
+    assert resultado["otp"] == "<redigido>"
+    assert resultado["pin"] == "<redigido>"
     assert resultado["message"] == "status code=404"
     assert '"code": 131047' in texto_embutido
     assert "codigo-oauth-sintetico" not in url
