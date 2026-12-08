@@ -64,4 +64,34 @@ A C0.1b traz só o que a fatia da C0.4a usa; o resto espera a onda 3 (ADR-77).
 
 ## Resultado da C0.1b
 
-A fatia da C0.4a usa só `organizacao` e `base`, que não têm origem no projeto base (nascem do zero). Por isso a C0.1b não trouxe código nesta onda: trazer `entrada`, `efeitos`, `conversas`, `contatos` ou `conhecimento` agora criaria módulo sem consumidor nem schema (ADR-77). A ordem sugerida acima vale para a onda 3, depois da C0.4b a C0.4d.
+A fatia da C0.4a usa só `organizacao` e `base`, que não têm origem no projeto base (nascem do zero). Por isso a primeira passada da C0.1b não trouxe código: trazer `entrada`, `efeitos`, `conversas`, `contatos` ou `conhecimento` por inteiro criaria módulo sem consumidor nem schema (ADR-77). A ordem sugerida acima vale para a onda 3, depois da C0.4b a C0.4d.
+
+### Segunda passada: duas peças puras
+
+Depois, a C0.1b trouxe duas peças de lógica pura, sem banco, rede nem schema, marcadas como "Trazer
+agora" neste inventário e que o core usa na onda 3. Foram reescritas (não copiadas): tipagem
+estrita, Pydantic na fronteira, nomes em português, sem biblioteca de divisão de texto e sem `if` de
+segmento ou cliente.
+
+| Peça | Módulo | O que veio | Testes |
+| --- | --- | --- | --- |
+| Divisão de texto em trechos da ingestão | `conhecimento` | `dividir_em_trechos` e `Trecho` (`dominio/trechos.py`) | `core/conhecimento/tests/test_trechos.py`: casos do projeto base e bordas (vazio, palavra gigante, sobreposição maior que o tamanho, parâmetro inválido) |
+| Saneamento de dado pessoal em texto de conversa | `conversas` | `sanear_texto`, `TextoSaneado`, `TipoDado`, `cpf_valido`, `cnpj_valido` (`dominio/saneamento.py`) | `core/conversas/tests/test_saneamento.py`: dados montados em tempo de execução; bordas (CPF sem pontuação só com dígito verificador válido, 11 dígitos de telefone, idempotência, entrada enorme) |
+
+`observabilidade` já mascara atributo de span (`parece_pessoal`), mas não limpa texto livre; por
+isso o saneamento de texto ficou em `conversas`, como o inventário prevê ("pode acompanhar
+`conversas`"), sem duplicar aquele filtro. Do saneamento do projeto base **não** veio a remoção de
+segredo, token, cartão, IP e URL (decidir na onda 3, em `observabilidade` ou `efeitos`, conforme o
+consumidor), nem a higiene de entrada do usuário (tamanho e caracteres de controle), que é do
+`entrada`.
+
+A revisão de segurança do PR da C0.1b endureceu o saneamento (custo linear, telefone colado em
+letra, separadores invisíveis, e-mail com acento, idempotência) e o divisor (sobreposição limitada a
+`tamanho // 2`, sem trecho contido no anterior). Ficou como pendência da onda 3, em `conversas`: o
+CNPJ alfanumérico do novo formato da Receita (ex.: `12.ABC.345/01DE-35`), que o saneamento ainda
+não reconhece; e decidir se o saneamento desce de camada caso `kernel`, `efeitos` ou
+`observabilidade` precisem dele.
+
+Ficou para a onda 3: no `conhecimento`, carregadores, embeddings, lojas de busca e pipeline; em
+`conversas`, repositório, estado de sessão, resumo sem Redis, transcrição e handoff; e `entrada`,
+`efeitos` e `contatos` completos, que dependem do schema da C0.4b a C0.4d.
