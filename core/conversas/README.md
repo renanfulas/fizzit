@@ -18,11 +18,16 @@ regras somem os caracteres invisíveis de formato (Unicode `Cf`) e traços tipog
 As regras rodam numa só varredura com repetições limitadas: custo linear, resultado idempotente.
 Falsos positivos conhecidos (mascarar a mais é melhor que vazar): `R$ 12.345.678,90`, datas
 completas, CEP, código EAN, números de pedido longos e listas de números separados por vírgula.
-CNPJ alfanumérico (formato em vigor, ex.: `12.ABC.345/01DE-35`) também vira `[cnpj]`: com pontuação
-sempre; sem pontuação só com letra e dígito na raiz e verificadores certos, para não mascarar
-palavra de 14 letras. E-mail é mascarado inteiro mesmo com parte local acima de 64 caracteres (o
-achado é estendido para trás, em custo linear), e número colado a um `@dominio` vira só `[email]`.
-Nome e endereço não são detectados. Detalhes e limites no
+CNPJ alfanumérico (formato em vigor) também vira `[cnpj]`, sempre com letra e verificadores certos:
+na máscara canônica `12.ABC.345/01DE-35` (separadores nas posições exatas, mesmo colado a dígitos
+antes ou depois) ou sem pontuação com dígito na raiz. Outra pontuação não é CNPJ:
+`ingredientes-12`, `CAMISETAAZUL-01` e `NF-e 1234ABCD5678-12` passam intactos. Não reconhecido: o
+formato com espaços (`12 ABC 345 01DE 35`). `cnpj_alfanumerico_valido` aceita só `0-9A-Za-z` e a
+pontuação `./-`, e reprova catorze caracteres iguais. E-mail é mascarado inteiro mesmo com parte
+local acima de 64 caracteres: o início recua até o começo da sequência de caracteres de parte
+local e absorve telefone, CPF ou CNPJ colado nela (`joao<telefone>xxx@dominio` vira só `[email]`),
+em custo linear; número colado a um `@dominio` também vira só `[email]`. Nome e endereço não são
+detectados. Detalhes e limites no
 docstring de `dominio/saneamento.py`. Complementa o filtro de atributo de `observabilidade`, que
 não limpa texto livre.
 
