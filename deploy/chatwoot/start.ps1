@@ -42,8 +42,16 @@ foreach ($line in Get-Content ".env") {
 }
 foreach ($name in @("SECRET_KEY_BASE", "POSTGRES_PASSWORD", "REDIS_PASSWORD")) {
     $value = $envValues[$name]
-    if ([string]::IsNullOrWhiteSpace($value) -or $value -match '^(troque-aqui|change-me|changeme)$') {
-        throw "A variável $name em .env está vazia ou ainda usa um placeholder. Apague .env e execute este script para gerar valores locais, ou substitua o valor manualmente."
+    $normalizedValue = $value
+    if ($normalizedValue.Length -ge 2 -and
+        ($normalizedValue[0] -eq '"' -or $normalizedValue[0] -eq "'") -and
+        $normalizedValue[-1] -eq $normalizedValue[0]) {
+        $normalizedValue = $normalizedValue.Substring(1, $normalizedValue.Length - 2).Trim()
+    }
+    if ([string]::IsNullOrWhiteSpace($normalizedValue) -or
+        $normalizedValue.Length -lt 32 -or
+        $normalizedValue -match '^(troque-aqui|change-me|changeme)$') {
+        throw "A variável $name em .env deve ter pelo menos 32 caracteres e não pode usar placeholder. Gere outro .env ou substitua o valor manualmente."
     }
 }
 
