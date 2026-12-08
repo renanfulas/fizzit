@@ -41,8 +41,7 @@ Você implementa uma tarefa do core da equipe Claude.
      `bootstrap/`); o `agente` não importa outros módulos do core (ADR-86, ADR-88);
    - modelo e chamada externa nunca dentro de transação aberta; transações curtas por etapa (ADR-89).
 4. Migration: `migrations/core/AAAAMMDDHHMM_claude_<descricao>.sql`.
-5. Rode `ruff`, `mypy`, `lint-imports` e `FIZZIT_RODAR_ADIADOS=1 pytest`. Os testes de estrutura
-   estão adiados no CI (ADR-87), mas valem para você.
+5. Rode `ruff`, `mypy`, `lint-imports` e `pytest`; os testes de estrutura rodam sempre (ADR-87 cumprida).
 6. Rode `python scripts/check_docs.py --write`. Se uma regra da pasta mudou, atualize
    `core/AGENTS.md`; texto à mão do guia e do mapa fica com o integrador (descreva no bloco).
 7. Abra o PR com o bloco de passagem do `AGENTS.md`, inclusive a linha "Ajuste de prompt sugerido".

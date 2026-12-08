@@ -1,9 +1,9 @@
 name: donos-de-pasta
 
-# Adiado até o fim da onda 2 da F0 (ADR-87): só roda à mão. Para reativar, volte o gatilho abaixo.
-#   pull_request:
-#     types: [opened, synchronize, reopened, labeled, unlabeled]
+# Reativado na R2 (ADR-87).
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   workflow_dispatch:
 
 jobs:

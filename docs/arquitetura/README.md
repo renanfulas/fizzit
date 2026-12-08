@@ -380,6 +380,4 @@ decisão e pela ADR no mesmo PR.
   títulos e tabelas, e rode `python scripts/contexto.py --verificar` depois de mudar. Pacote sem
   regra obrigatória ou decisão requerida não libera execução; orçamento não permite truncá-las.
 - `tests/test_arquitetura.py` reprova seção obrigatória faltando, regra sem ADR, diagrama
-  malformado, pasta de código ausente e caminho de módulo que não existe. Ele e os testes de
-  módulos estão adiados até o fim da onda 2 da F0 (ADR-87); rode-os com `FIZZIT_RODAR_ADIADOS=1 pytest`
-  antes de mexer neste guia.
+  malformado, pasta de código ausente e caminho de módulo que não existe. Ele e os testes de módulos rodam sempre desde a R2 (ADR-87 cumprida).

@@ -112,8 +112,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 
 ## Verificações que o CI roda
 
-Até o fim da onda 2 da F0, só as proteções contra vazamento, o lint e os tipos bloqueiam; o resto
-está adiado (ADR-87, lista em `tests/conftest.py`) e roda com `FIZZIT_RODAR_ADIADOS=1 pytest`.
+Desde a R2 (ADR-87 cumprida), nenhuma verificação está adiada: `pytest` roda tudo e os workflows de docs e de donos de pasta rodam em PR.
 
 | Verificação | Onde | Estado |
 | --- | --- | --- |

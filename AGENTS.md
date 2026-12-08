@@ -35,8 +35,7 @@ e o resumo do plano em `docs/plano.md`.
 ## Documentação viva (faz parte de pronto)
 
 Uma tarefa só está pronta quando os docs descrevem o código como ele ficou. Isso vale para toda
-mudança, por menor que seja. O bloqueio automático no CI está adiado até o fim da onda 2 da F0
-(ADR-87); até lá, os passos abaixo são obrigatórios na prática e conferidos na revisão.
+mudança, por menor que seja. O CI bloqueia a falta deles desde a R2 (ADR-87 cumprida); os passos abaixo valem para toda mudança.
 
 No mesmo PR da mudança:
 
@@ -182,8 +181,7 @@ parceiro ou pessoa:
 - Nada de segredo no código, no repo do tenant ou em log. Variável nova entra no `.env.example`.
 - Telefone, nome, endereço e dado de saúde nunca crus em log, evento de aprendizado ou trace.
 - Teste que precisa de banco leva o marcador `banco` e roda contra Postgres real no CI (ADR-83).
-- Testes de estrutura e de docs estão adiados (lista em `tests/conftest.py`, ADR-87); rode-os com
-  `FIZZIT_RODAR_ADIADOS=1 pytest` antes de PR que mexa em módulos, camadas ou docs gerados.
+- Os testes de estrutura e de docs rodam sempre (a lista de adiados de `tests/conftest.py` está vazia desde a R2, ADR-87); `pytest` sem variável roda tudo.
 - Toda regra nova entra com o teste dela no mesmo commit. Todo comportamento do agente entra com um
   caso de eval.
 
