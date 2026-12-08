@@ -43,6 +43,12 @@ def urls() -> Iterator[tuple[str, str]]:
         if os.environ.get("CI") == "true":
             pytest.fail(f"banco não responde no CI: {erro}")
         pytest.skip(f"banco não responde: {erro}")
+    for url in (app_url, admin_url):
+        banco = str(conninfo_to_dict(url).get("dbname", ""))
+        if not banco.endswith("_test"):
+            pytest.fail(
+                f"banco {banco!r} não termina em _test: recusado para não alterar papéis reais"
+            )
     info = conninfo_to_dict(app_url)
     papel, senha = str(info["user"]), str(info.get("password", ""))
     with admin:
