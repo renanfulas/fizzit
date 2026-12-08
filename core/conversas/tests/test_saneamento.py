@@ -11,7 +11,13 @@ import time
 
 import pytest
 
-from core.conversas.api import TipoDado, cnpj_valido, cpf_valido, sanear_texto
+from core.conversas.api import (
+    TipoDado,
+    cnpj_alfanumerico_valido,
+    cnpj_valido,
+    cpf_valido,
+    sanear_texto,
+)
 
 
 def _verificador(digitos: list[int], pesos: list[int]) -> int:
@@ -297,3 +303,153 @@ def test_validador_nao_levanta_com_digito_unicode(sufixo: str) -> None:
     assert isinstance(cpf_valido(montar_cpf() + sufixo), bool)
     assert isinstance(cnpj_valido(montar_cnpj() + sufixo), bool)
     assert montar_cpf() not in sanear_texto(montar_cpf() + sufixo).texto
+
+
+# Item 1 do issue #20: CNPJ alfanumérico (formato em vigor). Montado em tempo de execução.
+def montar_cnpj_alfa(raiz: str = "12ABC34501DE") -> str:
+    v = [ord(c) - 48 for c in raiz]
+    v.append(_verificador(v, [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]))
+    v.append(_verificador(v, [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]))
+    return raiz + str(v[12]) + str(v[13])
+
+
+def _com_verificador_errado(valor: str) -> str:
+    return valor[:-1] + str((int(valor[-1]) + 1) % 10)
+
+
+def test_cnpj_alfanumerico_montado_bate_com_o_validador() -> None:
+    puro = montar_cnpj_alfa()
+    assert cnpj_alfanumerico_valido(puro)
+    assert cnpj_alfanumerico_valido(formatar_cnpj(puro))
+    assert cnpj_alfanumerico_valido(puro.lower())
+    assert not cnpj_alfanumerico_valido(_com_verificador_errado(puro))
+    assert not cnpj_alfanumerico_valido(puro[:-1])
+    # com raiz numérica coincide com o validador do CNPJ numérico
+    assert cnpj_alfanumerico_valido(montar_cnpj()) and cnpj_valido(montar_cnpj())
+
+
+@pytest.mark.parametrize("raiz", ["12ABC34501DE", "AB1CD2EF3GH4", "ZZZZZZZZ0001", "ABCDEFGHIJKL"])
+def test_cnpj_alfanumerico_formatado_e_mascarado_sempre(raiz: str) -> None:
+    cnpj = formatar_cnpj(montar_cnpj_alfa(raiz))
+
+    # verificador errado também: com pontuação mascara sempre
+    for valor in (cnpj, _com_verificador_errado(cnpj)):
+        saneado = sanear_texto(f"cnpj {valor}, ok")
+        assert saneado.texto == "cnpj [cnpj], ok"
+        assert saneado.achados == {TipoDado.CNPJ: 1}
+
+
+@pytest.mark.parametrize("raiz", ["12ABC34501DE", "AB1CD2EF3GH4", "9ZZZZZZZZZZZ"])
+def test_cnpj_alfanumerico_sem_pontuacao_com_verificador_certo_e_mascarado(raiz: str) -> None:
+    for valor in (montar_cnpj_alfa(raiz), montar_cnpj_alfa(raiz).lower()):
+        saneado = sanear_texto(f"doc {valor}.")
+        assert saneado.texto == "doc [cnpj]."
+        assert saneado.achados == {TipoDado.CNPJ: 1}
+
+
+def test_cnpj_alfanumerico_sem_pontuacao_com_verificador_errado_passa() -> None:
+    errado = _com_verificador_errado(montar_cnpj_alfa())
+
+    assert sanear_texto(f"codigo {errado}").texto == f"codigo {errado}"
+
+
+@pytest.mark.parametrize(
+    "palavra",
+    [
+        "ABCDEFGHIJKLMN",
+        "abcdefghijklmn",
+        "ABCDEFGHIJKL12",
+        # raiz sem dígito: mesmo com verificador que fecharia, sem pontuação não é mascarado
+        montar_cnpj_alfa("ABCDEFGHIJKL"),
+    ],
+)
+def test_palavra_de_catorze_letras_e_raiz_sem_digito_passam(palavra: str) -> None:
+    assert sanear_texto(f"x {palavra} y").texto == f"x {palavra} y"
+
+
+def test_cnpj_alfanumerico_colado_em_letra_e_mascarado() -> None:
+    for cnpj in (montar_cnpj_alfa(), formatar_cnpj(montar_cnpj_alfa())):
+        assert sanear_texto(f"cnpj{cnpj}").texto == "cnpj[cnpj]"
+        assert sanear_texto(f"{cnpj}ok").texto == "[cnpj]ok"
+
+
+def test_cnpj_alfanumerico_rejeitado_volta_ao_telefone() -> None:
+    texto = "AB" + TELEFONE_PURO + "1"
+    assert not cnpj_alfanumerico_valido(texto)
+
+    saneado = sanear_texto(texto)
+
+    assert saneado.texto == "AB[telefone]"
+    assert saneado.achados == {TipoDado.TELEFONE: 1}
+
+
+def test_cnpj_alfanumerico_convive_com_as_outras_regras_e_e_idempotente() -> None:
+    texto = " ".join(
+        [formatar_cnpj(montar_cnpj_alfa()), montar_cnpj(), formatar_cpf(montar_cpf()), EMAIL]
+    )
+    saneado = sanear_texto(texto)
+
+    assert saneado.texto == "[cnpj] [cnpj] [cpf] [email]"
+    assert saneado.achados == {TipoDado.CNPJ: 2, TipoDado.CPF: 1, TipoDado.EMAIL: 1}
+    assert sanear_texto(saneado.texto).texto == saneado.texto
+
+
+def test_cnpj_alfanumerico_colado_a_email() -> None:
+    cnpj = formatar_cnpj(montar_cnpj_alfa())
+
+    assert sanear_texto(cnpj + "@example.com").texto == "[email]"
+    assert sanear_texto(cnpj + EMAIL).texto == "[cnpj][email]"
+
+
+# Item 3 do issue #20: e-mail inteiro, mesmo com parte local acima de 64 caracteres.
+@pytest.mark.parametrize(
+    "local",
+    ["a" * 65, "joao." * 30, "x" * 500, "1" * 65, "1" * 300, "ab" + "9" * 100, "a.b+c_d%e-" * 20],
+    ids=["65", "pontos", "500", "65-digitos", "300-digitos", "letras-e-digitos", "misto"],
+)
+def test_email_com_parte_local_longa_e_mascarado_inteiro(local: str) -> None:
+    saneado = sanear_texto(f"escreva para {local}@example.com agora")
+
+    assert saneado.texto == "escreva para [email] agora"
+    assert saneado.achados == {TipoDado.EMAIL: 1}
+
+
+def test_email_longo_com_dominio_de_varios_rotulos() -> None:
+    dominio = ".".join(["r" * 60] * 4 + ["com"])  # acima de 240 caracteres
+
+    assert sanear_texto("x" * 80 + "@" + dominio).texto == "[email]"
+
+
+def test_numero_colado_a_dominio_vira_email_e_nao_deixa_dominio() -> None:
+    assert sanear_texto(TELEFONE_PURO + "@example.com").texto == "[email]"
+    assert sanear_texto(f"{DDD} {PREFIXO} {FINAL}@example.com").texto == "[email]"
+
+
+def test_email_longo_nao_estende_alem_do_achado_anterior() -> None:
+    texto = f"{TELEFONE_PURO} {'a' * 100}@example.com"
+
+    assert sanear_texto(texto).texto == "[telefone] [email]"
+
+
+@pytest.mark.parametrize(
+    "modelo", ["{x}@example.com", "{x}", "{x}@", "{x}@@{x}", "{x}.@example.com"]
+)
+@pytest.mark.parametrize("simbolo", ["a", "1", "a1.", "1-"])
+def test_parte_local_enorme_termina_dentro_do_orcamento(modelo: str, simbolo: str) -> None:
+    texto = modelo.format(x=(simbolo * 200_000)[:200_000])
+
+    inicio = time.perf_counter()
+    saneado = sanear_texto(texto)
+
+    assert time.perf_counter() - inicio < ORCAMENTO_SEGUNDOS
+    if modelo.endswith("@example.com"):
+        assert "example" not in saneado.texto
+
+
+def test_candidatos_rejeitados_em_sequencia_sao_lineares() -> None:
+    texto = ("AB" + TELEFONE_PURO + "1 ") * 10_000 + "A1.B2C.3D4/E5F6-77 " * 5_000
+
+    inicio = time.perf_counter()
+    sanear_texto(texto)
+
+    assert time.perf_counter() - inicio < ORCAMENTO_SEGUNDOS

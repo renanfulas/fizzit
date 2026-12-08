@@ -18,7 +18,11 @@ regras somem os caracteres invisíveis de formato (Unicode `Cf`) e traços tipog
 As regras rodam numa só varredura com repetições limitadas: custo linear, resultado idempotente.
 Falsos positivos conhecidos (mascarar a mais é melhor que vazar): `R$ 12.345.678,90`, datas
 completas, CEP, código EAN, números de pedido longos e listas de números separados por vírgula.
-Nome, endereço e CNPJ alfanumérico (pendência da onda 3) não são detectados. Detalhes e limites no
+CNPJ alfanumérico (formato em vigor, ex.: `12.ABC.345/01DE-35`) também vira `[cnpj]`: com pontuação
+sempre; sem pontuação só com letra e dígito na raiz e verificadores certos, para não mascarar
+palavra de 14 letras. E-mail é mascarado inteiro mesmo com parte local acima de 64 caracteres (o
+achado é estendido para trás, em custo linear), e número colado a um `@dominio` vira só `[email]`.
+Nome e endereço não são detectados. Detalhes e limites no
 docstring de `dominio/saneamento.py`. Complementa o filtro de atributo de `observabilidade`, que
 não limpa texto livre.
 

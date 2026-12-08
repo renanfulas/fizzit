@@ -87,10 +87,10 @@ consumidor), nem a higiene de entrada do usuário (tamanho e caracteres de contr
 
 A revisão de segurança do PR da C0.1b endureceu o saneamento (custo linear, telefone colado em
 letra, separadores invisíveis, e-mail com acento, idempotência) e o divisor (sobreposição limitada a
-`tamanho // 2`, sem trecho contido no anterior). Ficou como pendência da onda 3, em `conversas`: o
-CNPJ alfanumérico do novo formato da Receita (ex.: `12.ABC.345/01DE-35`), que o saneamento ainda
-não reconhece; e decidir se o saneamento desce de camada caso `kernel`, `efeitos` ou
-`observabilidade` precisem dele.
+`tamanho // 2`, sem trecho contido no anterior). O CNPJ alfanumérico do formato em vigor
+(ex.: `12.ABC.345/01DE-35`) e o e-mail com parte local acima de 64 caracteres foram fechados depois
+(issue #20, itens 1 e 3). Fica como pendência da onda 3, em `conversas`, decidir se o saneamento
+desce de camada caso `kernel`, `efeitos` ou `observabilidade` precisem dele.
 
 Ficou para a onda 3: no `conhecimento`, carregadores, embeddings, lojas de busca e pipeline; em
 `conversas`, repositório, estado de sessão, resumo sem Redis, transcrição e handoff; e `entrada`,
