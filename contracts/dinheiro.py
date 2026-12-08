@@ -11,9 +11,10 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
 from contracts.classificacao import ClasseDeDado, classe
+from contracts.modelo import ModeloImutavel
 
 # Faixa de um bigint do Postgres: todo Money publicado cabe numa coluna bigint.
 CENTAVOS_MINIMO = -(2**63)
@@ -38,7 +39,7 @@ class MoedasDiferentes(ValueError):
         self.direita = direita
 
 
-class Money(BaseModel):
+class Money(ModeloImutavel):
     """Valor monetário imutável: centavos inteiros e moeda. Versão: v1.
 
     Garantias:
@@ -47,9 +48,9 @@ class Money(BaseModel):
     - Valor negativo é permitido (desconto, ajuste, estorno); o sinal é de quem monta o valor.
     - O valor cabe num bigint do Postgres; fora da faixa levanta ``ValidationError``.
     - Campos extras são rejeitados. Igualdade compara centavos e moeda.
+    - ``model_copy(update=...)`` e ``model_construct`` revalidam (``ModeloImutavel``): não há
+      caminho público para um ``Money`` com ``float``.
     """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
 
     centavos: Annotated[
         int,
