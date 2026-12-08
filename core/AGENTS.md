@@ -174,16 +174,20 @@ obrigatória; o detalhe e o porquê estão na ADR citada. System design e "onde 
   cru do OpenTelemetry, `record_exception`, `add_event` nem `update_name`. Nome do span em
   `[a-z0-9_.]`, sem dado do cliente (fora disso, `ValueError`). Atributo por lista de permissão:
   só chaves de `api.CHAVES_PERMITIDAS` (prefixo `fizzit.` e as convenções do OTel listadas), cada
-  uma com formato restrito (rótulo curto, id opaco ou UUID, inteiro de até 9 dígitos, float
-  pequeno, booleano); o resto é descartado. Chave nova entra na lista com formato e teste. Como
-  defesa em profundidade, valor com `@` ou oito dígitos seguidos é mascarado, salvo UUID válido em
-  chave de id e data ISO válida (`AAAA-MM-DD`).
-  Exceção grava só o tipo; `GeneratorExit` e `CancelledError` não marcam erro. Código de produção
-  do core não importa `opentelemetry.sdk` nem `opentelemetry.exporter` (teste em
+  uma com formato restrito (rótulo curto, id opaco ou UUID, inteiro de até 7 dígitos, float com
+  parte inteira de até 7 dígitos, status HTTP de 100 a 599, booleano); o resto é descartado. Chave
+  nova entra na lista com formato e teste. Como defesa em profundidade, texto com `@` ou oito
+  dígitos seguidos é mascarado, data inclusive (pode ser nascimento: não ponha data em id, rota nem
+  rótulo). Só há duas exceções: UUID canônico em chave de id e, em `gen_ai.request.model`, o
+  sufixo de data compacta do id de modelo (`claude-sonnet-4-5-20250929`, ano 2020 ou depois).
+  Exceção grava só o tipo; `GeneratorExit` e `CancelledError` não marcam erro. Fora de
+  `core/observabilidade/`, o core não importa `opentelemetry`; e nem lá o código de produção importa
+  `opentelemetry.sdk` ou `opentelemetry.exporter` (teste em
   `core/observabilidade/tests/test_fronteira_sdk.py`).
 - SDK e exportador OTLP só em `bootstrap/observabilidade.py` (`configurar_observabilidade`),
   ligados apenas com `OTEL_EXPORTER_OTLP_ENDPOINT` em `https` (http só em host local), com o
-  `ProcessadorSaneador` reaplicando o filtro antes do exportador. A amostragem na origem é só por
+  `ProcessadorSaneador` reaplicando o filtro antes do exportador e reconstruindo o escopo de
+  instrumentação só com nome e versão validados (sem `schema_url` nem atributos). A amostragem na origem é só por
   razão; guardar sempre erros e turnos com efeito (ADR-85) exige tail sampling no coletor.
   Langfuse segue desligado (ADR-94).
 - PITR desde a F0. Restore começa com efeitos e jornadas suspensos, reconcilia no provedor, reaplica
