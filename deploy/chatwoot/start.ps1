@@ -11,6 +11,13 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 if (-not (Test-Path ".env")) {
+    # Não associe credenciais novas a um volume existente: o Postgres conserva a senha original,
+    # então o .env gerado impediria a aplicação de se conectar.
+    docker volume inspect "fizzit-chatwoot-dev_chatwoot_postgres" *> $null
+    if ($LASTEXITCODE -eq 0) {
+        throw "Volume PostgreSQL existente detectado sem .env. Restaure o .env usado por essa instalação antes de iniciar; não gere credenciais novas para um banco persistente."
+    }
+
     $envText = Get-Content ".env.example" -Raw
     foreach ($name in @("SECRET_KEY_BASE", "POSTGRES_PASSWORD", "REDIS_PASSWORD")) {
         $bytes = New-Object byte[] 32

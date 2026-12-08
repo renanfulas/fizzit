@@ -12,14 +12,17 @@ Pré-requisito: Docker Desktop com Docker Compose v2 em execução. Na pasta `de
 ```
 
 O script cria `.env` na primeira execução com valores aleatórios para a chave Rails e as senhas locais,
-prepara o banco e inicia os serviços. `.env` não deve ser versionado. Crie a primeira conta pelo
-formulário de cadastro local. Para parar os serviços, use `docker compose down`; os volumes e a conta
-continuam guardados. Para apagar também os dados locais, use `docker compose down --volumes`.
+prepara o banco e inicia os serviços. Isso só ocorre se ainda não houver um volume PostgreSQL desta
+instalação. Se o volume existir e `.env` estiver ausente, o script para: restaure o `.env` original
+para reutilizar os dados. `.env` não deve ser versionado. Crie a primeira conta pelo formulário de
+cadastro local. Para parar os serviços, use `docker compose down`; os volumes e a conta continuam
+guardados. Para apagar também os dados locais, use `docker compose down --volumes` somente quando
+quiser descartar deliberadamente essa instalação.
 
 As variáveis e seus placeholders ficam em `.env.example`; credenciais reais de provedor nunca entram
 neste repositório. Não copie o exemplo diretamente para `.env`: o script rejeita os placeholders e
-gera valores aleatórios quando `.env` ainda não existe. Se editar `.env` manualmente, substitua os
-valores de exemplo antes de iniciar.
+gera valores aleatórios quando `.env` e o volume PostgreSQL ainda não existem. Se editar `.env`
+manualmente, substitua os valores de exemplo antes de iniciar.
 
 ## Inbox WhatsApp de teste
 
