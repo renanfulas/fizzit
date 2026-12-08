@@ -411,6 +411,8 @@ def test_pan_sobreposto_a_prefixo_numerico_nao_deixa_digitos_visiveis() -> None:
 def test_pan_nao_fica_em_memoria_arquivo_ou_replay(tmp_path: Path) -> None:
     pan = _pan_sintetico(16)
     formatado = "-".join(pan[indice : indice + 4] for indice in range(0, len(pan), 4))
+    assinatura = "assinatura-sintetica-do-ciclo"
+    url = f"https://sandbox.example.com/payments?sig={assinatura}"
     requisicao = {
         "dados": {"valor_externo": int(pan), "notas": [f"PAN {pan}", {"texto": formatado}]}
     }
@@ -419,10 +421,13 @@ def test_pan_nao_fica_em_memoria_arquivo_ou_replay(tmp_path: Path) -> None:
     cassete.registrar(
         contexto="pagamento-sandbox",
         metodo="POST",
-        url="https://sandbox.example.com/payments",
+        url=url,
         corpo_requisicao=requisicao,
         status=200,
-        cabecalhos={"Content-Type": "application/json"},
+        cabecalhos={
+            "Content-Type": "application/json",
+            "Location": f"https://sandbox.example.com/receipts?sig={assinatura}",
+        },
         corpo_resposta=resposta,
     )
 
@@ -430,18 +435,26 @@ def test_pan_nao_fica_em_memoria_arquivo_ou_replay(tmp_path: Path) -> None:
         [asdict(item) for item in cassete._respostas], ensure_ascii=False
     )
     assert pan not in objetos_armazenados
+    assert formatado not in objetos_armazenados
+    assert assinatura not in objetos_armazenados
     caminho = tmp_path / "payment.json"
     cassete.salvar(caminho)
-    assert pan not in caminho.read_text(encoding="utf-8")
+    json_salvo = caminho.read_text(encoding="utf-8")
+    assert pan not in json_salvo
+    assert formatado not in json_salvo
+    assert assinatura not in json_salvo
 
     replay = CasseteHTTP.abrir(caminho)
     gravada = replay.reproduzir(
         contexto="pagamento-sandbox",
         metodo="POST",
-        url="https://sandbox.example.com/payments",
+        url=url,
         corpo_requisicao=requisicao,
     )
-    assert pan not in json.dumps(asdict(gravada), ensure_ascii=False)
+    json_reproduzido = json.dumps(asdict(gravada), ensure_ascii=False)
+    assert pan not in json_reproduzido
+    assert formatado not in json_reproduzido
+    assert assinatura not in json_reproduzido
     assert "<redigido>" in json.dumps(gravada.corpo_requisicao, ensure_ascii=False)
     assert "<redigido>" in json.dumps(gravada.corpo_resposta, ensure_ascii=False)
 
