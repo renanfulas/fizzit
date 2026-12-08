@@ -60,6 +60,7 @@ CHAVES_RECUSADAS = [
     "access_token", "authorization", "secret", "senha", "password", "cookie", "api_key",
     "chave_pix", "wa_id", "clientecpf", "fizzit.cliente", "fizzit.telefone", "fizzit.texto",
     "fizzit.origem", "fizzit.contato", "fizzit.doc", "Fizzit.Canal", "fizzit.canal ", "",
+    "fizzit.pack", "fizzit.capacidade",  # domínio aberto (plugins): fora até ter lista fechada
 ]  # fmt: skip
 
 
@@ -140,10 +141,12 @@ def test_mascara_e_defesa_em_profundidade(chave: str, valor: str) -> None:
     ("chave", "valor"),
     [
         ("fizzit.canal", "whatsapp"),
-        ("fizzit.etapa", "proposta.revisao-2"),
+        ("fizzit.etapa", "proposta"),
         ("fizzit.etapa", "fechamento"),
         ("fizzit.tenant", "empresa-xxxx"),
-        ("fizzit.pedido_id", "ped_01hgw2xk7q"),
+        ("fizzit.tenant", "empresa-aaaa"),
+        ("fizzit.pedido_id", str(uuid.uuid4())),
+        ("gen_ai.operation.name", "chat"),
         ("http.route", "/webhooks/{canal}"),
         ("http.request.method", "POST"),
         ("http.response.status_code", 100),
@@ -181,6 +184,116 @@ def test_uuid_valido_em_chave_de_id_nunca_e_mascarado() -> None:
             assert api.sanitizar_atributos({"fizzit.conversa_id": valor}) == {
                 "fizzit.conversa_id": valor
             }
+
+
+# Segunda revisão, item 1: nome, endereço e texto curto do cliente cabiam em rótulo e em id.
+def _textos_curtos_do_cliente() -> list[str]:
+    return [
+        "maria" + "_souza",
+        "maria" + "-souza",
+        "joao" + ".silva",
+        "rua_das_flores" + "_123",
+        "rua-das-flores-" + "123",
+        "obrigado",
+        "quero" + "_pizza",
+        "cliente" + "teste",
+        "Maria" + " Souza",
+    ]
+
+
+CHAVES_DE_DOMINIO_FECHADO = [
+    "fizzit.canal", "fizzit.etapa", "fizzit.resultado", "fizzit.motivo", "fizzit.modulo",
+    "fizzit.operacao", "fizzit.provedor", "fizzit.modo", "fizzit.estado", "gen_ai.operation.name",
+]  # fmt: skip
+CHAVES_DE_ID = [
+    "fizzit.loja_id", "fizzit.conversa_id", "fizzit.turno_id", "fizzit.pedido_id",
+    "fizzit.rascunho_id", "fizzit.efeito_id", "fizzit.envelope_id",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("chave", CHAVES_DE_DOMINIO_FECHADO + CHAVES_DE_ID)
+@pytest.mark.parametrize("indice", range(len(_textos_curtos_do_cliente())))
+def test_texto_curto_do_cliente_nao_passa_em_rotulo_nem_id(chave: str, indice: int) -> None:
+    valor = _textos_curtos_do_cliente()[indice]
+    assert api.sanitizar_atributos({chave: valor}) in ({}, {chave: api.MASCARA}), (chave, valor)
+
+
+def test_chaves_de_rotulo_sao_todas_de_dominio_fechado() -> None:
+    fechadas = {c for c, f in api.CHAVES_PERMITIDAS.items() if f is api.Formato.ENUM}
+    assert fechadas == set(CHAVES_DE_DOMINIO_FECHADO) == set(api.VALORES_PERMITIDOS)
+    ids = {c for c, f in api.CHAVES_PERMITIDAS.items() if f is api.Formato.ID}
+    assert ids == set(CHAVES_DE_ID)
+
+
+@pytest.mark.parametrize("chave", CHAVES_DE_DOMINIO_FECHADO)
+def test_todo_valor_do_dominio_fechado_passa_e_e_seguro(chave: str) -> None:
+    valores = api.VALORES_PERMITIDOS[chave]
+    assert valores
+    for valor in valores:
+        assert not api.parece_pessoal(valor), valor
+        assert valor == valor.lower() and " " not in valor and len(valor) <= 32, valor
+        assert api.sanitizar_atributos({chave: valor}) == {chave: valor}
+
+
+def test_valor_de_um_dominio_nao_vale_em_outro() -> None:
+    assert api.sanitizar_atributos({"fizzit.canal": "proposta"}) == {}
+    assert api.sanitizar_atributos({"fizzit.etapa": "whatsapp"}) == {}
+
+
+# Segunda revisão, itens 1 e 2: id só UUID canônico de versão 4 ou 7 com variante RFC 4122.
+def _uuids_recusados() -> list[str]:
+    forjado = "00000000-0000-0000-0000-0" + "11" + "9" + "8765" + "4321"  # telefone nos dígitos
+    sem_versao = str(uuid.UUID(int=int("1198765432" + "1", 10)))
+    v1 = str(uuid.uuid1())
+    v3 = str(uuid.uuid3(uuid.NAMESPACE_DNS, "example.com"))
+    v5 = str(uuid.uuid5(uuid.NAMESPACE_DNS, "example.com"))
+    v4 = uuid.uuid4()
+    variante_errada = str(uuid.UUID(int=v4.int & ~(0x3 << 62)))  # variante NCS (0b00)
+    variante_ms = str(uuid.UUID(int=(v4.int & ~(0x3 << 62)) | (0x3 << 62)))  # Microsoft (0b11)
+    return [
+        forjado,
+        sem_versao,
+        str(uuid.UUID(int=0)),
+        v1,
+        v3,
+        v5,
+        variante_errada,
+        variante_ms,
+        str(v4).upper(),
+        v4.hex,
+        "{" + str(v4) + "}",
+        "urn:uuid:" + str(v4),
+        str(v4) + "0",
+    ]
+
+
+@pytest.mark.parametrize("chave", CHAVES_DE_ID)
+@pytest.mark.parametrize("indice", range(len(_uuids_recusados())))
+def test_id_fora_de_uuid_v4_ou_v7_nao_sai_cru(chave: str, indice: int) -> None:
+    valor = _uuids_recusados()[indice]
+    assert api.sanitizar_atributos({chave: valor}) in ({}, {chave: api.MASCARA}), (chave, valor)
+
+
+# `fizzit.tenant` aceita só o formato de id de conta (`[a-z0-9-]`, até 64); nunca texto livre.
+@pytest.mark.parametrize(
+    "valor",
+    [
+        "Maria" + " Souza",
+        "maria" + "_souza",
+        "joao" + ".silva",
+        "-empresa",
+        "empresa-",
+        "Empresa-xxxx",
+        "e" * 65,
+        "empresa--xxxx",
+        "",
+    ],
+)
+def test_tenant_fora_do_formato_de_id_de_conta_nao_passa(valor: str) -> None:
+    assert api.sanitizar_atributos({"fizzit.tenant": valor}) in (
+        {},
+        {"fizzit.tenant": api.MASCARA},
+    )
 
 
 # M-2: data em qualquer chave de texto (id, rota, rótulo) é tratada como possível nascimento.

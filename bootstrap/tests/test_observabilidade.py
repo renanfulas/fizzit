@@ -12,7 +12,8 @@ from pathlib import Path
 
 import pytest
 from opentelemetry.exporter.otlp.proto.common.trace_encoder import encode_spans
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.sdk.trace.sampling import ParentBased
 from opentelemetry.trace import Status, StatusCode
@@ -20,8 +21,11 @@ from opentelemetry.trace import Status, StatusCode
 from bootstrap.observabilidade import (
     ESCOPO_SUBSTITUTO,
     NOME_SUBSTITUTO,
+    SERVICO_PADRAO,
     configurar_observabilidade,
     parametros_otlp,
+    sanear_span,
+    validar_endpoint,
 )
 from core.observabilidade import api
 
@@ -233,6 +237,112 @@ def test_endpoint_https_ou_local_e_aceito(endpoint: str) -> None:
     )
     assert provedor is not None
     provedor.shutdown()
+
+
+# Segunda revisão, item 4: credencial na URL (fora do cofre, ADR-45) e caractere de controle ou
+# espaço, que o `urlsplit` remove em silêncio, são recusados antes de interpretar a URL.
+def _endpoints_recusados() -> list[str]:
+    senha = "troque" + "-aqui"
+    return [
+        "https://usuario:" + senha + "@coletor.example.com",
+        "https://usuario" + "@" + "coletor.example.com",
+        "https://:" + senha + "@coletor.example.com",
+        "https://@coletor.example.com",
+        "http://usuario:" + senha + "@localhost:4318",
+        "http://localhost:4318\n.evil.example.com",
+        "http://localhost:4318\r.evil.example.com",
+        "http://localhost:4318\t.evil.example.com",
+        "http://local\nhost:4318",
+        "https://coletor.example.com/v1 /traces",
+        "https://coletor.example.com/\x00",
+        "https://coletor.example.com/\x7f",
+        "https://coletor.example.com/\u200bv1",
+        "https://coletor.example.com/\u00a0v1",
+        "https://coletor.example.com/\u2028v1",
+        "http://localhost:abc",
+    ]
+
+
+@pytest.mark.parametrize(
+    "variavel", ["OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"]
+)
+@pytest.mark.parametrize("indice", range(len(_endpoints_recusados())))
+def test_endpoint_com_credencial_ou_caractere_de_controle_falha_sem_ecoar(
+    variavel: str, indice: int
+) -> None:
+    url = _endpoints_recusados()[indice]
+    ambiente = {"OTEL_EXPORTER_OTLP_ENDPOINT": "https://coletor.example.com", variavel: url}
+    with pytest.raises(ValueError) as erro:
+        configurar_observabilidade(ambiente, definir_global=False)
+    mensagem = str(erro.value)
+    assert variavel in mensagem
+    for trecho in ("troque", "usuario", "evil", "abc", "coletor"):
+        assert trecho not in mensagem, trecho
+
+
+def test_validar_endpoint_recusa_credencial_e_controle_diretamente() -> None:
+    for url in _endpoints_recusados():
+        with pytest.raises(ValueError):
+            validar_endpoint("X", url)
+
+
+# Segunda revisão, item 3: o resource é montado explícito, sem detectores nem ambiente, e saneado.
+def test_resource_ignora_ambiente_e_detectores(monkeypatch: pytest.MonkeyPatch) -> None:
+    pessoal = "cliente.telefone=" + TELEFONE + ",cliente.email=" + EMAIL
+    monkeypatch.setenv("OTEL_RESOURCE_ATTRIBUTES", pessoal)
+    monkeypatch.setenv("OTEL_EXPERIMENTAL_RESOURCE_DETECTORS", "process,os,host")
+    monkeypatch.setenv("OTEL_SERVICE_NAME", "cliente-" + TELEFONE)
+    memoria = InMemorySpanExporter()
+    provedor = configurar_observabilidade(
+        {
+            **ENDPOINT,
+            "OTEL_TRACES_SAMPLER_ARG": "1",
+            "OTEL_RESOURCE_ATTRIBUTES": pessoal,
+            "OTEL_EXPERIMENTAL_RESOURCE_DETECTORS": "process,os,host",
+        },
+        exportador=memoria,
+        definir_global=False,
+    )
+    assert provedor is not None
+    assert dict(provedor.resource.attributes) == {"service.name": SERVICO_PADRAO}
+    with provedor.get_tracer("teste").start_as_current_span("x"):
+        pass
+    provedor.force_flush()
+    provedor.shutdown()
+    (exportado,) = memoria.get_finished_spans()
+    assert dict(exportado.resource.attributes) == {"service.name": SERVICO_PADRAO}
+    payload = encode_spans([exportado]).SerializeToString()
+    for proibido in (TELEFONE, EMAIL, "example.com", "telefone", "process.", "command_line"):
+        assert proibido.encode() not in payload, proibido
+
+
+@pytest.mark.parametrize(
+    "servico", ["cliente-" + TELEFONE, EMAIL, "Maria" + " Souza", "x" * 80, "servico\n"]
+)
+def test_nome_de_servico_fora_do_formato_cai_no_padrao(servico: str) -> None:
+    provedor = configurar_observabilidade(
+        {**ENDPOINT, "OTEL_SERVICE_NAME": servico}, definir_global=False
+    )
+    assert provedor is not None
+    try:
+        assert dict(provedor.resource.attributes) == {"service.name": SERVICO_PADRAO}
+    finally:
+        provedor.shutdown()
+
+
+def test_saneador_troca_resource_de_span_de_outro_provedor() -> None:
+    sujo = Resource(
+        {
+            "service.name": "fizzit",
+            "process.command_line": "app --dsn postgres://u:" + "troque" + "-aqui@localhost/db",
+            "cliente.telefone": TELEFONE,
+        }
+    )
+    span = ReadableSpan(name="x", resource=sujo)
+    limpo = sanear_span(span)
+    assert dict(limpo.resource.attributes) == {"service.name": "fizzit"}
+    sem_nome = sanear_span(ReadableSpan(name="x", resource=Resource({"host.name": "maquina"})))
+    assert dict(sem_nome.resource.attributes) == {"service.name": SERVICO_PADRAO}
 
 
 def test_cabecalhos_e_certificado_vem_do_mapping_injetado() -> None:
