@@ -11,9 +11,17 @@ from __future__ import annotations
 from core.conversas.dominio.saneamento import (
     TextoSaneado,
     TipoDado,
+    cnpj_alfanumerico_valido,
     cnpj_valido,
     cpf_valido,
     sanear_texto,
 )
 
-__all__ = ["TextoSaneado", "TipoDado", "cnpj_valido", "cpf_valido", "sanear_texto"]
+__all__ = [
+    "TextoSaneado",
+    "TipoDado",
+    "cnpj_alfanumerico_valido",
+    "cnpj_valido",
+    "cpf_valido",
+    "sanear_texto",
+]
