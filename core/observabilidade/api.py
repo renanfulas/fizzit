@@ -5,13 +5,23 @@ Outros módulos do core importam só daqui, e só se estiverem numa camada acima
 Usa apenas a API do OpenTelemetry (ADR-85): sem SDK configurado pelo `bootstrap/`, os spans não
 gravam nada e nenhuma chamada daqui falha. Atributo nunca leva dado pessoal, por lista de
 permissão: só passa chave de `CHAVES_PERMITIDAS`, e o valor precisa caber no formato restrito da
-chave (rótulo curto, id opaco, número de até 7 dígitos na parte inteira, booleano). Todo o resto é
-descartado. Como defesa em profundidade, valor de texto que tenha `@` ou oito dígitos ou mais
-seguidos (separados ou não por espaço, `.`, `-`, `/`, `_`, `+`, parênteses) é mascarado, data
-inclusive (pode ser nascimento). Só há duas exceções: UUID canônico em chave de id e o sufixo de
-data compacta (`-AAAAMMDD`, ano 2020 ou depois) de id de modelo em `gen_ai.request.model`. O span só
-é exposto pelo invólucro `SpanSeguro`, que não deixa gravar evento, exceção nem renomear. Mensagem
-de exceção não vai ao span, só o tipo.
+chave. Texto de domínio (canal, etapa, resultado, motivo, estado...) só passa se estiver na lista
+fechada da chave em `VALORES_PERMITIDOS`; id só como UUID canônico em minúsculas, versão 4 ou 7 e
+variante RFC 4122; `fizzit.tenant` só no formato de id de conta. Números têm até 7 dígitos na parte
+inteira. Todo o resto é descartado. Como defesa em profundidade, texto que tenha `@` ou oito
+dígitos ou mais seguidos (separados ou não por espaço, `.`, `-`, `/`, `_`, `+`, parênteses) sai
+como `MASCARA`, data inclusive (pode ser nascimento), para sinalizar a tentativa. Só há duas
+exceções: UUID v4/v7 em chave de id e o sufixo de data compacta (`-AAAAMMDD`, ano 2020 ou depois)
+de id de modelo em `gen_ai.request.model`.
+
+Limite conhecido de `fizzit.tenant`: o formato de id de conta (`[a-z0-9]` em grupos separados por
+`-`, até 64) não distingue `empresa-xxxx` de um nome de pessoa escrito como id (`maria-souza`).
+O filtro só garante que não passa texto livre (espaço, maiúscula, `_`, `.`, acento); quem cria a
+conta no plano de controle não pode usar nome de pessoa no id. Limite parecido vale para
+`http.route` (modelo de rota) e `gen_ai.request.model`, que seguem formato, não lista fechada.
+
+O span só é exposto pelo invólucro `SpanSeguro`, que não deixa gravar evento, exceção nem
+renomear. Mensagem de exceção não vai ao span, só o tipo.
 """
 
 from __future__ import annotations
@@ -37,8 +47,9 @@ AtributoValor = str | bool | int | float
 class Formato(Enum):
     """Formato que o valor de uma chave permitida precisa ter."""
 
-    ROTULO = "rotulo"  # texto curto em minúsculas: a-z, 0-9, `_`, `.`, `-`, começando por letra
-    ID = "id"  # UUID canônico ou id opaco curto em minúsculas
+    ENUM = "enum"  # valor da lista fechada da chave em `VALORES_PERMITIDOS`
+    ID = "id"  # UUID canônico em minúsculas, versão 4 ou 7, variante RFC 4122
+    CONTA = "conta"  # id de conta: `[a-z0-9]+(-[a-z0-9]+)*`, até 64 caracteres
     INTEIRO = "inteiro"  # int com no máximo 7 dígitos
     NUMERO = "numero"  # INTEIRO ou float finito com parte inteira de no máximo 7 dígitos
     BOOLEANO = "booleano"
@@ -50,20 +61,19 @@ class Formato(Enum):
 
 
 # Lista fechada. Chave nova entra aqui, com formato e teste, depois de conferir que não carrega dado
-# pessoal nem credencial. Chave fora da lista é descartada em silêncio.
+# pessoal nem credencial. Chave fora da lista é descartada em silêncio. `fizzit.pack` e
+# `fizzit.capacidade` ficam fora: o domínio é aberto (vem dos plugins); só entram com lista fechada.
 CHAVES_PERMITIDAS: Mapping[str, Formato] = {
-    # Contexto do turno e da operação
-    "fizzit.canal": Formato.ROTULO,
-    "fizzit.etapa": Formato.ROTULO,
-    "fizzit.resultado": Formato.ROTULO,
-    "fizzit.motivo": Formato.ROTULO,
-    "fizzit.modulo": Formato.ROTULO,
-    "fizzit.operacao": Formato.ROTULO,
-    "fizzit.provedor": Formato.ROTULO,
-    "fizzit.pack": Formato.ROTULO,
-    "fizzit.capacidade": Formato.ROTULO,
-    "fizzit.modo": Formato.ROTULO,
-    "fizzit.estado": Formato.ROTULO,
+    # Contexto do turno e da operação (domínio fechado, valores em `VALORES_PERMITIDOS`)
+    "fizzit.canal": Formato.ENUM,
+    "fizzit.etapa": Formato.ENUM,
+    "fizzit.resultado": Formato.ENUM,
+    "fizzit.motivo": Formato.ENUM,
+    "fizzit.modulo": Formato.ENUM,
+    "fizzit.operacao": Formato.ENUM,
+    "fizzit.provedor": Formato.ENUM,
+    "fizzit.modo": Formato.ENUM,
+    "fizzit.estado": Formato.ENUM,
     "fizzit.ok": Formato.BOOLEANO,
     "fizzit.repetido": Formato.BOOLEANO,
     "fizzit.itens": Formato.INTEIRO,
@@ -71,8 +81,8 @@ CHAVES_PERMITIDAS: Mapping[str, Formato] = {
     "fizzit.revisao": Formato.INTEIRO,
     "fizzit.versao": Formato.INTEIRO,
     "fizzit.duracao_ms": Formato.NUMERO,
-    # Ids opacos (nunca telefone, e-mail ou documento)
-    "fizzit.tenant": Formato.ID,
+    # Conta e ids opacos (nunca telefone, e-mail, documento ou nome)
+    "fizzit.tenant": Formato.CONTA,
     "fizzit.loja_id": Formato.ID,
     "fizzit.conversa_id": Formato.ID,
     "fizzit.turno_id": Formato.ID,
@@ -85,15 +95,62 @@ CHAVES_PERMITIDAS: Mapping[str, Formato] = {
     "http.request.method": Formato.METODO_HTTP,
     "http.response.status_code": Formato.STATUS_HTTP,
     "http.route": Formato.ROTA,
-    "gen_ai.operation.name": Formato.ROTULO,
+    "gen_ai.operation.name": Formato.ENUM,
     "gen_ai.request.model": Formato.MODELO,
     "gen_ai.usage.input_tokens": Formato.INTEIRO,
     "gen_ai.usage.output_tokens": Formato.INTEIRO,
 }
 
+# Valores aceitos por chave de domínio fechado. Ponto de partida: canais (ADR-07), etapas e estados
+# do turno, do pedido, da conversa e da outbox descritos no guia e nas ADRs, módulos da ADR-78,
+# fornecedores públicos e `gen_ai.operation.name` da convenção do OTel. Valor novo entra aqui, com
+# teste; valor fora da lista é descartado (ou mascarado, se parecer dado pessoal).
+VALORES_PERMITIDOS: Mapping[str, frozenset[str]] = {
+    "fizzit.canal": frozenset({"whatsapp", "site", "instagram", "api", "equipe"}),
+    "fizzit.etapa": frozenset({
+        "entrada", "quarentena", "claim", "contexto", "modelo", "tool", "proposta", "aplicacao",
+        "confirmacao", "fechamento", "aceite", "pagamento", "preparo", "envio", "outbox",
+        "handoff", "reconciliacao", "restore", "exclusao",
+    }),
+    "fizzit.resultado": frozenset({
+        "ok", "erro", "recusado", "repetido", "ignorado", "expirado", "cancelado", "handoff",
+        "quarentena", "tempo_esgotado", "sem_llm",
+    }),
+    "fizzit.motivo": frozenset({
+        "duplicado", "limite", "assinatura_invalida", "formato_invalido", "conta_divergente",
+        "sem_autorizacao", "cracha_revogado", "revisao_vencida", "versao_vencida",
+        "estado_incompativel", "aguardando_humano", "pagamento_pendente", "aceite_pendente",
+        "expirado", "cancelado", "tempo_esgotado", "provedor_indisponivel", "sem_orcamento",
+        "modelo_indisponivel", "erro_de_pack", "sem_estoque", "fora_do_horario",
+    }),
+    "fizzit.modulo": frozenset({
+        "base", "observabilidade", "organizacao", "configuracao", "autorizacao", "contatos",
+        "catalogo", "conhecimento", "recursos", "midia", "entrada", "envio", "efeitos",
+        "pagamentos", "kernel", "conversas", "agente",
+    }),
+    "fizzit.operacao": frozenset({
+        "receber", "consultar", "gravar", "enviar", "confirmar", "cancelar", "aceitar", "cobrar",
+        "estornar", "reconciliar", "iniciar_preparo", "despachar", "agendar", "publicar",
+        "assumir", "devolver",
+    }),
+    "fizzit.provedor": frozenset({
+        "meta", "chatwoot", "mercado_pago", "uber", "ifood", "google", "anthropic", "fake",
+    }),
+    "fizzit.modo": frozenset({"llm", "sem_llm", "humano"}),
+    "fizzit.estado": frozenset({
+        "rascunho", "aguardando_confirmacao", "confirmado", "aguardando_aceite", "aceito",
+        "aguardando_pagamento", "pago", "em_preparo", "pronto", "saiu_para_entrega", "entregue",
+        "cancelado", "expirado", "recusado", "estornado", "com_bot", "aguardando_humano",
+        "com_humano", "pendente", "enviado", "falhou", "quarentena",
+    }),
+    "gen_ai.operation.name": frozenset({
+        "chat", "text_completion", "generate_content", "embeddings", "execute_tool",
+    }),
+}  # fmt: skip
+
 _NOME_SPAN = re.compile(r"[a-z0-9_.]{1,64}")
-_ROTULO = re.compile(r"[a-z][a-z0-9_.\-]{0,31}")
-_ID_OPACO = re.compile(r"[a-z0-9][a-z0-9_\-]{0,63}")
+_CONTA = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+_MAX_CONTA = 64
 _TIPO_ERRO = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 _ROTA = re.compile(r"/[a-z0-9_/{}.\-]{0,63}")
 # Segmentos em minúsculas separados por `-` ou `.`; a data compacta, se houver, é o último segmento.
@@ -101,8 +158,6 @@ _MODELO = re.compile(r"(?P<nome>[a-z][a-z0-9]*(?:[.\-][a-z0-9]+)*?)(?:-(?P<data>
 _MAX_MODELO = 64
 _ANO_MINIMO_MODELO = 2020
 _PADROES = {
-    Formato.ROTULO: _ROTULO,
-    Formato.ID: _ID_OPACO,
     Formato.TIPO_ERRO: _TIPO_ERRO,
     Formato.ROTA: _ROTA,
 }
@@ -140,11 +195,32 @@ def _id_de_modelo(valor: str) -> AtributoValor | None:
     return MASCARA if parece_pessoal(valor) else valor
 
 
-def _uuid_canonico(valor: str) -> bool:
+_VERSOES_UUID = frozenset({4, 7})
+
+
+def _uuid_aceito(valor: str) -> bool:
+    """UUID canônico em minúsculas, versão 4 ou 7, variante RFC 4122.
+
+    Os bits fixos de versão e variante barram o UUID forjado só com dígitos (`0000...-0119...`).
+    """
     try:
-        return str(uuid.UUID(valor)) == valor
+        lido = uuid.UUID(valor)
     except ValueError:
         return False
+    return str(lido) == valor and lido.variant == uuid.RFC_4122 and lido.version in _VERSOES_UUID
+
+
+def _texto_no_formato(formato: Formato, chave: str, valor: str) -> bool:
+    if formato is Formato.ENUM:
+        return valor in VALORES_PERMITIDOS.get(chave, frozenset())
+    if formato is Formato.ID:
+        return _uuid_aceito(valor)
+    if formato is Formato.CONTA:
+        return len(valor) <= _MAX_CONTA and bool(_CONTA.fullmatch(valor))
+    if formato is Formato.METODO_HTTP:
+        return valor in _METODOS_HTTP
+    padrao = _PADROES.get(formato)
+    return padrao is not None and bool(padrao.fullmatch(valor))
 
 
 def _inteiro_pequeno(valor: object) -> int | None:
@@ -159,7 +235,7 @@ def _float_pequeno(valor: float) -> float | None:
     return None
 
 
-def _valor_seguro(formato: Formato, valor: object) -> AtributoValor | None:
+def _valor_seguro(formato: Formato, chave: str, valor: object) -> AtributoValor | None:
     """Devolve o valor aceito, `MASCARA` ou `None` (descartar)."""
     if formato is Formato.BOOLEANO:
         return valor if isinstance(valor, bool) else None
@@ -174,15 +250,13 @@ def _valor_seguro(formato: Formato, valor: object) -> AtributoValor | None:
         return _inteiro_pequeno(valor)
     if not isinstance(valor, str):
         return None
-    if formato is Formato.METODO_HTTP:
-        return valor if valor in _METODOS_HTTP else None
     if formato is Formato.MODELO:
         return _id_de_modelo(valor)
-    if formato is Formato.ID and _uuid_canonico(valor):
-        return valor
-    if not _PADROES[formato].fullmatch(valor):
-        return None
-    return MASCARA if parece_pessoal(valor) else valor
+    if formato is Formato.ID and _uuid_aceito(valor):
+        return valor  # UUID v4/v7 aleatório pode ter oito dígitos seguidos: não mascarar
+    if parece_pessoal(valor):
+        return MASCARA
+    return valor if _texto_no_formato(formato, chave, valor) else None
 
 
 def sanitizar_atributos(atributos: Mapping[str, object]) -> dict[str, AtributoValor]:
@@ -192,7 +266,7 @@ def sanitizar_atributos(atributos: Mapping[str, object]) -> dict[str, AtributoVa
         formato = CHAVES_PERMITIDAS.get(chave)
         if formato is None:
             continue
-        aceito = _valor_seguro(formato, valor)
+        aceito = _valor_seguro(formato, chave, valor)
         if aceito is not None:
             seguros[chave] = aceito
     return seguros
