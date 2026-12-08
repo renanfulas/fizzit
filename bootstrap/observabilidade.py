@@ -6,8 +6,9 @@ está adiado e desligado (ADR-94): nada aqui envia conteúdo de prompt ou respos
 
 Defesa em profundidade: todo span passa por `ProcessadorSaneador` antes do exportador, que reaplica
 a lista de permissão de atributos do core, troca nome de span fora do padrão, remove eventos
-`exception` e a descrição do status. Isso cobre spans abertos por bibliotecas de terceiros, que não
-passam pelo `SpanSeguro`.
+`exception` e a descrição do status, e reconstrói o escopo de instrumentação só com nome e versão
+validados (sem `schema_url` nem atributos do escopo). Isso cobre spans abertos por bibliotecas de
+terceiros, que não passam pelo `SpanSeguro`.
 
 Endpoint OTLP só com `https`, exceto `localhost`, `127.0.0.1` e `::1`; fora disso a partida falha.
 Endpoint, cabeçalhos e certificados vêm do mesmo mapping de ambiente (`ambiente`). Limite do
@@ -21,6 +22,7 @@ sempre erros e turnos com efeito (ADR-85) exige tail sampling no coletor, fora d
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
@@ -38,14 +40,18 @@ from opentelemetry.sdk.trace import (
 )
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SimpleSpanProcessor, SpanExporter
 from opentelemetry.sdk.trace.sampling import ParentBased, TraceIdRatioBased
+from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 from opentelemetry.trace import Link, Status
 from opentelemetry.util.re import parse_env_headers
 
-from core.observabilidade.api import nome_de_span_valido, sanitizar_atributos
+from core.observabilidade.api import nome_de_span_valido, parece_pessoal, sanitizar_atributos
 
 SERVICO_PADRAO = "fizzit"
 AMOSTRAGEM_PADRAO = 0.1
 NOME_SUBSTITUTO = "span_saneado"
+ESCOPO_SUBSTITUTO = "escopo_saneado"
+_NOME_ESCOPO = re.compile(r"[A-Za-z0-9_.\-]{1,128}")
+_VERSAO_ESCOPO = re.compile(r"[A-Za-z0-9_.+\-]{1,32}")
 HOSTS_LOCAIS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
@@ -100,6 +106,19 @@ def parametros_otlp(ambiente: Mapping[str, str]) -> dict[str, Any]:
     }
 
 
+def sanear_escopo(escopo: InstrumentationScope | None) -> InstrumentationScope | None:
+    """Escopo novo só com nome e versão validados; `schema_url` e atributos nunca saem."""
+    if escopo is None:
+        return None
+    nome = escopo.name
+    if not (_NOME_ESCOPO.fullmatch(nome) and not parece_pessoal(nome)):
+        nome = ESCOPO_SUBSTITUTO
+    versao = escopo.version
+    if versao is not None and not (_VERSAO_ESCOPO.fullmatch(versao) and not parece_pessoal(versao)):
+        versao = None
+    return InstrumentationScope(nome, versao)
+
+
 def sanear_span(span: ReadableSpan) -> ReadableSpan:
     """Cópia do span só com o que pode sair: nome válido, atributos permitidos, sem exceção."""
     eventos = tuple(
@@ -122,7 +141,7 @@ def sanear_span(span: ReadableSpan) -> ReadableSpan:
         status=Status(span.status.status_code),
         start_time=span.start_time,
         end_time=span.end_time,
-        instrumentation_scope=span.instrumentation_scope,
+        instrumentation_scope=sanear_escopo(span.instrumentation_scope),
     )
 
 

@@ -11,12 +11,14 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from opentelemetry.exporter.otlp.proto.common.trace_encoder import encode_spans
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.sdk.trace.sampling import ParentBased
 from opentelemetry.trace import Status, StatusCode
 
 from bootstrap.observabilidade import (
+    ESCOPO_SUBSTITUTO,
     NOME_SUBSTITUTO,
     configurar_observabilidade,
     parametros_otlp,
@@ -124,6 +126,74 @@ def test_span_do_core_passa_pelo_saneador_sem_perder_o_que_e_permitido() -> None
     provedor.shutdown()
     assert exportado.name == "turno"
     assert dict(exportado.attributes or {}) == {"fizzit.canal": "whatsapp", "fizzit.itens": 3}
+
+
+# B-1: o escopo de instrumentação de terceiros sai só com nome e versão validados.
+def _exportar_com_tracer(nome: str, versao: str | None, **extras: object) -> InMemorySpanExporter:
+    memoria = InMemorySpanExporter()
+    provedor = configurar_observabilidade(
+        {**ENDPOINT, "OTEL_TRACES_SAMPLER_ARG": "1"}, exportador=memoria, definir_global=False
+    )
+    assert provedor is not None
+    tracer = provedor.get_tracer(nome, versao, **extras)  # type: ignore[arg-type]
+    with tracer.start_as_current_span("x"):
+        pass
+    provedor.force_flush()
+    provedor.shutdown()
+    return memoria
+
+
+def test_escopo_de_terceiro_sai_sem_schema_url_nem_atributos() -> None:
+    schema = "https://exemplo/" + EMAIL
+    memoria = _exportar_com_tracer(
+        "lib.terceiro", "1.0", schema_url=schema, attributes={"telefone": TELEFONE}
+    )
+    (exportado,) = memoria.get_finished_spans()
+    escopo = exportado.instrumentation_scope
+    assert escopo is not None
+    assert (escopo.name, escopo.version) == ("lib.terceiro", "1.0")
+    assert not escopo.schema_url
+    assert not dict(escopo.attributes or {})
+    payload = encode_spans([exportado]).SerializeToString()
+    for proibido in (TELEFONE, EMAIL, "example.com", "exemplo", "telefone"):
+        assert proibido.encode() not in payload, proibido
+    assert b"lib.terceiro" in payload
+
+
+@pytest.mark.parametrize(
+    ("nome", "versao"),
+    [
+        ("lib " + EMAIL, "1.0"),
+        ("lib." + TELEFONE, "1.0"),
+        ("x" * 200, "1.0"),
+        ("lib.terceiro", TELEFONE),
+        ("lib.terceiro", EMAIL),
+    ],
+)
+def test_escopo_com_dado_pessoal_no_nome_ou_versao_e_trocado(nome: str, versao: str) -> None:
+    memoria = _exportar_com_tracer(nome, versao)
+    (exportado,) = memoria.get_finished_spans()
+    escopo = exportado.instrumentation_scope
+    assert escopo is not None
+    assert escopo.name in ("lib.terceiro", ESCOPO_SUBSTITUTO)
+    payload = encode_spans([exportado]).SerializeToString()
+    for proibido in (TELEFONE, EMAIL, "example.com"):
+        assert proibido.encode() not in payload, proibido
+
+
+def test_escopo_do_core_sai_com_o_nome_do_instrumento() -> None:
+    memoria = InMemorySpanExporter()
+    provedor = configurar_observabilidade(
+        {**ENDPOINT, "OTEL_TRACES_SAMPLER_ARG": "1"}, exportador=memoria, definir_global=False
+    )
+    assert provedor is not None
+    with api.iniciar_span("turno", provedor=provedor):
+        pass
+    provedor.force_flush()
+    provedor.shutdown()
+    (exportado,) = memoria.get_finished_spans()
+    assert exportado.instrumentation_scope is not None
+    assert exportado.instrumentation_scope.name == api.NOME_DO_INSTRUMENTO
 
 
 # M1: só https fora de host local; parâmetros do mesmo mapping.

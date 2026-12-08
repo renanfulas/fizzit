@@ -5,11 +5,13 @@ Outros módulos do core importam só daqui, e só se estiverem numa camada acima
 Usa apenas a API do OpenTelemetry (ADR-85): sem SDK configurado pelo `bootstrap/`, os spans não
 gravam nada e nenhuma chamada daqui falha. Atributo nunca leva dado pessoal, por lista de
 permissão: só passa chave de `CHAVES_PERMITIDAS`, e o valor precisa caber no formato restrito da
-chave (rótulo curto, id opaco, número pequeno, booleano). Todo o resto é descartado. Como defesa em
-profundidade, valor que tenha `@` ou oito dígitos ou mais seguidos (separados ou não por espaço,
-`.`, `-`, `/`, `_`, `+`, parênteses) é mascarado, exceto UUID válido em chave de id e data ISO
-válida (`AAAA-MM-DD`) isolada de outros dígitos. O span só é exposto pelo invólucro `SpanSeguro`,
-que não deixa gravar evento, exceção nem renomear. Mensagem de exceção não vai ao span, só o tipo.
+chave (rótulo curto, id opaco, número de até 7 dígitos na parte inteira, booleano). Todo o resto é
+descartado. Como defesa em profundidade, valor de texto que tenha `@` ou oito dígitos ou mais
+seguidos (separados ou não por espaço, `.`, `-`, `/`, `_`, `+`, parênteses) é mascarado, data
+inclusive (pode ser nascimento). Só há duas exceções: UUID canônico em chave de id e o sufixo de
+data compacta (`-AAAAMMDD`, ano 2020 ou depois) de id de modelo em `gen_ai.request.model`. O span só
+é exposto pelo invólucro `SpanSeguro`, que não deixa gravar evento, exceção nem renomear. Mensagem
+de exceção não vai ao span, só o tipo.
 """
 
 from __future__ import annotations
@@ -37,11 +39,13 @@ class Formato(Enum):
 
     ROTULO = "rotulo"  # texto curto em minúsculas: a-z, 0-9, `_`, `.`, `-`, começando por letra
     ID = "id"  # UUID canônico ou id opaco curto em minúsculas
-    INTEIRO = "inteiro"  # int com no máximo 9 dígitos
-    NUMERO = "numero"  # INTEIRO ou float finito com |x| <= 1e6
+    INTEIRO = "inteiro"  # int com no máximo 7 dígitos
+    NUMERO = "numero"  # INTEIRO ou float finito com parte inteira de no máximo 7 dígitos
     BOOLEANO = "booleano"
     TIPO_ERRO = "tipo_erro"  # nome de classe de exceção
     METODO_HTTP = "metodo_http"
+    STATUS_HTTP = "status_http"  # int de 100 a 599
+    MODELO = "modelo"  # id de modelo, com sufixo opcional de data compacta (`-AAAAMMDD`)
     ROTA = "rota"  # modelo de rota (`/webhooks/{canal}`), nunca a URL com parâmetros
 
 
@@ -79,10 +83,10 @@ CHAVES_PERMITIDAS: Mapping[str, Formato] = {
     # Convenções semânticas do OpenTelemetry necessárias
     "error.type": Formato.TIPO_ERRO,
     "http.request.method": Formato.METODO_HTTP,
-    "http.response.status_code": Formato.INTEIRO,
+    "http.response.status_code": Formato.STATUS_HTTP,
     "http.route": Formato.ROTA,
     "gen_ai.operation.name": Formato.ROTULO,
-    "gen_ai.request.model": Formato.ROTULO,
+    "gen_ai.request.model": Formato.MODELO,
     "gen_ai.usage.input_tokens": Formato.INTEIRO,
     "gen_ai.usage.output_tokens": Formato.INTEIRO,
 }
@@ -92,6 +96,10 @@ _ROTULO = re.compile(r"[a-z][a-z0-9_.\-]{0,31}")
 _ID_OPACO = re.compile(r"[a-z0-9][a-z0-9_\-]{0,63}")
 _TIPO_ERRO = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 _ROTA = re.compile(r"/[a-z0-9_/{}.\-]{0,63}")
+# Segmentos em minúsculas separados por `-` ou `.`; a data compacta, se houver, é o último segmento.
+_MODELO = re.compile(r"(?P<nome>[a-z][a-z0-9]*(?:[.\-][a-z0-9]+)*?)(?:-(?P<data>\d{8}))?")
+_MAX_MODELO = 64
+_ANO_MINIMO_MODELO = 2020
 _PADROES = {
     Formato.ROTULO: _ROTULO,
     Formato.ID: _ID_OPACO,
@@ -99,29 +107,37 @@ _PADROES = {
     Formato.ROTA: _ROTA,
 }
 _METODOS_HTTP = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "_OTHER"})
-_MAX_INTEIRO = 999_999_999
-_MAX_FLOAT = 1e6
+_MAX_INTEIRO = 9_999_999  # 8 dígitos já cabem telefone fixo, CEP e data compacta
+_STATUS_HTTP = range(100, 600)
 
 # Defesa em profundidade: `@` (e-mail), ou 8 dígitos ou mais separados só por espaço e pontuação
-# comum (telefone, CPF, CNPJ, CEP, RG). Data ISO válida (`AAAA-MM-DD`), isolada de outros
-# dígitos, sai da conta antes; data inválida ou colada a dígitos continua mascarada.
+# comum (telefone, CPF, CNPJ, CEP, RG, data). Não há isenção para data: pode ser nascimento.
 _DIGITOS = re.compile(r"\d(?:[\s().\-/_+]*\d){7,}")
-_DATA_ISO = re.compile(r"(?<!\d)(?<!\d[\s().\-/_+])(\d{4})-(\d{2})-(\d{2})(?![\s().\-/_+]?\d)")
 
 
-def _sem_datas_iso(valor: str) -> str:
-    def trocar(achado: re.Match[str]) -> str:
-        try:
-            date(*(int(parte) for parte in achado.groups()))
-        except ValueError:
-            return achado.group(0)
-        return "|"
-
-    return _DATA_ISO.sub(trocar, valor)
+def parece_pessoal(valor: str) -> bool:
+    """Texto com `@` ou oito dígitos ou mais seguidos, separados ou não por pontuação comum."""
+    return "@" in valor or bool(_DIGITOS.search(valor))
 
 
-def _parece_pessoal(valor: str) -> bool:
-    return "@" in valor or bool(_DIGITOS.search(_sem_datas_iso(valor)))
+def _data_de_modelo(compacta: str) -> bool:
+    try:
+        data = date(int(compacta[:4]), int(compacta[4:6]), int(compacta[6:]))
+    except ValueError:
+        return False
+    return data.year >= _ANO_MINIMO_MODELO
+
+
+def _id_de_modelo(valor: str) -> AtributoValor | None:
+    if len(valor) > _MAX_MODELO:
+        return None
+    achado = _MODELO.fullmatch(valor)
+    if achado is None:
+        return None
+    nome, data = achado.group("nome"), achado.group("data")
+    if data is not None and _data_de_modelo(data):
+        return MASCARA if parece_pessoal(nome) else valor
+    return MASCARA if parece_pessoal(valor) else valor
 
 
 def _uuid_canonico(valor: str) -> bool:
@@ -137,25 +153,36 @@ def _inteiro_pequeno(valor: object) -> int | None:
     return None
 
 
+def _float_pequeno(valor: float) -> float | None:
+    if math.isfinite(valor) and abs(math.trunc(valor)) <= _MAX_INTEIRO:
+        return valor
+    return None
+
+
 def _valor_seguro(formato: Formato, valor: object) -> AtributoValor | None:
     """Devolve o valor aceito, `MASCARA` ou `None` (descartar)."""
     if formato is Formato.BOOLEANO:
         return valor if isinstance(valor, bool) else None
     if formato is Formato.INTEIRO:
         return _inteiro_pequeno(valor)
+    if formato is Formato.STATUS_HTTP:
+        inteiro = _inteiro_pequeno(valor)
+        return inteiro if inteiro is not None and inteiro in _STATUS_HTTP else None
     if formato is Formato.NUMERO:
         if isinstance(valor, float):
-            return valor if math.isfinite(valor) and abs(valor) <= _MAX_FLOAT else None
+            return _float_pequeno(valor)
         return _inteiro_pequeno(valor)
     if not isinstance(valor, str):
         return None
     if formato is Formato.METODO_HTTP:
         return valor if valor in _METODOS_HTTP else None
+    if formato is Formato.MODELO:
+        return _id_de_modelo(valor)
     if formato is Formato.ID and _uuid_canonico(valor):
         return valor
     if not _PADROES[formato].fullmatch(valor):
         return None
-    return MASCARA if _parece_pessoal(valor) else valor
+    return MASCARA if parece_pessoal(valor) else valor
 
 
 def sanitizar_atributos(atributos: Mapping[str, object]) -> dict[str, AtributoValor]:
@@ -173,7 +200,7 @@ def sanitizar_atributos(atributos: Mapping[str, object]) -> dict[str, AtributoVa
 
 def nome_de_span_valido(nome: str) -> bool:
     """Nome de span: `[a-z0-9_.]`, até 64 caracteres e sem sequência longa de dígitos."""
-    return bool(_NOME_SPAN.fullmatch(nome)) and not _parece_pessoal(nome)
+    return bool(_NOME_SPAN.fullmatch(nome)) and not parece_pessoal(nome)
 
 
 class SpanSeguro:

@@ -141,16 +141,25 @@ def test_mascara_e_defesa_em_profundidade(chave: str, valor: str) -> None:
     [
         ("fizzit.canal", "whatsapp"),
         ("fizzit.etapa", "proposta.revisao-2"),
+        ("fizzit.etapa", "fechamento"),
         ("fizzit.tenant", "empresa-xxxx"),
         ("fizzit.pedido_id", "ped_01hgw2xk7q"),
         ("http.route", "/webhooks/{canal}"),
         ("http.request.method", "POST"),
+        ("http.response.status_code", 100),
+        ("http.response.status_code", 200),
+        ("http.response.status_code", 599),
         ("error.type", "ValueError"),
         ("gen_ai.request.model", "claude-opus-5-5"),
+        ("gen_ai.request.model", "claude-sonnet-4-5-20250929"),
+        ("gen_ai.request.model", "claude-3-5-haiku-20241022"),
         ("fizzit.ok", False),
-        ("fizzit.itens", 999_999_999),
+        ("fizzit.itens", 9_999_999),
+        ("fizzit.itens", -9_999_999),
         ("fizzit.itens", -3),
         ("fizzit.duracao_ms", 12.5),
+        ("fizzit.duracao_ms", 9_999_999.75),
+        ("fizzit.duracao_ms", -9_999_999.75),
     ],
 )
 def test_valor_no_formato_da_chave_passa(chave: str, valor: object) -> None:
@@ -174,32 +183,68 @@ def test_uuid_valido_em_chave_de_id_nunca_e_mascarado() -> None:
             }
 
 
+# M-2: data em qualquer chave de texto (id, rota, rótulo) é tratada como possível nascimento.
 @pytest.mark.parametrize(
     ("chave", "valor"),
     [
+        ("fizzit.conversa_id", "1990-05-12"),
+        ("fizzit.motivo", "nasc-1990-05-12"),
+        ("http.route", "/clientes/1990-05-12/pedidos"),
         ("fizzit.pedido_id", "2026-12-08"),
         ("fizzit.pedido_id", "lote_2026-02-28"),
         ("fizzit.etapa", "fechamento.2024-02-29"),
+        ("fizzit.estado", "em-1990-05-12"),
+        ("fizzit.etapa", "x.19900512"),
+        ("gen_ai.operation.name", "chat-1990-05-12"),
     ],
 )
-def test_data_iso_valida_nao_e_mascarada(chave: str, valor: str) -> None:
-    assert api.sanitizar_atributos({chave: valor}) == {chave: valor}
+def test_data_em_chave_de_texto_nunca_sai_crua(chave: str, valor: str) -> None:
+    assert api.sanitizar_atributos({chave: valor}) in ({}, {chave: api.MASCARA})
 
 
 @pytest.mark.parametrize(
     "valor",
     [
-        "2026-13-08",  # mês inválido: não é data, são 8 dígitos
+        "2026-13-08",
         "2026-02-30",
-        "2026-12-08" + "1",  # data colada a outro dígito
+        "2026-12-08" + "1",
         "1" + "2026-12-08",
-        "2026-12-08_" + "9" * 8,  # data não esconde o resto
-        "9" * 4 + "-" + "2026-01-15",  # dígitos vizinhos ligados por separador
+        "2026-12-08_" + "9" * 8,
+        "9" * 4 + "-" + "2026-01-15",
         "2026-01-15" + "-" + "9" * 4,
     ],
 )
-def test_data_invalida_ou_colada_continua_mascarada(valor: str) -> None:
+def test_data_valida_ou_invalida_em_chave_de_id_e_mascarada(valor: str) -> None:
     assert api.sanitizar_atributos({"fizzit.pedido_id": valor}) == {"fizzit.pedido_id": api.MASCARA}
+
+
+# M-2: só o id de modelo aceita data compacta (`-AAAAMMDD` no fim), por regex própria.
+@pytest.mark.parametrize(
+    "valor",
+    [
+        "claude-" + TELEFONE,
+        "modelo-" + "1990" + "0512",  # data antiga: não é sufixo de versão de modelo
+        "claude-" + "2025" + "1399",  # data inválida
+        "claude-" + "2025" + "0929" + "-" + "2025" + "0929",
+        "modelo-1990-05-12",
+        "claude-20250929-extra",
+        "claude--20250929",
+        EMAIL,
+        "Claude-Sonnet",
+        "x" * 70,
+    ],
+)
+def test_id_de_modelo_fora_do_formato_nao_sai_cru(valor: str) -> None:
+    chave = "gen_ai.request.model"
+    assert api.sanitizar_atributos({chave: valor}) in ({}, {chave: api.MASCARA}), valor
+
+
+def test_data_compacta_so_vale_na_chave_do_modelo() -> None:
+    valor = "claude-sonnet-4-5-20250929"
+    assert api.sanitizar_atributos({"fizzit.motivo": valor}) == {"fizzit.motivo": api.MASCARA}
+    assert api.sanitizar_atributos({"gen_ai.operation.name": valor}) == {
+        "gen_ai.operation.name": api.MASCARA
+    }
 
 
 def test_uuid_fora_de_chave_de_id_nao_passa_como_rotulo() -> None:
@@ -207,25 +252,44 @@ def test_uuid_fora_de_chave_de_id_nao_passa_como_rotulo() -> None:
     assert api.sanitizar_atributos({"fizzit.motivo": valor}) in ({}, {"fizzit.motivo": api.MASCARA})
 
 
-# A2: números
-@pytest.mark.parametrize(
-    "valor",
-    [
+# A2 e M-1: números de 8 dígitos ou mais (telefone fixo, CEP, documento) não passam.
+def _numeros_pessoais() -> list[object]:
+    cep = int("22041" + "001")
+    fixo = int("3234" + "5678")
+    nove = int("98765" + "4321")
+    return [
         int(TELEFONE),
         int("".join(c for c in CPF if c.isdigit())),
+        cep,
+        fixo,
+        nove,
+        -fixo,
+        10_000_000,
+        -10_000_000,
         1_000_000_000,
-        -1_000_000_000,
         True,
         "3",
         float(int(TELEFONE)),
+        float(cep),
+        cep + 0.5,
+        -(fixo + 0.25),
         float("nan"),
         float("inf"),
         1e7,
-    ],
-)
-def test_numero_grande_ou_de_tipo_errado_e_descartado(valor: object) -> None:
+    ]
+
+
+@pytest.mark.parametrize("indice", range(len(_numeros_pessoais())))
+def test_numero_grande_ou_de_tipo_errado_e_descartado(indice: int) -> None:
+    valor = _numeros_pessoais()[indice]
     assert api.sanitizar_atributos({"fizzit.itens": valor}) == {}
     assert api.sanitizar_atributos({"fizzit.duracao_ms": valor}) == {}
+    assert api.sanitizar_atributos({"http.response.status_code": valor}) == {}
+
+
+@pytest.mark.parametrize("valor", [0, 99, 600, 999, 1000, -200, 200.0, "200", False])
+def test_status_http_fora_de_100_a_599_e_descartado(valor: object) -> None:
+    assert api.sanitizar_atributos({"http.response.status_code": valor}) == {}
 
 
 def test_valor_que_nao_e_primitivo_e_descartado(
