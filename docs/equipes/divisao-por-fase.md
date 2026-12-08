@@ -171,15 +171,15 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 
 #### Estado da onda 1 Codex · 2026-12-08
 
-- **X0.3 entregue no PR #7 (draft):** o kit executa `casos_de_contrato()` contra
-  `TransporteFalso` e demonstra que uma implementação que ignora a janela é reprovada. O PR também
-  atualiza o README e filtra credenciais em texto livre nos cassetes.
-- **X0.5 entregue como levantamento documental:** `docs/spikes/canais.md` registra capacidades,
-  regras e itens não verificados. O artefato ainda precisa entrar na base C0.2 antes do merge do
-  PR #1.
-- **X0.4 bloqueado:** aguarda C0.2 em `main` e uma decisão sobre ADR-01. O spike X0.1 segue
-  inconclusivo nos ensaios empíricos da Inbox; não iniciar a integração enquanto esses gates não
-  forem atendidos.
+- **X0.3 em revisão no PR #7:** o kit executa `casos_de_contrato()` contra `TransporteFalso` e
+  demonstra que uma implementação que ignora a janela é reprovada. O PR também atualiza o README e
+  filtra credenciais em texto livre nos cassetes.
+- **X0.5 concluído como levantamento documental:** `docs/spikes/canais.md` está na `main` e registra
+  capacidades, regras e itens não verificados. A elegibilidade e o comportamento da conta piloto
+  continuam sem validação em sandbox.
+- **X0.4 bloqueado:** aguarda a decisão da ADR-01 e a conclusão publicada do X0.1; o resultado do
+  spike Chatwoot ainda não está registrado na `main`. Se a decisão escolher o espelho por inbox,
+  C0.14 é o gate contratual condicional antes da implementação.
 
 ### Prompts de partida
 
