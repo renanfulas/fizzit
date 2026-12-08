@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from contracts.conta import ContaDivergente
+from contracts.conta import ContaDivergente, LojaRef
 from contracts.fakes.conta import FUSO_PADRAO, conta_ficticia
 
 
@@ -39,3 +39,13 @@ def test_erros_do_fake() -> None:
         conta_ficticia("")
     with pytest.raises(ValidationError):
         conta_ficticia(fuso_horario="-03:00")
+    with pytest.raises(ValidationError):
+        conta_ficticia("Empresa-AAAA")
+    with pytest.raises(ValidationError):
+        conta_ficticia("a" * 65)
+
+
+def test_ids_do_fake_cumprem_o_formato_do_contrato() -> None:
+    conta = conta_ficticia("empresa-bbbb", lojas=3)
+    for referencia in (conta.empresa, conta.marca, *conta.lojas, *conta.locais_estoque):
+        assert LojaRef.model_validate({"tenant_id": referencia.tenant_id, "id": referencia.id})

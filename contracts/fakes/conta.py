@@ -39,7 +39,8 @@ def conta_ficticia(
 
     Conta de uma loja nasce com um cadastro de cada (ADR-19); com ``lojas=n`` vêm ``n`` lojas e
     ``n`` locais de estoque, na mesma ordem. Levanta ``ValueError`` se ``lojas < 1`` e
-    ``ValidationError`` se ``tenant_id`` ou ``fuso_horario`` violam o contrato.
+    ``ValidationError`` se ``tenant_id`` (formato ``TenantId``, o do core) ou ``fuso_horario``
+    violam o contrato. Os ids gerados são UUID em texto, dentro de ``IdOpaco``.
     """
     if lojas < 1:
         raise ValueError("uma conta fictícia precisa de pelo menos uma loja")
