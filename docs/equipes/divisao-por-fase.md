@@ -171,9 +171,9 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 
 #### Estado da onda 1 Codex · 2026-12-08
 
-- **X0.3 em revisão no PR #7:** o kit executa `casos_de_contrato()` contra `TransporteFalso` e
-  demonstra que uma implementação que ignora a janela é reprovada. O PR também atualiza o README e
-  filtra credenciais em texto livre nos cassetes.
+- **X0.3 entregue no PR #7, integrado à `main`:** o kit executa `casos_de_contrato()` contra
+  `TransporteFalso` e demonstra que uma implementação que ignora a janela é reprovada. O PR também
+  atualiza o README e filtra credenciais em texto livre nos cassetes.
 - **X0.5 concluído como levantamento documental:** `docs/spikes/canais.md` está na `main` e registra
   capacidades, regras e itens não verificados. A elegibilidade e o comportamento da conta piloto
   continuam sem validação em sandbox.
