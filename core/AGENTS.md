@@ -165,11 +165,23 @@ obrigatória; o detalhe e o porquê estão na ADR citada. System design e "onde 
 - Só a API do OpenTelemetry, pelo módulo `observabilidade`; `core/base` não instrumenta. Contexto do
   trace gravado no envelope, na fila e na outbox; atributo sem dado pessoal; prompt ao Langfuse só
   mascarado (ADR-85).
-- Use `core.observabilidade.api.iniciar_span(nome, atributos)` e `definir_atributo`: chave de dado
-  pessoal (telefone, nome, endereço, e-mail, texto) é recusada, valor que pareça e-mail ou número
-  longo é mascarado, exceção grava só o tipo. SDK e exportador OTLP só em
-  `bootstrap/observabilidade.py` (`configurar_observabilidade`), ligados apenas com
-  `OTEL_EXPORTER_OTLP_ENDPOINT`; Langfuse segue desligado (ADR-94).
+- Instrumente só por `core.observabilidade.api.iniciar_span(nome, atributos)`, que entrega um
+  `SpanSeguro` (só `definir_atributo`, `definir_atributos` e `esta_gravando`); nunca use o `Span`
+  cru do OpenTelemetry, `record_exception`, `add_event` nem `update_name`. Nome do span em
+  `[a-z0-9_.]`, sem dado do cliente (fora disso, `ValueError`). Atributo por lista de permissão:
+  só chaves de `api.CHAVES_PERMITIDAS` (prefixo `fizzit.` e as convenções do OTel listadas), cada
+  uma com formato restrito (rótulo curto, id opaco ou UUID, inteiro de até 9 dígitos, float
+  pequeno, booleano); o resto é descartado. Chave nova entra na lista com formato e teste. Como
+  defesa em profundidade, valor com `@` ou oito dígitos seguidos é mascarado, salvo UUID válido em
+  chave de id e data ISO válida (`AAAA-MM-DD`).
+  Exceção grava só o tipo; `GeneratorExit` e `CancelledError` não marcam erro. Código de produção
+  do core não importa `opentelemetry.sdk` nem `opentelemetry.exporter` (teste em
+  `core/observabilidade/tests/test_fronteira_sdk.py`).
+- SDK e exportador OTLP só em `bootstrap/observabilidade.py` (`configurar_observabilidade`),
+  ligados apenas com `OTEL_EXPORTER_OTLP_ENDPOINT` em `https` (http só em host local), com o
+  `ProcessadorSaneador` reaplicando o filtro antes do exportador. A amostragem na origem é só por
+  razão; guardar sempre erros e turnos com efeito (ADR-85) exige tail sampling no coletor.
+  Langfuse segue desligado (ADR-94).
 - PITR desde a F0. Restore começa com efeitos e jornadas suspensos, reconcilia no provedor, reaplica
   o diário de exclusões e reespelha o inbox a partir do core antes de liberar; item antigo da outbox
   nunca é reenviado sozinho. Teste e portabilidade não levam efeitos nem credenciais de produção

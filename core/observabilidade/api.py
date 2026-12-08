@@ -3,95 +3,237 @@
 Outros módulos do core importam só daqui, e só se estiverem numa camada acima (ADR-78).
 
 Usa apenas a API do OpenTelemetry (ADR-85): sem SDK configurado pelo `bootstrap/`, os spans não
-gravam nada e nenhuma chamada daqui falha. Atributo nunca leva dado pessoal: chave de dado pessoal
-é recusada, valor que pareça e-mail ou número de telefone, CPF ou CNPJ é mascarado e valor que não
-seja texto, número ou booleano é descartado. Mensagem de exceção não vai ao span, só o tipo.
+gravam nada e nenhuma chamada daqui falha. Atributo nunca leva dado pessoal, por lista de
+permissão: só passa chave de `CHAVES_PERMITIDAS`, e o valor precisa caber no formato restrito da
+chave (rótulo curto, id opaco, número pequeno, booleano). Todo o resto é descartado. Como defesa em
+profundidade, valor que tenha `@` ou oito dígitos ou mais seguidos (separados ou não por espaço,
+`.`, `-`, `/`, `_`, `+`, parênteses) é mascarado, exceto UUID válido em chave de id e data ISO
+válida (`AAAA-MM-DD`) isolada de outros dígitos. O span só é exposto pelo invólucro `SpanSeguro`,
+que não deixa gravar evento, exceção nem renomear. Mensagem de exceção não vai ao span, só o tipo.
 """
 
 from __future__ import annotations
 
+import asyncio
+import math
 import re
+import uuid
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from datetime import date
+from enum import Enum
 
 from opentelemetry import trace
-from opentelemetry.trace import Span, Status, StatusCode
+from opentelemetry.trace import Span, Status, StatusCode, TracerProvider
 
 MASCARA = "[mascarado]"
 NOME_DO_INSTRUMENTO = "fizzit.core"
 
 AtributoValor = str | bool | int | float
 
-# Termos que, como palavra da chave, indicam dado pessoal ou texto do cliente.
-_TERMOS_PALAVRA = frozenset(
-    {
-        "nome", "name", "sobrenome", "fone", "phone", "celular", "mobile", "msisdn", "wa_id",
-        "rua", "cep", "cpf", "cnpj", "mail", "texto", "text", "body", "conteudo", "content",
-        "prompt", "resposta", "response", "address", "street", "message",
-    }
-)  # fmt: skip
-# Termos longos o bastante para valer também como trecho de palavra ("telefonecliente").
-_TERMOS_TRECHO = ("telefone", "endereco", "address", "email", "mensagem", "celular", "phone")
 
-_SEPARADOR = re.compile(r"[^a-z0-9]+")
-_CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
-_EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
-_NUMERO_LONGO = re.compile(r"\+?\d[\d\s().\-]{8,}\d")
+class Formato(Enum):
+    """Formato que o valor de uma chave permitida precisa ter."""
+
+    ROTULO = "rotulo"  # texto curto em minúsculas: a-z, 0-9, `_`, `.`, `-`, começando por letra
+    ID = "id"  # UUID canônico ou id opaco curto em minúsculas
+    INTEIRO = "inteiro"  # int com no máximo 9 dígitos
+    NUMERO = "numero"  # INTEIRO ou float finito com |x| <= 1e6
+    BOOLEANO = "booleano"
+    TIPO_ERRO = "tipo_erro"  # nome de classe de exceção
+    METODO_HTTP = "metodo_http"
+    ROTA = "rota"  # modelo de rota (`/webhooks/{canal}`), nunca a URL com parâmetros
 
 
-def _chave_pessoal(chave: str) -> bool:
-    minuscula = _CAMEL.sub("_", chave).lower()
-    palavras = {p for p in _SEPARADOR.split(minuscula) if p}
-    if palavras & _TERMOS_PALAVRA:
-        return True
-    compacta = _SEPARADOR.sub("", minuscula)
-    return any(termo in compacta for termo in _TERMOS_TRECHO)
+# Lista fechada. Chave nova entra aqui, com formato e teste, depois de conferir que não carrega dado
+# pessoal nem credencial. Chave fora da lista é descartada em silêncio.
+CHAVES_PERMITIDAS: Mapping[str, Formato] = {
+    # Contexto do turno e da operação
+    "fizzit.canal": Formato.ROTULO,
+    "fizzit.etapa": Formato.ROTULO,
+    "fizzit.resultado": Formato.ROTULO,
+    "fizzit.motivo": Formato.ROTULO,
+    "fizzit.modulo": Formato.ROTULO,
+    "fizzit.operacao": Formato.ROTULO,
+    "fizzit.provedor": Formato.ROTULO,
+    "fizzit.pack": Formato.ROTULO,
+    "fizzit.capacidade": Formato.ROTULO,
+    "fizzit.modo": Formato.ROTULO,
+    "fizzit.estado": Formato.ROTULO,
+    "fizzit.ok": Formato.BOOLEANO,
+    "fizzit.repetido": Formato.BOOLEANO,
+    "fizzit.itens": Formato.INTEIRO,
+    "fizzit.tentativa": Formato.INTEIRO,
+    "fizzit.revisao": Formato.INTEIRO,
+    "fizzit.versao": Formato.INTEIRO,
+    "fizzit.duracao_ms": Formato.NUMERO,
+    # Ids opacos (nunca telefone, e-mail ou documento)
+    "fizzit.tenant": Formato.ID,
+    "fizzit.loja_id": Formato.ID,
+    "fizzit.conversa_id": Formato.ID,
+    "fizzit.turno_id": Formato.ID,
+    "fizzit.pedido_id": Formato.ID,
+    "fizzit.rascunho_id": Formato.ID,
+    "fizzit.efeito_id": Formato.ID,
+    "fizzit.envelope_id": Formato.ID,
+    # Convenções semânticas do OpenTelemetry necessárias
+    "error.type": Formato.TIPO_ERRO,
+    "http.request.method": Formato.METODO_HTTP,
+    "http.response.status_code": Formato.INTEIRO,
+    "http.route": Formato.ROTA,
+    "gen_ai.operation.name": Formato.ROTULO,
+    "gen_ai.request.model": Formato.ROTULO,
+    "gen_ai.usage.input_tokens": Formato.INTEIRO,
+    "gen_ai.usage.output_tokens": Formato.INTEIRO,
+}
+
+_NOME_SPAN = re.compile(r"[a-z0-9_.]{1,64}")
+_ROTULO = re.compile(r"[a-z][a-z0-9_.\-]{0,31}")
+_ID_OPACO = re.compile(r"[a-z0-9][a-z0-9_\-]{0,63}")
+_TIPO_ERRO = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+_ROTA = re.compile(r"/[a-z0-9_/{}.\-]{0,63}")
+_PADROES = {
+    Formato.ROTULO: _ROTULO,
+    Formato.ID: _ID_OPACO,
+    Formato.TIPO_ERRO: _TIPO_ERRO,
+    Formato.ROTA: _ROTA,
+}
+_METODOS_HTTP = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "_OTHER"})
+_MAX_INTEIRO = 999_999_999
+_MAX_FLOAT = 1e6
+
+# Defesa em profundidade: `@` (e-mail), ou 8 dígitos ou mais separados só por espaço e pontuação
+# comum (telefone, CPF, CNPJ, CEP, RG). Data ISO válida (`AAAA-MM-DD`), isolada de outros
+# dígitos, sai da conta antes; data inválida ou colada a dígitos continua mascarada.
+_DIGITOS = re.compile(r"\d(?:[\s().\-/_+]*\d){7,}")
+_DATA_ISO = re.compile(r"(?<!\d)(?<!\d[\s().\-/_+])(\d{4})-(\d{2})-(\d{2})(?![\s().\-/_+]?\d)")
 
 
-def _valor_pessoal(valor: str) -> bool:
-    if _EMAIL.search(valor):
-        return True
-    return any(
-        sum(c.isdigit() for c in trecho.group()) >= 10 for trecho in _NUMERO_LONGO.finditer(valor)
-    )
+def _sem_datas_iso(valor: str) -> str:
+    def trocar(achado: re.Match[str]) -> str:
+        try:
+            date(*(int(parte) for parte in achado.groups()))
+        except ValueError:
+            return achado.group(0)
+        return "|"
+
+    return _DATA_ISO.sub(trocar, valor)
+
+
+def _parece_pessoal(valor: str) -> bool:
+    return "@" in valor or bool(_DIGITOS.search(_sem_datas_iso(valor)))
+
+
+def _uuid_canonico(valor: str) -> bool:
+    try:
+        return str(uuid.UUID(valor)) == valor
+    except ValueError:
+        return False
+
+
+def _inteiro_pequeno(valor: object) -> int | None:
+    if isinstance(valor, int) and not isinstance(valor, bool) and abs(valor) <= _MAX_INTEIRO:
+        return valor
+    return None
+
+
+def _valor_seguro(formato: Formato, valor: object) -> AtributoValor | None:
+    """Devolve o valor aceito, `MASCARA` ou `None` (descartar)."""
+    if formato is Formato.BOOLEANO:
+        return valor if isinstance(valor, bool) else None
+    if formato is Formato.INTEIRO:
+        return _inteiro_pequeno(valor)
+    if formato is Formato.NUMERO:
+        if isinstance(valor, float):
+            return valor if math.isfinite(valor) and abs(valor) <= _MAX_FLOAT else None
+        return _inteiro_pequeno(valor)
+    if not isinstance(valor, str):
+        return None
+    if formato is Formato.METODO_HTTP:
+        return valor if valor in _METODOS_HTTP else None
+    if formato is Formato.ID and _uuid_canonico(valor):
+        return valor
+    if not _PADROES[formato].fullmatch(valor):
+        return None
+    return MASCARA if _parece_pessoal(valor) else valor
 
 
 def sanitizar_atributos(atributos: Mapping[str, object]) -> dict[str, AtributoValor]:
-    """Devolve só os atributos seguros: recusa chave pessoal, mascara valor pessoal."""
+    """Devolve só os atributos de chave permitida com valor no formato da chave."""
     seguros: dict[str, AtributoValor] = {}
     for chave, valor in atributos.items():
-        if _chave_pessoal(chave):
+        formato = CHAVES_PERMITIDAS.get(chave)
+        if formato is None:
             continue
-        if isinstance(valor, str):
-            seguros[chave] = MASCARA if _valor_pessoal(valor) else valor
-        elif isinstance(valor, bool | int | float):
-            seguros[chave] = valor
+        aceito = _valor_seguro(formato, valor)
+        if aceito is not None:
+            seguros[chave] = aceito
     return seguros
 
 
-def definir_atributo(span: Span, chave: str, valor: object) -> None:
-    """Grava um atributo no span depois de sanitizar chave e valor."""
-    for k, v in sanitizar_atributos({chave: valor}).items():
-        span.set_attribute(k, v)
+def nome_de_span_valido(nome: str) -> bool:
+    """Nome de span: `[a-z0-9_.]`, até 64 caracteres e sem sequência longa de dígitos."""
+    return bool(_NOME_SPAN.fullmatch(nome)) and not _parece_pessoal(nome)
+
+
+class SpanSeguro:
+    """Invólucro do span: só grava atributo sanitizado. Não expõe evento, exceção nem nome."""
+
+    __slots__ = ("__span",)
+
+    def __init__(self, span: Span) -> None:
+        self.__span = span
+
+    def definir_atributo(self, chave: str, valor: object) -> None:
+        """Grava o atributo se a chave for permitida e o valor couber no formato dela."""
+        self.definir_atributos({chave: valor})
+
+    def definir_atributos(self, atributos: Mapping[str, object]) -> None:
+        for chave, valor in sanitizar_atributos(atributos).items():
+            self.__span.set_attribute(chave, valor)
+
+    def esta_gravando(self) -> bool:
+        return self.__span.is_recording()
+
+
+def definir_atributo(span: SpanSeguro, chave: str, valor: object) -> None:
+    """Atalho para `span.definir_atributo(chave, valor)`."""
+    span.definir_atributo(chave, valor)
+
+
+# Encerramento de gerador ou tarefa cancelada não é erro do turno.
+_NAO_E_ERRO = (GeneratorExit, asyncio.CancelledError)
 
 
 @contextmanager
-def iniciar_span(nome: str, atributos: Mapping[str, object] | None = None) -> Iterator[Span]:
+def iniciar_span(
+    nome: str,
+    atributos: Mapping[str, object] | None = None,
+    *,
+    provedor: TracerProvider | None = None,
+) -> Iterator[SpanSeguro]:
     """Abre um span filho do span atual (ou raiz) e o encerra ao sair do bloco.
 
-    Em exceção, marca o span com erro e o tipo da exceção, sem a mensagem, e a repropaga.
+    `nome` segue `^[a-z0-9_.]+$` (até 64 caracteres, sem sequência longa de dígitos); fora disso,
+    `ValueError` antes de abrir o span. `provedor` substitui o provedor global (testes). Em exceção,
+    marca o span com erro e o tipo da exceção, sem a mensagem, e a repropaga; `GeneratorExit` e
+    `CancelledError` não marcam erro.
     """
-    tracer = trace.get_tracer(NOME_DO_INSTRUMENTO)
+    if not nome_de_span_valido(nome):
+        raise ValueError("nome de span inválido: use só [a-z0-9_.], sem dado do cliente")
+    tracer = trace.get_tracer(NOME_DO_INSTRUMENTO, tracer_provider=provedor)
     with tracer.start_as_current_span(
         nome, record_exception=False, set_status_on_exception=False
     ) as span:
+        seguro = SpanSeguro(span)
         if atributos:
-            for chave, valor in sanitizar_atributos(atributos).items():
-                span.set_attribute(chave, valor)
+            seguro.definir_atributos(atributos)
         try:
-            yield span
+            yield seguro
+        except _NAO_E_ERRO:
+            raise
         except BaseException as erro:
-            span.set_attribute("error.type", type(erro).__name__)
+            seguro.definir_atributo("error.type", type(erro).__name__)
             span.set_status(Status(StatusCode.ERROR))
             raise
 
