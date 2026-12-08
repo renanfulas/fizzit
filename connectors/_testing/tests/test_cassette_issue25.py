@@ -1,0 +1,474 @@
+"""Testes de aceite X0.3b: as lacunas devem falhar antes de alterar o saneador."""
+
+from __future__ import annotations
+
+import base64
+import json
+import subprocess
+import sys
+import time
+from dataclasses import asdict
+from pathlib import Path
+from urllib.parse import parse_qs, quote, urlsplit
+
+import pytest
+
+from connectors._testing import CasseteHTTP, sanitizar, sanitizar_url
+
+
+def _valor(prefixo: str = "segredo", tamanho: int = 28) -> str:
+    return prefixo + "-" + "z" * tamanho
+
+
+def _cpf_sintetico() -> str:
+    base = [int(x) for x in "123456789"]
+    primeiro = sum(digito * peso for digito, peso in zip(base, range(10, 1, -1), strict=True))
+    d1 = (primeiro * 10 % 11) % 10
+    segundo = sum(digito * peso for digito, peso in zip(base + [d1], range(11, 1, -1), strict=True))
+    d2 = (segundo * 10 % 11) % 10
+    return "".join(str(digito) for digito in base + [d1, d2])
+
+
+def _cnpj_sintetico() -> str:
+    base = [int(digito) for digito in "123456780001"]
+    pesos_1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+    soma_1 = sum(digito * peso for digito, peso in zip(base, pesos_1, strict=True))
+    d1 = 0 if soma_1 % 11 < 2 else 11 - soma_1 % 11
+    pesos_2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+    soma_2 = sum(digito * peso for digito, peso in zip(base + [d1], pesos_2, strict=True))
+    d2 = 0 if soma_2 % 11 < 2 else 11 - soma_2 % 11
+    return "".join(str(digito) for digito in base + [d1, d2])
+
+
+def _assert_subprocess_termina(codigo: str, limite_segundos: float = 5.0) -> None:
+    inicio = time.perf_counter()
+    try:
+        subprocess.run(
+            [sys.executable, "-c", codigo],
+            cwd=Path.cwd(),
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=limite_segundos,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail(f"saneamento excedeu {limite_segundos:.1f}s em entrada de 200 mil caracteres")
+    assert time.perf_counter() - inicio < limite_segundos
+
+
+def test_form_urlencoded_redige_chaves_compostas_sem_vazar_valores() -> None:
+    segredo = _valor("credencial")
+    texto = (
+        "grant_type=refresh_token&client_secret="
+        + segredo
+        + "&refresh_token="
+        + segredo
+        + "&limit=2"
+    )
+
+    resultado = sanitizar(texto)
+
+    assert segredo not in resultado
+    assert "client_secret=<redigido>" in resultado
+    assert "refresh_token=<redigido>" in resultado
+    assert "grant_type=refresh_token" in resultado
+    assert "limit=2" in resultado
+
+
+def test_json_nao_parseavel_redige_atribuicoes_compostas() -> None:
+    segredo = _valor("segredo")
+    texto = (
+        '{"evento":broken,"client_secret":"' + segredo + '", pwd=' + segredo + ", passwd=" + segredo
+    )
+
+    resultado = sanitizar(texto)
+
+    assert segredo not in resultado
+    assert "client_secret" in resultado
+    assert "pwd=<redigido>" in resultado
+    assert "passwd=<redigido>" in resultado
+
+
+def test_multipart_redige_partes_com_nome_sensivel() -> None:
+    segredo = _valor("parte")
+    corpo = (
+        'Content-Disposition: form-data; name="client_secret"\r\n'
+        "Content-Type: text/plain\r\n\r\n" + segredo
+    )
+
+    resultado = sanitizar(corpo)
+
+    assert segredo not in resultado
+    assert 'name="client_secret"' in resultado
+
+
+def test_prefixos_de_tokens_conhecidos_redigem_com_e_sem_limite_de_palavra() -> None:
+    tokens = [
+        "EAA" + "A" * 32,
+        "APP_USR-" + "b" * 32,
+        "TEST-" + "c" * 32,
+        "AIza" + "D" * 32,
+        "ASIA" + "E" * 16,
+        "eyJhbGciOiJIUzI1NiJ9.payload",
+        "xapp-" + "f" * 24,
+        "shpat_" + "g" * 24,
+        "npm_" + "h" * 24,
+        "pypi-" + "i" * 24,
+    ]
+    texto = " | ".join(
+        "prefixo" + token if token.startswith(("EAA", "APP_USR", "TEST", "AIza", "ASIA")) else token
+        for token in tokens
+    )
+
+    resultado = sanitizar(texto)
+
+    for token in tokens:
+        assert token not in resultado
+    assert "<redigido>" in resultado
+
+
+def test_chaves_incomuns_plural_e_cabecalhos_redigem_segredos() -> None:
+    segredo = _valor("valor")
+    estrutura = {
+        "X-Auth": segredo,
+        "X-Session": segredo,
+        "X-Csrf": segredo,
+        "jwt": segredo,
+        "hmac": segredo,
+        "otp": segredo,
+        "pin": segredo,
+        "ticket": segredo,
+        "sessionId": segredo,
+        "tokens": [segredo],
+        "message": "Cookie: sessionid="
+        + segredo
+        + "; Path=/; Digest username=public, response="
+        + segredo,
+        "jsessionid_text": ";jsessionid=" + segredo,
+    }
+
+    resultado = json.dumps(sanitizar(estrutura), ensure_ascii=False)
+
+    assert segredo not in resultado
+    assert '"message":"' in resultado
+    assert '"tokens":["<redigido>"]' in resultado
+
+
+def test_documentos_redigem_em_chaves_e_formatos_de_provedor() -> None:
+    cpf = _cpf_sintetico()
+    # Monta grupos sintéticos para não gravar documento em claro no fonte.
+    cpf_formatado = f"{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}"
+    cnpj = _cnpj_sintetico()
+    dados = {
+        "identification": {"number": cpf},
+        "document": cnpj,
+        "tax_id": cnpj,
+        "observacao": "CPF " + cpf_formatado,
+    }
+
+    resultado = json.dumps(sanitizar(dados), ensure_ascii=False)
+
+    assert cpf not in resultado
+    assert cpf_formatado not in resultado
+    assert cnpj not in resultado
+    assert "<redigido>" in resultado
+
+
+def test_fixo_compacto_e_telefone_numerico_redigem_sem_redigir_codigos() -> None:
+    fixo = int("".join(("11", "3333", "4444")))
+    celular = int("".join(("11", "9", "8765", "4321")))
+    numero_pedido = 123456
+
+    resultado = sanitizar({"phone": fixo, "telefone": celular, "order_number": numero_pedido})
+
+    assert resultado["phone"] == "<redigido>"
+    assert resultado["telefone"] == "<redigido>"
+    assert resultado["order_number"] == numero_pedido
+
+
+def test_wamid_redige_identificador_que_carrega_telefone_codificado() -> None:
+    telefone = "".join(("+55", "11", "9", "8765", "4321"))
+    identificador = "wamid." + base64.b64encode((telefone + "|evento-sintetico").encode()).decode()
+
+    resultado = sanitizar({"id": identificador})
+
+    assert identificador not in json.dumps(resultado)
+    assert telefone not in json.dumps(resultado)
+    assert resultado["id"] == "<redigido>"
+
+
+def test_cep_data_nascimento_usuario_ip_e_email_urlencoded_redigem() -> None:
+    cep = "".join(("010", "01", "000"))
+    email_codificado = quote("pessoa.teste@example.com", safe="")
+    dados = {
+        "cep": cep,
+        "birth_date": "1990-01-02",
+        "username": "cliente-teste-123",
+        "ip": "192.0.2.1",
+        "message": "contact=" + email_codificado,
+    }
+
+    resultado = json.dumps(sanitizar(dados), ensure_ascii=False)
+
+    for dado in (cep, "1990-01-02", "cliente-teste-123", "192.0.2.1", email_codificado):
+        assert dado not in resultado
+    assert "contact=" in resultado
+
+
+def test_abrir_rejeita_fixture_legada_com_segredo_sem_ecoar_valor(tmp_path: Path) -> None:
+    segredo = _valor("fixture")
+    caminho = tmp_path / "contaminada.json"
+    caminho.write_text(
+        json.dumps(
+            {
+                "versao": 2,
+                "respostas": [
+                    {
+                        "metodo": "GET",
+                        "url": "https://sandbox.example.com/v1/items",
+                        "corpo_requisicao": None,
+                        "status": 200,
+                        "cabecalhos": {},
+                        "corpo_resposta": {"message": "client_secret=" + segredo},
+                        "contexto": "teste-publico",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError) as erro:
+        CasseteHTTP.abrir(caminho)
+
+    assert segredo not in str(erro.value)
+
+
+def test_ciclo_registrar_salvar_abrir_reproduzir_nao_retem_credenciais_ou_pii(
+    tmp_path: Path,
+) -> None:
+    segredo = _valor("segredo")
+    email_codificado = quote("pessoa.teste@example.com", safe="")
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="api-publica",
+        metodo="POST",
+        url="https://sandbox.example.com/events?limit=2",
+        corpo_requisicao={"message": "client_secret=" + segredo + " contact=" + email_codificado},
+        status=200,
+        cabecalhos={},
+        corpo_resposta={"message": "client_secret=" + segredo + " contact=" + email_codificado},
+    )
+    retida = json.dumps([asdict(item) for item in cassete._respostas], ensure_ascii=False)
+    arquivo = tmp_path / "ciclo.json"
+    cassete.salvar(arquivo)
+    conteudo = arquivo.read_text(encoding="utf-8")
+    resposta = CasseteHTTP.abrir(arquivo).reproduzir(
+        contexto="api-publica",
+        metodo="POST",
+        url="https://sandbox.example.com/events?limit=2",
+        corpo_requisicao={"message": "client_secret=" + segredo + " contact=" + email_codificado},
+    )
+    reproduzida = json.dumps(asdict(resposta), ensure_ascii=False)
+
+    for representacao in (retida, conteudo, reproduzida):
+        assert segredo not in representacao
+        assert email_codificado not in representacao
+        assert "pessoa.teste@example.com" not in representacao
+
+
+def test_abrir_preserva_fixtures_v1_v2_limpas_e_replay_offline(tmp_path: Path) -> None:
+    for versao in (1, 2):
+        caminho = tmp_path / f"limpa-v{versao}.json"
+        resposta = {
+            "metodo": "GET",
+            "url": "https://sandbox.example.com/v1/items?limit=2",
+            "corpo_requisicao": {"event": "item.list"},
+            "status": 200,
+            "cabecalhos": {"Content-Type": "application/json"},
+            "corpo_resposta": {"accepted": True},
+        }
+        if versao == 2:
+            resposta["contexto"] = "fixture-limpa"
+        caminho.write_text(
+            json.dumps({"versao": versao, "respostas": [resposta]}), encoding="utf-8"
+        )
+
+        replay = CasseteHTTP.abrir(caminho)
+        resposta_reproduzida = replay.reproduzir(
+            contexto="fixture-limpa" if versao == 2 else "default",
+            metodo="GET",
+            url="https://sandbox.example.com/v1/items?limit=2",
+            corpo_requisicao={"event": "item.list"},
+        )
+
+        assert resposta_reproduzida.corpo_resposta == {"accepted": True}
+
+
+def test_json_duplamente_serializado_e_apos_prefixo_redige_segundo_nivel() -> None:
+    segredo = _valor("segredo-json")
+    duplo = json.dumps(json.dumps({"client_secret": segredo, "event": "created"}))
+    prefixado = "provider error: " + json.dumps({"client_secret": segredo, "errorCode": 400})
+
+    resultado_duplo = sanitizar(duplo)
+    resultado_prefixado = sanitizar(prefixado)
+
+    assert segredo not in resultado_duplo
+    assert segredo not in resultado_prefixado
+    assert "created" in resultado_duplo
+    assert "errorCode" in resultado_prefixado
+
+
+def test_form_urlencoded_e_email_codificado_redigem_sem_corromper_texto_adjacente() -> None:
+    email_codificado = quote("pessoa.teste@example.com", safe="")
+    texto = "Antes; email=" + email_codificado + "&limit=3; depois."
+
+    resultado = sanitizar(texto)
+
+    assert email_codificado not in resultado
+    assert "pessoa.teste@example.com" not in resultado
+    assert resultado.startswith("Antes; ")
+    assert "&limit=3; depois." in resultado
+
+
+def test_url_aninhada_nao_duplica_marcadores() -> None:
+    url = (
+        "https://sandbox.example.com/callback?next="
+        "https%3A%2F%2Fsandbox.example.com%2Freset%3Ftoken%3Dabc"
+    )
+
+    segura = sanitizar_url(url)
+    url_aninhada = parse_qs(urlsplit(segura).query)["next"][0]
+    valor = parse_qs(urlsplit(url_aninhada).query)["token"][0]
+
+    assert valor == "<redigido>"
+
+
+def test_regex_de_email_termina_em_entrada_adversarial_de_200k() -> None:
+    _assert_subprocess_termina(
+        "from connectors._testing.cassette import sanitizar; sanitizar('a.' * 100000)"
+    )
+
+
+def test_redacao_de_portador_termina_em_entrada_adversarial_de_200k() -> None:
+    _assert_subprocess_termina(
+        "from connectors._testing.cassette import sanitizar; sanitizar('Bearer ' * 28571)"
+    )
+
+
+def test_demais_padroes_novos_terminam_em_entrada_adversarial_de_200k() -> None:
+    _assert_subprocess_termina(
+        "from connectors._testing.cassette import sanitizar; sanitizar('xapp-' + 'a' * 199995)"
+    )
+
+
+def test_erro_de_replay_nao_ecoa_caminho_ou_segredo_curto() -> None:
+    segredo = "s3cr3t"
+    cassete = CasseteHTTP()
+
+    with pytest.raises(LookupError) as erro:
+        cassete.reproduzir(
+            contexto="api-publica",
+            metodo="GET",
+            url="https://sandbox.example.com/v1/" + segredo + "/items",
+        )
+
+    assert segredo not in str(erro.value)
+    assert "/v1/" not in str(erro.value)
+
+
+def test_url_com_segredo_curto_no_caminho_nao_persiste_valor(tmp_path: Path) -> None:
+    segredo = "s3cr3t"
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="api-publica",
+        metodo="GET",
+        url="https://sandbox.example.com/v1/" + segredo + "/items",
+        corpo_requisicao=None,
+        status=200,
+        cabecalhos={},
+        corpo_resposta={},
+    )
+    arquivo = tmp_path / "path-secret.json"
+    cassete.salvar(arquivo)
+
+    assert segredo not in arquivo.read_text(encoding="utf-8")
+
+
+def test_erro_de_sanitizacao_nao_ecoa_nome_de_chave_sensivel() -> None:
+    chave_sensivel = "client_secret_sintetico"
+
+    class ChaveNaoJson:
+        def __str__(self) -> str:
+            return chave_sensivel
+
+    with pytest.raises(TypeError) as erro:
+        CasseteHTTP().registrar(
+            contexto="api-publica",
+            metodo="POST",
+            url="https://sandbox.example.com/events",
+            corpo_requisicao={ChaveNaoJson(): "valor-publico"},
+            status=200,
+            cabecalhos={},
+            corpo_resposta={},
+        )
+
+    assert chave_sensivel not in str(erro.value)
+
+
+@pytest.mark.parametrize("valor_nao_json", [b"bytes-sinteticos", {"set-sintetico"}, object()])
+def test_registrar_rejeita_tipos_nao_json_sem_reter_valor(valor_nao_json: object) -> None:
+    cassete = CasseteHTTP()
+
+    with pytest.raises(TypeError):
+        cassete.registrar(
+            contexto="api-publica",
+            metodo="POST",
+            url="https://sandbox.example.com/events",
+            corpo_requisicao={"body": valor_nao_json},
+            status=200,
+            cabecalhos={},
+            corpo_resposta={},
+        )
+
+    assert cassete._respostas == []
+
+
+def test_chaves_de_negocio_nao_sao_redigidas_por_substring() -> None:
+    negocio = {
+        "product_name": "produto-ficticio",
+        "file_name": "catalogo.csv",
+        "idempotency_key": "evento-123",
+        "customer_id": "cliente-456",
+        "recipient_type": "atendente",
+        "token_type": "Bearer",
+    }
+
+    assert sanitizar(negocio) == negocio
+
+
+def test_telefone_internacional_sem_mais_redige_apenas_formato_reconhecido() -> None:
+    # Exemplo de documentação da faixa fictícia reservada: GB +44 20 7946 0000, sem o sinal '+'.
+    numero_internacional = "".join(("44", "20", "7946", "0000"))
+    identificador = "pedido-" + "44" + "2079460001"
+
+    resultado = sanitizar("telefone de exemplo " + numero_internacional + "; id=" + identificador)
+
+    assert numero_internacional not in resultado
+    assert identificador in resultado
+
+
+def test_numero_ambiguo_de_11_digitos_nao_e_classificado_como_celular() -> None:
+    # 20 não é DDD brasileiro alocado; sequência sintética com 9 no terceiro dígito.
+    numero = "".join(("20", "9", "1234", "5678"))
+
+    assert sanitizar("referência=" + numero) == "referência=" + numero
+
+
+def test_epoch_coordenada_uuid_e_numero_sem_luhn_sao_preservados() -> None:
+    texto = (
+        "epoch=1733659876 coordenadas=37.7749,-122.4194 "
+        "uuid=123e4567-e89b-12d3-a456-426614174000 numero=" + "7" * 13
+    )
+
+    assert sanitizar(texto) == texto

@@ -518,6 +518,18 @@ replay sem rede e isolamento por contexto continuam verdes.
 Se faltar algo: pare e descreva a evidência; não introduza redator compartilhado em `contracts/`.
 ```
 
+### `testador_contratos` · X0.3b · Fechar achados de segurança do cassete HTTP
+
+```text
+Missão: fechar os achados restantes da revisão de segurança da issue [#25](https://github.com/renanfulas/fizzit/issues/25), sem sair de `connectors/_testing/` nem duplicar o PAN e `sig` já tratados por X0.3a/PR #19.
+
+Risco alto: primeiro acrescente à branch os testes de aceite nomeados no cartão `X0.3b`; eles devem falhar contra a implementação inicial e fixar os casos positivos, negativos, de replay e de desempenho antes de alterar o saneador. Execute em etapas P0, P1 e P2 do cartão, mantendo a suíte offline e compatível com fixtures limpas v1/v2.
+
+O escopo inclui credenciais, PII, fixture contaminada na abertura, codificações delimitadas, erros sem eco, tipos não JSON, desempenho e falsos positivos. O cartão define a fronteira para Base64 arbitrário: documentar o limite e cobrir apenas o formato `wamid` indicado, sem decoder genérico. Se a classificação de campo depender de uma semântica que a issue não fixa, pare e peça decisão com exemplo concreto.
+
+Critério de conclusão: todos os testes de aceite passam, o conjunto de nomes e números de negócio preservados continua intacto, e o ciclo registrar → salvar → abrir → reproduzir não expõe PAN, PII ou credenciais em memória observável, JSON ou erro. Veja o cartão para os testes obrigatórios, comandos e condições de parada.
+```
+
 ### `dev_conectores` · X0.4 (Chatwoot como transporte)
 
 ```text
