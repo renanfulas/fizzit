@@ -22,7 +22,6 @@ TESTES_ADIADOS: list[str] = [
     "test_architecture_guards.py",
     "test_contexto.py",
     "test_arquitetura.py",
-    "test_core_modulos.py",
     "test_core_neutrality.py",
     "test_distribution.py",
     "test_docs.py",

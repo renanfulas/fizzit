@@ -51,7 +51,11 @@ acrescentá-lo à lista. Os dados e a configuração de clientes reais vivem só
    de contrato ainda não publicado espera; distribua primeiro as que não dependem.
 3. Delegue cada tarefa a um agente, em paralelo quando as pastas não se cruzarem. Delegue pelo ID
    do cartão em `docs/equipes/tarefas/`: o agente roda `python scripts/contexto.py <ID>` e lê só o
-   pacote. Use o nível de raciocínio do cartão (`forte` = alto, `padrao` = médio, `barato` = baixo).
+   pacote completo liberado pelo gerador. Regras universais e da pasta não são cortadas por ADR
+   ou orçamento; pacote bloqueado por decisão pendente não autoriza executar (ADR-93). O produtor
+   preenche `decisoes_produzidas`, e consumidores declaram `requer_decisoes_de`; valide e gere de
+   novo depois de publicar a decisão. `--verificar` diferencia estrutura válida de tarefa liberada.
+   Use o nível de raciocínio do cartão (`forte` = alto, `padrao` = médio, `barato` = baixo).
    Em cartão de risco alto, os testes de aceite entram na branch antes de delegar.
 4. Quando um agente achar o contrato insuficiente, abra o pedido de contrato (modelo `contrato.md`)
    com exemplo mínimo e siga com o fake enquanto espera.

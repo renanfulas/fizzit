@@ -16,7 +16,8 @@ Toda mudança respeita estas regras. Cada uma tem a decisão de origem e uma ver
 
 1. O modelo só propõe: devolve IDs e intenções numa `Proposta`, e suas tools só leem, com escopo
    dado pelo servidor. O kernel decide e executa, e o servidor monta todo texto com preço, horário,
-   prazo ou política (ADR-24, ADR-69, ADR-86).
+   prazo ou política. O agente recebe portas de consulta de `contracts/`, injetadas pelo
+   `bootstrap/`, sem importar fachadas concretas que também escrevem (ADR-24, ADR-69, ADR-86, ADR-88).
 2. Nenhuma ação executa sem a confirmação da revisão vigente do rascunho, feita por atualização
    condicional atômica, em qualquer canal (ADR-54, ADR-67).
 3. A conta (`tenant_id`) é a fronteira: toda tabela de dados de conta tem `tenant_id`, RLS forçada
@@ -35,6 +36,13 @@ Toda mudança respeita estas regras. Cada uma tem a decisão de origem e uma ver
    capacidades declaradas (ADR-07, ADR-17).
 10. Dependências seguem a tabela de pastas e as camadas do core; quem precisa de algo que o contrato
     não oferece pede um contrato novo (ADR-78).
+11. Modelo e rede nunca aguardam dentro de transação de banco: contexto, consultas e aplicação da
+    proposta têm transações curtas distintas, com revalidação na escrita (ADR-89).
+12. Aviso de pagamento é notificação. Iniciar preparo exige ação autenticada e idempotente que
+    confira revisão, versão e estado atuais, pagamento e aceite; compete atomicamente com o
+    cancelamento. Recibo anterior não vira autorização atual (ADR-90).
+13. Canal compartilhado e link não concedem autorização por si: conta vem de referência assinada
+    verificada; identidade, crachá e escopo são conferidos antes da ação ou da exibição (ADR-91, ADR-92).
 
 ## 2. System design
 
@@ -56,6 +64,9 @@ flowchart LR
 
 - O consumidor fala com o número da marca, que pertence à empresa dona; a equipe da loja recebe
   avisos pelo número do operador da instalação (ADR-72).
+- O número do operador atende várias contas e não escolhe o tenant de um comando. O servidor
+  verifica a referência assinada e a identidade autenticada, resolve a conta, abre sua sessão e
+  confere crachá/escopo atuais antes de acessar o pedido ou executar a ação (ADR-91).
 - O dinheiro vai do consumidor direto para a empresa da loja, pelo provedor dela (ADR-25, ADR-45).
 - Integrações de cliente usam os eventos de saída assinados (ADR-16).
 
@@ -98,13 +109,14 @@ flowchart TB
 | Processo | Faz | Escala por | Estado |
 | --- | --- | --- | --- |
 | `api-web` | Recebe webhooks de canal e de provedor, autentica, limita, deduplica, grava e responde depois do commit; serve a API | Réplicas sem estado | Nenhum além do banco |
-| Worker de turno | Processa uma conversa por vez: agrupa mensagens, monta contexto, chama o agente e o kernel | Réplicas; cota de turnos por conta | Fila no Postgres |
+| Worker de turno | Reivindica e lê contexto em transação curta; chama o agente fora dela; aplica a proposta em nova transação com revalidação | Réplicas; cota de turnos por conta | Fila no Postgres; nenhum lock ou conexão retidos durante o modelo |
 | Dispatcher da outbox | Admite tentativas, confere precondições e versão de controle, chama o provedor com chave de idempotência, reconcilia; uma tentativa em voo por destinatário (ADR-79) | Réplicas com reivindicação com prazo | Outbox e operações |
 | Captura de mídia | Baixa, cifra por conta e publica a referência, com prazo e alternativa | Réplicas com prioridade | Tarefas de captura |
 | Agendador | Vencimento de reserva e Pix, reconciliação, retenção, renovação das rotas, jornadas | Uma instância ativa por tarefa | Tarefas agendadas no banco |
 
 - Todos os processos são papéis do mesmo pacote, montados pelo `bootstrap/` e iniciados pela CLI.
-  Rotas HTTP e workers chamam só a `api` dos módulos do core (ADR-78).
+  Rotas HTTP e workers chamam a `api` dos módulos do core (ADR-78); as tools do agente recebem só
+  Protocols de consulta de `contracts/`, ligados a adaptadores de leitura pelo `bootstrap/` (ADR-88).
 - A fila é o próprio Postgres da célula (proposta do plano: `SKIP LOCKED`); não há Redis nem fila
   externa no Fizzit. O Chatwoot traz o próprio Redis e Postgres.
 - Bancos: core, plano de controle e Chatwoot são bancos lógicos separados, com PITR. A topologia
@@ -124,17 +136,26 @@ sequenceDiagram
   participant DB as Postgres da célula
   participant W as worker de turno
   participant A as agente
+  participant Q as porta de consulta
   participant K as kernel
   participant O as dispatcher da outbox
   P->>E: webhook assinado
   E->>E: autentica, limita e resolve a conta pela rota local
   E->>DB: grava envelope e tarefa de captura, com deduplicação
   E-->>P: 200 depois do commit
-  W->>DB: reivindica a próxima conversa livre
-  W->>A: contexto montado pelo servidor, filtrado pelos crachás
+  W->>DB: T1 curta: reivindicação durável e leitura de contexto, escopo e versões
+  DB-->>W: commit de T1, sem conexão ou lock retidos
+  W->>A: contexto imutável, filtrado pelos crachás, sem transação
+  opt tool de leitura
+    A->>Q: consulta tipada com escopo do servidor
+    Q->>DB: transação curta somente leitura
+    DB-->>Q: dados estruturados e transação encerrada
+    Q-->>A: resultado limitado e tipado
+  end
   A-->>W: Proposta com IDs e intenções
-  W->>K: aplica a proposta
-  K->>DB: rascunho, revisão e mensagem na outbox na mesma transação
+  W->>K: T2 curta: aplica proposta com versões esperadas
+  K->>DB: revalida estado, revisão e autorização; grava alteração e outbox
+  DB-->>W: commit de T2 ou conflito sem efeito
   O->>DB: reivindica a tentativa e confere precondições e controle
   O->>P: envia com chave de idempotência
   P-->>E: status de entrega
@@ -144,9 +165,14 @@ Sem conta conhecida ou com rota vencida, o envelope vai para a quarentena (ADR-5
 modelo falhar, estiver lento ou o teto de gasto acabar, o turno segue por botões e listas (ADR-04).
 Durante o turno, o agente consulta tools só de leitura; conta, loja e crachá vêm do servidor, e
 todo ID que o modelo devolve é conferido contra esse escopo (ADR-86).
-O dispatcher só manda a próxima mensagem a um destinatário depois que a anterior foi aceita pelo
-provedor, então o cliente recebe resumo, Pix e confirmação na ordem gravada (ADR-79). Só o ponto de
-entrada abre e confirma a transação; os módulos recebem a transação pela `api` (ADR-82).
+As consultas usam portas segregadas e transações curtas somente leitura. O modelo não recebe uma
+sessão de banco; mudança de versão enquanto ele responde é revalidada na T2, sem aplicar proposta
+antiga silenciosamente (ADR-88, ADR-89).
+O dispatcher ordena a submissão por destinatário, mas aceite pelo provedor não prova ordem de
+entrega ou de visualização. Um envio com resultado desconhecido pode chegar depois do próximo,
+inclusive após o prazo de reconciliação (ADR-79, ADR-90). A interface mostra o estado atual.
+Só o ponto de entrada abre e confirma cada transação; APIs que acessam banco recebem a transação
+daquela etapa. Orquestração do modelo ocorre fora delas (ADR-82, ADR-89).
 
 ### 2.4 Pedido pago no piloto
 
@@ -166,13 +192,35 @@ sequenceDiagram
   F->>C: Pix com valor vindo do banco
   MP-->>F: aviso de pagamento
   F->>MP: consulta o pagamento
-  F->>L: pagamento confirmado, pode preparar
+  F->>L: pagamento confirmado, botão Iniciar preparo
+  L->>F: inicia preparo com revisão e versão esperadas
+  F->>F: autentica, autoriza e disputa estado atual com cancelamento
+  F->>L: resultado da ação e estado atual do pedido
   F->>C: pedido confirmado
   Note over F,L: Sem aceite no prazo: lembrete, segundo contato, alerta e aviso ao cliente; nada é cobrado
   Note over F,MP: Pix vencido: fecha e consulta a cobrança antes de liberar a reserva
 ```
 
-Decisões do fluxo: ADR-51, ADR-62, ADR-63, ADR-67, ADR-69, ADR-73.
+Decisões do fluxo: ADR-51, ADR-62, ADR-63, ADR-67, ADR-69, ADR-73, ADR-90, ADR-91.
+
+O aviso de pagamento, mesmo recebido uma vez só, pode estar atrasado. A equipe inicia o preparo
+somente após a ação no servidor: ela exige identidade/crachá válidos, revisão e versão de estado
+esperadas, pedido ainda apto, aceite vigente e pagamento verificado. A transição usa a mesma
+fronteira atômica do cancelamento. Se cancelar vencer, iniciar é recusado; se iniciar vencer,
+cancelar segue o fluxo de pedido em preparo. Repetição usa a mesma chave de idempotência e retorna
+o recibo histórico acompanhado do estado atual, sem nova execução nem nova autorização (ADR-90).
+
+No canal da equipe, a referência assinada de comando contém conta, loja, pedido, revisão, ação,
+versão esperada do estado e validade, vinculada à identidade autenticada a quem se destina. Depois de verificar assinatura,
+validade e vínculo, o servidor resolve a conta, aplica `SET LOCAL` e consulta o crachá/escopo atuais
+antes da operação. Não infere a loja pelo número compartilhado ou por texto livre; comando ambíguo
+pede contexto (ADR-91).
+
+Links para dados pessoais exigem sessão autenticada da identidade destinatária e revalidação do
+crachá e do escopo na conta antes de consumir o token e mostrar dados. GET de prévia não consome o
+token; o consumo é ação autenticada por POST. Encaminhamento, revogação e acesso de outra loja são
+negados sem exibir dados. `Cache-Control: no-store` e redação de URLs em logs e traces reduzem retenção e vazamento;
+não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 
 ### 2.5 Falhas e o que o sistema faz
 
@@ -190,6 +238,10 @@ Decisões do fluxo: ADR-51, ADR-62, ADR-63, ADR-67, ADR-69, ADR-73.
 | Pix pago depois de liberar a reserva | Nova reserva atômica ou exceção com estorno pelo teto | ADR-51, ADR-63 |
 | Banco perdido | PITR, restore suspenso, reconciliação, diário de exclusões e reespelhamento | ADR-53, ADR-60, ADR-75 |
 | Mensagem anterior sem resposta do provedor | Segura só aquele destinatário até o prazo de reconciliação; depois segue com alerta | ADR-79 |
+| Aviso antigo de pagamento chega após cancelamento | Aviso não autoriza preparo; ação no servidor recusa revisão/estado incompatíveis | ADR-90 |
+| Iniciar preparo disputa com cancelar | Uma transição vence; repetição não reexecuta, e devolve recibo mais estado atual | ADR-90 |
+| Comando do número compartilhado sem conta verificável | Não abre sessão de tenant por adivinhação; rejeita referência inválida ou pede contexto | ADR-91 |
+| Link encaminhado, revogado ou aberto por outra identidade | Revalida sessão e crachá antes de consumo/exibição; nega sem expor dados | ADR-92 |
 | Número do operador restringido | Ativa o número em espera; alerta ao operador fora do WhatsApp; pedido sem aceite segue o escalonamento | ADR-84 |
 
 ## 3. Pastas e fronteiras
@@ -211,7 +263,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 - contracts não importa nenhuma outra pasta do repo
 - core só importa contracts
 - módulos do core seguem as camadas da ADR-78
-- agente não importa módulos com efeito (ADR-86)
+- agente consulta por portas, sem fachadas de negócio (ADR-88)
 - plano de controle só importa contracts (ADR-81)
 - conectores só importam contracts
 - packs só importam contracts
@@ -251,9 +303,16 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
   domínio pela outbox, com o assinante registrado no `bootstrap/` (ADR-78).
 - Dentro do módulo: `api.py` (interface pública), `dominio/` (regra pura, sem banco, web, HTTP nem
   SDK de provedor), `servicos/` (orquestração e transação) e `infra/` (SQL e clientes).
+- Leitura do agente usa Protocols de consulta separados dos comandos, definidos em `contracts/`
+  e injetados pelo `bootstrap/`. O agente não importa a `api.py` mista de catálogo ou recursos;
+  os adaptadores de consulta não executam efeitos e recebem escopo e transação somente leitura.
+  A fachada `api.py` continua válida para os outros consumidores, sem exigir novos esqueletos por
+  módulo (ADR-88).
 - Toda tabela do schema `core` começa com o nome do módulo dono e nenhum módulo toca tabela de outro.
-- Só o ponto de entrada no `bootstrap/` abre e confirma a transação, pela sessão de `core/base/`; a
-  `api` recebe a transação de quem chama e nunca confirma, desfaz nem abre outra (ADR-82).
+- Só o ponto de entrada no `bootstrap/` abre e confirma cada transação, pela sessão de `core/base/`.
+  APIs com acesso ao banco recebem a transação daquela etapa e nunca confirmam, desfazem nem abrem
+  outra. T1 de contexto, consultas das tools e T2 de escrita têm vidas separadas; modelo e rede
+  ficam fora delas (ADR-82, ADR-89).
 - `tests/test_core_modulos.py` confere pastas, `api`, domínio puro, donos de tabela e commit só em
   `core/base/`.
 
@@ -268,7 +327,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | Chamar um provedor com efeito | Operação em `core/efeitos/` e chamada no conector | ADR-50, ADR-68 |
 | Mexer em estoque, agenda ou reserva | `core/recursos/` | ADR-20, ADR-51 |
 | Mexer em cobrança ou estorno | `core/pagamentos/` | ADR-25, ADR-51, ADR-63 |
-| Mandar mensagem à equipe da loja | `core/envio/`, por template e com dado mínimo | ADR-62, ADR-72, ADR-73, ADR-74 |
+| Mandar mensagem à equipe da loja | `core/envio/`, por template e com dado mínimo; comando tem referência assinada e autorização atual, e aviso não libera preparo sozinho | ADR-62, ADR-72, ADR-73, ADR-74, ADR-90, ADR-91, ADR-92 |
 | Tratar handoff ou espera por humano | `core/conversas/`, tomada pela `api` de `core/envio/` | ADR-54, ADR-66 |
 | Receber webhook de um provedor | `core/entrada/` | ADR-02, ADR-55, ADR-71 |
 | Guardar dado pessoal | Classe de dado, cifra por conta, em `core/contatos/` quando for do consumidor | ADR-11, ADR-37 |
@@ -277,7 +336,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | Criar tabela | `migrations/core/`, prefixo do módulo dono, RLS forçada, classe de dado | ADR-37, ADR-42, ADR-49, ADR-78 |
 | Agendar tarefa recorrente | Agendador no `bootstrap/`, chamando a `api` do módulo dono | ADR-78 |
 | Escrever texto com preço, horário ou política | Montado pelo servidor a partir do banco, nunca pelo modelo | ADR-24, ADR-69 |
-| Criar uma tool do agente | `core/agente/`, só leitura, pela `api` do módulo dono; escopo do servidor, tipos Pydantic, limite e caso de eval | ADR-86 |
+| Criar uma tool do agente | `core/agente/`, por Protocol de consulta de `contracts/` injetado pelo `bootstrap/`; escopo do servidor, transação curta somente leitura, tipos, limite e eval | ADR-86, ADR-88, ADR-89 |
 | Instrumentar código | `core/observabilidade/` no core; API do OpenTelemetry nos conectores | ADR-06, ADR-85 |
 | Ler rota de canal ou dado do plano de controle | Contrato de rotas em `contracts/`, implementado em `controle/` | ADR-52, ADR-81 |
 | Escrever teste que precisa de banco | Marcador `banco`, contra Postgres real no CI | ADR-83 |
@@ -307,9 +366,8 @@ decisão e pela ADR no mesmo PR.
 | --- | --- | --- |
 | Dono do canal | ADR-01 proposta; decide o spike do Chatwoot (X0.1) | Espelho e integração do inbox (C0.9, C0.14, X0.4) |
 | Licença | ADR-30 proposta | Tornar o repositório público |
-| Camada de dados e topologia dos bancos | Escolha na C0.13; sai daqui quando a decisão virar ADR | Primeiro schema (C0.4a) |
-| Hospedagem do Langfuse | Na nuvem ou hospedado, com custo, região e retenção, na C0.13 (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
-| Versão do Postgres e serviço no CI | Sai da escolha da C0.13 (ADR-83) | Testes `banco` da C0.4a |
+| Hospedagem do Langfuse | Adiada e desligada (ADR-94); decidir com custo, região e retenção antes de enviar conteúdo (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
+| Provedor do Postgres gerenciado | Requisitos na ADR-94 (PITR, Postgres 16); provedor, custo e restore medido são da pessoa que orienta | Primeiro provisionamento e ensaio de restore (C0.8) |
 | Catálogo de tools do agente | Regras fixadas na ADR-86; quais tools existem e o formato de cada uma ficam para a F1a | Agente do copiloto (F1a) |
 
 ## 8. Como manter este guia
@@ -318,8 +376,9 @@ decisão e pela ADR no mesmo PR.
   blocos gerados acompanham.
 - Mudou fluxo, processo, falha ou ponto em aberto: atualize a seção escrita à mão no mesmo PR.
 - `scripts/contexto.py` recorta as seções 1, 4, 5 e 7 deste guia para os pacotes de contexto dos
-  agentes: mantenha os títulos e o formato das tabelas, ou rode `python scripts/contexto.py
-  --verificar` depois de mudar.
+  agentes, preservando regras obrigatórias e decisões vigentes das dependências (ADR-93). Mantenha
+  títulos e tabelas, e rode `python scripts/contexto.py --verificar` depois de mudar. Pacote sem
+  regra obrigatória ou decisão requerida não libera execução; orçamento não permite truncá-las.
 - `tests/test_arquitetura.py` reprova seção obrigatória faltando, regra sem ADR, diagrama
   malformado, pasta de código ausente e caminho de módulo que não existe. Ele e os testes de
   módulos estão adiados até o fim da onda 2 da F0 (ADR-87); rode-os com `FIZZIT_RODAR_ADIADOS=1 pytest`

@@ -58,12 +58,18 @@ pontos em aberto. A revisão de 2026-12-08 virou as ADR-79 a ADR-84 (ordem de en
 Langfuse. O plano dos primeiros passos, com os prompts das duas equipes, está em
 [`equipes/plano-f0-corda.md`](equipes/plano-f0-corda.md).
 
+As seis correções selecionadas pelo usuário estão nas ADR-88 a ADR-93: portas de consulta do
+agente, transações curtas em torno do modelo, início do preparo autenticado/idempotente com estado
+e versão atuais, resolução de conta no canal compartilhado, links autenticados e contexto
+obrigatório com decisões das dependências. O gerador de contexto e o lint têm regressões próprias;
+os comandos do produto continuam como aceites futuros, sem implementação de preparo declarada.
+
 ## Pastas de código
 
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 0 | `AGENTS.md` |
+| `contracts/` | claude | 10 | `AGENTS.md` |
 | `core/` | claude | 17 | `AGENTS.md` |
 | `controle/` | claude | 0 | `AGENTS.md` |
 | `bootstrap/` | claude | 0 | — |
@@ -85,7 +91,9 @@ Langfuse. O plano dos primeiros passos, com os prompts das duas equipes, está e
 O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CHANGELOG.md).
 
 <!-- gerado:inicio contratos -->
-Nenhum contrato publicado ainda. O primeiro é o `ChannelTransport` v1 (tarefa C0.2).
+- `contracts/classificacao.py`
+- `contracts/conta.py`
+- `contracts/dinheiro.py`
 <!-- gerado:fim contratos -->
 
 ## Migrations
@@ -97,7 +105,7 @@ Nenhuma migration ainda.
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 87 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-87.
+- Total: 94 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-94.
 - Ainda propostas: ADR-01, ADR-30.
 <!-- gerado:fim decisoes -->
 

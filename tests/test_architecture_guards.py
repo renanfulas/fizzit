@@ -116,7 +116,12 @@ def test_pytest_padrao_coleta_todas_as_areas_e_propaga_falha(projeto_temporario:
         ("core.kernel.servicos", "core.recursos.api", True),
         ("core.base.api", "core.kernel.api", False),
         ("core.catalogo.servicos", "core.recursos.api", True),
-        ("core.agente.servicos", "core.catalogo.api", True),
+        ("core.agente.servicos", "contracts.consultas", True),
+        ("core.agente.servicos", "core.observabilidade.api", True),
+        ("core.agente.servicos", "core.catalogo.api", False),
+        ("core.agente.tools", "core.conhecimento.api", False),
+        ("core.agente.tools", "core.recursos.api", False),
+        ("core.agente.tools", "core.kernel.api", False),
         ("core.agente.servicos", "core.pagamentos.api", False),
         ("core.agente.tools", "core.efeitos.api", False),
         ("core.agente.tools", "core.envio.api", False),
@@ -158,6 +163,44 @@ def test_lint_recusa_acoplamento_indireto_entre_conectores(projeto_temporario: P
     )
     assert resultado.returncode == 1, resultado.stdout + resultado.stderr
     assert "conectores independentes entre si BROKEN" in resultado.stdout
+
+
+def test_porta_de_consulta_separa_agente_da_fachada_com_comandos(
+    projeto_temporario: Path,
+) -> None:
+    escrever_modulo(
+        projeto_temporario,
+        "contracts.consultas",
+        "from typing import Protocol\n"
+        "class ConsultaCatalogo(Protocol):\n"
+        "    def listar_ids(self) -> list[str]: ...\n",
+    )
+    escrever_modulo(
+        projeto_temporario,
+        "core.agente.tools",
+        "from contracts.consultas import ConsultaCatalogo\n",
+    )
+    escrever_modulo(projeto_temporario, "core.catalogo.api", "import core.recursos.api\n")
+    escrever_modulo(projeto_temporario, "core.recursos.api", "import core.efeitos.api\n")
+    escrever_modulo(
+        projeto_temporario,
+        "bootstrap.wiring",
+        "import core.agente.tools\nimport core.catalogo.api\n",
+    )
+    argumentos = (
+        "-c",
+        "from importlinter.cli import lint_imports_command; lint_imports_command()",
+        "--no-cache",
+        "--no-logo",
+    )
+    isolado = executar(projeto_temporario, *argumentos)
+    assert isolado.returncode == 0, isolado.stdout + isolado.stderr
+
+    # Expor a fachada concreta à tool recria o caminho transitivo até a outbox.
+    escrever_modulo(projeto_temporario, "core.agente.tools", "import core.catalogo.api\n")
+    misturado = executar(projeto_temporario, *argumentos)
+    assert misturado.returncode == 1, misturado.stdout + misturado.stderr
+    assert "agente consulta por portas, sem fachadas de negócio (ADR-88) BROKEN" in misturado.stdout
 
 
 def dependencias_proibidas_de_contracts(raiz: Path) -> list[str]:

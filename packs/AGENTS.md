@@ -42,6 +42,10 @@ packs/<segmento>/
   Snapshot comercial tem origem, versões e validade; validação usa disponibilidade, pausa e horário
   atuais. Revisão nova recalcula pelo catálogo atual completo, informa diferenças e perde o aceite
   anterior; nenhum teste deve aceitar mistura silenciosa de versões.
+- Preparo começa por comando autenticado e idempotente, com validação da revisão, versão e estado
+  atuais, aceite e pagamento verificados (ADR-90). Mensagem atrasada é aviso, não autorização. A
+  disputa iniciar/cancelar usa a mesma transição atômica; cancelamento após início tem política
+  própria, sem desfazer silenciosamente preparo já iniciado.
 - Regras do pack consideram a loja e os locais de estoque que a abastecem (ADR-19, ADR-20).
 - Compromissos (prazo, desconto, troca, reembolso, garantia, brinde) só de dado estruturado ou texto
   aprovado pela loja (ADR-24). Payload com `payload_version` e conversor (ADR-33).
