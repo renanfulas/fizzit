@@ -8,11 +8,14 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import Engine, text
 
+from core.base.api import EXPRESSAO_DA_POLITICA as POLITICA
+
 pytestmark = pytest.mark.banco
 
 CLASSES = {"publica", "interna", "pessoal", "sensivel", "financeira_fiscal"}
 # Tabela de controle do executor de migrations: não guarda dado de conta.
 SEM_CONTA = {"base_migracoes"}
+DONO = "fizzit_owner"
 
 TABELAS = text(
     "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity, c.oid "
@@ -27,17 +30,25 @@ def _tabelas(engine: Engine) -> list[tuple[str, bool, bool, int]]:
     return [t for t in linhas if t[0] not in SEM_CONTA]
 
 
-def test_toda_tabela_core_tem_rls_forcada_e_politica(engine_app: Engine) -> None:
-    tabelas = _tabelas(engine_app)
+def test_toda_tabela_core_tem_rls_forcada_e_uma_politica_exata(engine_app: Engine) -> None:
+    tabelas = _tabelas(engine_app)  # antes de abrir `con`: o pool tem uma só conexão
     assert any(t[0].startswith("organizacao_") for t in tabelas)
     with engine_app.connect() as con:
         for nome, ligada, forcada, _ in tabelas:
             assert ligada and forcada, f"core.{nome} sem ENABLE/FORCE ROW LEVEL SECURITY"
             politicas = con.execute(
-                text("SELECT count(*) FROM pg_policies WHERE schemaname='core' AND tablename=:t"),
+                text(
+                    "SELECT cmd, permissive, roles::text[], qual, with_check FROM pg_policies "
+                    "WHERE schemaname = 'core' AND tablename = :t"
+                ),
                 {"t": nome},
-            ).scalar_one()
-            assert politicas >= 1, f"core.{nome} sem política de conta"
+            ).all()
+            assert len(politicas) == 1, f"core.{nome} precisa de exatamente uma política"
+            cmd, permissiva, papeis, using, with_check = politicas[0]
+            assert cmd == "ALL" and permissiva == "PERMISSIVE", f"core.{nome}: {cmd} {permissiva}"
+            assert papeis == ["public"], f"core.{nome}: política restrita a {papeis}"
+            assert using == POLITICA, f"core.{nome} USING {using!r}"
+            assert with_check == POLITICA, f"core.{nome} WITH CHECK {with_check!r}"
             colunas = {
                 r[0]
                 for r in con.execute(
@@ -65,6 +76,50 @@ def test_papel_app_nao_e_super_bypassrls_nem_dono(engine_app: Engine, papel_app:
             {"p": papel_app},
         ).all()
         assert donos == [], "o papel da aplicação não pode ser dono de objeto do core"
+        funcoes = con.execute(
+            text("SELECT proname FROM pg_proc WHERE pg_get_userbyid(proowner) = :p"),
+            {"p": papel_app},
+        ).all()
+        assert funcoes == [], f"o papel da aplicação é dono de funções: {funcoes}"
+        dono_do_schema = con.execute(
+            text("SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'core'")
+        ).scalar_one()
+        assert dono_do_schema != papel_app
+
+
+def test_papel_app_nao_herda_o_dono_nem_cria_no_schema(engine_app: Engine, papel_app: str) -> None:
+    with engine_app.connect() as con:
+        membro_direto = con.execute(
+            text(
+                "SELECT count(*) FROM pg_auth_members m "
+                "JOIN pg_roles grupo ON grupo.oid = m.roleid "
+                "JOIN pg_roles membro ON membro.oid = m.member "
+                "WHERE grupo.rolname = :dono AND membro.rolname = :p"
+            ),
+            {"dono": DONO, "p": papel_app},
+        ).scalar_one()
+        assert membro_direto == 0, f"{papel_app} é membro de {DONO}"
+        assert not con.execute(
+            text("SELECT pg_has_role(current_user, :dono, 'MEMBER')"), {"dono": DONO}
+        ).scalar_one(), f"{papel_app} herda {DONO} indiretamente"
+        assert not con.execute(
+            text("SELECT has_schema_privilege(current_user, 'core', 'CREATE')")
+        ).scalar_one(), f"{papel_app} pode criar objetos no schema core"
+
+
+def test_papel_app_sem_truncate_references_nem_trigger(engine_app: Engine) -> None:
+    tabelas = _tabelas(engine_app)  # antes de abrir `con`: o pool tem uma só conexão
+    with engine_app.connect() as con:
+        indevidos = [
+            f"core.{nome}: {privilegio}"
+            for nome, _, _, oid in tabelas
+            for privilegio in ("TRUNCATE", "REFERENCES", "TRIGGER")
+            if con.execute(
+                text("SELECT has_table_privilege(current_user, CAST(:o AS oid), :p)"),
+                {"o": oid, "p": privilegio},
+            ).scalar_one()
+        ]
+    assert indevidos == []
 
 
 def test_sem_view_insegura_matview_ou_security_definer(engine_app: Engine) -> None:

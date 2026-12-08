@@ -101,6 +101,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 <!-- gerado:inicio migracoes -->
 - `migrations/core/202612081000_claude_base_conta_atual.sql`
 - `migrations/core/202612081010_claude_organizacao.sql`
+- `migrations/core/202612081020_claude_organizacao_formato_conta.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões
