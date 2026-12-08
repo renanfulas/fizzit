@@ -43,11 +43,21 @@ _SEGMENTOS_RESTRITOS = frozenset(
         "cliente",
         "recipient",
         "recebedor",
+        "tokens",
+        "csrf",
+        "jwt",
+        "hmac",
+        "otp",
+        "pin",
+        "ticket",
+        "sessionid",
+        "jsessionid",
     }
 )
 _CHAVES_URL_SENSIVEIS_EXATAS = frozenset(
     {"sig", "code", "auth_code", "oauth_code", "authorization_code", "verification_code"}
 )
+_CHAVES_RESTRITAS_EXATAS = frozenset({"x_auth", "x_session", "x_csrf", "session_id"})
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
 _PAN_CANDIDATO = re.compile(r"(?<!\d)(?:\d[\s.-]*){12,18}\d(?!\d)")
 _TELEFONE = re.compile(
@@ -60,9 +70,12 @@ _PORTADOR = re.compile(
     re.IGNORECASE,
 )
 _TOKENS_SECRET = re.compile(
-    r"\b(?:sk_(?:live|test)_|rk_(?:live|test)_|sk-proj-|sk-ant-api\d+-|whsec_|"
+    r"(?:sk_(?:live|test)_|rk_(?:live|test)_|sk-proj-|sk-ant-api\d+-|whsec_|"
     r"xox[baprs]-|gh[pousr]_|glpat-|github_pat_|AKIA|sk-)[A-Za-z0-9_-]{4,}\b|"
-    r"\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\b",
+    r"EAA[A-Za-z0-9]{20,}\b|APP_USR-[A-Za-z0-9_-]{20,}\b|TEST-[A-Za-z0-9_-]{24,}\b|"
+    r"AIza[A-Za-z0-9_-]{20,}\b|ASIA[A-Z0-9]{12,}\b|xapp-[A-Za-z0-9_-]{12,}\b|"
+    r"shpat_[A-Za-z0-9_-]{12,}\b|npm_[A-Za-z0-9_-]{12,}\b|pypi-[A-Za-z0-9_-]{12,}\b|"
+    r"eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}(?:\.[A-Za-z0-9_-]{6,})?\b",
     re.IGNORECASE,
 )
 _SEGMENTOS_URL_RESTRITOS = frozenset({"auth", "contact", "user", "tenant", "inbox"})
@@ -79,15 +92,25 @@ _URL_EM_TEXTO = re.compile(
 _PONTUACAO_FINAL_URL = ".,;:!?)]}"
 _MARCADOR_URL = quote("<redigido>", safe="")
 _ATRIBUICAO_SENSIVEL = re.compile(
-    r"(?P<chave>(?<![A-Za-z0-9_-])(?:access[_-]?token|token|secret|password|senha|api[_-]?key|key|"
-    r"authorization|credential|signature|sig|code)(?![A-Za-z0-9_-]))(?P<sep>\s*[=:]\s*)"
+    r"(?P<chave>(?<![A-Za-z0-9_-])(?:access[_-]?token|refresh[_-]?token|client[_-]?secret|"
+    r"token|secret|password|senha|passwd|pwd|api[_-]?key|key|authorization|credential|signature|"
+    r"sig|code|x[_-]?auth|x[_-]?session|x[_-]?csrf|session(?:[_-]?id)?|jsessionid|csrf|jwt|"
+    r"hmac|otp|pin|ticket)(?![A-Za-z0-9_-]))(?P<sep>\s*[=:]\s*)"
     r"(?P<aspas>[\"']?)(?P<valor>[^\s,;&\"']+)(?P=aspas)",
     re.IGNORECASE,
 )
 _PROPRIEDADE_JSON_SENSIVEL = re.compile(
-    r'(?P<chave>"(?:access[_-]?token|token|secret|password|senha|api[_-]?key|key|'
-    r'authorization|credential|signature|sig|code)"\s*:\s*)"(?P<valor>(?:\\.|[^"\\])*)"',
+    r'(?P<chave>"(?:access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|'
+    r'senha|passwd|pwd|api[_-]?key|key|authorization|credential|signature|sig|code|jwt|hmac|otp|'
+    r'pin|ticket|session(?:[_-]?id)?|jsessionid|csrf)"\s*:\s*)"(?P<valor>(?:\\.|[^"\\])*)"',
     re.IGNORECASE,
+)
+_MULTIPART_DISPOSITION = re.compile(
+    r"content-disposition\s*:\s*form-data\b.*?\bname\s*=\s*(?:\"(?P<quoted>[^\"]+)\"|(?P<bare>[^;\s]+))",
+    re.IGNORECASE,
+)
+_DIGEST_RESPONSE = re.compile(
+    r"(?i)(\bDigest\b[^\r\n]*?\bresponse\s*=\s*)(?:\"[^\"]*\"|[^\s,;]+)"
 )
 
 
@@ -113,7 +136,8 @@ def sanitizar(valor: Any, *, chave: str = "") -> Any:
     ):
         return "<redigido>"
     if isinstance(valor, str):
-        texto = _sanitizar_json_embutido(valor)
+        texto = _sanitizar_multipart(valor)
+        texto = _sanitizar_json_embutido(texto)
         texto = _PORTADOR.sub(_sanitizar_portador, texto)
         texto = _PROPRIEDADE_JSON_SENSIVEL.sub(
             lambda match: f'{match.group("chave")}"<redigido>"', texto
@@ -125,6 +149,7 @@ def sanitizar(valor: Any, *, chave: str = "") -> Any:
             ),
             texto,
         )
+        texto = _DIGEST_RESPONSE.sub(r"\1<redigido>", texto)
         texto = _TOKENS_SECRET.sub("<redigido>", texto)
         texto = _URL_EM_TEXTO.sub(_sanitizar_url_embutida, texto)
         texto = _redigir_pans(texto)
@@ -143,6 +168,37 @@ def _sanitizar_json_embutido(texto: str) -> str:
     if not isinstance(documento, (dict, list)):
         return texto
     return json.dumps(sanitizar(documento), ensure_ascii=False, separators=(",", ":"))
+
+
+def _sanitizar_multipart(texto: str) -> str:
+    """Redige o conteúdo de partes form-data cujo nome identifica dado sensível."""
+    linhas = texto.splitlines(keepends=True)
+    resultado: list[str] = []
+    indice = 0
+    while indice < len(linhas):
+        linha = linhas[indice]
+        disposicao = _MULTIPART_DISPOSITION.search(linha)
+        nome = (disposicao.group("quoted") or disposicao.group("bare")) if disposicao else None
+        if not nome or not _chave_restrita(nome):
+            resultado.append(linha)
+            indice += 1
+            continue
+
+        resultado.append(linha)
+        indice += 1
+        while indice < len(linhas) and linhas[indice].strip():
+            resultado.append(linhas[indice])
+            indice += 1
+        if indice < len(linhas):
+            resultado.append(linhas[indice])
+            indice += 1
+
+        terminador = ""
+        while indice < len(linhas) and not linhas[indice].startswith("--"):
+            terminador = "\r\n" if linhas[indice].endswith("\r\n") else "\n"
+            indice += 1
+        resultado.append("<redigido>" + terminador)
+    return "".join(resultado)
 
 
 def _sanitizar_portador(encontro: re.Match[str]) -> str:
@@ -180,6 +236,7 @@ def _chave_restrita(chave: str) -> bool:
         bool(palavras & _SEGMENTOS_RESTRITOS)
         or compacta in {"apikey", "email"}
         or normalizada in _CHAVES_URL_SENSIVEIS_EXATAS
+        or normalizada in _CHAVES_RESTRITAS_EXATAS
     )
 
 

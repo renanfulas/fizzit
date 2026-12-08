@@ -147,11 +147,12 @@ def test_chaves_incomuns_plural_e_cabecalhos_redigem_segredos() -> None:
         "jsessionid_text": ";jsessionid=" + segredo,
     }
 
-    resultado = json.dumps(sanitizar(estrutura), ensure_ascii=False)
+    sanitizada = sanitizar(estrutura)
+    resultado = json.dumps(sanitizada, ensure_ascii=False)
 
     assert segredo not in resultado
-    assert '"message":"' in resultado
-    assert '"tokens":["<redigido>"]' in resultado
+    assert sanitizada["tokens"] == "<redigido>"
+    assert sanitizada["message"].startswith("Cookie: sessionid=<redigido>")
 
 
 def test_documentos_redigem_em_chaves_e_formatos_de_provedor() -> None:
