@@ -23,6 +23,11 @@ from contracts.modelo import ModeloImutavel
 # consome não interpreta o conteúdo.
 IdOpaco = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]{1,128}$")]
 
+# Id vindo de fora (provedor, canal): ASCII imprimível sem espaço, de 1 a 256 caracteres. Aceita os
+# caracteres de ids reais (como ``=``, ``+``, ``/`` e ``@`` de ids em base64) e recusa NUL, espaço,
+# quebra de linha e caracteres invisíveis. Use ``IdOpaco`` para id nosso e este para id alheio.
+IdExterno = Annotated[str, Field(min_length=1, max_length=256, pattern=r"^[!-~]{1,256}$")]
+
 # Id da conta (tenant): minúsculas, dígitos e hífen, de 1 a 64 caracteres. É o mesmo formato que o
 # core exige ao abrir a sessão (``FORMATO_CONTA`` e ``validar_conta`` em ``core/base``) e o CHECK
 # das tabelas de conta; está repetido aqui porque ``contracts/`` não importa o core.

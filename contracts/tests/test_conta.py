@@ -8,6 +8,7 @@ from pydantic import TypeAdapter, ValidationError
 from contracts.conta import (
     ContaDivergente,
     EmpresaRef,
+    IdExterno,
     LocalEstoqueRef,
     LojaRef,
     MarcaRef,
@@ -138,3 +139,17 @@ def test_model_copy_valido_e_model_construct_revalidam() -> None:
         LojaRef.model_construct(tenant_id="empresa-aaaa", id="loja-0001\x00")
     with pytest.raises(ValidationError):
         TenantContext.model_construct(tenant_id="EMPRESA", fuso_horario="UTC")
+
+
+@pytest.mark.parametrize(
+    "valor",
+    ["wamid.HBgLabc123==", "abc+def/ghi", "pessoa@example.com", "17841400000000000", "x" * 256],
+)
+def test_id_externo_aceita_ids_reais_de_provedor(valor: str) -> None:
+    assert TypeAdapter(IdExterno).validate_python(valor) == valor
+
+
+@pytest.mark.parametrize("valor", ["", "com espaco", "nul\x00", "invisivel​", "x" * 257, "fim\n"])
+def test_id_externo_recusa_espaco_controle_e_invisivel(valor: str) -> None:
+    with pytest.raises(ValidationError):
+        TypeAdapter(IdExterno).validate_python(valor)
