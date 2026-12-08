@@ -21,8 +21,12 @@ completas, CEP, código EAN, números de pedido longos e listas de números sepa
 CNPJ alfanumérico (formato em vigor) também vira `[cnpj]`, sempre com letra e verificadores certos:
 na máscara canônica `12.ABC.345/01DE-35` (separadores nas posições exatas, mesmo colado a dígitos
 antes ou depois) ou sem pontuação com dígito na raiz. Outra pontuação não é CNPJ:
-`ingredientes-12`, `CAMISETAAZUL-01` e `NF-e 1234ABCD5678-12` passam intactos. Não reconhecido: o
-formato com espaços (`12 ABC 345 01DE 35`). `cnpj_alfanumerico_valido` aceita só `0-9A-Za-z` e a
+`ingredientes-12`, `CAMISETAAZUL-01` e `NF-e 1234ABCD5678-12` passam intactos. Limites conhecidos (a revisão de segurança aprovou
+com eles; issue #28): o formato com espaços (`12 ABC 345 01DE 35`) não é reconhecido; o canônico colado
+depois de um domínio de e-mail (`contato@example.com12.ABC...`) deixa a parte final à mostra; o sem
+pontuação encostado num número, ou depois de `/` ou `_`, fica quase inteiro à mostra; e, sem
+pontuação, um trecho de 14 caracteres dentro de um hash ou id técnico com verificador certo por acaso
+vira `[cnpj]` (cerca de 1% de hash hexadecimal de 40 caracteres). `cnpj_alfanumerico_valido` aceita só `0-9A-Za-z` e a
 pontuação `./-`, e reprova catorze caracteres iguais. E-mail é mascarado inteiro mesmo com parte
 local acima de 64 caracteres: o início recua até o começo da sequência de caracteres de parte
 local e absorve telefone, CPF ou CNPJ colado nela (`joao<telefone>xxx@dominio` vira só `[email]`),

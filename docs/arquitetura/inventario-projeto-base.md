@@ -91,7 +91,8 @@ letra, separadores invisíveis, e-mail com acento, idempotência) e o divisor (s
 (ex.: `12.ABC.345/01DE-35`) e o e-mail com parte local acima de 64 caracteres foram fechados depois
 (issue #20, itens 1 e 3); a revisão de segurança do PR #26 restringiu o CNPJ alfanumérico pontuado
 à máscara canônica com verificador certo (sem falso positivo em palavra com hífen e dígitos),
-fez o e-mail absorver documento colado na parte local e fechou o CNPJ colado a dígitos. Fica como
+fez o e-mail absorver documento colado na parte local e fechou o CNPJ canônico colado a dígitos (o sem
+pontuação colado e o canônico depois de domínio de e-mail seguem como limites conhecidos, issue #28). Fica como
 pendência da onda 3, em `conversas`, decidir se o saneamento
 desce de camada caso `kernel`, `efeitos` ou `observabilidade` precisem dele.
 
