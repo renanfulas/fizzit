@@ -19,7 +19,12 @@ A conta não é tabela aqui: o diretório de contas é do plano de controle (ADR
 
 Chave `(tenant_id, id)` com UUIDv7, FKs compostas por `tenant_id` (uma linha não aponta para outra
 conta), índices começando por `tenant_id`, RLS forçada com a política de `core/base` e classe de
-dado por coluna. Detalhes da política em [`core/base/README.md`](../base/README.md).
+dado por coluna. `tenant_id` tem `CHECK` de formato (`^[a-z0-9-]{1,64}$`, migration
+`202612081020_claude_organizacao_formato_conta.sql`), o mesmo que a sessão de `core/base` confere
+antes do banco. Detalhes da política em [`core/base/README.md`](../base/README.md).
+
+`nome` (empresa, marca, loja, local de estoque) é um rótulo interno escolhido pela loja, não dado
+cadastral. A razão social da empresa entra na C0.4b como coluna própria, cifrada (ADR-37).
 
 ## Api (`core.organizacao.api`)
 
