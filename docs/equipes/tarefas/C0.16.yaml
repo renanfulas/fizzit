@@ -1,0 +1,32 @@
+id: C0.16
+titulo: "Contrato de privacidade v1: índice cego e redação de cartão"
+onda: 1
+equipe: claude
+agente: arquiteto-contratos
+modelo: forte
+risco: alto
+depende_de: [C0.10]
+prompt: "`arquiteto-contratos` · C0.2 e C0.10 mínimos"
+pode_editar:
+  - contracts/
+  - docs/decisoes.md
+  - AGENTS.md
+  - core/AGENTS.md
+  - tests/test_sem_dados_sensiveis.py
+  - docs/equipes/tarefas/
+adrs: [ADR-11, ADR-37, ADR-94, ADR-95]
+guia: ["Guardar dado pessoal"]
+aceite:
+  - Antes da correção, testes falham para PAN com grupos separados por dois espaços, NBSP, tabulação, quebra de linha, ponto, barra e caracteres de formato invisíveis, e para candidato Luhn sobreposto ("20000 " antes do PAN agrupado)
+  - Depois da correção, todo o PAN some do texto redigido (nenhum grupo do cartão visível), não só aparece o marcador
+  - UUID, EAN, valores monetários, CPF/CNPJ formatados e ids longos sem Luhn continuam intactos; formatos ambíguos documentados no módulo e na ADR
+  - 200 mil caracteres de dígitos, de separadores e de "1 " repetido terminam dentro do orçamento de tempo (sem ReDoS)
+  - Scanner do repositório barra os formatos acordados e mantém as exceções explícitas dos números de teste publicados
+  - ADR do contrato numerada sem colidir com a ADR-94 da camada de dados; AGENTS.md, core/AGENTS.md e contracts/CHANGELOG.md citam a ADR nova
+comandos:
+  - FIZZIT_RODAR_ADIADOS=1 pytest contracts tests/test_sem_dados_sensiveis.py -q
+  - ruff check . && ruff format --check . && mypy && lint-imports
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+  - A correção exigir mudança incompatível na API publicada no commit be2ec6f (abrir v2 ao lado)
+  - O scanner passar a acusar dado legítimo do repositório que só se resolve editando pasta fora do cartão

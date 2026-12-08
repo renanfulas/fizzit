@@ -66,6 +66,10 @@ obrigatória; o detalhe e o porquê estão na ADR citada. System design e "onde 
   temporal; índices e FKs começam por `tenant_id`. Histórico só é particionado com volume medido e
   coluna temporal nas chaves; retenção por conta e classe, em lotes; partição só sai quando nenhum
   dado nela precisa ser retido (ADR-49).
+- Identificador pessoal buscado por igualdade (telefone, e-mail, documento) tem coluna cifrada e
+  coluna de índice cego (`contracts.privacidade.indice_cego`), com chave de índice derivada da chave
+  da conta. Texto livre de entrada, log, trace, cassette e provedor passa por `redigir_cartoes`
+  antes de gravar; número de cartão nunca persiste (ADR-95).
 - Toda coluna com classe de dado; dado pessoal cifrado com a chave da conta; nenhuma view sem
   `security_invoker`, view materializada sobre dado de conta ou `SECURITY DEFINER`; retenção legal
   com chave própria; busca vetorial exata por conta; cadastro variável em `JSONB` validado
