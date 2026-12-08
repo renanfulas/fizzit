@@ -1,0 +1,363 @@
+"""Fake do ``ChannelTransport`` v1 e casos de contrato compartilhados. Contrato: canal v1.
+
+``TransporteFalso`` cumpre o contrato em memória, inclusive os erros: confere canal, chave de
+idempotência, capacidades e política de envio, nesta ordem, e só então "envia". Falhas do provedor
+são programadas com ``programar_falha``; avisos de status, com ``simular_status``.
+
+``casos_de_contrato`` devolve as verificações que valem para qualquer implementação. Cada caso tem
+``nome``, ``executar`` e ``verificar``, no formato do kit ``connectors/_testing`` (X0.3); os testes
+de conector rodam a mesma lista contra o fake e contra o conector real.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from contracts.canal import (
+    CanalDivergente,
+    CanalRef,
+    CapacidadesDoCanal,
+    ChannelTransport,
+    ChaveDeIdempotenciaReutilizada,
+    ConteudoNaoSuportado,
+    DeliveryStatus,
+    DescricaoDoCanal,
+    Envio,
+    ErroDeCanal,
+    Escolha,
+    ForaDaJanela,
+    IdentidadeNoCanal,
+    MidiaAnexa,
+    ModoDeEnvio,
+    Opcao,
+    PoliticaDeEnvio,
+    Recibo,
+    ResultadoDesconhecido,
+    Template,
+    Texto,
+    TipoDeIdentidade,
+)
+from contracts.conta import MarcaRef
+from contracts.midia import MidiaRef, TipoDeMidia
+
+_ESPACO_DOS_IDS = uuid.UUID("5d2c8f0a-7b1e-4c3d-9a6f-2e4b6c8d0f1a")
+INSTANTE_PADRAO = datetime(2027, 1, 4, 12, 0, tzinfo=UTC)
+
+
+def capacidades_completas() -> CapacidadesDoCanal:
+    """Canal fictício com tudo verificado: 3 botões, lista de 10, janela de 24 h, só template
+    fora dela e no envio proativo, as quatro mídias e todos os status."""
+    return CapacidadesDoCanal(
+        identidade=TipoDeIdentidade.TELEFONE,
+        politica=PoliticaDeEnvio(
+            janela_segundos=24 * 3600,
+            fora_da_janela=ModoDeEnvio.SO_TEMPLATE,
+            envio_proativo=ModoDeEnvio.SO_TEMPLATE,
+        ),
+        max_botoes=3,
+        max_opcoes_lista=10,
+        tipos_de_midia=frozenset(TipoDeMidia),
+        templates=True,
+        status_informados=frozenset(
+            {DeliveryStatus.ENTREGUE, DeliveryStatus.LIDA, DeliveryStatus.FALHOU}
+        ),
+    )
+
+
+def descricao_ficticia(
+    tenant_id: str = "empresa-aaaa",
+    canal_id: str = "canal-0001",
+    capacidades: CapacidadesDoCanal | None = None,
+) -> DescricaoDoCanal:
+    """Canal fictício de uma marca fictícia; capacidades completas se nada for passado."""
+    return DescricaoDoCanal(
+        canal=CanalRef(tenant_id=tenant_id, id=canal_id),
+        dono=MarcaRef(tenant_id=tenant_id, id="marca-0001"),
+        capacidades=capacidades or capacidades_completas(),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class MensagemEnviada:
+    """O que o fake entregou ao "provedor". ``confirmada`` é falso quando saiu sem recibo."""
+
+    envio: Envio
+    id_externo: str
+    confirmada: bool
+
+
+@dataclass(slots=True)
+class _FalhaProgramada:
+    erro: ErroDeCanal
+    saiu_mesmo_assim: bool
+
+
+@dataclass
+class TransporteFalso:
+    """``ChannelTransport`` v1 em memória.
+
+    - ``relogio`` dá o instante atual com fuso (padrão: um instante fixo, para testes estáveis).
+    - ``enviadas`` lista o que chegou ao "provedor", inclusive duplicatas depois de
+      ``ResultadoDesconhecido`` com ``saiu_mesmo_assim=True``.
+    """
+
+    descricao: DescricaoDoCanal = field(default_factory=descricao_ficticia)
+    relogio: Callable[[], datetime] = lambda: INSTANTE_PADRAO
+    enviadas: list[MensagemEnviada] = field(default_factory=list)
+    _recibos: dict[str, tuple[Envio, Recibo]] = field(default_factory=dict)
+    _por_id_externo: dict[str, str] = field(default_factory=dict)
+    _falhas: list[_FalhaProgramada] = field(default_factory=list)
+
+    def descrever(self) -> DescricaoDoCanal:
+        return self.descricao
+
+    def enviar(self, envio: Envio) -> Recibo:
+        if envio.destinatario.canal != self.descricao.canal:
+            raise CanalDivergente("destinatário de outro canal ou conta")
+        anterior = self._recibos.get(envio.chave_idempotencia)
+        if anterior is not None:
+            envio_anterior, recibo = anterior
+            if envio_anterior != envio:
+                raise ChaveDeIdempotenciaReutilizada("chave já usada com outro envio")
+            return recibo
+        agora = self.relogio()
+        self.descricao.capacidades.conferir_envio(envio, agora)
+        id_externo = self._novo_id_externo()
+        if self._falhas:
+            falha = self._falhas.pop(0)
+            if falha.saiu_mesmo_assim:
+                self.enviadas.append(MensagemEnviada(envio, id_externo, confirmada=False))
+            raise falha.erro
+        recibo = Recibo(
+            chave_idempotencia=envio.chave_idempotencia,
+            canal=self.descricao.canal,
+            id_externo=id_externo,
+            status=DeliveryStatus.ENVIADA,
+            atualizado_em=agora.astimezone(UTC),
+        )
+        self.enviadas.append(MensagemEnviada(envio, id_externo, confirmada=True))
+        self._recibos[envio.chave_idempotencia] = (envio, recibo)
+        self._por_id_externo[id_externo] = envio.chave_idempotencia
+        return recibo
+
+    def programar_falha(self, erro: ErroDeCanal, *, saiu_mesmo_assim: bool = False) -> None:
+        """O próximo envio que passar das conferências falha com ``erro``.
+
+        ``saiu_mesmo_assim`` só faz sentido com ``ResultadoDesconhecido``: a mensagem chega ao
+        contato, mas sem recibo. Levanta ``ValueError`` se usado com outro erro.
+        """
+        if saiu_mesmo_assim and not isinstance(erro, ResultadoDesconhecido):
+            raise ValueError("só ResultadoDesconhecido pode ter saído mesmo assim")
+        self._falhas.append(_FalhaProgramada(erro, saiu_mesmo_assim))
+
+    def simular_status(
+        self,
+        id_externo: str,
+        status: DeliveryStatus,
+        em: datetime,
+        codigo_erro: str | None = None,
+    ) -> Recibo:
+        """Aplica um aviso de status já conferido ao recibo guardado (``Recibo.avancar``).
+
+        Levanta ``KeyError`` se o id externo não é de um recibo deste transporte.
+        """
+        chave = self._por_id_externo[id_externo]
+        envio, recibo = self._recibos[chave]
+        novo = recibo.avancar(status, em, codigo_erro)
+        self._recibos[chave] = (envio, novo)
+        return novo
+
+    def _novo_id_externo(self) -> str:
+        ordem = len(self.enviadas) + 1
+        return f"ext-{uuid.uuid5(_ESPACO_DOS_IDS, f'{self.descricao.canal.id}/{ordem}')}"
+
+
+# ---------------------------------------------------------------------------------------------
+# Casos de contrato (mesmo formato do kit X0.3)
+# ---------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class CasoDeContrato:
+    """Uma operação e sua asserção. Mesmos atributos de ``VerificacaoContrato`` do kit X0.3."""
+
+    nome: str
+    executar: Callable[[Any], Any]
+    verificar: Callable[[Any], None]
+
+
+def _exigir(condicao: bool, mensagem: str) -> None:
+    if not condicao:
+        raise AssertionError(mensagem)
+
+
+def _tentar(acao: Callable[[], Any]) -> Any:
+    try:
+        return acao()
+    except ErroDeCanal as erro:
+        return erro
+
+
+def casos_de_contrato(
+    id_no_canal: str = "contato-ficticio-0001",
+    relogio: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> list[CasoDeContrato]:
+    """Verificações do ``ChannelTransport`` v1 que valem para qualquer implementação.
+
+    ``id_no_canal`` é o contato fictício que a implementação aceita (no conector real, o do
+    cassete). ``relogio`` precisa andar junto com o da implementação; o padrão é o relógio real,
+    e o fake usado com ele deve receber o mesmo relógio. Os casos se adaptam às capacidades que
+    a implementação declara: o que ela não declara precisa ser recusado.
+    """
+
+    def para(impl: ChannelTransport) -> IdentidadeNoCanal:
+        return IdentidadeNoCanal(canal=impl.descrever().canal, id_no_canal=id_no_canal)
+
+    def recente() -> datetime:
+        return relogio() - timedelta(minutes=1)
+
+    def envio(
+        impl: ChannelTransport, conteudo: Any, chave: str, ultima: datetime | None = None
+    ) -> Envio:
+        """Envio ao contato; sem ``ultima``, o contato escreveu há um minuto."""
+        return Envio(
+            destinatario=para(impl),
+            conteudo=conteudo,
+            chave_idempotencia=chave,
+            ultima_entrada_em=ultima or recente(),
+        )
+
+    def texto_na_janela(impl: ChannelTransport) -> tuple[ModoDeEnvio, Any]:
+        e = envio(impl, Texto(corpo="Mensagem de teste."), "caso-texto-1")
+        modo = impl.descrever().capacidades.politica.modo(e.ultima_entrada_em, relogio())
+        return modo, _tentar(lambda: impl.enviar(e))
+
+    def verificar_texto(resultado: tuple[ModoDeEnvio, Any]) -> None:
+        modo, saida = resultado
+        if modo is ModoDeEnvio.LIVRE:
+            _exigir(isinstance(saida, Recibo), f"esperava recibo, veio {saida!r}")
+            _exigir(saida.status is DeliveryStatus.ENVIADA, "recibo novo não está enviada")
+            _exigir(saida.chave_idempotencia == "caso-texto-1", "recibo com outra chave")
+        else:
+            _exigir(isinstance(saida, ForaDaJanela), f"esperava ForaDaJanela, veio {saida!r}")
+
+    def repeticao(impl: ChannelTransport) -> tuple[Any, Any]:
+        e = envio(impl, Texto(corpo="Mensagem repetida."), "caso-repeticao-1")
+        return _tentar(lambda: impl.enviar(e)), _tentar(lambda: impl.enviar(e))
+
+    def verificar_repeticao(resultado: tuple[Any, Any]) -> None:
+        primeiro, segundo = resultado
+        if isinstance(primeiro, ForaDaJanela):
+            _exigir(isinstance(segundo, ForaDaJanela), "repetição mudou o resultado")
+            return
+        _exigir(isinstance(primeiro, Recibo), f"esperava recibo, veio {primeiro!r}")
+        _exigir(segundo == primeiro, "repetição com a mesma chave devolveu outro recibo")
+
+    def chave_reutilizada(impl: ChannelTransport) -> tuple[Any, Any]:
+        primeiro = _tentar(lambda: impl.enviar(envio(impl, Texto(corpo="Um."), "caso-chave-1")))
+        outro = _tentar(lambda: impl.enviar(envio(impl, Texto(corpo="Dois."), "caso-chave-1")))
+        return primeiro, outro
+
+    def verificar_chave(resultado: tuple[Any, Any]) -> None:
+        primeiro, outro = resultado
+        if isinstance(primeiro, Recibo):
+            _exigir(
+                isinstance(outro, ChaveDeIdempotenciaReutilizada),
+                f"esperava ChaveDeIdempotenciaReutilizada, veio {outro!r}",
+            )
+
+    def escolha_acima(impl: ChannelTransport) -> Any:
+        limite = impl.descrever().capacidades.max_opcoes
+        opcoes = tuple(Opcao(id=f"opcao-{n}", rotulo=f"Opção {n}") for n in range(limite + 1))
+        escolha = Escolha(corpo="Escolha uma opção.", opcoes=opcoes)
+        return _tentar(lambda: impl.enviar(envio(impl, escolha, "caso-escolha-1")))
+
+    def verificar_escolha(saida: Any) -> None:
+        _exigir(isinstance(saida, ConteudoNaoSuportado), f"esperava recusa, veio {saida!r}")
+
+    def midia_nao_declarada(impl: ChannelTransport) -> Any:
+        declarados = impl.descrever().capacidades.tipos_de_midia or frozenset()
+        faltando = [t for t in TipoDeMidia if t not in declarados]
+        if not faltando:
+            return None
+        canal = impl.descrever().canal
+        midia = MidiaRef(tenant_id=canal.tenant_id, id="midia-0001", tipo_de_midia=faltando[0])
+        return _tentar(lambda: impl.enviar(envio(impl, MidiaAnexa(midia=midia), "caso-midia-1")))
+
+    def verificar_midia(saida: Any) -> None:
+        if saida is not None:
+            _exigir(isinstance(saida, ConteudoNaoSuportado), f"esperava recusa, veio {saida!r}")
+
+    def template_sem_suporte(impl: ChannelTransport) -> Any:
+        if impl.descrever().capacidades.templates:
+            return None
+        modelo = Template(nome="aviso_ficticio", idioma="pt_BR")
+        return _tentar(lambda: impl.enviar(envio(impl, modelo, "caso-template-1")))
+
+    def texto_fora_da_janela(impl: ChannelTransport) -> tuple[ModoDeEnvio, Any]:
+        politica = impl.descrever().capacidades.politica
+        ultima = relogio() - timedelta(seconds=(politica.janela_segundos or 0) + 3600)
+        e = envio(impl, Texto(corpo="Fora da janela."), "caso-fora-1", ultima)
+        return politica.modo(ultima, relogio()), _tentar(lambda: impl.enviar(e))
+
+    def proativo(impl: ChannelTransport) -> tuple[ModoDeEnvio, Any]:
+        e = Envio(
+            destinatario=para(impl),
+            conteudo=Texto(corpo="Primeiro contato."),
+            chave_idempotencia="caso-proativo-1",
+        )
+        return impl.descrever().capacidades.politica.modo(None, relogio()), _tentar(
+            lambda: impl.enviar(e)
+        )
+
+    def outro_canal(impl: ChannelTransport) -> Any:
+        canal = impl.descrever().canal
+        alheio = CanalRef(tenant_id=canal.tenant_id, id=f"{canal.id}-outro")
+        e = Envio(
+            destinatario=IdentidadeNoCanal(canal=alheio, id_no_canal=id_no_canal),
+            conteudo=Texto(corpo="Canal errado."),
+            chave_idempotencia="caso-canal-1",
+            ultima_entrada_em=recente(),
+        )
+        return _tentar(lambda: impl.enviar(e))
+
+    def verificar_canal(saida: Any) -> None:
+        _exigir(isinstance(saida, CanalDivergente), f"esperava CanalDivergente, veio {saida!r}")
+
+    def descricao(impl: ChannelTransport) -> tuple[DescricaoDoCanal, DescricaoDoCanal]:
+        return impl.descrever(), impl.descrever()
+
+    def verificar_descricao(resultado: tuple[Any, Any]) -> None:
+        primeira, segunda = resultado
+        _exigir(isinstance(primeira, DescricaoDoCanal), "descrever não devolveu DescricaoDoCanal")
+        _exigir(primeira == segunda, "descrever mudou entre chamadas")
+
+    return [
+        CasoDeContrato("descreve o canal sem efeito", descricao, verificar_descricao),
+        CasoDeContrato("envia texto conforme a janela", texto_na_janela, verificar_texto),
+        CasoDeContrato("repetição devolve o mesmo recibo", repeticao, verificar_repeticao),
+        CasoDeContrato(
+            "recusa chave reutilizada com outro envio", chave_reutilizada, verificar_chave
+        ),
+        CasoDeContrato("recusa escolha acima do limite", escolha_acima, verificar_escolha),
+        CasoDeContrato("recusa mídia não declarada", midia_nao_declarada, verificar_midia),
+        CasoDeContrato("recusa template não declarado", template_sem_suporte, verificar_midia),
+        CasoDeContrato(
+            "texto fora da janela segue a política", texto_fora_da_janela, _verificar_fora_da_janela
+        ),
+        CasoDeContrato("texto proativo segue a política", proativo, _verificar_fora_da_janela),
+        CasoDeContrato("recusa destinatário de outro canal", outro_canal, verificar_canal),
+    ]
+
+
+def _verificar_fora_da_janela(resultado: tuple[ModoDeEnvio, Any]) -> None:
+    modo, saida = resultado
+    if modo is ModoDeEnvio.LIVRE:
+        _exigir(isinstance(saida, Recibo), f"modo livre e veio {saida!r}")
+    else:
+        _exigir(isinstance(saida, ForaDaJanela), f"esperava ForaDaJanela, veio {saida!r}")
+        _exigir(saida.modo is modo, "ForaDaJanela com modo diferente do declarado")
