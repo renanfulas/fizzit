@@ -32,6 +32,12 @@ respostas de cenários/escopos diferentes colidam. Não use token, identificador
 telefone ou qualquer dado privado nesse rótulo; a API recusa formatos óbvios de PII e termos de
 credenciais, mas a pessoa que escreve o teste ainda precisa escolher um rótulo público.
 
+Quando a gravação e o replay ocorrem na mesma instância de `CasseteHTTP`, uma impressão HMAC com
+chave aleatória da sessão impede que campos redigidos pelo mesmo marcador façam requisições
+diferentes coincidirem. A impressão e a chave ficam apenas em memória e nunca entram no JSON. Uma
+fixture salva e aberta compara a representação já sanitizada; para esse replay persistente, use
+valores sintéticos e campos públicos de controle que distingam as chamadas.
+
 Revise o arquivo gerado antes de adicioná-lo ao repositório. Conteúdo livre também redige atribuições
 como `token=...`, `client_secret=...`, `refresh_token=...`, `pwd=...` e `passwd=...`, valores JSON
 sob chaves sensíveis, credenciais Bearer/Basic prováveis e partes multipart cujo `name` identifica
@@ -41,7 +47,9 @@ PyPI (`pypi-`); JWTs com ou sem assinatura também são redigidos. Números bras
 exigem DDD alocado pela Anatel; o exemplo de teste com DDD 20 é preservado. A lista de códigos em
 uso segue a tabela de [Códigos Nacionais da Anatel](https://www.anatel.gov.br/Portal/verificaDocumentos/documento.asp?documentoPath=318198.pdf&filtro=1&numeroPublicacao=318198&pub=principal#page=5). Chaves OAuth como
 `verificationCode` e `oauthCode` são reconhecidas em camelCase, snake_case e kebab-case; campos de
-negócio como `errorCode` permanecem intactos. Um Bearer alfabético curto só é redigido quando vem
+negócio como `errorCode` permanecem intactos. A chave genérica `code` só é redigida em query de URL;
+em JSON e texto, códigos de erro permanecem com tipo e valor, enquanto chaves OAuth compostas são
+redigidas. Um Bearer alfabético curto só é redigido quando vem
 após o contexto explícito `Authorization failed:`; expressões como `Basic information` e `bearer
 bond` são preservadas. Números soltos, UUIDs e sequências ambíguas como `1234-5678` ficam intactos;
 números formatados com DDD e celulares brasileiros compactos são redigidos. Um telefone sem `+`

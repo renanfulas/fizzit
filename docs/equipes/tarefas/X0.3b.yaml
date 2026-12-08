@@ -19,10 +19,17 @@ etapas:
     foco: credenciais funcionais
     escopo:
       - Redigir client_secret, refresh_token, pwd e passwd em form-urlencoded, atribuições compostas, JSON não parseável e multipart.
+      - Preservar a redação de chaves sensíveis concatenadas em minúsculas (accessToken/authtoken/clientsecret/SECRETKEY).
+      - Restringir `code` genérico a query de URL; preservar tipos não textuais e redigir códigos OAuth por chaves compostas.
+      - Comparar requisições registradas na mesma sessão por HMAC efêmero, sem persistir a impressão nem sua chave.
       - Detectar tokens Meta EAA, Mercado Pago APP_USR-/TEST-, Google AIza, AWS ASIA, JWT com ou sem assinatura, xapp-, shpat_, npm_ e pypi-, inclusive prefixos colados a caractere de palavra.
       - Tratar X-Auth, X-Session, X-Csrf, jwt, hmac, otp, pin, ticket, sessionId, ;jsessionid=, Cookie em texto, Digest response= e listas sob tokens sem redigir campos públicos que apenas contenham palavras parecidas.
     testes_antes_do_codigo:
       - test_form_urlencoded_redige_chaves_compostas_sem_vazar_valores
+      - test_redige_chaves_compostas_sem_separadores
+      - test_code_preserva_tipo_e_so_redige_contexto_oauth
+      - test_replay_hmac_da_sessao_nao_casa_requisicao_com_pii_diferente
+      - test_impressao_hmac_nao_e_persistida
       - test_json_nao_parseavel_redige_atribuicoes_compostas
       - test_multipart_redige_partes_com_nome_sensivel
       - test_prefixos_de_tokens_conhecidos_redigem_com_e_sem_limite_de_palavra

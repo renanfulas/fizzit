@@ -7,9 +7,12 @@ conexões de rede e consome cada chamada gravada uma única vez.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import math
 import re
+import secrets
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -64,6 +67,18 @@ _SEGMENTOS_RESTRITOS = frozenset(
 )
 _CHAVES_URL_SENSIVEIS_EXATAS = frozenset(
     {"sig", "code", "auth_code", "oauth_code", "authorization_code", "verification_code"}
+)
+_CHAVES_EXATAS_SENSIVEIS = frozenset(
+    {"sig", "auth_code", "oauth_code", "authorization_code", "verification_code"}
+)
+_FRAGMENTOS_DE_CHAVE_SENSIVEIS = (
+    "token",
+    "secret",
+    "password",
+    "senha",
+    "apikey",
+    "credential",
+    "signature",
 )
 _CHAVES_RESTRITAS_EXATAS = frozenset(
     {"x_auth", "x_session", "x_csrf", "session_id", "tax_id", "birth_date"}
@@ -218,16 +233,18 @@ _URL_EM_TEXTO = re.compile(
 _PONTUACAO_FINAL_URL = ".,;:!?)]}"
 _MARCADOR_URL = quote("<redigido>", safe="")
 _ATRIBUICAO_SENSIVEL = re.compile(
-    r"(?P<chave>(?<![A-Za-z0-9_-])(?:access[_-]?token|refresh[_-]?token|client[_-]?secret|"
+    r"(?P<chave>(?<![A-Za-z0-9_-])(?:auth[_-]?code|oauth[_-]?code|authorization[_-]?code|"
+    r"verification[_-]?code|access[_-]?token|refresh[_-]?token|client[_-]?secret|"
     r"token|secret|password|senha|passwd|pwd|api[_-]?key|key|authorization|credential|signature|"
-    r"sig|code|x[_-]?auth|x[_-]?session|x[_-]?csrf|session(?:[_-]?id)?|jsessionid|csrf|jwt|"
+    r"sig|x[_-]?auth|x[_-]?session|x[_-]?csrf|session(?:[_-]?id)?|jsessionid|csrf|jwt|"
     r"hmac|otp|pin|ticket)(?![A-Za-z0-9_-]))(?P<sep>\s*[=:]\s*)"
     r"(?P<aspas>[\"']?)(?P<valor>[^\s,;&\"']+)(?P=aspas)",
     re.IGNORECASE,
 )
 _PROPRIEDADE_JSON_SENSIVEL = re.compile(
-    r'(?P<chave>"(?:access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|'
-    r"senha|passwd|pwd|api[_-]?key|key|authorization|credential|signature|sig|code|jwt|hmac|otp|"
+    r'(?P<chave>"(?:auth[_-]?code|oauth[_-]?code|authorization[_-]?code|verification[_-]?code|'
+    r'access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|'
+    r"senha|passwd|pwd|api[_-]?key|key|authorization|credential|signature|sig|jwt|hmac|otp|"
     r'pin|ticket|session(?:[_-]?id)?|jsessionid|csrf)"\s*:\s*)"(?P<valor>(?:\\.|[^"\\])*)"',
     re.IGNORECASE,
 )
@@ -244,7 +261,11 @@ def sanitizar(valor: Any, *, chave: str = "") -> Any:
     Campos com nomes sensíveis são substituídos por marcadores estáveis. Strings restantes passam
     por filtros de e-mail e telefone; para conteúdo livre, use um marcador explícito no teste.
     """
-    if chave and _chave_restrita(chave):
+    if chave and (_chave_restrita(chave) or _normalizar_chave(chave) in _CHAVES_EXATAS_SENSIVEIS):
+        if isinstance(valor, str):
+            return "<redigido>"
+        if valor is None or isinstance(valor, (bool, int, float)):
+            return valor
         return "<redigido>"
     if isinstance(valor, dict):
         resultado: dict[str, Any] = {}
@@ -436,8 +457,9 @@ def _chave_restrita(chave: str) -> bool:
         return False
     return (
         bool(palavras & _SEGMENTOS_RESTRITOS)
-        or compacta in {"apikey", "email"}
-        or normalizada in _CHAVES_URL_SENSIVEIS_EXATAS
+        or compacta == "email"
+        or any(fragmento in compacta for fragmento in _FRAGMENTOS_DE_CHAVE_SENSIVEIS)
+        or normalizada in _CHAVES_EXATAS_SENSIVEIS
         or normalizada in _CHAVES_RESTRITAS_EXATAS
     )
 
@@ -679,11 +701,25 @@ class CasseteHTTP:
     VERSAO = 2
 
     def __init__(self, respostas: list[RespostaGravada] | None = None) -> None:
+        self._chave_hmac_sessao = secrets.token_bytes(32)
         self._respostas = []
         for resposta in respostas or []:
             _validar_json(asdict(resposta))
             self._respostas.append(_sanitizar_resposta(resposta))
+        # Impressões só para requisições registradas nesta instância; nunca vão ao arquivo.
+        self._impressao_requisicoes: list[str | None] = [None] * len(self._respostas)
         self._consumidas: set[int] = set()
+
+    def _imprimir_requisicao(
+        self, *, contexto: str, metodo: str, url: str, corpo_requisicao: Any
+    ) -> str:
+        payload = json.dumps(
+            [contexto, metodo.upper(), url, corpo_requisicao],
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return hmac.new(self._chave_hmac_sessao, payload, hashlib.sha256).hexdigest()
 
     @classmethod
     def abrir(cls, caminho: Path) -> CasseteHTTP:
@@ -716,6 +752,12 @@ class CasseteHTTP:
         _validar_json(corpo_requisicao)
         _validar_json(cabecalhos)
         _validar_json(corpo_resposta)
+        impressao_requisicao = self._imprimir_requisicao(
+            contexto=contexto,
+            metodo=metodo,
+            url=url,
+            corpo_requisicao=corpo_requisicao,
+        )
         cabecalhos_seguros = {
             nome: "<redigido>" if _chave_restrita(nome) else str(valor)
             for nome, valor in cabecalhos.items()
@@ -733,6 +775,7 @@ class CasseteHTTP:
                 )
             )
         )
+        self._impressao_requisicoes.append(impressao_requisicao)
 
     def salvar(self, caminho: Path) -> None:
         """Sanitiza novamente e grava o cassete em JSON UTF-8."""
@@ -756,6 +799,12 @@ class CasseteHTTP:
             sanitizar_url(url),
             _canonico(sanitizar(corpo_requisicao)),
         )
+        impressao_alvo = self._imprimir_requisicao(
+            contexto=contexto,
+            metodo=metodo,
+            url=url,
+            corpo_requisicao=corpo_requisicao,
+        )
         for indice, resposta in enumerate(self._respostas):
             assinatura = (
                 resposta.contexto,
@@ -763,7 +812,13 @@ class CasseteHTTP:
                 resposta.url,
                 _canonico(resposta.corpo_requisicao),
             )
-            if indice not in self._consumidas and assinatura == alvo:
+            impressao_gravada = self._impressao_requisicoes[indice]
+            corresponde = (
+                hmac.compare_digest(impressao_gravada, impressao_alvo)
+                if impressao_gravada is not None
+                else assinatura == alvo
+            )
+            if indice not in self._consumidas and corresponde:
                 self._consumidas.add(indice)
                 return resposta
         raise LookupError(f"nenhuma resposta gravada disponível para {metodo.upper()}")

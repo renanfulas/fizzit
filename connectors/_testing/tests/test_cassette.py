@@ -349,14 +349,14 @@ def test_sanitiza_chaves_oauth_camel_case_sem_redigir_error_code() -> None:
     assert "errorCode=400" in url
 
 
-def test_sig_code_exatos_nao_redigem_campos_de_conteudo() -> None:
+def test_sig_e_codigo_errorCode_sao_classificados_no_contexto_correto() -> None:
     resultado = sanitizar(
         {"sig": "assinatura", "code": "codigo-secreto", "error_code": 400, "product_code": "sku"}
     )
 
     assert resultado == {
         "sig": "<redigido>",
-        "code": "<redigido>",
+        "code": "codigo-secreto",
         "error_code": 400,
         "product_code": "sku",
     }
