@@ -38,8 +38,11 @@ def dividir_em_trechos(
     """Divide `texto` em trechos de até `tamanho` caracteres.
 
     Texto vazio ou só de espaços devolve lista vazia. `tamanho` precisa ser positivo e
-    `sobreposicao` não pode ser negativa (`ValueError`); uma sobreposição maior ou igual ao
-    `tamanho` é reduzida a `tamanho - 1`, para a divisão sempre avançar.
+    `sobreposicao` não pode ser negativa (`ValueError`). A sobreposição efetiva fica limitada a
+    `tamanho // 2`: cada trecho novo traz ao menos metade de conteúdo novo, e o número de trechos
+    fica proporcional a `len(texto) / tamanho` (sobreposição quase igual ao tamanho geraria um
+    trecho por caractere). Trecho que, depois de tirar o espaço das bordas, ficaria contido no
+    anterior (só acrescentou espaço em branco) é descartado.
     """
     if tamanho < 1:
         raise ValueError("tamanho do trecho deve ser positivo")
@@ -48,7 +51,7 @@ def dividir_em_trechos(
     limpo = texto.strip()
     if not limpo:
         return []
-    efetiva = min(sobreposicao, tamanho - 1)
+    efetiva = min(sobreposicao, tamanho // 2)
     partes = [limpo] if len(limpo) <= tamanho else _dividir(limpo, _SEPARADORES, tamanho, efetiva)
     return [
         Trecho(
@@ -88,9 +91,14 @@ def _juntar(pedacos: list[str], separador: str, tamanho: int, sobreposicao: int)
     trechos: list[str] = []
     atual: list[str] = []
     total = 0  # comprimento de `separador.join(atual)`
+    # Se desde o último trecho só entrou espaço em branco, o próximo, sem as bordas, cabe no
+    # anterior; nesse caso ele não é emitido.
+    conteudo_novo = False
     for pedaco in pedacos:
         if atual and total + len(separador) + len(pedaco) > tamanho:
-            trechos.append(separador.join(atual).strip())
+            if conteudo_novo:
+                trechos.append(separador.join(atual).strip())
+            conteudo_novo = False
             while atual and (
                 total > sobreposicao or total + len(separador) + len(pedaco) > tamanho
             ):
@@ -98,6 +106,7 @@ def _juntar(pedacos: list[str], separador: str, tamanho: int, sobreposicao: int)
                 atual.pop(0)
         total += len(pedaco) + (len(separador) if atual else 0)
         atual.append(pedaco)
-    if atual:
+        conteudo_novo = conteudo_novo or bool(pedaco.strip())
+    if atual and conteudo_novo:
         trechos.append(separador.join(atual).strip())
     return [t for t in trechos if t]

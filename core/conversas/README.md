@@ -8,11 +8,23 @@ Camada 1 do core (ADR-78): worker do turno, histórico, handoff e aguardando hum
 Só o saneamento de dado pessoal em texto de conversa, regra pura trazida do projeto base e
 reescrita: `core.conversas.api.sanear_texto(texto)` troca e-mail, CNPJ, CPF e telefone por
 `[email]`, `[cnpj]`, `[cpf]` e `[telefone]` (sequência de mais de quinze dígitos vira `[numero]`) e
-devolve `TextoSaneado` com a contagem por tipo, nunca os valores. CPF e CNPJ sem pontuação só são
-mascarados se os dígitos verificadores fecham; qualquer outra sequência de oito dígitos ou mais
-vira telefone (inclui data completa, que pode ser nascimento). Nome e endereço não são detectados.
-Detalhes e limites no docstring de `dominio/saneamento.py`. Complementa o filtro de atributo de
-`observabilidade`, que não limpa texto livre.
+devolve `TextoSaneado` com a contagem por tipo, nunca os valores. Serve para texto que vai a log,
+trace ou exibição; o registro de decisão não passa por aqui, porque a ADR-34 manda guardá-lo
+cifrado sob a chave da conta, não saneado.
+
+CPF e CNPJ sem pontuação só são mascarados se os dígitos verificadores fecham; qualquer outra
+sequência de oito dígitos ou mais vira telefone, mesmo colada em letra, `_` ou `+`. Antes das
+regras somem os caracteres invisíveis de formato (Unicode `Cf`) e traços tipográficos viram `-`.
+As regras rodam numa só varredura com repetições limitadas: custo linear, resultado idempotente.
+Falsos positivos conhecidos (mascarar a mais é melhor que vazar): `R$ 12.345.678,90`, datas
+completas, CEP, código EAN, números de pedido longos e listas de números separados por vírgula.
+Nome, endereço e CNPJ alfanumérico (pendência da onda 3) não são detectados. Detalhes e limites no
+docstring de `dominio/saneamento.py`. Complementa o filtro de atributo de `observabilidade`, que
+não limpa texto livre.
+
+Limitação de camada: `conversas` está na camada 1 (ADR-78); `kernel`, `efeitos` e
+`observabilidade`, abaixo dela, não podem importar `sanear_texto`. Se uma delas precisar sanear
+texto livre, a regra muda de lugar (por exemplo para `base`) por decisão do integrador.
 
 Fica para a onda 3: tabelas, worker do turno, histórico, resumo e estado de conversa (sem Redis) e
 handoff com a versão de controle.

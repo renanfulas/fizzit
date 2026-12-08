@@ -69,6 +69,30 @@ def test_sobreposicao_maior_que_o_tamanho_e_reduzida_e_a_divisao_termina() -> No
     assert trechos[-1].texto.endswith("z")
 
 
+def test_sobreposicao_fica_limitada_a_metade_do_tamanho() -> None:
+    trechos = dividir_em_trechos("abcdefghijklmnopqrst", tamanho=10, sobreposicao=9)
+
+    assert [t.texto for t in trechos] == ["abcdefghij", "fghijklmno", "klmnopqrst"]
+
+
+def test_trecho_contido_no_anterior_por_espaco_na_borda_e_descartado() -> None:
+    trechos = dividir_em_trechos("abcdefgh\tijklmnop", tamanho=6, sobreposicao=5)
+    textos = [t.texto for t in trechos]
+
+    for anterior, seguinte in zip(textos, textos[1:], strict=False):
+        assert seguinte not in anterior
+    assert [t.indice for t in trechos] == list(range(len(trechos)))
+    juntos = "".join(textos)
+    assert all(c in juntos for c in "abcdefghijklmnop")
+
+
+def test_sobreposicao_quase_igual_ao_tamanho_nao_explode_em_trechos() -> None:
+    trechos = dividir_em_trechos("a" * 200_000, tamanho=1000, sobreposicao=999)
+
+    assert len(trechos) <= 200_000 // 500 + 1
+    assert all(len(t.texto) <= 1000 for t in trechos)
+
+
 def test_texto_longo_sem_separador_nao_trava() -> None:
     trechos = dividir_em_trechos("a" * 5000, tamanho=1000, sobreposicao=150)
 
