@@ -47,10 +47,11 @@ os campos de medição ainda pendentes e os gates de avanço ficam em
 A sexta revisão separou o número do Fizzit (canal da equipe) do número da marca (consumidor), definiu
 a entrada do número do piloto antes do Gate Plataforma e congelou ADRs novas até o fim da F0
 (ADR-72 a ADR-77). O levantamento de canais X0.5, a decisão C0.13 e os contratos C0.2/C0.10 estão
-concluídos. Neste trabalho, o spike X0.1 e o ambiente local X0.2 do Chatwoot foram ensaiados; o
-resultado propõe Chatwoot como transporte porque a repetição de mensagem duplicou, mas a ADR-01
-segue pendente de decisão humana. A inbox WhatsApp/Meta aguarda acesso de teste. X0.4 continua
-bloqueada pela ADR-01 e, se escolhido espelhamento, por C0.14. C0.1b segue em revisão no PR #18.
+concluídos. Neste trabalho, o spike X0.1 e o ambiente local X0.2 do Chatwoot foram ensaiados; a
+repetição de mensagem duplicou e a ADR-96 agora escolhe Chatwoot como transporte, sem espelhamento
+paralelo pela Meta. X0.4 está liberada pela decisão, mas exige pacote de contexto, reconciliação antes
+de reenvio e alinhamento da linha antiga de bloqueio no guia arquitetural. A inbox WhatsApp/Meta
+aguarda acesso de teste. C0.1b segue em revisão no PR #18.
 
 O core tem os 17 módulos da ADR-78 e a primeira fatia já inclui persistência de organização e
 observabilidade. A ordem das camadas está no contrato do `import-linter` e `tests/test_core_modulos.py`

@@ -168,7 +168,7 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 | X0.2 | Ambiente Chatwoot de desenvolvimento (compose, conta de teste, inbox WhatsApp de teste, agent bot) | `dev-conectores` | `deploy/chatwoot/` sobe do zero com um comando documentado |
 | X0.3 | Kit de testes de contrato: gravação de fixtures de provedor, replay sem rede, verificação contra os fakes de `contracts/` | `testador-contratos` | Suíte roda no CI sem rede contra `TransporteFalso`; implementação que viola o contrato é reprovada |
 | X0.5 | Levantamento de canais: capacidades, tipos de mídia aceitos, janela de resposta, regras de envio proativo, identidade e exigências de aprovação de WhatsApp, site e Instagram, para validar o C0.2; confirmar se a API do WhatsApp envia para grupos e como templates de serviço são aprovados (ADR-62); verificar se um número em uso no app WhatsApp Business pode seguir no app junto com a API, e o caminho para conectar o número de outra empresa antes e depois de virar Tech Provider (ADR-72) | `dev_conectores` | `docs/spikes/canais.md` entregue antes do merge do C0.2; o que não foi verificado fica marcado; resposta sobre o número da loja piloto antes da C0.15 |
-| X0.4 | Depois de X0.1: implementar `ChannelTransport` v1 se Chatwoot for o transporte escolhido; com ADR-01 aceita, implementar o espelho por `HumanInbox` v1 e aguardar C0.14 em `main`. Não confundir recibo do espelho com entrega ao cliente | `dev-conectores` | Testes de contrato sem rede contra fake e conector; deduplicação por origem; status do transporte mapeado para `DeliveryStatus`; nenhuma mensagem duplicada por espelhamento; revisão cruzada Claude aprova |
+| X0.4 | Pela ADR-96, implementar `ChannelTransport` v1 sobre Chatwoot, sem espelhamento Meta, `HumanInbox` ou C0.14. Não confundir status do inbox com entrega ao cliente | `dev-conectores` | Testes de contrato sem rede; idempotência por chave; reconciliação comprovada antes de reenvio após resultado desconhecido; status mapeado só com evidência; revisão cruzada Claude aprova |
 
 #### Estado da onda 1 Codex · 2026-12-08
 
@@ -178,9 +178,9 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 - **X0.5 concluído como levantamento documental:** `docs/spikes/canais.md` está na `main` e registra
   capacidades, regras e itens não verificados. A elegibilidade e o comportamento da conta piloto
   continuam sem validação em sandbox.
-- **X0.1 concluída:** ensaios e limites estão em [`../spikes/chatwoot.md`](../spikes/chatwoot.md). A repetição com `source_id` duplicou mensagens (7d = não); pela regra do plano, a proposta é Chatwoot como transporte. A ADR-01 continua aguardando decisão humana.
+- **X0.1 concluída:** ensaios e limites estão em [`../spikes/chatwoot.md`](../spikes/chatwoot.md). A repetição com `source_id` duplicou mensagens (7d = não); a ADR-96 publicada em `main` escolhe Chatwoot como transporte, sem espelhamento pela Meta. O ensaio 6a segue parcial.
 - **X0.2 entregue sem inbox externa:** `deploy/chatwoot/start.ps1` subiu instalação limpa com um comando. A inbox de WhatsApp/Meta depende de conta e número de teste ainda não disponíveis.
-- **X0.4 bloqueada:** X0.1 está concluída, mas ADR-01 aguarda decisão humana. Se a escolha for espelhar no inbox, C0.14 precisa ser publicado em `main` antes da implementação.
+- **X0.4 liberada pela ADR-96:** implementar `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14. Timeout continua exigindo reconciliação antes de reenvio; consulta por `source_id` e deduplicação por `echo_id` não foram ensaiadas. A guia de arquitetura em `main` ainda lista X0.4 como bloqueada e deve ser alinhada pela equipe dona antes do código.
 
 ### Prompts de partida
 

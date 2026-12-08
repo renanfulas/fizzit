@@ -25,13 +25,18 @@ Nenhum token ou segredo de teste é publicado.
 
 Latência permanece não verificada nas perguntas 1, 2, 4b, 5 e 7, conforme o plano.
 
-## Proposta para ADR-01
+## Decisão posterior: ADR-96
 
-Como 7d foi **não**, a regra do plano leva a **propor Chatwoot como transporte**. Esta é uma proposta,
-não uma decisão aceita: as perguntas 1–5 ainda têm itens não verificados e devem ser consideradas
-para avaliar se o transporte atende ao piloto. A decisão da ADR-01 permanece com a pessoa que orienta
-o projeto. X0.4 continua bloqueada até essa decisão; se for escolhido espelhamento no inbox, C0.14
-precisa publicar `HumanInbox` antes da implementação.
+Como 7d foi **não**, a regra do plano orientou propor Chatwoot como transporte. A pessoa que orienta
+aceitou essa rota na ADR-96, publicada em `main` em 2026-12-08: Chatwoot é transporte e inbox, sem
+espelhamento paralelo pela Meta e sem `HumanInbox`; a C0.14 não será executada. A ADR-96 libera X0.4,
+condicionada à reconciliação por leitura antes de qualquer reenvio após timeout e à ausência de retry
+cego. A consulta por `source_id` e a deduplicação por `echo_id` não foram exploradas neste spike.
+
+As perguntas 1–5 e 4b continuam não verificadas sem sandbox da Meta; a pergunta 6a foi parcial e não
+comprova isolamento abrangente. A ADR-96 limita o piloto a uma instalação Chatwoot por empresa e exige
+ensaios antes de produção. O pacote X0.4 ainda precisa ser gerado e a documentação arquitetural em
+`main` alinhada pela equipe dona, pois mantém uma linha antiga que marca a tarefa como bloqueada.
 
 ## X0.2 · Ambiente de desenvolvimento
 
