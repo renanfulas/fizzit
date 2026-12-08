@@ -17,9 +17,15 @@ Este resumo é a versão pública.
   registro durável das operações, outbox e reconciliação de efeitos externos com resultado
   desconhecido. Registro de decisão por turno.
 - **Primeiro fluxo pago:** cliente confirma a revisão, o kernel reserva com prazo, a loja aceita
-  aquela revisão e só então o Pix é emitido. Pagamento verificado libera o preparo. Rejeição ou
+  aquela revisão e só então o Pix é emitido. Pagamento verificado gera notificação com a ação
+  autenticada `Iniciar preparo`; a transição idempotente confere revisão, versão e estado atuais,
+  aceite e pagamento e disputa atomicamente com cancelamento (ADR-90). Rejeição ou
   silêncio até o prazo encerram a solicitação sem cobrança; pagamento descoberto após cancelamento
   segue reconciliação e compensação, nunca preparo automático (ADR-67 a ADR-69).
+- **Consultas e transações:** o agente recebe Protocols de leitura segregados de comandos,
+  injetados pelo `bootstrap/`. Contexto e consultas usam transações curtas; o modelo roda fora de
+  qualquer transação, e a escrita revalida versões, estado e autorização antes de gravar a outbox
+  (ADR-88, ADR-89).
 - **Equipes:** Claude (core, contratos, integração) e Codex (conectores, packs, aprendizado), com
   donos de pasta verificados no CI. Ver `docs/equipes/`.
 - **Decisões de arquitetura:** `docs/decisoes.md`; contagem e propostas atuais em `docs/MAPA.md`.
@@ -58,6 +64,8 @@ cedo; habilitar efeitos reais continua dependente dos gates.
   RPO/RTO e orçamento preenchidos e atendidos conforme
   [`criterios-piloto.md`](equipes/criterios-piloto.md). Inclui rejeição/silêncio da loja, cancelamento
   com efeito na fila, preço preservado com estoque/pausa atuais, pagamento tardio e recuperação.
+  Inclui iniciar preparo contra cancelamento e aviso atrasado, comando do número compartilhado
+  com conta assinada e crachá atual, e link encaminhado/revogado sem acesso a dados (ADR-90 a ADR-92).
 - **Gate Piloto (fim da F2):** pedido aceito, pago e liberado ponta a ponta, com evidência dos
   requisitos anteriores. A ocorrência de um pedido pago não aprova, sozinha, valor ou custo da operação.
 - **Gate Operação Estável:** observar um ciclo operacional representativo definido antes do piloto,
@@ -80,6 +88,10 @@ As metas iniciais são propostas de engenharia, não SLA nem resultado medido. A
 lógicos no mesmo serviço e instalações separadas, com custo mensal, conexões, domínio de falha,
 PITR e função da réplica (alta disponibilidade ou leitura). A topologia só é escolhida dentro do
 orçamento declarado; o detalhamento e o estado de cada critério ficam no documento do piloto.
+
+A execução por agentes exige pacote com regras obrigatórias e decisões vigentes das dependências;
+se faltar uma delas ou o orçamento não comportar o conteúdo obrigatório, a tarefa permanece
+bloqueada, com motivo explícito (ADR-93). Essas correções não implementam o runtime do core.
 
 ## Pré-requisitos da F0
 

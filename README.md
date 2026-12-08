@@ -56,7 +56,9 @@ flowchart LR
     R -->|cliente confirma| E[Registra operação e executa]
     E --> L[Loja aceita a revisão]
     L --> P[Emite Pix]
-    P -->|pagamento verificado| C[Libera preparo]
+    P -->|pagamento verificado| N[Notifica a equipe]
+    N -->|Iniciar preparo autenticado| V[Valida estado e versão atuais]
+    V --> C[Registra início do preparo]
 ```
 
 ## O que muda na operação
@@ -66,11 +68,14 @@ flowchart LR
 - **Clique duplo e retry apontam para a mesma operação.** A revisão é confirmada atomicamente;
   efeitos com resultado desconhecido são reconciliados antes de repetir a chamada.
 - **Pix só conta depois de conferido.** O Fizzit consulta o provedor e confere valor e referência
-  antes de liberar a cozinha. Cobrança pendente de uma revisão antiga é encerrada; pagamento já
+  antes de oferecer a ação de início do preparo. Cobrança pendente de uma revisão antiga é encerrada; pagamento já
   realizado segue a política de exceção e devolução. Vencimento local nunca prova ausência de pagamento.
 - **A loja aceita antes de emitir Pix no piloto.** O cliente confirma o resumo e a loja tem prazo
   para aceitar a mesma revisão. Recusa ou falta de resposta encerra a solicitação sem cobrar.
   Cancelamento depois do pagamento segue um caminho rastreável de devolução.
+- **Aviso atrasado não autoriza preparar.** A equipe usa a ação autenticada **Iniciar preparo**;
+  o servidor confere a revisão, a versão e o estado atual do pedido. Clique repetido não inicia
+  duas vezes; pedido cancelado não ganha autorização nova por uma mensagem antiga.
 - **Quando precisa de gente, chama gente.** Reclamação, alergia ou um pedido explícito do cliente
   levam a conversa ao atendente, com o histórico, e o bot fica quieto até ela voltar.
 - **Provedor de IA fora do ar não para as vendas.** O pedido continua por botões e listas.
@@ -135,7 +140,9 @@ higiene barra `.env` real, caches, logs, backups, bancos locais, fixtures brutas
 inclusive quando forçados no Git. As verificações de fronteira, módulos, documentação, donos de
 pasta e pacote já existem, mas só voltam a bloquear no fim da onda 2 da F0, quando houver código para
 proteger; até lá, rode `FIZZIT_RODAR_ADIADOS=1 pytest` para executá-las.
-O core, os contratos e as migrations ainda serão implementados nas tarefas da fase.
+O core tem apenas o esqueleto dos módulos; regras do produto, contratos e migrations ainda serão
+implementados nas tarefas da fase. Os novos aceites de preparo, comandos e links autenticados
+descrevem o comportamento exigido e ainda precisam dos testes de integração correspondentes.
 
 O calendário é uma hipótese reestimada após a fundação. A liberação do piloto depende das
 [metas de carga, recuperação, custo e qualidade](docs/equipes/criterios-piloto.md); as metas

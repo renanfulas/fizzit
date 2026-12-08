@@ -12,5 +12,9 @@ fatia C0.4c.
   os vínculos são fixos e a validade ainda não é verificada (ADR-59).
 - A quarentena de entrada fica na célula, no módulo `core/entrada`, nunca aqui (ADR-57).
 - Ativa o número em espera do operador quando o principal é restringido (ADR-84).
+- Número compartilhado é vínculo da instalação, não uma conta implícita (ADR-91). A referência
+  assinada do comando resolve a conta antes do acesso sob RLS; identidade e crachá atuais são
+  conferidos na sessão dessa conta. Não guardar pedido ou dado pessoal no diretório global para
+  contornar a resolução; texto ambíguo pede contexto autenticado.
 - Toda regra nova com teste no mesmo commit. Veja o guia em
   [`docs/arquitetura/README.md`](../docs/arquitetura/README.md).

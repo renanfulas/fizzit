@@ -1,8 +1,7 @@
 """Pacotes de contexto e cartões de tarefa (scripts/contexto.py).
 
-O pacote é tudo o que um agente lê antes de trabalhar. Estes testes garantem que ele traz a parte
-fixa primeiro, só decisões vigentes, as ampliações em uma linha, só as regras da pasta ligadas à
-tarefa, e que cartão quebrado é recusado antes de chegar ao agente.
+As regras universais e locais são obrigatórias e integrais. Decisões de dependências e ampliações
+vigentes não podem sumir para caber no orçamento nem deixar tarefa incompleta parecer executável.
 """
 
 from __future__ import annotations
@@ -24,7 +23,7 @@ def test_todos_os_cartoes_sao_validos_e_cabem_no_orcamento() -> None:
 
 
 def test_parte_fixa_vem_antes_da_tarefa() -> None:
-    pacote = contexto.montar(contexto.cartoes()["C0.4a"])
+    pacote = contexto.montar(contexto.cartoes()["C0.13"])
     fixa = pacote.index("## Parte fixa")
     assert fixa < pacote.index("## Cartão da tarefa") < pacote.index("## Decisões da tarefa")
 
@@ -32,7 +31,9 @@ def test_parte_fixa_vem_antes_da_tarefa() -> None:
 def test_parte_fixa_e_identica_entre_tarefas() -> None:
     todos = contexto.cartoes()
     # O prefixo idêntico precisa começar no primeiro caractere para o cache de prompt funcionar.
-    fixas = {contexto.montar(c).split("## Cartão da tarefa")[0] for c in todos.values()}
+    fixas = {
+        contexto.montar(c, previa=True).split("## Cartão da tarefa")[0] for c in todos.values()
+    }
     assert len(fixas) == 1, "a parte fixa muda entre tarefas e perde o cache de prompt"
 
 
@@ -41,22 +42,54 @@ def test_adr_substituida_vira_a_vigente(antiga: str, vigente: str) -> None:
     assert contexto.vigente(antiga, contexto.decisoes()) == vigente
 
 
-def test_ampliacoes_entram_em_uma_linha() -> None:
-    pacote = contexto.montar(contexto.cartoes()["C0.4a"])
-    assert "- ADR-80:" in pacote
-    assert "### ADR-80" not in pacote
+def test_ampliacoes_transitivas_entram_integrais_sem_duplicar() -> None:
+    final = "Regra completa " + "detalhe " * 40 + "fim obrigatório."
+    todas = {
+        "ADR-01": contexto.Decisao(1, "Aceita (ampliada pela ADR-02)", "Origem."),
+        "ADR-02": contexto.Decisao(2, "Aceita (corrigida pela ADR-03)", "Meio."),
+        "ADR-03": contexto.Decisao(3, "Aceita (ampliada pela ADR-01)", final),
+    }
+    bloco, incluidas = contexto.bloco_decisoes(["ADR-01", "ADR-03"], todas)
+    assert incluidas == set(todas)
+    assert final in bloco
+    assert bloco.count("### ADR-03") == 1
 
 
-def test_regras_da_pasta_so_as_ligadas_a_tarefa() -> None:
-    pacote = contexto.montar(contexto.cartoes()["C0.4a"])
-    assert "Transação (ADR-82)" in pacote
-    assert "Tools do agente (ADR-86)" not in pacote
+def test_regras_locais_numeradas_e_sem_adr_nao_sao_descartadas(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    regras = "# Regras\n\n1. Não divulgar conteúdo privado.\n2. Validar origem.\n\nRegra sem ADR.\n"
+    (tmp_path / "core").mkdir()
+    (tmp_path / "core/AGENTS.md").write_text(regras, encoding="utf-8")
+    monkeypatch.setattr(contexto, "RAIZ", tmp_path)
+    bloco = contexto.bloco_regras_da_pasta(["core/kernel/"], set())
+    assert regras.strip() in bloco
+
+
+def test_regras_universais_nao_dependem_de_titulo_selecionado(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    arquivo = tmp_path / "AGENTS.md"
+    regra = "# Regras comuns\n\n## Regra nova obrigatória\n\n1. Negar escopo ausente.\n"
+    arquivo.write_text(regra, encoding="utf-8")
+    monkeypatch.setattr(contexto, "AGENTS", arquivo)
+    assert regra.strip() in contexto.parte_fixa()
 
 
 def test_spike_traz_as_perguntas_e_a_regra_de_decisao() -> None:
     pacote = contexto.montar(contexto.cartoes()["X0.1"])
     assert "Perguntas do spike X0.1" in pacote
     assert "Regra de decisão da ADR-01" in pacote
+
+
+@pytest.mark.parametrize("ausente", ["ADR-99", "ADR-02"])
+def test_referencia_ausente_ou_ciclo_de_substituicao_falha(ausente: str) -> None:
+    todas = {
+        "ADR-01": contexto.Decisao(1, f"Substituída pela {ausente}", "Antiga."),
+        "ADR-02": contexto.Decisao(2, "Substituída pela ADR-01", "Ciclo."),
+    }
+    with pytest.raises(ValueError):
+        contexto.fechamento_decisoes(["ADR-01"], todas)
 
 
 def cartao_minimo(**mudancas: Any) -> dict[str, Any]:
@@ -69,6 +102,101 @@ def cartao_minimo(**mudancas: Any) -> dict[str, Any]:
     }
     dados.update(mudancas)
     return dados
+
+
+@pytest.fixture
+def dependencias_de_decisao(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> dict[str, contexto.Cartao]:
+    produtor = contexto.Cartao(
+        cartao_minimo(
+            id="D0.1", produz_decisoes=True, decisoes_produzidas=[], pode_editar=["docs/"]
+        ),
+        tmp_path / "D0.1.yaml",
+    )
+    intermediario = contexto.Cartao(
+        cartao_minimo(id="I0.1", depende_de=[produtor.id], requer_decisoes_de=[produtor.id]),
+        tmp_path / "I0.1.yaml",
+    )
+    consumidor = contexto.Cartao(
+        cartao_minimo(
+            depende_de=[intermediario.id], requer_decisoes_de=[produtor.id], adrs=["ADR-07"]
+        ),
+        tmp_path / "T0.1.yaml",
+    )
+    todos = {cartao.id: cartao for cartao in (produtor, intermediario, consumidor)}
+    monkeypatch.setattr(contexto, "cartoes", lambda: todos)
+    return todos
+
+
+def test_decisao_pendente_bloqueia_tambem_consumidor_transitivo(
+    dependencias_de_decisao: dict[str, contexto.Cartao],
+) -> None:
+    consumidor = dependencias_de_decisao["T0.1"]
+    assert contexto.validar(consumidor, dependencias_de_decisao, contexto.decisoes()) == []
+    with pytest.raises(contexto.ContextoBloqueado, match="D0.1"):
+        contexto.montar(consumidor)
+    assert "BLOQUEADO — prévia não executável" in contexto.montar(consumidor, previa=True)
+
+
+def test_decisao_publicada_entra_sem_copiar_lista_estatica_para_consumidor(
+    dependencias_de_decisao: dict[str, contexto.Cartao], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    todas = contexto.decisoes()
+    todas["ADR-999"] = contexto.Decisao(999, "Aceita", "Camada escolhida e papéis definidos.")
+    monkeypatch.setattr(contexto, "decisoes", lambda: todas)
+    dependencias_de_decisao["D0.1"].dados["decisoes_produzidas"] = ["ADR-999"]
+    pacote = contexto.montar(dependencias_de_decisao["T0.1"])
+    assert "### ADR-999" in pacote
+    assert todas["ADR-999"].texto in pacote
+    assert "BLOQUEADO" not in pacote
+
+
+def test_decisao_de_dependencia_inexistente_nao_gera_pacote(
+    dependencias_de_decisao: dict[str, contexto.Cartao],
+) -> None:
+    dependencias_de_decisao["D0.1"].dados["decisoes_produzidas"] = ["ADR-999"]
+    with pytest.raises(ValueError, match="ADR-999"):
+        contexto.montar(dependencias_de_decisao["T0.1"])
+
+
+def test_proposta_publicada_ainda_nao_libera_o_consumidor(
+    dependencias_de_decisao: dict[str, contexto.Cartao], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    todas = contexto.decisoes()
+    todas["ADR-999"] = contexto.Decisao(999, "Proposta", "Escolha ainda sem aprovação.")
+    monkeypatch.setattr(contexto, "decisoes", lambda: todas)
+    dependencias_de_decisao["D0.1"].dados["decisoes_produzidas"] = ["ADR-999"]
+    with pytest.raises(ValueError, match="ainda não está aceita"):
+        contexto.montar(dependencias_de_decisao["T0.1"])
+
+
+def test_consumidor_precisa_declarar_a_dependencia_que_produz_decisao(
+    dependencias_de_decisao: dict[str, contexto.Cartao],
+) -> None:
+    consumidor = dependencias_de_decisao["T0.1"]
+    consumidor.dados.pop("requer_decisoes_de")
+    with pytest.raises(ValueError, match="requer_decisoes_de"):
+        contexto.montar(consumidor)
+
+
+def test_orcamento_insuficiente_falha_sem_entregar_regra_truncada(
+    dependencias_de_decisao: dict[str, contexto.Cartao], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(contexto, "ORCAMENTO_TOKENS", 1)
+    with pytest.raises(ValueError, match="sem truncar regras"):
+        contexto.montar(dependencias_de_decisao["D0.1"])
+
+
+def test_cli_distingue_catalogo_valido_de_pacote_executavel_bloqueado(
+    dependencias_de_decisao: dict[str, contexto.Cartao], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert contexto.main(["--verificar"]) == 0
+    assert "BLOQUEADO: T0.1" in capsys.readouterr().out
+    assert contexto.main(["T0.1"]) == 1
+    captura = capsys.readouterr()
+    assert captura.out == ""
+    assert "D0.1" in captura.err
 
 
 @pytest.mark.parametrize(

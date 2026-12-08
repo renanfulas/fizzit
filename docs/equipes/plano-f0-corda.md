@@ -43,8 +43,8 @@ Visão das fases (detalhe de tarefas e aceites em [`divisao-por-fase.md`](divisa
 | Fase | Entrega em uma linha | Neste plano |
 | --- | --- | --- |
 | F0 · Fundação | Conversa de teste durável, isolada, rastreada e recuperável | Ondas 0 a 2 em detalhe |
-| F1 · Copiloto | Agente com tools só de leitura (ADR-86) e catálogo; 14 dias de observação | Não detalhado |
-| F2 · Pedido e Pix | Aceite da loja antes do Pix, outbox com recuperação, templates de serviço | Não detalhado |
+| F1 · Copiloto | Agente por portas de consulta injetadas, modelo fora de transações e catálogo; 14 dias de observação (ADR-86, ADR-88, ADR-89) | Não detalhado |
+| F2 · Pedido e Pix | Aceite antes do Pix, outbox com recuperação e início do preparo autenticado, idempotente e validado no estado atual (ADR-90 a ADR-92) | Não detalhado |
 | F3 · Entrega | Um provedor de entrega com plano B | Não detalhado |
 | F4 · Jornadas | Eventos, opt-in, holdout | Não detalhado |
 | F5 · Aprendizado | Upsell e recompra com gate de dados | Não detalhado |
@@ -123,7 +123,7 @@ provada e um trace limpo. Todo o resto espera a evidência dessas ondas.
 | X0.1 | Spike do Chatwoot (sete perguntas, inbox do tipo API) | `dev_conectores` (Codex) | P0.1 | `docs/spikes/chatwoot.md` com sim ou não por pergunta e evidência |
 | X0.5 | Levantamento de canais, grupos, coexistência do app com a API e caminho para conectar o número de outra empresa | `dev_conectores` (Codex) | P0.1 | `docs/spikes/canais.md`; o que não foi verificado fica marcado |
 | X0.3 | Kit de testes de contrato com replay sem rede | `testador_contratos` (Codex) | P0.1 | Roda no CI sem rede contra os fakes |
-| C0.13 | Camada de dados e dependências, topologia dos bancos, papéis do banco (dono das migrations e papel da aplicação sem superusuário, sem `BYPASSRLS` e sem posse das tabelas, criados no provisionamento), executor de migrations, variável `FIZZIT_TEST_DATABASE_URL`, mecanismo de classe de dado (ADR-37), hospedagem do Langfuse, Postgres no CI | Integrador (Claude) | P0.1 | Decisão registrada como ADR e retirada da seção 7 do guia; dependências no `pyproject.toml`; prova mínima de RLS numa tabela de teste rodando no CI com marcador `banco`, conectada com o papel da aplicação |
+| C0.13 | Camada de dados, transações curtas por etapa, topologia, papéis sem superusuário/`BYPASSRLS`/posse, migrations, `FIZZIT_TEST_DATABASE_URL`, classificação, hospedagem do Langfuse e Postgres no CI | Integrador (Claude) | P0.1 | Decisão publicada e retirada da seção 7; manifesto `decisoes_produzidas` do cartão aponta as ADRs vigentes e os pacotes dependentes são verificados (ADR-93); dependências no `pyproject.toml`; prova mínima de RLS no CI, marcador `banco`, papel da aplicação |
 | C0.1a | Inventário do projeto base mapeado para os módulos da ADR-78, sem trazer código | Integrador (Claude) | P0.1 | Tabela módulo de origem → módulo do core → trazer agora, depois ou nunca |
 | C0.2 e C0.10 | `ChannelTransport` v1 e tipos base mínimos (`Money`, referências da conta, `TenantContext`) | `arquiteto-contratos` (Claude) | X0.5 antes do merge | Contratos, exemplos, fakes e changelog em `main`; aviso no issue de sincronia |
 
@@ -189,8 +189,9 @@ conversa ponta a ponta) é escrita depois do bloco de passagem da onda 2, com es
 
 Pré-condições que o integrador e o líder Codex conferem antes de delegar qualquer tarefa:
 
-0. A tarefa tem cartão válido (`python scripts/contexto.py --verificar`); em risco alto, os testes de
-   aceite do cartão já estão na branch, falhando.
+0. A tarefa tem cartão válido (`python scripts/contexto.py --verificar`) e pacote executável sem
+   bloqueio por decisão de dependência. Validar estrutura não significa que a tarefa esteja pronta.
+   Em risco alto, os testes de aceite do cartão já estão na branch, falhando (ADR-93).
 
 1. A `main` existe (P0.1) e a branch ou worktree do agente parte dela, não de uma árvore vazia.
 2. As decisões de que a tarefa depende viraram ADR e saíram da seção 7 do guia.
@@ -207,10 +208,16 @@ worktrees separadas: uma toca `core/organizacao` e `core/base`, a outra `core/ob
 
 - **Cartão:** cada tarefa das ondas 0 a 2 tem um cartão em [`tarefas/`](tarefas/) com o que pode
   editar, de que depende, aceite, comandos, quando parar, risco e modelo.
-- **Pacote de contexto:** `python scripts/contexto.py <ID>` monta o que o agente lê: parte fixa
-  primeiro (aproveita o cache de prompt), depois o cartão, o prompt, o texto vigente das decisões,
-  as regras da pasta ligadas a elas e os pontos em aberto. `--listar` mostra o tamanho de cada
-  pacote; `--verificar` valida todos os cartões e o orçamento de tokens.
+- **Pacote de contexto:** `python scripts/contexto.py <ID>` monta um bloco obrigatório estável com
+  as regras universais e as regras completas das pastas aplicáveis; inclui cartão, prompt, decisões
+  vigentes e suas ampliações necessárias, decisões produzidas pelas dependências e pontos abertos.
+  Norma obrigatória não é truncada por orçamento. Falta de decisão requerida ou excesso de orçamento
+  bloqueia a geração executável; `--verificar` distingue cartão estruturalmente válido de tarefa
+  bloqueada e `--listar` mostra tamanho/estado (ADR-93).
+- **Decisão de dependência:** o cartão produtor declara `produz_decisoes: true` e publica os IDs em
+  `decisoes_produzidas`; consumidores declaram `requer_decisoes_de`. A C0.13 preenche seu manifesto
+  antes de fechar a tarefa e verifica os pacotes afetados. Lista vazia permanece pendência explícita;
+  não se presume a decisão pela remoção de um ponto aberto ou pelo maior número de ADR.
 - **Teste como especificação:** em cartão de risco alto, quem delega escreve os testes de aceite na
   branch da tarefa antes de delegar, e eles começam falhando. A missão do agente é fazê-los passar
   sem apagar nem afrouxar nenhum.
@@ -248,6 +255,8 @@ Regras obrigatórias:
   cartão pede; na C0.4a, escreva antes os testes de aceite do cartão na branch.
 - Todo PR que toque tenant ou RLS passa pelo revisor-seguranca; todo PR da Codex, pelo revisor-cruzado.
 - Não implemente nada da lista "O que NÃO fazer" do plano nem nada em cima de ponto em aberto.
+- Ao fechar C0.13, publique as decisões no manifesto do cartão e confira os pacotes consumidores;
+  não delegue com decisão requerida ausente ou conteúdo obrigatório cortado (ADR-93).
 - Não faça merge nem aprove o próprio PR.
 
 Formato de saída ao fim de cada onda:
@@ -341,6 +350,9 @@ Regras obrigatórias:
 - core/base oferece a sessão: abre a transação, aplica SET LOCAL app.tenant_id e confirma. Quem a
   chama é o ponto de entrada no bootstrap/; nesta tarefa, os testes fazem esse papel. A api de
   core/organizacao recebe a transação de quem chama e nunca confirma nem desfaz.
+- A sessão suporta vida curta por etapa e consultas somente leitura (ADR-89). Contexto e aplicação
+  não compartilham uma transação com o modelo; chamada externa não espera com conexão ou lock aberto.
+  O pipeline do LLM e as portas da F1 não são implementados nesta tarefa de schema.
 - Sem conta, a sessão levanta erro antes do banco, e a política usa current_setting sem missing_ok:
   consulta sem conta falha no banco, não devolve zero linhas.
 - Testes de banco com o marcador banco, conectados com o papel da aplicação (não superusuário, não

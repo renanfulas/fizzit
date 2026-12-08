@@ -35,6 +35,9 @@ Um conector de canal (`connectors/whatsapp/`, `connectors/site/`, `connectors/in
 - Desenha a mensagem descrita pelo pack (resumo, opções, ações) dentro desses limites, com
   alternativa em texto numerado quando o canal não tem botão.
 - Entrega a identidade do contato no formato do canal; nunca une identidades por conta própria.
+- No canal compartilhado da equipe (ADR-91), autentica o evento e preserva a referência assinada
+  da ação; não deduz tenant pelo número do operador nem aceita tenant cru do payload como prova.
+  A resolução validada e a autorização atual pertencem ao servidor, antes do efeito.
 - Respeita a política de envio do canal (janela, templates, tags) e recusa o envio fora dela com erro
   explícito, para o core escolher outro canal ou abrir handoff.
 
@@ -55,6 +58,13 @@ Um conector de canal (`connectors/whatsapp/`, `connectors/site/`, `connectors/in
   estiver na lista fechada; senão, roda fora, por HTTP e webhook.
 - Conector de canal informa o status de entrega de cada mensagem (enviada, entregue, lida, falhou;
   ADR-32).
+- Ordem de submissão não é promessa de ordem de visualização. Aviso de pagamento traz ação
+  `Iniciar preparo` (ADR-90); o clique segue ao kernel autenticado e idempotente com revisão e versão,
+  nunca libera preparo apenas por ter chegado a mensagem. Uma resposta repetida deve mostrar o
+  estado atual junto do recibo, sem reapresentar uma permissão antiga como vigente.
+- Link para dados pessoais exige sessão autenticada e crachá revalidado antes de consumir token
+  e exibir conteúdo (ADR-92). Preview/GET não consome; consumo é ação autenticada. Tokens e URLs
+  assinadas são redigidos em logs, traces e métricas; não há promessa de impedir cópia no aparelho.
 - Espelho de atendimento usa `HumanInbox` se a ADR-01 for aceita; transporte externo continua
   usando `ChannelTransport`. X0.4 espera contrato, exemplo e fake da opção decidida, publicados pela
   equipe Claude. Não enviar resposta ao consumidor duas vezes, uma pelo espelho e outra pelo canal.
