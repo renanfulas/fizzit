@@ -1,0 +1,34 @@
+id: X0.3a
+titulo: "Redação de PAN nas cassettes de contrato"
+onda: 2
+equipe: codex
+agente: testador_contratos
+modelo: padrao
+risco: normal
+depende_de: [X0.3]
+prompt: "`testador_contratos` · X0.3a · Redação de PAN nas cassettes"
+pode_editar:
+  - connectors/_testing/
+  - docs/equipes/tarefas/
+  - docs/equipes/divisao-por-fase.md
+  - docs/equipes/plano-f0-corda.md
+adrs: [ADR-11, ADR-37, ADR-87]
+guia: []
+aceite:
+  - PAN válido de 13 a 19 dígitos, com ou sem separadores, é redigido por checksum Luhn
+  - Requisições e respostas redigem PAN numérico, textual, prefixado e em estruturas aninhadas
+  - Registrar, salvar, abrir e reproduzir não retêm o PAN em estrutura nem em JSON
+  - Valores longos inválidos no checksum e texto ambíguo são preservados
+  - Compatibilidade das cassettes v1/v2, replay sem rede e isolamento por contexto são preservados
+  - A parte de URL assinada fica coordenada com o PR #19 e issue #15 sem duplicar a alteração
+comandos:
+  - pytest connectors/_testing/tests/test_cassette.py -q
+  - pytest tests/test_sem_dados_sensiveis.py -q
+  - ruff check connectors/_testing/cassette.py connectors/_testing/tests/test_cassette.py
+  - mypy --strict connectors/_testing/cassette.py connectors/_testing/tests/test_cassette.py
+  - lint-imports
+  - python scripts/check_docs.py --write
+  - python scripts/check_docs.py
+pare_se:
+  - A única forma de cobrir o caso exigir mudança em contracts/ ou outra pasta Claude
+  - O replay deixar de ser compatível com fixtures v1/v2

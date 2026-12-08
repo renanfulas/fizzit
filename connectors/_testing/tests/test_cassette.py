@@ -3,11 +3,31 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
 
 from connectors._testing import CasseteHTTP, RespostaGravada, sanitizar, sanitizar_url
+
+
+def _pan_sintetico(comprimento: int) -> str:
+    """Monta um PAN de teste válido sem manter um número canônico no fonte."""
+    prefixo = "4" + "1" * (comprimento - 2)
+    for digito in "0123456789":
+        candidato = prefixo + digito
+        soma = 0
+        paridade = len(candidato) % 2
+        for indice, caractere in enumerate(candidato):
+            valor = int(caractere)
+            if indice % 2 == paridade:
+                valor *= 2
+                if valor > 9:
+                    valor -= 9
+            soma += valor
+        if soma % 10 == 0:
+            return candidato
+    raise AssertionError("não foi possível montar PAN sintético")
 
 
 def test_gravacao_remove_dados_pessoais_e_credenciais(tmp_path: Path) -> None:
@@ -341,6 +361,88 @@ def test_sig_code_exatos_nao_redigem_campos_de_conteudo() -> None:
         "error_code": 400,
         "product_code": "sku",
     }
+
+
+def test_sig_em_url_direta_texto_e_cabecalho_de_redirecionamento(tmp_path: Path) -> None:
+    assinatura = "assinatura-sintetica-para-url"
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="redirecionamento-sandbox",
+        metodo="GET",
+        url=f"https://sandbox.example.com/direct?sig={assinatura}",
+        corpo_requisicao=None,
+        status=302,
+        cabecalhos={
+            "Location": f"https://sandbox.example.com/redirect?sig={assinatura}"
+        },
+        corpo_resposta={"message": f"URL do teste https://sandbox.example.com/text?sig={assinatura}"},
+    )
+    caminho = tmp_path / "signed-urls.json"
+    cassete.salvar(caminho)
+    texto = caminho.read_text(encoding="utf-8")
+
+    assert assinatura not in texto
+    assert texto.count("sig=%3Credigido%3E") == 3
+
+
+@pytest.mark.parametrize("comprimento", [13, 16, 19])
+def test_redige_pan_valido_contiguo_e_com_separadores(comprimento: int) -> None:
+    pan = _pan_sintetico(comprimento)
+    separador = {13: " ", 16: "-", 19: "."}[comprimento]
+    formatado = separador.join(
+        pan[indice : indice + 4] for indice in range(0, len(pan), 4)
+    )
+
+    assert sanitizar(pan) == "<redigido>"
+    assert sanitizar(f"PAN{pan}") == "PAN<redigido>"
+    assert sanitizar(f"PAN: {formatado}") == "PAN: <redigido>"
+    assert sanitizar(int(pan)) == "<redigido>"
+
+
+def test_pan_nao_fica_em_memoria_arquivo_ou_replay(tmp_path: Path) -> None:
+    pan = _pan_sintetico(16)
+    formatado = "-".join(pan[indice : indice + 4] for indice in range(0, len(pan), 4))
+    requisicao = {
+        "dados": {"valor_externo": int(pan), "notas": [f"PAN {pan}", {"texto": formatado}]}
+    }
+    resposta = {"mensagem": f"pagamento PAN:{pan}", "detalhes": [{"valor": int(pan)}]}
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="pagamento-sandbox",
+        metodo="POST",
+        url="https://sandbox.example.com/payments",
+        corpo_requisicao=requisicao,
+        status=200,
+        cabecalhos={"Content-Type": "application/json"},
+        corpo_resposta=resposta,
+    )
+
+    objetos_armazenados = json.dumps(
+        [asdict(item) for item in cassete._respostas], ensure_ascii=False
+    )
+    assert pan not in objetos_armazenados
+    caminho = tmp_path / "payment.json"
+    cassete.salvar(caminho)
+    assert pan not in caminho.read_text(encoding="utf-8")
+
+    replay = CasseteHTTP.abrir(caminho)
+    gravada = replay.reproduzir(
+        contexto="pagamento-sandbox",
+        metodo="POST",
+        url="https://sandbox.example.com/payments",
+        corpo_requisicao=requisicao,
+    )
+    assert pan not in json.dumps(asdict(gravada), ensure_ascii=False)
+    assert "<redigido>" in json.dumps(gravada.corpo_requisicao, ensure_ascii=False)
+    assert "<redigido>" in json.dumps(gravada.corpo_resposta, ensure_ascii=False)
+
+
+def test_preserva_numero_longo_sem_checksum_de_pan() -> None:
+    numero = "7" * 13
+
+    assert sanitizar(numero) == numero
+    assert sanitizar(int(numero)) == int(numero)
+    assert sanitizar("pedido 1234-5678") == "pedido 1234-5678"
 
 
 def test_sanitiza_construtor_publico_antes_de_salvar(tmp_path: Path) -> None:

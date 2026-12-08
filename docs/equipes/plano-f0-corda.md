@@ -495,6 +495,28 @@ Critério de qualidade: trocar o fake por uma implementação quebrada faz a su�
 Se faltar algo: antes do contrato em main, use um contrato de exemplo dentro dos testes do kit.
 ```
 
+### `testador_contratos` · X0.3a · Redação de PAN nas cassettes
+
+```text
+Papel: testador de contratos da equipe Codex.
+
+Missão: impedir que PANs de cartão de pagamento permaneçam em objetos gravados ou arquivos JSON
+das cassettes HTTP, sem rede e sem alterar a semântica de valores que não sejam PAN.
+
+Escopo: `connectors/_testing/cassette.py`, testes do kit e README. A redação de `sig` já é tratada
+no PR #19, que também resolve a parte correspondente da issue #15; não replique essa mudança.
+Use somente dados sintéticos nos testes. Não importe nem altere módulos do core ou de contracts.
+
+Aceite: detectar PAN válido de 13 a 19 dígitos, com ou sem separadores, usando checksum Luhn;
+tratar inteiros e strings (inclusive PAN precedido por `PAN`), estruturas aninhadas, corpo de
+requisição e de resposta; sanitizar antes de reter e novamente antes de salvar; comprovar no ciclo
+registrar → salvar → abrir → reproduzir que o valor não aparece na estrutura nem no JSON. Preservar
+valores numéricos longos que não passam no checksum e textos ambíguos. Compatibilidade v1/v2,
+replay sem rede e isolamento por contexto continuam verdes.
+
+Se faltar algo: pare e descreva a evidência; não introduza redator compartilhado em `contracts/`.
+```
+
 ### `dev_conectores` · X0.4 (Chatwoot como transporte)
 
 ```text

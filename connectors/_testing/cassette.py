@@ -22,6 +22,8 @@ _SEGMENTOS_RESTRITOS = frozenset(
         "secret",
         "password",
         "senha",
+        "card",
+        "pan",
         "email",
         "phone",
         "telefone",
@@ -47,6 +49,7 @@ _CHAVES_URL_SENSIVEIS_EXATAS = frozenset(
     {"sig", "code", "auth_code", "oauth_code", "authorization_code", "verification_code"}
 )
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
+_PAN_CANDIDATO = re.compile(r"(?<!\d)(?:\d[ .-]?){12,18}\d(?!\d)")
 _TELEFONE = re.compile(
     r"(?<!\w)(?:\+\d{10,15}|(?:\+\d{1,3}[ .-]?)?"
     r"(?:\(?\d{2,3}\)?[ .-]?)\d{4,5}[ .-]\d{4})(?!\w)"
@@ -102,6 +105,13 @@ def sanitizar(valor: Any, *, chave: str = "") -> Any:
         return [sanitizar(item) for item in valor]
     if isinstance(valor, tuple):
         return [sanitizar(item) for item in valor]
+    if (
+        isinstance(valor, int)
+        and not isinstance(valor, bool)
+        and valor >= 0
+        and _pan_valido(str(valor))
+    ):
+        return "<redigido>"
     if isinstance(valor, str):
         texto = _sanitizar_json_embutido(valor)
         texto = _PORTADOR.sub(_sanitizar_portador, texto)
@@ -117,6 +127,7 @@ def sanitizar(valor: Any, *, chave: str = "") -> Any:
         )
         texto = _TOKENS_SECRET.sub("<redigido>", texto)
         texto = _URL_EM_TEXTO.sub(_sanitizar_url_embutida, texto)
+        texto = _PAN_CANDIDATO.sub(_redigir_pan, texto)
         texto = _TELEFONE.sub("<redigido>", texto)
         texto = _TELEFONE_BR_COMPACTO.sub("<redigido>", texto)
         return _EMAIL.sub("<redigido>", texto)
@@ -215,6 +226,7 @@ def sanitizar_url(url: str) -> str:
             _EMAIL.search(decodificado)
             or _TELEFONE.search(decodificado)
             or _TELEFONE_BR_COMPACTO.search(decodificado)
+            or any(_pan_valido(item.group(0)) for item in _PAN_CANDIDATO.finditer(decodificado))
         )
         e_opaco = bool(_SEGMENTO_OPACO.fullmatch(decodificado))
         chave_sensivel = _chave_url_restrita(decodificado)
@@ -232,6 +244,28 @@ def sanitizar_url(url: str) -> str:
             caminho_seguro.append(segmento)
     caminho = "/".join(caminho_seguro)
     return urlunsplit((partes.scheme, hostname, caminho, urlencode(query), ""))
+
+
+def _pan_valido(candidato: str) -> bool:
+    """Reconhece PANs de 13 a 19 dígitos pelo checksum Luhn."""
+    digitos = re.sub(r"\D", "", candidato)
+    if not 13 <= len(digitos) <= 19:
+        return False
+    soma = 0
+    paridade = len(digitos) % 2
+    for indice, digito in enumerate(digitos):
+        valor = int(digito)
+        if indice % 2 == paridade:
+            valor *= 2
+            if valor > 9:
+                valor -= 9
+        soma += valor
+    return soma % 10 == 0
+
+
+def _redigir_pan(encontro: re.Match[str]) -> str:
+    """Redige apenas sequências plausíveis pelo tamanho e checksum de PAN."""
+    return "<redigido>" if _pan_valido(encontro.group(0)) else encontro.group(0)
 
 
 def _canonico(valor: Any) -> str:
@@ -300,9 +334,13 @@ class CasseteHTTP:
         )
 
     def salvar(self, caminho: Path) -> None:
-        """Grava o cassete em JSON UTF-8. O conteúdo salvo já foi sanitizado no registro."""
+        """Sanitiza novamente e grava o cassete em JSON UTF-8."""
         caminho.parent.mkdir(parents=True, exist_ok=True)
-        documento = {"versao": self.VERSAO, "respostas": [asdict(item) for item in self._respostas]}
+        respostas_seguras = [_sanitizar_resposta(item) for item in self._respostas]
+        documento = {
+            "versao": self.VERSAO,
+            "respostas": [asdict(item) for item in respostas_seguras],
+        }
         texto = json.dumps(documento, ensure_ascii=False, indent=2) + "\n"
         caminho.write_text(texto, encoding="utf-8")
 
