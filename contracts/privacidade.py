@@ -35,7 +35,8 @@ sem tabela pública completa; Diners inclui ``3095`` e ``39`` da rede Discover; 
 rede Discover são **faixa incerta incluída** (não conferidas offline na lista atual). Ficam de
 fora a enRoute (``2014``, ``2149``, inativa) e tudo com primeiro dígito 7 a 9 (GPN ``7``-``9``,
 UnionPay e RuPay ``81``-``82``, Uzcard ``8600``, Troy ``9792``, Humo ``9860``), como na versão
-anterior; ``1800`` (JCB) e ``1946`` (GPN) também. **Faixa não listada não é cartão.** O guarda
+anterior; ``1946`` (GPN) também, e ``1800`` (JCB) só com 15 dígitos, pela faixa UATP ``1``; o
+JCB legado ``2131`` com 15 dígitos também fica de fora. **Faixa não listada não é cartão.** O guarda
 contra lacuna é uma lista de bandeiras ativas das fontes, independente desta tabela, nos testes.
 
 Alcance da redação: só texto livre

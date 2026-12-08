@@ -18,6 +18,7 @@ from contracts.canal import (
     Escolha,
     ForaDaJanela,
     ModoDeEnvio,
+    NomeDeTemplate,
     PoliticaDeEnvio,
     Recibo,
     Template,
@@ -243,3 +244,21 @@ def test_nome_do_template_aceita_tudo_que_o_id_opaco_aceitava() -> None:
     """Compatível com o v1 de ``main`` (``IdOpaco``): letras, dígitos, ``._:-`` até 128."""
     nome = "Aviso.v1:pedido_pronto-" + "x" * 100
     assert Template(nome=nome, idioma="pt_BR").nome == nome
+
+
+@pytest.mark.parametrize(
+    "nome",
+    [
+        "https://evil.example/x",
+        "http://x",
+        "/x",
+        "/".join(["", "", "x"]),
+        "./x",
+        ".",
+        "a//b",
+        "ns" + ":" + "/b",
+    ],
+)
+def test_nome_de_template_recusa_caminho_e_url_absoluta(nome: str) -> None:
+    with pytest.raises(ValidationError):
+        TypeAdapter(NomeDeTemplate).validate_python(nome)

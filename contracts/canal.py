@@ -40,6 +40,8 @@ TextoDaMensagem = Annotated[str, Field(min_length=1)]
 def _sem_segmento_de_caminho(nome: str) -> str:
     if ".." in nome:
         raise ValueError("nome de template não pode ter '..'")
+    if "//" in nome or ":/" in nome or nome[0] in "/.":
+        raise ValueError("nome de template não pode parecer caminho ou URL absoluta")
     return nome
 
 
@@ -50,10 +52,12 @@ NomeDeTemplate = Annotated[
 ]
 """Nome do template no provedor. Versão: v1.
 
-ASCII de letras, dígitos e ``_ . : + / -``, até 512 caracteres, sem ``..``. Aceita tudo o que o
-``IdOpaco`` aceitava e nomes como ``template+v2`` e ``template/v2`` (issue #24). Recusa marcação,
-aspas, chaves de variável (``{{1}}``), espaço e invisível. Mesmo assim, o conector manda o nome no
-corpo da requisição e não o usa para montar caminho de URL nem texto exibido.
+ASCII de letras, dígitos e ``_ . : + / -``, até 512 caracteres, sem ``..``, sem ``//``, sem ``:/`` e
+sem começar por ``/`` ou ``.`` (recusa ``https://x/y`` e ``/x``, que trocariam o host num
+``urljoin``). Aceita tudo o que o ``IdOpaco`` aceitava e nomes como ``template+v2`` e
+``template/v2`` (issue #24). Recusa marcação, aspas, chaves de variável (``{{1}}``), espaço e
+invisível. Mesmo assim, o conector manda o nome no corpo da requisição e não o usa para montar
+caminho de URL nem texto exibido.
 """
 
 
