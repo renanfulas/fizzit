@@ -165,9 +165,21 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 | --- | --- | --- | --- |
 | X0.1 | Spike do Chatwoot: responder às sete perguntas do plano com evidência (requests, respostas, latência p95), incluindo a inbox do tipo API que decide a ADR-01 | `dev-conectores` | `docs/spikes/chatwoot.md` com sim ou não por pergunta e o impacto de cada "não" |
 | X0.2 | Ambiente Chatwoot de desenvolvimento (compose, conta de teste, inbox WhatsApp de teste, agent bot) | `dev-conectores` | `deploy/chatwoot/` sobe do zero com um comando documentado |
-| X0.3 | Kit de testes de contrato: gravação de fixtures de provedor, replay sem rede, verificação contra os fakes de `contracts/` | `testador-contratos` | Usado por X0.4; roda no CI sem rede |
+| X0.3 | Kit de testes de contrato: gravação de fixtures de provedor, replay sem rede, verificação contra os fakes de `contracts/` | `testador-contratos` | Suíte roda no CI sem rede contra `TransporteFalso`; implementação que viola o contrato é reprovada |
 | X0.5 | Levantamento de canais: capacidades, tipos de mídia aceitos, janela de resposta, regras de envio proativo, identidade e exigências de aprovação de WhatsApp, site e Instagram, para validar o C0.2; confirmar se a API do WhatsApp envia para grupos e como templates de serviço são aprovados (ADR-62); verificar se um número em uso no app WhatsApp Business pode seguir no app junto com a API, e o caminho para conectar o número de outra empresa antes e depois de virar Tech Provider (ADR-72) | `dev_conectores` | `docs/spikes/canais.md` entregue antes do merge do C0.2; o que não foi verificado fica marcado; resposta sobre o número da loja piloto antes da C0.15 |
 | X0.4 | Depois de X0.1: implementar `ChannelTransport` v1 se Chatwoot for o transporte escolhido; com ADR-01 aceita, implementar o espelho por `HumanInbox` v1 e aguardar C0.14 em `main`. Não confundir recibo do espelho com entrega ao cliente | `dev-conectores` | Testes de contrato sem rede contra fake e conector; deduplicação por origem; status do transporte mapeado para `DeliveryStatus`; nenhuma mensagem duplicada por espelhamento; revisão cruzada Claude aprova |
+
+#### Estado da onda 1 Codex · 2026-12-08
+
+- **X0.3 entregue no PR #7 (draft):** o kit executa `casos_de_contrato()` contra
+  `TransporteFalso` e demonstra que uma implementação que ignora a janela é reprovada. O PR também
+  atualiza o README e filtra credenciais em texto livre nos cassetes.
+- **X0.5 entregue como levantamento documental:** `docs/spikes/canais.md` registra capacidades,
+  regras e itens não verificados. O artefato ainda precisa entrar na base C0.2 antes do merge do
+  PR #1.
+- **X0.4 bloqueado:** aguarda C0.2 em `main` e uma decisão sobre ADR-01. O spike X0.1 segue
+  inconclusivo nos ensaios empíricos da Inbox; não iniciar a integração enquanto esses gates não
+  forem atendidos.
 
 ### Prompts de partida
 
