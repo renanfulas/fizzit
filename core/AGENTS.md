@@ -167,6 +167,11 @@ obrigatória; o detalhe e o porquê estão na ADR citada. System design e "onde 
 - Só a API do OpenTelemetry, pelo módulo `observabilidade`; `core/base` não instrumenta. Contexto do
   trace gravado no envelope, na fila e na outbox; atributo sem dado pessoal; prompt ao Langfuse só
   mascarado (ADR-85).
+- Use `core.observabilidade.api.iniciar_span(nome, atributos)` e `definir_atributo`: chave de dado
+  pessoal (telefone, nome, endereço, e-mail, texto) é recusada, valor que pareça e-mail ou número
+  longo é mascarado, exceção grava só o tipo. SDK e exportador OTLP só em
+  `bootstrap/observabilidade.py` (`configurar_observabilidade`), ligados apenas com
+  `OTEL_EXPORTER_OTLP_ENDPOINT`; Langfuse segue desligado (ADR-94).
 - PITR desde a F0. Restore começa com efeitos e jornadas suspensos, reconcilia no provedor, reaplica
   o diário de exclusões e reespelha o inbox a partir do core antes de liberar; item antigo da outbox
   nunca é reenviado sozinho. Teste e portabilidade não levam efeitos nem credenciais de produção

@@ -70,9 +70,9 @@ os comandos do produto continuam como aceites futuros, sem implementação de pr
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 10 | `AGENTS.md` |
-| `core/` | claude | 30 | `AGENTS.md` |
+| `core/` | claude | 32 | `AGENTS.md` |
 | `controle/` | claude | 0 | `AGENTS.md` |
-| `bootstrap/` | claude | 0 | — |
+| `bootstrap/` | claude | 2 | — |
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 0 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |

@@ -295,7 +295,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | 8 | `core/configuracao/` | Publicação de comportamento e dado operacional versionado, com auditoria e volta. |
 | 9 | `core/autorizacao/` | Crachás, pode() e escopos_visiveis(); contexto do bot passa por aqui. |
 | 10 | `core/organizacao/` | Conta, empresa, marca, loja e local de estoque, ligados por relações. |
-| 11 | `core/observabilidade/` | Logs sanitizados, traces e métricas com id de correlação. |
+| 11 | `core/observabilidade/` | Spans e atributos sobre a API do OpenTelemetry, com atributo sem dado pessoal e id de correlação (`api.iniciar_span`, `api.definir_atributo`, `api.id_correlacao_atual`). O SDK, o exportador OTLP e a amostragem ficam em `bootstrap/observabilidade.py` e só ligam com endpoint configurado. |
 | 12 | `core/base/` | Sessão de banco com SET LOCAL, UUIDv7, relógio UTC e cifra por conta. |
 <!-- gerado:fim camadas -->
 
