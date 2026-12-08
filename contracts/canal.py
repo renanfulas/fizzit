@@ -28,7 +28,7 @@ from typing import Annotated, Literal, Protocol, Self, runtime_checkable
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from contracts.classificacao import ClasseDeDado, classe
-from contracts.conta import IdOpaco, LojaRef, MarcaRef, _Referencia
+from contracts.conta import IdExterno, IdOpaco, LojaRef, MarcaRef, _Referencia
 from contracts.midia import MidiaRef, TipoDeMidia
 
 # Quantidade declarada por um canal: 0 é "sem suporte"; ``None`` no campo é "não verificado".
@@ -119,7 +119,7 @@ class IdentidadeNoCanal(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     canal: Annotated[CanalRef, classe(ClasseDeDado.INTERNA)]
-    id_no_canal: Annotated[IdOpaco, classe(ClasseDeDado.PESSOAL)]
+    id_no_canal: Annotated[IdExterno, classe(ClasseDeDado.PESSOAL)]
 
 
 class TipoDeIdentidade(StrEnum):
@@ -165,10 +165,10 @@ class Recibo(BaseModel):
 
     chave_idempotencia: Annotated[IdOpaco, classe(ClasseDeDado.INTERNA)]
     canal: Annotated[CanalRef, classe(ClasseDeDado.INTERNA)]
-    id_externo: Annotated[IdOpaco, classe(ClasseDeDado.INTERNA)]
+    id_externo: Annotated[IdExterno, classe(ClasseDeDado.INTERNA)]
     status: Annotated[DeliveryStatus, classe(ClasseDeDado.INTERNA)]
     atualizado_em: Annotated[AwareDatetime, classe(ClasseDeDado.INTERNA)]
-    codigo_erro: Annotated[IdOpaco | None, classe(ClasseDeDado.INTERNA)] = None
+    codigo_erro: Annotated[IdExterno | None, classe(ClasseDeDado.INTERNA)] = None
 
     @model_validator(mode="after")
     def _erro_so_com_falha(self) -> Self:

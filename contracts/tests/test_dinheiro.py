@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from contracts.dinheiro import CENTAVOS_MAXIMO, Moeda, MoedasDiferentes, Money
 from contracts.examples import dinheiro as exemplos
@@ -52,9 +52,55 @@ def test_soma_que_estoura_o_bigint_falha() -> None:
 
 def test_moedas_diferentes_nao_se_misturam() -> None:
     # Só BRL existe na v1; a guarda protege contra moeda que entrar no enum depois.
+    # Money.model_construct revalida; só a implementação crua do BaseModel monta o valor
+    # impossível, e é isso que o teste quer.
     real = Money(centavos=100, moeda=Moeda.BRL)
-    outra = Money.model_construct(centavos=100, moeda="USD")
+    outra = BaseModel.model_construct.__func__(Money, centavos=100, moeda="USD")  # type: ignore[attr-defined]
     with pytest.raises(MoedasDiferentes):
         real.somar(outra)
     with pytest.raises(MoedasDiferentes):
         real.subtrair(outra)
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        {"centavos": 1.5},
+        {"centavos": 10.0},
+        {"centavos": True},
+        {"centavos": "100"},
+        {"centavos": CENTAVOS_MAXIMO + 1},
+        {"moeda": "XXX"},
+        {"reais": 1},
+    ],
+    ids=["float", "float inteiro", "bool", "texto", "acima do bigint", "moeda", "campo extra"],
+)
+def test_model_copy_com_update_revalida(update: dict[str, Any]) -> None:
+    valor = Money(centavos=100, moeda=Moeda.BRL)
+    with pytest.raises(ValidationError):
+        valor.model_copy(update=update)
+
+
+def test_model_copy_valido_devolve_money_novo() -> None:
+    valor = Money(centavos=100, moeda=Moeda.BRL)
+    copia = valor.model_copy(update={"centavos": 250})
+    assert copia == Money(centavos=250, moeda=Moeda.BRL)
+    assert type(copia.centavos) is int
+    assert valor.model_copy() == valor
+    assert valor.model_copy(deep=True) == valor
+
+
+@pytest.mark.parametrize(
+    "valores",
+    [{"centavos": 1.5, "moeda": "BRL"}, {"centavos": 100}, {"centavos": 100, "moeda": "USD"}],
+    ids=["float", "sem moeda", "moeda fora do enum"],
+)
+def test_model_construct_revalida(valores: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        Money.model_construct(**valores)
+
+
+def test_model_construct_valido() -> None:
+    assert Money.model_construct(centavos=100, moeda=Moeda.BRL) == Money.zero(Moeda.BRL).somar(
+        Money(centavos=100, moeda=Moeda.BRL)
+    )

@@ -69,7 +69,7 @@ os comandos do produto continuam como aceites futuros, sem implementação de pr
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 16 | `AGENTS.md` |
+| `contracts/` | claude | 17 | `AGENTS.md` |
 | `core/` | claude | 17 | `AGENTS.md` |
 | `controle/` | claude | 0 | `AGENTS.md` |
 | `bootstrap/` | claude | 0 | — |
@@ -96,6 +96,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `contracts/conta.py`
 - `contracts/dinheiro.py`
 - `contracts/midia.py`
+- `contracts/modelo.py`
 <!-- gerado:fim contratos -->
 
 ## Migrations
@@ -107,7 +108,7 @@ Nenhuma migration ainda.
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 93 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-93.
+- Total: 94 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-94.
 - Ainda propostas: ADR-01, ADR-30.
 <!-- gerado:fim decisoes -->
 

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-import importlib
-import inspect
-import pkgutil
+import sys
+import textwrap
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+from types import ModuleType
 from typing import Annotated
 
 import pytest
@@ -17,6 +20,8 @@ from contracts.classificacao import (
     campos_sem_classe,
     classe,
     classe_do_campo,
+    modelos_do_pacote,
+    modelos_sem_classe,
 )
 from contracts.conta import LojaRef, TenantContext
 from contracts.dinheiro import Money
@@ -25,19 +30,7 @@ FORA_DA_VARREDURA = {"tests", "examples", "fakes"}
 
 
 def modelos_publicados() -> list[type[BaseModel]]:
-    modelos: list[type[BaseModel]] = []
-    for info in pkgutil.iter_modules(contracts.__path__, "contracts."):
-        if info.name.rsplit(".", 1)[-1] in FORA_DA_VARREDURA:
-            continue
-        modulo = importlib.import_module(info.name)
-        for _, objeto in inspect.getmembers(modulo, inspect.isclass):
-            if (
-                issubclass(objeto, BaseModel)
-                and objeto is not BaseModel
-                and objeto.__module__ == modulo.__name__
-            ):
-                modelos.append(objeto)
-    return modelos
+    return modelos_do_pacote(contracts, ignorar=FORA_DA_VARREDURA)
 
 
 def test_varredura_encontra_os_modelos() -> None:
@@ -49,6 +42,78 @@ def test_varredura_encontra_os_modelos() -> None:
 @pytest.mark.parametrize("modelo", modelos_publicados(), ids=lambda m: m.__name__)
 def test_todo_campo_tem_classe(modelo: type[BaseModel]) -> None:
     assert campos_sem_classe(modelo) == []
+
+
+def test_contracts_inteiro_sem_campo_sem_classe() -> None:
+    assert modelos_sem_classe(contracts, ignorar=FORA_DA_VARREDURA) == {}
+
+
+@pytest.fixture
+def pacote_com_subpacotes(tmp_path: Path) -> Iterator[ModuleType]:
+    """Pacote temporário: modelo com classe na raiz e modelo sem classe dois níveis abaixo."""
+    nome = f"pacote_teste_{uuid.uuid4().hex}"
+    raiz = tmp_path / nome
+    profundo = raiz / "sub" / "profundo"
+    ignorado = raiz / "tests"
+    for pasta in (profundo, ignorado):
+        pasta.mkdir(parents=True)
+    for pasta in (raiz, raiz / "sub", profundo, ignorado):
+        (pasta / "__init__.py").write_text("", encoding="utf-8")
+    cabecalho = textwrap.dedent(
+        """\
+        from typing import Annotated
+        from pydantic import BaseModel
+        from contracts.classificacao import ClasseDeDado, classe
+        """
+    )
+    (raiz / "raso.py").write_text(
+        cabecalho
+        + textwrap.dedent(
+            """
+            class Raso(BaseModel):
+                a: Annotated[int, classe(ClasseDeDado.PUBLICA)]
+            """
+        ),
+        encoding="utf-8",
+    )
+    (profundo / "escondido.py").write_text(
+        cabecalho
+        + textwrap.dedent(
+            """
+            class Escondido(BaseModel):
+                a: Annotated[int, classe(ClasseDeDado.PUBLICA)]
+                sem: str
+            """
+        ),
+        encoding="utf-8",
+    )
+    (ignorado / "fixture.py").write_text(
+        cabecalho
+        + textwrap.dedent(
+            """
+            class DeTeste(BaseModel):
+                sem: str
+            """
+        ),
+        encoding="utf-8",
+    )
+    sys.path.insert(0, str(tmp_path))
+    try:
+        yield __import__(nome)
+    finally:
+        sys.path.remove(str(tmp_path))
+        for modulo in [m for m in sys.modules if m == nome or m.startswith(nome + ".")]:
+            del sys.modules[modulo]
+
+
+def test_varredura_desce_em_subpacotes(pacote_com_subpacotes: ModuleType) -> None:
+    nome = pacote_com_subpacotes.__name__
+    modelos = {m.__name__ for m in modelos_do_pacote(pacote_com_subpacotes, ignorar={"tests"})}
+    assert modelos == {"Raso", "Escondido"}
+    assert modelos_sem_classe(pacote_com_subpacotes, ignorar={"tests"}) == {
+        f"{nome}.sub.profundo.escondido.Escondido": ["sem"]
+    }
+    assert f"{nome}.tests.fixture.DeTeste" in modelos_sem_classe(pacote_com_subpacotes)
 
 
 def test_classe_aparece_no_json_schema() -> None:
