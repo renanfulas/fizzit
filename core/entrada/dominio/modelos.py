@@ -1,0 +1,248 @@
+"""Tipos da admissão pré-conta e da quarentena (ADR-57, ADR-71). Regra pura, sem banco.
+
+Nenhum `repr` mostra corpo, credencial ou cifrado: o objeto pode parar num log ou num traceback.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import ClassVar, Literal, Protocol
+
+from contracts.rotas import OrigemAutenticada, RotaResolvida
+
+MotivoDeRecusa = Literal[
+    "tamanho",
+    "invalida",
+    "nao_autenticada",
+    "taxa_origem",
+    "taxa_celula",
+    "backlog_origem",
+    "backlog_celula",
+]
+"""Por que a entrada não foi aceita; nada foi persistido e não há ACK."""
+
+MotivoDeAlerta = Literal[
+    "tamanho",
+    "invalida",
+    "nao_autenticada",
+    "taxa_origem",
+    "taxa_celula",
+    "backlog_origem",
+    "backlog_celula",
+    "quarentena",
+    "descarte",
+]
+"""Motivos dos alertas agregados por `(motivo, origem)`."""
+
+MOTIVOS_DE_CELULA: frozenset[str] = frozenset(
+    {"tamanho", "invalida", "nao_autenticada", "taxa_celula", "backlog_celula"}
+)
+"""Motivos cujo alerta não leva origem: da célula ou anteriores à autenticação."""
+
+
+@dataclass(frozen=True, repr=False)
+class RequisicaoDeEntrada:
+    """O que chegou na borda, antes de qualquer conferência.
+
+    `namespace` e `conexao` são o que a requisição alega; `id_evento` é o id que a origem dá ao
+    evento (o id da mensagem no Chatwoot, por exemplo), nunca o id original da Meta (ADR-96).
+    `repr` não mostra nenhum campo: nem corpo e credencial, nem os alegados, que podem ser enormes
+    ou hostis.
+    """
+
+    namespace: str
+    conexao: str
+    id_evento: str
+    corpo: bytes
+    credencial: bytes
+
+    def __post_init__(self) -> None:
+        for nome in ("namespace", "conexao", "id_evento"):
+            if not isinstance(getattr(self, nome), str):
+                raise TypeError(f"{nome} precisa ser str")
+        for nome in ("corpo", "credencial"):
+            if not isinstance(getattr(self, nome), bytes):
+                raise TypeError(f"{nome} precisa ser bytes")
+
+    def __repr__(self) -> str:
+        return "RequisicaoDeEntrada(<oculta>)"
+
+    __str__ = __repr__
+
+
+class Autenticador(Protocol):
+    """Confere a credencial da requisição com o segredo do namespace (ADR-71).
+
+    Devolve a origem autenticada ou `None`. Só o que voltar exatamente como `OrigemAutenticada` é
+    aceito.
+    """
+
+    def autenticar(self, requisicao: RequisicaoDeEntrada) -> OrigemAutenticada | None: ...
+
+
+class CifraDaQuarentena(Protocol):
+    """Cifra com a chave dedicada da quarentena da célula (exceção restrita da ADR-57 à ADR-11)."""
+
+    def cifrar(self, dado: bytes) -> bytes: ...
+
+    def decifrar(self, dado: bytes) -> bytes: ...
+
+
+def _inteiro_positivo(nome: str, valor: object) -> None:
+    if isinstance(valor, bool) or not isinstance(valor, int) or valor < 1:
+        raise ValueError(f"{nome} precisa ser inteiro positivo")
+
+
+def _duracao_positiva(nome: str, valor: object) -> None:
+    if not isinstance(valor, timedelta) or valor <= timedelta(0):
+        raise ValueError(f"{nome} precisa ser uma duração positiva")
+
+
+@dataclass(frozen=True)
+class LimitesDaEntrada:
+    """Limites finitos da entrada antes da conta (ADR-71).
+
+    - `tamanho_maximo`: bytes do corpo; acima disso, `Recusada("tamanho")` antes de autenticar.
+    - `taxa_por_origem` e `taxa_por_celula`: eventos aceitos por `janela` (janela fixa, alinhada à
+      época UTC); recusa não consome cota.
+    - `backlog_por_origem` e `backlog_por_celula`: itens na quarentena.
+    - `retencao`: prazo da quarentena desde a chegada.
+    - `frescor`: acima disso, o evento reprocessado entra marcado como atrasado.
+    """
+
+    tamanho_maximo: int
+    taxa_por_origem: int
+    taxa_por_celula: int
+    janela: timedelta
+    backlog_por_origem: int
+    backlog_por_celula: int
+    retencao: timedelta
+    frescor: timedelta
+
+    def __post_init__(self) -> None:
+        for nome in (
+            "tamanho_maximo",
+            "taxa_por_origem",
+            "taxa_por_celula",
+            "backlog_por_origem",
+            "backlog_por_celula",
+        ):
+            _inteiro_positivo(nome, getattr(self, nome))
+        for nome in ("janela", "retencao", "frescor"):
+            _duracao_positiva(nome, getattr(self, nome))
+
+
+@dataclass(frozen=True, repr=False)
+class EventoAdmitido:
+    """O evento que segue pela admissão normal da conta (o envelope da C0.6).
+
+    `recebido_em` é o da primeira chegada (UTC); `atrasado` diz que passou do frescor e que o
+    turno não executa intenção antiga (ADR-57).
+    """
+
+    rota: RotaResolvida
+    id_evento: str
+    corpo: bytes
+    recebido_em: datetime
+    atrasado: bool
+
+    def __repr__(self) -> str:
+        return f"EventoAdmitido(atrasado={self.atrasado})"
+
+    __str__ = __repr__
+
+
+@dataclass(frozen=True, repr=False)
+class Preparado:
+    """Entrada já limitada, autenticada e roteada, pronta para `gravar` na transação de `conta`.
+
+    `conta` é a da rota ou a pseudo-conta da quarentena. `janela` identifica a cota consumida (para
+    devolvê-la se o backlog recusar); `None` no reprocesso, que não passa pela taxa da borda.
+    """
+
+    conta: str
+    origem: OrigemAutenticada
+    id_evento: str
+    corpo: bytes
+    recebido_em: datetime
+    rota: RotaResolvida | None
+    janela: int | None
+
+    def __repr__(self) -> str:
+        return "Preparado(<oculto>)"
+
+    __str__ = __repr__
+
+
+@dataclass(frozen=True)
+class Admitida:
+    """Evento gravado e entregue à admissão normal da conta; ACK depois do commit."""
+
+    ack: ClassVar[bool] = True
+
+
+@dataclass(frozen=True)
+class Duplicada:
+    """Evento já durável (na conta ou na quarentena); ACK sem efeito novo."""
+
+    ack: ClassVar[bool] = True
+
+
+@dataclass(frozen=True)
+class EmQuarentena:
+    """Conta desconhecida: evento gravado cifrado na quarentena; ACK depois do commit."""
+
+    ack: ClassVar[bool] = True
+
+
+@dataclass(frozen=True)
+class Recusada:
+    """Nada foi persistido; o `bootstrap/` responde com o erro do contrato, nunca 200 (ADR-71)."""
+
+    motivo: MotivoDeRecusa
+    ack: ClassVar[bool] = False
+
+
+ResultadoDaEntrada = Admitida | Duplicada | EmQuarentena | Recusada
+
+
+@dataclass(frozen=True, repr=False)
+class ItemDaQuarentena:
+    """Item da quarentena lido para reprocesso; `repr` sem o cifrado."""
+
+    id: uuid.UUID
+    origem: OrigemAutenticada
+    id_evento: str
+    recebido_em: datetime
+    conteudo_cifrado: bytes = field(compare=False)
+
+    def __repr__(self) -> str:
+        return "ItemDaQuarentena(<oculto>)"
+
+    __str__ = __repr__
+
+
+@dataclass(frozen=True)
+class RegistroDeDescarte:
+    """Registro sem conteúdo de um item vencido e apagado da quarentena (ADR-57)."""
+
+    origem: OrigemAutenticada
+    id_evento: str
+    recebido_em: datetime
+    descartado_em: datetime
+
+
+@dataclass(frozen=True)
+class AlertaAgregado:
+    """Contagem por `(motivo, origem)` desde a drenagem anterior (ADR-71).
+
+    Nunca corpo, credencial, `id_evento` nem dado do cliente; `origem` é `None` nos motivos de
+    célula e nos anteriores à autenticação.
+    """
+
+    motivo: MotivoDeAlerta
+    celula: str
+    origem: OrigemAutenticada | None
+    quantidade: int
