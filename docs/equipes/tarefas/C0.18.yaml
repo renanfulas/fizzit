@@ -1,0 +1,42 @@
+id: C0.18
+titulo: "Contrato de rotas v1: diretório de rotas e vínculos fixos, para a C0.4c"
+onda: 3
+equipe: claude
+agente: arquiteto-contratos
+modelo: forte
+risco: alto
+# Pré-requisito da C0.4c (ADR-81): o core lê as rotas só por contrato publicado em contracts/,
+# implementado em controle/. Não implementa controle/ nem core/entrada.
+depende_de: [C0.10, C0.2]
+prompt: "`arquiteto-contratos` · contrato novo da onda 3"
+anexos: ["### Regras comuns da onda 3"]
+pode_editar:
+  - contracts/
+  - docs/decisoes.md
+  - docs/equipes/tarefas/
+  - docs/equipes/plano-f0-onda3.md
+  - docs/equipes/divisao-por-fase.md
+  - docs/MAPA.md
+  - docs/arquitetura/README.md
+adrs: [ADR-37, ADR-52, ADR-57, ADR-59, ADR-71, ADR-81]
+guia: ["Ler rota de canal ou dado do plano de controle"]
+aceite:
+  - contracts/tests/test_fake_rotas.py::test_fake_passa_nos_casos_de_contrato
+  - contracts/tests/test_fake_rotas.py::test_casos_reprovam_implementacao_errada
+  - contracts/tests/test_fake_rotas.py::test_erros_nao_carregam_origem_nem_conta
+  - contracts/tests/test_rotas.py::test_diretorio_so_tem_dado_publico_ou_interno
+  - contracts/tests/test_rotas.py::test_resultado_distingue_rota_e_conta_desconhecida
+  - contracts/tests/test_rotas.py::test_copia_e_construcao_revalidam
+  - contracts/tests/test_rotas.py::test_consulta_nao_expoe_metodo_com_efeito
+  - contracts/tests/test_classificacao.py::test_contracts_inteiro_sem_campo_sem_classe
+comandos:
+  - pytest contracts tests/test_sem_dados_sensiveis.py tests/test_contexto.py -q
+  - ruff check . && ruff format --check . && mypy && lint-imports
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+  - python scripts/contexto.py --verificar
+  - pytest -q
+pare_se:
+  - Os testes de aceite da C0.4c exigirem campo de plataforma (várias células, troca de vínculo, validade da rota, agência)
+  - O contrato precisar de campo de classe pessoal, sensível ou financeira (o diretório não guarda conversa, pedido nem cliente)
+  - A resolução precisar de rede ou de consulta ao plano de controle por mensagem (ADR-59)
+  - Uma mudança em contrato já publicado (conta, canal, classificação) deixar de ser compatível (abrir v2 ao lado)
