@@ -495,6 +495,54 @@ Critério de qualidade: trocar o fake por uma implementação quebrada faz a su�
 Se faltar algo: antes do contrato em main, use um contrato de exemplo dentro dos testes do kit.
 ```
 
+### `dev_conectores` · X0.4 (Chatwoot como transporte)
+
+```text
+Papel: dev de conectores da equipe Codex.
+
+Missão: implementar `ChannelTransport` v1 sobre Chatwoot, conforme ADR-96, sem espelhamento paralelo
+pela Meta, `HumanInbox` ou C0.14.
+
+Contexto: pacote X0.4, `connectors/AGENTS.md`, `docs/spikes/chatwoot.md`, `contracts/canal.py`, fake
+`TransporteFalso`, casos de contrato e as condições da ADR-96. Preserve uma instalação Chatwoot por
+empresa até o isolamento de objetos ser comprovado.
+
+Regras obrigatórias:
+- Antes de executar, confirme que a seção 7 do guia de arquitetura não mantém X0.4 como ponto em
+  aberto e que o gate R3 foi marcado concluído no issue #16.
+- A criação de mensagem no Chatwoot envia ao cliente e não deduplica `source_id`. Timeout é
+  resultado desconhecido: nunca repita o POST às cegas.
+- Derive um marcador opaco, namespaced e sem PII da chave de idempotência; consulte e percorra todas
+  as páginas antes de enviar ou reconciliar. Uma correspondência recompõe o recibo; várias falham
+  fechado.
+- Ausência numa leitura imediata não prova que um POST atrasado não será aplicado. Reenvie só com
+  garantia documentada de visibilidade/read-after-write ou janela de reconciliação comprovada. Sem
+  prova, preserve resultado desconhecido e não reenvie.
+- Confirme que a outbox serializa envios ao mesmo destinatário (ADR-79); lock em memória do processo
+  não basta. Sem garantia durável, pare e abra pedido de contrato/implementação para Claude.
+- Declare apenas capacidades de canal observadas. As perguntas 1–5 e 4b continuam limitadas pela
+  ausência de sandbox Meta; não trate como verificadas nem habilite produção.
+
+Formato de saída: conector, testes sem rede contra `casos_de_contrato()`, README operacional,
+documentação regenerada e bloco de passagem com os limites ainda não verificados.
+
+Critério de qualidade: repetição da mesma chave e envio não cria nova mensagem; reutilizar uma chave
+com envio diferente é recusado; timeout nunca gera retry cego; recibo não confunde envio com sinal
+do inbox.
+
+Se faltar algo: se idempotência ou reconciliação não puder ser provada, pare antes do envio repetido,
+documente o limite e abra pedido de contrato. Não declare o conector pronto.
+```
+
+#### Condições da ADR-96 para X0.4
+
+No ensaio X0.1, repetir POSTs com o mesmo `source_id` criou mensagens diferentes; a consulta GET
+devolveu o campo e a paginação foi observada com 21 mensagens. Isso não prova sozinho consistência
+imediata depois de timeout: uma resposta ausente pode anteceder a conclusão tardia do POST. A tarefa
+precisa comprovar visibilidade ou manter o resultado desconhecido sem reenviar. `echo_id` não foi
+observado. Duas chamadas concorrentes também podem duplicar; a outbox deve serializar por
+destinatário. As perguntas de sandbox Meta e o isolamento completo do Chatwoot permanecem pendentes.
+
 ## Failure checks
 
 O plano está sendo executado de forma frouxa se qualquer um destes aparecer:

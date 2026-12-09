@@ -1,0 +1,42 @@
+id: X0.4
+titulo: "Transporte de canal Chatwoot com ChannelTransport v1"
+onda: 3
+equipe: codex
+agente: dev_conectores
+modelo: padrao
+risco: alto
+depende_de: [X0.1, C0.2, X0.3]
+prompt: "`dev_conectores` · X0.4 (Chatwoot como transporte)"
+anexos: ["#### Condições da ADR-96 para X0.4"]
+pode_editar:
+  - connectors/chatwoot/
+  - docs/equipes/
+adrs: [ADR-06, ADR-07, ADR-32, ADR-50, ADR-54, ADR-58, ADR-66, ADR-68, ADR-79, ADR-96]
+guia: ["Integrar um canal novo"]
+aceite:
+  - connectors/chatwoot/tests/test_transport.py::test_passa_casos_de_contrato_sem_rede
+  - connectors/chatwoot/tests/test_transport.py::test_source_id_opaco_deriva_da_chave_sem_pii
+  - connectors/chatwoot/tests/test_transport.py::test_repeticao_com_mesma_chave_recompõe_recibo_sem_novo_post
+  - connectors/chatwoot/tests/test_transport.py::test_reutilizacao_da_chave_com_outro_envio_e_recusada
+  - connectors/chatwoot/tests/test_transport.py::test_reconciliacao_percorre_todas_as_paginas
+  - connectors/chatwoot/tests/test_transport.py::test_timeout_sem_visibilidade_comprovada_nao_reenvia
+  - connectors/chatwoot/tests/test_transport.py::test_mensagem_unica_recompõe_recibo_e_multiplas_falham_fechado
+  - connectors/chatwoot/tests/test_transport.py::test_envios_ao_mesmo_destinatario_sao_serializados
+  - connectors/chatwoot/tests/test_transport.py::test_capacidades_nao_verificadas_ficam_sem_suporte
+  - connectors/chatwoot/tests/test_transport.py::test_recibo_nao_confunde_envio_com_status_do_inbox
+  - README registra credenciais, instalação por empresa, sandbox, reconciliação, operação e testes
+  - Nenhum transporte Meta paralelo, HumanInbox ou C0.14 é implementado
+comandos:
+  - pytest connectors/chatwoot -q
+  - pytest connectors -q
+  - ruff check . && mypy && lint-imports
+  - python scripts/check_docs.py --write
+  - python scripts/check_docs.py
+pare_se:
+  - R3 ainda não foi marcado concluído no issue de sincronia #16; este gate exige X0.1 a X0.3 e X0.5 em main e prompts de testes atualizados
+  - A seção 7 do guia de arquitetura continua listando X0.4 como ponto em aberto; aguarde a equipe dona alinhar a ADR-96 antes da execução
+  - O contrato ChannelTransport ou o fake não permitem idempotência persistente sem mudança de contracts/ (abra pedido para Claude)
+  - A API ou a implantação não provam busca paginada completa e visibilidade do marcador após resultado desconhecido; não faça retry cego
+  - A outbox não serializa as chamadas ao Chatwoot para o mesmo destinatário (ADR-79); não dependa apenas de lock em memória
+  - Uma regra depende de evento ou capacidade não verificada na sandbox; documente a lacuna e não marque como implementada
+  - O pacote gerado por scripts/contexto.py sinaliza dependência incompleta ou decisão ausente

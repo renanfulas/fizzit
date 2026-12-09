@@ -28,7 +28,7 @@ O plano e `docs/equipes/divisao-por-fase.md` colocam o projeto na F0 (Fundação
 | X0.2 | Ambiente de desenvolvimento Chatwoot em `deploy/chatwoot/` | Sobe do zero com um comando documentado |
 | X0.3 | Kit de testes de contrato e replay de fixtures sem rede | Usado pelos conectores e executável no CI sem rede |
 | X0.5 | Levantamento de capacidades e regras dos canais | Entregue antes do merge de `ChannelTransport v1` |
-| X0.4 | Transporte ou espelho Chatwoot, conforme o spike | Esperar o contrato da opção decidida em `main`: `ChannelTransport` ou `HumanInbox`, com exemplo e fake |
+| X0.4 | `ChannelTransport` v1 sobre Chatwoot (ADR-96); sem espelho, `HumanInbox` ou C0.14 | A decisão está publicada; o cartão Codex registra os gates ainda abertos: seção 7 do guia Claude e R3 no issue #16 |
 
 O gate de saída da F0 é isolamento e restauração testados, mais uma conversa ponta a ponta. Pré-requisitos do plano (ambiente de teste Chatwoot/Meta e piloto) aparecem pendentes na documentação; verificar o estado atual antes de depender deles. F1+ ainda serão detalhadas pelo integrador.
 
@@ -40,7 +40,7 @@ O gate de saída da F0 é isolamento e restauração testados, mais uma conversa
 - `dev_packs`: schemas, ações, políticas, catálogo-modelo, jornadas, prompts e evals dos packs.
 - `dev_aprendizado`: eventos, atribuição de experimentos, bandit, recompra, relatório e medição do copiloto.
 - `revisor_cruzado`: revisão somente leitura dos PRs Claude que mudam contratos/core do ponto de vista dos consumidores Codex.
-- Delegar em paralelo quando as pastas não se sobrepõem e os contratos necessários já estiverem publicados. Nesta F0, a divisão indicada é `dev_conectores` para X0.1, X0.2 e X0.5; `testador_contratos` para X0.3; X0.4 espera a decisão de rota e seu contrato em `main`.
+- Delegar em paralelo quando as pastas não se sobrepõem e os contratos necessários já estiverem publicados. Nesta F0, a divisão indicada é `dev_conectores` para X0.1, X0.2, X0.4 e X0.5; `testador_contratos` para X0.3. X0.4 só começa depois de o contexto liberar ADR-96, o guia alinhar a seção 7 e o gate R3 ser registrado como concluído no issue #16.
 - Antes de qualquer mudança: ler `AGENTS.md`, instruções da pasta, `equipes.yaml`, fase/protocolo e contrato da tarefa. Conferir issue de sincronia e não assumir que tarefas planejadas já foram abertas ou concluídas.
 - Branches `codex/<fase>-<tarefa>`. Agentes não fazem merge nem push para `main`; revisão cruzada e aprovação humana são gates. Cada tarefa deve terminar com o bloco de passagem de trabalho do `AGENTS.md`.
 
@@ -150,8 +150,7 @@ runtime de início de preparo implementado nesta correção.
 - Contexto mantém regras universais e da pasta completas. Produtor marca `produz_decisoes` e
   `decisoes_produzidas`; consumidor usa `requer_decisoes_de`. Sem decisão obrigatória, pacote
   executável falha fechado. Orçamento não remove norma e validação estrutural não libera tarefa.
-- A suspensão de verificações da ADR-87 continua fora do escopo destas seis correções; validar
-  explicitamente a suíte completa com `FIZZIT_RODAR_ADIADOS=1` antes da passagem.
+- A ADR-87 foi cumprida na R2: a lista de testes adiados está vazia e `pytest` sem variável roda a suíte completa.
 
 ## Fontes de verdade
 

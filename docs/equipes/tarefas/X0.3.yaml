@@ -16,7 +16,7 @@ aceite:
   - A suíte roda no CI sem rede contra o fake
   - Trocar o fake por uma implementação quebrada faz a suíte falhar
 comandos:
-  - FIZZIT_RODAR_ADIADOS=1 pytest connectors -q
+  - pytest connectors -q
   - ruff check . && mypy && lint-imports
 pare_se:
   - O fake e o contrato discordam (abra pedido de contrato)
