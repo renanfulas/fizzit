@@ -79,6 +79,15 @@ obrigatória; o detalhe e o porquê estão na ADR citada. System design e "onde 
   `security_invoker`, view materializada sobre dado de conta ou `SECURITY DEFINER`; retenção legal
   com chave própria; busca vetorial exata por conta; cadastro variável em `JSONB` validado
   (ADR-11, ADR-37 a ADR-44).
+- Cifra só por `core.base.api` (`cifrar`/`decifrar` com `associado` de tabela, linha e campo;
+  `chave_do_indice` para o índice cego), calculada na aplicação: nenhum valor pessoal ou segredo em
+  claro vai ao SQL, nem como parâmetro. A `api` que recebe `ChaveDaConta` chama
+  `exigir_chave_da_transacao` antes de tocar nas próprias tabelas. Coluna pessoal guarda só `bytea`
+  cifrado ou índice cego com classe `pessoal`; `colunas_sem_classe` é a varredura da ADR-37.
+  Chave crua nunca em variável local de quadro que levanta exceção, e o `bootstrap/` não liga
+  captura de variáveis locais em traceback. O cofre grava a chave da conta só por
+  `gravar_se_ausente` (compare-and-set). Credencial de pagamento só na loja ou na empresa da loja,
+  nunca na marca (ADR-45).
 - Política de RLS usa `core.base_conta_atual()` em `USING` e `WITH CHECK` (a consulta sem conta
   falha). Migration sem `BEGIN`/`COMMIT` e imutável depois de aplicada (`core/base/README.md`).
 - Engine só por `core.base.api.criar_engine` (limpa a sessão ao devolver a conexão ao pool).
