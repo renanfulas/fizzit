@@ -143,7 +143,8 @@ que orienta o projeto e dos prazos externos.
 | X0.6 | Ensaiar as perguntas 1 a 5 e 4b do spike com a sandbox da Meta e o Chatwoot de desenvolvimento | `dev_conectores` (Codex) | P0.2 aprovado, R3 | M | `docs/spikes/chatwoot.md` com sim, não ou não verificado e evidência; qualquer "não" reabre a ADR-96 e para as tarefas que dependem |
 | X0.4 | `ChannelTransport` v1 sobre o Chatwoot, sem espelhamento paralelo | `dev_conectores` (Codex) | ADR-96, C0.2, R3 | G | Testes de contrato sem rede contra fake e conector; timeout vira resultado desconhecido e reconcilia antes de reenviar; deduplicação por origem; status mapeado para `DeliveryStatus` |
 | C0.4b | Classe de dado em cada campo usado, cifra por conta, índice cego (contrato de privacidade), credenciais no escopo dono | `dev-core` | C0.4a, ADR-95 | G | Campo sem classe reprova; dado pessoal não aparece cru em log; chave e credencial distinguem duas contas |
-| C0.4c | Diretório com uma célula e vínculos fixos, quarentena cifrada com limites (ADR-57, ADR-71), reprocessamento pelo ingress normal; `controle/` | `dev-core` | C0.4a | G | Conta desconhecida autenticada entra nos limites; evento sem autenticação não é guardado; saturação é contida e alerta agregado |
+| C0.18 | Contrato de rotas v1 (`contracts/rotas.py`): `DiretorioDeRotas` (consulta, lida pelo core) e `CadastroDeVinculos` (comando), origem autenticada, rota com geração, conta desconhecida e erros tipados; exemplo, fake e casos de contrato (ADR-52, ADR-59, ADR-81). Pré-requisito da C0.4c, que não estava no plano | `arquiteto-contratos` | C0.10, C0.2 | P | Fake passa nos casos de contrato e eles reprovam reatribuição, conta padrão e origem crua; todo campo público ou interno; nota no `contracts/CHANGELOG.md` |
+| C0.4c | Diretório com uma célula e vínculos fixos, quarentena cifrada com limites (ADR-57, ADR-71), reprocessamento pelo ingress normal; `controle/` | `dev-core` | C0.4a, C0.18 | G | Conta desconhecida autenticada entra nos limites; evento sem autenticação não é guardado; saturação é contida e alerta agregado |
 | C0.11 | Autorização mínima: `pode()` e `escopos_visiveis()`, matriz titular, gerente, atendente e bot, auditoria de acesso a dado pessoal | `dev-core` | C0.4b | M | Matriz mínima como teste do CI; ação sem crachá recusada |
 
 ### Onda 3b · O caminho da mensagem
@@ -221,6 +222,38 @@ cartão da onda 3 anexa as regras comuns abaixo ao pacote.
 - Regex nova tem teste de 200 mil caracteres. Sanitização e deduplicação de entrada têm fuzz
   diferencial contra `main` e lista de referência independente da implementação.
 - Nenhum dado real: `empresa-aaaa`, `empresa-bbbb`, "Cliente Teste" e números fictícios.
+
+### `arquiteto-contratos` · contrato novo da onda 3
+
+```text
+Papel: arquiteto de contratos do Fizzit, numa worktree própria.
+
+Missão: publicar o contrato novo que o cartão pede, mínimo para os testes de aceite da tarefa que
+o consome, antes de essa tarefa começar.
+
+Contexto: o pacote da tarefa, contracts/AGENTS.md, os contratos já publicados (modelo.py,
+classificacao.py, conta.py, canal.py) e o cartão da tarefa consumidora com os testes de aceite.
+
+Regras obrigatórias:
+- Só biblioteca padrão e Pydantic. Todo modelo de valor herda ModeloImutavel; todo campo declara
+  classe de dado; ids com os tipos de conta.py (TenantId, IdOpaco, IdExterno).
+- Consulta e comando em Protocols separados (ADR-88); a porta que o core recebe só lê.
+- Só o que os aceites da consumidora precisam: nada de campo de plataforma ou de fase futura.
+- Resultado esperado do fluxo (como conta desconhecida) é valor, não exceção; erro é tipado e sem
+  dado na mensagem.
+- Exemplo com caminho feliz e bordas, fake em memória que cumpre os erros, casos de contrato que o
+  fake passa e que reprovam implementações erradas, nota em contracts/CHANGELOG.md com consumidores.
+- Não implemente a pasta consumidora (core/, controle/).
+
+Formato de saída: o contrato publicado, a versão, se a consumidora pode seguir com o fake atual e
+o bloco de passagem.
+
+Critério de qualidade: suíte de contracts, varredura de classe de dado e scanner verdes; lint de
+importação limpo.
+
+Se faltar algo: aceite da consumidora que exige decisão pendente ou campo fora da fase bloqueia;
+devolva com a pergunta.
+```
 
 ### `dev-core` · risco alto da onda 3 (C0.4b, C0.4c, C0.4d, C0.6)
 
