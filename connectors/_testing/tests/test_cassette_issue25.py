@@ -918,8 +918,13 @@ def test_telefone_internacional_sem_mais_redige_apenas_formato_reconhecido() -> 
     "telefone",
     [
         "+55 11 9 8765-4321",
+        "+1 415 555 2671",
         "+1 (415) 555-2671",
+        "+1-415-555-2671",
         "+44 7911 123456",
+        "+351 912 345 678",
+        "+49 30 123456",
+        "+33 6 12 34 56 78",
     ],
 )
 def test_telefone_internacional_com_mais_e_separadores_e_redigido(telefone: str) -> None:
@@ -927,6 +932,26 @@ def test_telefone_internacional_com_mais_e_separadores_e_redigido(telefone: str)
 
     assert resultado == "contato=<redigido>"
     assert telefone not in resultado
+
+
+def test_telefone_internacional_e_redigido_em_cabecalho_e_query() -> None:
+    telefone = "+351 912 345 678"
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="teste-publico",
+        metodo="GET",
+        url="https://example.test/v1/items?q=" + quote(telefone, safe=""),
+        corpo_requisicao=None,
+        status=200,
+        cabecalhos={"X-Trace": telefone},
+        corpo_resposta={},
+    )
+
+    url_segura = cassete._respostas[0].url
+    valor_query = parse_qs(urlsplit(url_segura).query)["q"][0]
+    assert telefone not in url_segura
+    assert valor_query == "<redigido>"
+    assert cassete._respostas[0].cabecalhos["X-Trace"] == "<redigido>"
 
 
 def test_regex_de_telefone_internacional_termina_em_entrada_adversarial_de_200k() -> None:
