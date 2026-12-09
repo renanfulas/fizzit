@@ -557,7 +557,8 @@ def situacao(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao]
             motivos.append(
                 f"dependência {dependencia} sem status canônico concluida/dispensada"
             )
-        elif not isinstance(evidencias, list) or not evidencias:
+        elif (not isinstance(evidencias, list) or not evidencias
+              or not all(isinstance(item, str) and item.strip() for item in evidencias)):
             motivos.append(f"dependência {dependencia} sem evidência no registro canônico")
     guia = GUIA.read_text(encoding="utf-8")
     alvos = {cartao.id, *cartao.dados.get("depende_de", [])}

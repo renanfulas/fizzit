@@ -244,11 +244,12 @@ def test_situacao_bloqueia_dependencia_sem_estado_explicito(
     monkeypatch.setattr(contexto, "estados_tarefas", lambda: {})
     assert any("D0.2 sem status canônico" in motivo
                for motivo in contexto.situacao(cartao, todos, {}))
-    monkeypatch.setattr(contexto, "estados_tarefas", lambda: {
-        "D0.2": {"estado": "concluida", "evidencias": []}
-    })
-    assert any("D0.2 sem evidência" in motivo
-               for motivo in contexto.situacao(cartao, todos, {}))
+    for evidencias in ([], [None], [""], ["  "], [None, "fonte"]):
+        monkeypatch.setattr(contexto, "estados_tarefas", lambda e=evidencias: {
+            "D0.2": {"estado": "concluida", "evidencias": e}
+        })
+        assert any("D0.2 sem evidência" in motivo
+                   for motivo in contexto.situacao(cartao, todos, {}))
     monkeypatch.setattr(contexto, "estados_tarefas", lambda: {
         "D0.2": {"estado": "concluida", "evidencias": ["teste"]}
     })
