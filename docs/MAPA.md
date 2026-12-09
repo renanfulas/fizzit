@@ -56,7 +56,8 @@ O guia de arquitetura ([`arquitetura/README.md`](arquitetura/README.md)) reúne 
 pontos em aberto. A revisão de 2026-12-08 virou as ADR-79 a ADR-84 (ordem de envio, camadas,
 `controle/`, transação, Postgres no CI e número em espera), e a ADR-85 fixou OpenTelemetry e
 Langfuse. O plano dos primeiros passos, com os prompts das duas equipes, está em
-[`equipes/plano-f0-corda.md`](equipes/plano-f0-corda.md).
+[`equipes/plano-f0-corda.md`](equipes/plano-f0-corda.md); a onda 3 (primeira conversa ponta a
+ponta) está em [`equipes/plano-f0-onda3.md`](equipes/plano-f0-onda3.md).
 
 As seis correções selecionadas pelo usuário estão nas ADR-88 a ADR-93: portas de consulta do
 agente, transações curtas em torno do modelo, início do preparo autenticado/idempotente com estado
