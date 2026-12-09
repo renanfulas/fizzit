@@ -259,9 +259,15 @@ def test_numero_de_teste_publicado_pelo_provedor_e_permitido(tmp_path: Path, pan
 
 
 def test_numero_de_teste_publicado_com_vizinho_nao_ganha_isencao(tmp_path: Path) -> None:
-    """A exceção vale para os dígitos exatos; vizinho que forme outro candidato é acusado."""
+    """A exceção vale para os dígitos exatos; vizinho que forme outro candidato é acusado.
+
+    Com a tabela IIN (ADR-95), o vizinho precisa formar cartão de bandeira: 55xx mais os 12
+    primeiros dígitos do PAN dão um Mastercard de 16.
+    """
     preparar_repo(tmp_path)
-    texto = f"20000 {agrupar('4' + '1' * 15)}\n"
+    pan = "4" + "1" * 15
+    vizinho = next(str(n) for n in range(5500, 5600) if passa_luhn(str(n) + pan[:12]))
+    texto = f"{vizinho} {agrupar(pan)}\n"
     (tmp_path / "exemplo.txt").write_text(texto, encoding="utf-8")
     assert achados(tmp_path) == ["exemplo.txt:1: cartão (Luhn)"]
 

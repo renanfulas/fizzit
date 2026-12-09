@@ -8,21 +8,51 @@ vazar dado de cliente:
   sem guardar nem comparar o telefone em claro. A coluna original continua cifrada (ADR-11); o
   índice é dado pessoal pseudonimizado, nunca anonimizado. Este módulo não conhece a chave da conta:
   quem a deriva da chave do tenant é ``core/base``.
-* **Cartão** (``achar_cartoes``, ``redigir_cartoes``): número de cartão (13 a 19 dígitos, primeiro
-  dígito de 2 a 6) que passa no algoritmo de Luhn, colado ou em grupos. O Fizzit nunca guarda, loga
-  nem manda ao modelo número de cartão; quem recebe texto livre redige antes de gravar.
+* **Cartão** (``achar_cartoes``, ``redigir_cartoes``): número que passa no algoritmo de Luhn e
+  tem um comprimento que a bandeira do prefixo emite, pela tabela IIN ``FAIXAS_DE_BANDEIRA``
+  (sempre entre 13 e 19 dígitos), colado ou em grupos. O Fizzit nunca guarda, loga nem manda ao
+  modelo número de cartão; quem recebe texto livre redige antes de gravar.
+
+Tabela de comprimento por bandeira (IIN)
+----------------------------------------
+
+Decisão da pessoa que orienta o projeto (ADR-95): só é cartão o número cujo comprimento é
+compatível com a bandeira indicada pelo prefixo **e** cujo Luhn fecha. Faixas (fonte em cada
+``FaixaDeBandeira``): Visa ``4`` com 13, 16, 18 ou 19; Mastercard ``51``-``55`` e
+``2221``-``2720`` com 16; American Express ``34`` e ``37`` com 15; Diners ``300``-``305``,
+``3095``, ``36``, ``38`` e ``39`` com 14 a 19; JCB ``3528``-``3589`` e ``2131`` com 16 a 19, mais
+as faixas JCB da rede Discover (``3088``-``3094``, ``3096``-``3102``, ``3112``-``3120``,
+``3158``-``3159``, ``3337``-``3349``) com 16 a 19; China T-Union ``31`` com 19; Discover ``6011``,
+``622126``-``622925``, ``624000``-``626999``, ``628200``-``628899``, ``644``-``649`` e ``65`` com
+16 a 19; UnionPay ``62`` com 14 a 19; Mir ``2200``-``2204`` com 16 a 19; BORICA ``2205`` com 16;
+Maestro ``50``, ``56``-``69`` e ``493698`` com 13 a 19; Elo, Hipercard e Hiper nas faixas
+publicadas, com 16; Aura ``50`` com 16 a 19; UATP ``1`` com 15.
+
+Lado seguro (detectar mais) nas incertezas: Visa soma os comprimentos das duas fontes (18 só na
+braintree); Maestro usa a faixa larga antiga (``50``, ``56``-``69``), que cobre também Verve,
+RuPay, GPN, Dankort, InterPayment, InstaPayment, UkrCard e as bandeiras brasileiras de prefixo 6
+sem tabela pública completa; Diners inclui ``3095`` e ``39`` da rede Discover; as faixas JCB da
+rede Discover são **faixa incerta incluída** (não conferidas offline na lista atual). Ficam de
+fora a enRoute (``2014``, ``2149``, inativa) e tudo com primeiro dígito 7 a 9 (GPN ``7``-``9``,
+UnionPay e RuPay ``81``-``82``, Uzcard ``8600``, Troy ``9792``, Humo ``9860``), como na versão
+anterior; ``1946`` (GPN) também, e ``1800`` (JCB) só com 15 dígitos, pela faixa UATP ``1``; o
+JCB legado ``2131`` com 15 dígitos também fica de fora. **Faixa não listada não é cartão.** O guarda
+contra lacuna é uma lista de bandeiras ativas das fontes, independente desta tabela, nos testes.
 
 Alcance da redação: só texto livre
 ----------------------------------
 
 A redação vale **só para campo de texto livre**: corpo de mensagem, nota, legenda, descrição
 digitada. **Nunca** se aplica a id, telefone, ``wa_id``, chave de idempotência nem a outro campo
-estruturado de payload do provedor. Cerca de 1 em cada 10 telefones E.164 brasileiros (13 dígitos
-começando por 5, como o ``wa_id`` e o ``from`` do WhatsApp) passa no Luhn e tem forma de cartão
-(medido: 9,96% sem máscara, 10,12% com ``+55 11 9XXXX-XXXX``). Redigir o payload estruturado
-inteiro troca o ``from`` ou o ``wa_id`` desse cliente pelo marcador, e a mensagem dele fica sem
-resposta sem alerta (critério 6 do ``AGENTS.md``). Redija o campo de texto livre; o campo
-estruturado é validado pelo contrato dele e protegido pela classe de dado (ADR-37).
+estruturado de payload do provedor. Telefone E.164 brasileiro (13 dígitos começando por ``55``,
+como o ``wa_id`` e o ``from`` do WhatsApp) não é mais redigido: ``55`` é Mastercard, que só tem
+16 dígitos (antes da tabela, cerca de 1 em 10 era redigido pelo acaso do Luhn). Telefone
+estrangeiro de 13 dígitos que comece por 4 (comprimento de Visa), por ``50``, ``56``-``59`` ou 6
+(faixa Maestro), e id numérico de 16 dígitos com prefixo de bandeira ainda passam no Luhn cerca de
+1 em 10 vezes. Redigir o payload
+estruturado inteiro trocaria esse ``from`` pelo marcador, e a mensagem ficaria sem resposta sem
+alerta (critério 6 do ``AGENTS.md``). Redija o campo de texto livre; o campo estruturado é validado
+pelo contrato dele e protegido pela classe de dado (ADR-37).
 
 Como o texto livre é lido para achar cartão
 -------------------------------------------
@@ -37,8 +67,9 @@ Como o texto livre é lido para achar cartão
   Vírgula e dois-pontos nunca juntam.
 * **Toda** janela de grupos consecutivos com forma de cartão é candidata, inclusive as que se
   sobrepõem. O achado é a **união** das janelas válidas que se tocam: o cartão sai inteiro mesmo
-  quando um número vizinho forma outro candidato Luhn com parte dele. O preço é redigir o vizinho
-  junto; para quem grava texto, errar para o lado de esconder é o lado seguro.
+  quando um número vizinho forma outro cartão de bandeira com parte dele (``55xx`` antes dos 12
+  primeiros dígitos de um Visa dá um Mastercard de 16). O preço é redigir o vizinho junto; para
+  quem grava texto, errar para o lado de esconder é o lado seguro.
 
 Formatos ambíguos e como ficam
 ------------------------------
@@ -50,22 +81,29 @@ Formatos ambíguos e como ficam
   parágrafos e tabelas).
 * A janela exata da máscara do CNPJ (``NN.NNN.NNN/NNNN-NN``) nunca é cartão, mesmo passando no
   Luhn. Com número vizinho separado por espaço ou ponto, outra janela inclui parte do CNPJ e é
-  redigida (``NN.NNN.NNN/NNNN-NN NN``: 9,7% dos CNPJs com vizinho de dois dígitos); os mesmos 14
-  dígitos sem a máscara são tratados como cartão.
+  redigida (``NN.NNN.NNN/NNNN-NN NN``: 5,7% dos CNPJs com vizinho de dois dígitos); os mesmos 14
+  dígitos sem a máscara são tratados como cartão quando o prefixo é de bandeira de 14 dígitos.
 * EAN brasileiro (começa por 7), CPF (11 dígitos), datas e versões curtas ficam de fora pelo
-  tamanho ou pelo primeiro dígito. UUID quase sempre fica de fora pelas letras entre os grupos, mas
-  cerca de 0,2% tem dígitos vizinhos que formam candidato e é redigido em parte.
-* Número comum de 13 a 19 dígitos (sozinho ou juntado pelos separadores) que comece por 2 a 6 e
-  passe no Luhn é redigido. Falsos positivos medidos, aceitos como erro do lado seguro **em texto
-  livre** (em campo estruturado não se redige, veja acima): chave da NF-e em grupos de 4, 37%;
-  linha digitável de boleto, 30%; versão como ``N.N.NNNNN.NNNNNNNN``, 19%; lista de ids de 6
-  dígitos separados por espaço, 14%; protocolo de 16 dígitos, cerca de 10%; EAN-14 começando por
-  2, 10%; epoch em milissegundos depois de 2033, 10%; CNPJ sem máscara, 5%; UUID e chave Pix
-  aleatória, 0,2%.
+  tamanho ou pelo prefixo. UUID quase sempre fica de fora pelas letras entre os grupos, mas
+  cerca de 0,1% tem dígitos vizinhos que formam candidato e é redigido em parte.
+* Número comum (sozinho ou juntado pelos separadores) com prefixo e comprimento de bandeira que
+  passe no Luhn é redigido. Falsos positivos medidos com o mesmo gerador antes e depois da tabela
+  (20 mil casos cada), aceitos como erro do lado seguro **em texto livre** (em campo estruturado
+  não se redige, veja acima): ``wa_id`` e ``+55 DD 9XXXX-XXXX``, de 9,7% a 0%; epoch em
+  milissegundos depois de 2033, de 9,7% a 0%; EAN-14 começando por 2, de 10,2% a 0%; chave da NF-e
+  em grupos de 4, de 37% a 30%; linha digitável de boleto, de 30% a 19%; versão como
+  ``N.N.NNNNN.NNNNNNNN``, de 15% a 7,4%; lista de ids de 6 dígitos separados por espaço, de 14% a
+  9,1%; protocolo de 16 dígitos aleatório, de 5,3% a 4,2%; CNPJ sem máscara, de 5% a 1,8%;
+  telefone estrangeiro de 13 dígitos começando por 4 ou 6, 9,6% (sem mudança); UUID, 0,1%.
 
 Risco residual medido (não detectado no v1)
 -------------------------------------------
 
+* Cartão de bandeira desconhecida (prefixo fora de ``FAIXAS_DE_BANDEIRA``) ou com comprimento que a
+  tabela não dá para a bandeira deixa de ser detectado: bandeira nova, faixa nova de bandeira
+  conhecida e PAN de tamanho fora do padrão passam. Bandeira de primeiro dígito 7 a 9 nunca foi
+  detectada. Faixa nova entra na tabela com teste e nota no
+  changelog.
 * Cartão colado ao CVV sem separador: os 19 dígitos só são testados inteiros, e o cartão vaza em
   cerca de 90% dos casos. Colado à validade (20 dígitos), vira identificador e não é achado.
 * Mais de ``SEPARADORES_POR_INTERVALO`` separadores seguidos (``4012 8888 \\r\\n 8888 1881``) e
@@ -73,14 +111,15 @@ Risco residual medido (não detectado no v1)
 * HTML entre os grupos (``<br>``), array JSON (``["4111", "1111", …]``) e ``*``, ``+`` ou aspas
   como separador.
 
-Decisões pendentes (da pessoa que orienta o projeto, sem implementação no v1): tabela de
-comprimento por prefixo de bandeira (IIN), que eliminaria a classe de telefone com DDI ao custo de
-detectar menos; e testar também prefixos de 13 a 19 dígitos de grupos colados de 14 a 23 dígitos
-que comecem por 2 a 6 (pega cartão colado ao CVV ou à validade, ao custo de mais falsos positivos
-em ids longos).
+Decisões pendentes (da pessoa que orienta o projeto, sem implementação no v1): testar também
+prefixos de 13 a 19 dígitos de grupos colados de 14 a 23 dígitos com prefixo de bandeira (pega
+cartão colado ao CVV ou à validade, ao custo de mais falsos positivos em ids longos); e incluir
+bandeiras de primeiro dígito 7 a 9 (UnionPay e RuPay ``81``-``82``, GPN, Troy ``9792``), que nem a
+versão anterior detectava.
 
 O custo é linear no tamanho do texto: as expressões não têm retrocesso aninhado e cada início de
-janela olha no máximo 19 dígitos.
+janela olha no máximo 19 dígitos e consulta a tabela IIN por dicionário, com
+prefixos de até 8 dígitos.
 
 Só biblioteca padrão. O módulo descreve e calcula; quem aplica a regra é quem consome.
 """
@@ -246,9 +285,7 @@ def indices_iguais(esquerda: str, direita: str) -> bool:
 _DIGITOS: Final = re.compile(r"\d+")
 _DIGITOS_DE_CARTAO: Final = range(13, 20)
 _MAXIMO_DE_DIGITOS: Final = _DIGITOS_DE_CARTAO[-1]
-# Visa 4, Mastercard 5 e 2221-2720, Amex e JCB 3, Elo, Hipercard, Discover e UnionPay 6.
-# Primeiro dígito fora de 2 a 6 não é cartão de pagamento, e isso tira timestamp em milissegundos.
-_PRIMEIRO_DIGITO: Final = frozenset("23456")
+_MAIOR_PREFIXO: Final = 8  # o prefixo mais longo da tabela IIN (Hiper, 8 dígitos)
 _DOBRO_DE_LUHN: Final = str.maketrans("0123456789", "0246813579")
 # Sinal de menos (U+2212), preenchimentos hangul (U+3164, U+115F) e braille em branco (U+2800)
 # aparecem como traço ou espaço e não são espaço nem traço para o Unicode.
@@ -257,6 +294,165 @@ _SEPARADORES_VISIVEIS: Final = frozenset("-./_" + "\u2212\u3164\u115f\u2800")
 # keycap) não aparecem como separação e não podem esconder o cartão.
 _CATEGORIAS_INVISIVEIS: Final = frozenset({"Cf", "Mn", "Me"})
 _MASCARA_DO_CNPJ: Final = ((2, 3, 3, 4, 2), (".", ".", "/", "-"))
+
+
+class FaixaDeBandeira(NamedTuple):
+    """Faixa de prefixo (IIN) de uma bandeira e os comprimentos de PAN que ela emite. Versão: v1.
+
+    ``inicio`` e ``fim`` têm o mesmo número de dígitos e valem inclusive: o PAN pertence à faixa
+    quando os primeiros ``len(inicio)`` dígitos dele estão entre os dois. ``fonte`` diz de onde a
+    faixa veio, para revisão.
+    """
+
+    bandeira: str
+    inicio: str
+    fim: str
+    comprimentos: frozenset[int]
+    fonte: str
+
+
+_WIKIPEDIA: Final = "Wikipedia, 'Payment card number', tabela de IIN (consulta 2026-12)"
+_WIKIPEDIA_ANTIGA: Final = (
+    "Wikipedia, 'Payment card number', Maestro 50 e 56-69 com 12 a 19 dígitos (versões até 2016); "
+    "faixa larga adotada pelo lado seguro"
+)
+_BRAINTREE: Final = "braintree/credit-card-type (MIT), padrões de BIN públicos (consulta 2026-12)"
+_DISCOVER: Final = (
+    "Discover Global Network, faixas aceitas na rede (Diners 300-305, 3095, 36, 38-39; Discover "
+    "624000-626999 e 628200-628899)"
+)
+_JCB_NA_DISCOVER: Final = (
+    "Discover Global Network, faixas JCB aceitas na rede; faixa incerta incluída pelo lado seguro "
+    "(não conferida offline na lista atual)"
+)
+_VISA_18: Final = (
+    "Wikipedia (Visa 13, 16, 19) e braintree/credit-card-type (Visa 16, 18, 19): união das duas"
+)
+_AURA: Final = (
+    "validadores públicos de bandeira brasileira (Aura: 50, 16 a 19); incerta, coberta também por "
+    "Maestro 50 com 13 a 19"
+)
+_16: Final = frozenset({16})
+_13_A_19: Final = frozenset(range(13, 20))
+_14_A_19: Final = frozenset(range(14, 20))
+_16_A_19: Final = frozenset(range(16, 20))
+
+
+def _faixas(
+    bandeira: str, comprimentos: frozenset[int], fonte: str, *faixas: str
+) -> tuple[FaixaDeBandeira, ...]:
+    """``"51-55"`` vira a faixa de 51 a 55; ``"34"`` vira a faixa de um prefixo só."""
+    resultado = []
+    for faixa in faixas:
+        inicio, _, fim = faixa.partition("-")
+        resultado.append(FaixaDeBandeira(bandeira, inicio, fim or inicio, comprimentos, fonte))
+    return tuple(resultado)
+
+
+FAIXAS_DE_BANDEIRA: Final[tuple[FaixaDeBandeira, ...]] = (
+    *_faixas("Visa", frozenset({13, 16, 18, 19}), _VISA_18, "4"),
+    *_faixas("UATP", frozenset({15}), _WIKIPEDIA, "1"),
+    *_faixas("Mastercard", _16, _WIKIPEDIA, "51-55", "2221-2720"),
+    *_faixas("American Express", frozenset({15}), _WIKIPEDIA, "34", "37"),
+    *_faixas("Diners", _14_A_19, _DISCOVER, "300-305", "3095", "36", "38-39"),
+    *_faixas("JCB", _16_A_19, _WIKIPEDIA, "3528-3589"),
+    *_faixas("JCB", _16_A_19, _BRAINTREE, "2131"),
+    *_faixas(
+        "JCB",
+        _16_A_19,
+        _JCB_NA_DISCOVER,
+        "3088-3094",
+        "3096-3102",
+        "3112-3120",
+        "3158-3159",
+        "3337-3349",
+    ),
+    *_faixas("Discover", _16_A_19, _WIKIPEDIA, "6011", "622126-622925", "644-649", "65"),
+    *_faixas("Discover", _16_A_19, _DISCOVER, "624000-626999", "628200-628899"),
+    *_faixas("UnionPay", _14_A_19, _BRAINTREE, "62"),
+    *_faixas("China T-Union", frozenset({19}), _WIKIPEDIA, "31"),
+    *_faixas("Mir", _16_A_19, _WIKIPEDIA, "2200-2204"),
+    *_faixas("BORICA", _16, _WIKIPEDIA, "2205"),
+    *_faixas("Maestro", _13_A_19, _WIKIPEDIA_ANTIGA, "50", "56-69"),
+    *_faixas("Maestro", _13_A_19, _BRAINTREE, "493698"),
+    *_faixas(
+        "Elo",
+        _16,
+        _BRAINTREE,
+        "401178-401179",
+        "431274",
+        "438935",
+        "451416",
+        "457393",
+        "457631-457632",
+        "504175",
+        "506699-506778",
+        "509000-509999",
+        "627780",
+        "636297",
+        "636368",
+        "650031-650033",
+        "650035-650051",
+        "650405-650439",
+        "650485-650538",
+        "650541-650598",
+        "650700-650718",
+        "650720-650727",
+        "650901-650978",
+        "651652-651679",
+        "655000-655019",
+        "655021-655058",
+    ),
+    *_faixas("Hipercard", _16, _BRAINTREE, "384100", "384140", "384160", "606282"),
+    *_faixas(
+        "Hiper",
+        _16,
+        _BRAINTREE,
+        "637095",
+        "637568",
+        "637599",
+        "637609",
+        "637612",
+        "63737423",
+        "63743358",
+    ),
+    *_faixas("Aura", _16_A_19, _AURA, "50"),
+)
+"""Tabela de bandeiras (IIN) aceita como cartão. Prefixo fora dela não é cartão (ADR-95).
+
+Faixas que se sobrepõem somam os comprimentos (Elo dentro de Visa, Discover dentro de Maestro 6).
+"""
+
+
+def _indexar_faixas() -> dict[str, frozenset[int]]:
+    por_prefixo: dict[str, frozenset[int]] = {}
+    for faixa in FAIXAS_DE_BANDEIRA:
+        largura = len(faixa.inicio)
+        for numero in range(int(faixa.inicio), int(faixa.fim) + 1):
+            prefixo = str(numero).zfill(largura)
+            por_prefixo[prefixo] = por_prefixo.get(prefixo, frozenset()) | faixa.comprimentos
+    return por_prefixo
+
+
+_COMPRIMENTOS_POR_PREFIXO: Final = _indexar_faixas()
+_LARGURAS_DE_PREFIXO: Final = tuple(sorted({len(p) for p in _COMPRIMENTOS_POR_PREFIXO}))
+_SEM_BANDEIRA: Final[frozenset[int]] = frozenset()
+
+
+def comprimentos_da_bandeira(digitos: str) -> frozenset[int]:
+    """Comprimentos de PAN que a tabela IIN admite para o prefixo de ``digitos``.
+
+    Olha só o começo (até 8 dígitos ASCII); não confere Luhn nem o tamanho de ``digitos``.
+    Conjunto vazio quando o prefixo não é de bandeira da tabela. Função pura.
+    """
+    comprimentos = _SEM_BANDEIRA
+    for largura in _LARGURAS_DE_PREFIXO:
+        if len(digitos) < largura:
+            break
+        achado = _COMPRIMENTOS_POR_PREFIXO.get(digitos[:largura])
+        if achado is not None:
+            comprimentos = comprimentos | achado
+    return comprimentos
 
 
 class AchadoDeCartao(NamedTuple):
@@ -286,14 +482,17 @@ def passa_luhn(digitos: str) -> bool:
 
 
 def parece_numero_de_cartao(digitos: str) -> bool:
-    """13 a 19 dígitos ASCII, primeiro dígito de 2 a 6, nem todos iguais, e Luhn válido.
+    """Dígitos ASCII com comprimento que a bandeira do prefixo emite, nem todos iguais, e Luhn.
+
+    A bandeira vem de ``FAIXAS_DE_BANDEIRA`` (tabela IIN): prefixo fora da tabela ou comprimento
+    que a bandeira não emite (``55`` com 13 dígitos, como o ``wa_id`` brasileiro) não é cartão.
+    Todo comprimento aceito fica entre 13 e 19.
 
     Recusa o PAN em dígitos de largura total (ou outro sistema Unicode), que ``achar_cartoes``
     detecta porque converte para ASCII antes. Para texto, use ``achar_cartoes``.
     """
     return (
-        len(digitos) in _DIGITOS_DE_CARTAO
-        and digitos[0] in _PRIMEIRO_DIGITO
+        len(digitos) in comprimentos_da_bandeira(digitos)
         and digitos.count(digitos[0]) != len(digitos)
         and passa_luhn(digitos)
     )
@@ -374,7 +573,6 @@ def _janelas_validas(corrida: list[_Grupo]) -> list[AchadoDeCartao]:
         inicios.append(posicao)
         posicao += len(grupo.digitos or "")
         fins.append(posicao if grupo.digitos is not None else float("inf"))
-    minimo = _DIGITOS_DE_CARTAO[0]
     # simples[p][k] e dobrados[p][k]: soma dos dígitos de índice com paridade p antes de k.
     valores = list(map(int, fluxo))
     dobros = list(map(int, fluxo.translate(_DOBRO_DE_LUHN)))
@@ -390,17 +588,22 @@ def _janelas_validas(corrida: list[_Grupo]) -> list[AchadoDeCartao]:
 
     janelas: list[AchadoDeCartao] = []
     for i, primeiro in enumerate(corrida):
-        if primeiro.digitos is None or primeiro.digitos[0] not in _PRIMEIRO_DIGITO:
+        if primeiro.digitos is None:
             continue
         a = inicios[i]
-        limite = a + _MAXIMO_DE_DIGITOS
+        # A janela válida tem 13 dígitos ou mais sem grupo longo no meio, então os primeiros
+        # ``_MAIOR_PREFIXO`` dígitos do fluxo a partir de ``a`` são dela.
+        comprimentos = comprimentos_da_bandeira(fluxo[a : a + _MAIOR_PREFIXO])
+        if not comprimentos:
+            continue
+        limite = a + max(comprimentos)
         repeticao = fim_da_repeticao[a]
         for j in range(i, len(corrida)):
             fim = fins[j]
             if fim > limite:
                 break
             b = int(fim)
-            if b - a < minimo or repeticao >= b:
+            if b - a not in comprimentos or repeticao >= b:
                 continue
             # Luhn: o último dígito (b - 1) fica simples; dobra quem tem a outra paridade.
             p = (b - 1) % 2

@@ -6,7 +6,7 @@ agente: arquiteto-contratos
 modelo: forte
 risco: alto
 depende_de: [C0.10]
-prompt: "`arquiteto-contratos` · C0.2 e C0.10 mínimos"
+prompt: "`arquiteto-contratos` · ajuste de contrato publicado"
 pode_editar:
   - contracts/
   - docs/decisoes.md
@@ -32,6 +32,7 @@ pare_se:
   - O scanner passar a acusar dado legítimo do repositório que só se resolve editando pasta fora do cartão
   - A tarefa pedir uma das decisões pendentes abaixo (tabela de bandeira ou prefixos de grupos colados) sem a decisão registrada pela pessoa que orienta o projeto
 # Revisão de segurança do PR #27. Não implementar sem decisão da pessoa que orienta o projeto.
+# Resolvida em 2026-12-08: tabela de comprimento por prefixo de bandeira (IIN) adotada (ADR-95),
+# implementada na C0.17.
 decisoes_pendentes:
-  - "Tabela de comprimento por prefixo de bandeira (IIN): eliminaria a classe de telefone com DDI (cerca de 1 em 10 `wa_id` brasileiros tem forma de cartão), ao custo de detectar menos (bandeira nova ou fora da tabela passa)"
   - "Testar também prefixos de 13 a 19 dígitos de grupos colados de 14 a 23 dígitos que comecem por 2 a 6: pegaria cartão colado ao CVV (hoje vaza em cerca de 90%) ou à validade, ao custo de mais falsos positivos em ids longos"

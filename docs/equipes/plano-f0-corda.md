@@ -170,8 +170,9 @@ recusa a ADR é a pessoa que orienta o projeto.
 | X0.2 | Ambiente de desenvolvimento do Chatwoot com um comando | `dev_conectores` (Codex) | X0.1 | `deploy/chatwoot/` sobe do zero |
 | R2 | Reativar as verificações adiadas: esvaziar a lista de `tests/conftest.py`, voltar o lint de importação e os gatilhos de PR dos workflows | Integrador (Claude) | C0.4a, C0.7a, C0.1b | `pytest` sem variável roda tudo e passa; workflows de docs e donos voltam a rodar em PR; ADR-87 marcada como cumprida |
 
-Fim do plano. A onda 3 (roteamento fixo, entrada durável, outbox com sequência, canal Meta, primeira
-conversa ponta a ponta) é escrita depois do bloco de passagem da onda 2, com estimativas refeitas.
+Fim do plano. A onda 3 (roteamento fixo, entrada durável, outbox com sequência, primeira conversa
+ponta a ponta pelo Chatwoot) está em [`plano-f0-onda3.md`](plano-f0-onda3.md), escrita com o que as
+ondas 1 e 2 ensinaram.
 
 ## Multiagentes
 
@@ -321,6 +322,34 @@ Formato de saída: lista de contratos publicados, versão de cada um e o aviso p
 Critério de qualidade: o fake passa na suíte de contrato do X0.3; nenhum campo sem classe de dado.
 
 Se faltar algo: capacidade de canal não verificada no X0.5 vira campo opcional com nota no changelog.
+```
+
+### `arquiteto-contratos` · ajuste de contrato publicado
+
+```text
+Papel: arquiteto de contratos do Fizzit.
+
+Missão: ajustar um contrato já publicado em main conforme a decisão ou o pedido citado no cartão,
+sem quebrar consumidor.
+
+Contexto: o cartão, contracts/AGENTS.md, o contrato e os testes atuais, a ADR do contrato e o
+issue do pedido.
+
+Regras obrigatórias:
+- Testes primeiro: escreva o teste do comportamento novo e veja falhar antes de mudar o contrato.
+- Nomes e assinaturas publicados não mudam; mudança incompatível vira v2 ao lado de v1 (pare e
+  devolva).
+- Compare com a versão de main: o que o v1 garantia continua garantido, salvo o que a decisão
+  muda; meça o antes e o depois e registre na ADR.
+- Incerteza vai para o lado seguro e fica registrada; lista de referência independente da
+  implementação nos testes.
+- Exemplo, fake e nota em contracts/CHANGELOG.md com consumidores afetados; ADR editada.
+
+Formato de saída: o que mudou, a medição antes e depois e o bloco de passagem.
+
+Critério de qualidade: suíte de contracts e scanner verdes; nenhum consumidor precisa mudar.
+
+Se faltar algo: decisão ausente ou ambígua bloqueia; devolva com a pergunta.
 ```
 
 ### `dev-core` · C0.4a (primeiro schema com RLS)

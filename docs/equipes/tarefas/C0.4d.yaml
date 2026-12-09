@@ -1,0 +1,44 @@
+id: C0.4d
+titulo: "Operações e outbox por classe, deduplicação durável, recibos e sequência por destinatário"
+onda: 3
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+# Testes de aceite escritos antes pelo integrador na branch, falhando; revisor-seguranca antes do merge.
+# ADR-96, condição 1: criar mensagem no Chatwoot é enviar ao cliente, sem idempotência do provedor.
+# Timeout é resultado desconhecido; reconcilia por leitura antes de reenviar, nunca retry cego.
+depende_de: [C0.4a, C0.4b]
+requer_decisoes_de: [C0.13]
+prompt: "`dev-core` · risco alto da onda 3 (C0.4b, C0.4c, C0.4d, C0.6)"
+anexos: ["### Regras comuns da onda 3"]
+pode_editar:
+  - core/efeitos/
+  - migrations/core/
+modulos: [efeitos]
+adrs: [ADR-50, ADR-58, ADR-82, ADR-96]
+guia: ["Chamar um provedor com efeito", "Criar tabela", "Escrever teste que precisa de banco"]
+aceite:
+  - core/efeitos/tests/test_outbox.py::test_estado_intencao_e_outbox_gravados_na_mesma_transacao
+  - core/efeitos/tests/test_outbox.py::test_outbox_registra_classe_agregado_versao_e_precondicoes
+  - core/efeitos/tests/test_outbox.py::test_operacao_com_precondicao_invalida_nao_inicia
+  - core/efeitos/tests/test_outbox.py::test_repetir_a_origem_nao_duplica_operacao_nem_uso
+  - core/efeitos/tests/test_recuperacao.py::test_queda_entre_commit_e_envio_nao_perde_nem_repete_efeito
+  - core/efeitos/tests/test_recuperacao.py::test_timeout_vira_resultado_desconhecido_e_reconcilia_antes_de_reenviar
+  - core/efeitos/tests/test_recuperacao.py::test_resultado_desconhecido_e_observavel_e_gera_alerta
+  - core/efeitos/tests/test_sequencia.py::test_uma_tentativa_em_voo_por_destinatario
+  - core/efeitos/tests/test_sequencia.py::test_desconhecido_segura_o_destinatario_ate_o_prazo_e_depois_segue_com_alerta
+  - core/efeitos/tests/test_sequencia.py::test_dois_dispatchers_preservam_a_ordem_de_submissao
+  - core/efeitos/tests/test_trava.py::test_trava_da_conta_suspende_os_efeitos_so_dela
+  - core/efeitos/tests/test_isolamento.py::test_duas_contas_nao_veem_operacoes_uma_da_outra
+comandos:
+  - pytest -m banco -rs
+  - pytest -q
+  - ruff check . && ruff format --check . && mypy && lint-imports
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+  - Os testes de aceite não estão na branch, falhando, antes de começar
+  - A reconciliação depender de consulta por source_id ou echo_id ainda não ensaiada (ADR-96, condição 1)
+  - A tarefa pedir política de cobrança, preparo ou despacho (F2 e F3; ADR-90)
+  - O dispatcher precisar segurar conexão ou lock durante a chamada de rede
+  - Algum teste banco é pulado

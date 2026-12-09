@@ -1,0 +1,39 @@
+id: C0.17
+titulo: "Privacidade v1: tabela de comprimento por bandeira (IIN) na redação de cartão"
+onda: 1
+equipe: claude
+agente: arquiteto-contratos
+modelo: forte
+risco: alto
+depende_de: [C0.16]
+prompt: "`arquiteto-contratos` · ajuste de contrato publicado"
+pode_editar:
+  - contracts/
+  - docs/decisoes.md
+  - AGENTS.md
+  - core/AGENTS.md
+  - tests/test_sem_dados_sensiveis.py
+  - docs/equipes/tarefas/
+  - docs/equipes/divisao-por-fase.md
+  - docs/equipes/plano-f0-corda.md
+adrs: [ADR-11, ADR-37, ADR-95]
+guia: ["Guardar dado pessoal"]
+aceite:
+  - Testes escritos antes falham na versão anterior para wa_id brasileiro, prefixo fora da tabela e comprimento fora da bandeira
+  - Só é cartão o número com Luhn válido e comprimento que a bandeira do prefixo emite; faixa não listada não é cartão; cada faixa tem fonte pública no código
+  - Redação de `5511XXXXXXXXX` e `+55 DD 9XXXX-XXXX` é zero em 10 mil casos aleatórios
+  - Os 7 PANs públicos de teste continuam redigidos; fuzz contra `origin/main:contracts/privacidade.py` mostra que nenhum PAN de bandeira conhecida deixou de ser redigido
+  - Lista independente de bandeiras ativas das fontes (BANDEIRAS_ATIVAS) é cartão; nenhuma bandeira ativa que main redigia fica de fora
+  - Todo o PAN sai com separadores variados, invisíveis, vizinho sobreposto e junto a letras; UUID, EAN, dinheiro e ids longos sem Luhn intactos; 200 mil caracteres abaixo de 2 s
+  - Nomes e assinaturas da API pública inalterados; ADR-95, C0.16, CHANGELOG, AGENTS.md e core/AGENTS.md descrevem a decisão, o falso positivo medido e o risco de bandeira desconhecida
+  - "Issue #24: `Template.nome` aceita nome de template do provedor (`NomeDeTemplate`) e recusa marcação, aspas, `{{1}}` e `..`, com teste e nota no CHANGELOG"
+comandos:
+  - pytest contracts tests/test_sem_dados_sensiveis.py -q
+  - ruff check contracts tests/test_sem_dados_sensiveis.py && ruff format --check contracts tests/test_sem_dados_sensiveis.py && mypy && lint-imports
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+  - pytest -q
+pare_se:
+  - A tabela exigir mudar nome ou assinatura de `parece_numero_de_cartao` ou `achar_cartoes` (abrir v2 ao lado)
+  - O fuzz contra a versão anterior mostrar PAN de bandeira conhecida que deixou de ser redigido
+  - O scanner passar a acusar dado legítimo do repositório que só se resolve editando pasta fora do cartão
+  - A tarefa pedir a decisão ainda pendente da C0.16 (prefixos de grupos colados) sem a decisão registrada

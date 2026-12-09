@@ -18,6 +18,7 @@ from contracts.canal import (
     Escolha,
     ForaDaJanela,
     ModoDeEnvio,
+    NomeDeTemplate,
     PoliticaDeEnvio,
     Recibo,
     Template,
@@ -205,3 +206,59 @@ def test_entrada_no_futuro_nao_libera_texto_livre() -> None:
     )
     with pytest.raises(ForaDaJanela):
         whatsapp().conferir_envio(envio, AGORA)
+
+
+@pytest.mark.parametrize(
+    "nome", ["aviso", "template+v2", "template/v2", "aviso_v2", "loja.aviso", "ns:aviso", "a-b"]
+)
+def test_nome_do_template_aceita_formato_do_provedor(nome: str) -> None:
+    """Issue #24: o nome do template é do provedor (``NomeDeTemplate``), não id nosso."""
+    assert Template(nome=nome, idioma="pt_BR").nome == nome
+
+
+@pytest.mark.parametrize(
+    "nome",
+    [
+        "",
+        "com espaço",
+        "quebra\nde linha",
+        "largura​zero",
+        "<script>",
+        '"aspas"',
+        "'aspas'",
+        "../../x",
+        "a/../b",
+        "{{1}}",
+        "a@b",
+        "a=b",
+        "x" * 513,
+    ],
+)
+def test_nome_do_template_recusa_marcacao_caminho_e_invisivel(nome: str) -> None:
+    """Revisão do PR #31: nada de marcação, aspas, chaves de variável nem ``..`` de caminho."""
+    with pytest.raises(ValidationError):
+        Template(nome=nome, idioma="pt_BR")
+
+
+def test_nome_do_template_aceita_tudo_que_o_id_opaco_aceitava() -> None:
+    """Compatível com o v1 de ``main`` (``IdOpaco``): letras, dígitos, ``._:-`` até 128."""
+    nome = "Aviso.v1:pedido_pronto-" + "x" * 100
+    assert Template(nome=nome, idioma="pt_BR").nome == nome
+
+
+@pytest.mark.parametrize(
+    "nome",
+    [
+        "https://evil.example/x",
+        "http://x",
+        "/x",
+        "/".join(["", "", "x"]),
+        "./x",
+        ".",
+        "a//b",
+        "ns" + ":" + "/b",
+    ],
+)
+def test_nome_de_template_recusa_caminho_e_url_absoluta(nome: str) -> None:
+    with pytest.raises(ValidationError):
+        TypeAdapter(NomeDeTemplate).validate_python(nome)

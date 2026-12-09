@@ -64,8 +64,11 @@ Cada coluna leva `COMMENT ON COLUMN ... IS 'classe:<classe>'` com uma das cinco 
 Os testes `banco` usam `FIZZIT_TEST_DATABASE_URL` (papel `fizzit_app`) e
 `FIZZIT_TEST_ADMIN_DATABASE_URL` (provisiona papéis e schema); a fixture fica em `core/conftest.py`.
 O provisionamento apaga o schema `core`, por isso só roda em banco cujo nome termina em `_test`: com
-outro nome, falha no CI e é pulado localmente.
+outro nome, falha no CI e é pulado localmente. Sem as duas variáveis os testes `banco` são pulados
+localmente (e falham no CI, ADR-83); para rodá-los, exporte as duas URLs de um Postgres 16 de teste:
 
 ```bash
-FIZZIT_RODAR_ADIADOS=1 pytest -m banco -rs
+FIZZIT_TEST_DATABASE_URL=postgresql://fizzit_app:troque-aqui@localhost:55432/fizzit_test \nFIZZIT_TEST_ADMIN_DATABASE_URL=postgresql://postgres:troque-aqui@localhost:55432/fizzit_test \npytest -m banco -rs
 ```
+
+O resultado esperado é nenhum teste pulado (`-rs` lista os pulados).

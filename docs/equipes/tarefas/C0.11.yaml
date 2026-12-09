@@ -1,0 +1,35 @@
+id: C0.11
+titulo: "Autorização mínima: pode(), escopos_visiveis(), matriz e auditoria de dado pessoal"
+onda: 3
+equipe: claude
+agente: dev-core
+modelo: padrao
+risco: normal
+# Toca acesso a dado pessoal: o PR passa pelo revisor-seguranca antes do merge.
+depende_de: [C0.4b]
+requer_decisoes_de: [C0.13]
+prompt: "`dev-core` · autorização mínima (C0.11)"
+anexos: ["### Regras comuns da onda 3"]
+pode_editar:
+  - core/autorizacao/
+  - migrations/core/
+modulos: [autorizacao]
+adrs: [ADR-21, ADR-74]
+guia: ["Decidir quem vê o quê", "Criar tabela", "Escrever teste que precisa de banco"]
+aceite:
+  - Matriz mínima (titular, gerente, atendente e bot) como teste parametrizado do CI
+  - Ação sem crachá é recusada; crachá de uma loja não vê dado de outra loja nem de outra conta
+  - O contexto do bot de uma loja não contém dado que ela não pode ver
+  - Acesso a dado pessoal, financeiro e exportação gera auditoria sem o dado
+  - Crachás da agência e participação no canal da equipe são derivados, nunca gravados
+  - Template da equipe com campo de classe pessoal reprova
+comandos:
+  - pytest -m banco -rs
+  - pytest -q
+  - ruff check . && ruff format --check . && mypy && lint-imports
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+  - C0.4b não está em main (as classes de dado vêm dela)
+  - A tarefa pedir API de agência, heranças administrativas completas ou revogação remota (Plataforma)
+  - A auditoria precisar guardar o dado pessoal acessado
+  - Algum teste banco é pulado

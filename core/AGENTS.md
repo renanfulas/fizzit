@@ -70,9 +70,11 @@ obrigatória; o detalhe e o porquê estão na ADR citada. System design e "onde 
   coluna de índice cego (`contracts.privacidade.indice_cego`), com chave de índice derivada da chave
   da conta. Campo de texto livre (corpo de mensagem, nota, legenda) de entrada, log, trace,
   cassette e provedor passa por `redigir_cartoes` antes de gravar; número de cartão nunca persiste.
-  A redação **nunca** se aplica a id, telefone, `wa_id` ou campo estruturado de payload: cerca de 1
-  em 10 telefones com DDI 55 passa no Luhn, e redigir o payload inteiro perde o `from` ou o `wa_id`
-  desse cliente sem alerta (critério 6 do `AGENTS.md`). Redija só o campo de texto livre (ADR-95).
+  Cartão é Luhn válido com comprimento da bandeira do prefixo (tabela IIN); `wa_id` brasileiro não
+  é mais redigido. A redação **nunca** se aplica a id, telefone, `wa_id` ou campo estruturado de
+  payload: telefone estrangeiro de 13 dígitos começando por 4, `50`, `56`-`59` ou 6 (Visa ou
+  Maestro) e id numérico de 16 com prefixo de bandeira ainda passam cerca de 1 em 10 vezes, e redigir o payload inteiro perderia o `from` desse cliente sem alerta (critério 6 do
+  `AGENTS.md`). Redija só o campo de texto livre (ADR-95).
 - Toda coluna com classe de dado; dado pessoal cifrado com a chave da conta; nenhuma view sem
   `security_invoker`, view materializada sobre dado de conta ou `SECURITY DEFINER`; retenção legal
   com chave própria; busca vetorial exata por conta; cadastro variável em `JSONB` validado
