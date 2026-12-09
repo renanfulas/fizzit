@@ -52,11 +52,35 @@ assim, o `bootstrap/` **não pode** ligar captura de variáveis locais em traceb
 `capture_locals`, depurador remoto, `faulthandler` com locais, log com `stack_info` e locais): a
 chave da conta derivada e o dado decifrado passam por variáveis locais de quem chama.
 
-Fora do modelo de ameaça: código que chama `object.__setattr__(chave, "_conta" | "_dado" |
-"_material", ...)` ou lê `chave._material` de propósito. Python não impede isso; a guarda de
-`__setattr__` barra o engano comum, a conta no HKDF faz uma conta adulterada não abrir nada, e o
-RLS segue impedindo a escrita em outra conta. `exigir_chave_da_transacao` confia em `chave.conta`
-nessas condições. Testes em `tests/test_cifra_imutavel.py`.
+Fora do modelo de ameaça: a imutabilidade de `ChaveDaConta` e do `_Segredo` interno barra o engano
+comum (`chave._conta = ...`), não código que burla Python de propósito. Não impedem:
+
+- `object.__setattr__(chave, "_conta" | "_dado" | "_material", ...)`;
+- a leitura de `chave._material` (e de `_valor`, os bytes do segredo);
+- o descritor do slot: `ChaveDaConta._conta.__set__(chave, ...)` e `cifra._Segredo._valor.__set__(...)`;
+- a reinicialização, por `ChaveDaConta.__init__(chave, conta, material, _fabrica=cifra._FABRICA)` ou
+  por `cifra._nova_chave(conta, material)`;
+- a troca da propriedade na classe: `ChaveDaConta.conta = property(...)` (vale para todas as chaves
+  do processo).
+
+Nenhum desses caminhos vaza dado. Uma chave com a conta trocada passa por
+`exigir_chave_da_transacao` (que confia em `chave.conta`), mas nada abre: a chave de dado continua
+derivada com a conta de origem (trocar `_conta` não recalcula o `_dado`; na reinicialização, o
+material de origem derivado com a conta nova não é o material da conta nova), o dado associado usa
+a conta nova e o índice cego também sai diferente (a chave do índice é derivada na hora, do material
+de origem). Verificado por sonda nos cinco caminhos. Pior
+caso: quem tem esse acesso grava, na própria conta da transação, cifrado que ninguém consegue abrir;
+o RLS segue valendo e impede escrever em outra conta. Quem já executa código no processo já lê a
+chave mestra e o material, e isso está fora do que esta cifra protege. Testes em
+`tests/test_cifra_imutavel.py`.
+
+Derivação v1 congelada: a chave de dado usa o rótulo `fizzit/hkdf/cifra-de-dado/v1` e `info` =
+rótulo, `0x1f`, conta; a do índice cego usa o rótulo `fizzit/hkdf/indice-cego` e `info` = rótulo,
+`0x1f`, versão em 2 bytes, `0x1f`, conta. O índice já levava a conta antes do commit `4ef6477`
+(a mensagem dele exagerou ao dizer que o índice mudou); só a chave de dado passou a levá-la.
+Cifrado gravado com a derivação anterior da chave de dado deixa de abrir, sem impacto hoje: não
+existe adaptador real do cofre nem dado real. Qualquer mudança futura no `info` exige subir
+`_VERSAO` (ou o rótulo) e manter a leitura da versão anterior.
 
 Limites e pendências:
 
