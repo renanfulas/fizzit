@@ -143,7 +143,7 @@ comandos:
 pare_se:
   - Um caso exigir mudança em contracts/, core/ ou em outro domínio fora da propriedade Codex; abra pedido ao dono e preserve o limite do kit.
   - A política para um campo depender de semântica não estabelecida pelo issue; registre exemplo e peça decisão antes de classificar.
-  - Um novo slug estático aparecer em cassettes: antes de usá-lo, confirme que é rota pública e acrescente-o à allowlist com teste; segmentos fora dela são tratados como dinâmicos.
+  - "Um novo slug estático aparecer em cassettes: antes de usá-lo, confirme que é rota pública e acrescente-o à allowlist com teste; segmentos fora dela são tratados como dinâmicos."
   - A equipe pedir ampliar a cobertura além dos exemplos GB com DDI 44, DDD 20 e blocos locais 7946/0000 e BR com DDD 20, nono dígito 9 e blocos 1234/5678; obtenha tabela de numeração aprovada e critérios antes de classificar outros números sem `+`.
   - Cobrir Base64 arbitrário exigir decodificação genérica com falsos positivos ou retenção temporária do conteúdo bruto; limite-se ao formato de wamid e documente a fronteira.
   - Uma otimização ampliar o escopo ou tornar o replay incompatível com fixtures v1/v2 limpas.
