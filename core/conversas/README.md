@@ -26,10 +26,11 @@ em três formas:
 - com um espaço entre os grupos (`12 ABC 345 01DE 35`), com dígito na raiz;
 - sem pontuação, com dígito na raiz, dentro de uma sequência alfanumérica (letras e dígitos
   seguidos): a sequência inteira vira `[cnpj]`, sem sobra parcial (decisão fail-closed da revisão
-  do PR #35), quando antes do CNPJ só há `letras + dígitos` e depois só `dígitos + letras`.
-  `cnpj<cnpj>`, `<cnpj>obrigado`, `oi<cnpj>`, `9<cnpj>`, `<telefone><cnpj>`, `<cnpj>1468857984010x`
-  e dois CNPJs colados viram um só `[cnpj]`. Caractere invisível entre os dois some na
-  normalização e eles ficam colados: o resultado é o mesmo `[cnpj]` inteiro.
+  do PR #35), quando antes do CNPJ só há `letras + dígitos` ou depois dele só `dígitos + letras`
+  (basta um lado). `cnpj<cnpj>`, `<cnpj>obrigado`, `oi<cnpj>`, `9<cnpj>`, `<telefone><cnpj>`,
+  `<cnpj>1468857984010x`, `1x<cnpj>`, `<cnpj>z2w`, `cnpj:<cnpj>obrigado2` e dois CNPJs colados
+  viram um só `[cnpj]`. Caractere invisível entre os dois some na normalização e eles ficam
+  colados: o resultado é o mesmo `[cnpj]` inteiro.
 
 Número, CPF ou CNPJ numérico que engoliria o começo de um CNPJ é cortado antes dele, e a sobra até o
 último dígito continua mascarada com o tipo original, mesmo com menos de oito dígitos:
@@ -43,23 +44,26 @@ Ids técnicos (issue #28, item 3): id técnico (hash, UUID, txid, trace id) deve
 estruturado com lista de permissão (ADR-85), não em texto livre saneado. Em texto livre ele pode ser
 alterado: oito dígitos seguidos viram `[telefone]`, e um trecho que fecha como CNPJ junto da borda
 do id vira `[cnpj]` com o id inteiro. Medição com fuzz (20 mil ids aleatórios cada, `id <id> fim`):
-taxa de id alterado (qualquer alteração) e, entre parênteses, a parte com `[cnpj]`.
+taxa de id alterado (qualquer alteração) e, entre parênteses, a parte com `[cnpj]`. A regra de hoje
+("basta um lado", decisão da segunda revisão do PR #35) troca cerca de 3 pontos de id alterado por
+nenhum vazamento com trecho misto de um lado só.
 
-| Id | `main` antes do PR | Primeira versão do PR | Agora |
+| Id | `main` antes do PR | Um lado e outro (revisão anterior) | Agora (basta um lado) |
 | --- | --- | --- | --- |
-| Hash hexadecimal de 40 caracteres | 29,1% (1,7%) | 27,8% (0,1%) | 27,8% (0,7%) |
-| UUID sem hífen (32 hexadecimais) | 23,6% (1,3%) | 22,5% (0,2%) | 22,5% (0,6%) |
-| Txid de 35 caracteres `[A-Za-z0-9]` | 0,3% (0,3%) | 0% (0%) | 0,01% (0,01%) |
+| Hash hexadecimal de 40 caracteres | 29,1% (1,7%) | 27,8% (0,7%) | 29,8% (4,9%) |
+| UUID sem hífen (32 hexadecimais) | 23,6% (1,3%) | 22,5% (0,6%) | 24,7% (4,1%) |
+| Txid de 35 caracteres `[A-Za-z0-9]` | 0,3% (0,3%) | 0,01% (0,01%) | 0,3% (0,3%) |
 | SKU isolado de 14 caracteres terminado em dois dígitos | 1,1% (1,1%) | 1,1% (1,1%) | 1,1% (1,1%) |
 
 No fuzz de vazamento (2 mil CNPJs por caso), nenhum pedaço de CNPJ, telefone ou CPF ficou visível
 nos casos do issue #28 e da revisão do PR #35: depois de domínio, `_` ou `@`; depois de telefone com
 `/`, `_`, hífen, espaço, colado ou com espaço invisível (todos os formatos de telefone dos testes);
-CPF formatado colado; `9` ou `7` colado; colado a palavra; com espaços.
+CPF formatado colado; `9` ou `7` colado; colado a palavra; com espaços; com três caracteres
+aleatórios `[a-z0-9]` colados de um lado (antes 39% de vazamento).
 
 Limites conhecidos: CNPJ sem pontuação entre trechos que misturam letras e dígitos dos dois lados
-(`x1y<cnpj>z2w`, como no meio de um hash) fica visível, de propósito, para não apagar ids
-técnicos; SKU isolado de 14 caracteres com verificador certo por acaso vira `[cnpj]`, porque não se
+ao mesmo tempo (`x1y<cnpj>z2w`, como no meio de um hash) fica visível, de propósito, para não
+apagar todo id técnico (com três caracteres aleatórios `[a-z0-9]` de cada lado, 16% dos casos); SKU isolado de 14 caracteres com verificador certo por acaso vira `[cnpj]`, porque não se
 distingue de um CNPJ; separadores fora das formas acima (tabulação, dois espaços, mistura de `.` e
 espaço) não são reconhecidos.
 

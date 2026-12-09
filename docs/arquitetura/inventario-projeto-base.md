@@ -97,8 +97,11 @@ apóstrofo sai inteiro), o CNPJ que começa dentro do domínio estende o `[email
 encostado em número ou depois de `/` e `_` é mascarado inteiro e o formato com espaços passou a
 valer. A revisão de segurança do PR #35 fechou mais três pontos: a sobra de um número cortado antes
 de um CNPJ continua mascarada mesmo com menos de oito dígitos; o CNPJ sem pontuação colado a palavra,
-a número ou a outro CNPJ leva a sequência alfanumérica inteira para `[cnpj]` (fail-closed, sem
-sobra parcial); e um `@dominio` colado depois de um e-mail entra na mesma marca. Id técnico em texto
+a número, a outro CNPJ ou a trecho misto de um lado só leva a sequência alfanumérica inteira para
+`[cnpj]` (fail-closed, sem sobra parcial; basta um lado limpo, e só o misto dos dois lados, como no
+meio de um hash, fica visível); e um `@dominio` colado depois de um e-mail entra na mesma marca. A
+segunda revisão tirou o custo quadrático de sequência longa com números dentro (tabelas por
+sequência, consulta em tempo constante). Id técnico em texto
 livre pode ser alterado (taxas no README de `conversas`) e deve ir em atributo estruturado (ADR-85).
 Fica como
 pendência da onda 3, em `conversas`, decidir se o saneamento

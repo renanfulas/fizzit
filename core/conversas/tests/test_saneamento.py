@@ -944,6 +944,81 @@ def test_dominio_colado_depois_de_email_estende_a_marca() -> None:
     assert sanear_texto(texto).texto == "[email]9 fim"
 
 
+# A1 da segunda revisão do PR #35: a avaliação repetida da mesma sequência era quadrática.
+@pytest.mark.parametrize(
+    "bloco", ["{c}x1A11111111", "{c}x111111111", "A{c}x1" + "9" * 8, "{c}1x", "x1{c}"]
+)
+def test_sequencia_longa_com_numeros_dentro_e_linear(bloco: str) -> None:
+    texto = "z" + bloco.format(c=montar_cnpj_alfa()) * 8_000
+    texto = texto[:200_000]
+
+    inicio = time.perf_counter()
+    saneado = sanear_texto(texto)
+
+    assert time.perf_counter() - inicio < ORCAMENTO_SEGUNDOS
+    assert "ABC34501DE" not in saneado.texto
+
+
+# A2 da segunda revisão do PR #35 (decisão fail-closed): basta um lado sem trecho misto para a
+# sequência virar `[cnpj]`.
+@pytest.mark.parametrize(
+    "modelo",
+    [
+        "1x{c}",
+        "A1A{c}",
+        "{c}1A1",
+        "{c}z2w",
+        "{c}ok2",
+        "cnpj:{c}obrigado2",
+        "pedido A1B{c}",
+        "nota fiscal n2a{c}",
+        # A3: caractere invisível some na normalização e cola os dois lados
+        "1A" + ZW + "{c}",
+        "{c}" + ZW + "x1",
+    ],
+)
+@pytest.mark.parametrize("raiz", ["12ABC34501DE", "AQ2BUBTBRHIX", "1A2B3C4D5E6F"])
+def test_cnpj_sem_pontuacao_com_trecho_misto_de_um_lado_e_mascarado(modelo: str, raiz: str) -> None:
+    cnpj = montar_cnpj_alfa(raiz)
+    saneado = sanear_texto("x " + modelo.format(c=cnpj) + " y").texto
+
+    assert _sem_pedaco(cnpj, saneado), saneado
+    assert "[cnpj]" in saneado
+    assert sanear_texto(saneado).texto == saneado
+
+
+def test_cnpj_sem_pontuacao_depois_de_email_com_trecho_misto() -> None:
+    cnpj = montar_cnpj_alfa()
+    saneado = sanear_texto("a" + "@b.co" + cnpj + "x1 fim").texto
+
+    assert saneado == "[email] fim"
+
+
+def test_cnpj_com_trecho_misto_dos_dois_lados_e_limite_conhecido() -> None:
+    # Como no meio de um hash: letras e dígitos misturados antes e depois.
+    cnpj = montar_cnpj_alfa()
+
+    assert sanear_texto(f"x x1y{cnpj}z2w y").texto == f"x x1y{cnpj}z2w y"
+
+
+# A4 da segunda revisão do PR #35: número de 8 dígitos que engole o começo do CNPJ seguinte.
+@pytest.mark.parametrize("antes", ["x1y", "a1b2c3", "x" + ZW])
+def test_numero_que_engole_o_comeco_do_cnpj_e_cortado(antes: str) -> None:
+    cnpj = montar_cnpj_alfa()
+    saneado = sanear_texto(f"x {antes}{FINAL}{FINAL}{cnpj}z2w y").texto
+
+    assert _sem_pedaco(cnpj, saneado), saneado
+    assert FINAL not in saneado
+    assert sanear_texto(saneado).texto == saneado
+
+
+def test_cpf_formatado_colado_a_cnpj_mantem_o_tipo() -> None:
+    saneado = sanear_texto(f"doc {formatar_cpf(montar_cpf())}{montar_cnpj_alfa()} fim")
+
+    assert saneado.texto == "doc [cpf]-[cnpj] fim"
+    assert saneado.achados == {TipoDado.CPF: 1, TipoDado.CNPJ: 1}
+
+
 _ALFABETO_ALFA = "0123456789" * 3 + "ABCDEFabcxyz'@._-/ \u200b"
 
 
@@ -985,6 +1060,13 @@ def test_propriedade_idempotente_com_atext_e_cnpj_sem_pontuacao() -> None:
         "x@example.com{c}",
         "ab cde fgh ijkl 12 ",
         "{e}",
+        # A1 da segunda revisão do PR #35: número de 8 dígitos e trecho misto dentro da sequência
+        "{c}x1A11111111",
+        "{c}x111111111",
+        "A{c}x1" + "9" * 8,
+        "{c}1x",
+        "x1{c}",
+        "x1y{c}z2w" + "1" * 8,
     ],
 )
 def test_cnpj_sem_pontuacao_e_com_espacos_e_linear(bloco: str) -> None:

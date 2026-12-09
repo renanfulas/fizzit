@@ -45,14 +45,15 @@ Limites conhecidos, de propósito conservadores (mascarar a mais é melhor que v
     também exige dígito na raiz). Sem fronteira: dígito ou letra colado antes ou depois não esconde
     o CNPJ, e a sobra (`12.ABC.345/01DE-35<telefone>`) cai nas outras regras;
   - sem pontuação, com dígito na raiz, dentro de uma sequência alfanumérica (letras e dígitos
-    ASCII seguidos): a sequência inteira vira `[cnpj]` (fail-closed, sem sobra parcial) quando uma
-    janela de 14 caracteres que fecha tem antes dela só `letras + dígitos` e uma janela que fecha,
-    a mesma ou outra adiante, tem depois dela só `dígitos + letras`. Cobre CNPJ colado a palavra
-    (`cnpj<cnpj>`, `<cnpj>obrigado`), a dígitos ou telefone sem separador, colado por caractere
-    invisível (que some na normalização) e dois CNPJs colados. Oito dígitos seguidos, ou dígitos
-    no fim que começam um número com separador, contam como borda (viram número). Limite: CNPJ
-    entre trechos que misturam letras e dígitos dos dois lados (`x1y<cnpj>z2w`, como no meio de
-    um hash) fica visível; é o que preserva ids técnicos (taxas no README).
+    ASCII seguidos): a sequência inteira vira `[cnpj]` (fail-closed, sem sobra parcial) quando
+    alguma janela de 14 caracteres que fecha tem antes dela só `letras + dígitos` ou depois dela
+    só `dígitos + letras` (basta um lado). Cobre CNPJ colado a palavra (`cnpj<cnpj>`,
+    `<cnpj>obrigado`), a dígitos ou telefone sem separador, a trecho misto de um lado só
+    (`1x<cnpj>`, `<cnpj>z2w`), colado por caractere invisível (que some na normalização) e dois
+    CNPJs colados. Oito dígitos seguidos, ou dígitos no fim que começam um número com separador,
+    contam como borda (viram número). Limite: CNPJ entre trechos que misturam letras e dígitos
+    dos dois lados ao mesmo tempo (`x1y<cnpj>z2w`, como no meio de um hash) fica visível; com
+    três caracteres aleatórios de cada lado, cerca de 16% dos casos (taxas no README).
   Número, CPF ou CNPJ numérico que engoliria o começo de um CNPJ alfanumérico (`<telefone>
   12.ABC...`, `(DD) NNNNN-NNNN<cnpj>`) é cortado antes dele, e a sobra até o último dígito
   continua mascarada com o tipo original, mesmo com menos de oito dígitos.
@@ -190,6 +191,8 @@ _MIN_DIGITOS_NUMERO = 8  # o mesmo mínimo de `_NUMERO`
 _PONTUACAO_DE_DOCUMENTO = frozenset("./-")
 _TAMANHO_FIXO = 18
 _GRUPOS_NUMERICOS = frozenset({"cnpj", "cpf", "numero"})
+_SEM_JANELA = 1 << 62  # maior que qualquer posição
+_CPF_FORMATADO = re.compile(r"\d{3}\.\d{3}\.\d{3}-")
 _DIGITO_POR_RESTO = tuple(0 if resto < 2 else 11 - resto for resto in range(11))
 
 
@@ -270,19 +273,19 @@ def _cnpj_alfa_aceito(achado: str) -> bool:
 class _Sequencias:
     """Decide se um trecho de sequência alfanumérica contém CNPJ sem pontuação.
 
-    Um trecho `[x, b)` (de `x` até o fim da sequência) vira `[cnpj]` inteiro se uma janela aceita
-    começa depois de um prefixo `letras + dígitos` e uma janela aceita, a mesma ou outra adiante,
-    acaba antes de um sufixo `dígitos + letras`. Assim um CNPJ colado a palavra (`cnpj`, `oi`,
-    `obrigado`), a número, a telefone ou a outro CNPJ some inteiro, e um trecho que fecha por acaso
-    no meio de um hash (letras e dígitos misturados dos dois lados) não.
+    Um trecho `[x, b)` (de `x` até o fim da sequência) vira `[cnpj]` inteiro se alguma janela
+    aceita começa depois de um prefixo `letras + dígitos` ou acaba antes de um sufixo `dígitos +
+    letras` (fail-closed: basta um lado limpo). Assim um CNPJ colado a palavra, número, telefone,
+    outro CNPJ ou a um trecho misto de um lado só (`1x<cnpj>`, `<cnpj>z2w`) some inteiro; só fica
+    visível o que tem trecho misto dos dois lados (`x1y<cnpj>z2w`, como no meio de um hash).
 
     Oito dígitos seguidos ou mais viram número se a sequência não for CNPJ; por isso contam como
     borda do prefixo e do sufixo (na segunda passada ali haverá `[telefone]`). Isso mantém a regra
     idempotente: um trecho entre marcas só é aceito se a sequência inteira já seria.
 
     Janelas aceitas, trechos de oito dígitos e trocas entre letra e dígito são calculados uma vez
-    por sequência e guardados; cada avaliação seguinte dentro da mesma sequência usa busca
-    binária, para o custo total ficar linear.
+    por sequência e guardados, com a resposta por janela; cada avaliação seguinte dentro da mesma
+    sequência custa uma busca binária, para o custo total ficar linear.
     """
 
     def __init__(self, texto: str) -> None:
@@ -294,28 +297,36 @@ class _Sequencias:
         self._fins_longos: list[int] = []
         self._digito_letra: list[int] = []  # letra logo depois de dígito
         self._letra_digito: list[int] = []  # dígito logo depois de letra
+        self._ultimo_sufixo_ok = -1  # índice da última janela com sufixo `dígitos + letras`
+        self._menor_inicio_ok: list[int] = [_SEM_JANELA]
 
     def cnpj_ate(self, x: int, limite: int) -> int | None:
         """Fim da sequência se o trecho que começa em `x` deve virar `[cnpj]`; senão `None`."""
+        fim = self._cobrir(x, limite)
+        indice = bisect_left(self._aceitas, x)
+        if indice == len(self._aceitas):
+            return None
+        # Basta uma janela adiante de `x` com o sufixo certo, ou com o prefixo certo a partir de
+        # `x`; as duas respostas saem das tabelas de `_guardar` em tempo constante.
+        if self._ultimo_sufixo_ok >= indice or self._menor_inicio_ok[indice] <= x:
+            return fim
+        return None
+
+    def janela_aceita(self, de: int, ate: int, limite: int) -> int | None:
+        """Início da primeira janela aceita que começa em `[de, ate)`, na sequência de `de`."""
+        self._cobrir(de, limite)
+        indice = bisect_left(self._aceitas, de)
+        if indice < len(self._aceitas) and self._aceitas[indice] < ate:
+            return self._aceitas[indice]
+        return None
+
+    def _cobrir(self, x: int, limite: int) -> int:
+        """Garante as tabelas da sequência que contém `x` e devolve o fim dela."""
         inicio, fim, guardado = self._chave
         if not (guardado == limite and inicio <= x < fim):
             fim = _fim_sequencia(self._texto, x, limite)
             self._guardar(x, fim, limite)
-        aceitas = self._aceitas
-        if not aceitas:
-            return None
-        primeira = None
-        for indice in range(bisect_left(aceitas, x), len(aceitas)):
-            s = aceitas[indice]
-            if self._prefixo_ok(x, s):
-                primeira = indice
-                break
-        if primeira is None:
-            return None
-        for s in aceitas[primeira:]:
-            if self._sufixo_ok(s + _TAMANHO_PURO, self._fim_efetivo):
-                return fim
-        return None
+        return fim
 
     def _guardar(self, inicio: int, fim: int, limite: int) -> None:
         texto = self._texto
@@ -324,6 +335,8 @@ class _Sequencias:
         # vira marca: o sufixo é medido até antes dele, como na segunda passada.
         self._fim_efetivo = fim if _estender_fixo(texto, fim, limite) == fim else fim - 2
         self._aceitas = _janelas_aceitas(texto, inicio, fim)
+        self._ultimo_sufixo_ok = -1
+        self._menor_inicio_ok = [_SEM_JANELA]
         if not self._aceitas:
             return
         longos = [m.span() for m in _OITO_DIGITOS.finditer(texto, inicio, fim)]
@@ -344,18 +357,32 @@ class _Sequencias:
         self._fins_longos = [q for _, q in longos]
         self._digito_letra = [m.start() for m in _DIGITO_LETRA.finditer(texto, inicio, fim)]
         self._letra_digito = [m.start() for m in _LETRA_DIGITO.finditer(texto, inicio, fim)]
+        # Por janela, o que não depende de `x`: se o sufixo é `dígitos + letras` e a partir de que
+        # `x` o prefixo é `letras + dígitos`. `_menor_inicio_ok[i]` guarda o menor desses `x` entre
+        # as janelas de índice `i` em diante.
+        for indice, s in enumerate(self._aceitas):
+            if self._sufixo_ok(s + _TAMANHO_PURO, self._fim_efetivo):
+                self._ultimo_sufixo_ok = indice
+        menores = [_SEM_JANELA] * (len(self._aceitas) + 1)
+        for indice in range(len(self._aceitas) - 1, -1, -1):
+            menores[indice] = min(self._inicio_ok(self._aceitas[indice]), menores[indice + 1])
+        self._menor_inicio_ok = menores
 
-    def _prefixo_ok(self, x: int, s: int) -> bool:
-        """`[z, s)` é `letras + dígitos`, com `z` em `x` ou no fim do último trecho longo antes.
+    def _inicio_ok(self, s: int) -> int:
+        """Menor `x` com que `[z, s)` é `letras + dígitos`, sendo `z = max(x, borda)`.
 
-        Trecho longo que contém `s` deixa o prefixo vazio (o número e o CNPJ são uma coisa só).
+        A borda é o fim do último trecho longo antes de `s` (trecho longo que contém `s` deixa o
+        prefixo vazio: o número e o CNPJ são uma coisa só). O prefixo é certo quando não há letra
+        logo depois de dígito em `(z, s)`, isto é, quando a última delas antes de `s` não passa de
+        `z`. Devolve `-1` se qualquer `x` serve.
         """
-        z = x
+        borda = -1
         j = bisect_left(self._inicios_longos, s) - 1
         if j >= 0:
-            z = max(z, min(self._fins_longos[j], s))
-        k = bisect_right(self._digito_letra, z)
-        return k == len(self._digito_letra) or self._digito_letra[k] >= s
+            borda = min(self._fins_longos[j], s)
+        k = bisect_left(self._digito_letra, s) - 1
+        ultima = self._digito_letra[k] if k >= 0 else -1
+        return -1 if ultima <= borda else ultima
 
     def _sufixo_ok(self, e: int, fim: int) -> bool:
         """`[e, z)` é `dígitos + letras`, com `z` no fim ou no começo do próximo trecho longo."""
@@ -497,7 +524,9 @@ def sanear_texto(texto: str) -> TextoSaneado:
                 # `(DD) NNNNN-NNNN<cnpj>`): corta o número antes do CNPJ. A sobra até o último
                 # dígito continua mascarada com o tipo original, mesmo curta: é pedaço de número.
                 corte = _depois_do_ultimo_digito(normalizado, inicio, dentro)
-                if tipo in (TipoDado.TELEFONE, TipoDado.NUMERO_LONGO):
+                if _CPF_FORMATADO.match(normalizado, inicio, dentro):
+                    tipo = TipoDado.CPF  # `<cpf formatado><cnpj>`: o CPF perde só o verificador
+                elif tipo in (TipoDado.TELEFONE, TipoDado.NUMERO_LONGO):
                     longo = len(_digitos(normalizado[inicio:corte])) > _MAX_DIGITOS_TELEFONE
                     tipo = TipoDado.NUMERO_LONGO if longo else TipoDado.TELEFONE
                 toda_local = _SO_LOCAL.fullmatch(normalizado, inicio, corte) is not None
@@ -539,9 +568,11 @@ def _alfa_dentro(
 ) -> int | None:
     """Início do primeiro CNPJ alfanumérico aceito que começa dentro do número `[inicio, fim)`.
 
-    Formas fixas: as que começam em `(inicio, fim)`. Sem pontuação: a sequência alfanumérica que
-    contém o fim do número, continua com letra depois dele e começa depois de um separador dentro
-    do número (a que começa no próprio número já foi testada antes dele, pela ordem das regras).
+    Formas fixas: as que começam em `(inicio, fim)`. Sem pontuação, quando o número continua com
+    letra depois de `fim`: a sequência alfanumérica que começa depois de um separador dentro do
+    número, se deve virar `[cnpj]`; e a primeira janela aceita que começa nos últimos dígitos do
+    número e atravessa `fim` (`11111111` + `12ABC34501DE35`: o número engoliria o `12`). Cortado
+    ali, o trecho seguinte começa colado a uma marca e vira `[cnpj]`, como na segunda passada.
     Custo proporcional a `fim - inicio` mais o da sequência, testada uma vez só.
     """
     candidatos: list[int] = []
@@ -554,6 +585,9 @@ def _alfa_dentro(
             comeco -= 1
         if comeco > inicio and sequencias.cnpj_ate(comeco, limite) is not None:
             candidatos.append(comeco)
+        de = max(inicio + 1, comeco, fim - _TAMANHO_PURO + 1)
+        if de < fim and (janela := sequencias.janela_aceita(de, fim, limite)) is not None:
+            candidatos.append(janela)
     return min(candidatos, default=None)
 
 
