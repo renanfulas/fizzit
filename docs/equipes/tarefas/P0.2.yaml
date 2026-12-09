@@ -1,0 +1,33 @@
+id: P0.2
+titulo: "Prazos externos: número de teste e sandbox da Meta aprovados, número da marca piloto decidido"
+onda: 0
+equipe: claude
+agente: integrador
+modelo: padrao
+risco: normal
+# Pedido da pessoa que orienta o projeto (plano-f0-corda.md, onda 0); o integrador registra.
+# A situação fica na instalação privada; o issue de sincronia diz só "pedido feito" ou "aprovado".
+depende_de: []
+produz_decisoes: true
+# Preencher com a ADR aceita que registra a aprovação e a escolha do número da marca piloto
+# (manter no app junto com a API, migrar ou número novo; ADR-72), sem número real.
+# Lista vazia bloqueia a C0.15.
+decisoes_produzidas: []
+prompt: "Integrador · decisões e prazos externos da onda 3 (D3, P0.2)"
+anexos: ["### Regras comuns da onda 3"]
+pode_editar:
+  - docs/decisoes.md
+  - docs/arquitetura/
+  - docs/equipes/tarefas/
+adrs: [ADR-72, ADR-96]
+guia: []
+aceite:
+  - Número de teste e sandbox da Meta aprovados, registrados só como "aprovado" no issue de sincronia
+  - ADR aceita registra a escolha do número da marca piloto e o plano de aviso aos clientes se o número mudar, sem número, nome nem host real
+  - decisoes_produzidas preenchido e o pacote da C0.15 conferido
+comandos:
+  - python scripts/contexto.py --verificar
+  - python scripts/contexto.py C0.15
+pare_se:
+  - A aprovação externa não saiu (deixe a lista vazia; C0.15 e X0.6 seguem bloqueadas)
+  - O registro exigir número, token ou identificador real no repositório

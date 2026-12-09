@@ -1,0 +1,31 @@
+id: E3
+titulo: "Evals de integridade da conversa de teste: duplicidade, concorrência, queda e resultado desconhecido"
+onda: 3
+equipe: claude
+agente: engenheiro-evals
+modelo: padrao
+risco: normal
+# ADR-96: timeout do transporte é resultado desconhecido (condição 1); estado bot/humano é a versão
+# de controle do core (condição 4). A resposta da conversa de teste não vem do modelo.
+depende_de: [C0.9]
+requer_decisoes_de: [C0.13]
+prompt: "`engenheiro-evals` · integridade da conversa de teste (E3)"
+anexos: ["### Regras comuns da onda 3"]
+pode_editar:
+  - evals/core/
+adrs: [ADR-02, ADR-50, ADR-54, ADR-79, ADR-96]
+guia: ["Escrever teste que precisa de banco"]
+aceite:
+  - Um caso para cada risco (entrega duplicada, duas mensagens em paralelo, queda em cada etapa, atraso, handoff no meio do turno, timeout do transporte, duas contas)
+  - Zero violações dos seis critérios bloqueadores do AGENTS.md
+  - Toda falha termina em resposta ou alerta recuperável
+  - Os casos rodam sem rede, pelo fake ou pelo cassete, e sem dado real
+comandos:
+  - pytest evals/core -q
+  - pytest -m banco -rs
+  - pytest tests/test_sem_dados_sensiveis.py
+pare_se:
+  - C0.9 não está em main
+  - Um caso só passa ajustado ao comportamento atual (é bug: devolva ao dono)
+  - Um comportamento não tem ponto de observação (abra issue ao dono do módulo)
+  - Algum teste banco é pulado

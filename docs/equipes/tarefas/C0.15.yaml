@@ -1,0 +1,38 @@
+id: C0.15
+titulo: "Entrada dos números: marca piloto no canal do consumidor e número do Fizzit no canal da equipe"
+onda: 3
+equipe: claude
+agente: integrador
+modelo: padrao
+risco: normal
+# Bloqueada por prazo externo: só libera quando P0.2 publicar a ADR da aprovação e do número.
+# ADR-96, condição 2: as perguntas 1 a 5 e 4b precisam do ensaio X0.6 antes de produção.
+# Toca credencial e webhook: o PR passa pelo revisor-seguranca antes do merge.
+depende_de: [P0.2, X0.5, C0.4b, C0.4c]
+requer_decisoes_de: [C0.13, P0.2]
+prompt: "Integrador · entrada dos números e integração (C0.15, C0.9)"
+anexos: ["### Regras comuns da onda 3"]
+pode_editar:
+  - controle/
+  - bootstrap/
+  - deploy/
+  - .env.example
+  - docs/arquitetura/
+  - docs/decisoes.md
+adrs: [ADR-45, ADR-72, ADR-74, ADR-96]
+guia: ["Mandar mensagem à equipe da loja", "Ler rota de canal ou dado do plano de controle"]
+aceite:
+  - Mensagem de teste entra e sai pelo número da marca piloto, vinculado à empresa dona no diretório
+  - Aviso de teste à equipe sai pelo número do Fizzit e nunca aparece na conversa do consumidor
+  - Credencial da marca resolvida no escopo da empresa dona, lida do cofre; nada dela no repositório nem em log
+  - Plano de aviso aos clientes registrado se o número da marca mudar
+comandos:
+  - pytest -q
+  - python scripts/contexto.py C0.15
+  - pytest tests/test_sem_dados_sensiveis.py
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+  - P0.2 não publicou a ADR da aprovação e do número (o pacote sai bloqueado)
+  - Pergunta 1 a 5 ou 4b do spike com "não" no ensaio X0.6 (reabre a ADR-96)
+  - A tarefa pedir gravar número, token ou identificador real no repositório
+  - C0.4b ou C0.4c não estão em main

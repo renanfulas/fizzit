@@ -1,0 +1,38 @@
+id: C0.7b
+titulo: "Id de correlação da entrada ao recibo e tempo-limite em chamada de conector"
+onda: 3
+equipe: claude
+agente: dev-core
+modelo: padrao
+risco: normal
+depende_de: [C0.7a, C0.6]
+requer_decisoes_de: [C0.13]
+prompt: "`dev-core` · observabilidade da entrada ao envio (C0.7b)"
+anexos: ["### Regras comuns da onda 3"]
+pode_editar:
+  - core/observabilidade/
+  - core/entrada/
+  - core/conversas/
+  - core/efeitos/
+  - bootstrap/
+  - migrations/core/
+modulos: [observabilidade, entrada, conversas, efeitos]
+adrs: [ADR-06, ADR-85]
+guia: ["Instrumentar código"]
+aceite:
+  - Um teste com exportador em memória mostra entrada, fila, turno, outbox e envio no mesmo trace
+  - O contexto do trace sai do envelope, da fila e da outbox gravados, e não de campo do cliente
+  - Nenhum atributo contém telefone, nome ou texto do cliente (teste com dados fictícios)
+  - Chamada de conector que estoura o tempo-limite vira resultado desconhecido, sem retry no turno
+  - Sem endpoint configurado, o SDK fica desligado e nada quebra
+comandos:
+  - pytest -m banco -rs
+  - pytest -q
+  - ruff check . && ruff format --check . && mypy && lint-imports
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+  - C0.6 ou C0.4d não estão em main
+  - A tarefa pedir mudar a amostragem na cauda ou o formato do id de conta antes da decisão D3
+  - Um atributo novo precisar de valor fora da lista de permissão sem formato fechado
+  - A tarefa pedir Langfuse ou conteúdo de prompt (desligado; ADR-94)
+  - Algum teste banco é pulado
