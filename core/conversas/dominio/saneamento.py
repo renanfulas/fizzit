@@ -53,7 +53,9 @@ Limites conhecidos, de propósito conservadores (mascarar a mais é melhor que v
     CNPJs colados. Oito dígitos seguidos, ou dígitos no fim que começam um número com separador,
     contam como borda (viram número). Limite: CNPJ entre trechos que misturam letras e dígitos
     dos dois lados ao mesmo tempo (`x1y<cnpj>z2w`, como no meio de um hash) fica visível; com
-    três caracteres aleatórios de cada lado, cerca de 16% dos casos (taxas no README).
+    três caracteres `[a-z0-9]` aleatórios de cada lado, cerca de 16% dos casos; a taxa sobe com o
+    contexto (4% com 2, 59% com 6, 87% com 10 caracteres de cada lado) e dois caracteres de cada
+    lado já bastam (taxas no README).
   Número, CPF ou CNPJ numérico que engoliria o começo de um CNPJ alfanumérico (`<telefone>
   12.ABC...`, `(DD) NNNNN-NNNN<cnpj>`) é cortado antes dele, e a sobra até o último dígito
   continua mascarada com o tipo original, mesmo com menos de oito dígitos.
@@ -307,7 +309,7 @@ class _Sequencias:
         if indice == len(self._aceitas):
             return None
         # Basta uma janela adiante de `x` com o sufixo certo, ou com o prefixo certo a partir de
-        # `x`; as duas respostas saem das tabelas de `_guardar` em tempo constante.
+        # `x`; as duas respostas saem das tabelas de `_guardar` por busca binária.
         if self._ultimo_sufixo_ok >= indice or self._menor_inicio_ok[indice] <= x:
             return fim
         return None

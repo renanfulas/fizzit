@@ -63,7 +63,7 @@ aleatórios `[a-z0-9]` colados de um lado (antes 39% de vazamento).
 
 Limites conhecidos: CNPJ sem pontuação entre trechos que misturam letras e dígitos dos dois lados
 ao mesmo tempo (`x1y<cnpj>z2w`, como no meio de um hash) fica visível, de propósito, para não
-apagar todo id técnico (com três caracteres aleatórios `[a-z0-9]` de cada lado, 16% dos casos); SKU isolado de 14 caracteres com verificador certo por acaso vira `[cnpj]`, porque não se
+apagar todo id técnico. O vazamento sobe com o contexto colado: com caracteres aleatórios `[a-z0-9]` de cada lado, 4% com 2, 16% com 3, 59% com 6 e 87% com 10 (`[A-Za-z0-9]`: 1,8%, 7,3%, 32% e 62%; hexadecimal: 6%, 25%, 77% e 94,5%); dois caracteres de cada lado já bastam (`1A<cnpj>A1`) e no meio de um hash de 10 a 20 caracteres de cada lado fica visível em 80% a 98%. Quem ligar `sanear_texto` a log, trace ou exibição deve citar este limite no cartão, mandar id técnico só em atributo estruturado (ADR-85), nunca colado a texto livre do cliente, e ter teste de aceite que prove isso. SKU isolado de 14 caracteres com verificador certo por acaso vira `[cnpj]`, porque não se
 distingue de um CNPJ; separadores fora das formas acima (tabulação, dois espaços, mistura de `.` e
 espaço) não são reconhecidos.
 

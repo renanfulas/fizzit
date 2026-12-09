@@ -101,7 +101,7 @@ a número, a outro CNPJ ou a trecho misto de um lado só leva a sequência alfan
 `[cnpj]` (fail-closed, sem sobra parcial; basta um lado limpo, e só o misto dos dois lados, como no
 meio de um hash, fica visível); e um `@dominio` colado depois de um e-mail entra na mesma marca. A
 segunda revisão tirou o custo quadrático de sequência longa com números dentro (tabelas por
-sequência, consulta em tempo constante). Id técnico em texto
+sequência, consulta por busca binária). Id técnico em texto
 livre pode ser alterado (taxas no README de `conversas`) e deve ir em atributo estruturado (ADR-85).
 Fica como
 pendência da onda 3, em `conversas`, decidir se o saneamento
