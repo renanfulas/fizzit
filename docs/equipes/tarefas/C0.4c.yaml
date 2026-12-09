@@ -6,8 +6,8 @@ agente: dev-core
 modelo: forte
 risco: alto
 # Testes de aceite escritos antes pelo integrador na branch, falhando; revisor-seguranca antes do merge.
-# O contrato de rotas é publicado em contracts/ pelo arquiteto-contratos antes desta tarefa (ADR-81).
-depende_de: [C0.4a]
+# O contrato de rotas (contracts/rotas.py) é publicado pela C0.18 antes desta tarefa (ADR-81).
+depende_de: [C0.4a, C0.18]
 requer_decisoes_de: [C0.13]
 prompt: "`dev-core` · risco alto da onda 3 (C0.4b, C0.4c, C0.4d, C0.6)"
 anexos: ["### Regras comuns da onda 3"]
@@ -28,6 +28,16 @@ aceite:
   - core/entrada/tests/test_quarentena.py::test_reprocessar_volta_pela_admissao_normal_e_nao_duplica
   - core/entrada/tests/test_quarentena.py::test_prazo_vencido_descarta_com_registro_sem_conteudo
   - core/entrada/tests/test_quarentena.py::test_log_e_alerta_sem_payload_nem_credencial
+  # Revisão de segurança do PR #36 (C0.18): o diretório real roda os casos de contrato do fake,
+  # inclusive a comparação exata da origem (unicidade de (namespace, conexao) sem collation que
+  # ignore maiúsculas); vincular concorrente na mesma origem com canais diferentes, contra o
+  # Postgres, dá um sucesso e uma ReatribuicaoDesabilitada; e o core/entrada recebe só a visão de
+  # consulta (o objeto não tem vincular), porque a separação das portas no contrato é só de tipo.
+  # Decisão do integrador: a visão só de consulta é montada em core/entrada, que embrulha o objeto
+  # recebido e expõe só resolver; bootstrap/ não entra no pode_editar desta tarefa.
+  - controle/tests/test_diretorio.py::test_diretorio_passa_nos_casos_de_contrato_das_rotas
+  - controle/tests/test_diretorio.py::test_vincular_concorrente_na_mesma_origem_tem_um_so_sucesso_no_banco
+  - core/entrada/tests/test_quarentena.py::test_entrada_recebe_so_a_porta_de_consulta_sem_vincular
 comandos:
   - pytest -m banco -rs
   - pytest -q
@@ -35,7 +45,7 @@ comandos:
   - python scripts/check_docs.py --write && python scripts/check_docs.py
 pare_se:
   - Os testes de aceite não estão na branch, falhando, antes de começar
-  - O contrato de rotas não está em main (abrir pedido de contrato ao arquiteto-contratos)
+  - O contrato de rotas da C0.18 (contracts/rotas.py) não está em main, ou falta nele o que um aceite exige (pedido de contrato ao arquiteto-contratos)
   - Recifrar com a chave da conta exigir a cifra da C0.4b antes de ela estar em main
   - O banco e os papéis próprios do controle exigirem pasta de migration que ainda não existe
   - A deduplicação depender do id original da Meta (pergunta 1 do spike, não verificada; ADR-96)
