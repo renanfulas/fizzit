@@ -1,0 +1,43 @@
+id: C0.4b
+titulo: "Classe de dado, cifra por conta, índice cego e credencial no escopo dono"
+onda: 3
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+# Testes de aceite escritos antes pelo integrador na branch, falhando; revisor-seguranca antes do merge.
+depende_de: [C0.4a, C0.16, C0.17]
+requer_decisoes_de: [C0.13]
+prompt: "`dev-core` · risco alto da onda 3 (C0.4b, C0.4c, C0.4d, C0.6)"
+anexos: ["### Regras comuns da onda 3"]
+pode_editar:
+  - core/base/
+  - core/organizacao/
+  - core/contatos/
+  - migrations/core/
+modulos: [base, organizacao, contatos]
+adrs: [ADR-11, ADR-37, ADR-45, ADR-95]
+guia: ["Guardar dado pessoal", "Criar tabela", "Escrever teste que precisa de banco"]
+aceite:
+  - core/organizacao/tests/test_classe_de_dado.py::test_toda_coluna_do_schema_core_tem_classe_de_dado
+  - core/organizacao/tests/test_classe_de_dado.py::test_coluna_nova_sem_classe_reprova
+  - core/base/tests/test_cifra.py::test_dado_cifrado_com_a_chave_de_uma_conta_nao_abre_com_a_de_outra
+  - core/base/tests/test_cifra.py::test_sem_chave_da_conta_o_dado_fica_ilegivel
+  - core/contatos/tests/test_indice_cego.py::test_busca_por_telefone_usa_indice_cego_e_nunca_valor_em_claro
+  - core/contatos/tests/test_indice_cego.py::test_mesmo_telefone_em_duas_contas_gera_indices_diferentes
+  - core/contatos/tests/test_indice_cego.py::test_nenhuma_coluna_pessoal_guarda_valor_em_claro
+  - core/organizacao/tests/test_credenciais.py::test_credencial_resolvida_no_escopo_dono_distingue_duas_empresas
+  - core/contatos/tests/test_log_sem_dado_pessoal.py::test_dado_pessoal_nao_aparece_cru_em_log
+  - Testes de isolamento da C0.4a continuam verdes, com nenhum teste banco pulado
+comandos:
+  - pytest -m banco -rs
+  - pytest -q
+  - ruff check . && ruff format --check . && mypy && lint-imports
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+  - Os testes de aceite não estão na branch, falhando, antes de começar
+  - Algum teste banco é pulado
+  - A tarefa pedir mudança em contracts/privacidade.py (vira pedido ao arquiteto-contratos)
+  - O módulo dono da credencial não estiver claro no mapa da ADR-78 (módulo novo exige ADR)
+  - A tarefa pedir dado pessoal cru em teste, fixture ou log, ou dado de cliente real
+  - A tarefa pedir a camada do saneamento de segredo, token, IP e URL, que espera a decisão D3

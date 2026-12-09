@@ -1,0 +1,35 @@
+id: D3
+titulo: "Decisões pendentes da onda 3: provedor do Postgres, bandeiras 7 a 9 e CVV, amostragem, id de conta, saneamento"
+onda: 3
+equipe: claude
+agente: integrador
+modelo: padrao
+risco: normal
+# Decisão da pessoa que orienta o projeto; o integrador só registra.
+depende_de: []
+produz_decisoes: true
+# Preencher com as ADRs aceitas ao registrar as decisões; lista vazia bloqueia os consumidores (C0.8).
+decisoes_produzidas: []
+prompt: "Integrador · decisões e prazos externos da onda 3 (D3, P0.2)"
+anexos: ["### Regras comuns da onda 3"]
+pode_editar:
+  - docs/decisoes.md
+  - docs/arquitetura/
+  - docs/equipes/tarefas/
+  - docs/equipes/plano-f0-onda3.md
+  - docs/equipes/criterios-piloto.md
+adrs: [ADR-60, ADR-85, ADR-94, ADR-95]
+guia: []
+aceite:
+  - Provedor do Postgres gerenciado, custo e PITR registrados numa ADR sem host, conta nem preço identificável; a linha sai da seção 7 do guia
+  - Bandeiras de primeiro dígito 7 a 9 e cartão colado ao CVV decididos (ADR nova ou issue fechado), sem mudar a ADR-95 por edição
+  - Dono da amostragem na cauda e formato do id de conta decididos
+  - Camada do saneamento de segredo, token, cartão, IP e URL decidida
+  - decisoes_produzidas preenchido com as ADRs aceitas e os pacotes consumidores (C0.8) conferidos
+comandos:
+  - python scripts/contexto.py --verificar
+  - python scripts/contexto.py C0.8
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+  - A decisão depender de custo, conta ou contrato que só a pessoa que orienta tem (pergunte e espere)
+  - Uma decisão ficar sem resposta (deixe a lista vazia; os consumidores seguem bloqueados)

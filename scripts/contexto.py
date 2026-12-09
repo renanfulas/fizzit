@@ -34,7 +34,11 @@ import yaml
 
 RAIZ = Path(__file__).resolve().parents[1]
 TAREFAS = RAIZ / "docs" / "equipes" / "tarefas"
-PLANO = RAIZ / "docs" / "equipes" / "plano-f0-corda.md"
+# Prompts e anexos são procurados em todos os planos da fase, na ordem abaixo.
+PLANOS = (
+    RAIZ / "docs" / "equipes" / "plano-f0-corda.md",
+    RAIZ / "docs" / "equipes" / "plano-f0-onda3.md",
+)
 GUIA = RAIZ / "docs" / "arquitetura" / "README.md"
 DECISOES = RAIZ / "docs" / "decisoes.md"
 AGENTS = RAIZ / "AGENTS.md"
@@ -52,6 +56,10 @@ ADR = re.compile(r"ADR-(\d+)")
 LINHA_ADR = re.compile(
     r"\|\s*ADR-(\d+)\s*\|[^|]*\|\s*([^|]+?)\s*\|\s*(.+?)\s*\|\s*(.*?)\s*\|\s*$"
 )
+
+
+def texto_dos_planos() -> str:
+    return "\n\n".join(p.read_text(encoding="utf-8") for p in PLANOS)
 
 
 def tokens(texto: str) -> int:
@@ -320,7 +328,7 @@ def validar(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao])
             fechamento_decisoes([*d["adrs"], *recebidas], todas)
         except ValueError as erro:
             erros.append(str(erro))
-    plano = PLANO.read_text(encoding="utf-8")
+    plano = texto_dos_planos()
     for dep in d["depende_de"]:
         if dep not in todos and dep not in plano:
             erros.append(f"depende de {dep}, que não é cartão nem aparece no plano")
@@ -440,7 +448,7 @@ def montar(cartao: Cartao, *, previa: bool = False) -> str:
     decisoes_txt, diretas = bloco_decisoes(
         [*d["adrs"], *decisoes_das_dependencias(cartao, todos)], todas
     )
-    plano = PLANO.read_text(encoding="utf-8")
+    plano = texto_dos_planos()
     prompt = secao(plano, f"### {d['prompt']}")
     anexos = "\n\n".join(f"### {a.lstrip('#').strip()}\n\n{secao(plano, a)}"
                          for a in d.get("anexos", []))

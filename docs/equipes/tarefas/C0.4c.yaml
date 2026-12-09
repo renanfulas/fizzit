@@ -1,0 +1,43 @@
+id: C0.4c
+titulo: "Diretório com uma célula e vínculos fixos, quarentena cifrada com limites"
+onda: 3
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+# Testes de aceite escritos antes pelo integrador na branch, falhando; revisor-seguranca antes do merge.
+# O contrato de rotas é publicado em contracts/ pelo arquiteto-contratos antes desta tarefa (ADR-81).
+depende_de: [C0.4a]
+requer_decisoes_de: [C0.13]
+prompt: "`dev-core` · risco alto da onda 3 (C0.4b, C0.4c, C0.4d, C0.6)"
+anexos: ["### Regras comuns da onda 3"]
+pode_editar:
+  - controle/
+  - core/entrada/
+  - migrations/core/
+modulos: [entrada]
+adrs: [ADR-52, ADR-57, ADR-71, ADR-96]
+guia: ["Ler rota de canal ou dado do plano de controle", "Receber webhook de um provedor", "Criar tabela", "Escrever teste que precisa de banco"]
+aceite:
+  - controle/tests/test_diretorio.py::test_celula_unica_com_vinculos_fixos_resolve_a_conta_da_origem_autenticada
+  - controle/tests/test_diretorio.py::test_reatribuicao_de_vinculo_desabilitada
+  - controle/tests/test_diretorio.py::test_diretorio_nao_guarda_conversa_pedido_nem_cliente
+  - core/entrada/tests/test_quarentena.py::test_conta_desconhecida_autenticada_entra_cifrada_nos_limites
+  - core/entrada/tests/test_quarentena.py::test_evento_sem_autenticacao_nao_e_guardado
+  - core/entrada/tests/test_quarentena.py::test_saturacao_por_origem_e_celula_e_contida_sem_ack_e_com_alerta_agregado
+  - core/entrada/tests/test_quarentena.py::test_reprocessar_volta_pela_admissao_normal_e_nao_duplica
+  - core/entrada/tests/test_quarentena.py::test_prazo_vencido_descarta_com_registro_sem_conteudo
+  - core/entrada/tests/test_quarentena.py::test_log_e_alerta_sem_payload_nem_credencial
+comandos:
+  - pytest -m banco -rs
+  - pytest -q
+  - ruff check . && ruff format --check . && mypy && lint-imports
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+  - Os testes de aceite não estão na branch, falhando, antes de começar
+  - O contrato de rotas não está em main (abrir pedido de contrato ao arquiteto-contratos)
+  - Recifrar com a chave da conta exigir a cifra da C0.4b antes de ela estar em main
+  - O banco e os papéis próprios do controle exigirem pasta de migration que ainda não existe
+  - A deduplicação depender do id original da Meta (pergunta 1 do spike, não verificada; ADR-96)
+  - Algum teste banco é pulado
+  - A tarefa pedir validade de rota, troca de vínculo ou mais de uma célula (fora da F0)

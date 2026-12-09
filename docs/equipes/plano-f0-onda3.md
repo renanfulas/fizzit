@@ -3,8 +3,8 @@ ARQUIVO: plano técnico da onda 3 da F0 (primeira conversa ponta a ponta), no fo
 
 TIPO DE DOCUMENTO:
 - plano de implementação em ondas curtas, continuação de plano-f0-corda.md
-- quadro de tarefas, dependências e critérios de aceite; os prompts operacionais continuam no
-  plano da onda 0 a 2 e nos cartões de `docs/equipes/tarefas/`
+- quadro de tarefas, dependências, critérios de aceite e os prompts operacionais da onda 3, que
+  os cartões de `docs/equipes/tarefas/` citam pelo título
 
 AUTORIDADE:
 - alta para a ordem de execução da onda 3 da F0
@@ -201,6 +201,235 @@ cartões e prompts da onda 3.
 | `revisor-seguranca` | Comparar com `main` por fuzz diferencial; conferir `TRUNCATE`, filiação ao papel dono e texto exato da política; reset de `app.tenant_id` ao devolver a conexão ao pool; varrer todos os prefixos de IIN contra a versão anterior |
 | Codex (`testador_contratos`, `dev_conectores`) | Conferir a `main` atual antes de escrever o estado da onda; teste de 200 mil caracteres por regex; chave composta em minúsculas (`username`, `fullname`); `code` em JSON de erro de provedor não pode ser redigido; não usar `FIZZIT_RODAR_ADIADOS` |
 | Integrador | Registrar a decisão de uma proposta recusada numa ADR nova, e não no texto da proposta; PR empilhado é mesclado por merge commit, nunca por squash |
+
+## Prompts operacionais
+
+Mesma forma dos prompts de [plano-f0-corda.md](plano-f0-corda.md#prompts-operacionais). Cada
+tarefa tem cartão em [`tarefas/`](tarefas/), e o agente recebe o pacote de
+`python scripts/contexto.py <ID>`: cartão, prompt abaixo, ADRs vigentes e regras da pasta. D3 e
+P0.2 têm cartão só para bloquear os consumidores enquanto a decisão não vira ADR (ADR-93). Todo
+cartão da onda 3 anexa as regras comuns abaixo ao pacote.
+
+### Regras comuns da onda 3
+
+- Em worktree, exporte `PYTHONPATH=<worktree>` e confira pelo `__file__` que o Python importa a
+  worktree; rode `git` em chamada separada; escreva código com barras invertidas por Write ou Edit
+  e monte exemplos sensíveis por concatenação.
+- Em risco alto, o integrador escreve os testes de aceite do cartão na branch antes de delegar, e
+  eles começam falhando; o agente os faz passar sem apagar, pular nem afrouxar nenhum. O
+  `revisor-seguranca` revisa todo PR que toque tenant, webhook, dado pessoal ou efeito externo.
+- Regex nova tem teste de 200 mil caracteres. Sanitização e deduplicação de entrada têm fuzz
+  diferencial contra `main` e lista de referência independente da implementação.
+- Nenhum dado real: `empresa-aaaa`, `empresa-bbbb`, "Cliente Teste" e números fictícios.
+
+### `dev-core` · risco alto da onda 3 (C0.4b, C0.4c, C0.4d, C0.6)
+
+```text
+Papel: dev-core do Fizzit, numa worktree própria, numa tarefa de risco alto.
+
+Missão: fazer passar os testes de aceite do cartão, já escritos na branch e falhando, sem apagar,
+pular nem afrouxar nenhum.
+
+Contexto: o pacote da tarefa, core/base/README.md e o código em main dos módulos do cartão.
+
+Escopo por tarefa:
+- C0.4b: classe de dado em cada coluna usada, cifra com a chave da conta, índice cego na busca por
+  igualdade (contracts.privacidade), credencial resolvida no escopo dono.
+- C0.4c: diretório com uma célula e vínculos fixos em controle/, lido pelo contrato de rotas;
+  quarentena cifrada em core/entrada com limites finitos e reprocessamento pela admissão normal.
+- C0.4d: operações e outbox por classe com chave de idempotência, deduplicação durável, recibo,
+  alerta, trava por conta, sequência e uma tentativa em voo por destinatário.
+- C0.6: autenticar e limitar antes do tenant, gravar o envelope, confirmar e só então responder
+  200; worker por conversa; bot só fala com a versão de controle vigente.
+
+Regras obrigatórias:
+- Tabela só em migrations/core/, prefixo do módulo dono, RLS forçada e política por conta; engine
+  só por criar_engine; fixture de banco com pool de uma conexão; teste de módulo acima não cita
+  core.base_* literalmente; filtro de migration léxico, não por início de linha.
+- Transação curta por etapa aberta pelo ponto de entrada; rede, download e espera fora dela.
+- Timeout de provedor é resultado desconhecido: reconciliar por leitura com a mesma chave antes de
+  reenviar, nunca retry cego (ADR-96, condição 1).
+- Texto livre passa por redigir_cartoes antes de gravar; id, telefone, wa_id e campo estruturado
+  nunca. Log, trace e alerta sem payload, credencial nem dado pessoal.
+- Entrada, saída e outbox com teste de repetição, de queda e de resultado desconhecido.
+
+Formato de saída: migration, código, testes e o bloco de passagem com pytest -m banco -rs sem
+teste banco pulado. O PR vai ao revisor-seguranca antes do merge.
+
+Critério de qualidade: aceites verdes contra Postgres real; duas contas fictícias não se veem.
+
+Se faltar algo: contrato ausente vira pedido ao arquiteto-contratos; decisão pendente, módulo fora
+do mapa da ADR-78 ou aceite que só passa afrouxado: pare e devolva ao integrador.
+```
+
+### `dev-core` · observabilidade da entrada ao envio (C0.7b)
+
+```text
+Papel: dev-core do Fizzit, numa worktree própria.
+
+Missão: um trace do OpenTelemetry liga entrada, fila, turno, outbox e envio pelo id de correlação,
+e toda chamada de conector tem tempo-limite.
+
+Contexto: o pacote da tarefa, core/observabilidade (api, CHAVES_PERMITIDAS, VALORES_PERMITIDOS) e
+bootstrap/observabilidade.py em main; o envelope da C0.6 e a outbox da C0.4d.
+
+Regras obrigatórias:
+- O contexto do trace é gravado no envelope, na fila e na outbox e retomado no worker e no
+  dispatcher; não é recriado nem tirado de campo do cliente.
+- Atributo só pela lista de permissão; chave nova entra com formato e teste. Provedor global do
+  OpenTelemetry injetável nos testes. Nenhum telefone, nome ou texto do cliente em atributo.
+- Tempo-limite em toda chamada de conector; estouro vira resultado desconhecido, não retry.
+- Sem endpoint configurado, o SDK fica desligado e nada quebra.
+
+Formato de saída: código, testes e o bloco de passagem.
+
+Critério de qualidade: um teste com exportador em memória mostra os cinco trechos no mesmo trace.
+
+Se faltar algo: dono da amostragem na cauda e formato do id de conta são da D3; sem a decisão, não
+mude a amostragem nem o formato de fizzit.tenant.
+```
+
+### `dev-core` · autorização mínima (C0.11)
+
+```text
+Papel: dev-core do Fizzit, numa worktree própria.
+
+Missão: ponto único de autorização em core/autorizacao, com pode(), escopos_visiveis() e a matriz
+mínima titular, gerente, atendente e bot testada no CI.
+
+Contexto: o pacote da tarefa, as classes de dado da C0.4b e o schema de organizacao em main.
+
+Regras obrigatórias:
+- Crachá é papel mais escopo (conta, empresa, marca, loja), herdado para baixo; crachás da agência
+  e participação no canal da equipe são derivados, nunca gravados (ADR-47).
+- Sem crachá, a ação é recusada; o contexto do bot de uma loja só leva o que ela pode ver.
+- Acesso a dado pessoal, financeiro e exportação gera registro de auditoria sem o dado.
+- Classe de dado que não pode sair no canal da equipe reprova no template (ADR-74).
+
+Formato de saída: código, testes e o bloco de passagem. O PR vai ao revisor-seguranca.
+
+Critério de qualidade: matriz como teste parametrizado, uma linha por papel e ação.
+
+Se faltar algo: papel ou ação fora da matriz mínima fica de fora, com nota no bloco de passagem.
+```
+
+### `dev-core` · dados fictícios (C0.12)
+
+```text
+Papel: dev-core do Fizzit, numa worktree própria.
+
+Missão: um comando gera uma conta de demonstração completa (empresas, marcas, lojas e conversas)
+e os testes passam a usar só esses dados.
+
+Contexto: o pacote da tarefa, o schema de organizacao em main e tests/test_sem_dados_sensiveis.py.
+
+Regras obrigatórias:
+- Só dados obviamente fictícios: empresa-aaaa, "Cliente Teste", telefone e documento inválidos
+  por construção, e-mail em example.com; nenhum nome real.
+- Geração determinística por semente; rodar duas vezes não duplica.
+- Escreve só pela api dos módulos, dentro da sessão com SET LOCAL; nunca pula a RLS.
+- Nada de produção: sem credencial, efeito externo nem envio.
+
+Formato de saída: código, testes e o bloco de passagem.
+
+Critério de qualidade: o scanner de dados sensíveis passa sobre tudo que o gerador produz.
+
+Se faltar algo: entidade que ainda não tem tabela em main fica fora; não crie tabela nesta tarefa.
+```
+
+### Integrador · entrada dos números e integração (C0.15, C0.9)
+
+```text
+Papel: integrador da equipe Claude (sessão principal).
+
+Missão: C0.9, uma mensagem de teste entra pelo Chatwoot de desenvolvimento e recebe uma resposta
+fixa uma vez, para duas contas fictícias; C0.15, o número da marca piloto liga ao canal do
+consumidor e o número do Fizzit ao canal da equipe.
+
+Contexto: o pacote da tarefa, docs/spikes/chatwoot.md e canais.md, o conector da X0.4 em main.
+
+Regras obrigatórias:
+- A resposta é texto fixo montado pelo servidor; nenhum texto vem do modelo (ADR-24, ADR-69).
+- Envio só pela outbox com chave de idempotência; timeout é resultado desconhecido, reconciliado
+  por leitura antes de reenviar (ADR-96, condição 1).
+- Uma instalação do Chatwoot por empresa (ADR-96, condição 3); status do Chatwoot é sinal.
+- Número, token e credencial reais só no cofre e na instalação privada, nunca no repositório.
+- Aviso da equipe nunca aparece na conversa do consumidor (ADR-72, ADR-74).
+
+Formato de saída: comandos e resultado, bloco de passagem e aviso no issue de sincronia. PR com
+webhook, credencial ou envio passa pelo revisor-seguranca.
+
+Critério de qualidade: repetir a entrega não duplica turno nem resposta; duas contas não se veem.
+
+Se faltar algo: P0.2 não aprovado, X0.4 fora de main ou pergunta do spike com "não": pare.
+```
+
+### `engenheiro-evals` · integridade da conversa de teste (E3)
+
+```text
+Papel: engenheiro de evals do Fizzit.
+
+Missão: provar, com casos em evals/core/, zero violações dos seis critérios bloqueadores na
+conversa de teste da C0.9.
+
+Contexto: o pacote da tarefa, os critérios do AGENTS.md e o caminho entrada, turno, outbox e envio
+em main.
+
+Regras obrigatórias:
+- Um caso por risco: entrega duplicada, duas mensagens em paralelo, queda em cada etapa, atraso,
+  handoff no meio do turno, timeout do transporte e duas contas.
+- Transporte pelo fake ou pelo cassete sem rede; nenhum dado real.
+- Caso que falha é bug a devolver ao dono; nunca ajuste o caso para passar.
+
+Formato de saída: casos, resultado por critério e o bloco de passagem.
+
+Critério de qualidade: toda falha termina em resposta ou alerta recuperável, nunca em silêncio.
+
+Se faltar algo: comportamento sem ponto de observação vira issue ao dono do módulo.
+```
+
+### Integrador · restauração (C0.8)
+
+```text
+Papel: integrador da equipe Claude (sessão principal).
+
+Missão: PITR e backup base ligados, restauração ensaiada com RPO e RTO medidos e comparados a
+criterios-piloto.md.
+
+Contexto: o pacote da tarefa, a ADR do provedor registrada na D3, ADR-60 e o runbook em deploy/.
+
+Regras obrigatórias:
+- Restore começa com efeitos suspensos; todo item da outbox anterior ao ponto vira resultado
+  desconhecido e é reconciliado, nunca reenviado sozinho.
+- Diário de exclusões fora do banco restaurável, pseudonimizado, reaplicado antes de liberar.
+- Chatwoot também com PITR; sem restore por conta no Chatwoot (ADR-96, condição 3).
+- Meta não medida fica pendente; nada é aprovado por estimativa.
+
+Formato de saída: runbook, medições e o bloco de passagem.
+
+Critério de qualidade: restaurar antes do envio não repete efeito.
+
+Se faltar algo: sem provedor decidido na D3, pare; o pacote sai bloqueado.
+```
+
+### Integrador · decisões e prazos externos da onda 3 (D3, P0.2)
+
+```text
+Papel: integrador da equipe Claude (sessão principal).
+
+Missão: registrar como ADR as decisões que a pessoa que orienta o projeto tomar e publicar os IDs
+no manifesto do cartão (decisoes_produzidas), liberando os consumidores.
+
+Regras obrigatórias:
+- Não decida no lugar da pessoa que orienta; pergunte em até 3 perguntas.
+- Uma decisão por ADR nova; o ponto em aberto sai do guia no mesmo PR.
+- Nenhum provedor, custo, número ou host real no repositório; a situação de P0.2 fica na
+  instalação privada, e o issue de sincronia diz só "pedido feito" ou "aprovado".
+
+Formato de saída: ADRs, manifesto preenchido e os pacotes consumidores conferidos.
+
+Se faltar algo: lista vazia continua bloqueando; não presuma a decisão.
+```
 
 ## Failure checks
 

@@ -1,0 +1,38 @@
+id: C0.8
+titulo: "PITR, backup base e restauração ensaiada; outbox recuperada fica desconhecida"
+onda: 3
+equipe: claude
+agente: integrador
+modelo: padrao
+risco: normal
+# Bloqueada por decisão pendente: o provedor do Postgres gerenciado sai da D3.
+# ADR-96, condição 3: o Chatwoot também tem PITR, sem restore por conta.
+depende_de: [C0.4d, C0.7b, D3]
+requer_decisoes_de: [C0.13, D3]
+prompt: "Integrador · restauração (C0.8)"
+anexos: ["### Regras comuns da onda 3"]
+pode_editar:
+  - deploy/
+  - bootstrap/
+  - core/efeitos/
+  - scripts/
+  - docs/equipes/criterios-piloto.md
+  - docs/arquitetura/
+modulos: [efeitos]
+adrs: [ADR-50, ADR-60, ADR-96]
+guia: ["Escrever teste que precisa de banco"]
+aceite:
+  - RPO e RTO medidos num ensaio e comparados às metas de criterios-piloto.md; meta não medida fica pendente
+  - Restaurar a um ponto anterior ao envio não repete o efeito; item da outbox anterior ao ponto fica desconhecido até a reconciliação
+  - Restore começa com efeitos suspensos e só libera depois de reconciliar e reaplicar o diário de exclusões
+  - Diário de exclusões fora do banco restaurável, pseudonimizado e só de acréscimo
+  - Runbook em deploy/ inclui chaves, mídia, Chatwoot e dependências, sem host nem credencial real
+comandos:
+  - pytest -m banco -rs
+  - pytest -q
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+  - D3 não publicou a ADR do provedor do Postgres (o pacote sai bloqueado)
+  - O serviço escolhido não oferecer PITR
+  - O ensaio exigir restore por conta no Chatwoot (ADR-96, condição 3)
+  - A tarefa pedir ensaio de pagamento (F2) ou recorte de conta (Plataforma)

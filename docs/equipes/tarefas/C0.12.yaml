@@ -1,0 +1,33 @@
+id: C0.12
+titulo: "Gerador de dados fictícios para testes e demonstração"
+onda: 3
+equipe: claude
+agente: dev-core
+modelo: padrao
+risco: normal
+depende_de: [C0.4a]
+requer_decisoes_de: [C0.13]
+prompt: "`dev-core` · dados fictícios (C0.12)"
+anexos: ["### Regras comuns da onda 3"]
+pode_editar:
+  - cli/
+  - bootstrap/
+  - core/conftest.py
+modulos: [organizacao]
+adrs: [ADR-19, ADR-37]
+guia: ["Escrever teste que precisa de banco"]
+aceite:
+  - Um comando do `fizzit` gera uma conta de demonstração completa (empresas, marcas, lojas e conversas que já têm tabela em main)
+  - Rodar o gerador duas vezes com a mesma semente não duplica nem muda os dados
+  - Os testes de banco usam só os dados do gerador; nenhum dado real
+  - tests/test_sem_dados_sensiveis.py passa sobre tudo que o gerador produz
+comandos:
+  - pytest -m banco -rs
+  - pytest -q
+  - ruff check . && ruff format --check . && mypy && lint-imports
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+  - O gerador precisar de tabela que ainda não existe em main (não crie tabela nesta tarefa)
+  - Testes de core/ precisarem importar cli/ ou bootstrap/ contra a fronteira de imports
+  - A tarefa pedir dado de cliente real, telefone ou documento válido
+  - Algum teste banco é pulado

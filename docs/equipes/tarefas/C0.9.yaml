@@ -1,0 +1,40 @@
+id: C0.9
+titulo: "Integrar o transporte Chatwoot ao ingress e à outbox com resposta fixa do servidor"
+onda: 3
+equipe: claude
+agente: integrador
+modelo: padrao
+risco: normal
+# ADR-96: (1) timeout é resultado desconhecido, reconcilia por leitura antes de reenviar, nunca
+# retry cego; (3) uma instalação do Chatwoot por empresa; (4) status do Chatwoot é só sinal.
+# A resposta é texto fixo montado pelo servidor; nada vem do modelo (ADR-24, ADR-69).
+# Toca webhook e envio: o PR passa pelo revisor-seguranca antes do merge.
+depende_de: [C0.2, X0.4, C0.6, C0.4d]
+requer_decisoes_de: [C0.13]
+prompt: "Integrador · entrada dos números e integração (C0.15, C0.9)"
+anexos: ["### Regras comuns da onda 3"]
+pode_editar:
+  - bootstrap/
+  - core/conversas/
+  - core/envio/
+  - tests/
+  - .env.example
+adrs: [ADR-24, ADR-50, ADR-58, ADR-96]
+guia: ["Escrever texto com preço, horário ou política", "Chamar um provedor com efeito", "Receber webhook de um provedor"]
+aceite:
+  - Uma mensagem de teste entra pelo Chatwoot de desenvolvimento e recebe a resposta fixa uma vez
+  - Repetir a entrega do webhook não duplica turno nem resposta
+  - Timeout do transporte vira resultado desconhecido e reconcilia antes de qualquer reenvio
+  - Duas contas fictícias (empresa-aaaa e empresa-bbbb), em instalações separadas do Chatwoot, não se veem
+  - Com humano no controle, a resposta fixa não sai
+comandos:
+  - pytest -m banco -rs
+  - pytest -q
+  - ruff check . && ruff format --check . && mypy && lint-imports
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+  - X0.4, C0.6 ou C0.4d não estão em main
+  - Pergunta do spike com "não" no ensaio X0.6, ou "não verificado" tratado como "sim" (reabre a ADR-96)
+  - A reconciliação depender de consulta por source_id ou echo_id ainda não ensaiada
+  - A tarefa pedir modelo de linguagem, HumanInbox ou espelho pela Meta (fora da onda 3)
+  - Algum teste banco é pulado

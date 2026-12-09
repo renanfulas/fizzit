@@ -1,0 +1,48 @@
+id: C0.6
+titulo: "Ingress durável, worker por conversa e controle bot/humano"
+onda: 3
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+# Testes de aceite escritos antes pelo integrador na branch, falhando; revisor-seguranca antes do merge.
+# ADR-96, condição 4: o estado bot/humano é a versão de controle do core; o status do Chatwoot é
+# só sinal até o ensaio da pergunta 5 (X0.6).
+depende_de: [C0.4a, C0.4c, C0.4d]
+requer_decisoes_de: [C0.13]
+prompt: "`dev-core` · risco alto da onda 3 (C0.4b, C0.4c, C0.4d, C0.6)"
+anexos: ["### Regras comuns da onda 3"]
+pode_editar:
+  - core/entrada/
+  - core/conversas/
+  - core/envio/
+  - bootstrap/
+  - migrations/core/
+modulos: [entrada, conversas, envio]
+adrs: [ADR-02, ADR-54, ADR-71, ADR-96]
+guia: ["Receber webhook de um provedor", "Tratar handoff ou espera por humano", "Criar tabela", "Escrever teste que precisa de banco"]
+aceite:
+  - core/entrada/tests/test_ingress.py::test_200_so_depois_do_commit_do_envelope
+  - core/entrada/tests/test_ingress.py::test_evento_nao_autenticado_recusado_sem_gravar
+  - core/entrada/tests/test_ingress.py::test_excesso_de_tamanho_ou_taxa_antes_do_tenant_recebe_erro_sem_200
+  - core/entrada/tests/test_ingress.py::test_repeticao_da_origem_nao_duplica_envelope_nem_turno
+  - core/entrada/tests/test_ingress.py::test_queda_depois_do_commit_nao_perde_a_entrada
+  - core/entrada/tests/test_ingress.py::test_sem_rede_nem_download_dentro_da_transacao
+  - core/entrada/tests/test_ingress.py::test_texto_livre_redigido_e_campos_estruturados_intactos
+  - core/conversas/tests/test_worker.py::test_uma_conversa_processada_por_vez_e_em_ordem
+  - core/conversas/tests/test_worker.py::test_duas_mensagens_paralelas_da_mesma_conversa_nao_geram_dois_turnos
+  - core/envio/tests/test_controle.py::test_com_humano_no_controle_o_bot_nao_responde
+  - core/envio/tests/test_controle.py::test_handoff_invalida_so_mensagem_conversacional_antiga
+  - core/entrada/tests/test_isolamento.py::test_duas_contas_nao_veem_envelopes_uma_da_outra
+comandos:
+  - pytest -m banco -rs
+  - pytest -q
+  - ruff check . && ruff format --check . && mypy && lint-imports
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+  - Os testes de aceite não estão na branch, falhando, antes de começar
+  - C0.4c ou C0.4d não estão em main
+  - A deduplicação ou a autenticação dependerem de pergunta do spike não verificada (ADR-96, condição 2)
+  - O controle bot/humano depender do status do Chatwoot antes do ensaio da pergunta 5
+  - A tarefa pedir modelo de linguagem, rascunho ou resposta além do registro do turno (F1; C0.9)
+  - Algum teste banco é pulado
