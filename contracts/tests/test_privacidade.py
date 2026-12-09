@@ -828,6 +828,15 @@ def test_digitos_circundados_nao_colidem_com_telefone_ascii() -> None:
     assert telefone_circundado not in str(erro.value)
 
 
+def test_digitos_superscritos_nao_colidem_com_telefone_ascii() -> None:
+    telefone_ascii = chr(43) + "1 212 555 " + "0100"
+    telefone_superscrito = "¹²¹²⁵⁵⁵⁰¹⁰⁰"
+    assert normalizar_telefone(telefone_ascii) == "1" + "212" + "555" + "0100"
+    with pytest.raises(IdentificadorInvalido) as erro:
+        normalizar_telefone(telefone_superscrito)
+    assert telefone_superscrito not in str(erro.value)
+
+
 def test_telefone_aceita_espaco_de_compatibilidade_reduzido_por_nfkc() -> None:
     telefone = chr(43) + "55\u00a0(11) 9" + "0000-0000"
     assert normalizar_telefone(telefone) == "55" + "11" + "900000000"
