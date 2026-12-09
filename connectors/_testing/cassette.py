@@ -76,7 +76,20 @@ _CHAVES_URL_SENSIVEIS_EXATAS = frozenset(
     {"sig", "code", "auth_code", "oauth_code", "authorization_code", "verification_code"}
 )
 _CHAVES_EXATAS_SENSIVEIS = frozenset(
-    {"sig", "auth_code", "oauth_code", "authorization_code", "verification_code"}
+    {
+        "sig",
+        "auth_code",
+        "oauth_code",
+        "authorization_code",
+        "verification_code",
+        "pwd",
+        "passwd",
+        "pass",
+        "passphrase",
+        "cvv",
+        "cvc",
+        "security_code",
+    }
 )
 _FRAGMENTOS_DE_CHAVE_SENSIVEIS = (
     "token",

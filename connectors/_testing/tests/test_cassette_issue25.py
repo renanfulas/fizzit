@@ -578,6 +578,35 @@ def test_escalar_replay_preserva_tipo_de_valor_nao_pii() -> None:
     }
 
 
+@pytest.mark.parametrize(
+    "chave",
+    ["pwd", "passwd", "pass", "passphrase", "cvv", "cvc", "security_code", "securityCode"],
+)
+def test_redige_senhas_e_codigos_de_seguranca_por_chave(chave: str) -> None:
+    segredo = "valor-sensivel-sintetico"
+
+    resultado = sanitizar({chave: segredo})
+
+    assert resultado == {chave: "<redigido>"}
+    assert segredo not in str(resultado)
+
+
+def test_escalar_replay_redige_url_assinada_e_atribuicao_de_credencial() -> None:
+    assinatura = "assinatura-sintetica-privada"
+    credencial = "credencial-sintetica-privada"
+    valor = (
+        "https://example.test/v1/items?signature=" + assinatura
+        + " client_secret=" + credencial
+    )
+
+    resultado = sanitizar({"id": valor})["id"]
+
+    assert assinatura not in resultado
+    assert credencial not in resultado
+    assert "signature=%3Credigido%3E" in resultado
+    assert "client_secret=<redigido>" in resultado
+
+
 @pytest.mark.parametrize("valor", [3.14, True])
 def test_excecao_replay_rejeita_float_e_bool_sem_ecoar(valor: float | bool) -> None:
     with pytest.raises(TypeError) as erro:
@@ -774,6 +803,14 @@ def test_json_embutido_acima_do_limite_de_tamanho_falha_fechado() -> None:
 def test_sanitizar_end_to_end_200k_termina(expressao: str) -> None:
     _assert_subprocess_termina(
         "from connectors._testing.cassette import sanitizar; sanitizar(" + expressao + ")",
+        limite_segundos=3.0,
+    )
+
+
+def test_escalar_replay_de_199999_caracteres_termina_em_menos_de_3s() -> None:
+    _assert_subprocess_termina(
+        "from connectors._testing.cassette import sanitizar; "
+        "sanitizar({'id': '/a' * 99999 + 'x'})",
         limite_segundos=3.0,
     )
 

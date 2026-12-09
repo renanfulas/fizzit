@@ -65,6 +65,11 @@ vier rotulado explicitamente como telefone; números internacionais compactos se
 ambíguos e ficam intactos. Segredos arbitrários fora desses formatos ainda podem exigir
 anonimização manual; substitua-os por marcadores sintéticos.
 
+Chaves `pass`, `passphrase`, `pwd`, `passwd`, `cvv`, `cvc` e `security_code` (inclusive `securityCode`)
+redigem seus valores em qualquer estrutura. O kit reconhece e decodifica somente o formato Base64 de
+credenciais Basic quando o conteúdo corresponde a esse padrão; strings Base64 arbitrárias não são
+decodificadas nem inspecionadas e precisam ser substituídas por valores sintéticos antes de gravar.
+
 Chaves compactas de PII também são reconhecidas por fragmento, inclusive nomes juntos ou no plural.
 Somente as exceções de replay listadas acima são preservadas; outros campos estruturados podem ser
 redigidos por nome. Os padrões de e-mail URL-encoded têm limites de comprimento e fronteira de
