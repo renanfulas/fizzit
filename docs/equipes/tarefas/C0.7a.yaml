@@ -21,7 +21,7 @@ aceite:
   - Um teste prova que atributo com dado pessoal é recusado ou mascarado
   - Sem endpoint configurado, o SDK fica desligado e nada quebra
 comandos:
-  - FIZZIT_RODAR_ADIADOS=1 pytest core/observabilidade -q
+  - pytest core/observabilidade -q
   - ruff check . && mypy && lint-imports
 pare_se:
   - A hospedagem do Langfuse não foi decidida (entregue só o OpenTelemetry)

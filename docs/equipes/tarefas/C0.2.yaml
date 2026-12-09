@@ -16,7 +16,7 @@ aceite:
   - O fake passa na suíte de contrato do X0.3
   - Todo campo com classe de dado
 comandos:
-  - FIZZIT_RODAR_ADIADOS=1 pytest contracts -q
+  - pytest contracts -q
   - ruff check . && mypy && lint-imports
 pare_se:
   - Uma capacidade de canal não foi verificada no X0.5 e muda o formato do contrato
