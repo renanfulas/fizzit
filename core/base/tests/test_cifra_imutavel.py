@@ -89,6 +89,12 @@ def test_segredo_nao_aceita_atribuir_nem_apagar(atributo: str) -> None:
 
 
 def test_conta_adulterada_por_object_setattr_nao_abre_em_lugar_nenhum() -> None:
+    """Prova o dado associado e a derivação do índice, não a conta no HKDF da chave de dado.
+
+    O dado associado já leva a conta e o índice já a tinha no `info`: este teste passaria mesmo sem
+    a conta no `info` da chave de dado. Essa prova direta é
+    `test_conta_no_hkdf_da_chave_de_dado_muda_o_cifrado_com_mesmo_nonce_e_mesmo_associado`.
+    """
     cofre, mestra = _Cofre(), os.urandom(32)
     criar_chave_da_conta(cofre, mestra, A)
     criar_chave_da_conta(cofre, mestra, B)
@@ -109,6 +115,30 @@ def test_conta_adulterada_por_object_setattr_nao_abre_em_lugar_nenhum() -> None:
             with pytest.raises(CifraIlegivel):
                 decifrar(adulterada, cifrar(real, texto, associado=associado), associado=associado)
     assert chave_do_indice(adulterada) not in (indice_a, indice_b)
+
+
+def test_conta_no_hkdf_da_chave_de_dado_muda_o_cifrado_com_mesmo_nonce_e_mesmo_associado(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Prova direta da conta no `info` do HKDF: só a chave de dado difere, nada mais.
+
+    Mesmo material, mesmo texto, mesmo nonce fixado e mesmo dado associado (passado direto a
+    `_selar`, para a conta do dado associado não mascarar a do HKDF): se os cifrados diferem, foi
+    a chave.
+    """
+    material = os.urandom(32)
+    chave_a = cifra._nova_chave(A, cifra._Segredo(material))
+    chave_b = cifra._nova_chave(B, cifra._Segredo(material))
+    monkeypatch.setattr(os, "urandom", lambda tamanho: b"\x07" * tamanho)
+    associado = b"mesmo/dado/associado"
+    texto = b"dado ficticio"
+    cifrado_a = cifra._selar(chave_a._dado, texto, associado)
+    cifrado_b = cifra._selar(chave_b._dado, texto, associado)
+    assert cifrado_a[:13] == cifrado_b[:13]  # versão e nonce iguais
+    assert cifrado_a != cifrado_b
+    # Controle: a mesma conta e o mesmo nonce dão o mesmo cifrado (a diferença acima é da conta).
+    outra_a = cifra._nova_chave(A, cifra._Segredo(material))
+    assert cifra._selar(outra_a._dado, texto, associado) == cifrado_a
 
 
 def test_conta_entra_na_derivacao_da_chave_do_dado() -> None:

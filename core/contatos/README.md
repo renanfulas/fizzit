@@ -42,6 +42,8 @@ associado: copiado para outra linha ou outro campo, não abre.
 - `nome` e `endereco` **não** são tratados como texto livre: são campos estruturados do cadastro e
   vão cifrados como chegam, sem `contracts.privacidade.redigir_cartoes` (ADR-95). Quem preenche
   esses campos a partir de texto do consumidor (por exemplo, extraído da conversa) redige número de
-  cartão antes de chamar `registrar_contato`. Pendência registrada no issue #38: decidir se a `api`
-  passa a redigir os dois campos.
+  cartão antes de chamar `registrar_contato`. Pendência registrada no issue #38 (item 11): a `api` de
+  contatos passará a redigir `nome` e `endereco` com `contracts.privacidade.redigir_cartoes` antes
+  de cifrar, para que a regra "cartão nunca é gravado" não dependa de quem chama; ainda não
+  implementado, sem data.
 - `VERSAO_DO_INDICE = 1`: a rotação grava o índice da versão nova (ADR-95).
