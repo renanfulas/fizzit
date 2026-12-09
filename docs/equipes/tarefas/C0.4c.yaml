@@ -43,11 +43,22 @@ comandos:
   - pytest -q
   - ruff check . && ruff format --check . && mypy && lint-imports
   - python scripts/check_docs.py --write && python scripts/check_docs.py
+# Decisões do integrador (testes de aceite escritos, PR em rascunho):
+# 1. A quarentena fica no schema core com uma pseudo-conta reservada `quarentena-<celula>`: o diretório
+#    recusa vincular conta com o prefixo `quarentena-`, e a tabela segue a varredura de RLS e de classe de
+#    dado (sem exceção na varredura). Evento de conta desconhecida nunca ganha tenant de conta real.
+# 2. O DDL do controle fica em controle/ (`aplicar_esquema`), sem pasta de migration, na F0 com uma célula;
+#    ao surgir segundo papel ou banco do plano de controle, abrir tarefa para migrations/controle/ com dono
+#    declarado em equipes.yaml. O pare_se sobre pasta de migration não vale para este caso.
+# 3. A API não abre transação (ADR-82): o bootstrap/ abre uma por etapa e, ao reprocessar, a cópia da
+#    quarentena só é apagada depois que a admissão confirma.
+# 4. Aberto (pessoa que orienta o projeto): o corpo em quarentena pode conter número de cartão em texto livre
+#    (ADR-95); hoje fica cifrado, com prazo e descarte sem conteúdo.
 pare_se:
   - Os testes de aceite não estão na branch, falhando, antes de começar
   - O contrato de rotas da C0.18 (contracts/rotas.py) não está em main, ou falta nele o que um aceite exige (pedido de contrato ao arquiteto-contratos)
   - Recifrar com a chave da conta exigir a cifra da C0.4b antes de ela estar em main
-  - O banco e os papéis próprios do controle exigirem pasta de migration que ainda não existe
+  - O banco e os papéis próprios do controle exigirem pasta de migration além do DDL em controle/ (decisão 2 acima)
   - A deduplicação depender do id original da Meta (pergunta 1 do spike, não verificada; ADR-96)
   - Algum teste banco é pulado
   - A tarefa pedir validade de rota, troca de vínculo ou mais de uma célula (fora da F0)
