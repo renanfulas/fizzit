@@ -70,12 +70,14 @@ def _limpar_sessao(
 def criar_engine(url: str | URL, **opcoes: Any) -> Engine:
     """Engine do core com limpeza da sessão a cada devolução ao pool.
 
-    Aceita as opções de `sqlalchemy.create_engine`, menos `pool_reset_on_return`: a limpeza
-    substitui o `ROLLBACK` padrão.
+    Aceita as opções de `sqlalchemy.create_engine`, menos `pool_reset_on_return` (a limpeza
+    substitui o `ROLLBACK` padrão) e `hide_parameters`, fixado em `True`: parâmetros (cifrados,
+    índices cegos, ids) não aparecem em log nem na mensagem de `IntegrityError`/`DBAPIError`.
     """
-    if "pool_reset_on_return" in opcoes:
-        raise ValueError("pool_reset_on_return é fixado por criar_engine")
-    engine = create_engine(url, pool_reset_on_return=None, **opcoes)
+    for fixada in ("pool_reset_on_return", "hide_parameters"):
+        if fixada in opcoes:
+            raise ValueError(f"{fixada} é fixado por criar_engine")
+    engine = create_engine(url, pool_reset_on_return=None, hide_parameters=True, **opcoes)
     event.listen(engine, "reset", _limpar_sessao)
     return engine
 
@@ -111,6 +113,6 @@ def exigir_chave_da_transacao(conexao: Connection, chave: ChaveDaConta) -> str:
     conta levanta `ChaveDeOutraConta` (só lê `current_setting`, nenhuma tabela é consultada).
     """
     conta = conta_da_transacao(conexao)
-    if not isinstance(chave, ChaveDaConta) or chave.conta != conta:
+    if type(chave) is not ChaveDaConta or chave.conta != conta:
         raise ChaveDeOutraConta("a chave recebida não é da conta da transação")
     return conta

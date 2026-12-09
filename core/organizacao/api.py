@@ -20,11 +20,11 @@ from core.base.api import ChaveDaConta, cifrar, decifrar, exigir_chave_da_transa
 from core.organizacao.dominio.credencial import (
     CredencialAusente,
     CredencialResolvida,
-    Escopo,
     EscopoInvalido,
     TipoDeCredencial,
     contexto_do_segredo,
     escopo_do_dono,
+    escopos_aceitos,
 )
 from core.organizacao.dominio.fuso import FusoInvalido, validar_fuso
 from core.organizacao.infra import credenciais, repositorio
@@ -47,9 +47,6 @@ __all__ = [
     "marcas_da_loja",
     "resolver_credencial",
 ]
-
-# Ordem de procura: a loja que vende, a marca (se informada e ligada à loja), a empresa da loja.
-_ORDEM: tuple[Escopo, ...] = ("loja", "marca", "empresa")
 
 
 def criar_empresa(tx: Connection, nome: str) -> uuid.UUID:
@@ -111,12 +108,13 @@ def guardar_credencial(
 ) -> uuid.UUID:
     """Grava a credencial no escopo dono: exatamente um entre empresa, marca e loja.
 
-    Nenhum ou mais de um dono levanta `EscopoInvalido` antes do banco; chave de outra conta,
-    `ChaveDeOutraConta`. O segredo vai ao banco só cifrado com a chave da conta, ligado a tipo,
-    escopo e dono. Guardar de novo no mesmo `(tipo, dono)` substitui e devolve o mesmo id.
+    Nenhum ou mais de um dono, ou escopo que o tipo não aceita (pagamento na marca), levanta
+    `EscopoInvalido` antes do banco; chave de outra conta, `ChaveDeOutraConta`. O segredo vai ao
+    banco só cifrado com a chave da conta, ligado a tipo, escopo e dono. Guardar de novo no mesmo
+    `(tipo, dono)` substitui e devolve o mesmo id.
     """
     tipo = TipoDeCredencial(tipo)
-    escopo, dono_id = escopo_do_dono(empresa_id, marca_id, loja_id)
+    escopo, dono_id = escopo_do_dono(tipo, empresa_id, marca_id, loja_id)
     if not isinstance(segredo, str) or not segredo:
         raise ValueError("segredo vazio")
     conta = exigir_chave_da_transacao(tx, chave)
@@ -134,19 +132,23 @@ def resolver_credencial(
 ) -> CredencialResolvida:
     """Credencial da loja que vende: na loja, na marca (se ligada à loja) e na empresa da loja.
 
-    Não cai para outro tipo, outra empresa nem a conta inteira (ADR-45). Sem credencial, ou com a
-    loja fora da conta da transação, levanta `CredencialAusente`; chave de outra conta,
-    `ChaveDeOutraConta` antes de ler qualquer tabela.
+    Pagamento ignora a marca e resolve só na loja e na empresa da loja: o recebedor do Pix vem da
+    empresa da loja que vendeu (ADR-45). Não cai para outro tipo, outra empresa nem a conta
+    inteira. Sem credencial, ou com a loja fora da conta da transação, levanta
+    `CredencialAusente`; chave de outra conta, `ChaveDeOutraConta` antes de ler qualquer tabela.
     """
     tipo = TipoDeCredencial(tipo)
+    ordem = escopos_aceitos(tipo)
     conta = exigir_chave_da_transacao(tx, chave)
     empresa_id = credenciais.empresa_da_loja(tx, conta, loja_id)
     if empresa_id is None:
         raise CredencialAusente("loja fora da conta da transação")
-    if marca_id is not None and not credenciais.marca_ligada_a_loja(tx, conta, loja_id, marca_id):
+    if marca_id is not None and (
+        "marca" not in ordem or not credenciais.marca_ligada_a_loja(tx, conta, loja_id, marca_id)
+    ):
         marca_id = None
     achadas = credenciais.candidatas(tx, conta, tipo, loja_id, marca_id, empresa_id)
-    for escopo in _ORDEM:
+    for escopo in ordem:
         if escopo in achadas:
             dono_id, cifrado = achadas[escopo]
             segredo = decifrar(

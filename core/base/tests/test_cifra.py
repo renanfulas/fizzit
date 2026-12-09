@@ -8,7 +8,9 @@ Contrato esperado de `core.base.api` (camada 12; sem banco, sem log, sem instrum
 - `CofreDeChaves` (`Protocol`): onde a chave de cada conta fica guardada **já embrulhada** pela
   chave mestra (cofre de segredos em produção, injetado pelo `bootstrap/`; dicionário nos testes).
   `ler(conta: str) -> bytes | None` (`None` quando a chave não existe ou foi apagada),
-  `gravar(conta: str, embrulhada: bytes) -> None` e `apagar(conta: str) -> None`.
+  `gravar_se_ausente(conta: str, embrulhada: bytes) -> bool` (compare-and-set: `False` sem
+  sobrescrever quando a conta já tem chave; revisão de segurança do PR #37, item 3) e
+  `apagar(conta: str) -> None`. O `gravar` do cofre de teste só simula cópia indevida no cofre.
 - `criar_chave_da_conta(cofre, mestra: bytes, conta: str) -> None`: sorteia uma chave aleatória
   de 256 bits para a conta (nunca derivada de forma determinística da mestra e da conta: apagar
   a chave precisa tornar o dado ilegível, inclusive em backup), embrulha com a `mestra` ligando o
@@ -53,6 +55,12 @@ class _Cofre:
 
     def gravar(self, conta: str, embrulhada: bytes) -> None:
         self.guardadas[conta] = embrulhada
+
+    def gravar_se_ausente(self, conta: str, embrulhada: bytes) -> bool:
+        if conta in self.guardadas:
+            return False
+        self.guardadas[conta] = embrulhada
+        return True
 
     def apagar(self, conta: str) -> None:
         self.guardadas.pop(conta, None)

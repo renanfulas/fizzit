@@ -84,6 +84,10 @@ obrigatória; o detalhe e o porquê estão na ADR citada. System design e "onde 
   claro vai ao SQL, nem como parâmetro. A `api` que recebe `ChaveDaConta` chama
   `exigir_chave_da_transacao` antes de tocar nas próprias tabelas. Coluna pessoal guarda só `bytea`
   cifrado ou índice cego com classe `pessoal`; `colunas_sem_classe` é a varredura da ADR-37.
+  Chave crua nunca em variável local de quadro que levanta exceção, e o `bootstrap/` não liga
+  captura de variáveis locais em traceback. O cofre grava a chave da conta só por
+  `gravar_se_ausente` (compare-and-set). Credencial de pagamento só na loja ou na empresa da loja,
+  nunca na marca (ADR-45).
 - Política de RLS usa `core.base_conta_atual()` em `USING` e `WITH CHECK` (a consulta sem conta
   falha). Migration sem `BEGIN`/`COMMIT` e imutável depois de aplicada (`core/base/README.md`).
 - Engine só por `core.base.api.criar_engine` (limpa a sessão ao devolver a conexão ao pool).

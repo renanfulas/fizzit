@@ -39,17 +39,24 @@ levanta `FusoInvalido` antes do banco.
 ## Credenciais no escopo dono (ADR-45, ADR-72, ADR-11)
 
 Credenciais de pagamento, canal e entrega (`TipoDeCredencial`) pertencem à empresa, à marca ou à
-loja, nunca à conta inteira.
+loja, nunca à conta inteira. Escopos aceitos por tipo (`escopos_aceitos`, na ordem de procura):
+
+| Tipo | Escopos | Por quê |
+| --- | --- | --- |
+| `pagamento` | loja, empresa | O recebedor do Pix vem da empresa da loja que vendeu (ADR-45). A marca não tem empresa e se liga a lojas de empresas diferentes (N:N, ADR-19): pagamento na marca mandaria o Pix de uma loja para o recebedor de outra empresa. Recusado na `api` (`EscopoInvalido`) e no banco (`CHECK organizacao_credencial_pagamento_sem_marca`, migration `202612091020_claude_organizacao_credencial_pagamento.sql`). |
+| `canal` | loja, marca, empresa | O número do consumidor é um por marca, ou por loja com número próprio (ADR-72). |
+| `entrega` | loja, marca, empresa | |
 
 - `guardar_credencial(tx, chave, *, tipo, segredo, empresa_id=None, marca_id=None, loja_id=None)`:
-  exatamente um dono; nenhum ou mais de um levanta `EscopoInvalido` antes do banco, segredo vazio
+  exatamente um dono entre os escopos aceitos para o tipo; nenhum, mais de um ou escopo não aceito
+  (pagamento na marca) levanta `EscopoInvalido` antes do banco, segredo vazio
   levanta `ValueError`. O segredo é cifrado na aplicação com a chave da conta
   (`core.base.api.cifrar`), com tipo, escopo e dono no dado associado: o cifrado copiado para outro
   dono não abre. Nenhum parâmetro de SQL leva o segredo em claro. Guardar de novo no mesmo
   `(tipo, dono)` substitui o cifrado e devolve o mesmo id.
 - `resolver_credencial(tx, chave, *, tipo, loja_id, marca_id=None) -> CredencialResolvida`: procura
   na loja que vende, depois na marca (só se informada e ligada à loja; marca solta é ignorada) e
-  depois na empresa da loja, que é de onde vem o recebedor do Pix. Não cai para outro tipo, outra
+  depois na empresa da loja. Pagamento ignora a marca: só loja e empresa da loja. Não cai para outro tipo, outra
   empresa nem a conta. Sem credencial, ou loja fora da conta da transação, levanta
   `CredencialAusente`.
 - `CredencialResolvida` é imutável (`tipo`, `escopo`, `dono_id`, `segredo`); `repr` e `str` não

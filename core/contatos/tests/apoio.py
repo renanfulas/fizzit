@@ -33,6 +33,12 @@ class CofreFicticio:
     def gravar(self, conta: str, embrulhada: bytes) -> None:
         self.guardadas[conta] = embrulhada
 
+    def gravar_se_ausente(self, conta: str, embrulhada: bytes) -> bool:
+        if conta in self.guardadas:
+            return False
+        self.guardadas[conta] = embrulhada
+        return True
+
     def apagar(self, conta: str) -> None:
         self.guardadas.pop(conta, None)
 

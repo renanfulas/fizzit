@@ -36,8 +36,11 @@ class _Cofre:
     def ler(self, conta: str) -> bytes | None:
         return self.guardadas.get(conta)
 
-    def gravar(self, conta: str, embrulhada: bytes) -> None:
+    def gravar_se_ausente(self, conta: str, embrulhada: bytes) -> bool:
+        if conta in self.guardadas:
+            return False
         self.guardadas[conta] = embrulhada
+        return True
 
     def apagar(self, conta: str) -> None:
         self.guardadas.pop(conta, None)
@@ -46,8 +49,10 @@ class _Cofre:
 class _CofreQuePerdeACorrida(_Cofre):
     """Outro processo grava a chave da conta entre a leitura e a gravação deste."""
 
-    def gravar(self, conta: str, embrulhada: bytes) -> None:
-        self.guardadas[conta] = os.urandom(len(embrulhada))
+    def gravar_se_ausente(self, conta: str, embrulhada: bytes) -> bool:
+        outra = os.urandom(len(embrulhada))
+        super().gravar_se_ausente(conta, outra)
+        return super().gravar_se_ausente(conta, embrulhada)
 
 
 def _dado() -> bytes:

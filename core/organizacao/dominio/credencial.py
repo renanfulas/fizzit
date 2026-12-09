@@ -48,10 +48,25 @@ class CredencialResolvida:
     __str__ = __repr__
 
 
+def escopos_aceitos(tipo: TipoDeCredencial) -> tuple[Escopo, ...]:
+    """Escopos que podem ser dono do tipo, na ordem de procura a partir da loja que vende.
+
+    Pagamento fica só na loja ou na empresa: o recebedor do Pix vem da empresa da loja que vendeu
+    (ADR-45), e a marca não tem empresa e se liga a lojas de empresas diferentes (ADR-19). Canal e
+    entrega também aceitam a marca: o número do consumidor é um por marca (ADR-72).
+    """
+    if tipo is TipoDeCredencial.PAGAMENTO:
+        return ("loja", "empresa")
+    return ("loja", "marca", "empresa")
+
+
 def escopo_do_dono(
-    empresa_id: uuid.UUID | None, marca_id: uuid.UUID | None, loja_id: uuid.UUID | None
+    tipo: TipoDeCredencial,
+    empresa_id: uuid.UUID | None,
+    marca_id: uuid.UUID | None,
+    loja_id: uuid.UUID | None,
 ) -> tuple[Escopo, uuid.UUID]:
-    """Exatamente um dono entre empresa, marca e loja; senão `EscopoInvalido`."""
+    """Exatamente um dono entre os escopos aceitos para o tipo; senão `EscopoInvalido`."""
     candidatos: tuple[tuple[Escopo, uuid.UUID | None], ...] = (
         ("empresa", empresa_id),
         ("marca", marca_id),
@@ -63,6 +78,8 @@ def escopo_do_dono(
     escopo, ident = donos[0]
     if not isinstance(ident, uuid.UUID):
         raise EscopoInvalido("o dono da credencial é um UUID")
+    if escopo not in escopos_aceitos(tipo):
+        raise EscopoInvalido("este tipo de credencial não aceita este escopo de dono")
     return escopo, ident
 
 

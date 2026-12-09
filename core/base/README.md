@@ -9,13 +9,13 @@ Não instrumenta: fica abaixo de `observabilidade` (ADR-85). Regras gerais em
 
 | Nome | Uso |
 | --- | --- |
-| `criar_engine(url, **opcoes)` | Único jeito de criar o engine do core. Ao devolver a conexão ao pool, desfaz a transação pendente e roda `RESET ALL` e `RESET ROLE`: um `SET app.tenant_id` sem `LOCAL` não vaza para a próxima conexão. Se a limpeza falhar, o pool descarta a conexão. Não aceita `pool_reset_on_return`. |
+| `criar_engine(url, **opcoes)` | Único jeito de criar o engine do core. Ao devolver a conexão ao pool, desfaz a transação pendente e roda `RESET ALL` e `RESET ROLE`: um `SET app.tenant_id` sem `LOCAL` não vaza para a próxima conexão. Se a limpeza falhar, o pool descarta a conexão. Fixa `hide_parameters=True` (parâmetros fora do log do SQLAlchemy e da mensagem de `IntegrityError`/`DBAPIError`); não aceita `pool_reset_on_return` nem `hide_parameters`. O `DETAIL` do Postgres ("Failing row contains") ainda traz a linha, mas coluna pessoal só tem cifrado ou índice. |
 | `transacao(engine, conta, *, somente_leitura=False)` | Só o ponto de entrada no `bootstrap/` chama. Abre a transação, aplica `set_config('app.tenant_id', conta, true)` (equivale a `SET LOCAL`), confirma ao sair e desfaz se houver exceção. Conta fora do formato `^[a-z0-9-]{1,64}$` (vazia, ausente, com espaço, maiúscula) levanta `SemConta` antes de tocar no banco; engine que não saiu de `criar_engine` levanta `EngineSemLimpeza`. `somente_leitura=True` abre `READ ONLY`, para contexto e tools (ADR-89). |
 | `conta_da_transacao(conexao)` | Conta aplicada na transação recebida; a `api` dos módulos grava `tenant_id` com ela, nunca com parâmetro de quem chama. |
 | `EXPRESSAO_DA_POLITICA` | Texto exato de `USING` e `WITH CHECK` que o catálogo devolve para toda política de conta; os testes de catálogo comparam com ele. |
 | `aplicar_migracoes(conexao, diretorio)` | Executor de SQL puro (ADR-94), com o papel dono e conexão em `AUTOCOMMIT` sem transação aberta (senão levanta `MigracaoInvalida`). |
 | `novo_id()` | UUIDv7, crescente dentro do processo. |
-| `exigir_chave_da_transacao(conexao, chave)` | Devolve a conta da transação; levanta `ChaveDeOutraConta` se a `ChaveDaConta` é de outra conta. Só lê `current_setting`: a `api` de quem cifra chama antes de tocar nas próprias tabelas. |
+| `exigir_chave_da_transacao(conexao, chave)` | Devolve a conta da transação; levanta `ChaveDeOutraConta` se a chave é de outra conta ou não é exatamente `ChaveDaConta` (subclasse e imitação recusadas). Só lê `current_setting`: a `api` de quem cifra chama antes de tocar nas próprias tabelas. |
 | `classes_das_colunas(conexao)` | `(tabela, coluna) -> ClasseDeDado` de toda coluna do schema `core` (tabela, particionada, view, view materializada, externa) com comentário `classe:<classe>` válido. |
 | `colunas_sem_classe(conexao)` | `core.<tabela>.<coluna>` de cada coluna sem comentário, fora do formato ou com classe fora das cinco da ADR-37, em ordem. Só lê o catálogo; serve ao papel da aplicação e ao dono, dentro ou fora de transação. |
 
@@ -29,11 +29,11 @@ Regra pura, sem banco nem log; biblioteca `cryptography`.
 
 | Nome | Uso |
 | --- | --- |
-| `CofreDeChaves` | `Protocol` com `ler(conta) -> bytes \| None`, `gravar(conta, embrulhada)` e `apagar(conta)`. Guarda a chave da conta já embrulhada pela chave mestra. O adaptador real (cofre de segredos) fica no `bootstrap/`, numa tarefa futura, e precisa gravar só se a conta ainda não tem chave. A chave mestra nunca fica no código nem no repositório: `.env.example` traz só a referência (`MASTER_KEY_REF`). |
-| `criar_chave_da_conta(cofre, mestra, conta)` | Sorteia 256 bits (`os.urandom`, nunca derivados de mestra e conta), embrulha com AES-GCM pela mestra com a conta no dado associado e grava. Conta com chave levanta `ChaveJaExiste` sem sobrescrever; relê depois de gravar e levanta `ChaveJaExiste` se outra chave venceu a corrida. Mestra sem 32 bytes: `ChaveMestraInvalida`; conta fora do formato: `SemConta`. |
+| `CofreDeChaves` | `Protocol` com `ler(conta) -> bytes \| None`, `gravar_se_ausente(conta, embrulhada) -> bool` e `apagar(conta)`. Guarda a chave da conta já embrulhada pela chave mestra. `gravar_se_ausente` é compare-and-set: grava só se a conta não tem chave e devolve `False` sem sobrescrever se já tinha. O adaptador real (cofre de segredos) fica no `bootstrap/`, numa tarefa futura, e implementa a gravação condicional com a operação atômica do cofre (ou `INSERT ... ON CONFLICT DO NOTHING`, se for tabela); ler e depois gravar não basta. A chave mestra nunca fica no código nem no repositório: `.env.example` traz só a referência (`MASTER_KEY_REF`). |
+| `criar_chave_da_conta(cofre, mestra, conta)` | Sorteia 256 bits (`os.urandom`, nunca derivados de mestra e conta), embrulha com AES-GCM pela mestra com a conta no dado associado e grava por `gravar_se_ausente`. Conta com chave, inclusive gravada por outro processo entre a leitura e a gravação, levanta `ChaveJaExiste` sem sobrescrever. Mestra sem 32 bytes: `ChaveMestraInvalida`; conta fora do formato: `SemConta`. |
 | `chave_da_conta(cofre, mestra, conta)` | Desembrulha. Sem chave no cofre: `ChaveDaContaAusente`. Mestra errada, embrulho de outra conta, adulterado ou truncado: `CifraIlegivel`. |
-| `ChaveDaConta` | Opaca, com `conta`; `repr`/`str` mostram só a conta e o objeto não se serializa (pickle levanta `TypeError`). |
-| `cifrar(chave, dado, *, associado=b"")` | AES-256-GCM com nonce aleatório de 96 bits por cifragem; conta e `associado` (por exemplo tabela, linha e campo) no dado associado. Formato `versão (1) + nonce (12) + cifrado com etiqueta (16)`, gravado em coluna `bytea`. |
+| `ChaveDaConta` | Opaca, com `conta`; `repr`/`str` mostram só a conta, não se serializa (pickle levanta `TypeError`), não aceita subclasse e só sai de `chave_da_conta` (construtor direto levanta `TypeError`). |
+| `cifrar(chave, dado, *, associado=b"")` | Código de produção sempre passa `associado`; o padrão vazio existe porque o contrato dos testes de aceite chama `cifrar(chave, dado)`. AES-256-GCM com nonce aleatório de 96 bits por cifragem; conta e `associado` (por exemplo tabela, linha e campo) no dado associado. Formato `versão (1) + nonce (12) + cifrado com etiqueta (16)`, gravado em coluna `bytea`. |
 | `decifrar(chave, cifrado, *, associado=b"")` | Só abre com a chave da conta e o mesmo `associado`; qualquer falha (outra conta, outro contexto, byte alterado, truncado, vazio, versão desconhecida) levanta `CifraIlegivel`, sem texto parcial. |
 | `chave_do_indice(chave, *, versao=1)` | Chave do índice cego da conta (32 bytes), por HKDF-SHA256 com finalidade, versão e conta; vai para `contracts.privacidade.indice_cego` com a mesma `versao`. Versão de 1 a 65535. |
 
@@ -41,6 +41,24 @@ A chave da conta nunca é usada direto: a chave do dado e a do índice saem dela
 finalidades diferentes. Apagar a chave do cofre (`apagar`) torna ilegível tudo o que foi cifrado
 com ela, inclusive nos backups do banco; criar outra chave para a mesma conta não abre o dado
 antigo (ADR-11). Mensagens de exceção nunca trazem dado, chave nem cifrado.
+
+Chave crua nunca fica em variável local de quadro que pode levantar exceção: a mestra vira um
+objeto AES-GCM e é apagada da função logo na entrada, o material da conta fica num `_Segredo`
+opaco (`__slots__`, `repr` sem material, sem pickle nem subclasse) e as chaves de dado ficam em
+objetos AES-GCM. O teste `tests/test_cifra_revisao.py` confere com `capture_locals=True`. Mesmo
+assim, o `bootstrap/` **não pode** ligar captura de variáveis locais em traceback (Sentry,
+`capture_locals`, depurador remoto, `faulthandler` com locais, log com `stack_info` e locais): a
+chave da conta derivada e o dado decifrado passam por variáveis locais de quem chama.
+
+Limites e pendências:
+
+- **Cifragens por chave:** com nonce aleatório de 96 bits, no máximo 2^32 cifragens por chave de
+  dado (NIST SP 800-38D, 8.3). A chave de dado é uma por conta; a rotação da chave da conta antes
+  desse volume é tarefa futura.
+- **Rotação da chave mestra:** ainda não existe. O embrulho não leva identificador da mestra, então
+  trocar a mestra exige reembrulhar todas as chaves de uma vez; acrescentar o identificador e a
+  rotação gradual fica como issue futura.
+- **Chave de retenção legal (ADR-39):** separada da chave da conta, é tarefa futura.
 
 ## Migrations (`migrations/core/`)
 
@@ -83,7 +101,9 @@ Cada coluna leva `COMMENT ON COLUMN ... IS 'classe:<classe>'` com uma das cinco 
 `colunas_sem_classe` é a fonte única dessa leitura (ADR-37): cifra, redação de log, exportação e
 exclusão leem dela. Os testes de `core/organizacao/tests/test_rls_catalogo.py` e
 `core/organizacao/tests/test_classe_de_dado.py` varrem todo o schema `core`, inclusive views. Coluna
-pessoal guarda só cifrado (`bytea`) ou índice cego (`v<n>:<64 hex>`, classe `pessoal`).
+pessoal guarda só cifrado (`bytea`) ou índice cego (`v<n>:<64 hex>`, classe `pessoal`). Atenção:
+a varredura lê cada partição como tabela (`relkind` `r`), então partição sem comentário em cada
+coluna reprova; a migration que criar tabela particionada comenta as colunas de cada partição.
 
 ## Testes
 

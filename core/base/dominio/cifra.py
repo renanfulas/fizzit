@@ -22,7 +22,7 @@ Mensagens de exceção nunca trazem dado, chave nem cifrado.
 from __future__ import annotations
 
 import os
-from typing import NoReturn, Protocol
+from typing import NoReturn, Protocol, final
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
@@ -51,16 +51,20 @@ class CofreDeChaves(Protocol):
     """Onde a chave de cada conta fica, já embrulhada pela chave mestra.
 
     Em produção é o cofre de segredos, num adaptador do `bootstrap/` (tarefa futura); nos testes,
-    um dicionário. O adaptador real deve gravar só se a conta ainda não tem chave (criação
-    condicional): sobrescrever a chave de uma conta torna ilegível o que já foi cifrado com ela.
+    um dicionário. A gravação é condicional (compare-and-set): sobrescrever a chave de uma conta
+    tornaria ilegível o que já foi cifrado com ela.
     """
 
     def ler(self, conta: str) -> bytes | None:
         """Chave embrulhada da conta, ou `None` se não existe ou foi apagada."""
         ...
 
-    def gravar(self, conta: str, embrulhada: bytes) -> None:
-        """Guarda a chave embrulhada da conta."""
+    def gravar_se_ausente(self, conta: str, embrulhada: bytes) -> bool:
+        """Grava só se a conta não tem chave, de forma atômica; `False` se já tinha.
+
+        O adaptador real usa a operação condicional do cofre (ou `INSERT ... ON CONFLICT DO
+        NOTHING`, se o cofre for uma tabela); ler e depois gravar não basta.
+        """
         ...
 
     def apagar(self, conta: str) -> None:
@@ -94,20 +98,55 @@ def _hkdf(material: bytes, info: bytes) -> bytes:
     )
 
 
+@final
+class _Segredo:
+    """Bytes de chave, opacos: `repr` sem material, sem pickle e sem subclasse.
+
+    Chave crua nunca fica em variável local de quadro que possa levantar exceção: um traceback com
+    `capture_locals` mostraria o `repr` dos `bytes`.
+    """
+
+    __slots__ = ("_valor",)
+
+    def __init__(self, valor: bytes) -> None:
+        self._valor = bytes(valor)
+
+    def __len__(self) -> int:
+        return len(self._valor)
+
+    def __repr__(self) -> str:
+        return "<segredo>"
+
+    __str__ = __repr__
+
+    def __reduce__(self) -> NoReturn:
+        raise TypeError("segredo não se serializa")
+
+    def __init_subclass__(cls, **kwargs: object) -> NoReturn:
+        raise TypeError("segredo não aceita subclasse")
+
+
+_FABRICA = object()
+
+
+@final
 class ChaveDaConta:
     """Chave da conta, opaca. `repr` e `str` mostram só a conta, nunca o material.
 
-    Sai de `chave_da_conta`; não se serializa (pickle) para não parar em fila, cache ou log.
+    Sai só de `chave_da_conta`: o construtor não é público, a classe não aceita subclasse e não se
+    serializa (pickle) para não parar em fila, cache ou log.
     """
 
     __slots__ = ("_conta", "_dado", "_material")
 
-    def __init__(self, conta: str, material: bytes) -> None:
+    def __init__(self, conta: str, material: _Segredo, *, _fabrica: object = None) -> None:
+        if _fabrica is not _FABRICA or type(material) is not _Segredo:
+            raise TypeError("ChaveDaConta sai só de core.base.api.chave_da_conta")
         if len(material) != TAMANHO_DA_CHAVE:
             raise CifraIlegivel("chave da conta com tamanho inválido")
         self._conta = validar_conta(conta)
-        self._material = bytes(material)
-        self._dado = _hkdf(self._material, _INFO_DADO)
+        self._material = material
+        self._dado = AESGCM(_hkdf(material._valor, _INFO_DADO))
 
     @property
     def conta(self) -> str:
@@ -121,26 +160,34 @@ class ChaveDaConta:
     def __reduce__(self) -> NoReturn:
         raise TypeError("ChaveDaConta não se serializa")
 
+    def __init_subclass__(cls, **kwargs: object) -> NoReturn:
+        raise TypeError("ChaveDaConta não aceita subclasse")
 
-def _conferir_mestra(mestra: bytes) -> bytes:
+
+def _nova_chave(conta: str, material: _Segredo) -> ChaveDaConta:
+    return ChaveDaConta(conta, material, _fabrica=_FABRICA)
+
+
+def _aead_da_mestra(mestra: object) -> AESGCM | None:
+    """AES-GCM da mestra, ou `None` se ela não tem 32 bytes (quem chama levanta, sem a mestra)."""
     if not isinstance(mestra, bytes) or len(mestra) != TAMANHO_DA_CHAVE:
-        raise ChaveMestraInvalida(f"a chave mestra precisa de {TAMANHO_DA_CHAVE} bytes")
-    return mestra
+        return None
+    return AESGCM(mestra)
 
 
-def _selar(chave: bytes, dado: bytes, associado: bytes) -> bytes:
+def _selar(aead: AESGCM, dado: bytes, associado: bytes) -> bytes:
     nonce = os.urandom(_NONCE)
-    return _VERSAO + nonce + AESGCM(chave).encrypt(nonce, dado, associado)
+    return _VERSAO + nonce + aead.encrypt(nonce, dado, associado)
 
 
-def _abrir(chave: bytes, cifrado: bytes, associado: bytes) -> bytes:
-    if len(cifrado) < _MINIMO_CIFRADO or cifrado[:1] != _VERSAO:
-        raise CifraIlegivel("cifrado fora do formato")
-    nonce, corpo = cifrado[1 : 1 + _NONCE], cifrado[1 + _NONCE :]
-    try:
-        return AESGCM(chave).decrypt(nonce, corpo, associado)
-    except InvalidTag:
-        raise CifraIlegivel("cifrado não abre com esta chave") from None
+def _abrir(aead: AESGCM, cifrado: bytes, associado: bytes) -> bytes:
+    """Abre ou levanta `CifraIlegivel`; nenhuma chave em variável local deste quadro."""
+    if len(cifrado) >= _MINIMO_CIFRADO and cifrado[:1] == _VERSAO:
+        try:
+            return aead.decrypt(cifrado[1 : 1 + _NONCE], cifrado[1 + _NONCE :], associado)
+        except InvalidTag:
+            pass
+    raise CifraIlegivel("cifrado não abre com esta chave")
 
 
 def _aad_do_embrulho(conta: str) -> bytes:
@@ -148,18 +195,20 @@ def _aad_do_embrulho(conta: str) -> bytes:
 
 
 def criar_chave_da_conta(cofre: CofreDeChaves, mestra: bytes, conta: str) -> None:
-    """Sorteia a chave da conta, embrulha com a mestra e grava no cofre.
+    """Sorteia a chave da conta, embrulha com a mestra e grava no cofre se a conta não tem chave.
 
-    Se a conta já tem chave, levanta `ChaveJaExiste` sem sobrescrever. Depois de gravar, relê:
-    se outra chave foi gravada ao mesmo tempo, também levanta `ChaveJaExiste`.
+    Se a conta já tem chave (inclusive gravada por outro processo entre a leitura e a gravação),
+    levanta `ChaveJaExiste` sem sobrescrever. Mestra sem 32 bytes: `ChaveMestraInvalida`.
     """
+    aead = _aead_da_mestra(mestra)
+    del mestra
     conta = validar_conta(conta)
-    _conferir_mestra(mestra)
+    if aead is None:
+        raise ChaveMestraInvalida(f"a chave mestra precisa de {TAMANHO_DA_CHAVE} bytes")
     if cofre.ler(conta) is not None:
         raise ChaveJaExiste("a conta já tem chave")
-    embrulhada = _selar(mestra, os.urandom(TAMANHO_DA_CHAVE), _aad_do_embrulho(conta))
-    cofre.gravar(conta, embrulhada)
-    if cofre.ler(conta) != embrulhada:
+    embrulhada = _selar(aead, os.urandom(TAMANHO_DA_CHAVE), _aad_do_embrulho(conta))
+    if not cofre.gravar_se_ausente(conta, embrulhada):
         raise ChaveJaExiste("outra chave foi gravada para a conta ao mesmo tempo")
 
 
@@ -169,13 +218,16 @@ def chave_da_conta(cofre: CofreDeChaves, mestra: bytes, conta: str) -> ChaveDaCo
     Sem chave no cofre levanta `ChaveDaContaAusente`; mestra errada ou embrulho de outra conta
     levantam `CifraIlegivel`.
     """
+    aead = _aead_da_mestra(mestra)
+    del mestra
     conta = validar_conta(conta)
-    _conferir_mestra(mestra)
+    if aead is None:
+        raise ChaveMestraInvalida(f"a chave mestra precisa de {TAMANHO_DA_CHAVE} bytes")
     embrulhada = cofre.ler(conta)
     if embrulhada is None:
         raise ChaveDaContaAusente("a conta não tem chave no cofre")
-    material = _abrir(mestra, bytes(embrulhada), _aad_do_embrulho(conta))
-    return ChaveDaConta(conta, material)
+    material = _Segredo(_abrir(aead, bytes(embrulhada), _aad_do_embrulho(conta)))
+    return _nova_chave(conta, material)
 
 
 def _aad_do_dado(chave: ChaveDaConta, associado: bytes) -> bytes:
@@ -186,6 +238,7 @@ def cifrar(chave: ChaveDaConta, dado: bytes, *, associado: bytes = b"") -> bytes
     """Cifra `dado` com a chave da conta (AES-GCM, nonce aleatório); resultado vai em `bytea`.
 
     `associado` liga o cifrado a um contexto (tabela, linha, coluna): `decifrar` precisa do mesmo.
+    Código de produção sempre passa `associado`; o padrão vazio existe pelo contrato dos aceites.
     """
     return _selar(chave._dado, bytes(dado), _aad_do_dado(chave, bytes(associado)))
 
@@ -207,4 +260,4 @@ def chave_do_indice(chave: ChaveDaConta, *, versao: int = 1) -> bytes:
     if isinstance(versao, bool) or not 1 <= versao <= _VERSAO_MAXIMA_DO_INDICE:
         raise ValueError(f"versão do índice vai de 1 a {_VERSAO_MAXIMA_DO_INDICE}")
     info = _SEPARADOR.join((_INFO_INDICE, versao.to_bytes(2, "big"), chave.conta.encode()))
-    return _hkdf(chave._material, info)
+    return _hkdf(chave._material._valor, info)
