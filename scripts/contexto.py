@@ -24,7 +24,9 @@ semelhança de texto: regra obrigatória entra mesmo sem palavra em comum com a 
 from __future__ import annotations
 
 import argparse
+import json
 import re
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -492,12 +494,59 @@ def verificar() -> list[str]:
     return erros
 
 
+def indicios_github(cartao: Cartao) -> list[str]:
+    """Retorna PRs potencialmente relacionados; nunca determina conclusão da tarefa."""
+    try:
+        processo = subprocess.run(
+            ["gh", "-R", "renanfulas/fizzit", "pr", "list", "--state", "all",
+             "--limit", "300", "--json", "number,title,state,headRefName,url"],
+            cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", timeout=15, check=True,
+        )
+        prs = json.loads(processo.stdout)
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as erro:
+        return [f"GitHub indisponível: {erro}"]
+    identificador = re.compile(rf"(?<![A-Za-z0-9]){re.escape(cartao.id)}(?![A-Za-z0-9])", re.I)
+    relacionados = [pr for pr in prs if identificador.search(pr.get("title", ""))
+                    or identificador.search(pr.get("headRefName", ""))]
+    if not relacionados:
+        return ["nenhum PR relacionado encontrado (indício incompleto; "
+                "não prova ausência de trabalho)"]
+    return [f"PR #{pr['number']} · {pr['state']} · {pr['title']} · {pr['url']}"
+            for pr in relacionados]
+
+
+def situacao(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao]) -> list[str]:
+    """Semáforo de autorização; seção 7 é tratada como bloqueio documental explícito."""
+    erros = validar(cartao, todos, todas)
+    motivos = [f"cartão inválido: {erro}" for erro in erros]
+    motivos.extend(bloqueios(cartao, todos))
+    guia = GUIA.read_text(encoding="utf-8")
+    termos = {cartao.id, *cartao.dados.get("depende_de", []),
+              *cartao.dados.get("adrs", [])}
+    for linha in linhas_de_tabela(secao_por_prefixo(guia, "## 7. ")):
+        conteudo = " ".join(linha)
+        if not any(re.search(rf"(?<![A-Za-z0-9]){re.escape(t)}(?![A-Za-z0-9])", conteudo)
+                   for t in termos):
+            continue
+        citadas = [f"ADR-{int(numero):02d}" for numero in ADR.findall(conteudo)]
+        aceitas = [adr for adr in citadas if adr in todas
+                   and todas[vigente(adr, todas)].status.startswith("Aceita")]
+        if aceitas:
+            motivos.append("inconsistência documental: seção 7 ainda bloqueia a tarefa, embora "
+                           f"{', '.join(aceitas)} esteja aceita")
+        else:
+            motivos.append(f"ponto em aberto da seção 7: {conteudo}")
+    return list(dict.fromkeys(motivos))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("tarefa", nargs="?", help="id do cartão, por exemplo C0.4a")
     parser.add_argument("--listar", action="store_true")
     parser.add_argument("--verificar", action="store_true")
+    parser.add_argument("--situacao", action="store_true", help="mostra bloqueios e indícios de PR")
+    parser.add_argument("--github", action="store_true", help="consulta PRs como indício opcional")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -514,6 +563,22 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"BLOQUEADO: {cartao.id}: {motivo}; prévia sem essa decisão futura.")
         return 1 if erros else 0
     todos = cartoes()
+    if args.situacao:
+        if not args.tarefa:
+            parser.error("--situacao exige o ID do cartão")
+        if args.tarefa not in todos:
+            print(f"ERRO: não há cartão {args.tarefa} em docs/equipes/tarefas/", file=sys.stderr)
+            return 1
+        cartao = todos[args.tarefa]
+        motivos = situacao(cartao, todos, decisoes())
+        print(f"{cartao.id}: {'BLOQUEADA' if motivos else 'LIBERADA'}")
+        for motivo in motivos:
+            print(f"- {motivo}")
+        if args.github:
+            print("Indícios de PR (não são critério de conclusão da tarefa):")
+            for indicio in indicios_github(cartao):
+                print(f"- {indicio}")
+        return 3 if motivos else 0
     if args.listar or not args.tarefa:
         for cartao in todos.values():
             d = cartao.dados

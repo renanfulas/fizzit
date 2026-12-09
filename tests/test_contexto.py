@@ -6,6 +6,7 @@ vigentes não podem sumir para caber no orçamento nem deixar tarefa incompleta 
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -207,6 +208,62 @@ def test_cli_distingue_catalogo_valido_de_pacote_executavel_bloqueado(
     captura = capsys.readouterr()
     assert captura.out == ""
     assert "D0.1" in captura.err
+
+
+def test_situacao_distingue_inconsistencia_de_ponto_aberto(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cartao = contexto.Cartao(cartao_minimo(id="X0.4", adrs=["ADR-96"]), tmp_path / "X0.4.yaml")
+    todas = {"ADR-96": contexto.Decisao(96, "Aceita", "Chatwoot escolhido.")}
+    guia = tmp_path / "arquitetura.md"
+    guia.write_text(
+        "## 7. Pontos em aberto\n\n| Ponto | Situação | Bloqueia |\n| --- | --- | --- |\n"
+        "| Canal | ADR-96 aceita | X0.4; canal |\n| Outro | ADR-30 proposta | licença |\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(contexto, "GUIA", guia)
+    monkeypatch.setattr(contexto, "validar", lambda *_: [])
+    assert "inconsistência documental" in contexto.situacao(cartao, {cartao.id: cartao}, todas)[0]
+
+    cartao.dados["id"] = "LIC.1"
+    cartao.dados["adrs"] = ["ADR-30"]
+    todas["ADR-30"] = contexto.Decisao(30, "Proposta", "Licença pendente.")
+    assert any("ponto em aberto" in motivo for motivo in
+               contexto.situacao(cartao, {cartao.id: cartao}, todas))
+
+
+def test_situacao_cli_nao_declara_conclusao_por_pr_merged(
+    dependencias_de_decisao: dict[str, contexto.Cartao],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    todos = dependencias_de_decisao
+    todos["T0.1"].dados["depende_de"] = []
+    monkeypatch.setattr(contexto, "situacao", lambda *_: [])
+    monkeypatch.setattr(contexto, "indicios_github", lambda *_: ["PR #4 · MERGED · teste"])
+    assert contexto.main(["--situacao", "T0.1", "--github"]) == 0
+    saida = capsys.readouterr().out
+    assert "PR #4 · MERGED" in saida
+    assert "tarefa concluída" not in saida.lower()
+
+
+def test_consulta_github_fixa_repo_e_diretorio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cartao = contexto.Cartao(cartao_minimo(), tmp_path / "T0.1.yaml")
+    monkeypatch.setattr(contexto, "RAIZ", tmp_path)
+    chamada: dict[str, Any] = {}
+
+    def run(*args: Any, **kwargs: Any) -> Any:
+        chamada.update(args=args, kwargs=kwargs)
+        payload = '[{"number":4,"title":"T0.1","state":"MERGED",'
+        payload += '"headRefName":"x","url":"u"}]'
+        return subprocess.CompletedProcess(args[0], 0, payload, "")
+
+    monkeypatch.setattr("contexto.subprocess.run", run)
+    assert contexto.indicios_github(cartao)[0].startswith("PR #4")
+    assert "renanfulas/fizzit" in chamada["args"][0]
+    assert chamada["kwargs"]["cwd"] == tmp_path
 
 
 @pytest.mark.parametrize(
