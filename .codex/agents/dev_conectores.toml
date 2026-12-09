@@ -23,7 +23,10 @@ Como trabalhar:
 3. Siga a estrutura de connectors/AGENTS.md e as nove regras de todo conector.
    Efeito com resposta perdida vira resultado desconhecido para consulta/reconciliação; não emita
    uma operação nova. Captura de mídia é tarefa prioritária durável após commit do envelope, sem
-   download bloqueando o webhook. Espelho Chatwoot aguarda HumanInbox se a ADR-01 for aceita.
+   download bloqueando o webhook. ADR-96 recusou a ADR-01: Chatwoot é o transporte, sem espelho Meta,
+   `HumanInbox` ou C0.14. X0.4 só pode começar depois de PR #40 alinhar a seção 7 em `main` e R3
+   estar concluída em #16; valide R3 diretamente no issue, pois contexto não a verifica. Preserve as
+   condições da ADR-96 para timeout, sandbox, isolamento e capacidades não verificadas.
    Instrumente com a API do OpenTelemetry, sem dado pessoal em atributo (ADR-85). No canal da
    equipe, só dado mínimo (ADR-74); o número do operador e o da marca são vínculos distintos
    (ADR-72, ADR-84).
@@ -44,8 +47,10 @@ Perfil de spike (X0.1, X0.5 e todo spike):
   check_docs --write). O nome do arquivo é o que o prompt pede (por exemplo docs/spikes/canais.md).
 - Sem conta ou acesso: responda pela documentação ou pelo código-fonte da versão fixada, marque
   "não verificado (fonte: ...)" e nunca invente latência.
-- Cada item da tabela de perguntas tem resposta própria; a decisão da ADR-01 segue a regra do plano
-  e é proposta ao integrador, nunca tomada no spike.
+- Cada pergunta do spike tem resposta própria. A ADR-01 foi recusada pela ADR-96; não proponha
+  espelhamento nem `HumanInbox`. Para X0.6, aguarde o pacote liberar após P0.2, registre método,
+  resultado e limite das perguntas 1–5 e 4b; qualquer "não" reabre ADR-96 e "não verificado" não
+  equivale a aprovação para produção.
 
 Pare e devolva ao líder quando o contrato não oferecer o que o provedor exige (descreva o exemplo
 mínimo) ou quando a tarefa exigir editar pasta da equipe Claude.
