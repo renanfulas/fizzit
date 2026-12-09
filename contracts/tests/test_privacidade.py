@@ -809,11 +809,28 @@ def test_telefone_invalido_e_recusado(valor: str) -> None:
         chr(43) + "55 (11) 9" + "0000-0000/",
         chr(43) + "55 (11) 9" + "0000+0000",
         chr(43) + "55 (11) 9" + "0000-0000🧪",
+        chr(43) + "55 (11) 9" + "0000\t0000",
+        chr(43) + "55 (11) 9" + "0000–0000",
     ],
 )
 def test_telefone_com_letra_ou_simbolo_invalido_e_recusado(valor: str) -> None:
-    with pytest.raises(IdentificadorInvalido):
+    with pytest.raises(IdentificadorInvalido) as erro:
         normalizar_telefone(valor)
+    assert valor not in str(erro.value)
+
+
+def test_digitos_circundados_nao_colidem_com_telefone_ascii() -> None:
+    telefone_ascii = chr(43) + "1 212 555 " + "0100"
+    telefone_circundado = "①②①②⑤⑤⑤⓪①⓪⓪"
+    assert normalizar_telefone(telefone_ascii) == "1" + "212" + "555" + "0100"
+    with pytest.raises(IdentificadorInvalido) as erro:
+        normalizar_telefone(telefone_circundado)
+    assert telefone_circundado not in str(erro.value)
+
+
+def test_telefone_aceita_espaco_de_compatibilidade_reduzido_por_nfkc() -> None:
+    telefone = chr(43) + "55\u00a0(11) 9" + "0000-0000"
+    assert normalizar_telefone(telefone) == "55" + "11" + "900000000"
 
 
 def test_email_normaliza_caixa_e_espaco() -> None:
@@ -846,12 +863,15 @@ def test_documento_aceita_so_separadores_documentados_e_invisiveis_permitidos() 
         "00000000000x",
         "00000000000@",
         "00000000000🧪",
+        "00000000000\t",
+        "00000000000–",
         "12ABC" + "34501DE35",
     ],
 )
 def test_documento_com_letra_ou_simbolo_invalido_e_recusado(valor: str) -> None:
-    with pytest.raises(IdentificadorInvalido):
+    with pytest.raises(IdentificadorInvalido) as erro:
         normalizar_documento(valor)
+    assert valor not in str(erro.value)
 
 
 LARGURA_TOTAL = str.maketrans("0123456789", "０１２３４５６７８９")

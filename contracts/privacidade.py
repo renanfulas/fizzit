@@ -180,20 +180,28 @@ def _digitos_ascii(valor: str, *, separadores: frozenset[str]) -> str:
     for caractere in valor:
         if caractere.isdecimal():
             digitos.append(str(unicodedata.decimal(caractere)))
-        elif (
-            caractere not in separadores
-            and not caractere.isspace()
-            and unicodedata.category(caractere) != "Pd"
-        ):
+        elif caractere != " " and caractere not in separadores:
             raise IdentificadorInvalido("identificador contém caractere fora do formato")
     return "".join(digitos)
+
+
+def _nfkc_sem_digitos_de_compatibilidade(valor: str) -> str:
+    """Aplica NFKC sem converter símbolos numéricos em dígitos decimais."""
+    for caractere in valor:
+        if not caractere.isdecimal() and any(
+            normalizado.isdecimal() for normalizado in unicodedata.normalize("NFKC", caractere)
+        ):
+            raise IdentificadorInvalido("identificador contém caractere fora do formato")
+    return unicodedata.normalize("NFKC", valor)
 
 
 def normalizar_telefone(valor: str) -> str:
     """Só dígitos ASCII com código do país (``5511...``).
 
-    Dígitos Unicode (largura total, árabe-índicos) viram ASCII; espaços, parênteses e traços são
-    separadores. Letras e símbolos fora do formato são recusados, nunca descartados. Com ``+``
+    Dígitos decimais Unicode (largura total, árabe-índicos) viram ASCII; espaços ASCII, parênteses
+    e hífen são separadores. NFKC também aceita pontuação compatível que vira esses separadores,
+    mas dígitos circundados/superscritos não viram dígitos. Letras, outros espaços e símbolos são
+    recusados, nunca descartados. Com ``+``
     explícito, o número já é internacional: nunca ganha ``55`` (7 a 15 dígitos, sem começar por 0).
     Sem ``+``: o prefixo
     ``00`` sai; um único ``0`` de tronco do formato nacional brasileiro (``(011) 9XXXX-XXXX``) sai
@@ -201,7 +209,7 @@ def normalizar_telefone(valor: str) -> str:
     Ambíguo e não tratado: ``00`` seguido de 10 ou 11 dígitos é lido como nacional (número
     estrangeiro curto precisa do ``+``), e código de operadora (``0 XX 11 …``) não é removido.
     """
-    texto = unicodedata.normalize("NFKC", _sem_invisiveis(valor)).strip()
+    texto = _nfkc_sem_digitos_de_compatibilidade(_sem_invisiveis(valor)).strip(" ")
     internacional = texto.startswith("+")
     if internacional:
         texto = texto[1:]
@@ -248,8 +256,9 @@ def normalizar_email(valor: str) -> str:
 def normalizar_documento(valor: str) -> str:
     """CPF (11 dígitos) ou CNPJ numérico (14), sem pontuação.
 
-    Aceita as máscaras documentadas com ponto, barra, hífen e espaços. Dígitos decimais Unicode
-    viram ASCII; letras, sinais e demais símbolos são recusados em vez de descartados. CNPJ
+    Aceita as máscaras documentadas com ponto, barra, hífen ASCII e espaços ASCII. Dígitos
+    decimais Unicode viram ASCII; letras, sinais, outros espaços e demais símbolos são recusados
+    em vez de descartados. CNPJ
     alfanumérico não faz parte da normalização do índice cego v1.
     """
     texto = _sem_invisiveis(valor)
