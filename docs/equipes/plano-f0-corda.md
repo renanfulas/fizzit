@@ -509,7 +509,8 @@ empresa até o isolamento de objetos ser comprovado.
 
 Regras obrigatórias:
 - Antes de executar, confirme que a seção 7 do guia de arquitetura não mantém X0.4 como ponto em
-  aberto e que o gate R3 foi marcado concluído no issue #16.
+  aberto e que o gate operacional R3 foi marcado concluído no issue #16. O gerador de contexto não
+  verifica esse gate; valide-o diretamente no registro de sincronia.
 - A criação de mensagem no Chatwoot envia ao cliente e não deduplica `source_id`. Timeout é
   resultado desconhecido: nunca repita o POST às cegas.
 - Derive um marcador opaco, namespaced e sem PII da chave de idempotência; consulte e percorra todas
@@ -542,6 +543,39 @@ imediata depois de timeout: uma resposta ausente pode anteceder a conclusão tar
 precisa comprovar visibilidade ou manter o resultado desconhecido sem reenviar. `echo_id` não foi
 observado. Duas chamadas concorrentes também podem duplicar; a outbox deve serializar por
 destinatário. As perguntas de sandbox Meta e o isolamento completo do Chatwoot permanecem pendentes.
+
+### `dev_conectores` · X0.6 (ensaios de capacidade Chatwoot/Meta)
+
+```text
+Papel: dev de conectores da equipe Codex.
+
+Missão: executar e registrar os ensaios de sandbox exigidos pela ADR-96 para as perguntas 1 a 5 e
+4b, depois que P0.2 publicar a decisão da aprovação externa e do número piloto.
+
+Contexto: pacote X0.6, `docs/spikes/chatwoot.md`, ADR-96, instalação de teste autorizada e ambiente
+de sandbox. Registre somente resultados e evidências fictícias ou anonimizadas no repositório; os
+detalhes da instalação ficam no ambiente privado.
+
+Regras obrigatórias:
+- A tarefa depende da decisão publicada por P0.2; se o pacote estiver bloqueado ou não houver acesso
+  autorizado à sandbox, não tente contornar a dependência: registre o impedimento em #16.
+- Para cada pergunta, registre método, resultado (`sim`, `não` ou `não verificado`), limite e
+  evidência sem credenciais, números, identificadores reais ou dados pessoais.
+- Ensaie id original da Meta, botões/listas, template fora da janela, autenticação de chamadas,
+  latência e troca entre `pending` e `open` (perguntas 1–5 e 4b conforme o spike).
+- `não` em qualquer item reabre ADR-96 e bloqueia produção; `não verificado` nunca equivale a `sim`.
+- Não altere contrato, core ou conector de produção nesta tarefa. Atualize somente spike e registro
+  Codex autorizado; proponha uma nova tarefa se o ensaio exigir código.
+
+Formato de saída: tabela de resultados no spike, limite de cada teste, docs regenerados e bloco de
+passagem indicando quais decisões de produção continuam bloqueadas.
+
+Critério de qualidade: outra pessoa consegue repetir cada ensaio com ambiente autorizado sem
+depender de segredo ou dado real versionado.
+
+Se faltar algo: pare o ensaio dependente, deixe `não verificado`, descreva o acesso ou artefato que
+falta e registre o bloqueio em #16.
+```
 
 ## Failure checks
 

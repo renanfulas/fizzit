@@ -33,10 +33,10 @@ comandos:
   - python scripts/check_docs.py --write
   - python scripts/check_docs.py
 pare_se:
-  - R3 ainda não foi marcado concluído no issue de sincronia #16; este gate exige X0.1 a X0.3 e X0.5 em main e prompts de testes atualizados
+  - Gate operacional R3 ainda não foi marcado concluído no issue de sincronia #16; confirme X0.1 a X0.3 e X0.5 em main e prompts de testes atualizados
   - A seção 7 do guia de arquitetura continua listando X0.4 como ponto em aberto; aguarde a equipe dona alinhar a ADR-96 antes da execução
   - O contrato ChannelTransport ou o fake não permitem idempotência persistente sem mudança de contracts/ (abra pedido para Claude)
   - A API ou a implantação não provam busca paginada completa e visibilidade do marcador após resultado desconhecido; não faça retry cego
   - A outbox não serializa as chamadas ao Chatwoot para o mesmo destinatário (ADR-79); não dependa apenas de lock em memória
   - Uma regra depende de evento ou capacidade não verificada na sandbox; documente a lacuna e não marque como implementada
-  - O pacote gerado por scripts/contexto.py sinaliza dependência incompleta ou decisão ausente
+  - O pacote gerado por scripts/contexto.py não foi gerado integralmente ou sinaliza decisão obrigatória ausente

@@ -1,0 +1,30 @@
+id: X0.6
+titulo: "Ensaios de capacidade do transporte Chatwoot com sandbox Meta"
+onda: 3
+equipe: codex
+agente: dev_conectores
+modelo: padrao
+risco: alto
+depende_de: [P0.2, X0.1, X0.2, X0.5]
+requer_decisoes_de: [P0.2]
+prompt: "`dev_conectores` · X0.6 (ensaios de capacidade Chatwoot/Meta)"
+anexos: ["### Regras comuns da onda 3"]
+pode_editar:
+  - docs/spikes/chatwoot.md
+  - docs/equipes/
+adrs: [ADR-07, ADR-72, ADR-84, ADR-96]
+guia: ["Fazer spike de um provedor"]
+aceite:
+  - Perguntas 1 a 5 e 4b da ADR-96 têm método, resultado sim/não/não verificado, limite e evidência sem dados sensíveis
+  - Acesso autorizado à sandbox e dados privados não são registrados no repositório
+  - Qualquer resultado não reabre ADR-96 e bloqueia produção; não verificado não é tratado como aprovação
+  - docs/MAPA.md e docs/arquitetura/README.md são regenerados e a documentação do spike acompanha os resultados
+comandos:
+  - python scripts/contexto.py X0.6
+  - python scripts/check_docs.py --write
+  - python scripts/check_docs.py
+pare_se:
+  - P0.2 ainda não publicou a decisão de aprovação externa e número piloto (o pacote permanece bloqueado)
+  - Não há acesso autorizado à sandbox ou método de teste reproduzível
+  - Uma pergunta produz não ou depende de dado pessoal, segredo ou identificador real no repositório
+  - Um teste exigir alteração de conector, contrato ou core
