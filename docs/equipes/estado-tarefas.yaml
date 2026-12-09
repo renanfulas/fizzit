@@ -20,3 +20,9 @@ tarefas:
     evidencias:
       - "docs/MAPA.md: decisão de dados C0.13 concluída"
       - "docs/equipes/tarefas/C0.13.yaml: ADR-94 consta em decisoes_produzidas"
+  X0.5:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "docs/equipes/divisao-por-fase.md: estado da onda 1 Codex registra X0.5 como concluído"
+      - "docs/spikes/canais.md: matriz cobre WhatsApp, API genérica, site e Instagram; grupos, coexistência e onboarding antes/depois de Tech Provider, com limites não verificados identificados"
