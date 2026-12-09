@@ -61,7 +61,8 @@ def test_gravacao_redige_credenciais_e_preserva_telefone_estruturado(tmp_path: P
     assert "senha-url" not in texto
     assert "chave" not in texto
     assert "usuario" not in texto
-    assert telefone_sintetico in texto
+    assert telefone_sintetico not in texto
+    assert '"phone": "<redigido>"' in texto
     assert "id-pessoal" in texto
     assert "<redigido>" in texto
 

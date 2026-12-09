@@ -8,6 +8,8 @@ consome cada chamada gravada uma única vez.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -104,14 +106,10 @@ _CHAVES_RESTRITAS_EXATAS = frozenset(
     {"x_auth", "x_session", "x_csrf", "session_id", "tax_id", "birth_date"}
 )
 _CHAVES_DE_NEGOCIO_PRESERVADAS = frozenset(
-    {"product_name", "file_name", "idempotency_key", "customer_id", "recipient_type", "token_type"}
+    {"id", "from", "to", "wa_id", "idempotency_key", "customer_id", "recipient_type", "token_type"}
 )
 _CHAVES_PII_ESTRUTURADAS = frozenset(
     {
-        "id",
-        "from",
-        "to",
-        "wa_id",
         "wamid",
         "phone",
         "telefone",
@@ -329,16 +327,13 @@ _DIGEST_RESPONSE = re.compile(
     r"(?i)(\bDigest\b[^\r\n]{0,256}?\bresponse\s*=\s*)"
     r"(?:\"[^\"\r\n]*\"|[^\s,;\r\n]+)"
 )
+_CABECALHO_COOKIE = re.compile(r"(?im)(?P<prefix>\b(?:cookie|set-cookie)\s*:)\s*[^\r\n]*")
 _DISPOSICAO_FORM_DATA = re.compile(r"(?i)\A\s*content-disposition\s*:\s*form-data\b")
 _TAMANHO_MAXIMO_JSON_EMBUTIDO = 1_000_000
 
 
-def sanitizar(valor: Any, *, chave: str = "") -> Any:
-    """Redige credenciais em estruturas e PII/cartões apenas em texto livre.
-
-    Identificadores e demais valores estruturados de payload são preservados para manter o
-    contrato do provedor e o replay; fixtures devem conter somente dados sintéticos.
-    """
+def sanitizar(valor: Any, *, chave: str = "", pai_chave: str = "") -> Any:
+    """Redige por chave sensível e conteúdo; preserva somente exceções explícitas de replay."""
     if chave and _chave_de_credencial(chave):
         return "<redigido>"
     if isinstance(valor, dict):
@@ -346,39 +341,59 @@ def sanitizar(valor: Any, *, chave: str = "") -> Any:
         resultado: dict[str, Any] = {}
         for chave_filha, valor_filho in valor.items():
             nome = str(chave_filha)
-            if _chave_de_credencial(nome):
+            if _excecao_replay(pai_chave, valor, nome):
+                resultado[nome] = valor_filho
+            elif (
+                pai_chave == "error" and _normalizar_chave(nome) == "code"
+            ) or _chave_de_credencial(nome):
                 resultado[nome] = "<redigido>"
             else:
-                texto_livre = _normalizar_chave(nome) in _CHAVES_TEXTO_LIVRE
-                resultado[nome] = _sanitizar_valor(valor_filho, chave=nome, texto_livre=texto_livre)
+                resultado[nome] = _sanitizar_valor(
+                    valor_filho, chave=nome, pai_chave=pai_chave, texto_livre=True
+                )
         return resultado
     if isinstance(valor, list):
         _rejeitar_pan_em_campo_estruturado(valor)
-        return [_sanitizar_valor(item, texto_livre=False) for item in valor]
+        return [_sanitizar_valor(item, texto_livre=True) for item in valor]
     if isinstance(valor, tuple):
         _rejeitar_pan_em_campo_estruturado(valor)
-        return [_sanitizar_valor(item, texto_livre=False) for item in valor]
+        return [_sanitizar_valor(item, texto_livre=True) for item in valor]
     return _sanitizar_valor(valor, chave=chave, texto_livre=True)
 
 
 def _chave_de_credencial(chave: str) -> bool:
-    """Distingue credenciais de identificadores pessoais estruturados."""
+    """Classifica credenciais e PII em nomes de chave compactos ou compostos."""
     normalizada = _normalizar_chave(chave)
-    if normalizada in _CHAVES_PII_ESTRUTURADAS or normalizada in _CHAVES_DE_NEGOCIO_PRESERVADAS:
+    if normalizada in _CHAVES_DE_NEGOCIO_PRESERVADAS:
         return False
-    return _chave_restrita(chave) or normalizada in _CHAVES_EXATAS_SENSIVEIS
+    return (
+        _chave_restrita(chave)
+        or normalizada in _CHAVES_EXATAS_SENSIVEIS
+        or normalizada in _CHAVES_PII_ESTRUTURADAS
+    )
+
+
+def _excecao_replay(pai_chave: str, pai: dict[Any, Any], chave: str) -> bool:
+    normalizada = _normalizar_chave(chave)
+    if normalizada in _CHAVES_DE_NEGOCIO_PRESERVADAS:
+        return True
+    if normalizada == "code" and pai_chave == "error":
+        valor = pai.get(chave)
+        return isinstance(valor, int) and not isinstance(valor, bool)
+    if normalizada == "name" and pai_chave == "template":
+        return True
+    return normalizada == "code" and pai_chave == "language"
 
 
 def _rejeitar_pan_em_campo_estruturado(valor: Any, *, chave: str = "") -> None:
     """Falha fechado se um PAN aparece num campo estrutural sem semântica de texto.
 
-    PANs textuais são redigidos. Identificadores pessoais conhecidos são preservados conforme
-    ADR-95; campos desconhecidos com PAN não podem ser persistidos nem classificados às cegas.
+    PANs textuais são redigidos; campos number e identification falham fechado. Campos
+    desconhecidos com PAN também não podem ser persistidos nem classificados às cegas.
     """
     normalizada = _normalizar_chave(chave)
     if chave and (
-        _chave_de_credencial(chave)
-        or normalizada in _CHAVES_PII_ESTRUTURADAS
+        (_chave_de_credencial(chave) and normalizada not in {"number", "identification"})
         or normalizada in _CHAVES_TEXTO_LIVRE
         or normalizada in _CHAVES_URL_ESTRUTURADAS
         or normalizada in _CHAVES_DE_NEGOCIO_PRESERVADAS
@@ -403,14 +418,16 @@ def _rejeitar_pan_em_campo_estruturado(valor: Any, *, chave: str = "") -> None:
         raise ValueError("cassete contém PAN em campo estruturado")
 
 
-def _sanitizar_valor(valor: Any, *, chave: str = "", texto_livre: bool) -> Any:
+def _sanitizar_valor(valor: Any, *, chave: str = "", pai_chave: str = "", texto_livre: bool) -> Any:
     """Sanitiza um escalar segundo o campo que o contém, sem perder tipos públicos."""
     if chave and _chave_de_credencial(chave):
         return "<redigido>"
     if isinstance(valor, dict):
-        return sanitizar(valor)
+        return sanitizar(valor, pai_chave=chave)
     if isinstance(valor, (list, tuple)):
-        return [_sanitizar_valor(item, texto_livre=texto_livre) for item in valor]
+        return [
+            _sanitizar_valor(item, pai_chave=pai_chave, texto_livre=texto_livre) for item in valor
+        ]
     if isinstance(valor, str):
         return _sanitizar_texto(valor, texto_livre=texto_livre)
     if (
@@ -425,10 +442,11 @@ def _sanitizar_valor(valor: Any, *, chave: str = "", texto_livre: bool) -> Any:
 
 
 def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
-    """Redige credenciais em toda string e PII/cartões somente quando é texto livre."""
+    """Redige credenciais, e-mails e telefones em qualquer string."""
     texto = _sanitizar_multipart(valor)
     texto = _sanitizar_json_embutido(texto)
     texto = _PORTADOR.sub(_sanitizar_portador, texto)
+    texto = _CABECALHO_COOKIE.sub(lambda match: f"{match.group('prefix')} <redigido>", texto)
     texto = _PROPRIEDADE_JSON_SENSIVEL.sub(
         lambda match: f'{match.group("chave")}"<redigido>"', texto
     )
@@ -436,23 +454,23 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
     texto = _TOKENS_SECRET.sub("<redigido>", texto)
     texto = _URL_EM_TEXTO.sub(_sanitizar_url_embutida, texto)
     texto = _ATRIBUICAO_SENSIVEL.sub(_sanitizar_atribuicao, texto)
+    texto = _EMAIL_CODIFICADO.sub("<redigido>", texto)
+    texto = _EMAIL.sub("<redigido>", texto)
+    texto = _TELEFONE.sub("<redigido>", texto)
+    texto = _TELEFONE_BR_COMPACTO.sub(_redigir_telefone_br, texto)
+    texto = _TELEFONE_SEM_MAIS_ROTULADO.sub(r"\g<rotulo><redigido>", texto)
     if texto_livre:
         texto = _WAMID.sub("<redigido>", texto)
         texto = redigir_cartoes(texto).replace("<cartao-redigido>", "<redigido>")
         texto = _redigir_documentos(texto)
         texto = _CEP_FORMATO.sub("<redigido>", texto)
         texto = _IPV4.sub("<redigido>", texto)
-        texto = _TELEFONE.sub("<redigido>", texto)
-        texto = _TELEFONE_BR_COMPACTO.sub(_redigir_telefone_br, texto)
-        texto = _TELEFONE_SEM_MAIS_ROTULADO.sub(r"\g<rotulo><redigido>", texto)
-        texto = _EMAIL_CODIFICADO.sub("<redigido>", texto)
-        texto = _EMAIL.sub("<redigido>", texto)
     return texto
 
 
 def _sanitizar_json_embutido(texto: str, *, profundidade: int = 0) -> str:
     """Sanitiza JSON inteiro, encapsulado ou precedido por texto dentro de uma string."""
-    if len(texto) > _TAMANHO_MAXIMO_JSON_EMBUTIDO:
+    if len(texto) > _TAMANHO_MAXIMO_JSON_EMBUTIDO or profundidade > 3:
         return "<redigido>"
     try:
         documento = json.loads(texto)
@@ -577,10 +595,17 @@ def _sanitizar_portador(encontro: re.Match[str]) -> str:
     token = encontro.group("token")
     prefixo = encontro.string[max(0, encontro.start() - 40) : encontro.start()]
     contexto_autorizacao = re.search(r"\bAuthorization\s+failed\s*:\s*$", prefixo, re.IGNORECASE)
+    basic_com_credenciais = False
+    if encontro.group("tipo").casefold() == "basic":
+        try:
+            basic_com_credenciais = b":" in base64.b64decode(token, validate=True)
+        except (ValueError, binascii.Error):
+            basic_com_credenciais = False
     parece_credencial = (
         len(token) >= 16
         or any(not char.isalpha() for char in token)
         or contexto_autorizacao is not None
+        or basic_com_credenciais
     )
     if parece_credencial:
         return f"{encontro.group('tipo')}{encontro.group('espaco')}<redigido>"
@@ -771,27 +796,6 @@ def _canonico(valor: Any) -> str:
     return json.dumps(valor, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
-def _marcadores_redacao(valor: Any) -> int:
-    """Conta marcadores em estruturas e representações percent-encoded de URL."""
-    if isinstance(valor, dict):
-        return sum(
-            _marcadores_redacao(chave) + _marcadores_redacao(item) for chave, item in valor.items()
-        )
-    if isinstance(valor, (list, tuple)):
-        return sum(_marcadores_redacao(item) for item in valor)
-    if not isinstance(valor, str):
-        return 0
-    texto = valor
-    total = 0
-    for _ in range(3):
-        total += texto.count("<redigido>")
-        decodificado = unquote(texto)
-        if decodificado == texto:
-            break
-        texto = decodificado
-    return total
-
-
 @dataclass(frozen=True, slots=True)
 class RespostaGravada:
     """Uma resposta gravada em sandbox, com request suficiente para casar no replay."""
@@ -841,7 +845,7 @@ class CasseteHTTP:
         for item in documento["respostas"]:
             original = RespostaGravada(**item)
             sanitizada = _sanitizar_resposta(original)
-            if _marcadores_redacao(asdict(sanitizada)) > _marcadores_redacao(asdict(original)):
+            if sanitizada != original:
                 raise ValueError("cassete contém dados que exigem sanitização")
             respostas.append(sanitizada)
         return cls(respostas)

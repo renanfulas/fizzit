@@ -21,7 +21,7 @@ etapas:
       - Redigir client_secret, refresh_token, pwd e passwd em form-urlencoded, atribuições compostas, JSON não parseável e multipart, encerrando parte apenas no boundary real.
       - Substituir por marcador o valor de qualquer tipo JSON sob uma chave sensível, incluindo listas, objetos, números e booleanos.
       - Preservar a redação de chaves sensíveis concatenadas em minúsculas (accessToken/authtoken/clientsecret/SECRETKEY).
-      - Redigir também fragmentos compactos de PII em chaves juntas ou plurais (fullname, phonenumber, emails, customers, cookies, authorizations), preservando chaves estruturadas exatas e exceções de negócio.
+      - Redigir fragmentos compactos de PII em chaves juntas ou plurais (fullname, phonenumber, emails, customers, cookies, authorizations), preservando somente a allowlist de replay definida no cartão.
       - Restringir `code` genérico a query de URL; preservar tipos não textuais e redigir códigos OAuth por chaves compostas.
       - Comparar requisições registradas na mesma sessão por HMAC efêmero, sem persistir a impressão nem sua chave.
       - Detectar tokens Meta EAA, Mercado Pago APP_USR-/TEST-, Google AIza, AWS ASIA, JWT com ou sem assinatura, xapp-, shpat_, npm_ e pypi-, inclusive prefixos colados a caractere de palavra.
@@ -41,18 +41,18 @@ etapas:
       - test_chaves_pii_juntas_ou_no_plural_sao_redigidas
       - test_chaves_pii_estruturadas_e_negocio_preservadas_nao_sao_redigidas
   - prioridade: P1
-    foco: PII em texto livre e preservação da estrutura
+    foco: PII em todas as strings e exceções explícitas de replay
     escopo:
-      - Aplicar redação de cartão e PII somente a campos de texto livre, usando Privacidade v1 (ADR-95) para cartões.
-      - Preservar id, from, wa_id, telefone, documento e demais valores de payload estruturado; redação ampla pode invalidar a identidade ou a resposta do provedor.
-      - Redigir identificadores derivados apenas quando aparecerem em texto livre; dados estruturados de fixtures devem ser sintéticos.
+      - Redigir e-mail e telefone em toda string e PII por chave estruturada compacta, composta ou plural.
+      - Preservar somente id, from, to, wa_id, idempotency_key, customer_id, recipient_type, token_type, error.code inteiro, template.name e language.code.
+      - Redigir profile.name e demais campos de PII estruturados; campos number e identification falham fechado quando contêm PAN.
       - Manter a redação de credenciais em qualquer campo e por chave estruturada; nomes explícitos de campos de cartão são proibidos e continuam redigidos.
-      - Preservar valores de negócio e tipos públicos ao mesmo tempo que evita persistir credenciais ou PAN em texto livre.
+      - Rejeitar em abrir(...) fixture previamente contaminada em vez de sanitizá-la silenciosamente.
     testes_antes_do_codigo:
-      - test_documentos_estruturados_preservados_e_texto_livre_redigido
-      - test_telefone_em_payload_estruturado_e_preservado
-      - test_wamid_estruturado_e_preservado_e_redigido_em_texto_livre
-      - test_campos_cep_data_usuario_ip_estruturados_sao_preservados
+      - test_documentos_estruturados_sao_redigidos_e_texto_livre_tambem
+      - test_telefone_em_payload_estruturado_e_redigido_salvo_excecao_de_replay
+      - test_wamid_estruturado_e_redigido
+      - test_campos_cep_data_usuario_ip_estruturados_sao_redigidos
       - test_payload_estruturado_preserva_identidade_e_redige_somente_texto_livre
       - test_campo_de_cartao_proibido_e_redigido_pela_chave
   - prioridade: P1
@@ -85,6 +85,7 @@ etapas:
       - test_redacao_de_portador_termina_em_entrada_adversarial_de_200k
       - test_demais_padroes_novos_terminam_em_entrada_adversarial_de_200k
       - test_familias_de_regex_e_json_hostil_terminam_em_200k
+      - test_familias_de_regex_terminam_em_1m
   - prioridade: P2
     foco: erros seguros e tipos de entrada
     escopo:

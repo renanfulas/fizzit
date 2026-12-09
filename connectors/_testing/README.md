@@ -5,15 +5,15 @@ kit.
 
 ## Fixtures HTTP sem rede
 
-CasseteHTTP.registrar(...) captura a resposta recebida em sandbox e sanitiza credenciais em todos
-os campos, URLs inteiras (inclusive URLs embutidas em texto/JSON) e campos de texto livre antes de
-manter os dados. A redação de cartão e PII segue Privacidade v1 (ADR-95): aplica-se a texto livre,
-como `body`, `text`, `caption`, `message`, `content` e `description`; não altera `id`, `from`, `to`,
-`wa_id`, `phone`, `document` ou outros campos estruturados. Campos explícitos de cartão, proibidos
-pelos contratos do produto, continuam redigidos pela chave. Use apenas valores sintéticos nesses
-campos estruturados e nunca grave respostas com dados reais de clientes. `abrir(...)` aceita fixtures
-v1/v2 limpas e rejeita sem eco uma fixture antiga se ela ainda contiver valor que o saneador teria de
-redigir em texto livre ou credencial. E-mails URL-encoded são redigidos em texto livre. IDs opacos que
+CasseteHTTP.registrar(...) captura a resposta recebida em sandbox e sanitiza credenciais, chaves de
+PII e URLs antes de manter os dados. E-mails e telefones são redigidos em qualquer string. Chaves
+compactas, compostas ou plurais de PII (por exemplo `fullname`, `phonenumber`, `emailaddress`,
+`cookies` e `authorizations`) também são redigidas, inclusive em JSON, cabeçalhos e query. As únicas
+exceções de replay são `id`, `from`, `to`, `wa_id`, `idempotency_key`, `customer_id`,
+`recipient_type`, `token_type`, `error.code` inteiro, `template.name` e `language.code`. Assim,
+`profile.name` é redigido mesmo quando `from` é mantido. Campos `number` e `identification` falham
+fechado se contiverem PAN. Use valores sintéticos em toda fixture. `abrir(...)` aceita fixtures v1/v2
+limpas e rejeita sem eco qualquer fixture antiga que precise de sanitização. E-mails URL-encoded são redigidos. IDs opacos que
 parecem UUIDs e segmentos de caminho dinâmicos são redigidos em URLs. O kit preserva slugs públicos conhecidos
 (incluindo os usados nos testes) e versões `v<dígitos>`; slug estático novo precisa entrar na lista
 com teste. Segmentos de ID diferentes no mesmo ponto viram o mesmo marcador e podem fazer fixtures
@@ -61,10 +61,9 @@ em texto livre só pode ser reconhecido se vier rotulado explicitamente como tel
 internacionais compactos sem rótulo são ambíguos e ficam intactos. Segredos arbitrários fora desses
 formatos ainda podem exigir anonimização manual; substitua-os por marcadores sintéticos.
 
-Chaves compactas de PII também são reconhecidas por fragmento, inclusive nomes juntos ou no plural
-(`fullname`, `phonenumber`, `emails`, `customers`, `cookies`). Campos estruturados exatos do
-contrato e exceções de negócio (`customer_id`, `recipient_type`, `product_name`, entre outros)
-continuam preservados. Os padrões de e-mail URL-encoded têm limites de comprimento e fronteira de
+Chaves compactas de PII também são reconhecidas por fragmento, inclusive nomes juntos ou no plural.
+Somente as exceções de replay listadas acima são preservadas; outros campos estruturados podem ser
+redigidos por nome. Os padrões de e-mail URL-encoded têm limites de comprimento e fronteira de
 início; o JWT só pode começar fora de outro identificador. Digest limita a busca pelo parâmetro
 `response` a 256 caracteres da linha; multipart limita a busca do campo `name` ao cabeçalho de 256
 caracteres e nomes a 128. Cabeçalhos multipart `form-data` malformados ou grandes demais redigem a

@@ -190,10 +190,23 @@ def test_chaves_incomuns_plural_e_cabecalhos_redigem_segredos() -> None:
 
     assert segredo not in resultado
     assert sanitizada["tokens"] == "<redigido>"
-    assert sanitizada["message"].startswith("Cookie: sessionid=<redigido>")
+    assert sanitizada["message"].startswith("Cookie: <redigido>")
 
 
-def test_documentos_estruturados_preservados_e_texto_livre_redigido() -> None:
+def test_cookie_e_set_cookie_redigem_pares_com_nomes_arbitrarios() -> None:
+    sid = _valor("sid")
+    sessao = _valor("sessao")
+    resultado = sanitizar(
+        "Cookie: sid=" + sid + "; Path=/; theme=dark\nSet-Cookie: SID=" + sessao + "; HttpOnly"
+    )
+
+    assert sid not in resultado
+    assert sessao not in resultado
+    assert "Cookie: <redigido>" in resultado
+    assert "Set-Cookie: <redigido>" in resultado
+
+
+def test_documentos_estruturados_sao_redigidos_e_texto_livre_tambem() -> None:
     cpf = _cpf_sintetico()
     # Monta grupos sintéticos para não gravar documento em claro no fonte.
     cpf_formatado = f"{cpf[:3]}.{cpf[3:6]}.{cpf[6:9]}-{cpf[9:]}"
@@ -208,14 +221,14 @@ def test_documentos_estruturados_preservados_e_texto_livre_redigido() -> None:
     sanitizado = sanitizar(dados)
     resultado = json.dumps(sanitizado, ensure_ascii=False)
 
-    assert sanitizado["identification"]["number"] == cpf
-    assert sanitizado["document"] == cnpj
-    assert sanitizado["tax_id"] == cnpj
+    assert sanitizado["identification"] == "<redigido>"
+    assert sanitizado["document"] == "<redigido>"
+    assert sanitizado["tax_id"] == "<redigido>"
     assert cpf_formatado not in sanitizado["message"]
     assert "<redigido>" in resultado
 
 
-def test_telefone_em_payload_estruturado_e_preservado() -> None:
+def test_telefone_em_payload_estruturado_e_redigido_salvo_excecao_de_replay() -> None:
     fixo = int("".join(("11", "3333", "4444")))
     celular = int("".join(("11", "9", "8765", "4321")))
     numero_pedido = 123456
@@ -226,7 +239,7 @@ def test_telefone_em_payload_estruturado_e_preservado() -> None:
     assert resultado["order_number"] == numero_pedido
 
 
-def test_wamid_estruturado_e_preservado_e_redigido_em_texto_livre() -> None:
+def test_wamid_estruturado_e_redigido() -> None:
     telefone = "".join(("+55", "11", "9", "8765", "4321"))
     payload = (telefone + "|evento-sintetico").encode()
     codificado = next(
@@ -246,7 +259,7 @@ def test_wamid_estruturado_e_preservado_e_redigido_em_texto_livre() -> None:
     assert telefone not in resultado["message"]
 
 
-def test_campos_cep_data_usuario_ip_estruturados_sao_preservados() -> None:
+def test_campos_cep_data_usuario_ip_estruturados_sao_redigidos() -> None:
     cep = "".join(("010", "01", "000"))
     email_codificado = quote("pessoa.teste@example.com", safe="")
     dados = {
@@ -260,10 +273,10 @@ def test_campos_cep_data_usuario_ip_estruturados_sao_preservados() -> None:
     sanitizado = sanitizar(dados)
     resultado = json.dumps(sanitizado, ensure_ascii=False)
 
-    assert sanitizado["cep"] == cep
-    assert sanitizado["birth_date"] == "1990-01-02"
-    assert sanitizado["username"] == "cliente-teste-123"
-    assert sanitizado["ip"] == "192.0.2.1"
+    assert sanitizado["cep"] == "<redigido>"
+    assert sanitizado["birth_date"] == "<redigido>"
+    assert sanitizado["username"] == "<redigido>"
+    assert sanitizado["ip"] == "<redigido>"
     assert email_codificado not in sanitizado["message"]
     assert "contact=" in resultado
 
@@ -295,6 +308,36 @@ def test_abrir_rejeita_fixture_legada_com_segredo_sem_ecoar_valor(tmp_path: Path
         CasseteHTTP.abrir(caminho)
 
     assert segredo not in str(erro.value)
+
+
+def test_abrir_rejeita_fixture_com_pii_em_profile_mas_preserva_from(tmp_path: Path) -> None:
+    telefone = "5511" + "987654321"
+    caminho = tmp_path / "contaminada-pii.json"
+    caminho.write_text(
+        json.dumps(
+            {
+                "versao": 2,
+                "respostas": [
+                    {
+                        "metodo": "POST",
+                        "url": "https://sandbox.example.com/v1/items",
+                        "corpo_requisicao": None,
+                        "status": 200,
+                        "cabecalhos": {},
+                        "corpo_resposta": {
+                            "from": telefone,
+                            "profile": {"name": "Contato Fictício"},
+                        },
+                        "contexto": "teste-publico",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="dados que exigem sanitização"):
+        CasseteHTTP.abrir(caminho)
 
 
 def test_ciclo_registrar_salvar_abrir_reproduzir_nao_retem_credenciais_ou_pii(
@@ -460,7 +503,84 @@ def test_chaves_pii_juntas_ou_no_plural_sao_redigidas(chave: str) -> None:
 def test_chaves_pii_estruturadas_e_negocio_preservadas_nao_sao_redigidas(
     chave: str, valor: str
 ) -> None:
-    assert sanitizar({chave: valor}) == {chave: valor}
+    permitido = {
+        "id",
+        "from",
+        "to",
+        "wa_id",
+        "customer_id",
+        "idempotency_key",
+        "recipient_type",
+        "token_type",
+    }
+    assert sanitizar({chave: valor}) == (
+        {chave: valor} if chave in permitido else {chave: "<redigido>"}
+    )
+
+
+@pytest.mark.parametrize(
+    "chave",
+    ["fullname", "phonenumber", "emailaddress", "cookies", "authorizations", "sessioncookie"],
+)
+def test_chaves_compactas_ou_no_plural_redigem_valores(chave: str) -> None:
+    assert sanitizar({chave: "valor-sintetico"})[chave] == "<redigido>"
+
+
+def test_excecoes_de_replay_sao_exatas_e_campos_comuns_redigem() -> None:
+    payload = {
+        "from": "5511" + "987654321",
+        "profile": {"name": "Contato Fictício"},
+        "error": {"code": 42},
+        "template": {"name": "pedido_pronto"},
+        "language": {"code": "pt_BR"},
+        "recipient": "destinatario-sintetico",
+        "address": "rua-sintetica",
+        "customer": "cliente-sintetico",
+    }
+    resultado = sanitizar(payload)
+
+    assert resultado["from"] == payload["from"]
+    assert resultado["profile"]["name"] == "<redigido>"
+    assert resultado["error"]["code"] == 42
+    assert resultado["template"]["name"] == "pedido_pronto"
+    assert resultado["language"]["code"] == "pt_BR"
+    assert resultado["recipient"] == resultado["address"] == resultado["customer"] == "<redigido>"
+    assert sanitizar({"error": {"code": "valor-sintetico"}})["error"]["code"] == "<redigido>"
+
+
+def test_excecoes_de_objeto_nao_se_aplicam_a_chaves_de_mesmo_nome_fora_do_caminho() -> None:
+    endereco_sintetico = "email" + "@" + "example.test"
+    resultado = sanitizar(
+        {"profile": {"name": "Contato Fictício"}, "other": {"code": endereco_sintetico}}
+    )
+
+    assert resultado["profile"]["name"] == "<redigido>"
+    assert resultado["other"]["code"] == "<redigido>"
+
+
+def test_basic_base64_com_par_de_credenciais_e_redigido_sem_afetar_texto_publico() -> None:
+    credencial = base64.b64encode(b"usuario-sintetico:segredo-sintetico").decode()
+    resultado = sanitizar("Authorization: Basic " + credencial + "; Basic information")
+
+    assert credencial not in resultado
+    assert "Basic information" in resultado
+
+
+@pytest.mark.parametrize("chave", ["number", "identification"])
+def test_pan_em_campos_number_ou_identification_falha_fechado(chave: str) -> None:
+    base = "4" + "0" * 14
+    soma = sum(
+        (
+            int(digito) * 2 - 9
+            if (len(base) - 1 - indice) % 2 == 0 and int(digito) * 2 > 9
+            else int(digito) * (2 if (len(base) - 1 - indice) % 2 == 0 else 1)
+        )
+        for indice, digito in enumerate(base)
+    )
+    pan = base + str((-soma) % 10)
+
+    with pytest.raises(ValueError, match="PAN em campo estruturado"):
+        sanitizar({chave: pan})
 
 
 def test_url_aninhada_nao_duplica_marcadores() -> None:
@@ -497,10 +617,17 @@ def test_demais_padroes_novos_terminam_em_entrada_adversarial_de_200k() -> None:
 @pytest.mark.parametrize(
     "expressao",
     [
-        "_EMAIL_CODIFICADO.sub('<redigido>', 'a%40' * 50000)",
+        "_EMAIL_CODIFICADO.sub('<redigido>', 'a%40' * 66667)",
+        "_EMAIL_CODIFICADO.sub('<redigido>', 'x%2e' * 66667)",
         "_TOKENS_SECRET.sub('<redigido>', 'eyJ' * 66667)",
         "_DIGEST_RESPONSE.sub('<redigido>', 'Digest ' * 28572)",
         "_MULTIPART_DISPOSITION.search('content-disposition: form-data ' * 6667)",
+        "_URL_EM_TEXTO.sub('x', '/a' * 100000)",
+        "_URL_EM_TEXTO.sub('x', 'http://a/' * 22223)",
+        "_TELEFONE.sub('x', '+1' * 100000)",
+        "_PORTADOR.sub('x', 'Bearer ' + 'a' * 199993)",
+        "_EMAIL.sub('x', 'a.' * 100000)",
+        "_DIGEST_RESPONSE.sub('x', '1-' * 100000)",
         "'1' * 200000",
         "'[' * 200000",
         "('[' * 50000) + '0' + (']' * 50000)",
@@ -512,7 +639,32 @@ def test_familias_de_regex_e_json_hostil_terminam_em_200k(expressao: str) -> Non
     _assert_subprocess_termina(
         "from connectors._testing.cassette import ("
         "sanitizar, _EMAIL_CODIFICADO, _TOKENS_SECRET, _DIGEST_RESPONSE, "
-        "_MULTIPART_DISPOSITION); " + chamada
+        "_MULTIPART_DISPOSITION, _URL_EM_TEXTO, _TELEFONE, _PORTADOR, _EMAIL); " + chamada
+    )
+
+
+@pytest.mark.parametrize(
+    "expressao",
+    [
+        "_EMAIL_CODIFICADO.sub('x', 'a%40' * 333334)",
+        "_EMAIL_CODIFICADO.sub('x', 'x%2e' * 333334)",
+        "_TOKENS_SECRET.sub('x', 'eyJ' * 333334)",
+        "_DIGEST_RESPONSE.sub('x', 'Digest ' * 142858)",
+        "_MULTIPART_DISPOSITION.search('content-disposition: form-data ' * 33334)",
+        "_URL_EM_TEXTO.sub('x', '/a' * 500000)",
+        "_URL_EM_TEXTO.sub('x', 'http://a/' * 111112)",
+        "_TELEFONE.sub('x', '+1' * 500000)",
+        "_PORTADOR.sub('x', 'Bearer ' + 'a' * 999993)",
+        "_EMAIL.sub('x', 'a.' * 500000)",
+        "_DIGEST_RESPONSE.sub('x', '1-' * 500000)",
+    ],
+)
+def test_familias_de_regex_terminam_em_1m(expressao: str) -> None:
+    _assert_subprocess_termina(
+        "from connectors._testing.cassette import ("
+        "_EMAIL_CODIFICADO, _TOKENS_SECRET, _DIGEST_RESPONSE, _MULTIPART_DISPOSITION, "
+        "_URL_EM_TEXTO, _TELEFONE, _PORTADOR, _EMAIL); " + expressao,
+        limite_segundos=3.0,
     )
 
 
@@ -671,8 +823,6 @@ def test_registrar_rejeita_tipos_nao_json_sem_reter_valor(valor_nao_json: object
 
 def test_chaves_de_negocio_nao_sao_redigidas_por_substring() -> None:
     negocio = {
-        "product_name": "produto-ficticio",
-        "file_name": "catalogo.csv",
         "idempotency_key": "evento-123",
         "customer_id": "cliente-456",
         "recipient_type": "atendente",
