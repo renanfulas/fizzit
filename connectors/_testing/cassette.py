@@ -171,6 +171,9 @@ _IPV4 = re.compile(
     r"(?<![\w.])(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
     r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}(?![\w.])"
 )
+_TELEFONE_INTERNACIONAL = re.compile(
+    r"(?<![\w+])\+(?:[0-9][ .()-]{0,2}){6,14}[0-9](?!\w)"
+)
 _TELEFONE = re.compile(
     r"(?<!\w)(?:\+\d{10,15}|(?:\+\d{1,3}[ .-]?)?"
     r"(?:\(?\d{2,3}\)?[ .-]?)\d{4,5}[ .-]\d{4})(?!\w)"
@@ -514,6 +517,7 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
     texto = _ATRIBUICAO_SENSIVEL.sub(_sanitizar_atribuicao, texto)
     texto = _EMAIL_CODIFICADO.sub("<redigido>", texto)
     texto = _EMAIL.sub("<redigido>", texto)
+    texto = _TELEFONE_INTERNACIONAL.sub("<redigido>", texto)
     texto = _TELEFONE.sub("<redigido>", texto)
     texto = _TELEFONE_BR_COMPACTO.sub(_redigir_telefone_br, texto)
     texto = _TELEFONE_SEM_MAIS_ROTULADO.sub(r"\g<rotulo><redigido>", texto)

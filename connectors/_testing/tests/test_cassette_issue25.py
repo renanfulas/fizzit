@@ -666,6 +666,7 @@ def test_demais_padroes_novos_terminam_em_entrada_adversarial_de_200k() -> None:
         "_MULTIPART_DISPOSITION.search('content-disposition: form-data ' * 6667)",
         "_URL_EM_TEXTO.sub('x', '/a' * 100000)",
         "_URL_EM_TEXTO.sub('x', 'http://a/' * 22223)",
+        "_TELEFONE_INTERNACIONAL.sub('x', '+1 ' * 66666 + '+1')",
         "_TELEFONE.sub('x', '+1' * 100000)",
         "_PORTADOR.sub('x', 'Bearer ' + 'a' * 199993)",
         "_EMAIL.sub('x', 'a.' * 100000)",
@@ -681,6 +682,7 @@ def test_familias_de_regex_e_json_hostil_terminam_em_200k(expressao: str) -> Non
     _assert_subprocess_termina(
         "from connectors._testing.cassette import ("
         "sanitizar, _EMAIL_CODIFICADO, _TOKENS_SECRET, _DIGEST_RESPONSE, "
+        "_TELEFONE_INTERNACIONAL, "
         "_MULTIPART_DISPOSITION, _URL_EM_TEXTO, _TELEFONE, _PORTADOR, _EMAIL); " + chamada
     )
 
@@ -695,6 +697,7 @@ def test_familias_de_regex_e_json_hostil_terminam_em_200k(expressao: str) -> Non
         "_MULTIPART_DISPOSITION.search('content-disposition: form-data ' * 33334)",
         "_URL_EM_TEXTO.sub('x', '/a' * 500000)",
         "_URL_EM_TEXTO.sub('x', 'http://a/' * 111112)",
+        "_TELEFONE_INTERNACIONAL.sub('x', '+1 ' * 333333 + '+1')",
         "_TELEFONE.sub('x', '+1' * 500000)",
         "_PORTADOR.sub('x', 'Bearer ' + 'a' * 999993)",
         "_EMAIL.sub('x', 'a.' * 500000)",
@@ -705,7 +708,7 @@ def test_familias_de_regex_terminam_em_1m(expressao: str) -> None:
     _assert_subprocess_termina(
         "from connectors._testing.cassette import ("
         "_EMAIL_CODIFICADO, _TOKENS_SECRET, _DIGEST_RESPONSE, _MULTIPART_DISPOSITION, "
-        "_URL_EM_TEXTO, _TELEFONE, _PORTADOR, _EMAIL); " + expressao,
+        "_URL_EM_TEXTO, _TELEFONE, _TELEFONE_INTERNACIONAL, _PORTADOR, _EMAIL); " + expressao,
         limite_segundos=3.0,
     )
 
@@ -909,6 +912,28 @@ def test_telefone_internacional_sem_mais_redige_apenas_formato_reconhecido() -> 
 
     assert numero_internacional not in resultado
     assert identificador in resultado
+
+
+@pytest.mark.parametrize(
+    "telefone",
+    [
+        "+55 11 9 8765-4321",
+        "+1 (415) 555-2671",
+        "+44 7911 123456",
+    ],
+)
+def test_telefone_internacional_com_mais_e_separadores_e_redigido(telefone: str) -> None:
+    resultado = sanitizar("contato=" + telefone)
+
+    assert resultado == "contato=<redigido>"
+    assert telefone not in resultado
+
+
+def test_regex_de_telefone_internacional_termina_em_entrada_adversarial_de_200k() -> None:
+    _assert_subprocess_termina(
+        "from connectors._testing.cassette import _TELEFONE_INTERNACIONAL; "
+        "_TELEFONE_INTERNACIONAL.sub('<redigido>', '+1 ' * 66666 + '+1')"
+    )
 
 
 def test_numero_ambiguo_de_11_digitos_nao_e_classificado_como_celular() -> None:

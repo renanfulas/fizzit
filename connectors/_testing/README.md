@@ -56,10 +56,11 @@ em JSON e texto, códigos de erro permanecem com tipo e valor, enquanto chaves O
 redigidas. Um Bearer alfabético curto só é redigido quando vem
 após o contexto explícito `Authorization failed:`; expressões como `Basic information` e `bearer
 bond` são preservadas. Números soltos, UUIDs e sequências ambíguas como `1234-5678` ficam intactos;
-números formatados com DDD e celulares brasileiros compactos são redigidos. Um telefone sem `+`
-em texto livre só pode ser reconhecido se vier rotulado explicitamente como telefone; números
-internacionais compactos sem rótulo são ambíguos e ficam intactos. Segredos arbitrários fora desses
-formatos ainda podem exigir anonimização manual; substitua-os por marcadores sintéticos.
+telefones com `+` e separadores comuns (7 a 15 dígitos) e números formatados com DDD ou celulares
+brasileiros compactos são redigidos. Um telefone sem `+` em texto livre só pode ser reconhecido se
+vier rotulado explicitamente como telefone; números internacionais compactos sem rótulo são
+ambíguos e ficam intactos. Segredos arbitrários fora desses formatos ainda podem exigir
+anonimização manual; substitua-os por marcadores sintéticos.
 
 Chaves compactas de PII também são reconhecidas por fragmento, inclusive nomes juntos ou no plural.
 Somente as exceções de replay listadas acima são preservadas; outros campos estruturados podem ser
