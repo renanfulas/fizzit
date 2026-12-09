@@ -9,6 +9,8 @@ Complementa `observabilidade`, que filtra atributo de span por lista de permiss�
 suspeito, mas não limpa texto livre de conversa. Limitação de camada: `conversas` está na camada 1
 (ADR-78), então `kernel`, `efeitos` e `observabilidade`, abaixo dela, não podem importar
 `sanear_texto`; quem precisar sanear texto nessas camadas pede a mudança de lugar ao integrador.
+Id técnico (hash, UUID, txid) vai em atributo estruturado com lista de permissão (ADR-85), não em
+texto livre saneado: aqui ele pode virar `[cnpj]` ou `[telefone]`.
 
 Antes das regras, caracteres de formato (categoria Unicode `Cf`: espaço de largura zero, word
 joiner, BOM, marcas de direção) são removidos e traços tipográficos viram `-`; o texto devolvido sai
@@ -29,33 +31,41 @@ Limites conhecidos, de propósito conservadores (mascarar a mais é melhor que v
   (telefone, CPF ou CNPJ colado, inclusive o canônico, como em `joao<telefone>xxx...@dominio`) é
   absorvido e vira um só `[email]`, sem prefixo visível; achado com outro caractere (espaço) para o
   recuo no fim dele. Custo linear: caractere recuado passa a ser do e-mail e não é revisitado.
-  Número, CPF ou CNPJ colado a um `@dominio` válido vira um só `[email]`. CNPJ alfanumérico que
-  começa dentro do domínio (`<email>12.ABC.345/01DE-35`, cujo `12.ABC` o domínio
-  engoliria) estende o `[email]` até o fim do CNPJ. Fica de fora só domínio com rótulo acima de 63
-  caracteres (inválido pelo padrão).
+  Número, CPF ou CNPJ colado a um `@dominio` válido vira um só `[email]`, e um `@dominio` colado
+  logo depois de um e-mail estende a mesma marca. CNPJ alfanumérico que começa dentro do domínio
+  (`<email>12.ABC.345/01DE-35`, cujo `12.ABC` o domínio engoliria) estende o `[email]` até o fim
+  do CNPJ. Ficam inteiros (sem máscara) e-mails fora do padrão comum: parte local entre aspas,
+  comentário entre parênteses, literal de IP no domínio, `@` e `.` de largura total e domínio com
+  mais de dez rótulos ou rótulo acima de 63 caracteres.
 - CNPJ alfanumérico (formato em vigor, 12 posições de `0-9A-Za-z` e 2 dígitos verificadores; valor
   do caractere é o código ASCII da maiúscula menos 48, pesos do CNPJ numérico). Mascara só com
   ao menos uma letra e os verificadores certos, em três formas:
   - máscara canônica `NN.NNN.NNN/NNNN-NN`, separadores nas posições exatas (ex.:
     `12.ABC.345/01DE-35`), e a mesma com um espaço entre os grupos (`12 ABC 345 01DE 35`, que
     também exige dígito na raiz). Sem fronteira: dígito ou letra colado antes ou depois não esconde
-    o CNPJ, e a sobra (`12.ABC.345/01DE-35<telefone>`) cai nas outras regras. Número que engoliria
-    o começo do CNPJ (`<telefone> 12.ABC...`) é cortado antes dele;
-  - sem pontuação, 14 caracteres com dígito na raiz dentro de uma sequência alfanumérica que, fora
-    deles, só tem dígitos: `9<cnpj>`, `<cnpj>7`, `<telefone><cnpj>` e `<telefone>/<cnpj>` são
-    mascarados (o número antes vira telefone ou fica, se curto). Letra colada antes ou depois
-    reprova, para não cortar pedaço de hash, UUID ou txid (`trace bd370e2eb6b108f4da7` passa).
-    Se mais de uma janela da sequência fecha, mascara a união.
+    o CNPJ, e a sobra (`12.ABC.345/01DE-35<telefone>`) cai nas outras regras;
+  - sem pontuação, com dígito na raiz, dentro de uma sequência alfanumérica (letras e dígitos
+    ASCII seguidos): a sequência inteira vira `[cnpj]` (fail-closed, sem sobra parcial) quando uma
+    janela de 14 caracteres que fecha tem antes dela só `letras + dígitos` e uma janela que fecha,
+    a mesma ou outra adiante, tem depois dela só `dígitos + letras`. Cobre CNPJ colado a palavra
+    (`cnpj<cnpj>`, `<cnpj>obrigado`), a dígitos ou telefone sem separador, colado por caractere
+    invisível (que some na normalização) e dois CNPJs colados. Oito dígitos seguidos, ou dígitos
+    no fim que começam um número com separador, contam como borda (viram número). Limite: CNPJ
+    entre trechos que misturam letras e dígitos dos dois lados (`x1y<cnpj>z2w`, como no meio de
+    um hash) fica visível; é o que preserva ids técnicos (taxas no README).
+  Número, CPF ou CNPJ numérico que engoliria o começo de um CNPJ alfanumérico (`<telefone>
+  12.ABC...`, `(DD) NNNNN-NNNN<cnpj>`) é cortado antes dele, e a sobra até o último dígito
+  continua mascarada com o tipo original, mesmo com menos de oito dígitos.
   Qualquer outra pontuação não é CNPJ: `ingredientes-12`, `CAMISETAAZUL-01`, `NF-e 1234ABCD5678-12`
   passam intactos, e `datadenascimento-12/05/1990` tem a data inteira mascarada como telefone.
-  Limites: o CNPJ sem pontuação colado a letra (`cnpj12ABC34501DE35`) fica visível (risco aceito
-  em troca de preservar ids técnicos); SKU ou código isolado de 14 caracteres com verificador certo
-  por acaso vira `[cnpj]` (cerca de 1 em 120 dos que têm letra e terminam em dois dígitos); outros
-  separadores (tabulação, dois espaços, mistura de `.` e espaço) não são reconhecidos. Candidato
-  rejeitado volta às demais regras (CPF, telefone).
+  Limites: SKU ou código isolado de 14 caracteres com verificador certo por acaso vira `[cnpj]`
+  (cerca de 1 em 120 dos que têm letra e terminam em dois dígitos); outros separadores (tabulação,
+  dois espaços, mistura de `.` e espaço) não são reconhecidos. Candidato rejeitado volta às demais
+  regras (CPF, telefone).
 - Idempotente: logo depois de um achado a fronteira não vale (na segunda passada ali há `]`), e o
-  trecho antes de um CNPJ colado a dígito é revarrido como se o CNPJ já fosse `[cnpj]`. Cada trecho
-  é revarrido no máximo uma vez (custo segue linear).
+  trecho antes de um CNPJ em forma fixa colado a dígito é revarrido como se o CNPJ já fosse
+  `[cnpj]`. Cada trecho é revarrido no máximo uma vez, e cada sequência alfanumérica é avaliada no
+  máximo uma vez por limite de varredura (custo segue linear).
 - Nome e endereço não são detectáveis por padrão e ficam fora; a defesa deles é não os pôr em texto
   que sai do escopo da conta.
 """
@@ -64,8 +74,11 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from enum import Enum
+from itertools import accumulate, chain
+from operator import mul
 from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict
@@ -96,13 +109,14 @@ class TextoSaneado(BaseModel):
 
 # Caracteres que só mudam a aparência ou não aparecem (categoria Unicode "Cf": espaço de largura
 # zero, word joiner, BOM, marcas de direção) somem antes das regras; traços tipográficos viram `-`.
-_TRACOS = str.maketrans(dict.fromkeys("‐‑‒–—―−﹣－", "-"))
+_TRACOS = str.maketrans(
+    dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe63\uff0d", "-")
+)
 
 # Todas as regras numa só varredura da esquerda para a direita. Na mesma posição vale a primeira
-# alternativa: e-mail (que engole os dígitos da parte local), CNPJ, CPF e, por fim, número solto.
-# Varredura única impede que uma regra corte o achado de outra (CNPJ colado em e-mail deixava a raiz
-# visível) e mantém o resultado idempotente. Cada repetição tem limite, para o custo ficar linear
-# no tamanho da entrada (sem retrocesso quadrático).
+# alternativa: e-mail (que engole os dígitos da parte local), CNPJ alfanumérico, CNPJ, CPF e, por
+# fim, número solto. Varredura única impede que uma regra corte o achado de outra e mantém o
+# resultado idempotente. Cada repetição tem limite, para o custo ficar linear no tamanho da entrada.
 # Parte local: letras e dígitos Unicode, o ponto e o `atext` da RFC 5322 (`!#$%&'*+/=?^_`{|}~-`).
 _CLASSE_LOCAL = r"[\w.!#$%&'*+/=?^`{|}~\-]"
 _LOCAL = rf"{_CLASSE_LOCAL}{{1,64}}"
@@ -113,9 +127,8 @@ _CNPJ = r"\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}(?!\d)"
 # - fixas de 18 caracteres, sem fronteira (o verificador certo é exigido, então o que vem colado
 #   antes ou depois não as esconde): a canônica `NN.NNN.NNN/NNNN-NN`, separadores nas posições
 #   exatas, e a com espaços `NN NNN NNN NNNN NN` (um espaço comum entre os grupos);
-# - sem pontuação: 14 caracteres dentro de uma sequência alfanumérica que, fora deles, só tem
-#   dígitos. A regra só acha o começo da sequência (`_GATILHO_PURO`); a janela é escolhida em
-#   Python (`_puro`).
+# - sem pontuação: alguma janela de 14 caracteres dentro de uma sequência alfanumérica. A regra só
+#   acha o começo da sequência (`_GATILHO_PURO`); as janelas são testadas em `_Sequencias`.
 # Exigir letra, dígito na raiz (menos na canônica) e verificador certo é decidido em Python
 # (`_cnpj_alfa_aceito`): a regra só dá a forma, sem lookahead ilimitado.
 _AN = "[0-9A-Za-z]"
@@ -124,11 +137,15 @@ _CNPJ_ALFA_ESPACOS = rf"{_AN}{{2}} {_AN}{{3}} {_AN}{{3}} {_AN}{{4}} [0-9]{{2}}"
 _CNPJ_ALFA_FIXO = rf"{_CNPJ_ALFA_CANONICO}|{_CNPJ_ALFA_ESPACOS}"
 # Começo de sequência alfanumérica com ao menos 14 caracteres: os dígitos e a primeira letra.
 _GATILHO_PURO = rf"(?={_AN}{{14}})[0-9]*[A-Za-z]"
+# Janela candidata: letra e dígito entre as 12 primeiras posições e dois dígitos no fim.
+_JANELA = re.compile(
+    rf"(?=(?=[0-9]{{0,11}}[A-Za-z])(?=[A-Za-z]{{0,11}}[0-9])({_AN}{{12}}[0-9]{{2}}))"
+)
 _CPF = r"\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)"
 # Candidato a telefone ou número longo: oito ou mais dígitos, separados só por espaço e pontuação
 # comum. Fronteiras só de dígito, como no CPF: letra, `_` ou `+` colados não escondem o número.
 # Traços tipográficos já viraram `-`; ficam na classe por defesa. U+00B7 é o ponto médio.
-_SEPARADOR = r"[\s().\-/_,*|–—·]"
+_SEPARADOR = r"[\s().\-/_,*|\u2013\u2014\u00b7]"
 _NUMERO = rf"\+?\(?\d(?:{_SEPARADOR}*\d){{7,}}(?!\d)"
 
 
@@ -138,10 +155,14 @@ def _regras(*, colado: bool, alfa: bool) -> re.Pattern[str]:
     # segunda passada ali há `]`. As variantes coladas só são usadas com `match` numa posição.
     esq = "" if colado else r"(?<!\d)"
     puro = _GATILHO_PURO if colado else rf"(?<!{_AN}){_GATILHO_PURO}"
-    alternativas = [rf"(?P<email>{_EMAIL})", rf"(?P<cnpj>{esq}{_CNPJ})"]
+    alternativas = [rf"(?P<email>{_EMAIL})"]
     if alfa:
         alternativas.append(rf"(?P<cnpj_alfa>(?P<fixo>{_CNPJ_ALFA_FIXO})|{puro})")
-    alternativas += [rf"(?P<cpf>{esq}{_CPF})", rf"(?P<numero>{esq}{_NUMERO})"]
+    alternativas += [
+        rf"(?P<cnpj>{esq}{_CNPJ})",
+        rf"(?P<cpf>{esq}{_CPF})",
+        rf"(?P<numero>{esq}{_NUMERO})",
+    ]
     return re.compile("|".join(alternativas))
 
 
@@ -157,18 +178,19 @@ _SO_FIXO = re.compile(_CNPJ_ALFA_FIXO)
 _DIGITO = re.compile(r"\d")
 _ALFANUMERICO = re.compile(rf"{_AN}|\d")
 _UM_AN = re.compile(_AN)
-_LETRA = re.compile("[A-Za-z]")
-_ATE_PRIMEIRA_LETRA = re.compile("[0-9]*[A-Za-z]")
-_ATE_13_AN = re.compile(rf"{_AN}{{0,13}}")
-_SO_DIGITOS = re.compile("[0-9]*+")
-# Janela sem pontuação numa posição, seguida só de dígitos até o fim da sequência.
-_PURO_NA_POSICAO = re.compile(rf"{_AN}{{12}}[0-9]{{2}}[0-9]*+(?!{_AN})")
+_SEQUENCIA = re.compile(rf"{_AN}*")
+# Bordas usadas por `_Sequencias`: trecho de oito dígitos ou mais e trocas entre dígito e letra.
+_OITO_DIGITOS = re.compile("[0-9]{8,}")
+_DIGITO_LETRA = re.compile("(?<=[0-9])[A-Za-z]")
+_LETRA_DIGITO = re.compile("(?<=[A-Za-z])[0-9]")
+_TAMANHO_PURO = 14
 _SO_NUMERO = re.compile(_NUMERO)
 _MAX_DIGITOS_TELEFONE = 15
 _MIN_DIGITOS_NUMERO = 8  # o mesmo mínimo de `_NUMERO`
 _PONTUACAO_DE_DOCUMENTO = frozenset("./-")
 _TAMANHO_FIXO = 18
-_TAMANHO_PURO = 14
+_GRUPOS_NUMERICOS = frozenset({"cnpj", "cpf", "numero"})
+_DIGITO_POR_RESTO = tuple(0 if resto < 2 else 11 - resto for resto in range(11))
 
 
 def _digitos(texto: str) -> list[int]:
@@ -245,55 +267,141 @@ def _cnpj_alfa_aceito(achado: str) -> bool:
     return "/" in achado or any(c.isdigit() for c in compacto[:12])
 
 
-def _puro(texto: str, inicio: int, limite: int) -> tuple[int, int] | None:
-    """CNPJ sem pontuação na sequência alfanumérica lida a partir de `inicio`.
+class _Sequencias:
+    """Decide se um trecho de sequência alfanumérica contém CNPJ sem pontuação.
 
-    A sequência tem de ser `dígitos + CNPJ + dígitos`: letra fora da janela reprova, para não
-    cortar pedaço de id técnico (hash, UUID, txid). Como o CNPJ tem letra, a janela começa no
-    máximo na primeira letra e acaba depois da última: há no máximo 14 janelas a testar. Se mais de
-    uma fecha, devolve a união, para nenhuma ficar visível. Custo: os dígitos antes da primeira
-    letra e depois da janela, mais uma constante.
+    Um trecho `[x, b)` (de `x` até o fim da sequência) vira `[cnpj]` inteiro se uma janela aceita
+    começa depois de um prefixo `letras + dígitos` e uma janela aceita, a mesma ou outra adiante,
+    acaba antes de um sufixo `dígitos + letras`. Assim um CNPJ colado a palavra (`cnpj`, `oi`,
+    `obrigado`), a número, a telefone ou a outro CNPJ some inteiro, e um trecho que fecha por acaso
+    no meio de um hash (letras e dígitos misturados dos dois lados) não.
+
+    Oito dígitos seguidos ou mais viram número se a sequência não for CNPJ; por isso contam como
+    borda do prefixo e do sufixo (na segunda passada ali haverá `[telefone]`). Isso mantém a regra
+    idempotente: um trecho entre marcas só é aceito se a sequência inteira já seria.
+
+    Janelas aceitas, trechos de oito dígitos e trocas entre letra e dígito são calculados uma vez
+    por sequência e guardados; cada avaliação seguinte dentro da mesma sequência usa busca
+    binária, para o custo total ficar linear.
     """
-    letra = _ATE_PRIMEIRA_LETRA.match(texto, inicio, limite)
-    if letra is None:
+
+    def __init__(self, texto: str) -> None:
+        self._texto = texto
+        self._chave = (-1, -1, -1)  # início, fim e limite da sequência guardada
+        self._fim_efetivo = -1
+        self._aceitas: list[int] = []
+        self._inicios_longos: list[int] = []
+        self._fins_longos: list[int] = []
+        self._digito_letra: list[int] = []  # letra logo depois de dígito
+        self._letra_digito: list[int] = []  # dígito logo depois de letra
+
+    def cnpj_ate(self, x: int, limite: int) -> int | None:
+        """Fim da sequência se o trecho que começa em `x` deve virar `[cnpj]`; senão `None`."""
+        inicio, fim, guardado = self._chave
+        if not (guardado == limite and inicio <= x < fim):
+            fim = _fim_sequencia(self._texto, x, limite)
+            self._guardar(x, fim, limite)
+        aceitas = self._aceitas
+        if not aceitas:
+            return None
+        primeira = None
+        for indice in range(bisect_left(aceitas, x), len(aceitas)):
+            s = aceitas[indice]
+            if self._prefixo_ok(x, s):
+                primeira = indice
+                break
+        if primeira is None:
+            return None
+        for s in aceitas[primeira:]:
+            if self._sufixo_ok(s + _TAMANHO_PURO, self._fim_efetivo):
+                return fim
         return None
-    primeira = letra.end() - 1
-    janela = _ATE_13_AN.match(texto, primeira + 1, limite)
-    fim_janela = janela.end() if janela is not None else primeira + 1
-    ultima = primeira
-    for posicao in range(fim_janela - 1, primeira, -1):
-        if _LETRA.match(texto, posicao):
-            ultima = posicao
-            break
-    digitos = _SO_DIGITOS.match(texto, fim_janela, limite)
-    fim_sequencia = digitos.end() if digitos is not None else fim_janela
-    if fim_sequencia < limite and _UM_AN.match(texto, fim_sequencia):
-        return None  # letra a 14 posições ou mais da primeira: não cabe numa janela
-    aceitas = [
-        s
-        for s in range(
-            max(inicio, ultima - _TAMANHO_PURO + 1),
-            min(primeira, fim_sequencia - _TAMANHO_PURO) + 1,
-        )
-        if _cnpj_alfa_aceito(texto[s : s + _TAMANHO_PURO])
-    ]
-    if not aceitas:
-        return None
-    comeco, fim = aceitas[0], aceitas[-1] + _TAMANHO_PURO
-    # Dígitos colados que não chegam a um telefone (menos de oito) vão junto na marca: podem ser
-    # sobra de um número que a união das janelas cortou.
-    if comeco - inicio < _MIN_DIGITOS_NUMERO:
-        comeco = inicio
-    if fim_sequencia - fim < _MIN_DIGITOS_NUMERO:
-        fim = fim_sequencia
-    return comeco, fim
+
+    def _guardar(self, inicio: int, fim: int, limite: int) -> None:
+        texto = self._texto
+        self._chave = (inicio, fim, limite)
+        # CNPJ em forma fixa que começa nos dois últimos caracteres (`...zA12.ABC.345/01DE-35`)
+        # vira marca: o sufixo é medido até antes dele, como na segunda passada.
+        self._fim_efetivo = fim if _estender_fixo(texto, fim, limite) == fim else fim - 2
+        self._aceitas = _janelas_aceitas(texto, inicio, fim)
+        if not self._aceitas:
+            return
+        longos = [m.span() for m in _OITO_DIGITOS.finditer(texto, inicio, fim)]
+        # Dígitos no fim da sequência que começam um número continuado por separador
+        # (`...B496/48.769`) também viram marca na segunda passada: contam como trecho longo.
+        comeco = fim
+        while (
+            comeco > inicio
+            and fim - comeco < _MIN_DIGITOS_NUMERO
+            and _DIGITO.match(texto, comeco - 1)
+        ):
+            comeco -= 1
+        if comeco < fim and fim - comeco < _MIN_DIGITOS_NUMERO:
+            numero = _SO_NUMERO.match(texto, comeco, limite)
+            if numero is not None and numero.end() > fim:
+                longos.append((comeco, fim))
+        self._inicios_longos = [p for p, _ in longos]
+        self._fins_longos = [q for _, q in longos]
+        self._digito_letra = [m.start() for m in _DIGITO_LETRA.finditer(texto, inicio, fim)]
+        self._letra_digito = [m.start() for m in _LETRA_DIGITO.finditer(texto, inicio, fim)]
+
+    def _prefixo_ok(self, x: int, s: int) -> bool:
+        """`[z, s)` é `letras + dígitos`, com `z` em `x` ou no fim do último trecho longo antes.
+
+        Trecho longo que contém `s` deixa o prefixo vazio (o número e o CNPJ são uma coisa só).
+        """
+        z = x
+        j = bisect_left(self._inicios_longos, s) - 1
+        if j >= 0:
+            z = max(z, min(self._fins_longos[j], s))
+        k = bisect_right(self._digito_letra, z)
+        return k == len(self._digito_letra) or self._digito_letra[k] >= s
+
+    def _sufixo_ok(self, e: int, fim: int) -> bool:
+        """`[e, z)` é `dígitos + letras`, com `z` no fim ou no começo do próximo trecho longo."""
+        z = fim
+        j = bisect_right(self._fins_longos, e)
+        if j < len(self._fins_longos):
+            z = min(z, max(self._inicios_longos[j], e))
+        k = bisect_right(self._letra_digito, e)
+        return k == len(self._letra_digito) or self._letra_digito[k] >= z
 
 
-def _trecho_alfa(texto: str, achado: re.Match[str], limite: int) -> tuple[int, int] | None:
-    """Trecho do CNPJ alfanumérico aceito no achado, ou `None` se o candidato é rejeitado."""
-    if achado.group("fixo") is not None:
-        return achado.span() if _cnpj_alfa_aceito(achado.group(0)) else None
-    return _puro(texto, achado.start(), limite)
+def _janelas_aceitas(texto: str, inicio: int, fim: int) -> list[int]:
+    """Inícios, em ordem, das janelas de 14 caracteres em `[inicio, fim)` que são CNPJ aceito.
+
+    A regra `_JANELA` só para onde há letra e dígito na raiz e dois dígitos no fim (o que também
+    exclui catorze caracteres iguais); o verificador é conferido em Python. Para o custo ficar
+    proporcional a `fim - inicio` mesmo com uma janela candidata por posição, as somas ponderadas
+    saem de somas prefixas: com valor `v[k]` e peso `a - k` num bloco `[p, q)`, a soma é
+    `a * (P0[q] - P0[p]) - (P1[q] - P1[p])`, com `P0` somando `v[k]` e `P1` somando `k * v[k]`.
+    Os pesos do CNPJ são `5..2` e `9..2` (primeiro verificador) e `6..2` e `9..2` (segundo).
+    """
+    janelas = _JANELA.finditer(texto, inicio, fim)
+    primeira = next(janelas, None)
+    if primeira is None:
+        return []
+    v = [b - 48 for b in texto[inicio:fim].upper().encode("ascii")]
+    p0 = [0, *accumulate(v)]
+    p1 = [0, *accumulate(map(mul, range(len(v)), v))]
+    digito = _DIGITO_POR_RESTO  # verificador esperado por resto da divisão por 11
+    aceitas: list[int] = []
+    for janela in chain((primeira,), janelas):
+        s = janela.start() - inicio
+        a, b, c, d = p0[s], p0[s + 4], p0[s + 5], p0[s + 12]
+        q, r, t, u = p1[s], p1[s + 4], p1[s + 5], p1[s + 12]
+        primeiro = (5 + s) * (b - a) - (r - q) + (13 + s) * (d - b) - (u - r)
+        if v[s + 12] != digito[primeiro % 11]:
+            continue
+        segundo = (6 + s) * (c - a) - (t - q) + (14 + s) * (p0[s + 13] - c) - (p1[s + 13] - t)
+        if v[s + 13] == digito[segundo % 11]:
+            aceitas.append(janela.start())
+    return aceitas
+
+
+def _fim_sequencia(texto: str, inicio: int, limite: int) -> int:
+    sequencia = _SEQUENCIA.match(texto, inicio, limite)
+    return sequencia.end() if sequencia is not None else inicio
 
 
 def _documento(achado: str, valido: bool) -> bool:
@@ -333,10 +441,11 @@ def sanear_texto(texto: str) -> TextoSaneado:
     achados: list[_Achado] = []  # em ordem, sem sobreposição; o e-mail pode absorver os últimos
     busca = 0  # de onde procurar (anda além do último achado quando um candidato é rejeitado)
     colado = False  # `busca` é o fim de um achado aceito, ou o começo de um CNPJ já achado
-    # Fim da varredura. Fica antes do total só ao revarrer o trecho anterior a um CNPJ colado a
-    # dígito: o trecho é lido como se o CNPJ já fosse `[cnpj]`, como numa segunda passada.
+    # Fim da varredura. Fica antes do total só ao revarrer o trecho anterior a um CNPJ em forma fixa
+    # colado a dígito: o trecho é lido como se o CNPJ já fosse `[cnpj]`, como numa segunda passada.
     limite = total
     revarrido = -1  # início do CNPJ cujo trecho anterior já foi revarrido
+    sequencias = _Sequencias(normalizado)
     while True:
         achado, segunda_chance = None, _SEM_ALFA
         if colado and _ALFANUMERICO.match(normalizado, busca, limite):
@@ -354,7 +463,12 @@ def sanear_texto(texto: str) -> TextoSaneado:
         inicio = achado.start()
         posicao = achados[-1].fim if achados else 0
         if achado.lastgroup == "cnpj_alfa":
-            trecho = _trecho_alfa(normalizado, achado, limite)
+            trecho: tuple[int, int] | None = None
+            if achado.group("fixo") is not None:
+                if _cnpj_alfa_aceito(achado.group(0)):
+                    trecho = achado.span()
+            elif (fim_sequencia := sequencias.cnpj_ate(inicio, limite)) is not None:
+                trecho = (inicio, _estender_fixo(normalizado, fim_sequencia, limite))
             if trecho is None:
                 achado = segunda_chance.match(normalizado, inicio, limite)
                 if achado is None:
@@ -367,33 +481,36 @@ def sanear_texto(texto: str) -> TextoSaneado:
                 and trecho[0] > posicao
                 and _DIGITO.match(normalizado, trecho[0] - 1)
             ):
-                # Revarre desde o último achado aceito, inclusive candidatos já rejeitados: com o
-                # CNPJ no lugar, a fronteira final deles muda.
+                # Forma fixa colada a dígito: revarre desde o último achado aceito, inclusive
+                # candidatos já rejeitados: com o CNPJ no lugar, a fronteira final deles muda.
                 revarrido = limite = trecho[0]
                 busca, colado = posicao, bool(achados)
                 continue
             else:
-                # Dígitos antes do CNPJ sem pontuação só sobram aqui dentro de um trecho já
-                # revarrido; vão junto na marca (mascarar a mais não vaza).
                 tipo, fim = TipoDado.CNPJ, trecho[1]
         else:
             tipo, fim = _classificar(normalizado, achado, limite)
-        if (
-            limite == total
-            and achado.lastgroup != "email"
-            and (dentro := _alfa_dentro(normalizado, inicio, fim, achado.lastgroup)) is not None
-            and dentro != revarrido
-        ):
-            # Número que engole o começo de um CNPJ alfanumérico (`...0062.36T.L76/24ST-70`,
-            # `<telefone>/12ABC34501DE35`): corta o número antes do CNPJ e revarre o trecho, para
-            # a raiz não ficar visível.
-            revarrido = limite = dentro
-            busca, colado = posicao, bool(achados)
-            continue
+        if tipo is not TipoDado.EMAIL and achado.lastgroup in _GRUPOS_NUMERICOS:
+            dentro = _alfa_dentro(normalizado, inicio, fim, limite, sequencias)
+            if dentro is not None:
+                # Número que engole o começo de um CNPJ alfanumérico (`<telefone> 12.ABC...`,
+                # `(DD) NNNNN-NNNN<cnpj>`): corta o número antes do CNPJ. A sobra até o último
+                # dígito continua mascarada com o tipo original, mesmo curta: é pedaço de número.
+                corte = _depois_do_ultimo_digito(normalizado, inicio, dentro)
+                if tipo in (TipoDado.TELEFONE, TipoDado.NUMERO_LONGO):
+                    longo = len(_digitos(normalizado[inicio:corte])) > _MAX_DIGITOS_TELEFONE
+                    tipo = TipoDado.NUMERO_LONGO if longo else TipoDado.TELEFONE
+                toda_local = _SO_LOCAL.fullmatch(normalizado, inicio, corte) is not None
+                achados.append(_Achado(inicio, corte, tipo, toda_local))
+                busca, colado = dentro, True
+                continue
         if tipo is not TipoDado.EMAIL and (resto := _RESTO_EMAIL.match(normalizado, fim, limite)):
             tipo, fim = TipoDado.EMAIL, resto.end()
         if tipo is TipoDado.EMAIL:
-            fim = _estender_email(normalizado, inicio, fim, limite)
+            fim = _estender_email(normalizado, inicio, fim, limite, sequencias)
+            while (resto := _RESTO_EMAIL.match(normalizado, fim, limite)) is not None:
+                # `@dominio` colado logo depois do e-mail entra na mesma marca.
+                fim = _estender_email(normalizado, inicio, resto.end(), limite, sequencias)
             inicio = _recuar_parte_local(normalizado, inicio, achados)
             achados.append(_Achado(inicio, fim, tipo, toda_local=False))
         else:
@@ -410,35 +527,44 @@ def sanear_texto(texto: str) -> TextoSaneado:
     return TextoSaneado(texto="".join(partes), achados=dict(contagem))
 
 
-def _alfa_dentro(texto: str, inicio: int, fim: int, grupo: str | None) -> int | None:
-    """Início do primeiro CNPJ alfanumérico aceito que começa dentro do achado `[inicio, fim)`.
+def _depois_do_ultimo_digito(texto: str, inicio: int, fim: int) -> int:
+    """Posição logo depois do último dígito em `[inicio, fim)` (o trecho começa num número)."""
+    while fim > inicio + 1 and not _DIGITO.match(texto, fim - 1):
+        fim -= 1
+    return fim
 
-    Formas fixas: as que começam em `(inicio, fim)`. Sem pontuação (só para número, CPF e CNPJ
-    numérico, cujo trecho tem só dígitos e separadores): a sequência alfanumérica que contém o fim
-    do achado e continua com letra depois dele. Custo proporcional a `fim - inicio` mais o de
-    `_puro`.
+
+def _alfa_dentro(
+    texto: str, inicio: int, fim: int, limite: int, sequencias: _Sequencias
+) -> int | None:
+    """Início do primeiro CNPJ alfanumérico aceito que começa dentro do número `[inicio, fim)`.
+
+    Formas fixas: as que começam em `(inicio, fim)`. Sem pontuação: a sequência alfanumérica que
+    contém o fim do número, continua com letra depois dele e começa depois de um separador dentro
+    do número (a que começa no próprio número já foi testada antes dele, pela ordem das regras).
+    Custo proporcional a `fim - inicio` mais o da sequência, testada uma vez só.
     """
     candidatos: list[int] = []
-    fixo = _fixo_dentro(texto, inicio, fim)
+    fixo = _fixo_dentro(texto, inicio, fim, limite)
     if fixo is not None:
         candidatos.append(fixo)
-    if grupo != "cnpj_alfa" and _LETRA.match(texto, fim):
+    if fim < limite and _UM_AN.match(texto, fim):
         comeco = fim
         while comeco > inicio and _UM_AN.match(texto, comeco - 1):
             comeco -= 1
-        trecho = _puro(texto, comeco, len(texto))
-        if trecho is not None and trecho[0] < fim:
-            candidatos.append(trecho[0])
+        if comeco > inicio and sequencias.cnpj_ate(comeco, limite) is not None:
+            candidatos.append(comeco)
     return min(candidatos, default=None)
 
 
-def _fixo_dentro(texto: str, inicio: int, fim: int) -> int | None:
+def _fixo_dentro(texto: str, inicio: int, fim: int, limite: int) -> int | None:
     """Início do primeiro CNPJ em forma fixa aceito que começa dentro de `(inicio, fim)`.
 
     Custo proporcional a `fim - inicio`: cada busca anda uma posição e a forma tem 18 caracteres.
     """
     posicao = inicio + 1
-    while (candidato := _SO_FIXO.search(texto, posicao, fim + _TAMANHO_FIXO - 1)) is not None:
+    fim_busca = min(limite, fim + _TAMANHO_FIXO - 1)
+    while (candidato := _SO_FIXO.search(texto, posicao, fim_busca)) is not None:
         if candidato.start() >= fim:
             return None
         if _cnpj_alfa_aceito(candidato.group(0)):
@@ -447,11 +573,13 @@ def _fixo_dentro(texto: str, inicio: int, fim: int) -> int | None:
     return None
 
 
-def _estender_email(texto: str, inicio: int, fim: int, limite: int) -> int:
+def _estender_email(texto: str, inicio: int, fim: int, limite: int, sequencias: _Sequencias) -> int:
     """Estende o e-mail até o fim de um CNPJ alfanumérico que começa dentro do domínio.
 
-    O domínio engole o começo de um CNPJ colado (`<email>12.ABC.345/01DE-35` casaria
-    até `.ABC`); o e-mail passa a cobrir o CNPJ inteiro. Testa no máximo 17 posições.
+    O domínio engole o começo de um CNPJ colado (`<email>12.ABC.345/01DE-35` casaria até `.ABC`);
+    o e-mail passa a cobrir o CNPJ inteiro. Forma fixa: testa no máximo 17 posições. Sem
+    pontuação: se a sequência alfanumérica que atravessa o fim do e-mail tem CNPJ, o e-mail cobre a
+    sequência inteira.
     """
     arroba = texto.rfind("@", inicio, fim)
     novo = fim
@@ -459,14 +587,25 @@ def _estender_email(texto: str, inicio: int, fim: int, limite: int) -> int:
         fixo = _SO_FIXO.match(texto, posicao, limite)
         if fixo is not None and fixo.end() > fim and _cnpj_alfa_aceito(fixo.group(0)):
             novo = max(novo, fixo.end())
-        fim_puro = posicao + _TAMANHO_PURO
-        if (
-            fim_puro > fim
-            and _PURO_NA_POSICAO.match(texto, posicao, limite) is not None
-            and _cnpj_alfa_aceito(texto[posicao:fim_puro])
-        ):
-            novo = max(novo, fim_puro)
+    if novo == fim and fim < limite and _UM_AN.match(texto, fim):
+        comeco = fim
+        while comeco > arroba + 1 and _UM_AN.match(texto, comeco - 1):
+            comeco -= 1
+        if (fim_sequencia := sequencias.cnpj_ate(comeco, limite)) is not None:
+            novo = _estender_fixo(texto, fim_sequencia, limite)
     return novo
+
+
+def _estender_fixo(texto: str, fim: int, limite: int) -> int:
+    """Fim de um CNPJ em forma fixa aceito que começa nos dois últimos caracteres da sequência.
+
+    A forma fixa começa com dois caracteres alfanuméricos e um separador: se a sequência mascarada
+    acaba em `12` e segue `.ABC.345/01DE-35`, a marca cobre também o resto desse CNPJ.
+    """
+    fixo = _SO_FIXO.match(texto, max(fim - 2, 0), limite)
+    if fixo is not None and fixo.end() > fim and _cnpj_alfa_aceito(fixo.group(0)):
+        return fixo.end()
+    return fim
 
 
 class _Achado(NamedTuple):

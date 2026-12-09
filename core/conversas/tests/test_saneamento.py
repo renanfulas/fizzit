@@ -614,12 +614,32 @@ def test_cnpj_alfanumerico_canonico_colado_em_letra_e_mascarado() -> None:
     assert sanear_texto(f"{cnpj}ok").texto == "[cnpj]ok"
 
 
-def test_cnpj_alfanumerico_sem_pontuacao_colado_em_letra_e_limite_conhecido() -> None:
-    # Item 3 do issue #28: sem pontuação, a forma exige fronteira não alfanumérica (ou só dígitos
-    # colados), para não cortar pedaço de id técnico. Colado em letra, fica visível (risco aceito).
-    cnpj = montar_cnpj_alfa()
-    assert sanear_texto(f"cnpj{cnpj}").texto == f"cnpj{cnpj}"
-    assert sanear_texto(f"{cnpj}ok").texto == f"{cnpj}ok"
+ZW = chr(0x200B)  # espaço de largura zero, montado para não ficar invisível no fonte
+
+
+# Revisão de segurança do PR #35 (decisão fail-closed): sem pontuação, a sequência alfanumérica
+# inteira vira `[cnpj]` quando o CNPJ está colado a letra, a dígitos ou por caractere invisível.
+@pytest.mark.parametrize(
+    "modelo",
+    [
+        "cnpj{c}",
+        "CNPJ{c}",
+        "{c}ok",
+        "{c}obrigado",
+        "oi" + ZW + "{c}",
+        "{c}" + ZW + "obrigado",
+        "{c}1468857984010x",
+        "{c}{c2}",
+        "abc{c}def{c2}ghi",
+    ],
+)
+@pytest.mark.parametrize("raiz", ["12ABC34501DE", "AQ2BUBTBRHIX", "1A2B3C4D5E6F"])
+def test_cnpj_sem_pontuacao_colado_a_letra_vira_uma_marca(modelo: str, raiz: str) -> None:
+    cnpj, outro = montar_cnpj_alfa(raiz), montar_cnpj_alfa("AB1CD2EF3GH4")
+    saneado = sanear_texto("x " + modelo.format(c=cnpj, c2=outro) + " y")
+
+    assert saneado.texto == "x [cnpj] y"
+    assert saneado.achados == {TipoDado.CNPJ: 1}
 
 
 def test_cnpj_alfanumerico_rejeitado_volta_ao_telefone() -> None:
@@ -767,15 +787,13 @@ def test_cnpj_sem_pontuacao_depois_de_dominio_nao_deixa_pedaco(raiz: str) -> Non
     [
         ("{t}/{c}", "[telefone]/[cnpj]"),
         ("{t}_{c}", "[telefone]_[cnpj]"),
-        ("{t}{c}", "[telefone][cnpj]"),
-        ("{t}​{c}", "[telefone][cnpj]"),
-        # menos de oito dígitos colados vão junto na marca (podem ser sobra de um número)
+        # sem separador, telefone e CNPJ são uma só sequência alfanumérica: uma marca só
+        ("{t}{c}", "[cnpj]"),
+        ("{t}" + ZW + "{c}", "[cnpj]"),
         ("9{c}", "[cnpj]"),
         ("{c}7", "[cnpj]"),
         ("7{c}9", "[cnpj]"),
-        ("1234567{c}", "[cnpj]"),
-        ("{c}{t}", "[cnpj][telefone]"),
-        ("{f}-{c}", "{f}-[cnpj]"),
+        ("{c}{t}", "[cnpj]"),
     ],
 )
 @pytest.mark.parametrize("raiz", ["12ABC34501DE", "AB1CD2EF3GH4", "1234567890AB"])
@@ -783,45 +801,94 @@ def test_cnpj_sem_pontuacao_encostado_em_numero_nao_deixa_pedaco(
     modelo: str, esperado: str, raiz: str
 ) -> None:
     cnpj = montar_cnpj_alfa(raiz)
-    texto = modelo.format(t=TELEFONE_PURO, c=cnpj, f=FINAL)
+    texto = modelo.format(t=TELEFONE_PURO, c=cnpj)
     saneado = sanear_texto(f"x {texto} y").texto
 
-    assert saneado == "x " + esperado.format(f=FINAL) + " y"
+    assert saneado == f"x {esperado} y"
     assert sanear_texto(saneado).texto == saneado
 
 
 def test_janela_aceita_por_acaso_dentro_do_telefone_nao_deixa_sobra() -> None:
-    # Achado do fuzz: uma janela que começa dentro do telefone também fecha o verificador; a união
-    # das janelas cortava o telefone e deixava seis dígitos visíveis.
+    # Achado do fuzz: uma janela que começa dentro do telefone também fecha o verificador; cortar o
+    # telefone ali deixava seis dígitos visíveis.
     cnpj = montar_cnpj_alfa("5P37WAZ64890")
     saneado = sanear_texto(f"x {TELEFONE_PURO}{cnpj} y").texto
 
-    assert saneado in ("x [telefone][cnpj] y", "x [cnpj] y")
-    assert PREFIXO[:4] not in saneado
+    assert saneado == "x [cnpj] y"
 
 
-# Item 3 do issue #28: id técnico não perde pedaço para `[cnpj]`.
+# Revisão de segurança do PR #35, bloqueio: telefone com separador colado a CNPJ sem pontuação.
+# O número era cortado no começo da sequência alfanumérica e a sobra (`(11) 98765-`, sete dígitos)
+# ficava visível. A sobra agora mantém a marca do número, mesmo curta.
+TELEFONE_FIXO = f"({DDD}) " + "3456" + "-" + "7890"
+TELEFONES_COM_SEPARADOR = [
+    f"({DDD}) {PREFIXO}-{FINAL}",
+    f"{DDD} {PREFIXO}-{FINAL}",
+    f"{DDD} {PREFIXO} {FINAL}",
+    f"{PREFIXO}-{FINAL}",
+    TELEFONE_FIXO,
+    *TELEFONES,
+]
+
+
+def _sem_pedaco_de(valor: str, saneado: str) -> bool:
+    """Nenhum trecho de 4 caracteres de `valor` (sem pontuação) aparece no texto saneado."""
+    compacto = _sem_pontuacao(valor).replace("(", "").replace(")", "").replace("+", "")
+    limpo = _sem_pontuacao(saneado).replace("(", "").replace(")", "").replace("+", "")
+    return not any(compacto[i : i + 4] in limpo for i in range(len(compacto) - 3))
+
+
+@pytest.mark.parametrize("telefone", TELEFONES_COM_SEPARADOR)
+@pytest.mark.parametrize("raiz", ["12ABC34501DE", "AB1CD2EF3GH4", "1234567890AB"])
+def test_telefone_com_separador_colado_a_cnpj_nao_deixa_digito(telefone: str, raiz: str) -> None:
+    cnpj = montar_cnpj_alfa(raiz)
+    saneado = sanear_texto(f"tel {telefone}{cnpj} fim").texto
+
+    assert _sem_pedaco_de(telefone, saneado), saneado
+    assert _sem_pedaco(cnpj, saneado), saneado
+    assert not any(c.isdigit() for c in saneado), saneado
+    assert sanear_texto(saneado).texto == saneado
+
+
+def test_cpf_colado_a_cnpj_sem_pontuacao_nao_deixa_digito() -> None:
+    # Caso do revisor: id, espaço invisível, CPF formatado e CNPJ sem pontuação colados.
+    cpf = formatar_cpf(montar_cpf())
+    for raiz in ("V3IVG2EJA82T", "12ABC34501DE"):
+        texto = "cnpj da1hhsu6qv0f48" + ZW + cpf + montar_cnpj_alfa(raiz)
+        saneado = sanear_texto(texto).texto
+
+        assert _sem_pedaco_de(cpf, saneado), saneado
+        assert sanear_texto(saneado).texto == saneado
+
+
+# Item 3 do issue #28, revisto pela decisão fail-closed: id técnico com trecho que fecha some
+# inteiro, sem sobra parcial (`[cnpj]f4da7`); id técnico vai em atributo estruturado (ADR-85).
 @pytest.mark.parametrize(
     "ident",
     [
-        "bd370e2eb6b108f4da7",
         "a" + montar_cnpj_alfa(),
         montar_cnpj_alfa() + "f",
-        "e3b0c442" + montar_cnpj_alfa("98FC1C149AFB") + "f4c8996fb924",
+        "bd" + montar_cnpj_alfa("370E2EB6B108"),
     ],
 )
-def test_id_tecnico_com_trecho_de_cnpj_fica_intacto(ident: str) -> None:
-    assert TipoDado.CNPJ not in sanear_texto(f"trace {ident} fim").achados
+def test_id_tecnico_com_trecho_de_cnpj_some_inteiro(ident: str) -> None:
+    assert sanear_texto(f"trace {ident} fim").texto == "trace [cnpj] fim"
 
 
-def test_taxa_de_cnpj_em_hash_hexadecimal_fica_baixa() -> None:
-    # Antes da correção, cerca de 1,7% dos hashes de 40 caracteres tinham pedaço trocado por
-    # `[cnpj]` (medição no README).
+def test_trecho_que_fecha_no_meio_de_hash_nao_vira_cnpj() -> None:
+    # Letras e dígitos misturados dos dois lados: não é CNPJ colado a palavra nem a número.
+    ident = "e3b0c442" + montar_cnpj_alfa("98FC1C149AFB") + "f4c8996fb924"
+
+    assert sanear_texto(f"trace {ident} fim").texto == f"trace {ident} fim"
+
+
+def test_hash_hexadecimal_com_cnpj_nunca_fica_pela_metade() -> None:
     gerador = random.Random(20261210)
-    hashes = ["".join(gerador.choice("0123456789abcdef") for _ in range(40)) for _ in range(5_000)]
-    com_cnpj = sum(TipoDado.CNPJ in sanear_texto(f"trace {h} fim").achados for h in hashes)
-
-    assert com_cnpj <= 5
+    for _ in range(5_000):
+        ident = "".join(gerador.choice("0123456789abcdef") for _ in range(40))
+        saneado = sanear_texto(f"trace {ident} fim")
+        if TipoDado.CNPJ in saneado.achados:
+            assert saneado.texto == "trace [cnpj] fim", ident
 
 
 def test_propriedade_cnpj_alfanumerico_nao_vaza_colado_a_numero_ou_email() -> None:
@@ -831,30 +898,53 @@ def test_propriedade_cnpj_alfanumerico_nao_vaza_colado_a_numero_ou_email() -> No
         "{t}/{c}",
         "{t}_{c}",
         "{t}{c}",
-        "{t}​{c}",
+        "{t}" + ZW + "{c}",
+        "{t}{k}",
+        "{t} {e}",
+        "{p}{c}",
+        "{p}{k}",
+        "{q}{c}",
         "9{c}",
         "{c}7",
+        "{c}obrigado",
+        "oi" + ZW + "{c}",
         "contato@example.com{k}",
         "contato@example.com_{k}",
         "contato@{k}",
         "contato@example.com{c}",
-        "{t} {e}",
-        "{t}{k}",
     ]
-    for _ in range(3_000):
+    cpf, cpf_puro = formatar_cpf(montar_cpf()), montar_cpf()
+    for _ in range(4_000):
         raiz = "".join(gerador.choice(alfabeto) for _ in range(12))
         if raiz.isdigit() or raiz.isalpha():
             continue
         cnpj = montar_cnpj_alfa(raiz)
+        telefone = gerador.choice(TELEFONES_COM_SEPARADOR)
         texto = gerador.choice(modelos).format(
-            t=TELEFONE_PURO, c=cnpj, k=formatar_cnpj(cnpj), e=_com_espacos(cnpj)
+            t=telefone,
+            c=cnpj,
+            k=formatar_cnpj(cnpj),
+            e=_com_espacos(cnpj),
+            p=cpf,
+            q=cpf_puro,
         )
         saneado = sanear_texto(f"x {texto} y").texto
         assert _sem_pedaco(cnpj, saneado), (texto, saneado)
+        if "{t}" in texto or telefone in texto:
+            assert _sem_pedaco_de(telefone, saneado), (texto, saneado)
+        if cpf in texto or cpf_puro in texto:
+            assert _sem_pedaco_de(cpf, saneado), (texto, saneado)
         assert sanear_texto(saneado).texto == saneado, texto
 
 
-_ALFABETO_ALFA = "0123456789" * 3 + "ABCDEFabcxyz'@._-/ ​"
+# Revisão de segurança do PR #35, baixa: `@dominio` colado depois de um e-mail entra na marca.
+def test_dominio_colado_depois_de_email_estende_a_marca() -> None:
+    texto = "cnpjzcy" + "@example.com.zyy" + "@mail.example.org9 fim"
+
+    assert sanear_texto(texto).texto == "[email]9 fim"
+
+
+_ALFABETO_ALFA = "0123456789" * 3 + "ABCDEFabcxyz'@._-/ \u200b"
 
 
 def test_propriedade_idempotente_com_atext_e_cnpj_sem_pontuacao() -> None:

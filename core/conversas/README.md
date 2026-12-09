@@ -24,44 +24,55 @@ em três formas:
 - máscara canônica `12.ABC.345/01DE-35` (separadores nas posições exatas, mesmo colada a dígitos ou
   letras antes ou depois);
 - com um espaço entre os grupos (`12 ABC 345 01DE 35`), com dígito na raiz;
-- sem pontuação, com dígito na raiz, dentro de uma sequência alfanumérica que fora dele só tem
-  dígitos: `9<cnpj>`, `<cnpj>7`, `<telefone><cnpj>`, `<telefone>/<cnpj>` e `<telefone>_<cnpj>`
-  são mascarados. Menos de oito dígitos colados vão junto na marca; um telefone colado vira
-  `[telefone]`. Se mais de uma janela de 14 caracteres da sequência fecha, mascara a união.
+- sem pontuação, com dígito na raiz, dentro de uma sequência alfanumérica (letras e dígitos
+  seguidos): a sequência inteira vira `[cnpj]`, sem sobra parcial (decisão fail-closed da revisão
+  do PR #35), quando antes do CNPJ só há `letras + dígitos` e depois só `dígitos + letras`.
+  `cnpj<cnpj>`, `<cnpj>obrigado`, `oi<cnpj>`, `9<cnpj>`, `<telefone><cnpj>`, `<cnpj>1468857984010x`
+  e dois CNPJs colados viram um só `[cnpj]`. Caractere invisível entre os dois some na
+  normalização e eles ficam colados: o resultado é o mesmo `[cnpj]` inteiro.
 
-Número que engoliria o começo de um CNPJ é cortado antes dele, e CNPJ que começa dentro do domínio
-de um e-mail (`<email>12.ABC.345/01DE-35`) estende o `[email]` até o fim do CNPJ.
-Outra pontuação não é CNPJ: `ingredientes-12`, `CAMISETAAZUL-01` e `NF-e 1234ABCD5678-12` passam
-intactos. `cnpj_alfanumerico_valido` aceita só `0-9A-Za-z` e a pontuação `./-`, e reprova catorze
-caracteres iguais.
+Número, CPF ou CNPJ numérico que engoliria o começo de um CNPJ é cortado antes dele, e a sobra até o
+último dígito continua mascarada com o tipo original, mesmo com menos de oito dígitos:
+`(DD) NNNNN-NNNN<cnpj>` vira `[telefone]-[cnpj]`, e `<telefone>/<cnpj>` vira `[telefone]/[cnpj]`.
+CNPJ que começa dentro do domínio de um e-mail (`<email>12.ABC.345/01DE-35`) estende o `[email]`
+até o fim do CNPJ. Outra pontuação não é CNPJ: `ingredientes-12`, `CAMISETAAZUL-01` e
+`NF-e 1234ABCD5678-12` passam intactos. `cnpj_alfanumerico_valido` aceita só `0-9A-Za-z` e a
+pontuação `./-`, e reprova catorze caracteres iguais.
 
-Ids técnicos (issue #28, item 3): sem pontuação, letra colada antes ou depois reprova a janela, para
-não trocar pedaço de hash, UUID ou txid por `[cnpj]`. Medição com fuzz (20 mil ids aleatórios cada,
-`trace <id> fim`), antes e depois:
+Ids técnicos (issue #28, item 3): id técnico (hash, UUID, txid, trace id) deve ir em atributo
+estruturado com lista de permissão (ADR-85), não em texto livre saneado. Em texto livre ele pode ser
+alterado: oito dígitos seguidos viram `[telefone]`, e um trecho que fecha como CNPJ junto da borda
+do id vira `[cnpj]` com o id inteiro. Medição com fuzz (20 mil ids aleatórios cada, `id <id> fim`):
+taxa de id alterado (qualquer alteração) e, entre parênteses, a parte com `[cnpj]`.
 
-| Id | Antes | Depois |
-| --- | --- | --- |
-| Hash hexadecimal de 40 caracteres | 1,71% | 0,08% |
-| UUID sem hífen (32 hexadecimais) | 1,22% | 0,10% |
-| Txid de 35 caracteres `[A-Za-z0-9]` | 0,35% | 0% |
-| SKU isolado de 14 caracteres terminado em dois dígitos | 0,89% | 0,89% |
+| Id | `main` antes do PR | Primeira versão do PR | Agora |
+| --- | --- | --- | --- |
+| Hash hexadecimal de 40 caracteres | 29,1% (1,7%) | 27,8% (0,1%) | 27,8% (0,7%) |
+| UUID sem hífen (32 hexadecimais) | 23,6% (1,3%) | 22,5% (0,2%) | 22,5% (0,6%) |
+| Txid de 35 caracteres `[A-Za-z0-9]` | 0,3% (0,3%) | 0% (0%) | 0,01% (0,01%) |
+| SKU isolado de 14 caracteres terminado em dois dígitos | 1,1% (1,1%) | 1,1% (1,1%) | 1,1% (1,1%) |
 
-O resto em hash e UUID vem de trecho com oito dígitos seguidos (que já vira `[telefone]`) colado à
-janela. No mesmo fuzz (2 mil CNPJs por caso), nenhum pedaço ficou visível nos casos do issue #28
-(depois de domínio, `_` ou `@`; depois de telefone com `/`, `_`, colado ou com espaço invisível;
-`9` ou `7` colado; com espaços), que antes vazavam de 28% a 100% das vezes.
+No fuzz de vazamento (2 mil CNPJs por caso), nenhum pedaço de CNPJ, telefone ou CPF ficou visível
+nos casos do issue #28 e da revisão do PR #35: depois de domínio, `_` ou `@`; depois de telefone com
+`/`, `_`, hífen, espaço, colado ou com espaço invisível (todos os formatos de telefone dos testes);
+CPF formatado colado; `9` ou `7` colado; colado a palavra; com espaços.
 
-Limites conhecidos: o CNPJ sem pontuação colado a letra (`cnpj12ABC34501DE35`) fica visível, risco
-aceito para preservar ids técnicos (antes era mascarado); SKU isolado de 14 caracteres com
-verificador certo por acaso vira `[cnpj]`, porque não se distingue de um CNPJ; separadores fora das
-formas acima (tabulação, dois espaços, mistura de `.` e espaço) não são reconhecidos.
+Limites conhecidos: CNPJ sem pontuação entre trechos que misturam letras e dígitos dos dois lados
+(`x1y<cnpj>z2w`, como no meio de um hash) fica visível, de propósito, para não apagar ids
+técnicos; SKU isolado de 14 caracteres com verificador certo por acaso vira `[cnpj]`, porque não se
+distingue de um CNPJ; separadores fora das formas acima (tabulação, dois espaços, mistura de `.` e
+espaço) não são reconhecidos.
 
 E-mail é mascarado inteiro mesmo com parte local acima de 64 caracteres ou com caracteres `atext`
 da RFC 5322 (`!#$%&'*+/=?^_`{|}~-`, como o apóstrofo de `o'hara`; issue #20, item 6): o início
 recua até o começo da sequência de caracteres de parte local e absorve telefone, CPF ou CNPJ colado
 nela (`joao<telefone>xxx@dominio` vira só `[email]`; como `/` é desses caracteres, um CNPJ canônico
 colado antes do e-mail também), em custo linear; número colado a um `@dominio` também vira só
-`[email]`. Nome e endereço não são detectados. Detalhes e limites no docstring de
+`[email]`, e um `@dominio` colado logo depois de um e-mail entra na mesma marca. Ficam inteiros,
+sem máscara, e-mails fora da forma comum: parte local entre aspas (`"a b"@dominio`), comentário
+entre parênteses, literal de IP no domínio (`usuario@[192.0.2.1]`), `@` e `.` de largura total e
+domínio com mais de dez rótulos ou rótulo acima de 63 caracteres. Nome e endereço não são
+detectados. Detalhes e limites no docstring de
 `dominio/saneamento.py`. Complementa o filtro de atributo de `observabilidade`, que
 não limpa texto livre.
 
