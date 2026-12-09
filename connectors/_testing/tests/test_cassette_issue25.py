@@ -555,6 +555,13 @@ def test_excecao_replay_com_objeto_desce_pela_sanitizacao_e_token_e_redigido() -
     assert sanitizar({"id": "sk_live_abcd1234"}) == {"id": "<redigido>"}
 
 
+@pytest.mark.parametrize("valor", [3.14, True])
+def test_excecao_replay_rejeita_float_e_bool_sem_ecoar(valor: float | bool) -> None:
+    with pytest.raises(TypeError) as erro:
+        sanitizar({"id": valor})
+    assert str(valor) not in str(erro.value)
+
+
 def test_cabecalho_from_nao_e_excecao_de_replay() -> None:
     email = "joao" + "@example.test"
     telefone = "+5511999990000"
@@ -613,8 +620,9 @@ def test_pan_em_campos_number_ou_identification_falha_fechado(chave: str) -> Non
     )
     pan = base + str((-soma) % 10)
 
-    with pytest.raises(ValueError, match="PAN em campo estruturado"):
+    with pytest.raises(ValueError, match="PAN em campo estruturado") as erro:
         sanitizar({chave: pan})
+    assert pan not in str(erro.value)
 
 
 def test_url_aninhada_nao_duplica_marcadores() -> None:

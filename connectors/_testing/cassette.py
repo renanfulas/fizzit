@@ -352,8 +352,19 @@ def sanitizar(valor: Any, *, chave: str = "", pai_chave: str = "", _nivel: int =
         resultado: dict[str, Any] = {}
         for chave_filha, valor_filho in valor.items():
             nome = str(chave_filha)
-            if _excecao_replay(pai_chave, valor, nome) and _escalar_replay(valor_filho):
-                resultado[nome] = _sanitizar_escalar_replay(valor_filho)
+            if _excecao_replay(pai_chave, valor, nome):
+                if isinstance(valor_filho, (dict, list, tuple)):
+                    resultado[nome] = _sanitizar_valor(
+                        valor_filho,
+                        chave=nome,
+                        pai_chave=pai_chave,
+                        texto_livre=True,
+                        nivel=_nivel + 1,
+                    )
+                elif _escalar_replay(valor_filho):
+                    resultado[nome] = _sanitizar_escalar_replay(valor_filho)
+                else:
+                    raise TypeError("tipo não escalar inválido em campo preservado de replay")
             elif (
                 pai_chave == "error" and _normalizar_chave(nome) == "code"
             ) or _chave_de_credencial(nome):
@@ -397,7 +408,11 @@ def _excecao_replay(pai_chave: str, pai: dict[Any, Any], chave: str) -> bool:
 
 
 def _escalar_replay(valor: Any) -> bool:
-    return valor is None or isinstance(valor, (str, int, float, bool))
+    return (
+        valor is None
+        or isinstance(valor, str)
+        or (isinstance(valor, int) and not isinstance(valor, bool))
+    )
 
 
 def _sanitizar_escalar_replay(valor: Any) -> Any:

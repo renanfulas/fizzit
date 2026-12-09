@@ -70,8 +70,9 @@ caracteres e nomes a 128. Cabeçalhos multipart `form-data` malformados ou grand
 parte inteira. JSON embutido com mais de 1.000.000 de caracteres, texto com 200.000 caracteres ou
 mais, ou estrutura acima de 64 níveis, vira `<redigido>` sem derrubar o gravador. Valores escalares
 preservados para replay ainda passam pela detecção de Bearer/Basic e tokens conhecidos; cabeçalhos
-são sanitizados sem aplicar a allowlist dos campos do corpo. `csrftoken` em texto livre também é
-redigido.
+são sanitizados sem aplicar a allowlist dos campos do corpo. Uma exceção de replay preserva somente
+`str`, `int` (sem `bool`) ou `None`; containers descem pela sanitização e `float`/`bool` em posição
+preservada falham sem eco. `csrftoken` em texto livre também é redigido.
 
 ## Suíte reutilizável
 
