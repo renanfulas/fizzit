@@ -15,6 +15,10 @@ pode_editar:
   - core/organizacao/
   - core/contatos/
   - migrations/core/
+  # Acrescentados pelo integrador: dependência `cryptography` (cifra AES-GCM e HKDF em core/base) e
+  # variável de ambiente nova, se o adaptador futuro do cofre precisar (placeholder, nunca a chave).
+  - pyproject.toml
+  - .env.example
 modulos: [base, organizacao, contatos]
 adrs: [ADR-11, ADR-37, ADR-45, ADR-95]
 guia: ["Guardar dado pessoal", "Criar tabela", "Escrever teste que precisa de banco"]

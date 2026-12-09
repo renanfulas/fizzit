@@ -13,7 +13,6 @@ Não instrumenta: `base` fica abaixo de `observabilidade` (ADR-85).
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -23,29 +22,27 @@ from sqlalchemy.engine import URL
 from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.pool import ConnectionPoolEntry, PoolResetState
 
-# Conta: minúsculas, dígitos e hífen ("empresa-xxxx"), até 64 caracteres.
-FORMATO_CONTA = re.compile(r"[a-z0-9-]{1,64}")
+from core.base.dominio.cifra import ChaveDaConta, ChaveDeOutraConta
+from core.base.dominio.conta import FORMATO_CONTA, SemConta, validar_conta
+
+__all__ = [
+    "EXPRESSAO_DA_POLITICA",
+    "FORMATO_CONTA",
+    "EngineSemLimpeza",
+    "SemConta",
+    "conta_da_transacao",
+    "criar_engine",
+    "exigir_chave_da_transacao",
+    "transacao",
+    "validar_conta",
+]
+
 # USING e WITH CHECK de toda política de conta do schema `core`, como o catálogo os devolve.
 EXPRESSAO_DA_POLITICA = "(tenant_id = core.base_conta_atual())"
 
 
-class SemConta(Exception):
-    """Sessão pedida sem conta válida: levantada antes de tocar no banco (ADR-18)."""
-
-
 class EngineSemLimpeza(Exception):
     """Engine criado fora de `criar_engine`: um `SET` de sessão poderia vazar no pool."""
-
-
-def validar_conta(conta: object) -> str:
-    """Devolve a conta se estiver no formato `^[a-z0-9-]{1,64}$`; senão levanta `SemConta`."""
-    if not isinstance(conta, str) or not conta.strip():
-        raise SemConta("transação pedida sem conta (app.tenant_id)")
-    if conta != conta.strip():
-        raise SemConta("conta com espaço nas bordas")
-    if not FORMATO_CONTA.fullmatch(conta):
-        raise SemConta("conta fora do formato: minúsculas, dígitos e hífen, até 64 caracteres")
-    return conta
 
 
 def _limpar_sessao(
@@ -105,3 +102,15 @@ def conta_da_transacao(conexao: Connection) -> str:
     """Conta aplicada na transação corrente; falha no banco se não houver (ADR-94)."""
     valor = conexao.execute(text("SELECT current_setting('app.tenant_id')")).scalar_one()
     return validar_conta(valor)
+
+
+def exigir_chave_da_transacao(conexao: Connection, chave: ChaveDaConta) -> str:
+    """Confere que a chave é da conta da transação e devolve a conta.
+
+    Chamada pela `api` de quem cifra ou indexa antes de tocar nas próprias tabelas: chave de outra
+    conta levanta `ChaveDeOutraConta` (só lê `current_setting`, nenhuma tabela é consultada).
+    """
+    conta = conta_da_transacao(conexao)
+    if not isinstance(chave, ChaveDaConta) or chave.conta != conta:
+        raise ChaveDeOutraConta("a chave recebida não é da conta da transação")
+    return conta

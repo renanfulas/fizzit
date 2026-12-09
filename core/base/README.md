@@ -1,6 +1,7 @@
 # core/base
 
-Camada 12 do core (ADR-78): sessão de banco com `SET LOCAL`, UUIDv7 e executor de migrations.
+Camada 12 do core (ADR-78): sessão de banco com `SET LOCAL`, UUIDv7, executor de migrations, cifra
+por conta e varredura da classe de dado das colunas.
 Não instrumenta: fica abaixo de `observabilidade` (ADR-85). Regras gerais em
 [`core/AGENTS.md`](../AGENTS.md).
 
@@ -14,10 +15,32 @@ Não instrumenta: fica abaixo de `observabilidade` (ADR-85). Regras gerais em
 | `EXPRESSAO_DA_POLITICA` | Texto exato de `USING` e `WITH CHECK` que o catálogo devolve para toda política de conta; os testes de catálogo comparam com ele. |
 | `aplicar_migracoes(conexao, diretorio)` | Executor de SQL puro (ADR-94), com o papel dono e conexão em `AUTOCOMMIT` sem transação aberta (senão levanta `MigracaoInvalida`). |
 | `novo_id()` | UUIDv7, crescente dentro do processo. |
+| `exigir_chave_da_transacao(conexao, chave)` | Devolve a conta da transação; levanta `ChaveDeOutraConta` se a `ChaveDaConta` é de outra conta. Só lê `current_setting`: a `api` de quem cifra chama antes de tocar nas próprias tabelas. |
+| `classes_das_colunas(conexao)` | `(tabela, coluna) -> ClasseDeDado` de toda coluna do schema `core` (tabela, particionada, view, view materializada, externa) com comentário `classe:<classe>` válido. |
+| `colunas_sem_classe(conexao)` | `core.<tabela>.<coluna>` de cada coluna sem comentário, fora do formato ou com classe fora das cinco da ADR-37, em ordem. Só lê o catálogo; serve ao papel da aplicação e ao dono, dentro ou fora de transação. |
 
 Commit e rollback do core só existem aqui (ADR-82). A conexão devolvida por `transacao` é a
 transação da etapa: quem a recebe não confirma, não desfaz e não abre outra. Modelo e rede nunca
 esperam com ela aberta (ADR-89).
+
+## Cifra por conta (`dominio/cifra.py`, ADR-11, ADR-37, ADR-95)
+
+Regra pura, sem banco nem log; biblioteca `cryptography`.
+
+| Nome | Uso |
+| --- | --- |
+| `CofreDeChaves` | `Protocol` com `ler(conta) -> bytes \| None`, `gravar(conta, embrulhada)` e `apagar(conta)`. Guarda a chave da conta já embrulhada pela chave mestra. O adaptador real (cofre de segredos) fica no `bootstrap/`, numa tarefa futura, e precisa gravar só se a conta ainda não tem chave. A chave mestra nunca fica no código nem no repositório: `.env.example` traz só a referência (`MASTER_KEY_REF`). |
+| `criar_chave_da_conta(cofre, mestra, conta)` | Sorteia 256 bits (`os.urandom`, nunca derivados de mestra e conta), embrulha com AES-GCM pela mestra com a conta no dado associado e grava. Conta com chave levanta `ChaveJaExiste` sem sobrescrever; relê depois de gravar e levanta `ChaveJaExiste` se outra chave venceu a corrida. Mestra sem 32 bytes: `ChaveMestraInvalida`; conta fora do formato: `SemConta`. |
+| `chave_da_conta(cofre, mestra, conta)` | Desembrulha. Sem chave no cofre: `ChaveDaContaAusente`. Mestra errada, embrulho de outra conta, adulterado ou truncado: `CifraIlegivel`. |
+| `ChaveDaConta` | Opaca, com `conta`; `repr`/`str` mostram só a conta e o objeto não se serializa (pickle levanta `TypeError`). |
+| `cifrar(chave, dado, *, associado=b"")` | AES-256-GCM com nonce aleatório de 96 bits por cifragem; conta e `associado` (por exemplo tabela, linha e campo) no dado associado. Formato `versão (1) + nonce (12) + cifrado com etiqueta (16)`, gravado em coluna `bytea`. |
+| `decifrar(chave, cifrado, *, associado=b"")` | Só abre com a chave da conta e o mesmo `associado`; qualquer falha (outra conta, outro contexto, byte alterado, truncado, vazio, versão desconhecida) levanta `CifraIlegivel`, sem texto parcial. |
+| `chave_do_indice(chave, *, versao=1)` | Chave do índice cego da conta (32 bytes), por HKDF-SHA256 com finalidade, versão e conta; vai para `contracts.privacidade.indice_cego` com a mesma `versao`. Versão de 1 a 65535. |
+
+A chave da conta nunca é usada direto: a chave do dado e a do índice saem dela por HKDF com
+finalidades diferentes. Apagar a chave do cofre (`apagar`) torna ilegível tudo o que foi cifrado
+com ela, inclusive nos backups do banco; criar outra chave para a mesma conta não abre o dado
+antigo (ADR-11). Mensagens de exceção nunca trazem dado, chave nem cifrado.
 
 ## Migrations (`migrations/core/`)
 
@@ -56,8 +79,11 @@ estiver vazia: consulta sem conta falha, não devolve zero linhas. Não troque p
 vazia responder sem erro.
 
 Cada coluna leva `COMMENT ON COLUMN ... IS 'classe:<classe>'` com uma das cinco classes da ADR-37
-(`publica`, `interna`, `pessoal`, `sensivel`, `financeira_fiscal`). Os testes de
-`core/organizacao/tests/test_rls_catalogo.py` varrem todo o schema `core`.
+(`publica`, `interna`, `pessoal`, `sensivel`, `financeira_fiscal`), sem espaço nem texto a mais.
+`colunas_sem_classe` é a fonte única dessa leitura (ADR-37): cifra, redação de log, exportação e
+exclusão leem dela. Os testes de `core/organizacao/tests/test_rls_catalogo.py` e
+`core/organizacao/tests/test_classe_de_dado.py` varrem todo o schema `core`, inclusive views. Coluna
+pessoal guarda só cifrado (`bytea`) ou índice cego (`v<n>:<64 hex>`, classe `pessoal`).
 
 ## Testes
 
