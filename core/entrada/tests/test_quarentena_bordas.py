@@ -162,13 +162,18 @@ def test_gravar_em_transacao_de_outra_conta_e_recusado(banco: Engine, engine_adm
     [("entrada_quarentena", A), ("entrada_evento", "quarentena-celula-0001")],
 )
 def test_banco_recusa_prefixo_reservado_trocado(banco: Engine, tabela: str, conta: str) -> None:
-    colunas = "tenant_id, id, namespace, conexao, id_evento, recebido_em"
-    valores = ":t, gen_random_uuid(), 'ns', 'inbox-0001', 'e-1', now()"
+    colunas = "tenant_id, id, namespace, conexao, id_evento, resumo, recebido_em"
+    valores = ":t, gen_random_uuid(), 'ns', 'inbox-0001', 'e-1', sha256('x'::bytea), now()"
     if tabela == "entrada_quarentena":
         colunas += ", conteudo_cifrado, expira_em"
         valores += ", '\\x01'::bytea, now() + interval '1 hour'"
+    inserir = text(f"INSERT INTO core.{tabela} ({colunas}) VALUES ({valores})")
     with pytest.raises(DBAPIError), transacao(banco, conta) as tx:
-        tx.execute(text(f"INSERT INTO core.{tabela} ({colunas}) VALUES ({valores})"), {"t": conta})
+        tx.execute(inserir, {"t": conta})
+    # Controle: a mesma linha com a conta do prefixo certo entra (a recusa é só pelo prefixo).
+    certa = A if tabela == "entrada_evento" else "quarentena-celula-0001"
+    with transacao(banco, certa) as tx:
+        tx.execute(inserir, {"t": certa})
 
 
 def _em_paralelo(engines: list[Engine], acoes: list[Any]) -> list[Any]:

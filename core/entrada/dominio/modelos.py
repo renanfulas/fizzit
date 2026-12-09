@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from typing import ClassVar, Literal, Protocol
 
 from contracts.rotas import OrigemAutenticada, RotaResolvida
+from core.entrada.dominio.conta import PREFIXO_DA_QUARENTENA
 
 MotivoDeRecusa = Literal[
     "tamanho",
@@ -33,8 +34,15 @@ MotivoDeAlerta = Literal[
     "backlog_celula",
     "quarentena",
     "descarte",
+    "colisao",
+    "conteudo_divergente",
 ]
-"""Motivos dos alertas agregados por `(motivo, origem)`."""
+"""Motivos dos alertas agregados por `(motivo, origem)`.
+
+`colisao`: o mesmo `(namespace, id_evento)` chegou de novo com conteúdo diferente (a premissa de
+id único por namespace falhou ou a origem reusa ids); o repetido não entra. `conteudo_divergente`:
+o cifrado da quarentena não abre ou não é da linha em que estava; o item não é reprocessado.
+"""
 
 MOTIVOS_DE_CELULA: frozenset[str] = frozenset(
     {"tamanho", "invalida", "nao_autenticada", "taxa_celula", "backlog_celula"}
@@ -72,14 +80,45 @@ class RequisicaoDeEntrada:
     __str__ = __repr__
 
 
+MAXIMO_CREDENCIAL = 4096
+"""Bytes da credencial; acima disso, `Recusada("tamanho")` antes de autenticar."""
+
+
+@dataclass(frozen=True, repr=False)
+class EventoAutenticado:
+    """O que o `Autenticador` garante: a origem e o id do evento cobertos pela credencial.
+
+    `id_evento` é o único id que a deduplicação usa; o `RequisicaoDeEntrada.id_evento` alegado
+    nunca é usado depois da autenticação. `repr` sem o id do evento.
+    """
+
+    origem: OrigemAutenticada
+    id_evento: str
+
+    def __repr__(self) -> str:
+        return "EventoAutenticado(<oculto>)"
+
+    __str__ = __repr__
+
+
 class Autenticador(Protocol):
     """Confere a credencial da requisição com o segredo do namespace (ADR-71).
 
-    Devolve a origem autenticada ou `None`. Só o que voltar exatamente como `OrigemAutenticada` é
-    aceito.
+    Devolve `EventoAutenticado` ou `None`. Só o que voltar exatamente como `EventoAutenticado`, com
+    `OrigemAutenticada` exata e id do evento no formato, é aceito.
+
+    Premissas que a implementação garante:
+
+    - O `id_evento` devolvido está coberto pela credencial: faz parte do que a assinatura cobre, ou
+      é lido do corpo assinado. Um id alegado fora do que a credencial cobre (cabeçalho solto, por
+      exemplo) não pode ser devolvido: senão, quem repete uma requisição válida trocando o id
+      admite o mesmo evento outra vez.
+    - O id do evento é único no namespace: o id da mensagem por instalação do Chatwoot, por
+      exemplo (nunca o id original da Meta, ADR-96). A deduplicação é por `(namespace, id_evento)`;
+      o mesmo par com conteúdo diferente não entra e gera o alerta agregado `colisao`.
     """
 
-    def autenticar(self, requisicao: RequisicaoDeEntrada) -> OrigemAutenticada | None: ...
+    def autenticar(self, requisicao: RequisicaoDeEntrada) -> EventoAutenticado | None: ...
 
 
 class CifraDaQuarentena(Protocol):
@@ -158,8 +197,10 @@ class EventoAdmitido:
 class Preparado:
     """Entrada já limitada, autenticada e roteada, pronta para `gravar` na transação de `conta`.
 
-    `conta` é a da rota ou a pseudo-conta da quarentena. `janela` identifica a cota consumida (para
-    devolvê-la se o backlog recusar); `None` no reprocesso, que não passa pela taxa da borda.
+    `conta` é a da rota (`rota.tenant_id`) ou, sem rota, a pseudo-conta da quarentena; outra
+    combinação levanta `ValueError`. `janela` identifica a cota consumida (para devolvê-la se o
+    backlog recusar); `None` no reprocesso, que não passa pela taxa da borda. `expira_em` é o prazo
+    do item da quarentena no reprocesso (`gravar` confere de novo); `None` na borda.
     """
 
     conta: str
@@ -169,11 +210,27 @@ class Preparado:
     recebido_em: datetime
     rota: RotaResolvida | None
     janela: int | None
+    expira_em: datetime | None = None
+
+    def __post_init__(self) -> None:
+        if self.rota is not None:
+            if self.conta != self.rota.tenant_id:
+                raise ValueError("a conta do preparado não é a da rota")
+        elif not self.conta.startswith(PREFIXO_DA_QUARENTENA):
+            raise ValueError("sem rota, o preparado só vai para a quarentena")
 
     def __repr__(self) -> str:
         return "Preparado(<oculto>)"
 
     __str__ = __repr__
+
+
+class ContaDaTransacaoDivergente(Exception):
+    """A transação recebida não é da conta esperada pela operação. Nada foi gravado."""
+
+
+class QuarentenaVencida(Exception):
+    """O item da quarentena passou de `expira_em`: não é reprocessado; o descarte o apaga."""
 
 
 @dataclass(frozen=True)
@@ -216,6 +273,7 @@ class ItemDaQuarentena:
     origem: OrigemAutenticada
     id_evento: str
     recebido_em: datetime
+    expira_em: datetime
     conteudo_cifrado: bytes = field(compare=False)
 
     def __repr__(self) -> str:

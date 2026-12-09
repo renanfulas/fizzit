@@ -16,7 +16,7 @@ pode_editar:
   - core/entrada/
   - migrations/core/
 modulos: [entrada]
-adrs: [ADR-52, ADR-57, ADR-71, ADR-96]
+adrs: [ADR-52, ADR-57, ADR-71, ADR-96, ADR-97]
 guia: ["Ler rota de canal ou dado do plano de controle", "Receber webhook de um provedor", "Criar tabela", "Escrever teste que precisa de banco"]
 aceite:
   - controle/tests/test_diretorio.py::test_celula_unica_com_vinculos_fixos_resolve_a_conta_da_origem_autenticada
@@ -52,8 +52,22 @@ comandos:
 #    declarado em equipes.yaml. O pare_se sobre pasta de migration não vale para este caso.
 # 3. A API não abre transação (ADR-82): o bootstrap/ abre uma por etapa e, ao reprocessar, a cópia da
 #    quarentena só é apagada depois que a admissão confirma.
-# 4. Aberto (pessoa que orienta o projeto): o corpo em quarentena pode conter número de cartão em texto livre
-#    (ADR-95); hoje fica cifrado, com prazo e descarte sem conteúdo.
+# 4. Decidido pela pessoa que orienta o projeto (ADR-97): o pagamento previsto é página hospedada com Apple Pay
+#    ou Google Wallet, e o cliente não digita cartão no chat. Por isso o corpo em quarentena fica cifrado
+#    (chave dedicada da pseudo-conta), com prazo curto e descarte sem conteúdo, e não é redigido ao
+#    reprocessar; a redação de texto livre da ADR-95 segue nos pontos de gravação do envelope, log e
+#    envio ao modelo, e o reprocesso passa pela admissão normal, que a aplica.
+# 5. Revisão de segurança do PR #44: o Autenticador devolve a origem e o id do evento cobertos pela
+#    credencial (EventoAutenticado), e só esse id deduplica; mesmo (namespace, id_evento) com conteúdo
+#    diferente dá alerta agregado `colisao`; item vencido não lista nem reprocessa sem o descarte rodar;
+#    Preparado só vai para a conta da rota; credencial acima de MAXIMO_CREDENCIAL é recusada antes de
+#    autenticar; cifrado ilegível ou de outra linha dá alerta `conteudo_divergente`; o diretório só
+#    atualiza a cópia local depois do commit. Fora desta tarefa (issue #46): cota e backlog por
+#    namespace com orçamento separado, descarte agendado, retenção, leitura auditada do operador,
+#    teto HTTP e GRANTs mínimos.
+# Nota de gatilho: core/entrada/servicos está dividido em admissao.py e quarentena.py dentro do módulo
+# entrada. Dividir em módulo próprio quando a quarentena ganhar retenção e leitura pelo operador, ou
+# quando um arquivo de serviço passar de ~500 linhas, o que vier primeiro.
 pare_se:
   - Os testes de aceite não estão na branch, falhando, antes de começar
   - O contrato de rotas da C0.18 (contracts/rotas.py) não está em main, ou falta nele o que um aceite exige (pedido de contrato ao arquiteto-contratos)

@@ -35,34 +35,57 @@ def registrar_evento(
     namespace: str,
     conexao: str,
     id_evento: str,
+    resumo: bytes,
     recebido_em: datetime,
-) -> bool:
-    """Registra o evento admitido; `False` se o par `(namespace, id_evento)` já existia."""
+) -> bytes | None:
+    """Registra o evento admitido e devolve `None`; se o par `(namespace, id_evento)` já existia,
+    nada grava e devolve o `resumo` do registro anterior."""
     valor = tx.execute(
         text(
             "INSERT INTO core.entrada_evento "
-            "(tenant_id, id, namespace, conexao, id_evento, recebido_em) "
-            "VALUES (:t, :i, :n, :c, :e, :r) "
+            "(tenant_id, id, namespace, conexao, id_evento, resumo, recebido_em) "
+            "VALUES (:t, :i, :n, :c, :e, :h, :r) "
             "ON CONFLICT (tenant_id, namespace, id_evento) DO NOTHING RETURNING id"
         ),
-        {"t": conta, "i": ident, "n": namespace, "c": conexao, "e": id_evento, "r": recebido_em},
+        {
+            "t": conta,
+            "i": ident,
+            "n": namespace,
+            "c": conexao,
+            "e": id_evento,
+            "h": resumo,
+            "r": recebido_em,
+        },
     ).scalar_one_or_none()
-    return valor is not None
+    if valor is not None:
+        return None
+    return bytes(
+        tx.execute(
+            text(
+                "SELECT resumo FROM core.entrada_evento "
+                "WHERE tenant_id = :t AND namespace = :n AND id_evento = :e"
+            ),
+            {"t": conta, "n": namespace, "e": id_evento},
+        ).scalar_one()
+    )
 
 
 def travar_quarentena(tx: Connection) -> None:
     tx.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _TRAVA_DA_QUARENTENA})
 
 
-def existe_na_quarentena(tx: Connection, conta: str, namespace: str, id_evento: str) -> bool:
+def resumo_na_quarentena(
+    tx: Connection, conta: str, namespace: str, id_evento: str
+) -> bytes | None:
+    """`resumo` do item `(namespace, id_evento)` na quarentena, ou `None` se não está lá."""
     valor = tx.execute(
         text(
-            "SELECT 1 FROM core.entrada_quarentena "
+            "SELECT resumo FROM core.entrada_quarentena "
             "WHERE tenant_id = :t AND namespace = :n AND id_evento = :e"
         ),
         {"t": conta, "n": namespace, "e": id_evento},
-    ).first()
-    return valor is not None
+    ).scalar_one_or_none()
+    return None if valor is None else bytes(valor)
 
 
 def contar_backlog(
@@ -93,6 +116,7 @@ def inserir_na_quarentena(
     conexao: str,
     id_evento: str,
     cifrado: bytes,
+    resumo: bytes,
     recebido_em: datetime,
     expira_em: datetime,
 ) -> bool:
@@ -100,7 +124,8 @@ def inserir_na_quarentena(
     valor = tx.execute(
         text(
             "INSERT INTO core.entrada_quarentena (tenant_id, id, namespace, conexao, id_evento, "
-            "conteudo_cifrado, recebido_em, expira_em) VALUES (:t, :i, :n, :c, :e, :x, :r, :v) "
+            "conteudo_cifrado, resumo, recebido_em, expira_em) "
+            "VALUES (:t, :i, :n, :c, :e, :x, :h, :r, :v) "
             "ON CONFLICT (tenant_id, namespace, id_evento) DO NOTHING RETURNING id"
         ),
         {
@@ -110,6 +135,7 @@ def inserir_na_quarentena(
             "c": conexao,
             "e": id_evento,
             "x": cifrado,
+            "h": resumo,
             "r": recebido_em,
             "v": expira_em,
         },
@@ -118,17 +144,18 @@ def inserir_na_quarentena(
 
 
 def listar_da_origem(
-    tx: Connection, conta: str, namespace: str, conexao: str, limite: int
+    tx: Connection, conta: str, namespace: str, conexao: str, agora: datetime, limite: int
 ) -> Sequence[RowMapping]:
+    """Itens da origem ainda no prazo (`expira_em > agora`), mesmo sem o descarte ter rodado."""
     return (
         tx.execute(
             text(
-                "SELECT id, namespace, conexao, id_evento, conteudo_cifrado, recebido_em "
-                "FROM core.entrada_quarentena "
+                "SELECT id, namespace, conexao, id_evento, conteudo_cifrado, recebido_em, "
+                "expira_em FROM core.entrada_quarentena "
                 "WHERE tenant_id = :t AND namespace = :n AND conexao = :c "
-                "ORDER BY recebido_em, id LIMIT :limite"
+                "AND expira_em > :agora ORDER BY recebido_em, id LIMIT :limite"
             ),
-            {"t": conta, "n": namespace, "c": conexao, "limite": limite},
+            {"t": conta, "n": namespace, "c": conexao, "agora": agora, "limite": limite},
         )
         .mappings()
         .all()

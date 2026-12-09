@@ -8,6 +8,10 @@ risco: alto
 # Testes de aceite escritos antes pelo integrador na branch, falhando; revisor-seguranca antes do merge.
 # ADR-96, condição 4: o estado bot/humano é a versão de controle do core; o status do Chatwoot é
 # só sinal até o ensaio da pergunta 5 (X0.6).
+# Nota de gatilho (C0.4c, ADR-97): core/entrada/servicos está dividido em admissao.py e quarentena.py.
+# Dividir a quarentena em módulo próprio quando ela ganhar retenção e leitura pelo operador, ou quando
+# um arquivo de serviço passar de ~500 linhas, o que vier primeiro. Antes de ligar a entrada no
+# bootstrap, ver a lista em core/entrada/README.md e o issue #46.
 depende_de: [C0.4a, C0.4c, C0.4d]
 requer_decisoes_de: [C0.13]
 prompt: "`dev-core` · risco alto da onda 3 (C0.4b, C0.4c, C0.4d, C0.6)"

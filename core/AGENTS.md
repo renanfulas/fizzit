@@ -110,14 +110,17 @@ obrigatória; o detalhe e o porquê estão na ADR citada. System design e "onde 
 - A conta sai só da cópia local dos vínculos da célula, renovada em lote, nunca de consulta por
   mensagem nem de conta padrão; jobs varrem contas; troca de vínculo bloqueia o destino antigo antes
   do novo; na F0 os vínculos são fixos (ADR-52, ADR-59).
-- Sem conta conhecida: quarentena em schema próprio da célula, chave própria, limites finitos,
-  retenção curta e leitura só do operador com auditoria. Reprocessar recifra com a chave da conta e
-  volta pelo ingress; alertas agregados, logs sem payload nem credencial (ADR-57, ADR-71).
+- Sem conta conhecida: quarentena no schema `core` sob a pseudo-conta reservada da célula
+  (`quarentena-<celula>`), chave própria, limites finitos, retenção curta e leitura só do operador
+  com auditoria. Reprocessar recifra com a chave da conta e volta pelo ingress; alertas agregados,
+  logs sem payload nem credencial (ADR-57, ADR-71, ADR-97).
 - Em `core/entrada` (C0.4c, detalhe no `README.md` do módulo): `preparar`, sem transação, confere
   o tamanho **antes** de autenticar, autentica antes de consultar a rota ou guardar qualquer coisa e
   aplica cota por origem autenticada e por célula (recusa não consome cota); `gravar` recebe a
-  transação da conta do `Preparado`. Deduplicação por namespace autenticado e id do evento da
-  origem, nunca pelo id da Meta lido do corpo (ADR-96). `Recusada` tem `ack=False` e nada persiste:
+  transação da conta do `Preparado`. Deduplicação por namespace autenticado e id do evento
+  **autenticado** (o `Autenticador` devolve `EventoAutenticado`: o id coberto pela credencial,
+  nunca o alegado), nunca pelo id da Meta lido do corpo (ADR-96); o mesmo par com conteúdo
+  diferente dá alerta `colisao`. Item vencido da quarentena não lista nem reprocessa. `Recusada` tem `ack=False` e nada persiste:
   nunca 200 para entrada não persistida. A quarentena mora no schema `core` sob a pseudo-conta
   reservada `quarentena-<celula>` (nenhuma rota leva a ela), com RLS e classe de dado de sempre, só
   com o corpo cifrado pela `CifraDaQuarentena` (chave da pseudo-conta), backlog por origem e por

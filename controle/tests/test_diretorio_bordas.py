@@ -110,3 +110,32 @@ def test_resolver_em_massa_nao_toca_o_banco(
     assert comandos == []
     celula.recarregar()
     assert len(comandos) == 1, "a renovação em lote deve ser uma consulta só"
+
+
+def test_commit_que_falha_nao_deixa_rota_na_copia_local(
+    limpar_controle: Callable[[], None],
+    engine_controle: Callable[[], Engine],
+    engine_admin_controle: Engine,
+) -> None:
+    from controle.api import Diretorio
+
+    engine = engine_controle()
+    diretorio = Diretorio(engine, celula="celula-0001")
+    origem = origem_ficticia("inbox-0001")
+
+    def falhar(_conexao: object) -> None:
+        raise RuntimeError("commit recusado no teste")
+
+    event.listen(engine, "commit", falhar)
+    try:
+        with pytest.raises(RuntimeError):
+            diretorio.vincular(origem, CANAL_A)
+    finally:
+        event.remove(engine, "commit", falhar)
+    with engine_admin_controle.connect() as con:
+        assert con.execute(text("SELECT count(*) FROM controle.vinculo")).scalar_one() == 0
+    # A cópia local não aprendeu a rota que o banco não confirmou.
+    assert diretorio.resolver(origem) == ContaDesconhecida(origem=origem)
+    # Depois de um commit bom, resolve.
+    rota = diretorio.vincular(origem, CANAL_A)
+    assert diretorio.resolver(origem) == rota

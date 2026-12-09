@@ -84,7 +84,7 @@ flowchart TB
     db[(Postgres da célula<br/>dados das contas com RLS,<br/>entrada, filas e outbox)]
   end
   controle[(Plano de controle, código em controle/<br/>contas, células, vínculos de canal)]
-  quarentena[(Quarentena de entrada<br/>schema próprio, chave própria)]
+  quarentena[(Quarentena de entrada<br/>schema core, pseudo-conta da célula,<br/>chave própria)]
   objetos[(Armazenamento de objetos<br/>mídia cifrada, diário de exclusões,<br/>arquivo do log)]
   cofre[(Cofre<br/>chaves mestras e credenciais)]
   inbox[Chatwoot<br/>com Postgres e Redis próprios]
@@ -164,7 +164,8 @@ sequenceDiagram
   P-->>E: status de entrega
 ```
 
-Sem conta conhecida ou com rota vencida, o envelope vai para a quarentena (ADR-57, ADR-71). Se o
+Sem conta conhecida ou com rota vencida, o envelope vai para a quarentena, no schema `core` sob a
+pseudo-conta reservada `quarentena-<celula>`, cifrado e com prazo curto (ADR-57, ADR-71, ADR-97). Se o
 modelo falhar, estiver lento ou o teto de gasto acabar, o turno segue por botões e listas (ADR-04).
 Durante o turno, o agente consulta tools só de leitura; conta, loja e crachá vêm do servidor, e
 todo ID que o modelo devolve é conferido contra esse escopo (ADR-86).

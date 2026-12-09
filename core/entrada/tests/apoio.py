@@ -15,6 +15,7 @@ from contracts.rotas import ContaDesconhecida, OrigemAutenticada, RotaResolvida
 from core.entrada.api import (
     Entrada,
     EventoAdmitido,
+    EventoAutenticado,
     LimitesDaEntrada,
     RequisicaoDeEntrada,
 )
@@ -52,12 +53,16 @@ class CifraFalsa:
 class AutenticadorFalso:
     chamadas: int = 0
 
-    def autenticar(self, requisicao: RequisicaoDeEntrada) -> OrigemAutenticada | None:
+    def autenticar(self, requisicao: RequisicaoDeEntrada) -> EventoAutenticado | None:
+        """Segredo fixo por namespace: cobre a requisição inteira, inclusive o id alegado."""
         self.chamadas += 1
         segredo = SEGREDOS.get(requisicao.namespace)
         if segredo is None or not hmac.compare_digest(requisicao.credencial, segredo):
             return None
-        return OrigemAutenticada(namespace=requisicao.namespace, conexao=requisicao.conexao)
+        return EventoAutenticado(
+            origem=OrigemAutenticada(namespace=requisicao.namespace, conexao=requisicao.conexao),
+            id_evento=requisicao.id_evento,
+        )
 
 
 class SoResolver:

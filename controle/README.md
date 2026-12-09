@@ -9,7 +9,7 @@ Na F0 (C0.4c): uma célula e vínculos fixos.
 | --- | --- |
 | `aplicar_esquema(conexao)` | Cria as tabelas do schema `controle` com o papel dono (`fizzit_controle_dono`), numa conexão em `AUTOCOMMIT`, depois que o provisionamento criou o schema e os privilégios do papel da aplicação (`fizzit_controle`). O DDL vive em `controle/esquema.py`, não em `migrations/core/` (decisão 2 do cartão C0.4c). |
 | `Diretorio(engine, *, celula)` | `DiretorioDeRotas` e `CadastroDeVinculos` v1 de uma célula. Carrega a cópia dos vínculos da célula ao ser criado; `resolver` responde só dela, sem SQL por mensagem; `recarregar()` renova a cópia numa consulta só. |
-| `Diretorio.vincular(origem, canal)` | Transação curta própria. `INSERT ... ON CONFLICT (namespace, conexao) DO NOTHING` e releitura do vínculo vencedor: concorrência dá um sucesso e uma `ReatribuicaoDesabilitada`. Repetir com o mesmo canal devolve a mesma rota. Geração 1, sem troca nem remoção. |
+| `Diretorio.vincular(origem, canal)` | Transação curta própria. `INSERT ... ON CONFLICT (namespace, conexao) DO NOTHING` e releitura do vínculo vencedor: concorrência dá um sucesso e uma `ReatribuicaoDesabilitada`. Repetir com o mesmo canal devolve a mesma rota. A cópia local só aprende a rota depois do commit (commit que falha não deixa rota em memória). Geração 1, sem troca nem remoção. |
 | `ContaReservada` | `CanalInvalido` para conta com o prefixo `quarentena-` (`PREFIXO_RESERVADO`), reservado à quarentena da célula (ADR-57). |
 | `CelulaDivergente` | `ReatribuicaoDesabilitada` quando a conta do canal já está em outra célula. |
 

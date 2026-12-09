@@ -6,8 +6,12 @@
 -- O conteúdo só entra cifrado com a chave dedicada da quarentena (`conteudo_cifrado`); origem e id
 -- do evento ficam em claro para backlog, deduplicação e reprocesso. O descarte deixa registro sem
 -- conteúdo. Chave (tenant_id, id) com UUIDv7, índices começando por tenant_id e RLS forçada com a
--- política de `core/base` (ADR-18, ADR-42, ADR-94). Origem e id do evento com `COLLATE "C"`:
--- comparação byte a byte, como no diretório de rotas.
+-- política de `core/base` (ADR-18, ADR-42, ADR-94). Origem e id do evento com `COLLATE "C"`,
+-- como no diretório de rotas: a igualdade já seria exata com qualquer colação determinística (a do
+-- banco é); o "C" fixa ainda a ordem byte a byte nos índices, sem depender da colação do banco.
+-- `resumo` é o SHA-256 do corpo como recebido: só para notar o mesmo (namespace, id_evento) com
+-- conteúdo diferente (alerta `colisao`). Classe pessoal: resumo sem chave de um texto curto pode
+-- ser confirmado por tentativa.
 
 -- Deduplicação durável da admissão na conta: namespace autenticado e id do evento (ADR-71).
 CREATE TABLE core.entrada_evento (
@@ -18,6 +22,7 @@ CREATE TABLE core.entrada_evento (
     conexao text COLLATE "C" NOT NULL CHECK (conexao ~ '^[!-~]+$' AND length(conexao) <= 256),
     id_evento text COLLATE "C" NOT NULL
         CHECK (id_evento ~ '^[!-~]+$' AND length(id_evento) <= 256),
+    resumo bytea NOT NULL CHECK (octet_length(resumo) = 32),
     recebido_em timestamptz NOT NULL,
     admitido_em timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant_id, id),
@@ -34,6 +39,7 @@ CREATE TABLE core.entrada_quarentena (
     id_evento text COLLATE "C" NOT NULL
         CHECK (id_evento ~ '^[!-~]+$' AND length(id_evento) <= 256),
     conteudo_cifrado bytea NOT NULL CHECK (octet_length(conteudo_cifrado) > 0),
+    resumo bytea NOT NULL CHECK (octet_length(resumo) = 32),
     recebido_em timestamptz NOT NULL,
     expira_em timestamptz NOT NULL CHECK (expira_em > recebido_em),
     PRIMARY KEY (tenant_id, id),
@@ -65,6 +71,7 @@ COMMENT ON COLUMN core.entrada_evento.id IS 'classe:interna';
 COMMENT ON COLUMN core.entrada_evento.namespace IS 'classe:interna';
 COMMENT ON COLUMN core.entrada_evento.conexao IS 'classe:interna';
 COMMENT ON COLUMN core.entrada_evento.id_evento IS 'classe:interna';
+COMMENT ON COLUMN core.entrada_evento.resumo IS 'classe:pessoal';
 COMMENT ON COLUMN core.entrada_evento.recebido_em IS 'classe:interna';
 COMMENT ON COLUMN core.entrada_evento.admitido_em IS 'classe:interna';
 COMMENT ON COLUMN core.entrada_quarentena.tenant_id IS 'classe:interna';
@@ -73,6 +80,7 @@ COMMENT ON COLUMN core.entrada_quarentena.namespace IS 'classe:interna';
 COMMENT ON COLUMN core.entrada_quarentena.conexao IS 'classe:interna';
 COMMENT ON COLUMN core.entrada_quarentena.id_evento IS 'classe:interna';
 COMMENT ON COLUMN core.entrada_quarentena.conteudo_cifrado IS 'classe:pessoal';
+COMMENT ON COLUMN core.entrada_quarentena.resumo IS 'classe:pessoal';
 COMMENT ON COLUMN core.entrada_quarentena.recebido_em IS 'classe:interna';
 COMMENT ON COLUMN core.entrada_quarentena.expira_em IS 'classe:interna';
 COMMENT ON COLUMN core.entrada_quarentena_descarte.tenant_id IS 'classe:interna';

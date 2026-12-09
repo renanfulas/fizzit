@@ -16,6 +16,7 @@ from __future__ import annotations
 from core.entrada.dominio.conta import PREFIXO_DA_QUARENTENA, conta_da_quarentena
 from core.entrada.dominio.envelope import ConteudoDivergente
 from core.entrada.dominio.modelos import (
+    MAXIMO_CREDENCIAL,
     Admitida,
     AlertaAgregado,
     Autenticador,
@@ -23,11 +24,13 @@ from core.entrada.dominio.modelos import (
     Duplicada,
     EmQuarentena,
     EventoAdmitido,
+    EventoAutenticado,
     ItemDaQuarentena,
     LimitesDaEntrada,
     MotivoDeAlerta,
     MotivoDeRecusa,
     Preparado,
+    QuarentenaVencida,
     Recusada,
     RegistroDeDescarte,
     RequisicaoDeEntrada,
@@ -43,6 +46,7 @@ from core.entrada.servicos.admissao import (
 
 __all__ = [
     "LOTE_DE_DESCARTE",
+    "MAXIMO_CREDENCIAL",
     "PREFIXO_DA_QUARENTENA",
     "Admitida",
     "AlertaAgregado",
@@ -56,11 +60,13 @@ __all__ = [
     "Entrada",
     "Entregar",
     "EventoAdmitido",
+    "EventoAutenticado",
     "ItemDaQuarentena",
     "LimitesDaEntrada",
     "MotivoDeAlerta",
     "MotivoDeRecusa",
     "Preparado",
+    "QuarentenaVencida",
     "Recusada",
     "RegistroDeDescarte",
     "RequisicaoDeEntrada",

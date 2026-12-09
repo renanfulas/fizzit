@@ -14,8 +14,9 @@ Entradas e portas (injetadas pelo `bootstrap/`):
   `id_evento` é o id que a origem dá ao evento (por exemplo o id da mensagem no Chatwoot), nunca o
   id original da Meta, que segue não verificado (ADR-96, condição 2). `repr` sem `corpo` nem
   `credencial`.
-- `Autenticador` (`Protocol`): `autenticar(requisicao) -> OrigemAutenticada | None`; `None` é
-  origem não autenticada.
+- `Autenticador` (`Protocol`): `autenticar(requisicao) -> EventoAutenticado | None`, com a
+  `origem: OrigemAutenticada` e o `id_evento` cobertos pela credencial (revisão de segurança do PR
+  #44: a deduplicação usa só o id autenticado); `None` é origem não autenticada.
 - `CifraDaQuarentena` (`Protocol`): `cifrar(dado: bytes) -> bytes` e `decifrar(dado: bytes) ->
   bytes`, com a chave dedicada da quarentena (exceção restrita da ADR-57 à ADR-11). Em produção, o
   `bootstrap/` liga a cifra de `core/base` da C0.4b com essa chave; aqui o teste injeta uma cifra
@@ -175,10 +176,16 @@ class AutenticadorFalso:
         segredo = SEGREDOS.get(requisicao.namespace)
         if segredo is None or not hmac.compare_digest(requisicao.credencial, segredo):
             return None
+        from core.entrada.api import EventoAutenticado
+
         if self.forjar:
             # Parece uma origem, mas não é `OrigemAutenticada`: o diretório a recusa.
-            return SimpleNamespace(namespace=requisicao.namespace, conexao=requisicao.conexao)
-        return OrigemAutenticada(namespace=requisicao.namespace, conexao=requisicao.conexao)
+            forjada = SimpleNamespace(namespace=requisicao.namespace, conexao=requisicao.conexao)
+            return EventoAutenticado(origem=forjada, id_evento=requisicao.id_evento)  # type: ignore[arg-type]
+        return EventoAutenticado(
+            origem=OrigemAutenticada(namespace=requisicao.namespace, conexao=requisicao.conexao),
+            id_evento=requisicao.id_evento,
+        )
 
 
 class SoResolver:

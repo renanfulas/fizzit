@@ -5,8 +5,10 @@ schema `controle` (`controle/esquema.py`).
 
 - `resolver` responde só da cópia em memória dos vínculos da célula, carregada em lote na criação e
   renovada por `recarregar()`: nenhum comando SQL por mensagem (ADR-59).
-- `vincular` grava numa transação curta e própria. A autoridade é o banco: `INSERT ... ON CONFLICT
-  (namespace, conexao) DO NOTHING` e, se a origem já existe, a linha vencedora é relida e comparada.
+- `vincular` grava numa transação curta e própria e só atualiza a cópia em memória depois do
+  commit (ou, na reatribuição recusada, com o vínculo vencedor já confirmado). A autoridade é o
+  banco: `INSERT ... ON CONFLICT (namespace, conexao) DO NOTHING` e, se a origem já existe, a
+  linha vencedora é relida e comparada.
   Duas chamadas concorrentes de processos diferentes, com canais diferentes, dão um sucesso e uma
   `ReatribuicaoDesabilitada`, nunca `IntegrityError`.
 - Conta com o prefixo reservado `quarentena-` é recusada com `ContaReservada` (um `CanalInvalido`).
@@ -154,22 +156,35 @@ class Diretorio:
             "canal": canal_conferido.id,
             "celula": self._celula,
         }
-        with self._engine.begin() as conexao:
-            conexao.execute(_INSERIR_CELULA, parametros)
-            conexao.execute(_INSERIR_CONTA, parametros)
-            celula_da_conta = conexao.execute(_CELULA_DA_CONTA, parametros).scalar_one()
-            if celula_da_conta != self._celula:
-                raise CelulaDivergente("a conta está em outra célula")
-            linha = conexao.execute(_INSERIR_VINCULO, parametros).mappings().first()
-            if linha is None:
-                # Outra chamada (talvez de outro processo) venceu: em READ COMMITTED, esta leitura
-                # vê o vínculo que ela confirmou.
-                linha = conexao.execute(_VINCULO_DA_ORIGEM, parametros).mappings().one()
-            rota = _rota(linha, conferida)
-            if rota.celula == self._celula:
-                with self._trava:
-                    self._rotas[conferida] = rota
-            if rota.canal != canal_conferido or rota.celula != self._celula:
-                # Levantada dentro da transação: a conta e a célula inseridas acima são desfeitas.
-                raise ReatribuicaoDesabilitada("vínculo fixo na F0")
+        vencedora: RotaResolvida | None = None
+        try:
+            with self._engine.begin() as conexao:
+                conexao.execute(_INSERIR_CELULA, parametros)
+                conexao.execute(_INSERIR_CONTA, parametros)
+                celula_da_conta = conexao.execute(_CELULA_DA_CONTA, parametros).scalar_one()
+                if celula_da_conta != self._celula:
+                    raise CelulaDivergente("a conta está em outra célula")
+                linha = conexao.execute(_INSERIR_VINCULO, parametros).mappings().first()
+                if linha is None:
+                    # Outra chamada (talvez de outro processo) venceu: em READ COMMITTED, esta
+                    # leitura vê o vínculo que ela confirmou.
+                    linha = conexao.execute(_VINCULO_DA_ORIGEM, parametros).mappings().one()
+                    vencedora = _rota(linha, conferida)
+                rota = _rota(linha, conferida)
+                if rota.canal != canal_conferido or rota.celula != self._celula:
+                    # Levantada dentro da transação: a conta e a célula inseridas acima são
+                    # desfeitas.
+                    raise ReatribuicaoDesabilitada("vínculo fixo na F0")
+        except ReatribuicaoDesabilitada:
+            # O vínculo vencedor já estava confirmado por outra transação: a cópia local o aprende.
+            if vencedora is not None:
+                self._guardar(conferida, vencedora)
+            raise
+        # Só depois do commit: um commit que falha não deixa na cópia local rota que não existe.
+        self._guardar(conferida, rota)
         return rota
+
+    def _guardar(self, origem: OrigemAutenticada, rota: RotaResolvida) -> None:
+        if rota.celula == self._celula:
+            with self._trava:
+                self._rotas[origem] = rota

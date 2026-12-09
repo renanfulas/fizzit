@@ -10,7 +10,10 @@ quarentena confere que o cifrado é da linha em que estava (um cifrado copiado p
 
 from __future__ import annotations
 
+import hashlib
 import re
+
+from pydantic import ValidationError
 
 from contracts.rotas import OrigemAutenticada
 
@@ -27,6 +30,21 @@ _FIM_DO_CABECALHO = b"\x1e"
 
 class ConteudoDivergente(Exception):
     """O conteúdo decifrado não é da linha da quarentena em que estava."""
+
+
+def origem_conferida(origem: object) -> OrigemAutenticada | None:
+    """A origem revalidada, se for exatamente `OrigemAutenticada` válida; senão `None`."""
+    if type(origem) is not OrigemAutenticada:
+        return None
+    try:
+        return OrigemAutenticada.model_validate(origem.model_dump())
+    except ValidationError:
+        return None
+
+
+def resumo_do_corpo(corpo: bytes) -> bytes:
+    """SHA-256 do corpo como recebido: nota o mesmo `(namespace, id_evento)` com outro conteúdo."""
+    return hashlib.sha256(corpo).digest()
 
 
 def campos_excedem_tamanho(namespace: str, conexao: str, id_evento: str) -> bool:
