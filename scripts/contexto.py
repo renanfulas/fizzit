@@ -293,6 +293,21 @@ def validar(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao])
     erros = [f"falta o campo '{c}'" for c in CAMPOS_OBRIGATORIOS if c not in d]
     if erros:
         return erros
+    tipos_escalares = {
+        "id": str,
+        "titulo": str,
+        "onda": int,
+        "equipe": str,
+        "agente": str,
+        "modelo": str,
+        "risco": str,
+        "prompt": str,
+    }
+    for campo, tipo in tipos_escalares.items():
+        valor = d[campo]
+        if not isinstance(valor, tipo) or (tipo is int and isinstance(valor, bool)):
+            esperado = "um inteiro" if tipo is int else "texto"
+            erros.append(f"{campo} deve ser {esperado}")
     for campo in (*CAMPOS_LISTA_OBRIGATORIOS, *(c for c in CAMPOS_LISTA_OPCIONAIS if c in d)):
         if not isinstance(d[campo], list) or not all(isinstance(i, str) for i in d[campo]):
             erros.append(f"{campo} deve ser uma lista de textos")
@@ -574,6 +589,13 @@ def situacao(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao]
             motivos.append(f"ADR citada ainda não aceita: {atual} ({todas[atual].status})")
     dependencias = lista_de_textos(cartao.dados.get("depende_de"))
     for dependencia in dependencias:
+        if dependencia in todos:
+            erros_dependencia = validar(todos[dependencia], todos, todas)
+            if erros_dependencia:
+                motivos.append(
+                    f"cartão da dependência {dependencia} inválido: "
+                    + "; ".join(erros_dependencia)
+                )
         entrada = registro.get(dependencia)
         estado = entrada.get("estado") if isinstance(entrada, dict) else None
         evidencias = entrada.get("evidencias") if isinstance(entrada, dict) else None

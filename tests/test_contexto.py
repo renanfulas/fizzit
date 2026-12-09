@@ -498,5 +498,28 @@ def test_cartao_de_dependencia_com_lista_invalida_nao_derruba_o_semaforo(
     monkeypatch.setattr(
         contexto, "cartoes", lambda: {c.id: c for c in (quebrada, consumidor)}
     )
+    monkeypatch.setattr(contexto, "estados_tarefas", lambda: {
+        "D0.1": {"estado": "concluida", "equipe": "claude", "evidencias": ["teste"]}
+    })
     assert contexto.main(["--situacao", "T0.1"]) == 3
-    assert "T0.1: BLOQUEADA" in capsys.readouterr().out
+    saida = capsys.readouterr().out
+    assert "T0.1: BLOQUEADA" in saida
+    assert "cartão da dependência D0.1 inválido" in saida
+    assert "depende_de deve ser uma lista de textos" in saida
+
+
+@pytest.mark.parametrize("campo", ["modelo", "risco"])
+@pytest.mark.parametrize("valor", [[], {}, None])
+def test_cli_situacao_bloqueia_tipo_escalar_invalido_sem_excecao(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    campo: str,
+    valor: Any,
+) -> None:
+    cartao = contexto.Cartao(cartao_minimo(**{campo: valor}), tmp_path / "T0.1.yaml")
+    monkeypatch.setattr(contexto, "cartoes", lambda: {cartao.id: cartao})
+    assert contexto.main(["--situacao", "T0.1"]) == 3
+    saida = capsys.readouterr().out
+    assert "T0.1: BLOQUEADA" in saida
+    assert f"{campo} deve ser texto" in saida

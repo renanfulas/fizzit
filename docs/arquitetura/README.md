@@ -389,7 +389,9 @@ corrigido antes de a situação ser considerada liberada.
   regra obrigatória ou decisão requerida não libera execução; orçamento não permite truncá-las.
 - `python scripts/contexto.py --situacao <ID>` mostra bloqueios do cartão e inconsistências com os
   pontos em aberto. `--github` acrescenta PRs relacionados como indícios; estados/títulos de PR
-  nunca declaram uma tarefa concluída nem liberam execução.
+  nunca declaram uma tarefa concluída nem liberam execução. O comando valida os tipos dos campos do
+  cartão e os cartões das dependências antes de aceitar seus estados canônicos; cartão inválido
+  permanece bloqueado com diagnóstico.
 - O registro canônico de dependências é `docs/equipes/estado-tarefas.yaml`. A equipe dona registra
   `estado: concluida` ou `estado: dispensada` com evidências; sem entrada ou evidência, o semáforo
   mantém a tarefa bloqueada. PRs e títulos não substituem esse registro. ADRs citadas diretamente
