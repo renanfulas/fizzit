@@ -365,9 +365,14 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 Não construa em cima destes pontos antes de a decisão sair. Ao resolver um, troque o item pela
 decisão e pela ADR no mesmo PR.
 
+O dono do canal foi decidido pela ADR-96: Chatwoot é o transporte do piloto, sem espelhamento
+paralelo pela Meta e sem `HumanInbox`; a ADR-01 foi recusada e C0.14 não será executada. X0.4 e
+C0.9 seguem as condições da ADR-96, incluindo reconciliação após timeout e ensaios antes de
+produção. Um bloqueio residual sobre esses cartões aqui é inconsistência documental e precisa ser
+corrigido antes de a situação ser considerada liberada.
+
 | Ponto | Situação | Bloqueia |
 | --- | --- | --- |
-| Dono do canal | ADR-96 aceita (condicional): Chatwoot é o transporte; a ADR-01 foi recusada | `ChannelTransport` sobre o Chatwoot (X0.4) e integração (C0.9); `HumanInbox` e C0.14 não serão executados |
 | Licença | ADR-30 proposta | Tornar o repositório público |
 | Hospedagem do Langfuse | Adiada e desligada (ADR-94); decidir com custo, região e retenção antes de enviar conteúdo (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
 | Provedor do Postgres gerenciado | Requisitos na ADR-94 (PITR, Postgres 16); provedor, custo e restore medido são da pessoa que orienta | Primeiro provisionamento e ensaio de restore (C0.8) |
@@ -382,5 +387,15 @@ decisão e pela ADR no mesmo PR.
   agentes, preservando regras obrigatórias e decisões vigentes das dependências (ADR-93). Mantenha
   títulos e tabelas, e rode `python scripts/contexto.py --verificar` depois de mudar. Pacote sem
   regra obrigatória ou decisão requerida não libera execução; orçamento não permite truncá-las.
+- `python scripts/contexto.py --situacao <ID>` mostra bloqueios do cartão e inconsistências com os
+  pontos em aberto. `--github` acrescenta PRs relacionados como indícios; estados/títulos de PR
+  nunca declaram uma tarefa concluída nem liberam execução. O comando valida os tipos dos campos do
+  cartão e os cartões das dependências antes de aceitar seus estados canônicos; cartão inválido
+  permanece bloqueado com diagnóstico.
+- O registro canônico de dependências é `docs/equipes/estado-tarefas.yaml`. A equipe dona registra
+  `estado: concluida` ou `estado: dispensada` com evidências; sem entrada ou evidência, o semáforo
+  mantém a tarefa bloqueada. PRs e títulos não substituem esse registro. ADRs citadas diretamente
+  precisam estar aceitas; na seção 7, o cartão precisa aparecer na coluna Bloqueia e uma ADR
+  proposta na coluna Situação mantém o ponto aberto mesmo quando a linha também cita ADRs aceitas.
 - `tests/test_arquitetura.py` reprova seção obrigatória faltando, regra sem ADR, diagrama
   malformado, pasta de código ausente e caminho de módulo que não existe. Ele e os testes de módulos rodam sempre desde a R2 (ADR-87 cumprida).

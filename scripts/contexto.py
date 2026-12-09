@@ -24,7 +24,9 @@ semelhança de texto: regra obrigatória entra mesmo sem palavra em comum com a 
 from __future__ import annotations
 
 import argparse
+import json
 import re
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -42,6 +44,7 @@ PLANOS = (
 GUIA = RAIZ / "docs" / "arquitetura" / "README.md"
 DECISOES = RAIZ / "docs" / "decisoes.md"
 AGENTS = RAIZ / "AGENTS.md"
+ESTADOS_TAREFAS = RAIZ / "docs" / "equipes" / "estado-tarefas.yaml"
 
 # O bloco obrigatório completo (AGENTS + regras locais + decisões vigentes) passou a substituir
 # o recorte antigo. O limite é explícito e nunca autoriza truncar esse bloco.
@@ -50,6 +53,9 @@ CAMPOS_OBRIGATORIOS = (
     "id", "titulo", "onda", "equipe", "agente", "modelo", "risco", "depende_de", "prompt",
     "pode_editar", "adrs", "aceite", "comandos", "pare_se",
 )
+# Listas de texto do schema: tipo errado (ex.: "" no lugar de []) não pode passar em silêncio.
+CAMPOS_LISTA_OBRIGATORIOS = ("depende_de", "pode_editar", "adrs", "aceite", "comandos", "pare_se")
+CAMPOS_LISTA_OPCIONAIS = ("guia", "anexos", "modulos")
 MODELOS = {"forte", "padrao", "barato"}
 RISCOS = {"alto", "normal"}
 ADR = re.compile(r"ADR-(\d+)")
@@ -210,6 +216,13 @@ class ContextoBloqueado(ValueError):
     """Dependência ainda não publicou a decisão necessária à execução."""
 
 
+def lista_de_textos(valor: Any) -> list[str]:
+    """Lista só de textos; qualquer outro tipo vira vazio (o validar() já reporta o erro)."""
+    if isinstance(valor, list) and all(isinstance(item, str) for item in valor):
+        return valor
+    return []
+
+
 def produtoras_de_decisao(cartao: Cartao, todos: dict[str, Cartao]) -> set[str]:
     """Descobre produtoras também pelas dependências transitivas dos cartões."""
     produtoras: set[str] = set()
@@ -222,10 +235,10 @@ def produtoras_de_decisao(cartao: Cartao, todos: dict[str, Cartao]) -> set[str]:
         dependencia = todos[tarefa]
         if dependencia.dados.get("produz_decisoes") is True:
             produtoras.add(tarefa)
-        for anterior in dependencia.dados.get("depende_de", []):
+        for anterior in lista_de_textos(dependencia.dados.get("depende_de")):
             visitar(anterior)
 
-    for tarefa in cartao.dados.get("depende_de", []):
+    for tarefa in lista_de_textos(cartao.dados.get("depende_de")):
         visitar(tarefa)
     return produtoras
 
@@ -260,11 +273,44 @@ def cartoes() -> dict[str, Cartao]:
     return resultado
 
 
+def estados_tarefas() -> dict[str, dict[str, Any]]:
+    """Lê o registro explícito de tarefas concluídas ou dispensadas."""
+    if not ESTADOS_TAREFAS.is_file():
+        return {}
+    dados = yaml.safe_load(ESTADOS_TAREFAS.read_text(encoding="utf-8")) or {}
+    if not isinstance(dados, dict):
+        raise ValueError("o registro canônico precisa ser um objeto YAML")
+    tarefas = dados.get("tarefas", {})
+    if not isinstance(tarefas, dict):
+        raise ValueError("o campo tarefas do registro canônico precisa ser um objeto")
+    return tarefas
+
+
 def validar(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao]) -> list[str]:
     d = cartao.dados
     if "_erro_yaml" in d:
         return [f"YAML inválido: {d['_erro_yaml']}"]
     erros = [f"falta o campo '{c}'" for c in CAMPOS_OBRIGATORIOS if c not in d]
+    if erros:
+        return erros
+    tipos_escalares = {
+        "id": str,
+        "titulo": str,
+        "onda": int,
+        "equipe": str,
+        "agente": str,
+        "modelo": str,
+        "risco": str,
+        "prompt": str,
+    }
+    for campo, tipo in tipos_escalares.items():
+        valor = d[campo]
+        if not isinstance(valor, tipo) or (tipo is int and isinstance(valor, bool)):
+            esperado = "um inteiro" if tipo is int else "texto"
+            erros.append(f"{campo} deve ser {esperado}")
+    for campo in (*CAMPOS_LISTA_OBRIGATORIOS, *(c for c in CAMPOS_LISTA_OPCIONAIS if c in d)):
+        if not isinstance(d[campo], list) or not all(isinstance(i, str) for i in d[campo]):
+            erros.append(f"{campo} deve ser uma lista de textos")
     if erros:
         return erros
     if cartao.arquivo.stem != d["id"]:
@@ -492,12 +538,120 @@ def verificar() -> list[str]:
     return erros
 
 
+def indicios_github(cartao: Cartao) -> list[str]:
+    """Retorna PRs potencialmente relacionados; nunca determina conclusão da tarefa."""
+    try:
+        processo = subprocess.run(
+            ["gh", "-R", "renanfulas/fizzit", "pr", "list", "--state", "all",
+             "--limit", "300", "--json", "number,title,state,headRefName,url"],
+            cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", timeout=15, check=True,
+        )
+        prs = json.loads(processo.stdout)
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as erro:
+        return [f"GitHub indisponível: {erro}"]
+    identificador = re.compile(rf"(?<![A-Za-z0-9]){re.escape(cartao.id)}(?![A-Za-z0-9])", re.I)
+    relacionados = [pr for pr in prs if identificador.search(pr.get("title", ""))
+                    or identificador.search(pr.get("headRefName", ""))]
+    if not relacionados:
+        return ["nenhum PR relacionado encontrado (indício incompleto; "
+                "não prova ausência de trabalho)"]
+    return [f"PR #{pr['number']} · {pr['state']} · {pr['title']} · {pr['url']}"
+            for pr in relacionados]
+
+
+def equipe_esperada(tarefa: str, todos: dict[str, Cartao]) -> str | None:
+    """Dona da tarefa: a equipe do cartão; sem cartão (marco do plano), o integrador."""
+    if tarefa in todos:
+        equipe = todos[tarefa].dados.get("equipe")
+        return equipe if isinstance(equipe, str) else None
+    return "claude"
+
+
+def situacao(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao]) -> list[str]:
+    """Semáforo de autorização; seção 7 é tratada como bloqueio documental explícito."""
+    erros = validar(cartao, todos, todas)
+    motivos = [f"cartão inválido: {erro}" for erro in erros]
+    motivos.extend(bloqueios(cartao, todos))
+    try:
+        registro = estados_tarefas()
+    except (OSError, ValueError, yaml.YAMLError) as erro:
+        registro = {}
+        motivos.append(f"registro canônico de status inválido: {erro}")
+    for adr in lista_de_textos(cartao.dados.get("adrs")):
+        if adr not in todas:
+            continue
+        try:
+            atual = vigente(adr, todas)
+        except ValueError as erro:
+            motivos.append(f"referência ADR inválida: {erro}")
+            continue
+        if not todas[atual].status.startswith("Aceita"):
+            motivos.append(f"ADR citada ainda não aceita: {atual} ({todas[atual].status})")
+    dependencias = lista_de_textos(cartao.dados.get("depende_de"))
+    for dependencia in dependencias:
+        if dependencia in todos:
+            erros_dependencia = validar(todos[dependencia], todos, todas)
+            if erros_dependencia:
+                motivos.append(
+                    f"cartão da dependência {dependencia} inválido: "
+                    + "; ".join(erros_dependencia)
+                )
+        entrada = registro.get(dependencia)
+        estado = entrada.get("estado") if isinstance(entrada, dict) else None
+        evidencias = entrada.get("evidencias") if isinstance(entrada, dict) else None
+        equipe_do_registro = entrada.get("equipe") if isinstance(entrada, dict) else None
+        if isinstance(entrada, dict) and equipe_do_registro != equipe_esperada(dependencia, todos):
+            motivos.append(
+                f"dependência {dependencia}: equipe '{equipe_do_registro}' no registro canônico "
+                "não é a dona da tarefa"
+            )
+        elif estado not in {"concluida", "dispensada"}:
+            motivos.append(
+                f"dependência {dependencia} sem status canônico concluida/dispensada"
+            )
+        elif (not isinstance(evidencias, list) or not evidencias
+              or not all(isinstance(item, str) and item.strip() for item in evidencias)):
+            motivos.append(f"dependência {dependencia} sem evidência no registro canônico")
+    guia = GUIA.read_text(encoding="utf-8")
+    alvos = {cartao.id, *dependencias}
+    for linha in linhas_de_tabela(secao_por_prefixo(guia, "## 7. ")):
+        conteudo = " ".join(linha)
+        bloqueia = linha[2] if len(linha) > 2 else ""
+        if not any(re.search(rf"(?<![A-Za-z0-9]){re.escape(t)}(?![A-Za-z0-9])", bloqueia)
+                   for t in alvos):
+            continue
+        situacao_ponto = linha[1] if len(linha) > 1 else ""
+        citadas = [f"ADR-{int(numero):02d}" for numero in ADR.findall(situacao_ponto)]
+        pendentes: list[str] = []
+        aceitas: list[str] = []
+        for adr in citadas:
+            try:
+                atual = vigente(adr, todas)
+            except ValueError:
+                pendentes.append(adr)
+                continue
+            if todas[atual].status.startswith("Aceita"):
+                aceitas.append(atual)
+            else:
+                pendentes.append(atual)
+        if pendentes:
+            motivos.append(f"ponto em aberto da seção 7: {conteudo}")
+        elif aceitas:
+            motivos.append("inconsistência documental: seção 7 ainda bloqueia a tarefa, embora "
+                           f"{', '.join(aceitas)} esteja aceita")
+        elif not citadas:
+            motivos.append(f"ponto em aberto da seção 7: {conteudo}")
+    return list(dict.fromkeys(motivos))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("tarefa", nargs="?", help="id do cartão, por exemplo C0.4a")
     parser.add_argument("--listar", action="store_true")
     parser.add_argument("--verificar", action="store_true")
+    parser.add_argument("--situacao", action="store_true", help="mostra bloqueios e indícios de PR")
+    parser.add_argument("--github", action="store_true", help="consulta PRs como indício opcional")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -514,6 +668,22 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"BLOQUEADO: {cartao.id}: {motivo}; prévia sem essa decisão futura.")
         return 1 if erros else 0
     todos = cartoes()
+    if args.situacao:
+        if not args.tarefa:
+            parser.error("--situacao exige o ID do cartão")
+        if args.tarefa not in todos:
+            print(f"ERRO: não há cartão {args.tarefa} em docs/equipes/tarefas/", file=sys.stderr)
+            return 1
+        cartao = todos[args.tarefa]
+        motivos = situacao(cartao, todos, decisoes())
+        print(f"{cartao.id}: {'BLOQUEADA' if motivos else 'LIBERADA'}")
+        for motivo in motivos:
+            print(f"- {motivo}")
+        if args.github:
+            print("Indícios de PR (não são critério de conclusão da tarefa):")
+            for indicio in indicios_github(cartao):
+                print(f"- {indicio}")
+        return 3 if motivos else 0
     if args.listar or not args.tarefa:
         for cartao in todos.values():
             d = cartao.dados

@@ -26,6 +26,6 @@ comandos:
   - pytest tests/test_sem_dados_sensiveis.py
 pare_se:
   - C0.9 não está em main
-  - Um caso só passa ajustado ao comportamento atual (é bug: devolva ao dono)
+  - "Um caso só passa ajustado ao comportamento atual (é bug, devolva ao dono)"
   - Um comportamento não tem ponto de observação (abra issue ao dono do módulo)
   - Algum teste banco é pulado
