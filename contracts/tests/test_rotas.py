@@ -14,6 +14,7 @@ from contracts.examples import rotas as exemplos
 from contracts.rotas import (
     CLASSES_DO_DIRETORIO,
     CadastroDeVinculos,
+    CanalInvalido,
     ContaDesconhecida,
     DiretorioDeRotas,
     ErroDeRota,
@@ -169,8 +170,29 @@ def test_canal_de_outra_conta_e_recusado_sem_vazar_dado() -> None:
     assert "canal pertence a outra conta" in str(erro.value)
 
 
+@pytest.mark.parametrize(
+    ("modelo", "valores"),
+    [
+        (OrigemAutenticada, {"namespace": "chatwoot:instalacao-0001", "conexao": "x y-segredo"}),
+        (
+            RotaResolvida,
+            exemplos.ROTA | {"canal": exemplos.CANAL | {"id": "canal x-segredo"}},
+        ),
+        (ContaDesconhecida, {"origem": {"namespace": "ns x-segredo", "conexao": "inbox-0001"}}),
+    ],
+    ids=["origem", "rota", "conta_desconhecida"],
+)
+def test_erro_de_validacao_nao_repete_a_entrada(
+    modelo: type[BaseModel], valores: dict[str, Any]
+) -> None:
+    """Quem loga ``str(ValidationError)`` não vaza o valor recebido (ADR-85)."""
+    with pytest.raises(ValidationError) as erro:
+        modelo.model_validate(valores)
+    assert "segredo" not in str(erro.value)
+
+
 def test_erros_sao_da_mesma_familia_e_sem_dado() -> None:
-    for tipo in (OrigemNaoAutenticada, ReatribuicaoDesabilitada):
+    for tipo in (OrigemNaoAutenticada, ReatribuicaoDesabilitada, CanalInvalido):
         assert issubclass(tipo, ErroDeRota)
     assert not issubclass(ErroDeRota, ValueError)
 

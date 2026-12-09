@@ -23,15 +23,28 @@ Regras do v1:
   entrada à quarentena (ADR-57). Conta padrão não existe.
 - Nunca devolve dado de outra conta: o resultado traz a própria origem consultada e só a conta e o
   canal vinculados a ela.
+- Origem igual é igual byte a byte: comparação byte a byte, sem normalização nem collation; a
+  unicidade de ``(namespace, conexao)`` é exata. ``inbox-0001`` e ``INBOX-0001`` são origens
+  diferentes, e o resultado sempre traz a origem exatamente como foi consultada.
 - Autenticar a origem é de quem consome, antes de chamar o diretório (ADR-71). O diretório recusa
-  com ``OrigemNaoAutenticada`` o que não chega como ``OrigemAutenticada``.
+  com ``OrigemNaoAutenticada`` o que não chega como ``OrigemAutenticada`` (tipo exato; o modelo
+  não aceita subclasse).
+- A separação entre consulta e comando é só de tipo: o ``bootstrap/`` entrega ao core uma visão
+  que só tem ``resolver``, nunca o objeto que também tem ``vincular`` (a C0.4c testa que o objeto
+  recebido por ``core/entrada`` não tem ``vincular``).
+- Log: os modelos usam ``hide_input_in_errors``, e o ``ValidationError`` deles não repete o valor
+  recebido; mesmo assim, quem consome não loga ``str(ValidationError)`` de entrada de provedor
+  nem a origem crua fora destes modelos (ADR-85).
+- Alerta: ``conexao`` é id de inbox ou de conexão. Nunca telefone, ``wa_id``, e-mail ou qualquer
+  identidade do cliente; o tipo não consegue recusar todos esses formatos, e quem constrói a
+  origem responde por isso.
 """
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, Protocol, Self, runtime_checkable
+from typing import Annotated, Any, Literal, Protocol, Self, runtime_checkable
 
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from contracts.canal import CanalRef
 from contracts.classificacao import ClasseDeDado, classe
@@ -42,6 +55,9 @@ CLASSES_DO_DIRETORIO: frozenset[ClasseDeDado] = frozenset(
     {ClasseDeDado.PUBLICA, ClasseDeDado.INTERNA}
 )
 """Classes de dado que o diretório de rotas pode guardar e devolver. Versão: v1."""
+
+# Configuração dos modelos deste módulo: a de ``ModeloImutavel`` sem repetir a entrada no erro.
+_SEM_ENTRADA_NO_ERRO = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
 # Geração do vínculo (ADR-52): inteiro estrito a partir de 1. Na F0 é sempre 1.
 Geracao = Annotated[int, Field(strict=True, ge=1, le=2**63 - 1)]
@@ -64,6 +80,10 @@ class OrigemNaoAutenticada(ErroDeRota):
     """
 
 
+class CanalInvalido(ErroDeRota):
+    """O canal recebido por ``vincular`` não é um ``CanalRef`` válido. Nada mudou."""
+
+
 class ReatribuicaoDesabilitada(ErroDeRota):
     """A origem já tem vínculo com outro canal ou outra conta. Nada mudou.
 
@@ -83,14 +103,22 @@ class OrigemAutenticada(ModeloImutavel):
       que a entrada foi conferida (por exemplo ``chatwoot:instalacao-0001``). Duas conexões de
       mesmo id em namespaces diferentes são origens diferentes (ADR-71).
     - ``conexao``: o id que o provedor dá à caixa ou ao número dentro do namespace (por exemplo o
-      id da inbox). Nunca o número de telefone, nome ou texto.
+      id da inbox). Nunca telefone, ``wa_id``, e-mail, nome ou texto.
 
-    Imutável, comparável por valor e sem campos extras; ``model_copy`` e ``model_construct``
-    revalidam. O tipo não prova a autenticação: quem o constrói afirma que conferiu a origem.
+    Imutável, comparável por valor exato (byte a byte, sem normalização) e sem campos extras;
+    ``model_copy`` e ``model_construct`` revalidam. Não aceita subclasse: uma subclasse passaria
+    no ``isinstance`` e, por ser outro tipo na igualdade, criaria um segundo vínculo para a mesma
+    origem (``TypeError`` na definição). O tipo não prova a autenticação: quem o constrói afirma
+    que conferiu a origem.
     """
+
+    model_config = _SEM_ENTRADA_NO_ERRO
 
     namespace: Annotated[IdOpaco, classe(ClasseDeDado.INTERNA)]
     conexao: Annotated[IdExterno, classe(ClasseDeDado.INTERNA)]
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        raise TypeError("OrigemAutenticada não aceita subclasse")
 
 
 class RotaResolvida(ModeloImutavel):
@@ -103,6 +131,8 @@ class RotaResolvida(ModeloImutavel):
     - ``geracao`` vai para o envelope interno (ADR-52); na F0 é 1 e a validade não é aplicada.
     - ``celula`` é a célula que atende a conta; na F0 há uma só.
     """
+
+    model_config = _SEM_ENTRADA_NO_ERRO
 
     tipo: Annotated[Literal["rota"], classe(ClasseDeDado.PUBLICA)] = "rota"
     origem: Annotated[OrigemAutenticada, classe(ClasseDeDado.INTERNA)]
@@ -125,6 +155,8 @@ class ContaDesconhecida(ModeloImutavel):
     Não traz conta, canal nem palpite: só a origem consultada.
     """
 
+    model_config = _SEM_ENTRADA_NO_ERRO
+
     tipo: Annotated[Literal["conta_desconhecida"], classe(ClasseDeDado.PUBLICA)] = (
         "conta_desconhecida"
     )
@@ -146,16 +178,21 @@ class DiretorioDeRotas(Protocol):
 
     Só leitura (ADR-88): sem sessão, transação ou efeito. Responde da cópia de vínculos que a
     célula mantém; não faz rede nem consulta o plano de controle a cada mensagem (ADR-59). Como
-    essa cópia é preenchida é da implementação e do ``bootstrap/``.
+    essa cópia é preenchida é da implementação e do ``bootstrap/``. O ``bootstrap/`` entrega ao
+    core uma visão que só expõe ``resolver``; o objeto que também implementa
+    ``CadastroDeVinculos`` não chega ao core.
     """
 
     def resolver(self, origem: OrigemAutenticada) -> RotaResolvida | ContaDesconhecida:
         """Conta, canal, célula, vínculo e geração da origem, ou ``ContaDesconhecida``.
 
         Garantias:
-        1. ``origem`` que não é ``OrigemAutenticada``: ``OrigemNaoAutenticada``, sem consulta.
+        1. ``origem`` que não é ``OrigemAutenticada`` válida: ``OrigemNaoAutenticada``, sem
+           consulta.
         2. Origem vinculada: ``RotaResolvida`` com ``origem`` igual à consultada.
         3. Origem sem vínculo: ``ContaDesconhecida`` com a mesma origem; nunca conta padrão.
+           A busca é exata, byte a byte, sem normalização nem collation: origem que difere só
+           por maiúscula ou espaço Unicode não é a vinculada.
         4. Determinística: mesma origem, mesmo resultado, enquanto o vínculo não mudar (na F0
            não muda). Sem efeito; repetir não altera nada.
         """
@@ -168,13 +205,18 @@ class CadastroDeVinculos(Protocol):
 
     Separada da consulta (ADR-88): o core não a recebe. Na F0 só cria vínculo; não troca, não
     apaga e não renova validade.
+
+    ``vincular`` é atômico: duas chamadas concorrentes para a mesma origem com canais diferentes
+    resultam em exatamente um sucesso e uma ``ReatribuicaoDesabilitada``; no banco, unicidade em
+    ``(namespace, conexao)``, exata (sem collation que ignore maiúsculas).
     """
 
     def vincular(self, origem: OrigemAutenticada, canal: CanalRef) -> RotaResolvida:
         """Cria o vínculo fixo da origem com o canal da conta dele e devolve a rota.
 
         Garantias:
-        1. ``origem`` que não é ``OrigemAutenticada``: ``OrigemNaoAutenticada``; nada muda.
+        1. ``origem`` que não é ``OrigemAutenticada`` válida: ``OrigemNaoAutenticada``; nada
+           muda. ``canal`` que não é ``CanalRef`` válido: ``CanalInvalido``; nada muda.
         2. Origem sem vínculo: cria com ``geracao`` 1 na célula do diretório; a partir daí
            ``resolver(origem)`` devolve esta rota.
         3. Origem já vinculada ao mesmo canal: devolve a mesma rota, sem criar outra

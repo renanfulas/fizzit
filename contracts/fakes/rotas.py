@@ -11,15 +11,19 @@ lista contra o fake e contra o diretório real. Cada caso recebe uma implementa�
 
 from __future__ import annotations
 
+import threading
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from pydantic import ValidationError
+
 from contracts.canal import CanalRef
 from contracts.fakes.canal import CasoDeContrato
 from contracts.rotas import (
     CadastroDeVinculos,
+    CanalInvalido,
     ContaDesconhecida,
     DiretorioDeRotas,
     ErroDeRota,
@@ -53,44 +57,70 @@ class DiretorioFalso:
     ``vinculos`` cria os vínculos iniciais pela mesma regra de ``vincular`` (par repetido com
     outro canal levanta ``ReatribuicaoDesabilitada``). Ids de vínculo são determinísticos: a mesma
     célula e a mesma origem dão o mesmo id. ``consultas`` conta as chamadas a ``resolver``.
+
+    - A chave é a origem exata, comparada byte a byte, sem normalização.
+    - Origem e canal recebidos são revalidados (tipo exato e ``model_validate`` do conteúdo): um
+      valor forjado pelo ``model_construct`` cru do ``BaseModel`` é recusado com o erro tipado.
+    - Ler e gravar um vínculo acontece sob uma trava: ``vincular`` concorrente na mesma origem com
+      canais diferentes dá um sucesso e uma ``ReatribuicaoDesabilitada``.
     """
 
     vinculos: Iterable[tuple[OrigemAutenticada, CanalRef]] = ()
     celula: str = CELULA_PADRAO
     consultas: int = 0
     _rotas: dict[OrigemAutenticada, RotaResolvida] = field(default_factory=dict)
+    _trava: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         for origem, canal in tuple(self.vinculos):
             self.vincular(origem, canal)
 
     def resolver(self, origem: OrigemAutenticada) -> RotaResolvida | ContaDesconhecida:
-        if not isinstance(origem, OrigemAutenticada):
-            raise OrigemNaoAutenticada("origem não autenticada")
-        self.consultas += 1
-        rota = self._rotas.get(origem)
+        conferida = _conferir_origem(origem)
+        with self._trava:
+            self.consultas += 1
+            rota = self._rotas.get(conferida)
         if rota is None:
-            return ContaDesconhecida(origem=origem)
+            return ContaDesconhecida(origem=conferida)
         return rota
 
     def vincular(self, origem: OrigemAutenticada, canal: CanalRef) -> RotaResolvida:
-        if not isinstance(origem, OrigemAutenticada):
-            raise OrigemNaoAutenticada("origem não autenticada")
-        anterior = self._rotas.get(origem)
-        if anterior is not None:
-            if anterior.canal != canal:
-                raise ReatribuicaoDesabilitada("vínculo fixo na F0")
-            return anterior
-        rota = RotaResolvida(
-            origem=origem,
-            tenant_id=canal.tenant_id,
-            canal=canal,
-            celula=self.celula,
-            vinculo=_id_do_vinculo(self.celula, origem),
-            geracao=1,
-        )
-        self._rotas[origem] = rota
-        return rota
+        conferida = _conferir_origem(origem)
+        canal_conferido = _conferir_canal(canal)
+        with self._trava:
+            anterior = self._rotas.get(conferida)
+            if anterior is not None:
+                if anterior.canal != canal_conferido:
+                    raise ReatribuicaoDesabilitada("vínculo fixo na F0")
+                return anterior
+            rota = RotaResolvida(
+                origem=conferida,
+                tenant_id=canal_conferido.tenant_id,
+                canal=canal_conferido,
+                celula=self.celula,
+                vinculo=_id_do_vinculo(self.celula, conferida),
+                geracao=1,
+            )
+            self._rotas[conferida] = rota
+            return rota
+
+
+def _conferir_origem(origem: object) -> OrigemAutenticada:
+    if type(origem) is not OrigemAutenticada:
+        raise OrigemNaoAutenticada("origem não autenticada")
+    try:
+        return OrigemAutenticada.model_validate(origem.model_dump())
+    except ValidationError:
+        raise OrigemNaoAutenticada("origem não autenticada") from None
+
+
+def _conferir_canal(canal: object) -> CanalRef:
+    if type(canal) is not CanalRef:
+        raise CanalInvalido("canal inválido")
+    try:
+        return CanalRef.model_validate(canal.model_dump())
+    except ValidationError:
+        raise CanalInvalido("canal inválido") from None
 
 
 # ---------------------------------------------------------------------------------------------
@@ -107,6 +137,15 @@ def _exigir(condicao: bool, mensagem: str) -> None:
         raise AssertionError(mensagem)
 
 
+def _exigir_origem(saida: Any, consultada: OrigemAutenticada) -> None:
+    """Todo resultado traz a origem exatamente como foi consultada."""
+    _exigir(
+        isinstance(saida, RotaResolvida | ContaDesconhecida),
+        f"resultado fora do contrato: {saida!r}",
+    )
+    _exigir(saida.origem == consultada, "resultado com origem diferente da consultada")
+
+
 def _tentar(acao: Any) -> Any:
     try:
         return acao()
@@ -118,7 +157,9 @@ def casos_de_contrato() -> list[CasoDeContrato]:
     """Verificações das portas de rotas v1 que valem para qualquer implementação.
 
     Cada ``executar`` recebe uma implementação vazia (sem vínculos) das duas portas e usa contas
-    fictícias ``empresa-aaaa`` e ``empresa-bbbb``.
+    fictícias ``empresa-aaaa`` e ``empresa-bbbb``. Todo resultado precisa trazer a origem
+    exatamente como foi consultada. Concorrência não entra aqui: o fake a testa nos testes dele, e
+    a implementação com banco, nos aceites da C0.4c.
     """
     canal_a = CanalRef(tenant_id="empresa-aaaa", id="canal-0001")
     outro_canal_a = CanalRef(tenant_id="empresa-aaaa", id="canal-0002")
@@ -134,7 +175,8 @@ def casos_de_contrato() -> list[CasoDeContrato]:
         criada, lida = resultado
         _exigir(isinstance(lida, RotaResolvida), f"esperava RotaResolvida, veio {lida!r}")
         _exigir(lida == criada, "resolver devolveu rota diferente da criada")
-        _exigir(lida.origem == origem_a, "rota com outra origem")
+        _exigir_origem(criada, origem_a)
+        _exigir_origem(lida, origem_a)
         _exigir(lida.tenant_id == "empresa-aaaa" and lida.canal == canal_a, "conta ou canal errado")
         _exigir(lida.geracao == 1, "vínculo fixo da F0 nasce com geração 1")
 
@@ -147,12 +189,37 @@ def casos_de_contrato() -> list[CasoDeContrato]:
             saida == ContaDesconhecida(origem=origem_b), f"esperava conta desconhecida: {saida!r}"
         )
 
-    def namespace(impl: DiretorioComCadastro) -> Any:
+    def namespace(impl: DiretorioComCadastro) -> tuple[OrigemAutenticada, Any]:
         impl.vincular(origem_a, canal_a)
-        return impl.resolver(origem_ficticia("inbox-0001", "chatwoot:instalacao-0002"))
+        consultada = origem_ficticia("inbox-0001", "chatwoot:instalacao-0002")
+        return consultada, impl.resolver(consultada)
 
-    def verificar_namespace(saida: Any) -> None:
+    def verificar_namespace(resultado: tuple[OrigemAutenticada, Any]) -> None:
+        consultada, saida = resultado
         _exigir(isinstance(saida, ContaDesconhecida), f"namespace alheio resolveu: {saida!r}")
+        _exigir_origem(saida, consultada)
+
+    def exata(impl: DiretorioComCadastro) -> list[tuple[OrigemAutenticada, Any]]:
+        impl.vincular(origem_a, canal_a)
+        variantes = [
+            origem_a,
+            origem_ficticia("INBOX-0001"),
+            origem_ficticia("Inbox-0001"),
+            origem_ficticia("inbox-0001", NAMESPACE_PADRAO.upper()),
+            origem_ficticia("inbox-0001", "Chatwoot:instalacao-0001"),
+        ]
+        return [(consultada, impl.resolver(consultada)) for consultada in variantes]
+
+    def verificar_exata(resultados: list[tuple[OrigemAutenticada, Any]]) -> None:
+        for consultada, saida in resultados:
+            _exigir_origem(saida, consultada)
+        (_, vinculada), *variantes = resultados
+        _exigir(isinstance(vinculada, RotaResolvida), "origem vinculada não resolveu")
+        for consultada, saida in variantes:
+            _exigir(
+                isinstance(saida, ContaDesconhecida),
+                f"origem que difere só por maiúscula resolveu: {consultada!r}",
+            )
 
     def deterministica(impl: DiretorioComCadastro) -> list[Any]:
         impl.vincular(origem_a, canal_a)
@@ -161,6 +228,10 @@ def casos_de_contrato() -> list[CasoDeContrato]:
         ]
 
     def verificar_deterministica(saidas: list[Any]) -> None:
+        for saida in saidas[:3]:
+            _exigir_origem(saida, origem_a)
+        for saida in saidas[3:]:
+            _exigir_origem(saida, origem_b)
         _exigir(len(set(saidas[:3])) == 1 and len(set(saidas[3:])) == 1, "resultado mudou")
 
     def idempotente(impl: DiretorioComCadastro) -> tuple[Any, Any]:
@@ -215,6 +286,7 @@ def casos_de_contrato() -> list[CasoDeContrato]:
             "origem sem vínculo é conta desconhecida", desconhecida, verificar_desconhecida
         ),
         CasoDeContrato("namespace separa origens de mesmo id", namespace, verificar_namespace),
+        CasoDeContrato("comparação exata da origem", exata, verificar_exata),
         CasoDeContrato("resolução é determinística", deterministica, verificar_deterministica),
         CasoDeContrato("vincular repetido é idempotente", idempotente, verificar_idempotente),
         CasoDeContrato("reatribuição de vínculo desabilitada", reatribuir, verificar_reatribuir),

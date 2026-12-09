@@ -28,6 +28,16 @@ aceite:
   - core/entrada/tests/test_quarentena.py::test_reprocessar_volta_pela_admissao_normal_e_nao_duplica
   - core/entrada/tests/test_quarentena.py::test_prazo_vencido_descarta_com_registro_sem_conteudo
   - core/entrada/tests/test_quarentena.py::test_log_e_alerta_sem_payload_nem_credencial
+  # Revisão de segurança do PR #36 (C0.18): o diretório real roda os casos de contrato do fake,
+  # inclusive a comparação exata da origem (unicidade de (namespace, conexao) sem collation que
+  # ignore maiúsculas); vincular concorrente na mesma origem com canais diferentes, contra o
+  # Postgres, dá um sucesso e uma ReatribuicaoDesabilitada; e o core/entrada recebe só a visão de
+  # consulta (o objeto não tem vincular), porque a separação das portas no contrato é só de tipo.
+  # Decisão do integrador: a visão só de consulta é montada em core/entrada, que embrulha o objeto
+  # recebido e expõe só resolver; bootstrap/ não entra no pode_editar desta tarefa.
+  - controle/tests/test_diretorio.py::test_diretorio_passa_nos_casos_de_contrato_das_rotas
+  - controle/tests/test_diretorio.py::test_vincular_concorrente_na_mesma_origem_tem_um_so_sucesso_no_banco
+  - core/entrada/tests/test_quarentena.py::test_entrada_recebe_so_a_porta_de_consulta_sem_vincular
 comandos:
   - pytest -m banco -rs
   - pytest -q

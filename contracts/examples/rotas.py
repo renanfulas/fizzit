@@ -35,6 +35,13 @@ ORIGEM_DE_OUTRO_NAMESPACE: dict[str, Any] = {
     "conexao": "inbox-0001",
 }
 
+# Borda: a comparação é byte a byte, sem normalização nem collation. Só a caixa muda, e mesmo
+# assim é outra origem: o diretório devolve conta desconhecida com esta origem exata.
+ORIGEM_EM_MAIUSCULAS: dict[str, Any] = {
+    "namespace": "chatwoot:instalacao-0001",
+    "conexao": "INBOX-0001",
+}
+
 # Borda: tentar vincular a mesma origem ao canal de outra conta (ou a outro canal da mesma conta)
 # levanta ReatribuicaoDesabilitada na F0, e a rota acima continua valendo.
 CANAL_DE_OUTRA_CONTA: dict[str, Any] = {
