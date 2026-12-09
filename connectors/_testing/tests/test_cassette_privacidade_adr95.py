@@ -14,7 +14,7 @@ def _wa_id_ficticio_com_forma_de_cartao() -> str:
     return next(prefixo + digito for digito in "0123456789" if passa_luhn(prefixo + digito))
 
 
-def test_payload_estruturado_preserva_allowlist_e_redige_pii(
+def test_payload_estruturado_preserva_chaves_allowlist_e_redige_pii(
     tmp_path: Path,
 ) -> None:
     wa_id = _wa_id_ficticio_com_forma_de_cartao()
@@ -55,16 +55,23 @@ def test_payload_estruturado_preserva_allowlist_e_redige_pii(
     )
     resposta = replay.corpo_resposta
 
-    assert armazenado["from"] == wa_id
-    assert armazenado["contacts"][0]["wa_id"] == wa_id
+    assert armazenado["from"] == "<redigido>"
+    assert armazenado["contacts"][0]["wa_id"] == "<redigido>"
     assert armazenado["messages"][0]["id"] == wamid
-    assert resposta["from"] == wa_id
-    assert resposta["contacts"][0]["wa_id"] == wa_id
+    assert resposta["from"] == "<redigido>"
+    assert resposta["contacts"][0]["wa_id"] == "<redigido>"
     assert resposta["messages"][0]["id"] == wamid
-    assert resposta["messages"][0]["from"] == wa_id
+    assert resposta["messages"][0]["from"] == "<redigido>"
     assert wa_id not in resposta["messages"][0]["text"]
     assert pan not in resposta["messages"][0]["text"]
     assert "<redigido>" in resposta["messages"][0]["text"]
+
+
+def test_escalar_replay_nao_varre_pan_estruturado_adr95() -> None:
+    prefixo = "4" + "1" * 14
+    pan = next(prefixo + digito for digito in "0123456789" if passa_luhn(prefixo + digito))
+
+    assert sanitizar({"id": pan}) == {"id": pan}
 
 
 def test_campo_de_cartao_proibido_e_redigido_pela_chave() -> None:

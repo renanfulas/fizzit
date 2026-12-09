@@ -420,10 +420,9 @@ def _escalar_replay(valor: Any) -> bool:
 
 def _sanitizar_escalar_replay(valor: Any) -> Any:
     if isinstance(valor, str):
-        if len(valor) >= _TAMANHO_MAXIMO_TEXTO:
-            return "<redigido>"
-        valor = _PORTADOR.sub(_sanitizar_portador, valor)
-        return _TOKENS_SECRET.sub("<redigido>", valor)
+        # Exceção de replay preserva a chave/campo, não dispensa a redação de PII textual.
+        # PAN continua fora desta passagem: ADR-95 não varre identificadores estruturados.
+        return _sanitizar_texto(valor, texto_livre=False)
     return valor
 
 

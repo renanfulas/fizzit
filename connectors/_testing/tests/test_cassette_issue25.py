@@ -528,7 +528,7 @@ def test_chaves_compactas_ou_no_plural_redigem_valores(chave: str) -> None:
 
 def test_excecoes_de_replay_sao_exatas_e_campos_comuns_redigem() -> None:
     payload = {
-        "from": "5511" + "987654321",
+        "from": "origem-sintetica",
         "profile": {"name": "Contato Fictício"},
         "error": {"code": 42},
         "template": {"name": "pedido_pronto"},
@@ -553,6 +553,29 @@ def test_excecao_replay_com_objeto_desce_pela_sanitizacao_e_token_e_redigido() -
         "from": {"name": "<redigido>", "id": "2"}
     }
     assert sanitizar({"id": "sk_live_abcd1234"}) == {"id": "<redigido>"}
+
+
+@pytest.mark.parametrize(
+    ("chave", "valor"),
+    [
+        ("from", "+1 (415) 555-2671"),
+        ("to", "+44 7911 123456"),
+        ("wa_id", "+55 11 9 8765-4321"),
+        ("id", "contato" + "@example.test"),
+    ],
+)
+def test_escalar_replay_redige_email_e_telefone_sem_remover_o_campo(
+    chave: str, valor: str
+) -> None:
+    assert sanitizar({chave: valor}) == {chave: "<redigido>"}
+
+
+def test_escalar_replay_preserva_tipo_de_valor_nao_pii() -> None:
+    assert sanitizar({"id": None, "from": 123, "to": "message-42"}) == {
+        "id": None,
+        "from": 123,
+        "to": "message-42",
+    }
 
 
 @pytest.mark.parametrize("valor", [3.14, True])

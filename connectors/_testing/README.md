@@ -6,12 +6,14 @@ kit.
 ## Fixtures HTTP sem rede
 
 CasseteHTTP.registrar(...) captura a resposta recebida em sandbox e sanitiza credenciais, chaves de
-PII e URLs antes de manter os dados. E-mails e telefones são redigidos em qualquer string. Chaves
+PII e URLs antes de manter os dados. E-mails e telefones são redigidos em qualquer string,
+inclusive nos valores dos campos de replay preservados. Chaves
 compactas, compostas ou plurais de PII (por exemplo `fullname`, `phonenumber`, `emailaddress`,
 `cookies` e `authorizations`) também são redigidas, inclusive em JSON, cabeçalhos e query. As únicas
 exceções de replay são `id`, `from`, `to`, `wa_id`, `idempotency_key`, `customer_id`,
 `recipient_type`, `token_type`, `error.code` inteiro, `template.name` e `language.code`. Assim,
-`profile.name` é redigido mesmo quando `from` é mantido. Campos `number` e `identification` falham
+`profile.name` é redigido mesmo quando `from` é mantido; preservar a chave não preserva e-mail ou
+telefone no valor string. Campos `number` e `identification` falham
 fechado se contiverem PAN. Use valores sintéticos em toda fixture. `abrir(...)` aceita fixtures v1/v2
 limpas e rejeita sem eco qualquer fixture antiga que precise de sanitização. E-mails URL-encoded são redigidos. IDs opacos que
 parecem UUIDs e segmentos de caminho dinâmicos são redigidos em URLs. O kit preserva slugs públicos conhecidos
@@ -22,10 +24,11 @@ for necessária.
 PANs com 13 a 19 dígitos são redigidos em texto livre quando passam pelo checksum Luhn, inclusive
 em strings com espaços repetidos, NBSP, tabulações, quebras de linha, hífen ou ponto e conteúdo em
 que venham precedidos de `PAN`. O kit usa `contracts.privacidade.redigir_cartoes` (ADR-95), que une
-candidatos sobrepostos sem deixar parte do cartão visível. Um campo estruturado não é varrido por
-Luhn: identificadores de telefone podem passar no checksum e precisam continuar válidos para o
-replay. Nunca use dados reais nesses campos; identificadores curtos ou formatos desconhecidos em
-texto livre ainda podem exigir anonimização manual.
+candidatos sobrepostos sem deixar parte do cartão visível. Campos estruturados preservados para
+replay não são varridos por Luhn: identificadores podem passar no checksum e precisam continuar
+válidos para o replay. E-mails e telefones ainda são redigidos nesses valores string. Nunca use
+dados reais nesses campos; identificadores curtos ou formatos desconhecidos em texto livre ainda
+podem exigir anonimização manual.
 salvar(Path(...)) grava um cassete JSON v2; abrir(...) continua aceitando cassetes v1, que recebem
 o contexto legado default. abrir(...) e reproduzir(...) resolvem as chamadas de teste sem rede.
 Cada resposta só pode ser consumida uma vez.
@@ -70,8 +73,9 @@ início; o JWT só pode começar fora de outro identificador. Digest limita a bu
 caracteres e nomes a 128. Cabeçalhos multipart `form-data` malformados ou grandes demais redigem a
 parte inteira. JSON embutido com mais de 1.000.000 de caracteres, texto com 200.000 caracteres ou
 mais, ou estrutura acima de 64 níveis, vira `<redigido>` sem derrubar o gravador. Valores escalares
-preservados para replay ainda passam pela detecção de Bearer/Basic e tokens conhecidos; cabeçalhos
-são sanitizados sem aplicar a allowlist dos campos do corpo. Uma exceção de replay preserva somente
+preservados para replay passam pela sanitização textual de credenciais, e-mails e telefones, mas
+PAN não é varrido (ADR-95); cabeçalhos são sanitizados sem aplicar a allowlist dos campos do corpo.
+Uma exceção de replay preserva somente
 `str`, `int` (sem `bool`) ou `None`; containers descem pela sanitização e `float`/`bool` em posição
 preservada falham sem eco. `csrftoken` em texto livre também é redigido.
 
