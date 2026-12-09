@@ -44,6 +44,7 @@ PLANOS = (
 GUIA = RAIZ / "docs" / "arquitetura" / "README.md"
 DECISOES = RAIZ / "docs" / "decisoes.md"
 AGENTS = RAIZ / "AGENTS.md"
+ESTADOS_TAREFAS = RAIZ / "docs" / "equipes" / "estado-tarefas.yaml"
 
 # O bloco obrigatório completo (AGENTS + regras locais + decisões vigentes) passou a substituir
 # o recorte antigo. O limite é explícito e nunca autoriza truncar esse bloco.
@@ -260,6 +261,19 @@ def cartoes() -> dict[str, Cartao]:
         cartao = Cartao(dados, arquivo)
         resultado[cartao.id] = cartao
     return resultado
+
+
+def estados_tarefas() -> dict[str, dict[str, Any]]:
+    """Lê o registro explícito de tarefas concluídas ou dispensadas."""
+    if not ESTADOS_TAREFAS.is_file():
+        return {}
+    dados = yaml.safe_load(ESTADOS_TAREFAS.read_text(encoding="utf-8")) or {}
+    if not isinstance(dados, dict):
+        raise ValueError("o registro canônico precisa ser um objeto YAML")
+    tarefas = dados.get("tarefas", {})
+    if not isinstance(tarefas, dict):
+        raise ValueError("o campo tarefas do registro canônico precisa ser um objeto")
+    return tarefas
 
 
 def validar(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao]) -> list[str]:
@@ -520,33 +534,53 @@ def situacao(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao]
     erros = validar(cartao, todos, todas)
     motivos = [f"cartão inválido: {erro}" for erro in erros]
     motivos.extend(bloqueios(cartao, todos))
+    try:
+        registro = estados_tarefas()
+    except (OSError, ValueError, yaml.YAMLError) as erro:
+        registro = {}
+        motivos.append(f"registro canônico de status inválido: {erro}")
     for adr in cartao.dados.get("adrs", []):
         if adr not in todas:
             continue
-        atual = vigente(adr, todas)
+        try:
+            atual = vigente(adr, todas)
+        except ValueError as erro:
+            motivos.append(f"referência ADR inválida: {erro}")
+            continue
         if not todas[atual].status.startswith("Aceita"):
             motivos.append(f"ADR citada ainda não aceita: {atual} ({todas[atual].status})")
     for dependencia in cartao.dados.get("depende_de", []):
-        tarefa = todos.get(dependencia)
-        estado = tarefa.dados.get("estado") if tarefa else None
+        entrada = registro.get(dependencia)
+        estado = entrada.get("estado") if isinstance(entrada, dict) else None
+        evidencias = entrada.get("evidencias") if isinstance(entrada, dict) else None
         if estado not in {"concluida", "dispensada"}:
             motivos.append(
-                f"dependência {dependencia} sem estado explícito concluida/dispensada"
+                f"dependência {dependencia} sem status canônico concluida/dispensada"
             )
+        elif not isinstance(evidencias, list) or not evidencias:
+            motivos.append(f"dependência {dependencia} sem evidência no registro canônico")
     guia = GUIA.read_text(encoding="utf-8")
-    termos = {cartao.id, *cartao.dados.get("depende_de", []),
-              *cartao.dados.get("adrs", [])}
+    alvos = {cartao.id, *cartao.dados.get("depende_de", [])}
     for linha in linhas_de_tabela(secao_por_prefixo(guia, "## 7. ")):
         conteudo = " ".join(linha)
-        if not any(re.search(rf"(?<![A-Za-z0-9]){re.escape(t)}(?![A-Za-z0-9])", conteudo)
-                   for t in termos):
+        bloqueia = linha[2] if len(linha) > 2 else ""
+        if not any(re.search(rf"(?<![A-Za-z0-9]){re.escape(t)}(?![A-Za-z0-9])", bloqueia)
+                   for t in alvos):
             continue
         situacao_ponto = linha[1] if len(linha) > 1 else ""
         citadas = [f"ADR-{int(numero):02d}" for numero in ADR.findall(situacao_ponto)]
-        pendentes = [adr for adr in citadas if adr not in todas
-                     or not todas[vigente(adr, todas)].status.startswith("Aceita")]
-        aceitas = [adr for adr in citadas if adr in todas
-                   and todas[vigente(adr, todas)].status.startswith("Aceita")]
+        pendentes: list[str] = []
+        aceitas: list[str] = []
+        for adr in citadas:
+            try:
+                atual = vigente(adr, todas)
+            except ValueError:
+                pendentes.append(adr)
+                continue
+            if todas[atual].status.startswith("Aceita"):
+                aceitas.append(atual)
+            else:
+                pendentes.append(atual)
         if pendentes:
             motivos.append(f"ponto em aberto da seção 7: {conteudo}")
         elif aceitas:

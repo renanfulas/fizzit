@@ -1,0 +1,22 @@
+# Fonte canônica para liberar dependências no semáforo de scripts/contexto.py.
+# Cada equipe registra aqui apenas cartões concluídos/dispensados sob sua responsabilidade.
+versao: 1
+tarefas:
+  P0.1:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "docs/equipes/plano-f0-corda.md: precondição P0.1 exige CI verde na main"
+      - "origin/main@521dd8d: check qualidade concluído com sucesso em 2026-12-09"
+  C0.10:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "docs/MAPA.md: contratos C0.2/C0.10 concluídos"
+      - "contracts/CHANGELOG.md: contratos Money e TenantContext publicados (C0.10)"
+  C0.13:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "docs/MAPA.md: decisão de dados C0.13 concluída"
+      - "docs/equipes/tarefas/C0.13.yaml: ADR-94 consta em decisoes_produzidas"
