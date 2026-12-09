@@ -801,6 +801,21 @@ def test_telefone_invalido_e_recusado(valor: str) -> None:
         normalizar_telefone(valor)
 
 
+@pytest.mark.parametrize(
+    "valor",
+    [
+        "abc" + chr(43) + "55 (11) 9" + "0000-0000",
+        chr(43) + "55 (11) 9" + "0000-0000x",
+        chr(43) + "55 (11) 9" + "0000-0000/",
+        chr(43) + "55 (11) 9" + "0000+0000",
+        chr(43) + "55 (11) 9" + "0000-0000🧪",
+    ],
+)
+def test_telefone_com_letra_ou_simbolo_invalido_e_recusado(valor: str) -> None:
+    with pytest.raises(IdentificadorInvalido):
+        normalizar_telefone(valor)
+
+
 def test_email_normaliza_caixa_e_espaco() -> None:
     assert normalizar_email("  Cliente.Teste@Example.COM ") == "cliente.teste@example.com"
 
@@ -816,6 +831,27 @@ def test_email_invalido_e_recusado(valor: str) -> None:
 def test_documento_aceita_cpf_e_cnpj_com_ou_sem_pontuacao() -> None:
     assert normalizar_documento("000.000." + "000-00") == "0" * 11
     assert normalizar_documento("00.000." + "000/0000-00") == "0" * 14
+
+
+def test_documento_aceita_so_separadores_documentados_e_invisiveis_permitidos() -> None:
+    cnpj = "0" * 2 + "." + "0" * 3 + "." + "0" * 3 + "/" + "0" * 4 + "-" + "0" * 2
+    assert normalizar_documento(cnpj) == "0" * 14
+    assert normalizar_documento("0" * 2 + "\u200b" + cnpj[2:]) == "0" * 14
+
+
+@pytest.mark.parametrize(
+    "valor",
+    [
+        "x00000000000",
+        "00000000000x",
+        "00000000000@",
+        "00000000000🧪",
+        "12ABC" + "34501DE35",
+    ],
+)
+def test_documento_com_letra_ou_simbolo_invalido_e_recusado(valor: str) -> None:
+    with pytest.raises(IdentificadorInvalido):
+        normalizar_documento(valor)
 
 
 LARGURA_TOTAL = str.maketrans("0123456789", "０１２３４５６７８９")

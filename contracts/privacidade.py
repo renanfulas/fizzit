@@ -174,24 +174,39 @@ def _sem_invisiveis(valor: str) -> str:
     return "".join(c for c in valor if unicodedata.category(c) != "Cf")
 
 
-def _digitos_ascii(valor: str) -> str:
-    """Dígitos decimais do valor, de qualquer sistema Unicode, convertidos para ASCII."""
-    return "".join(str(unicodedata.decimal(c)) for c in valor if c.isdecimal())
+def _digitos_ascii(valor: str, *, separadores: frozenset[str]) -> str:
+    """Converte dígitos decimais Unicode e recusa qualquer caractere fora do formato."""
+    digitos: list[str] = []
+    for caractere in valor:
+        if caractere.isdecimal():
+            digitos.append(str(unicodedata.decimal(caractere)))
+        elif (
+            caractere not in separadores
+            and not caractere.isspace()
+            and unicodedata.category(caractere) != "Pd"
+        ):
+            raise IdentificadorInvalido("identificador contém caractere fora do formato")
+    return "".join(digitos)
 
 
 def normalizar_telefone(valor: str) -> str:
     """Só dígitos ASCII com código do país (``5511...``).
 
-    Dígitos Unicode (largura total, árabe-índicos) viram ASCII. Com ``+`` explícito, o número já
-    é internacional: nunca ganha ``55`` (7 a 15 dígitos, sem começar por 0). Sem ``+``: o prefixo
+    Dígitos Unicode (largura total, árabe-índicos) viram ASCII; espaços, parênteses e traços são
+    separadores. Letras e símbolos fora do formato são recusados, nunca descartados. Com ``+``
+    explícito, o número já é internacional: nunca ganha ``55`` (7 a 15 dígitos, sem começar por 0).
+    Sem ``+``: o prefixo
     ``00`` sai; um único ``0`` de tronco do formato nacional brasileiro (``(011) 9XXXX-XXXX``) sai
     quando sobram 10 ou 11 dígitos; com 10 ou 11 dígitos, assume Brasil e acrescenta ``55``.
     Ambíguo e não tratado: ``00`` seguido de 10 ou 11 dígitos é lido como nacional (número
     estrangeiro curto precisa do ``+``), e código de operadora (``0 XX 11 …``) não é removido.
     """
     texto = unicodedata.normalize("NFKC", _sem_invisiveis(valor)).strip()
-    digitos = _digitos_ascii(texto)
-    if texto.startswith("+"):
+    internacional = texto.startswith("+")
+    if internacional:
+        texto = texto[1:]
+    digitos = _digitos_ascii(texto, separadores=frozenset("()-"))
+    if internacional:
         if not 7 <= len(digitos) <= 15 or digitos.startswith("0"):
             raise IdentificadorInvalido("telefone fora do formato internacional")
         return digitos
@@ -231,11 +246,14 @@ def normalizar_email(valor: str) -> str:
 
 
 def normalizar_documento(valor: str) -> str:
-    """CPF (11 dígitos) ou CNPJ (14), só dígitos ASCII, sem pontuação.
+    """CPF (11 dígitos) ou CNPJ numérico (14), sem pontuação.
 
-    Dígitos Unicode (largura total, árabe-índicos) viram ASCII antes de contar.
+    Aceita as máscaras documentadas com ponto, barra, hífen e espaços. Dígitos decimais Unicode
+    viram ASCII; letras, sinais e demais símbolos são recusados em vez de descartados. CNPJ
+    alfanumérico não faz parte da normalização do índice cego v1.
     """
-    digitos = _digitos_ascii(valor)
+    texto = _sem_invisiveis(valor)
+    digitos = _digitos_ascii(texto, separadores=frozenset("./-"))
     if len(digitos) not in (11, 14):
         raise IdentificadorInvalido("documento precisa ter 11 (CPF) ou 14 (CNPJ) dígitos")
     return digitos
