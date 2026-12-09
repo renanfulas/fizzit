@@ -49,8 +49,8 @@ a entrada do número do piloto antes do Gate Plataforma e congelou ADRs novas at
 (ADR-72 a ADR-77). O levantamento de canais X0.5, a decisão C0.13 e os contratos C0.2/C0.10 estão
 concluídos. Neste trabalho, o spike X0.1 e o ambiente local X0.2 do Chatwoot foram ensaiados; a
 repetição de mensagem duplicou e a ADR-96 agora escolhe Chatwoot como transporte, sem espelhamento
-paralelo pela Meta. O escopo de X0.4 está decidido, mas a execução segue bloqueada até o guia
-arquitetural alinhar a seção 7 e o gate R3 ser concluído no issue #16; o cartão e o prompt Codex
+paralelo pela Meta. O escopo de X0.4 está decidido, mas a execução segue bloqueada até o PR #40
+alinhar a seção 7 em `main` e o gate R3 ser concluído no issue #16; o cartão e o prompt Codex
 registram esses gates e a reconciliação segura após timeout. A inbox WhatsApp/Meta aguarda acesso de
 teste. C0.1b segue em revisão no PR #18.
 

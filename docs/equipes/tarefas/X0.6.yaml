@@ -12,19 +12,21 @@ anexos: ["### Regras comuns da onda 3"]
 pode_editar:
   - docs/spikes/chatwoot.md
   - docs/equipes/
+  - docs/MAPA.md
 adrs: [ADR-07, ADR-72, ADR-84, ADR-96]
 guia: ["Fazer spike de um provedor"]
 aceite:
   - Perguntas 1 a 5 e 4b da ADR-96 têm método, resultado sim/não/não verificado, limite e evidência sem dados sensíveis
   - Acesso autorizado à sandbox e dados privados não são registrados no repositório
   - Qualquer resultado não reabre ADR-96 e bloqueia produção; não verificado não é tratado como aprovação
-  - docs/MAPA.md e docs/arquitetura/README.md são regenerados e a documentação do spike acompanha os resultados
+  - check_docs.py --write e check_docs.py são executados e MAPA acompanha os resultados; se o guia de arquitetura mudar, abrir solicitação para Claude e não editar nem incluir o arquivo no PR Codex
 comandos:
   - python scripts/contexto.py X0.6
-  - python scripts/check_docs.py --write
+  - python scripts/check_docs.py --write (commitar MAPA; se o guia Claude mudar, não o inclua e abra solicitação para Claude)
   - python scripts/check_docs.py
 pare_se:
   - P0.2 ainda não publicou a decisão de aprovação externa e número piloto (o pacote permanece bloqueado)
   - Não há acesso autorizado à sandbox ou método de teste reproduzível
   - Uma pergunta produz não ou depende de dado pessoal, segredo ou identificador real no repositório
   - Um teste exigir alteração de conector, contrato ou core
+  - check_docs.py --write altera docs/arquitetura/README.md; abrir solicitação para Claude regenerar/ajustar o arquivo

@@ -11,6 +11,7 @@ anexos: ["#### Condições da ADR-96 para X0.4"]
 pode_editar:
   - connectors/chatwoot/
   - docs/equipes/
+  - docs/MAPA.md
 adrs: [ADR-06, ADR-07, ADR-32, ADR-50, ADR-54, ADR-58, ADR-66, ADR-68, ADR-79, ADR-96]
 guia: ["Integrar um canal novo"]
 aceite:
@@ -30,11 +31,12 @@ comandos:
   - pytest connectors/chatwoot -q
   - pytest connectors -q
   - ruff check . && mypy && lint-imports
-  - python scripts/check_docs.py --write
+  - python scripts/check_docs.py --write (commitar MAPA; se o guia Claude mudar, não o inclua e abra solicitação para Claude)
   - python scripts/check_docs.py
 pare_se:
   - Gate operacional R3 ainda não foi marcado concluído no issue de sincronia #16; confirme X0.1 a X0.3 e X0.5 em main e prompts de testes atualizados
-  - A seção 7 do guia de arquitetura continua listando X0.4 como ponto em aberto; aguarde a equipe dona alinhar a ADR-96 antes da execução
+  - PR #40 de alinhamento da seção 7 ainda não foi mergeado em main ou o guia em main ainda lista X0.4 como ponto em aberto; aguarde Claude e confira main antes da execução
+  - check_docs.py --write altera docs/arquitetura/README.md; como o guia é de Claude, pare e abra solicitação para Claude regenerar/ajustar o arquivo
   - O contrato ChannelTransport ou o fake não permitem idempotência persistente sem mudança de contracts/ (abra pedido para Claude)
   - A API ou a implantação não provam busca paginada completa e visibilidade do marcador após resultado desconhecido; não faça retry cego
   - A outbox não serializa as chamadas ao Chatwoot para o mesmo destinatário (ADR-79); não dependa apenas de lock em memória
