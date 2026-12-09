@@ -216,6 +216,13 @@ class ContextoBloqueado(ValueError):
     """Dependência ainda não publicou a decisão necessária à execução."""
 
 
+def lista_de_textos(valor: Any) -> list[str]:
+    """Lista só de textos; qualquer outro tipo vira vazio (o validar() já reporta o erro)."""
+    if isinstance(valor, list) and all(isinstance(item, str) for item in valor):
+        return valor
+    return []
+
+
 def produtoras_de_decisao(cartao: Cartao, todos: dict[str, Cartao]) -> set[str]:
     """Descobre produtoras também pelas dependências transitivas dos cartões."""
     produtoras: set[str] = set()
@@ -228,10 +235,10 @@ def produtoras_de_decisao(cartao: Cartao, todos: dict[str, Cartao]) -> set[str]:
         dependencia = todos[tarefa]
         if dependencia.dados.get("produz_decisoes") is True:
             produtoras.add(tarefa)
-        for anterior in dependencia.dados.get("depende_de", []):
+        for anterior in lista_de_textos(dependencia.dados.get("depende_de")):
             visitar(anterior)
 
-    for tarefa in cartao.dados.get("depende_de", []):
+    for tarefa in lista_de_textos(cartao.dados.get("depende_de")):
         visitar(tarefa)
     return produtoras
 
@@ -555,7 +562,7 @@ def situacao(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao]
     except (OSError, ValueError, yaml.YAMLError) as erro:
         registro = {}
         motivos.append(f"registro canônico de status inválido: {erro}")
-    for adr in cartao.dados.get("adrs", []):
+    for adr in lista_de_textos(cartao.dados.get("adrs")):
         if adr not in todas:
             continue
         try:
@@ -565,7 +572,8 @@ def situacao(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao]
             continue
         if not todas[atual].status.startswith("Aceita"):
             motivos.append(f"ADR citada ainda não aceita: {atual} ({todas[atual].status})")
-    for dependencia in cartao.dados.get("depende_de", []):
+    dependencias = lista_de_textos(cartao.dados.get("depende_de"))
+    for dependencia in dependencias:
         entrada = registro.get(dependencia)
         estado = entrada.get("estado") if isinstance(entrada, dict) else None
         evidencias = entrada.get("evidencias") if isinstance(entrada, dict) else None
@@ -583,7 +591,7 @@ def situacao(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao]
               or not all(isinstance(item, str) and item.strip() for item in evidencias)):
             motivos.append(f"dependência {dependencia} sem evidência no registro canônico")
     guia = GUIA.read_text(encoding="utf-8")
-    alvos = {cartao.id, *cartao.dados.get("depende_de", [])}
+    alvos = {cartao.id, *dependencias}
     for linha in linhas_de_tabela(secao_por_prefixo(guia, "## 7. ")):
         conteudo = " ".join(linha)
         bloqueia = linha[2] if len(linha) > 2 else ""

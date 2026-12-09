@@ -466,3 +466,37 @@ def test_situacao_bloqueia_registro_de_estado_com_equipe_que_nao_e_a_dona(
     })
     motivos = contexto.situacao(consumidor, todos, {})
     assert any("D0.1" in m and "não é a dona" in m for m in motivos)
+
+
+@pytest.mark.parametrize("campo", ["adrs", "depende_de"])
+@pytest.mark.parametrize("valor", [None, 1, "", "texto", {"a": 1}, [1], [None]])
+def test_cli_situacao_com_lista_invalida_bloqueia_sem_excecao(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    campo: str,
+    valor: Any,
+) -> None:
+    cartao = contexto.Cartao(cartao_minimo(**{campo: valor}), tmp_path / "T0.1.yaml")
+    monkeypatch.setattr(contexto, "cartoes", lambda: {cartao.id: cartao})
+    assert contexto.main(["--situacao", "T0.1"]) == 3
+    saida = capsys.readouterr().out
+    assert "T0.1: BLOQUEADA" in saida
+    assert "LIBERADA" not in saida
+    assert f"{campo} deve ser uma lista" in saida
+
+
+@pytest.mark.parametrize("valor", [None, 1, "", {"a": 1}])
+def test_cartao_de_dependencia_com_lista_invalida_nao_derruba_o_semaforo(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    valor: Any,
+) -> None:
+    quebrada = contexto.Cartao(cartao_minimo(id="D0.1", depende_de=valor), tmp_path / "D0.1.yaml")
+    consumidor = contexto.Cartao(cartao_minimo(depende_de=["D0.1"]), tmp_path / "T0.1.yaml")
+    monkeypatch.setattr(
+        contexto, "cartoes", lambda: {c.id: c for c in (quebrada, consumidor)}
+    )
+    assert contexto.main(["--situacao", "T0.1"]) == 3
+    assert "T0.1: BLOQUEADA" in capsys.readouterr().out
