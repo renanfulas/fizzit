@@ -39,7 +39,7 @@ etapas:
       - test_prefixos_de_tokens_conhecidos_redigem_com_e_sem_limite_de_palavra
       - test_chaves_incomuns_plural_e_cabecalhos_redigem_segredos
       - test_chaves_pii_juntas_ou_no_plural_sao_redigidas
-      - test_chaves_pii_estruturadas_e_negocio_preservadas_nao_sao_redigidas
+      - test_chaves_pii_estruturadas_sao_redigidas_e_excecoes_de_replay_preservadas
   - prioridade: P1
     foco: PII em todas as strings e exceções explícitas de replay
     escopo:
@@ -53,7 +53,7 @@ etapas:
       - test_telefone_em_payload_estruturado_e_redigido_salvo_excecao_de_replay
       - test_wamid_estruturado_e_redigido
       - test_campos_cep_data_usuario_ip_estruturados_sao_redigidos
-      - test_payload_estruturado_preserva_identidade_e_redige_somente_texto_livre
+      - test_payload_estruturado_preserva_allowlist_e_redige_pii
       - test_campo_de_cartao_proibido_e_redigido_pela_chave
   - prioridade: P1
     foco: integridade de armazenamento e replay
@@ -108,7 +108,7 @@ etapas:
   - prioridade: P2
     foco: falsos positivos e formatos de telefone
     escopo:
-      - Preservar product_name, file_name, idempotency_key, customer_id, recipient_type e token_type quando seus valores não forem segredo ou PII.
+      - Preservar a allowlist de replay declarada no escopo P1; outros nomes que contêm fragmentos de PII, inclusive product_name e file_name, são redigidos.
       - Cobrir o exemplo internacional sem mais (DDI 44, DDD 20 e local 7946/0000) e preservar o número nacional sintético (DDD 20, nono dígito 9 e blocos 1234/5678; DDD não alocado); não inferir política geral além desses casos.
       - Preservar epoch, coordenadas, ids e valores longos sem classificação de PAN, telefone ou credencial.
     testes_antes_do_codigo:
@@ -119,8 +119,8 @@ etapas:
 aceite:
   - Todos os testes de aceite listados em etapas são adicionados e falham contra a implementação inicial antes de qualquer alteração de produção no kit.
   - Cada família de credencial listada em P0 desaparece do objeto sanitizado, de cassetes salvas e de mensagens de erro; valores públicos de controle permanecem intactos.
-  - Credenciais continuam redigidas em qualquer campo; PII e cartões só são redigidos em texto livre e URLs cobertas, e não são aplicados a id, from, wa_id, telefone ou outros campos estruturados.
-  - Fragmentos compactos de PII redigem chaves concatenadas ou plurais, sem capturar chaves estruturadas exatas nem as exceções de negócio documentadas.
+  - Credenciais e PII por chave continuam redigidas em qualquer estrutura; e-mails e telefones são redigidos em toda string, exceto nos campos da allowlist de replay.
+  - Fragmentos compactos de PII redigem chaves concatenadas ou plurais, respeitando primeiro a allowlist de replay explicitamente declarada.
   - Os campos estruturados preservados em fixtures usam apenas valores sintéticos; campos explícitos de cartão continuam redigidos pela chave.
   - >-
     `abrir()` rejeita fixture v1/v2 contaminada sem persistir nem devolver o valor; fixtures limpas

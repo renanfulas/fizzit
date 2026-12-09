@@ -14,7 +14,7 @@ def _wa_id_ficticio_com_forma_de_cartao() -> str:
     return next(prefixo + digito for digito in "0123456789" if passa_luhn(prefixo + digito))
 
 
-def test_payload_estruturado_preserva_identidade_e_redige_somente_texto_livre(
+def test_payload_estruturado_preserva_allowlist_e_redige_pii(
     tmp_path: Path,
 ) -> None:
     wa_id = _wa_id_ficticio_com_forma_de_cartao()

@@ -500,7 +500,7 @@ def test_chaves_pii_juntas_ou_no_plural_sao_redigidas(chave: str) -> None:
         ("token_type", "Bearer"),
     ],
 )
-def test_chaves_pii_estruturadas_e_negocio_preservadas_nao_sao_redigidas(
+def test_chaves_pii_estruturadas_sao_redigidas_e_excecoes_de_replay_preservadas(
     chave: str, valor: str
 ) -> None:
     permitido = {
