@@ -14,6 +14,9 @@ guia: []
 aceite:
   - deploy/chatwoot/ sobe do zero com um comando documentado
 comandos:
+  - pytest deploy/chatwoot/tests -q
+  - docker compose -f deploy/chatwoot/compose.yaml config --quiet
   - pytest tests/test_sem_dados_sensiveis.py
+  - python scripts/check_docs.py
 pare_se:
   - Sem acesso ao número de teste (entregue sem a inbox e marque a pendência)

@@ -26,9 +26,10 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 ## Fase atual
 
 **F0 · Fundação.** O repositório tem a estrutura, as regras das duas equipes e as verificações de
-fronteira, de dados sensíveis e de documentação. Ainda não há código do core: ele entra pela tarefa
-C0.1, a partir do projeto base. Próximos passos: contratos `ChannelTransport` e de domínio (C0.2 e
-C0.10) e modelo de dados da F0 (C0.4).
+fronteira, de dados sensíveis e de documentação. A primeira fatia do core já inclui organização,
+persistência com RLS e observabilidade; os contratos `ChannelTransport` e de domínio (C0.2 e C0.10)
+e a decisão de dados (C0.13) foram concluídos. A fatia C0.1b do projeto base está em revisão no PR
+#18. O estado das ondas está em [`equipes/divisao-por-fase.md`](equipes/divisao-por-fase.md).
 
 A revisão de arquitetura corrigiu o desenho de efeitos externos, reserva/pagamento, roteamento,
 restauração, concorrência, captura de mídia e revogação remota. As verificações executáveis cobrem
@@ -45,12 +46,17 @@ os campos de medição ainda pendentes e os gates de avanço ficam em
 
 A sexta revisão separou o número do Fizzit (canal da equipe) do número da marca (consumidor), definiu
 a entrada do número do piloto antes do Gate Plataforma e congelou ADRs novas até o fim da F0
-(ADR-72 a ADR-77). Próximo passo: commit inicial aprovado na `main`; depois o spike do Chatwoot
-(X0.1), o levantamento de canais (X0.5) e a decisão de dados e hospedagem (C0.13).
+(ADR-72 a ADR-77). O levantamento de canais X0.5, a decisão C0.13 e os contratos C0.2/C0.10 estão
+concluídos. Neste trabalho, o spike X0.1 e o ambiente local X0.2 do Chatwoot foram ensaiados; a
+repetição de mensagem duplicou e a ADR-96 agora escolhe Chatwoot como transporte, sem espelhamento
+paralelo pela Meta. X0.4 está liberada pela decisão, mas exige pacote de contexto, reconciliação antes
+de reenvio e alinhamento da linha antiga de bloqueio no guia arquitetural. A inbox WhatsApp/Meta
+aguarda acesso de teste. C0.1b segue em revisão no PR #18.
 
-O core já tem o esqueleto dos 17 módulos da ADR-78, cada um com `api.py` e sem código ainda. A ordem
-das camadas está no contrato do `import-linter` e `tests/test_core_modulos.py` barra pasta não
-declarada, importação fora da `api`, domínio com dependência de infraestrutura e tabela sem dono.
+O core tem os 17 módulos da ADR-78 e a primeira fatia já inclui persistência de organização e
+observabilidade. A ordem das camadas está no contrato do `import-linter` e `tests/test_core_modulos.py`
+barra pasta não declarada, importação fora da `api`, domínio com dependência de infraestrutura e
+tabela sem dono.
 
 O guia de arquitetura ([`arquitetura/README.md`](arquitetura/README.md)) reúne o system design e os
 pontos em aberto. A revisão de 2026-12-08 virou as ADR-79 a ADR-84 (ordem de envio, camadas,
