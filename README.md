@@ -138,8 +138,8 @@ O que roda hoje no CI: lint, tipos e as proteções contra vazamento. A varredur
 procura padrões conhecidos e termos da lista local; não substitui revisão das fixtures. A guarda de
 higiene barra `.env` real, caches, logs, backups, bancos locais, fixtures brutas e conflitos de merge,
 inclusive quando forçados no Git. As verificações de fronteira, módulos, documentação, donos de
-pasta e pacote já existem, mas só voltam a bloquear no fim da onda 2 da F0, quando houver código para
-proteger; até lá, rode `FIZZIT_RODAR_ADIADOS=1 pytest` para executá-las.
+pasta e pacote bloqueiam desde a R2 (ADR-87 cumprida): `pytest` sem variável roda a suíte inteira, e os
+workflows de docs e de donos de pasta rodam em todo PR.
 O core tem apenas o esqueleto dos módulos; regras do produto, contratos e migrations ainda serão
 implementados nas tarefas da fase. Os novos aceites de preparo, comandos e links autenticados
 descrevem o comportamento exigido e ainda precisam dos testes de integração correspondentes.
