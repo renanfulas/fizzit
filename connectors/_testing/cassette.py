@@ -14,6 +14,7 @@ import json
 import math
 import re
 import secrets
+import unicodedata
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -83,6 +84,22 @@ _FRAGMENTOS_DE_CHAVE_SENSIVEIS = (
     "credential",
     "signature",
 )
+_FRAGMENTOS_PII_DE_CHAVE = (
+    "name",
+    "nome",
+    "phone",
+    "telefone",
+    "email",
+    "address",
+    "endereco",
+    "cpf",
+    "cnpj",
+    "customer",
+    "cliente",
+    "recipient",
+    "cookie",
+    "authorization",
+)
 _CHAVES_RESTRITAS_EXATAS = frozenset(
     {"x_auth", "x_session", "x_csrf", "session_id", "tax_id", "birth_date"}
 )
@@ -142,7 +159,8 @@ _CHAVES_TEXTO_LIVRE = frozenset(
 _CHAVES_URL_ESTRUTURADAS = frozenset({"url", "location", "href"})
 _EMAIL = re.compile(r"\b[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})*\.[A-Za-z]{2,63}\b")
 _EMAIL_CODIFICADO = re.compile(
-    r"(?i)(?<![\w.+-])[\w.+%-]+%(?:40|2[eE])[\w.%-]+(?:%2[eE]|\.)[A-Z]{2,}(?![\w.-])"
+    r"(?i)(?<![\w.+%-])[\w.+%-]{1,64}%(?:40|2[eE])"
+    r"[\w.%-]{1,253}(?:%2[eE]|\.)[A-Z]{2,63}(?![\w.-])"
 )
 _CPF_FORMATO = re.compile(r"(?<!\d)(?:\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?!\d)")
 _CNPJ_FORMATO = re.compile(r"(?<!\d)(?:\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|\d{14})(?!\d)")
@@ -242,7 +260,8 @@ _TOKENS_SECRET = re.compile(
     r"EAA[A-Za-z0-9]{20,}\b|APP_USR-[A-Za-z0-9_-]{20,}\b|TEST-[A-Za-z0-9_-]{24,}\b|"
     r"AIza[A-Za-z0-9_-]{20,}\b|ASIA[A-Z0-9]{12,}\b|xapp-[A-Za-z0-9_-]{12,}\b|"
     r"shpat_[A-Za-z0-9_-]{12,}\b|npm_[A-Za-z0-9_-]{12,}\b|pypi-[A-Za-z0-9_-]{12,}\b|"
-    r"eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}(?:\.[A-Za-z0-9_-]{6,})?\b",
+    r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}"
+    r"(?:\.[A-Za-z0-9_-]{6,})?\b",
     re.IGNORECASE,
 )
 _WAMID = re.compile(r"(?i)(?<!\w)wamid\.[A-Za-z0-9._~+/\-]{8,}={0,2}")
@@ -296,16 +315,22 @@ _ATRIBUICAO_SENSIVEL = re.compile(
 )
 _PROPRIEDADE_JSON_SENSIVEL = re.compile(
     r'(?P<chave>"(?:auth[_-]?code|oauth[_-]?code|authorization[_-]?code|verification[_-]?code|'
-    r'access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|'
+    r"access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|"
     r"senha|passwd|pwd|api[_-]?key|key|authorization|credential|signature|sig|jwt|hmac|otp|"
     r'pin|ticket|session(?:[_-]?id)?|jsessionid|csrf)"\s*:\s*)"(?P<valor>(?:\\.|[^"\\])*)"',
     re.IGNORECASE,
 )
 _MULTIPART_DISPOSITION = re.compile(
-    r"content-disposition\s*:\s*form-data\b.*?\bname\s*=\s*(?:\"(?P<quoted>[^\"]+)\"|(?P<bare>[^;\s]+))",
+    r"content-disposition\s*:\s*form-data\b[^\r\n]{0,256}?\bname\s*=\s*"
+    r"(?:\"(?P<quoted>[^\"]{1,128})\"|(?P<bare>[^;\s]{1,128}))",
     re.IGNORECASE,
 )
-_DIGEST_RESPONSE = re.compile(r"(?i)(\bDigest\b[^\r\n]*?\bresponse\s*=\s*)(?:\"[^\"]*\"|[^\s,;]+)")
+_DIGEST_RESPONSE = re.compile(
+    r"(?i)(\bDigest\b[^\r\n]{0,256}?\bresponse\s*=\s*)"
+    r"(?:\"[^\"\r\n]*\"|[^\s,;\r\n]+)"
+)
+_DISPOSICAO_FORM_DATA = re.compile(r"(?i)\A\s*content-disposition\s*:\s*form-data\b")
+_TAMANHO_MAXIMO_JSON_EMBUTIDO = 1_000_000
 
 
 def sanitizar(valor: Any, *, chave: str = "") -> Any:
@@ -325,9 +350,7 @@ def sanitizar(valor: Any, *, chave: str = "") -> Any:
                 resultado[nome] = "<redigido>"
             else:
                 texto_livre = _normalizar_chave(nome) in _CHAVES_TEXTO_LIVRE
-                resultado[nome] = _sanitizar_valor(
-                    valor_filho, chave=nome, texto_livre=texto_livre
-                )
+                resultado[nome] = _sanitizar_valor(valor_filho, chave=nome, texto_livre=texto_livre)
         return resultado
     if isinstance(valor, list):
         _rejeitar_pan_em_campo_estruturado(valor)
@@ -429,12 +452,19 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
 
 def _sanitizar_json_embutido(texto: str, *, profundidade: int = 0) -> str:
     """Sanitiza JSON inteiro, encapsulado ou precedido por texto dentro de uma string."""
+    if len(texto) > _TAMANHO_MAXIMO_JSON_EMBUTIDO:
+        return "<redigido>"
     try:
         documento = json.loads(texto)
-    except (json.JSONDecodeError, TypeError):
+    except json.JSONDecodeError:
         return _sanitizar_json_com_prefixo(texto)
+    except (TypeError, ValueError, RecursionError):
+        return "<redigido>"
     if isinstance(documento, (dict, list)):
-        return json.dumps(sanitizar(documento), ensure_ascii=False)
+        try:
+            return json.dumps(sanitizar(documento), ensure_ascii=False)
+        except (TypeError, ValueError, RecursionError):
+            return "<redigido>"
     if isinstance(documento, str) and profundidade < 3:
         interior = _sanitizar_json_embutido(documento, profundidade=profundidade + 1)
         if interior != documento:
@@ -458,10 +488,15 @@ def _sanitizar_json_com_prefixo(texto: str) -> str:
         except json.JSONDecodeError:
             cursor = inicio + 1
             continue
+        except (TypeError, ValueError, RecursionError):
+            return "<redigido>"
         if not isinstance(documento, (dict, list)):
             cursor = inicio + 1
             continue
-        seguro = json.dumps(sanitizar(documento), ensure_ascii=False)
+        try:
+            seguro = json.dumps(sanitizar(documento), ensure_ascii=False)
+        except (TypeError, ValueError, RecursionError):
+            return "<redigido>"
         return texto[:inicio] + seguro + texto[fim:]
     return texto
 
@@ -509,9 +544,10 @@ def _sanitizar_multipart(texto: str) -> str:
     indice = 0
     while indice < len(linhas):
         linha = linhas[indice]
-        disposicao = _MULTIPART_DISPOSITION.search(linha)
+        disposicao = _MULTIPART_DISPOSITION.search(linha) if len(linha) <= 2048 else None
         nome = (disposicao.group("quoted") or disposicao.group("bare")) if disposicao else None
-        if not nome or not _chave_restrita(nome):
+        cabecalho_malformado = disposicao is None and _DISPOSICAO_FORM_DATA.match(linha)
+        if not cabecalho_malformado and (not nome or not _chave_restrita(nome)):
             resultado.append(linha)
             indice += 1
             continue
@@ -563,16 +599,24 @@ def _normalizar_chave(chave: str) -> str:
     return re.sub(r"[-\s]+", "_", com_separadores).casefold()
 
 
-def _chave_restrita(chave: str) -> bool:
+def _chave_restrita(chave: str, *, incluir_pii_compacta: bool = True) -> bool:
     palavras = _palavras_da_chave(chave)
     normalizada = _normalizar_chave(chave)
-    compacta = re.sub(r"[^a-z]", "", normalizada)
+    compacta = "".join(
+        caractere
+        for caractere in unicodedata.normalize("NFKD", normalizada)
+        if caractere.isascii() and caractere.isalpha()
+    )
     if normalizada in _CHAVES_DE_NEGOCIO_PRESERVADAS:
         return False
     return (
         bool(palavras & _SEGMENTOS_RESTRITOS)
         or compacta == "email"
         or any(fragmento in compacta for fragmento in _FRAGMENTOS_DE_CHAVE_SENSIVEIS)
+        or (
+            incluir_pii_compacta
+            and any(fragmento in compacta for fragmento in _FRAGMENTOS_PII_DE_CHAVE)
+        )
         or normalizada in _CHAVES_EXATAS_SENSIVEIS
         or normalizada in _CHAVES_RESTRITAS_EXATAS
     )
@@ -903,7 +947,7 @@ def _validar_contexto(contexto: str) -> None:
     ):
         raise ValueError("contexto deve ser um rótulo público simples de até 64 caracteres")
     if (
-        _chave_restrita(contexto)
+        _chave_restrita(contexto, incluir_pii_compacta=False)
         or _EMAIL.search(contexto)
         or _TELEFONE.search(contexto)
         or _tem_telefone_br(contexto)

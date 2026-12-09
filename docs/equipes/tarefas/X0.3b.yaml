@@ -21,6 +21,7 @@ etapas:
       - Redigir client_secret, refresh_token, pwd e passwd em form-urlencoded, atribuições compostas, JSON não parseável e multipart, encerrando parte apenas no boundary real.
       - Substituir por marcador o valor de qualquer tipo JSON sob uma chave sensível, incluindo listas, objetos, números e booleanos.
       - Preservar a redação de chaves sensíveis concatenadas em minúsculas (accessToken/authtoken/clientsecret/SECRETKEY).
+      - Redigir também fragmentos compactos de PII em chaves juntas ou plurais (fullname, phonenumber, emails, customers, cookies, authorizations), preservando chaves estruturadas exatas e exceções de negócio.
       - Restringir `code` genérico a query de URL; preservar tipos não textuais e redigir códigos OAuth por chaves compostas.
       - Comparar requisições registradas na mesma sessão por HMAC efêmero, sem persistir a impressão nem sua chave.
       - Detectar tokens Meta EAA, Mercado Pago APP_USR-/TEST-, Google AIza, AWS ASIA, JWT com ou sem assinatura, xapp-, shpat_, npm_ e pypi-, inclusive prefixos colados a caractere de palavra.
@@ -37,6 +38,8 @@ etapas:
       - test_multipart_nao_encerra_parte_em_linha_com_prefixo_de_boundary
       - test_prefixos_de_tokens_conhecidos_redigem_com_e_sem_limite_de_palavra
       - test_chaves_incomuns_plural_e_cabecalhos_redigem_segredos
+      - test_chaves_pii_juntas_ou_no_plural_sao_redigidas
+      - test_chaves_pii_estruturadas_e_negocio_preservadas_nao_sao_redigidas
   - prioridade: P1
     foco: PII em texto livre e preservação da estrutura
     escopo:
@@ -81,12 +84,14 @@ etapas:
       - test_regex_de_email_termina_em_entrada_adversarial_de_200k
       - test_redacao_de_portador_termina_em_entrada_adversarial_de_200k
       - test_demais_padroes_novos_terminam_em_entrada_adversarial_de_200k
+      - test_familias_de_regex_e_json_hostil_terminam_em_200k
   - prioridade: P2
     foco: erros seguros e tipos de entrada
     escopo:
       - Não incluir caminho de URL, nome de chave, payload ou valor sensível em LookupError, TypeError ou erros de validação.
       - Tratar autoridade/porta inválida com erro genérico sem ecoar o valor cru.
       - Rejeitar no registro tipos que não pertençam ao domínio JSON, antes de reter estado, com erro estável e sem eco.
+      - JSON embutido fora do limite de tamanho ou que provoque ValueError/RecursionError falha fechado sem derrubar o gravador.
       - Redigir todo segmento de caminho não vazio que não esteja na lista de rotas públicas/versões; preserve slugs conhecidos do kit e `v<dígitos>`. Segmentos dinâmicos distintos normalizam para o mesmo marcador.
     testes_antes_do_codigo:
       - test_erro_de_replay_nao_ecoa_caminho_ou_segredo_curto
@@ -96,6 +101,9 @@ etapas:
       - test_erro_de_sanitizacao_nao_ecoa_nome_de_chave_sensivel
       - test_porta_invalida_nao_vaza_valor_ao_registrar
       - test_registrar_rejeita_tipos_nao_json_sem_reter_valor
+      - test_json_patologico_falha_fechado_sem_excecao_ou_eco
+      - test_json_profundo_e_json_aninhado_em_string_falham_fechado
+      - test_json_embutido_acima_do_limite_de_tamanho_falha_fechado
   - prioridade: P2
     foco: falsos positivos e formatos de telefone
     escopo:
@@ -111,12 +119,14 @@ aceite:
   - Todos os testes de aceite listados em etapas são adicionados e falham contra a implementação inicial antes de qualquer alteração de produção no kit.
   - Cada família de credencial listada em P0 desaparece do objeto sanitizado, de cassetes salvas e de mensagens de erro; valores públicos de controle permanecem intactos.
   - Credenciais continuam redigidas em qualquer campo; PII e cartões só são redigidos em texto livre e URLs cobertas, e não são aplicados a id, from, wa_id, telefone ou outros campos estruturados.
+  - Fragmentos compactos de PII redigem chaves concatenadas ou plurais, sem capturar chaves estruturadas exatas nem as exceções de negócio documentadas.
   - Os campos estruturados preservados em fixtures usam apenas valores sintéticos; campos explícitos de cartão continuam redigidos pela chave.
   - >-
     `abrir()` rejeita fixture v1/v2 contaminada sem persistir nem devolver o valor; fixtures limpas
     v1/v2 continuam reproduzíveis sem rede.
   - As codificações explicitamente suportadas são redigidas sem marcador repetido e sem consumir texto adjacente; README descreve a fronteira Base64.
   - Cada padrão avaliado em entradas adversariais de 200 mil caracteres termina dentro do limite determinístico aprovado nos testes, sem timeout global ou crescimento quadrático observável.
+  - JSON patológico (número de 200 mil dígitos, nesting profundo ou mais de 1 milhão de caracteres) falha fechado sem exceção nem eco.
   - Chaves e valores de negócio explicitamente preservados permanecem byte a byte iguais; telefones só são redigidos em formatos aprovados pelos casos positivo e negativo.
   - O ciclo registrar, salvar, abrir e reproduzir permanece offline, de consumo único e isolado por contexto; não mantém PAN/PII em texto livre nem credenciais, e preserva apenas valores estruturados sintéticos.
   - Segmentos dinâmicos e segredos curtos de caminho são redigidos; rotas públicas da allowlist e versões `v<dígitos>` permanecem. IDs distintos no mesmo segmento geram a mesma URL sanitizada e podem colidir em replay.

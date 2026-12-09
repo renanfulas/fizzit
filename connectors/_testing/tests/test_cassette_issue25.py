@@ -107,9 +107,7 @@ def test_multipart_nao_encerra_parte_em_linha_com_prefixo_de_boundary() -> None:
     corpo = (
         "--real-boundary\r\n"
         'Content-Disposition: form-data; name="client_secret"\r\n\r\n'
-        "line one\r\n--looks-like-a-boundary\r\n"
-        + segredo
-        + "\r\n--real-boundary\r\n"
+        "line one\r\n--looks-like-a-boundary\r\n" + segredo + "\r\n--real-boundary\r\n"
         'Content-Disposition: form-data; name="event"\r\n\r\nmessage.created'
         "\r\n--real-boundary--\r\n"
     )
@@ -387,6 +385,84 @@ def test_form_urlencoded_e_email_codificado_redigem_sem_corromper_texto_adjacent
     assert "&limit=3; depois." in resultado
 
 
+@pytest.mark.parametrize(
+    "chave",
+    [
+        "fullname",
+        "firstname",
+        "lastname",
+        "displayname",
+        "customername",
+        "nomecompleto",
+        "names",
+        "phonenumber",
+        "phones",
+        "telefones",
+        "emailaddress",
+        "emails",
+        "addresses",
+        "addressline1",
+        "billingaddress",
+        "enderecos",
+        "customers",
+        "clientes",
+        "recipients",
+        "recipientid",
+        "cpfcnpj",
+        "cookies",
+        "authorizations",
+    ],
+)
+def test_chaves_pii_juntas_ou_no_plural_sao_redigidas(chave: str) -> None:
+    valor = "cliente-ficticio-sem-dado-real"
+
+    resultado = sanitizar({chave: valor})
+
+    assert resultado == {chave: "<redigido>"}
+
+
+@pytest.mark.parametrize(
+    ("chave", "valor"),
+    [
+        ("id", "id-sintetico-42"),
+        ("from", "origem-sintetica"),
+        ("to", "destino-sintetico"),
+        ("wa_id", "whatsapp-sintetico-42"),
+        ("wamid", "wamid.ficticio-0001"),
+        ("phone", "telefone-sintetico-42"),
+        ("telefone", "telefone-sintetico-43"),
+        ("email", "email-sintetico-42"),
+        ("name", "produto fictício"),
+        ("nome", "nome-sintetico"),
+        ("address", "endereco-sintetico"),
+        ("endereco", "endereco-sintetico-42"),
+        ("endereço", "endereco-sintetico-43"),
+        ("customer", "cliente-sintetico-42"),
+        ("recipient", "destinatario-sintetico-42"),
+        ("document", "documento-sintetico-42"),
+        ("tax_id", "identificador-fiscal-sintetico"),
+        ("cpf", "documento-sintetico-cpf"),
+        ("cnpj", "documento-sintetico-cnpj"),
+        ("cep", "cep-sintetico-42"),
+        ("birth_date", "data-sintetica-2001"),
+        ("username", "usuario-sintetico-42"),
+        ("ip", "ip-sintetico-42"),
+        ("identification", "identificacao-sintetica-42"),
+        ("number", "numero-sintetico-42"),
+        ("customer_id", "customer-42"),
+        ("recipient_type", "individual"),
+        ("product_name", "produto fictício"),
+        ("file_name", "catalogo.csv"),
+        ("idempotency_key", "pedido-42"),
+        ("token_type", "Bearer"),
+    ],
+)
+def test_chaves_pii_estruturadas_e_negocio_preservadas_nao_sao_redigidas(
+    chave: str, valor: str
+) -> None:
+    assert sanitizar({chave: valor}) == {chave: valor}
+
+
 def test_url_aninhada_nao_duplica_marcadores() -> None:
     url = (
         "https://sandbox.example.com/callback?next="
@@ -416,6 +492,74 @@ def test_demais_padroes_novos_terminam_em_entrada_adversarial_de_200k() -> None:
     _assert_subprocess_termina(
         "from connectors._testing.cassette import sanitizar; sanitizar('xapp-' + 'a' * 199995)"
     )
+
+
+@pytest.mark.parametrize(
+    "expressao",
+    [
+        "_EMAIL_CODIFICADO.sub('<redigido>', 'a%40' * 50000)",
+        "_TOKENS_SECRET.sub('<redigido>', 'eyJ' * 66667)",
+        "_DIGEST_RESPONSE.sub('<redigido>', 'Digest ' * 28572)",
+        "_MULTIPART_DISPOSITION.search('content-disposition: form-data ' * 6667)",
+        "'1' * 200000",
+        "'[' * 200000",
+        "('[' * 50000) + '0' + (']' * 50000)",
+    ],
+)
+def test_familias_de_regex_e_json_hostil_terminam_em_200k(expressao: str) -> None:
+    json_puro = expressao.startswith(("'1'", "'['", "'('"))
+    chamada = "sanitizar(" + expressao + ")" if json_puro else expressao
+    _assert_subprocess_termina(
+        "from connectors._testing.cassette import ("
+        "sanitizar, _EMAIL_CODIFICADO, _TOKENS_SECRET, _DIGEST_RESPONSE, "
+        "_MULTIPART_DISPOSITION); " + chamada
+    )
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "1" * 200000,
+        "[" * 200000,
+        ("[" * 50000) + "0" + ("]" * 50000),
+    ],
+)
+def test_json_patologico_falha_fechado_sem_excecao_ou_eco(texto: str) -> None:
+    resultado = sanitizar(texto)
+
+    assert resultado == "<redigido>"
+    assert texto not in resultado
+
+
+def test_json_profundo_e_json_aninhado_em_string_falham_fechado() -> None:
+    json_profundo = ("[" * 2000) + "0" + ("]" * 2000)
+    json_como_string = json.dumps(json.dumps(json_profundo))
+
+    resultado = sanitizar(json_como_string)
+
+    assert json.loads(json.loads(resultado)) == "<redigido>"
+
+
+def test_json_embutido_acima_do_limite_de_tamanho_falha_fechado() -> None:
+    texto = "[" + (" " * 1_000_001)
+
+    assert sanitizar(texto) == "<redigido>"
+
+
+def test_multipart_com_cabecalho_acima_do_limite_redige_a_parte() -> None:
+    segredo = "segredo-de-formulario-ficticio"
+    multipart = (
+        "--limite\r\nContent-Disposition: form-data; "
+        + ("x" * 2100)
+        + '; name="client_secret"\r\n\r\n'
+        + segredo
+        + "\r\n--limite--\r\n"
+    )
+
+    resultado = sanitizar(multipart)
+
+    assert segredo not in resultado
+    assert "<redigido>" in resultado
 
 
 def test_erro_de_replay_nao_ecoa_caminho_ou_segredo_curto() -> None:

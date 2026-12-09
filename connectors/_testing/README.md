@@ -61,6 +61,16 @@ em texto livre só pode ser reconhecido se vier rotulado explicitamente como tel
 internacionais compactos sem rótulo são ambíguos e ficam intactos. Segredos arbitrários fora desses
 formatos ainda podem exigir anonimização manual; substitua-os por marcadores sintéticos.
 
+Chaves compactas de PII também são reconhecidas por fragmento, inclusive nomes juntos ou no plural
+(`fullname`, `phonenumber`, `emails`, `customers`, `cookies`). Campos estruturados exatos do
+contrato e exceções de negócio (`customer_id`, `recipient_type`, `product_name`, entre outros)
+continuam preservados. Os padrões de e-mail URL-encoded têm limites de comprimento e fronteira de
+início; o JWT só pode começar fora de outro identificador. Digest limita a busca pelo parâmetro
+`response` a 256 caracteres da linha; multipart limita a busca do campo `name` ao cabeçalho de 256
+caracteres e nomes a 128. Cabeçalhos multipart `form-data` malformados ou grandes demais redigem a
+parte inteira. JSON embutido com mais de 1.000.000 de caracteres, ou cuja leitura/transformação
+estoura limite de inteiro ou recursão, vira `<redigido>` sem derrubar o gravador.
+
 ## Suíte reutilizável
 
 O contrato de cada integração fornece seus `VerificacaoContrato` (operação + asserção). Um teste
