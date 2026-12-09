@@ -170,8 +170,9 @@ recusa a ADR é a pessoa que orienta o projeto.
 | X0.2 | Ambiente de desenvolvimento do Chatwoot com um comando | `dev_conectores` (Codex) | X0.1 | `deploy/chatwoot/` sobe do zero |
 | R2 | Reativar as verificações adiadas: esvaziar a lista de `tests/conftest.py`, voltar o lint de importação e os gatilhos de PR dos workflows | Integrador (Claude) | C0.4a, C0.7a, C0.1b | `pytest` sem variável roda tudo e passa; workflows de docs e donos voltam a rodar em PR; ADR-87 marcada como cumprida |
 
-Fim do plano. A onda 3 (roteamento fixo, entrada durável, outbox com sequência, canal Meta, primeira
-conversa ponta a ponta) é escrita depois do bloco de passagem da onda 2, com estimativas refeitas.
+Fim do plano. A onda 3 (roteamento fixo, entrada durável, outbox com sequência, primeira conversa
+ponta a ponta pelo Chatwoot) está em [`plano-f0-onda3.md`](plano-f0-onda3.md), escrita com o que as
+ondas 1 e 2 ensinaram.
 
 ## Multiagentes
 

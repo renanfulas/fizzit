@@ -186,8 +186,9 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 ### Prompts de partida
 
 Os prompts operacionais das duas equipes, a ordem das ondas e os checks de falha dos primeiros
-passos estão em [`plano-f0-corda.md`](plano-f0-corda.md). Use aqueles prompts; este quadro guarda
-só tarefas, donos e aceites.
+passos estão em [`plano-f0-corda.md`](plano-f0-corda.md); a onda 3 está em
+[`plano-f0-onda3.md`](plano-f0-onda3.md). Use aqueles prompts; este quadro guarda só tarefas, donos e
+aceites.
 
 ## F1 a F6
 
