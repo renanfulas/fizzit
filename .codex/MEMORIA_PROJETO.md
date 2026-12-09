@@ -1,6 +1,6 @@
 # Memória do projeto Fizzit
 
-Resumo persistente para orientar sessões futuras do Codex. Revisado em 2026-12-08; conferir a fase e os contratos antes de iniciar uma nova tarefa.
+Resumo persistente para orientar sessões futuras do Codex. Revisado em 2026-12-09; conferir a fase e os contratos antes de iniciar uma nova tarefa.
 
 ## Produto e arquitetura
 
