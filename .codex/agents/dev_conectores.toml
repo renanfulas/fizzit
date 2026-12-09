@@ -24,8 +24,8 @@ Como trabalhar:
    Efeito com resposta perdida vira resultado desconhecido para consulta/reconciliação; não emita
    uma operação nova. Captura de mídia é tarefa prioritária durável após commit do envelope, sem
    download bloqueando o webhook. ADR-96 recusou a ADR-01: Chatwoot é o transporte, sem espelho Meta,
-   `HumanInbox` ou C0.14. X0.4 só pode começar depois de PR #40 alinhar a seção 7 em `main` e R3
-   estar concluída em #16; valide R3 diretamente no issue, pois contexto não a verifica. Preserve as
+   `HumanInbox` ou C0.14. PR #40 já alinhou a seção 7 em `main`; X0.4 segue sem execução até R3
+   estar concluída em #16. Valide R3 diretamente no issue, pois contexto não a verifica. Preserve as
    condições da ADR-96 para timeout, sandbox, isolamento e capacidades não verificadas.
    Instrumente com a API do OpenTelemetry, sem dado pessoal em atributo (ADR-85). No canal da
    equipe, só dado mínimo (ADR-74); o número do operador e o da marca são vínculos distintos

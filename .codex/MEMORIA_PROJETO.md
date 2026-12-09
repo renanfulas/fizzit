@@ -28,7 +28,7 @@ O plano e `docs/equipes/divisao-por-fase.md` colocam o projeto na F0 (Fundação
 | X0.2 | Ambiente de desenvolvimento Chatwoot em `deploy/chatwoot/` | Sobe do zero com um comando documentado |
 | X0.3 | Kit de testes de contrato e replay de fixtures sem rede | Usado pelos conectores e executável no CI sem rede |
 | X0.5 | Levantamento de capacidades e regras dos canais | Entregue antes do merge de `ChannelTransport v1` |
-| X0.4 | `ChannelTransport` v1 sobre Chatwoot (ADR-96); sem espelho, `HumanInbox` ou C0.14 | Execução bloqueada até a seção 7 alinhada estar em `main` (PR #40) e R3 concluída em #16; depois, respeitar as condições de reconciliação e operação da ADR-96 |
+| X0.4 | `ChannelTransport` v1 sobre Chatwoot (ADR-96); sem espelho, `HumanInbox` ou C0.14 | PR #40 já alinhou a seção 7 em `main`; execução continua bloqueada até R3 ser concluída em #16. Depois, respeitar reconciliação e operação da ADR-96 |
 | X0.6 | Ensaios das capacidades Chatwoot/Meta exigidas pela ADR-96 | Pacote bloqueado até P0.2 publicar as decisões de sandbox e número piloto; não verificado não equivale a aprovado |
 
 O gate de saída da F0 é isolamento e restauração testados, mais uma conversa ponta a ponta. Pré-requisitos do plano (ambiente de teste Chatwoot/Meta e piloto) aparecem pendentes na documentação; verificar o estado atual antes de depender deles. F1+ ainda serão detalhadas pelo integrador.
@@ -41,7 +41,7 @@ O gate de saída da F0 é isolamento e restauração testados, mais uma conversa
 - `dev_packs`: schemas, ações, políticas, catálogo-modelo, jornadas, prompts e evals dos packs.
 - `dev_aprendizado`: eventos, atribuição de experimentos, bandit, recompra, relatório e medição do copiloto.
 - `revisor_cruzado`: revisão somente leitura dos PRs Claude que mudam contratos/core do ponto de vista dos consumidores Codex.
-- Delegar em paralelo quando as pastas não se sobrepõem e os contratos necessários já estiverem publicados. Nesta F0, a divisão indicada é `dev_conectores` para X0.1, X0.2, X0.4, X0.5 e X0.6; `testador_contratos` para X0.3. X0.4 só começa depois de PR #40 alinhar a seção 7 em `main` e o gate R3 ser registrado como concluído em #16; o gerador de contexto não verifica R3.
+- Delegar em paralelo quando as pastas não se sobrepõem e os contratos necessários já estiverem publicados. Nesta F0, a divisão indicada é `dev_conectores` para X0.1, X0.2, X0.4, X0.5 e X0.6; `testador_contratos` para X0.3. PR #40 alinhou a seção 7 em `main`; X0.4 só começa depois de o gate R3 ser registrado como concluído em #16. O gerador de contexto não verifica R3.
 - Antes de qualquer mudança: ler `AGENTS.md`, instruções da pasta, `equipes.yaml`, fase/protocolo e contrato da tarefa. Conferir issue de sincronia e não assumir que tarefas planejadas já foram abertas ou concluídas.
 - Branches `codex/<fase>-<tarefa>`. Agentes não fazem merge nem push para `main`; revisão cruzada e aprovação humana são gates. Cada tarefa deve terminar com o bloco de passagem de trabalho do `AGENTS.md`.
 
