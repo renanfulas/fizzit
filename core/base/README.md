@@ -32,13 +32,15 @@ Regra pura, sem banco nem log; biblioteca `cryptography`.
 | `CofreDeChaves` | `Protocol` com `ler(conta) -> bytes \| None`, `gravar_se_ausente(conta, embrulhada) -> bool` e `apagar(conta)`. Guarda a chave da conta já embrulhada pela chave mestra. `gravar_se_ausente` é compare-and-set: grava só se a conta não tem chave e devolve `False` sem sobrescrever se já tinha. O adaptador real (cofre de segredos) fica no `bootstrap/`, numa tarefa futura, e implementa a gravação condicional com a operação atômica do cofre (ou `INSERT ... ON CONFLICT DO NOTHING`, se for tabela); ler e depois gravar não basta. A chave mestra nunca fica no código nem no repositório: `.env.example` traz só a referência (`MASTER_KEY_REF`). |
 | `criar_chave_da_conta(cofre, mestra, conta)` | Sorteia 256 bits (`os.urandom`, nunca derivados de mestra e conta), embrulha com AES-GCM pela mestra com a conta no dado associado e grava por `gravar_se_ausente`. Conta com chave, inclusive gravada por outro processo entre a leitura e a gravação, levanta `ChaveJaExiste` sem sobrescrever. Mestra sem 32 bytes: `ChaveMestraInvalida`; conta fora do formato: `SemConta`. |
 | `chave_da_conta(cofre, mestra, conta)` | Desembrulha. Sem chave no cofre: `ChaveDaContaAusente`. Mestra errada, embrulho de outra conta, adulterado ou truncado: `CifraIlegivel`. |
-| `ChaveDaConta` | Opaca, com `conta`; `repr`/`str` mostram só a conta, não se serializa (pickle levanta `TypeError`), não aceita subclasse e só sai de `chave_da_conta` (construtor direto levanta `TypeError`). |
+| `ChaveDaConta` | Opaca, com `conta`; `repr`/`str` mostram só a conta, não se serializa (pickle levanta `TypeError`), não aceita subclasse e só sai de `chave_da_conta` (construtor direto levanta `TypeError`). Imutável: atribuir ou apagar qualquer atributo depois do `__init__` (`_conta`, `_material`, `_dado` ou novo) levanta `AttributeError`; `__slots__` sozinho não bastava. |
 | `cifrar(chave, dado, *, associado=b"")` | Código de produção sempre passa `associado`; o padrão vazio existe porque o contrato dos testes de aceite chama `cifrar(chave, dado)`. AES-256-GCM com nonce aleatório de 96 bits por cifragem; conta e `associado` (por exemplo tabela, linha e campo) no dado associado. Formato `versão (1) + nonce (12) + cifrado com etiqueta (16)`, gravado em coluna `bytea`. |
 | `decifrar(chave, cifrado, *, associado=b"")` | Só abre com a chave da conta e o mesmo `associado`; qualquer falha (outra conta, outro contexto, byte alterado, truncado, vazio, versão desconhecida) levanta `CifraIlegivel`, sem texto parcial. |
 | `chave_do_indice(chave, *, versao=1)` | Chave do índice cego da conta (32 bytes), por HKDF-SHA256 com finalidade, versão e conta; vai para `contracts.privacidade.indice_cego` com a mesma `versao`. Versão de 1 a 65535. |
 
 A chave da conta nunca é usada direto: a chave do dado e a do índice saem dela por HKDF com
-finalidades diferentes. Apagar a chave do cofre (`apagar`) torna ilegível tudo o que foi cifrado
+finalidades diferentes, e as duas levam a conta no `info` do HKDF (além da conta no dado associado
+de cada cifrado). Uma chave com a conta trocada deriva outras chaves: o que ela cifra não abre nem
+com a chave real da conta de origem nem com a do destino, e o índice cego sai diferente dos dois. Apagar a chave do cofre (`apagar`) torna ilegível tudo o que foi cifrado
 com ela, inclusive nos backups do banco; criar outra chave para a mesma conta não abre o dado
 antigo (ADR-11). Mensagens de exceção nunca trazem dado, chave nem cifrado.
 
@@ -49,6 +51,12 @@ objetos AES-GCM. O teste `tests/test_cifra_revisao.py` confere com `capture_loca
 assim, o `bootstrap/` **não pode** ligar captura de variáveis locais em traceback (Sentry,
 `capture_locals`, depurador remoto, `faulthandler` com locais, log com `stack_info` e locais): a
 chave da conta derivada e o dado decifrado passam por variáveis locais de quem chama.
+
+Fora do modelo de ameaça: código que chama `object.__setattr__(chave, "_conta" | "_dado" |
+"_material", ...)` ou lê `chave._material` de propósito. Python não impede isso; a guarda de
+`__setattr__` barra o engano comum, a conta no HKDF faz uma conta adulterada não abrir nada, e o
+RLS segue impedindo a escrita em outra conta. `exigir_chave_da_transacao` confia em `chave.conta`
+nessas condições. Testes em `tests/test_cifra_imutavel.py`.
 
 Limites e pendências:
 

@@ -39,4 +39,9 @@ associado: copiado para outra linha ou outro campo, não abre.
   levanta `core.base.api.ChaveDeOutraConta` antes de tocar na tabela. Nada aqui loga; o teste
   `tests/test_log_sem_dado_pessoal.py` liga o log de SQL com parâmetros e confere que nenhum dado
   pessoal aparece.
+- `nome` e `endereco` **não** são tratados como texto livre: são campos estruturados do cadastro e
+  vão cifrados como chegam, sem `contracts.privacidade.redigir_cartoes` (ADR-95). Quem preenche
+  esses campos a partir de texto do consumidor (por exemplo, extraído da conversa) redige número de
+  cartão antes de chamar `registrar_contato`. Pendência registrada no issue #38: decidir se a `api`
+  passa a redigir os dois campos.
 - `VERSAO_DO_INDICE = 1`: a rotação grava o índice da versão nova (ADR-95).

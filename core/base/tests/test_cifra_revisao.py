@@ -85,7 +85,7 @@ def test_traceback_com_variaveis_locais_nao_mostra_chave() -> None:
     segredos = [
         mestra,
         material,
-        cifra._hkdf(material, cifra._INFO_DADO),
+        cifra._hkdf(material, cifra._info_do_dado(A)),
         chave_do_indice(chave),
     ]
 

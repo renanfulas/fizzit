@@ -13,8 +13,12 @@ abaixo de `observabilidade`, ADR-85).
   e texto cifrado com a etiqueta (16). Qualquer falha de autenticação levanta `CifraIlegivel`;
   nunca se devolve texto parcial.
 * **Separação de uso**: a chave do dado e a do índice cego saem da chave da conta por HKDF-SHA256
-  com finalidades diferentes; a chave da conta nunca é usada direto. A chave do índice leva a
-  conta e a versão (`chave_do_indice`), para a rotação da ADR-95.
+  com finalidades diferentes; a chave da conta nunca é usada direto. As duas levam a conta no
+  `info` (a do índice também a versão, para a rotação da ADR-95): o mesmo material numa chave com a
+  conta trocada deriva outras chaves e nada abre.
+* **Imutável**: `ChaveDaConta` e `_Segredo` recusam atribuir e apagar atributo depois do
+  `__init__` (`__slots__` sozinho não impede reatribuir `_conta`). `object.__setattr__` e a leitura
+  de `_material` continuam possíveis em Python e ficam fora do modelo de ameaça (README).
 
 Mensagens de exceção nunca trazem dado, chave nem cifrado.
 """
@@ -92,6 +96,14 @@ class ChaveMestraInvalida(ValueError):
     """Chave mestra sem 32 bytes. O texto da exceção nunca inclui a chave."""
 
 
+def _info_do_dado(conta: str) -> bytes:
+    return _SEPARADOR.join((_INFO_DADO, conta.encode()))
+
+
+def _imutavel(objeto: object) -> NoReturn:
+    raise AttributeError(f"{type(objeto).__name__} é imutável")
+
+
 def _hkdf(material: bytes, info: bytes) -> bytes:
     return HKDF(algorithm=hashes.SHA256(), length=TAMANHO_DA_CHAVE, salt=None, info=info).derive(
         material
@@ -107,9 +119,16 @@ class _Segredo:
     """
 
     __slots__ = ("_valor",)
+    _valor: bytes
 
     def __init__(self, valor: bytes) -> None:
-        self._valor = bytes(valor)
+        object.__setattr__(self, "_valor", bytes(valor))
+
+    def __setattr__(self, nome: str, valor: object) -> NoReturn:
+        _imutavel(self)
+
+    def __delattr__(self, nome: str) -> NoReturn:
+        _imutavel(self)
 
     def __len__(self) -> int:
         return len(self._valor)
@@ -134,19 +153,30 @@ class ChaveDaConta:
     """Chave da conta, opaca. `repr` e `str` mostram só a conta, nunca o material.
 
     Sai só de `chave_da_conta`: o construtor não é público, a classe não aceita subclasse e não se
-    serializa (pickle) para não parar em fila, cache ou log.
+    serializa (pickle) para não parar em fila, cache ou log. Imutável depois do `__init__`: trocar a
+    conta de uma chave a faria passar por `exigir_chave_da_transacao` em outra conta.
     """
 
     __slots__ = ("_conta", "_dado", "_material")
+    _conta: str
+    _dado: AESGCM
+    _material: _Segredo
 
     def __init__(self, conta: str, material: _Segredo, *, _fabrica: object = None) -> None:
         if _fabrica is not _FABRICA or type(material) is not _Segredo:
             raise TypeError("ChaveDaConta sai só de core.base.api.chave_da_conta")
         if len(material) != TAMANHO_DA_CHAVE:
             raise CifraIlegivel("chave da conta com tamanho inválido")
-        self._conta = validar_conta(conta)
-        self._material = material
-        self._dado = AESGCM(_hkdf(material._valor, _INFO_DADO))
+        conta = validar_conta(conta)
+        object.__setattr__(self, "_conta", conta)
+        object.__setattr__(self, "_material", material)
+        object.__setattr__(self, "_dado", AESGCM(_hkdf(material._valor, _info_do_dado(conta))))
+
+    def __setattr__(self, nome: str, valor: object) -> NoReturn:
+        _imutavel(self)
+
+    def __delattr__(self, nome: str) -> NoReturn:
+        _imutavel(self)
 
     @property
     def conta(self) -> str:
