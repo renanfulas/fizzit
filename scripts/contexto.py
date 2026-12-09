@@ -520,6 +520,19 @@ def situacao(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao]
     erros = validar(cartao, todos, todas)
     motivos = [f"cartão inválido: {erro}" for erro in erros]
     motivos.extend(bloqueios(cartao, todos))
+    for adr in cartao.dados.get("adrs", []):
+        if adr not in todas:
+            continue
+        atual = vigente(adr, todas)
+        if not todas[atual].status.startswith("Aceita"):
+            motivos.append(f"ADR citada ainda não aceita: {atual} ({todas[atual].status})")
+    for dependencia in cartao.dados.get("depende_de", []):
+        tarefa = todos.get(dependencia)
+        estado = tarefa.dados.get("estado") if tarefa else None
+        if estado not in {"concluida", "dispensada"}:
+            motivos.append(
+                f"dependência {dependencia} sem estado explícito concluida/dispensada"
+            )
     guia = GUIA.read_text(encoding="utf-8")
     termos = {cartao.id, *cartao.dados.get("depende_de", []),
               *cartao.dados.get("adrs", [])}
@@ -528,13 +541,18 @@ def situacao(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao]
         if not any(re.search(rf"(?<![A-Za-z0-9]){re.escape(t)}(?![A-Za-z0-9])", conteudo)
                    for t in termos):
             continue
-        citadas = [f"ADR-{int(numero):02d}" for numero in ADR.findall(conteudo)]
+        situacao_ponto = linha[1] if len(linha) > 1 else ""
+        citadas = [f"ADR-{int(numero):02d}" for numero in ADR.findall(situacao_ponto)]
+        pendentes = [adr for adr in citadas if adr not in todas
+                     or not todas[vigente(adr, todas)].status.startswith("Aceita")]
         aceitas = [adr for adr in citadas if adr in todas
                    and todas[vigente(adr, todas)].status.startswith("Aceita")]
-        if aceitas:
+        if pendentes:
+            motivos.append(f"ponto em aberto da seção 7: {conteudo}")
+        elif aceitas:
             motivos.append("inconsistência documental: seção 7 ainda bloqueia a tarefa, embora "
                            f"{', '.join(aceitas)} esteja aceita")
-        else:
+        elif not citadas:
             motivos.append(f"ponto em aberto da seção 7: {conteudo}")
     return list(dict.fromkeys(motivos))
 

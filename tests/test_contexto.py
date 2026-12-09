@@ -232,6 +232,66 @@ def test_situacao_distingue_inconsistencia_de_ponto_aberto(
                contexto.situacao(cartao, {cartao.id: cartao}, todas))
 
 
+def test_situacao_bloqueia_dependencia_sem_estado_explicito(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cartao = contexto.Cartao(
+        cartao_minimo(depende_de=["D0.2"]), tmp_path / "T0.1.yaml"
+    )
+    dependencia = contexto.Cartao(cartao_minimo(id="D0.2"), tmp_path / "D0.2.yaml")
+    todos = {cartao.id: cartao, dependencia.id: dependencia}
+    monkeypatch.setattr(contexto, "validar", lambda *_: [])
+    guia = tmp_path / "arquitetura.md"
+    guia.write_text(
+        "## 7. Pontos em aberto\n\n| Ponto | Situação | Bloqueia |\n| --- | --- | --- |\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(contexto, "GUIA", guia)
+    assert any("D0.2 sem estado explícito" in motivo
+               for motivo in contexto.situacao(cartao, todos, {}))
+    dependencia.dados["estado"] = "concluida"
+    assert not any("D0.2 sem estado explícito" in motivo
+                   for motivo in contexto.situacao(cartao, todos, {}))
+
+
+def test_situacao_bloqueia_adr_direta_em_proposta(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cartao = contexto.Cartao(cartao_minimo(adrs=["ADR-30"]), tmp_path / "T0.1.yaml")
+    monkeypatch.setattr(contexto, "validar", lambda *_: [])
+    guia = tmp_path / "arquitetura.md"
+    guia.write_text(
+        "## 7. Pontos em aberto\n\n| Ponto | Situação | Bloqueia |\n| --- | --- | --- |\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(contexto, "GUIA", guia)
+    motivos = contexto.situacao(
+        cartao, {cartao.id: cartao}, {"ADR-30": contexto.Decisao(30, "Proposta", "Pendente.")}
+    )
+    assert any("ADR citada ainda não aceita: ADR-30" in motivo for motivo in motivos)
+
+
+def test_situacao_prioriza_adr_proposta_em_linha_com_adrs_aceita_e_proposta(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cartao = contexto.Cartao(cartao_minimo(id="X0.4", adrs=["ADR-96"]), tmp_path / "X0.4.yaml")
+    todas = {
+        "ADR-96": contexto.Decisao(96, "Aceita", "Decidida."),
+        "ADR-30": contexto.Decisao(30, "Proposta", "Pendente."),
+    }
+    guia = tmp_path / "arquitetura.md"
+    guia.write_text(
+        "## 7. Pontos em aberto\n\n| Ponto | Situação | Bloqueia |\n| --- | --- | --- |\n"
+        "| Canal X0.4 | ADR-96 aceita; ADR-30 proposta | implementação X0.4 |\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(contexto, "GUIA", guia)
+    monkeypatch.setattr(contexto, "validar", lambda *_: [])
+    motivos = contexto.situacao(cartao, {cartao.id: cartao}, todas)
+    assert any("ponto em aberto da seção 7" in motivo for motivo in motivos)
+    assert not any("inconsistência documental" in motivo for motivo in motivos)
+
+
 def test_situacao_cli_nao_declara_conclusao_por_pr_merged(
     dependencias_de_decisao: dict[str, contexto.Cartao],
     monkeypatch: pytest.MonkeyPatch,

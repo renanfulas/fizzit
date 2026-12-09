@@ -390,5 +390,9 @@ corrigido antes de a situação ser considerada liberada.
 - `python scripts/contexto.py --situacao <ID>` mostra bloqueios do cartão e inconsistências com os
   pontos em aberto. `--github` acrescenta PRs relacionados como indícios; estados/títulos de PR
   nunca declaram uma tarefa concluída nem liberam execução.
+- Uma dependência só é considerada concluída ou dispensada quando seu cartão registra
+  `estado: concluida` ou `estado: dispensada`; sem estado explícito, o semáforo mantém a tarefa
+  bloqueada. ADRs citadas diretamente precisam estar aceitas, e uma ADR proposta na coluna
+  Situação da seção 7 mantém o ponto aberto mesmo quando a mesma linha cita ADRs aceitas.
 - `tests/test_arquitetura.py` reprova seção obrigatória faltando, regra sem ADR, diagrama
   malformado, pasta de código ausente e caminho de módulo que não existe. Ele e os testes de módulos rodam sempre desde a R2 (ADR-87 cumprida).
