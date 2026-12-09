@@ -37,3 +37,48 @@ def test_donos_de_pasta(branch: str, arquivos: list[str], violacoes_esperadas: l
 def test_branch_sem_prefixo_de_equipe() -> None:
     equipe, _ = verificar("feature/x", ["core/a.py"], CONFIG)
     assert equipe is None
+
+
+ANTES = """
+tarefas:
+  T1:
+    estado: concluida
+    equipe: claude
+  T2:
+    estado: concluida
+    equipe: codex
+"""
+
+
+@pytest.mark.parametrize(
+    ("equipe", "depois_extra", "esperadas"),
+    [
+        ("claude", "", []),
+        ("codex", "", []),
+        ("claude", "  T3:\n    estado: concluida\n    equipe: claude\n", []),
+        ("codex", "  T3:\n    estado: concluida\n    equipe: claude\n", ["T3"]),
+        ("claude", "  T4:\n    estado: concluida\n    equipe: codex\n", ["T4"]),
+    ],
+)
+def test_estado_de_tarefa_so_pode_ser_escrito_pela_equipe_da_entrada(
+    equipe: str, depois_extra: str, esperadas: list[str]
+) -> None:
+    from check_ownership import entradas_de_outra_equipe
+
+    assert entradas_de_outra_equipe(equipe, ANTES, ANTES + depois_extra) == esperadas
+
+
+def test_trocar_a_equipe_de_uma_entrada_existente_e_barrado() -> None:
+    from check_ownership import entradas_de_outra_equipe
+
+    depois = ANTES.replace("T2:\n    estado: concluida\n    equipe: codex",
+                           "T2:\n    estado: concluida\n    equipe: claude")
+    assert entradas_de_outra_equipe("claude", ANTES, depois) == ["T2"]
+    assert entradas_de_outra_equipe("codex", ANTES, depois) == ["T2"]
+
+
+def test_estado_de_tarefa_alterado_na_entrada_alheia_e_barrado() -> None:
+    from check_ownership import entradas_de_outra_equipe
+
+    depois = ANTES.replace("T1:\n    estado: concluida", "T1:\n    estado: dispensada")
+    assert entradas_de_outra_equipe("codex", ANTES, depois) == ["T1"]

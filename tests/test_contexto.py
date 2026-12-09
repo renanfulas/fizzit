@@ -246,12 +246,12 @@ def test_situacao_bloqueia_dependencia_sem_estado_explicito(
                for motivo in contexto.situacao(cartao, todos, {}))
     for evidencias in ([], [None], [""], ["  "], [None, "fonte"]):
         monkeypatch.setattr(contexto, "estados_tarefas", lambda e=evidencias: {
-            "D0.2": {"estado": "concluida", "evidencias": e}
+            "D0.2": {"estado": "concluida", "equipe": "claude", "evidencias": e}
         })
         assert any("D0.2 sem evidência" in motivo
                    for motivo in contexto.situacao(cartao, todos, {}))
     monkeypatch.setattr(contexto, "estados_tarefas", lambda: {
-        "D0.2": {"estado": "concluida", "evidencias": ["teste"]}
+        "D0.2": {"estado": "concluida", "equipe": "claude", "evidencias": ["teste"]}
     })
     assert not any("D0.2 sem status canônico" in motivo
                    for motivo in contexto.situacao(cartao, todos, {}))
@@ -271,7 +271,7 @@ def test_situacao_libera_dependencia_plan_only_com_status_canonico(
 ) -> None:
     cartao = contexto.Cartao(cartao_minimo(depende_de=["P0.1"]), tmp_path / "T0.1.yaml")
     monkeypatch.setattr(contexto, "estados_tarefas", lambda: {
-        "P0.1": {"estado": "concluida", "evidencias": ["main CI verde"]}
+        "P0.1": {"estado": "concluida", "equipe": "claude", "evidencias": ["main CI verde"]}
     })
     monkeypatch.setattr(contexto, "validar", lambda *_: [])
     guia = tmp_path / "arquitetura.md"
@@ -291,7 +291,7 @@ def test_situacao_usa_status_canonico_para_cartoes_concluidos(
         cartao_minimo(depende_de=[dependencia]), tmp_path / "T0.1.yaml"
     )
     monkeypatch.setattr(contexto, "estados_tarefas", lambda: {
-        dependencia: {"estado": "concluida", "evidencias": ["docs/MAPA.md"]}
+        dependencia: {"estado": "concluida", "equipe": "claude", "evidencias": ["docs/MAPA.md"]}
     })
     monkeypatch.setattr(contexto, "validar", lambda *_: [])
     guia = tmp_path / "arquitetura.md"
@@ -426,3 +426,43 @@ def test_cartao_quebrado_e_recusado(
         assert erros == []
     else:
         assert any(trecho_do_erro in erro for erro in erros), erros
+
+
+@pytest.mark.parametrize("campo", ["adrs", "depende_de", "pode_editar", "aceite", "comandos",
+                                   "pare_se"])
+@pytest.mark.parametrize("valor", ["", "texto", None, 0, {"a": 1}, [1]])
+def test_campo_de_lista_com_tipo_errado_invalida_o_cartao(
+    tmp_path: Path, campo: str, valor: Any
+) -> None:
+    cartao = contexto.Cartao(cartao_minimo(**{campo: valor}), tmp_path / "T0.1.yaml")
+    erros = contexto.validar(cartao, {cartao.id: cartao}, contexto.decisoes())
+    assert any(campo in erro and "lista" in erro for erro in erros)
+
+
+def test_cartao_com_listas_vazias_como_texto_nunca_sai_liberado(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cartao = contexto.Cartao(cartao_minimo(adrs="", depende_de=""), tmp_path / "T0.1.yaml")
+    monkeypatch.setattr(contexto, "cartoes", lambda: {cartao.id: cartao})
+    assert contexto.situacao(cartao, {cartao.id: cartao}, contexto.decisoes())
+    assert contexto.main(["--situacao", "T0.1"]) != 0
+    assert "LIBERADA" not in capsys.readouterr().out
+
+
+def test_situacao_bloqueia_registro_de_estado_com_equipe_que_nao_e_a_dona(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dependencia = contexto.Cartao(
+        cartao_minimo(id="D0.1", equipe="codex", pode_editar=["connectors/"]),
+        tmp_path / "D0.1.yaml",
+    )
+    consumidor = contexto.Cartao(
+        cartao_minimo(depende_de=["D0.1"]), tmp_path / "T0.1.yaml"
+    )
+    todos = {c.id: c for c in (dependencia, consumidor)}
+    monkeypatch.setattr(contexto, "validar", lambda *_: [])
+    monkeypatch.setattr(contexto, "estados_tarefas", lambda: {
+        "D0.1": {"estado": "concluida", "equipe": "claude", "evidencias": ["x"]}
+    })
+    motivos = contexto.situacao(consumidor, todos, {})
+    assert any("D0.1" in m and "não é a dona" in m for m in motivos)

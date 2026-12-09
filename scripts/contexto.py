@@ -53,6 +53,9 @@ CAMPOS_OBRIGATORIOS = (
     "id", "titulo", "onda", "equipe", "agente", "modelo", "risco", "depende_de", "prompt",
     "pode_editar", "adrs", "aceite", "comandos", "pare_se",
 )
+# Listas de texto do schema: tipo errado (ex.: "" no lugar de []) não pode passar em silêncio.
+CAMPOS_LISTA_OBRIGATORIOS = ("depende_de", "pode_editar", "adrs", "aceite", "comandos", "pare_se")
+CAMPOS_LISTA_OPCIONAIS = ("guia", "anexos", "modulos")
 MODELOS = {"forte", "padrao", "barato"}
 RISCOS = {"alto", "normal"}
 ADR = re.compile(r"ADR-(\d+)")
@@ -281,6 +284,11 @@ def validar(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao])
     if "_erro_yaml" in d:
         return [f"YAML inválido: {d['_erro_yaml']}"]
     erros = [f"falta o campo '{c}'" for c in CAMPOS_OBRIGATORIOS if c not in d]
+    if erros:
+        return erros
+    for campo in (*CAMPOS_LISTA_OBRIGATORIOS, *(c for c in CAMPOS_LISTA_OPCIONAIS if c in d)):
+        if not isinstance(d[campo], list) or not all(isinstance(i, str) for i in d[campo]):
+            erros.append(f"{campo} deve ser uma lista de textos")
     if erros:
         return erros
     if cartao.arquivo.stem != d["id"]:
@@ -529,6 +537,14 @@ def indicios_github(cartao: Cartao) -> list[str]:
             for pr in relacionados]
 
 
+def equipe_esperada(tarefa: str, todos: dict[str, Cartao]) -> str | None:
+    """Dona da tarefa: a equipe do cartão; sem cartão (marco do plano), o integrador."""
+    if tarefa in todos:
+        equipe = todos[tarefa].dados.get("equipe")
+        return equipe if isinstance(equipe, str) else None
+    return "claude"
+
+
 def situacao(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao]) -> list[str]:
     """Semáforo de autorização; seção 7 é tratada como bloqueio documental explícito."""
     erros = validar(cartao, todos, todas)
@@ -553,7 +569,13 @@ def situacao(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao]
         entrada = registro.get(dependencia)
         estado = entrada.get("estado") if isinstance(entrada, dict) else None
         evidencias = entrada.get("evidencias") if isinstance(entrada, dict) else None
-        if estado not in {"concluida", "dispensada"}:
+        equipe_do_registro = entrada.get("equipe") if isinstance(entrada, dict) else None
+        if isinstance(entrada, dict) and equipe_do_registro != equipe_esperada(dependencia, todos):
+            motivos.append(
+                f"dependência {dependencia}: equipe '{equipe_do_registro}' no registro canônico "
+                "não é a dona da tarefa"
+            )
+        elif estado not in {"concluida", "dispensada"}:
             motivos.append(
                 f"dependência {dependencia} sem status canônico concluida/dispensada"
             )

@@ -90,6 +90,39 @@ def verificar(
     return equipe, violacoes
 
 
+ESTADO_TAREFAS = "docs/equipes/estado-tarefas.yaml"
+
+
+def entradas_de_outra_equipe(equipe: str, antes: str, depois: str) -> list[str]:
+    """Entradas do registro de estados criadas ou alteradas que não são da equipe do PR.
+
+    Esse registro libera dependências entre equipes, então cada equipe só pode escrever e mudar
+    as entradas que declaram a própria equipe (antes e depois da mudança).
+    """
+    def ler(texto: str) -> dict[str, dict[str, object]]:
+        dados = yaml.safe_load(texto) if texto.strip() else {}
+        tarefas = (dados or {}).get("tarefas", {})
+        return {k: v for k, v in tarefas.items() if isinstance(v, dict)} if tarefas else {}
+
+    anteriores, atuais = ler(antes), ler(depois)
+    suspeitas = []
+    for tarefa in sorted(set(anteriores) | set(atuais)):
+        if anteriores.get(tarefa) == atuais.get(tarefa):
+            continue
+        donas = {e.get("equipe") for e in (anteriores.get(tarefa), atuais.get(tarefa)) if e}
+        if donas != {equipe}:
+            suspeitas.append(tarefa)
+    return suspeitas
+
+
+def estado_nas_duas_pontas(base: str) -> tuple[str, str]:
+    antes = subprocess.run(
+        ["git", "show", f"{base}:{ESTADO_TAREFAS}"], capture_output=True, text=True, check=False
+    )
+    depois = Path(ESTADO_TAREFAS).read_text(encoding="utf-8")
+    return (antes.stdout if antes.returncode == 0 else ""), depois
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--branch", default=os.environ.get("GITHUB_HEAD_REF", ""))
@@ -106,7 +139,13 @@ def main(argv: list[str] | None = None) -> int:
     if equipe is None:
         print(f"ERRO: a branch '{args.branch}' não tem prefixo de equipe (veja equipes.yaml).")
         return 1
-    if not violacoes:
+    alheias: list[str] = []
+    if args.files is None and ESTADO_TAREFAS in [a.replace("\\", "/") for a in arquivos]:
+        antes, depois = estado_nas_duas_pontas(args.base)
+        alheias = entradas_de_outra_equipe(equipe, antes, depois)
+        for tarefa in alheias:
+            print(f"{ESTADO_TAREFAS}: entrada {tarefa} não é da equipe {equipe}")
+    if not violacoes and not alheias:
         print(f"ok: {len(arquivos)} arquivo(s), todos da equipe {equipe} ou compartilhados.")
         return 0
 
