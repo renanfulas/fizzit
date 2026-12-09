@@ -821,7 +821,7 @@ def test_telefone_com_letra_ou_simbolo_invalido_e_recusado(valor: str) -> None:
 
 def test_digitos_circundados_nao_colidem_com_telefone_ascii() -> None:
     telefone_ascii = chr(43) + "1 212 555 " + "0100"
-    telefone_circundado = "①②①②⑤⑤⑤⓪①⓪⓪"
+    telefone_circundado = chr(43) + "①②①②⑤⑤⑤⓪①⓪⓪"
     assert normalizar_telefone(telefone_ascii) == "1" + "212" + "555" + "0100"
     with pytest.raises(IdentificadorInvalido) as erro:
         normalizar_telefone(telefone_circundado)
@@ -830,7 +830,7 @@ def test_digitos_circundados_nao_colidem_com_telefone_ascii() -> None:
 
 def test_digitos_superscritos_nao_colidem_com_telefone_ascii() -> None:
     telefone_ascii = chr(43) + "1 212 555 " + "0100"
-    telefone_superscrito = "¹²¹²⁵⁵⁵⁰¹⁰⁰"
+    telefone_superscrito = chr(43) + "¹²¹²⁵⁵⁵⁰¹⁰⁰"
     assert normalizar_telefone(telefone_ascii) == "1" + "212" + "555" + "0100"
     with pytest.raises(IdentificadorInvalido) as erro:
         normalizar_telefone(telefone_superscrito)
