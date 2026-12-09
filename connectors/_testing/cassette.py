@@ -1,15 +1,16 @@
 """Gravação sanitizada e replay offline de chamadas HTTP de conectores.
 
-Este módulo é para testes, nunca para o caminho de produção. O gravador redige credenciais em todos
-os campos e PII/cartões apenas em texto livre; preserva os campos estruturados exigidos pelo
-provedor. Fixtures usam exclusivamente valores sintéticos. O replay não faz conexões de rede e
-consome cada chamada gravada uma única vez.
+Este módulo é para testes, nunca para o caminho de produção. O gravador redige credenciais e PII
+conforme a chave e o conteúdo, com exceções escalares estritas para os campos necessários ao replay.
+Fixtures usam exclusivamente valores sintéticos. O replay não faz conexões de rede e consome cada
+chamada gravada uma única vez.
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
+import contextvars
 import hashlib
 import hmac
 import json
@@ -101,6 +102,9 @@ _FRAGMENTOS_PII_DE_CHAVE = (
     "recipient",
     "cookie",
     "authorization",
+        "recebedor",
+        "passcode",
+        "pass_code",
 )
 _CHAVES_RESTRITAS_EXATAS = frozenset(
     {"x_auth", "x_session", "x_csrf", "session_id", "tax_id", "birth_date"}
@@ -306,7 +310,7 @@ _ATRIBUICAO_SENSIVEL = re.compile(
     r"(?P<chave>(?<![A-Za-z0-9_-])(?:auth[_-]?code|oauth[_-]?code|authorization[_-]?code|"
     r"verification[_-]?code|access[_-]?token|refresh[_-]?token|client[_-]?secret|"
     r"token|secret|password|senha|passwd|pwd|api[_-]?key|key|authorization|credential|signature|"
-    r"sig|x[_-]?auth|x[_-]?session|x[_-]?csrf|session(?:[_-]?id)?|jsessionid|csrf|jwt|"
+    r"sig|x[_-]?auth|x[_-]?session|x[_-]?csrf|session(?:[_-]?id)?|jsessionid|csrf(?:[_-]?token)?|jwt|"
     r"hmac|otp|pin|ticket)(?![A-Za-z0-9_-]))(?P<sep>\s*[=:]\s*)"
     r"(?P<aspas>[\"']?)(?P<valor>[^\s,;&\"']+)(?P=aspas)",
     re.IGNORECASE,
@@ -315,7 +319,7 @@ _PROPRIEDADE_JSON_SENSIVEL = re.compile(
     r'(?P<chave>"(?:auth[_-]?code|oauth[_-]?code|authorization[_-]?code|verification[_-]?code|'
     r"access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|"
     r"senha|passwd|pwd|api[_-]?key|key|authorization|credential|signature|sig|jwt|hmac|otp|"
-    r'pin|ticket|session(?:[_-]?id)?|jsessionid|csrf)"\s*:\s*)"(?P<valor>(?:\\.|[^"\\])*)"',
+    r'pin|ticket|session(?:[_-]?id)?|jsessionid|csrf(?:[_-]?token)?)"\s*:\s*)"(?P<valor>(?:\\.|[^"\\])*)"',
     re.IGNORECASE,
 )
 _MULTIPART_DISPOSITION = re.compile(
@@ -330,10 +334,17 @@ _DIGEST_RESPONSE = re.compile(
 _CABECALHO_COOKIE = re.compile(r"(?im)(?P<prefix>\b(?:cookie|set-cookie)\s*:)\s*[^\r\n]*")
 _DISPOSICAO_FORM_DATA = re.compile(r"(?i)\A\s*content-disposition\s*:\s*form-data\b")
 _TAMANHO_MAXIMO_JSON_EMBUTIDO = 1_000_000
+_TAMANHO_MAXIMO_TEXTO = 200_000
+_PROFUNDIDADE_MAXIMA_JSON = 64
+_PROFUNDIDADE_URL_EMBUTIDA: contextvars.ContextVar[int] = contextvars.ContextVar(
+    "profundidade_url_embutida", default=0
+)
 
 
-def sanitizar(valor: Any, *, chave: str = "", pai_chave: str = "") -> Any:
+def sanitizar(valor: Any, *, chave: str = "", pai_chave: str = "", _nivel: int = 0) -> Any:
     """Redige por chave sensível e conteúdo; preserva somente exceções explícitas de replay."""
+    if _nivel > _PROFUNDIDADE_MAXIMA_JSON:
+        return "<redigido>"
     if chave and _chave_de_credencial(chave):
         return "<redigido>"
     if isinstance(valor, dict):
@@ -341,23 +352,23 @@ def sanitizar(valor: Any, *, chave: str = "", pai_chave: str = "") -> Any:
         resultado: dict[str, Any] = {}
         for chave_filha, valor_filho in valor.items():
             nome = str(chave_filha)
-            if _excecao_replay(pai_chave, valor, nome):
-                resultado[nome] = valor_filho
+            if _excecao_replay(pai_chave, valor, nome) and _escalar_replay(valor_filho):
+                resultado[nome] = _sanitizar_escalar_replay(valor_filho)
             elif (
                 pai_chave == "error" and _normalizar_chave(nome) == "code"
             ) or _chave_de_credencial(nome):
                 resultado[nome] = "<redigido>"
             else:
                 resultado[nome] = _sanitizar_valor(
-                    valor_filho, chave=nome, pai_chave=pai_chave, texto_livre=True
+                    valor_filho, chave=nome, pai_chave=pai_chave, texto_livre=True, nivel=_nivel + 1
                 )
         return resultado
     if isinstance(valor, list):
         _rejeitar_pan_em_campo_estruturado(valor)
-        return [_sanitizar_valor(item, texto_livre=True) for item in valor]
+        return [_sanitizar_valor(item, texto_livre=True, nivel=_nivel + 1) for item in valor]
     if isinstance(valor, tuple):
         _rejeitar_pan_em_campo_estruturado(valor)
-        return [_sanitizar_valor(item, texto_livre=True) for item in valor]
+        return [_sanitizar_valor(item, texto_livre=True, nivel=_nivel + 1) for item in valor]
     return _sanitizar_valor(valor, chave=chave, texto_livre=True)
 
 
@@ -385,27 +396,47 @@ def _excecao_replay(pai_chave: str, pai: dict[Any, Any], chave: str) -> bool:
     return normalizada == "code" and pai_chave == "language"
 
 
-def _rejeitar_pan_em_campo_estruturado(valor: Any, *, chave: str = "") -> None:
+def _escalar_replay(valor: Any) -> bool:
+    return valor is None or isinstance(valor, (str, int, float, bool))
+
+
+def _sanitizar_escalar_replay(valor: Any) -> Any:
+    if isinstance(valor, str):
+        if len(valor) >= _TAMANHO_MAXIMO_TEXTO:
+            return "<redigido>"
+        valor = _PORTADOR.sub(_sanitizar_portador, valor)
+        return _TOKENS_SECRET.sub("<redigido>", valor)
+    return valor
+
+
+def _rejeitar_pan_em_campo_estruturado(valor: Any, *, chave: str = "", nivel: int = 0) -> None:
     """Falha fechado se um PAN aparece num campo estrutural sem semântica de texto.
 
     PANs textuais são redigidos; campos number e identification falham fechado. Campos
     desconhecidos com PAN também não podem ser persistidos nem classificados às cegas.
     """
+    if nivel > _PROFUNDIDADE_MAXIMA_JSON:
+        return
     normalizada = _normalizar_chave(chave)
     if chave and (
-        (_chave_de_credencial(chave) and normalizada not in {"number", "identification"})
-        or normalizada in _CHAVES_TEXTO_LIVRE
+        normalizada in _CHAVES_TEXTO_LIVRE
         or normalizada in _CHAVES_URL_ESTRUTURADAS
-        or normalizada in _CHAVES_DE_NEGOCIO_PRESERVADAS
+        or (
+            not isinstance(valor, (dict, list, tuple))
+            and (
+                (_chave_de_credencial(chave) and normalizada not in {"number", "identification"})
+                or (normalizada in _CHAVES_DE_NEGOCIO_PRESERVADAS and _escalar_replay(valor))
+            )
+        )
     ):
         return
     if isinstance(valor, dict):
         for chave_filha, valor_filho in valor.items():
-            _rejeitar_pan_em_campo_estruturado(valor_filho, chave=str(chave_filha))
+            _rejeitar_pan_em_campo_estruturado(valor_filho, chave=str(chave_filha), nivel=nivel + 1)
         return
     if isinstance(valor, (list, tuple)):
         for item in valor:
-            _rejeitar_pan_em_campo_estruturado(item)
+            _rejeitar_pan_em_campo_estruturado(item, nivel=nivel + 1)
         return
     if isinstance(valor, str) and contem_cartao(valor):
         raise ValueError("cassete contém PAN em campo estruturado")
@@ -418,15 +449,25 @@ def _rejeitar_pan_em_campo_estruturado(valor: Any, *, chave: str = "") -> None:
         raise ValueError("cassete contém PAN em campo estruturado")
 
 
-def _sanitizar_valor(valor: Any, *, chave: str = "", pai_chave: str = "", texto_livre: bool) -> Any:
+def _sanitizar_valor(
+    valor: Any,
+    *,
+    chave: str = "",
+    pai_chave: str = "",
+    texto_livre: bool,
+    nivel: int = 0,
+) -> Any:
     """Sanitiza um escalar segundo o campo que o contém, sem perder tipos públicos."""
     if chave and _chave_de_credencial(chave):
         return "<redigido>"
     if isinstance(valor, dict):
-        return sanitizar(valor, pai_chave=chave)
+        return sanitizar(valor, pai_chave=chave, _nivel=nivel)
     if isinstance(valor, (list, tuple)):
         return [
-            _sanitizar_valor(item, pai_chave=pai_chave, texto_livre=texto_livre) for item in valor
+            _sanitizar_valor(
+                item, pai_chave=pai_chave, texto_livre=texto_livre, nivel=nivel + 1
+            )
+            for item in valor
         ]
     if isinstance(valor, str):
         return _sanitizar_texto(valor, texto_livre=texto_livre)
@@ -443,6 +484,8 @@ def _sanitizar_valor(valor: Any, *, chave: str = "", pai_chave: str = "", texto_
 
 def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
     """Redige credenciais, e-mails e telefones em qualquer string."""
+    if len(valor) >= _TAMANHO_MAXIMO_TEXTO:
+        return "<redigido>"
     texto = _sanitizar_multipart(valor)
     texto = _sanitizar_json_embutido(texto)
     texto = _PORTADOR.sub(_sanitizar_portador, texto)
@@ -531,6 +574,12 @@ def _sanitizar_atribuicao(encontro: re.Match[str]) -> str:
 
 def _validar_json(valor: Any) -> None:
     """Rejeita tipos fora de JSON sem incluir chaves ou valores na mensagem de erro."""
+    _validar_json_nivel(valor, 0)
+
+
+def _validar_json_nivel(valor: Any, nivel: int) -> None:
+    if nivel > _PROFUNDIDADE_MAXIMA_JSON:
+        raise ValueError("cassete excede a profundidade JSON permitida")
     if valor is None or isinstance(valor, (str, bool, int)):
         return
     if isinstance(valor, float):
@@ -539,13 +588,13 @@ def _validar_json(valor: Any) -> None:
         raise TypeError("cassete aceita apenas valores JSON finitos")
     if isinstance(valor, list):
         for item in valor:
-            _validar_json(item)
+            _validar_json_nivel(item, nivel + 1)
         return
     if isinstance(valor, dict):
         for chave, item in valor.items():
             if not isinstance(chave, str):
                 raise TypeError("cassete aceita apenas chaves JSON textuais")
-            _validar_json(item)
+            _validar_json_nivel(item, nivel + 1)
         return
     raise TypeError("cassete aceita apenas valores JSON")
 
@@ -670,13 +719,24 @@ def _segmento_dinamico_url(segmento: str) -> bool:
 def _sanitizar_url_embutida(encontro: re.Match[str]) -> str:
     """Redige URL dentro de texto sem consumir a pontuação que a segue."""
     url_com_pontuacao = encontro.group(0)
+    if len(url_com_pontuacao) > _TAMANHO_MAXIMO_TEXTO:
+        return "<redigido>"
     url = url_com_pontuacao.rstrip(_PONTUACAO_FINAL_URL)
     pontuacao = url_com_pontuacao[len(url) :]
-    return sanitizar_url(url) + pontuacao
+    profundidade = _PROFUNDIDADE_URL_EMBUTIDA.get()
+    if profundidade >= 8:
+        return "<redigido>" + pontuacao
+    token = _PROFUNDIDADE_URL_EMBUTIDA.set(profundidade + 1)
+    try:
+        return sanitizar_url(url) + pontuacao
+    finally:
+        _PROFUNDIDADE_URL_EMBUTIDA.reset(token)
 
 
 def sanitizar_url(url: str) -> str:
     """Preserva dados públicos; redige PII e segredos em query e segmentos de caminho."""
+    if len(url) >= _TAMANHO_MAXIMO_TEXTO or _PROFUNDIDADE_URL_EMBUTIDA.get() > 8:
+        return "<redigido>"
     try:
         partes = urlsplit(url)
         hostname = partes.hostname or ""
@@ -964,7 +1024,9 @@ def _sanitizar_resposta(resposta: RespostaGravada) -> RespostaGravada:
     """Sanitiza também respostas construídas diretamente ou lidas de cassete legado."""
     _validar_contexto(resposta.contexto)
     cabecalhos = {
-        nome: "<redigido>" if _chave_restrita(nome) else str(valor)
+        nome: "<redigido>"
+        if _chave_restrita(nome)
+        else _sanitizar_texto(str(valor), texto_livre=True)
         for nome, valor in resposta.cabecalhos.items()
     }
     return replace(
@@ -972,6 +1034,6 @@ def _sanitizar_resposta(resposta: RespostaGravada) -> RespostaGravada:
         metodo=resposta.metodo.upper(),
         url=sanitizar_url(resposta.url),
         corpo_requisicao=sanitizar(resposta.corpo_requisicao),
-        cabecalhos=sanitizar(cabecalhos),
+        cabecalhos=cabecalhos,
         corpo_resposta=sanitizar(resposta.corpo_resposta),
     )

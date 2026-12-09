@@ -548,6 +548,36 @@ def test_excecoes_de_replay_sao_exatas_e_campos_comuns_redigem() -> None:
     assert sanitizar({"error": {"code": "valor-sintetico"}})["error"]["code"] == "<redigido>"
 
 
+def test_excecao_replay_com_objeto_desce_pela_sanitizacao_e_token_e_redigido() -> None:
+    assert sanitizar({"from": {"name": "Contato Fictício", "id": "2"}}) == {
+        "from": {"name": "<redigido>", "id": "2"}
+    }
+    assert sanitizar({"id": "sk_live_abcd1234"}) == {"id": "<redigido>"}
+
+
+def test_cabecalho_from_nao_e_excecao_de_replay() -> None:
+    email = "joao" + "@example.test"
+    telefone = "+5511999990000"
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="teste-publico", metodo="GET", url="https://example.test/v1/items",
+        corpo_requisicao=None, status=200, cabecalhos={"From": f"{email} {telefone}"},
+        corpo_resposta={},
+    )
+    assert cassete._respostas[0].cabecalhos["From"] == "<redigido> <redigido>"
+
+
+def test_abrir_rejeita_fixture_com_id_token_nao_redigido(tmp_path: Path) -> None:
+    arquivo = tmp_path / "contaminada.json"
+    arquivo.write_text(json.dumps({"versao": 2, "respostas": [{
+        "metodo": "GET", "url": "https://example.test/v1/items",
+        "corpo_requisicao": {"id": "sk_live_abcd1234"}, "status": 200,
+        "cabecalhos": {}, "corpo_resposta": {}, "contexto": "default",
+    }]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="cassete contém dados"):
+        CasseteHTTP.abrir(arquivo)
+
+
 def test_excecoes_de_objeto_nao_se_aplicam_a_chaves_de_mesmo_nome_fora_do_caminho() -> None:
     endereco_sintetico = "email" + "@" + "example.test"
     resultado = sanitizar(
@@ -564,6 +594,10 @@ def test_basic_base64_com_par_de_credenciais_e_redigido_sem_afetar_texto_publico
 
     assert credencial not in resultado
     assert "Basic information" in resultado
+
+
+def test_csrftoken_em_texto_livre_e_redigido() -> None:
+    assert sanitizar("csrftoken=segredo-csrf-ficticio") == "csrftoken=<redigido>"
 
 
 @pytest.mark.parametrize("chave", ["number", "identification"])
@@ -696,6 +730,32 @@ def test_json_embutido_acima_do_limite_de_tamanho_falha_fechado() -> None:
     texto = "[" + (" " * 1_000_001)
 
     assert sanitizar(texto) == "<redigido>"
+
+
+@pytest.mark.parametrize("expressao", [
+    "'/a' * 100000", "'http://a/' * 22223", "'+1' * 100000",
+    "'a.' * 100000", "'a%40' * 66667", "'x%2e' * 66667",
+    "'Bearer ' * 28571", "'1-' * 100000",
+])
+def test_sanitizar_end_to_end_200k_termina(expressao: str) -> None:
+    _assert_subprocess_termina(
+        "from connectors._testing.cassette import sanitizar; sanitizar(" + expressao + ")",
+        limite_segundos=3.0,
+    )
+
+
+@pytest.mark.parametrize("expressao", [
+    "'/a' * 500000", "'http://a/' * 111112", "'+1' * 500000",
+    "'a.' * 500000", "'a%40' * 333334", "'x%2e' * 333334",
+    "'Bearer ' * 142858", "'1-' * 500000",
+])
+def test_sanitizar_end_to_end_1m_redige_integralmente(expressao: str) -> None:
+    _assert_subprocess_termina(
+        "from connectors._testing.cassette import sanitizar; assert sanitizar("
+        + expressao
+        + ") == '<redigido>'",
+        limite_segundos=3.0,
+    )
 
 
 def test_multipart_com_cabecalho_acima_do_limite_redige_a_parte() -> None:

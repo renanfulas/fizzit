@@ -67,8 +67,11 @@ redigidos por nome. Os padrões de e-mail URL-encoded têm limites de compriment
 início; o JWT só pode começar fora de outro identificador. Digest limita a busca pelo parâmetro
 `response` a 256 caracteres da linha; multipart limita a busca do campo `name` ao cabeçalho de 256
 caracteres e nomes a 128. Cabeçalhos multipart `form-data` malformados ou grandes demais redigem a
-parte inteira. JSON embutido com mais de 1.000.000 de caracteres, ou cuja leitura/transformação
-estoura limite de inteiro ou recursão, vira `<redigido>` sem derrubar o gravador.
+parte inteira. JSON embutido com mais de 1.000.000 de caracteres, texto com 200.000 caracteres ou
+mais, ou estrutura acima de 64 níveis, vira `<redigido>` sem derrubar o gravador. Valores escalares
+preservados para replay ainda passam pela detecção de Bearer/Basic e tokens conhecidos; cabeçalhos
+são sanitizados sem aplicar a allowlist dos campos do corpo. `csrftoken` em texto livre também é
+redigido.
 
 ## Suíte reutilizável
 
