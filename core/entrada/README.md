@@ -185,7 +185,14 @@ corpo, sem chave: classe `pessoal`, porque texto curto pode ser confirmado por t
 - Issue #54 concluído e teste do conector provando que o WAMID não vai a log nem a trace (ADR-98).
 - C0.6: alerta durável (issue #63) para cliente sem resposta; `InterpretadorDeEvento` publicado em
   `contracts/` e implementado pelo conector; downloader de mídia (captura prioritária com prazo,
-  ADR-55); exceção do interpretador vira resposta de erro com alerta agregado, sem corpo.
+  ADR-55).
+- **Pendência M2 da revisão de segurança, amarrada ao issue #63:** hoje o interpretador que levanta
+  (`TypeError`, `MensagemInvalida` ou erro do conector) desfaz a transação e o provedor recebe
+  erro, mas **sem alerta** e sem tempo-limite: o provedor repete, a mesma mensagem falha de novo e
+  o cliente fica sem resposta (critério 6). Antes de ligar no `bootstrap/`: alerta agregado por
+  origem, sem corpo nem valor, para a falha do interpretador; tempo-limite do interpretador
+  (o corpo já é limitado, mas o código do conector não); e decisão de quando parar de repetir
+  (quarentena ou descarte com registro sem conteúdo). Não implementado na C0.6.
 
 ## Nota de gatilho
 
