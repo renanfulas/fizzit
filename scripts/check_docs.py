@@ -2,13 +2,15 @@
 
 Uso:
     python scripts/check_docs.py                  # verifica (CI e pytest)
-    python scripts/check_docs.py --write          # regenera os blocos gerados dos docs
+    python scripts/check_docs.py --write          # regenera os blocos gerados dos docs (e resolve
+                                                  # conflito de merge que esteja só nos blocos)
     python scripts/check_docs.py --pr --base origin/main   # regra de PR: código mudou -> doc mudou
 
 Verificações estáticas:
 1. Os blocos gerados de docs/MAPA.md (pastas, conectores, packs, contratos, migrations e decisões)
    e de docs/arquitetura/README.md (camadas do core e regras de importação) batem com o código.
-   Se não batem, rode com --write e faça commit.
+   Se não batem, rode com --write e faça commit. Conflito de merge que caia só dentro desses
+   blocos também se resolve com --write (ver `resolver_conflitos`).
 2. Toda pasta com regras de equipe tem AGENTS.md.
 3. Toda ADR citada em qualquer .md existe em docs/decisoes.md, e as ADRs são sequenciais.
 4. Todo link relativo em .md aponta para um arquivo que existe.
@@ -236,6 +238,85 @@ def arquitetura_esperada() -> str:
     return texto
 
 
+# ---------- conflito de merge nos blocos gerados ----------
+
+def _marcador_gerado(linha: str) -> str | None:
+    if linha.startswith("<!-- gerado:inicio "):
+        return "inicio"
+    if linha.startswith("<!-- gerado:fim "):
+        return "fim"
+    return None
+
+
+def _lado_so_gerado(linhas: list[str], dentro: bool) -> tuple[bool, bool]:
+    """Diz se um lado do conflito só tem texto de bloco gerado, e se termina dentro de bloco."""
+    ok = True
+    for linha in linhas:
+        marcador = _marcador_gerado(linha)
+        if marcador == "inicio":
+            dentro = True
+        elif marcador == "fim":
+            dentro = False
+        elif not dentro:
+            ok = False
+    return ok, dentro
+
+
+def resolver_conflitos(texto: str) -> tuple[str, int]:
+    """Resolve hunks de conflito que estão só dentro de blocos gerados.
+
+    Esses blocos são regenerados em seguida, então qualquer lado serve (fica o nosso). Hunk que
+    toca texto escrito à mão fica intacto e é contado: quem integra resolve à mão e roda de novo.
+    Devolve (texto, hunks que sobraram).
+    """
+    saida: list[str] = []
+    restantes = 0
+    dentro = False
+    linhas = texto.splitlines(keepends=True)
+    i = 0
+    while i < len(linhas):
+        linha = linhas[i]
+        if not linha.startswith("<<<<<<< "):
+            marcador = _marcador_gerado(linha)
+            dentro = True if marcador == "inicio" else False if marcador == "fim" else dentro
+            saida.append(linha)
+            i += 1
+            continue
+        fim = i + 1
+        while fim < len(linhas) and not linhas[fim].startswith(">>>>>>> "):
+            fim += 1
+        if fim >= len(linhas):  # hunk truncado: não mexe
+            restantes += 1
+            saida.extend(linhas[i:])
+            break
+        hunk = linhas[i : fim + 1]
+        nossas: list[str] = []
+        deles: list[str] = []
+        lado = nossas
+        for item in hunk[1:-1]:
+            if item.startswith("|||||||"):
+                lado = []  # base do diff3: descartada
+            elif item.rstrip("\r\n") == "=======":
+                lado = deles
+            else:
+                lado.append(item)
+        ok_n, fim_n = _lado_so_gerado(nossas, dentro)
+        ok_d, fim_d = _lado_so_gerado(deles, dentro)
+        if ok_n and ok_d and fim_n == fim_d:
+            saida.extend(nossas)
+            dentro = fim_n
+        else:
+            restantes += 1
+            saida.extend(hunk)
+            dentro = fim_n
+        i = fim + 1
+    return "".join(saida), restantes
+
+
+def _tem_conflito(texto: str) -> bool:
+    return any(linha.startswith(("<<<<<<< ", ">>>>>>> ")) for linha in texto.splitlines())
+
+
 # ---------- verificações estáticas ----------
 
 def _arquivos_md() -> list[Path]:
@@ -248,6 +329,10 @@ def _arquivos_md() -> list[Path]:
 def verificar_mapa() -> list[str]:
     if not MAPA.exists():
         return ["docs/MAPA.md não existe"]
+    if _tem_conflito(MAPA.read_text(encoding="utf-8")):
+        return [
+            "docs/MAPA.md tem marcador de conflito: rode `python scripts/check_docs.py --write`"
+        ]
     if MAPA.read_text(encoding="utf-8") != mapa_esperado():
         return [
             "docs/MAPA.md está desatualizado: "
@@ -259,6 +344,11 @@ def verificar_mapa() -> list[str]:
 def verificar_arquitetura() -> list[str]:
     if not ARQUITETURA.exists():
         return ["docs/arquitetura/README.md não existe"]
+    if _tem_conflito(ARQUITETURA.read_text(encoding="utf-8")):
+        return [
+            "docs/arquitetura/README.md tem marcador de conflito: "
+            "rode `python scripts/check_docs.py --write`"
+        ]
     if ARQUITETURA.read_text(encoding="utf-8") != arquitetura_esperada():
         return [
             "docs/arquitetura/README.md está desatualizado: "
@@ -360,6 +450,21 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
 
     if args.write:
+        pendentes = 0
+        for doc in (MAPA, ARQUITETURA):
+            if doc.exists():
+                resolvido, restantes = resolver_conflitos(doc.read_text(encoding="utf-8"))
+                pendentes += restantes
+                if restantes == 0 and resolvido != doc.read_text(encoding="utf-8"):
+                    doc.write_text(resolvido, encoding="utf-8")
+                    print(f"{doc.relative_to(RAIZ).as_posix()}: conflito nos blocos resolvido.")
+                elif restantes:
+                    print(
+                        f"ERRO: {doc.relative_to(RAIZ).as_posix()} tem conflito fora dos blocos "
+                        "gerados; resolva esse trecho à mão e rode --write de novo."
+                    )
+        if pendentes:
+            return 1
         MAPA.write_text(mapa_esperado(), encoding="utf-8")
         print("docs/MAPA.md regenerado.")
         if ARQUITETURA.exists():
