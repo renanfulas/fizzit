@@ -43,7 +43,7 @@ O `Autenticador` é injetado pelo `bootstrap/` (um por namespace). Ele garante:
   lido do corpo assinado. Id alegado fora disso (cabeçalho solto, por exemplo) não pode voltar:
   quem repete uma requisição válida trocando o id admitiria o mesmo evento outra vez;
 - o id do evento é único no namespace (o id da mensagem por instalação do Chatwoot, por exemplo;
-  nunca o id original da Meta, ADR-96). A deduplicação é por `(namespace, id_evento)`; o mesmo par
+  nunca o id original da Meta, ADR-96; a coluna ainda será cifrada como defesa em profundidade, ADR-98 e #54). A deduplicação é por `(namespace, id_evento)`; o mesmo par
   com conteúdo diferente (comparado pelo `resumo`, SHA-256 do corpo como recebido) não entra, recebe
   ACK e gera o alerta agregado `colisao`. Provedor que muda bytes do corpo no retry também gera
   `colisao`: o alerta é para investigar, o evento repetido nunca é admitido duas vezes.
@@ -118,6 +118,7 @@ corpo, sem chave: classe `pessoal`, porque texto curto pode ser confirmado por t
   critério 6).
 - Ponto de entrada do `bootstrap/` sem variáveis locais com corpo ou credencial no traceback.
 - GRANTs mínimos do papel da aplicação nas tabelas `core.entrada_*`.
+- Issue #54 concluído e teste do conector provando que o WAMID não vai a log nem a trace (ADR-98).
 
 ## Nota de gatilho
 

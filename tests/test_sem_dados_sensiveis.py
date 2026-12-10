@@ -71,6 +71,7 @@ PADROES: dict[str, re.Pattern[str]] = {
         r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}"
     ),
     "chave live de pagamento": re.compile(r"(?<![A-Za-z0-9_])[sp]k_live_[A-Za-z0-9]{10,}"),
+    "WAMID real": re.compile(r"(?<![A-Za-z0-9])wamid\.[A-Za-z0-9+/=_-]{24,}", re.IGNORECASE),
     "link privado de artefato": re.compile(r"claude\.ai/(code/)?artifact/", re.IGNORECASE),
     "caminho de máquina": re.compile(r"\b[A-Za-z]:[\\/]\w|/home/\w+/|/Users/\w+/"),
     "chave privada": re.compile(
@@ -369,7 +370,14 @@ AMOSTRAS_POSITIVAS: list[tuple[str, str]] = [
 def test_formato_de_cassete_e_barrado(tmp_path: Path, nome: str, texto: str) -> None:
     preparar_repo(tmp_path)
     (tmp_path / "exemplo.txt").write_text(texto + "\n", encoding="utf-8")
-    assert achados(tmp_path) == [f"exemplo.txt:1: {nome}"]
+    encontrados = achados(tmp_path)
+    if nome == "WAMID com telefone":
+        assert set(encontrados) == {
+            "exemplo.txt:1: WAMID real",
+            "exemplo.txt:1: WAMID com telefone",
+        }
+    else:
+        assert encontrados == [f"exemplo.txt:1: {nome}"]
 
 
 UUID = "123e4567-e89b-12d3-a456-426614174000"
@@ -383,8 +391,8 @@ AMOSTRAS_NEGATIVAS = [
     "versao +1 e +2 do contrato",
     "eyJ.curto.x",
     "APP_USR sem hifen e sk_live sem corpo",
-    '"id": "' + wamid(b"\x18\x0d" + b"id-sintetico-sem-telefone" + b"\x15\x02") + '"',
-    '"id": "' + wamid(b"\x18\x0d" + b"123456789" + b"\x15\x02") + '"',
+    '"id": "wamid.ficticio-0001"',
+    '"id": "wamid.SINTETICO-0002"',
     "wamid.curto",
     "55" + DDD + "8" + MIOLO,
     "9" + WA_ID,
@@ -430,3 +438,35 @@ def test_linha_de_200_mil_caracteres_nao_trava_o_scanner(tmp_path: Path) -> None
     inicio = time.monotonic()
     achados(tmp_path)
     assert time.monotonic() - inicio < 20
+
+
+def test_wamid_com_formato_real_e_barrado(tmp_path: Path) -> None:
+    preparar_repo(tmp_path)
+    real = "wamid." + "HBgL" + "A" * 36
+    (tmp_path / "exemplo.txt").write_text(f"id {real}\n", encoding="utf-8")
+    assert achados(tmp_path) == ["exemplo.txt:1: WAMID real"]
+
+
+@pytest.mark.parametrize("sintetico", ["wamid.ficticio-0001", "wamid.SINTETICO-0001"])
+def test_wamid_sintetico_e_permitido(tmp_path: Path, sintetico: str) -> None:
+    preparar_repo(tmp_path)
+    (tmp_path / "exemplo.txt").write_text(f"id {sintetico}\n", encoding="utf-8")
+    assert achados(tmp_path) == []
+
+
+@pytest.mark.parametrize("prefixo", ["WAMID.", "wamid."], ids=["maiusculas", "minusculas"])
+@pytest.mark.parametrize(
+    "corpo", ["HBgL" + "A" * 36, "HBgL" + "-_" * 18], ids=["base64", "base64url"]
+)
+def test_wamid_real_barrado_em_maiusculas_e_base64url(
+    tmp_path: Path, prefixo: str, corpo: str
+) -> None:
+    preparar_repo(tmp_path)
+    (tmp_path / "exemplo.txt").write_text(f"id {prefixo}{corpo}\n", encoding="utf-8")
+    assert achados(tmp_path) == ["exemplo.txt:1: WAMID real"]
+
+
+def test_wamid_colado_a_underscore_e_barrado(tmp_path: Path) -> None:
+    preparar_repo(tmp_path)
+    (tmp_path / "exemplo.txt").write_text("msg_wamid." + "HBgL" + "A" * 36 + "\n", encoding="utf-8")
+    assert achados(tmp_path) == ["exemplo.txt:1: WAMID real"]

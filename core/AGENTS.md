@@ -58,6 +58,7 @@ nunca responde preço nem disponibilidade; o `agente` só lê.
   A redação **nunca** se aplica a id, telefone, `wa_id` ou campo estruturado de payload (redigir o
   payload inteiro perderia o `from` do cliente sem alerta, critério 6 do `AGENTS.md`). Detalhe
   (comprimento por bandeira, taxa de falso positivo): `contracts/AGENTS.md`, "Privacidade" (ADR-95).
+  WAMID embute telefone e é dado pessoal: cifre o campo com a chave da conta, deduplique pelo índice cego e nunca registre o valor cru ou prefixo em log, trace, métrica ou aprendizado; use id do envelope quando possível (ADR-98).
 - Toda coluna com classe de dado; dado pessoal cifrado com a chave da conta; nenhuma view sem
   `security_invoker`, view materializada sobre dado de conta ou `SECURITY DEFINER`; retenção legal
   com chave própria; busca vetorial exata por conta; cadastro variável em `JSONB` validado
