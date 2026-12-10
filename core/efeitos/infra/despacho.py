@@ -544,8 +544,15 @@ class Despachante:
             elif tipo is TipoDeDesfecho.RECUSADO:
                 self._recusa_transitoria(tx, conta, linha, agora, alertas)
             else:
+                # Tempo esgotado: o envio pode ainda chegar ao provedor; `NAO_EFETIVADO` lido antes
+                # da carência vale como indeterminado, como no envio em voo vencido.
                 self._gravar(
-                    tx, linha, EstadoDaOperacao.DESCONHECIDA, proxima_em=espera, prazo=prazo
+                    tx,
+                    linha,
+                    EstadoDaOperacao.DESCONHECIDA,
+                    proxima_em=espera,
+                    prazo=prazo,
+                    carencia_ate=agora + (self._limites.carencia or self._limites.espera),
                 )
                 alertas.append(self._alerta(MotivoDoAlerta.RESULTADO_DESCONHECIDO, conta, linha))
         elif tipo is TipoDeDesfecho.EFETIVADO:
@@ -599,13 +606,15 @@ class Despachante:
         motivo: str | None = None,
         proxima_em: datetime | None = None,
         prazo: datetime | None = None,
+        carencia_ate: datetime | None = None,
     ) -> None:
         tx.execute(
             text(
                 f"UPDATE {TABELA} SET estado = :e, id_externo = coalesce(:x, id_externo), "
                 "motivo = :m, proxima_em = :p, prazo_de_reconciliacao = :prazo, "
                 "tentativa_id = NULL, tentativa_modo = NULL, em_voo_ate = NULL, "
-                "carencia_ate = CASE WHEN :e = 'desconhecida' THEN carencia_ate END, "
+                "carencia_ate = CASE WHEN :e = 'desconhecida' "
+                "THEN coalesce(CAST(:car AS timestamptz), carencia_ate) END, "
                 "atualizada_em = now() WHERE id = :i"
             ),
             {
@@ -614,6 +623,7 @@ class Despachante:
                 "m": motivo,
                 "p": proxima_em,
                 "prazo": prazo,
+                "car": carencia_ate,
                 "i": linha.id,
             },
         )

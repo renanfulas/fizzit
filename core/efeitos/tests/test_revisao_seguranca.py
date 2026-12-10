@@ -342,3 +342,55 @@ def test_operacoes_em_espera_nao_ocupam_o_lote(banco: Engine, chaves: dict[str, 
     # Mesmo instante: as três esperam a recusa transitória; a nova sai.
     assert [t.operacao_id for t in ciclo(pequeno, banco, A)] == [pronta.operacao_id]
     assert situacao(banco, A, pronta.operacao_id).estado == EstadoDaOperacao.ACEITA
+
+
+def _despachante(c: Any, chaves: dict[str, Any], **limites: Any) -> Any:
+    from core.efeitos.api import Despachante, LimitesDoDespacho
+
+    padrao: dict[str, Any] = {
+        "em_voo": EM_VOO,
+        "espera": ESPERA,
+        "prazo_de_reconciliacao": EM_VOO * 30,
+        "lote": 50,
+    }
+    padrao.update(limites)
+    return Despachante(
+        provedor=c.provedor,
+        conferente=c.conferente,
+        chaves=lambda conta: chaves[conta],
+        alertar=c.alertas.append,
+        relogio=c.relogio,
+        limites=LimitesDoDespacho(**padrao),
+    )
+
+
+def test_tempo_esgotado_respeita_a_carencia_antes_de_aceitar_nao_efetivado(
+    banco: Engine, chaves: dict[str, Any]
+) -> None:
+    """N1: leitura NAO_EFETIVADO logo depois de um tempo esgotado não autoriza reenvio."""
+    from core.efeitos.api import EstadoDaOperacao
+
+    c = cena(chaves)
+    lento = _despachante(c, chaves, carencia=ESPERA * 3)
+    feita = registrar(banco, chaves[A], A, destinatario=uuid4())
+    c.provedor.roteiro[feita.operacao_id] = ["timeout_nao_enviado"]
+
+    ciclo(lento, banco, A)
+    for _ in range(2):  # leituras dentro da carência: NAO_EFETIVADO vale como indeterminado
+        c.relogio.avancar(ESPERA)
+        ciclo(lento, banco, A)
+        assert situacao(banco, A, feita.operacao_id).estado == EstadoDaOperacao.DESCONHECIDA
+    assert c.provedor.tipos(feita.operacao_id) == ["executar", "reconciliar", "reconciliar"]
+
+    c.relogio.avancar(ESPERA)  # fim da carência: a leitura vale e a operação volta a pendente
+    ciclo(lento, banco, A)
+    assert situacao(banco, A, feita.operacao_id).estado == EstadoDaOperacao.PENDENTE
+    ciclo(lento, banco, A)
+    assert c.provedor.tipos(feita.operacao_id) == [
+        "executar",
+        "reconciliar",
+        "reconciliar",
+        "reconciliar",
+        "executar",
+    ]
+    assert situacao(banco, A, feita.operacao_id).estado == EstadoDaOperacao.ACEITA
