@@ -82,7 +82,7 @@ os comandos do produto continuam como aceites futuros, sem implementação de pr
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 2 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 8 | `AGENTS.md` |
+| `connectors/` | codex | 9 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |
 | `learning/` | codex | 0 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
@@ -126,7 +126,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 97 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-97.
+- Total: 99 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-99.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

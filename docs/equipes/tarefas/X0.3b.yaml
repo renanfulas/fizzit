@@ -45,7 +45,7 @@ etapas:
     escopo:
       - Redigir e-mail e telefone em toda string e PII por chave estruturada compacta, composta ou plural.
       - Preservar somente id, from, to, wa_id, idempotency_key, customer_id, recipient_type, token_type, error.code inteiro, template.name e language.code.
-      - Redigir profile.name e demais campos de PII estruturados; campos number e identification falham fechado quando contêm PAN.
+      - Redigir profile.name e demais campos de PII estruturados; conforme ADR-95 integrada no PR #59 e complemento humano registrado no comentário do issue #25 em 2026-12-10, qualquer PAN detectado em escalar preservado para replay (incluindo from, to, customer_id e template.name) falha fechado sem eco.
       - Manter a redação de credenciais em qualquer campo e por chave estruturada; nomes explícitos de campos de cartão são proibidos e continuam redigidos.
       - Rejeitar em abrir(...) fixture previamente contaminada em vez de sanitizá-la silenciosamente.
     testes_antes_do_codigo:
@@ -55,6 +55,9 @@ etapas:
       - test_campos_cep_data_usuario_ip_estruturados_sao_redigidos
       - test_payload_estruturado_preserva_allowlist_e_redige_pii
       - test_campo_de_cartao_proibido_e_redigido_pela_chave
+      - test_pan_em_qualquer_escalar_preservado_falha_fechado
+      - test_valores_legitimos_telefone_e_identificadores_nao_sao_classificados_como_pan
+      - test_registro_rejeita_pan_preservado_sem_reter_resposta
   - prioridade: P1
     foco: integridade de armazenamento e replay
     escopo:
@@ -110,25 +113,35 @@ etapas:
     escopo:
       - Preservar a allowlist de replay declarada no escopo P1; outros nomes que contêm fragmentos de PII, inclusive product_name e file_name, são redigidos.
       - Cobrir o exemplo internacional sem mais (DDI 44, DDD 20 e local 7946/0000) e preservar o número nacional sintético (DDD 20, nono dígito 9 e blocos 1234/5678; DDD não alocado); não inferir política geral além desses casos.
+      - Redigir telefone internacional com até oito parênteses de fechamento excedentes após o DDD; preservar sufixos adjacentes de 5 e 12 dígitos que excedem a faixa do DDI. Letras Unicode e `_` continuam fronteira de palavra.
+      - Ao detectar PAN Luhn/IIN que começa dentro do prefixo do telefone e termina em dígitos adjacentes, redigir a união completa; um PAN integralmente adjacente continua sendo redigido pela varredura existente.
+      - Em sequência de 20 ou mais dígitos, um PAN Luhn/IIN válido que começa no telefone e cruza para a continuação prevalece sobre a classificação ambígua como ID; redigir a união. Sem PAN sobreposto válido, redigir o telefone e preservar a continuação.
       - Preservar epoch, coordenadas, ids e valores longos sem classificação de PAN, telefone ou credencial.
     testes_antes_do_codigo:
       - test_chaves_de_negocio_nao_sao_redigidas_por_substring
       - test_telefone_internacional_sem_mais_redige_apenas_formato_reconhecido
       - test_numero_ambiguo_de_11_digitos_nao_e_classificado_como_celular
       - test_epoch_coordenada_uuid_e_numero_sem_luhn_sao_preservados
+      - test_telefone_com_parenteses_excedentes_e_redigido
+      - test_telefone_com_oito_parenteses_excedentes_preserva_vizinho_separado
+      - test_telefone_com_oito_parenteses_excedentes_preserva_vizinho_adjacente
+      - test_telefone_ddi_1_preserva_sufixo_adjacente_acima_do_teto_de_digitos
+      - test_pan_no_sufixo_telefone_adjacente_ainda_e_redigido
+      - test_pan_luhn_sobreposto_ao_telefone_redige_uniao_completa
+      - test_telefone_com_letra_ou_underscore_adjacente_nao_e_reconhecido
 aceite:
   - Todos os testes de aceite listados em etapas são adicionados e falham contra a implementação inicial antes de qualquer alteração de produção no kit.
   - Cada família de credencial listada em P0 desaparece do objeto sanitizado, de cassetes salvas e de mensagens de erro; valores públicos de controle permanecem intactos.
   - Credenciais e PII por chave continuam redigidas em qualquer estrutura; e-mails e telefones são redigidos em toda string, exceto nos campos da allowlist de replay.
   - Fragmentos compactos de PII redigem chaves concatenadas ou plurais, respeitando primeiro a allowlist de replay explicitamente declarada.
-  - Os campos estruturados preservados em fixtures usam apenas valores sintéticos; campos explícitos de cartão continuam redigidos pela chave.
+  - Segundo ADR-95 integrada no PR #59 e complemento humano registrado no comentário do issue #25 em 2026-12-10, PAN detectado pelo `contem_cartao` em qualquer escalar preservado para replay falha fechado com erro genérico, inclusive `from`, `to`, `customer_id`, `template.name` e demais campos da allowlist; valores limpos, telefones e IDs não classificados como PAN mantêm o comportamento de replay existente.
   - >-
     `abrir()` rejeita fixture v1/v2 contaminada sem persistir nem devolver o valor; fixtures limpas
     v1/v2 continuam reproduzíveis sem rede.
   - As codificações explicitamente suportadas são redigidas sem marcador repetido e sem consumir texto adjacente; README descreve a fronteira Base64.
   - Cada padrão avaliado em entradas adversariais de 200 mil caracteres termina dentro do limite determinístico aprovado nos testes, sem timeout global ou crescimento quadrático observável.
   - JSON patológico (número de 200 mil dígitos, nesting profundo ou mais de 1 milhão de caracteres) falha fechado sem exceção nem eco.
-  - Chaves e valores de negócio explicitamente preservados permanecem byte a byte iguais; telefones só são redigidos em formatos aprovados pelos casos positivo e negativo.
+  - Chaves e valores de negócio explicitamente preservados permanecem byte a byte iguais quando limpos; telefones só são redigidos em formatos aprovados pelos casos positivo e negativo.
   - O ciclo registrar, salvar, abrir e reproduzir permanece offline, de consumo único e isolado por contexto; não mantém PAN/PII em texto livre nem credenciais, e preserva apenas valores estruturados sintéticos.
   - Segmentos dinâmicos e segredos curtos de caminho são redigidos; rotas públicas da allowlist e versões `v<dígitos>` permanecem. IDs distintos no mesmo segmento geram a mesma URL sanitizada e podem colidir em replay.
 comandos:
@@ -142,7 +155,6 @@ comandos:
   - python scripts/check_docs.py
 pare_se:
   - Um caso exigir mudança em contracts/, core/ ou em outro domínio fora da propriedade Codex; abra pedido ao dono e preserve o limite do kit.
-  - A política para um campo depender de semântica não estabelecida pelo issue; registre exemplo e peça decisão antes de classificar.
   - "Um novo slug estático aparecer em cassettes: antes de usá-lo, confirme que é rota pública e acrescente-o à allowlist com teste; segmentos fora dela são tratados como dinâmicos."
   - A equipe pedir ampliar a cobertura além dos exemplos GB com DDI 44, DDD 20 e blocos locais 7946/0000 e BR com DDD 20, nono dígito 9 e blocos 1234/5678; obtenha tabela de numeração aprovada e critérios antes de classificar outros números sem `+`.
   - Cobrir Base64 arbitrário exigir decodificação genérica com falsos positivos ou retenção temporária do conteúdo bruto; limite-se ao formato de wamid e documente a fronteira.

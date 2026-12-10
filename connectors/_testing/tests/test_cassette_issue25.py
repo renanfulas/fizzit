@@ -252,9 +252,12 @@ def test_wamid_estruturado_e_redigido() -> None:
     identificador = "wamid." + codificado
     assert "+" in codificado or "/" in codificado
 
-    resultado = sanitizar({"id": identificador, "message": "id recebido: " + identificador})
+    identificador_sintetico = "wamid.ficticio-0001"
+    resultado = sanitizar(
+        {"id": identificador_sintetico, "message": "id recebido: " + identificador}
+    )
 
-    assert resultado["id"] == identificador
+    assert resultado["id"] == identificador_sintetico
     assert identificador not in resultado["message"]
     assert telefone not in resultado["message"]
 

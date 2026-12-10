@@ -18,7 +18,7 @@ def test_payload_estruturado_preserva_chaves_allowlist_e_redige_pii(
     tmp_path: Path,
 ) -> None:
     wa_id = _wa_id_ficticio_com_forma_de_cartao()
-    wamid = "wamid." + "A" * 24
+    wamid = "wamid.ficticio-0001"
     pan = "4" + "1" * 15
     payload = {
         "from": wa_id,
@@ -67,11 +67,17 @@ def test_payload_estruturado_preserva_chaves_allowlist_e_redige_pii(
     assert "<redigido>" in resposta["messages"][0]["text"]
 
 
-def test_escalar_replay_nao_varre_pan_estruturado_adr95() -> None:
+def test_escalar_replay_preservado_rejeita_pan_adr95() -> None:
     prefixo = "4" + "1" * 14
     pan = next(prefixo + digito for digito in "0123456789" if passa_luhn(prefixo + digito))
 
-    assert sanitizar({"id": pan}) == {"id": pan}
+    valor_limpo = {"id": "msg-sintetica-42"}
+    assert sanitizar(valor_limpo) == valor_limpo
+
+    with pytest.raises(ValueError, match="cassete contém PAN em campo estruturado") as erro:
+        sanitizar({"id": pan})
+
+    assert pan not in str(erro.value)
 
 
 def test_campo_de_cartao_proibido_e_redigido_pela_chave() -> None:

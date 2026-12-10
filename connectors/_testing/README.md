@@ -15,7 +15,11 @@ exceções de replay são `id`, `from`, `to`, `wa_id`, `idempotency_key`, `custo
 `profile.name` é redigido mesmo quando `from` é mantido; preservar a chave não preserva e-mail ou
 telefone no valor string. Campos `number` e `identification` falham
 fechado se contiverem PAN. Use valores sintéticos em toda fixture. `abrir(...)` aceita fixtures v1/v2
-limpas e rejeita sem eco qualquer fixture antiga que precise de sanitização. E-mails URL-encoded são redigidos. IDs opacos que
+limpas e rejeita sem eco qualquer fixture antiga que precise de sanitização. Em campos preservados
+para replay, um WAMID com prefixo e pelo menos 24 caracteres Base64 falha fechado com erro genérico,
+tanto em `registrar(...)` quanto em `abrir(...)`; o valor não é redigido porque isso quebraria a
+correlação do replay. WAMIDs sintéticos curtos, como `wamid.ficticio-0001`, continuam aceitos.
+E-mails URL-encoded são redigidos. IDs opacos que
 parecem UUIDs e segmentos de caminho dinâmicos são redigidos em URLs. O kit preserva slugs públicos conhecidos
 (incluindo os usados nos testes) e versões `v<dígitos>`; slug estático novo precisa entrar na lista
 com teste. Segmentos de ID diferentes no mesmo ponto viram o mesmo marcador e podem fazer fixtures
@@ -29,6 +33,27 @@ replay não são varridos por Luhn: identificadores podem passar no checksum e p
 válidos para o replay. E-mails e telefones ainda são redigidos nesses valores string. Nunca use
 dados reais nesses campos; identificadores curtos ou formatos desconhecidos em texto livre ainda
 podem exigir anonimização manual.
+
+Nomes de chaves de objetos, parâmetros de query e cabeçalhos também passam pela redação textual.
+Se duas chaves resultarem no mesmo marcador, o registro falha fechado para não descartar um valor
+silenciosamente; ao abrir uma fixture, a mensagem não ecoa o conteúdo. Valores de cabeçalho
+`Authorization` são redigidos para qualquer esquema. URLs com esquemas `nome://` têm userinfo
+removido, incluindo URLs de conexão de banco. O sanitizador processa todos os blocos JSON
+sequenciais encontrados após texto, com até 256 tentativas; entradas que excedem os limites falham
+fechado.
+
+O cassete sanitizado tem limite de 1 MB em JSON compacto e 2 MB no arquivo formatado. Os limites
+são aplicados à entrada e ao resultado sanitizado antes de manter a resposta, para que substituições
+de marcadores não causem crescimento sem controle. URLs com mais de 512 segmentos de caminho são
+redigidas por inteiro. Telefones internacionais com `+` e separadores são recortados conforme o
+comprimento reconhecido do DDI para não consumir dígitos vizinhos; o padrão aceita até dez
+caracteres separadores entre dígitos, inclusive um parêntese de fechamento normal, até oito
+excedentes e o espaço seguinte. Parênteses desbalanceados não impedem a redação quando o restante
+corresponde a um número internacional; dígitos excedentes após o comprimento permitido pelo DDI
+permanecem intactos, mesmo quando estão imediatamente adjacentes. Telefone nacional sem DDI e sem
+DDD só é reconhecido no contexto explícito `ligue`. O sufixo volta à varredura de PAN antes de sair,
+portanto um PAN válido nele continua redigido. Letras Unicode e `_` imediatamente após o trecho
+numérico impedem essa classificação.
 salvar(Path(...)) grava um cassete JSON v2; abrir(...) continua aceitando cassetes v1, que recebem
 o contexto legado default. abrir(...) e reproduzir(...) resolvem as chamadas de teste sem rede.
 Cada resposta só pode ser consumida uma vez.
@@ -64,6 +89,12 @@ brasileiros compactos são redigidos. Um telefone sem `+` em texto livre só pod
 vier rotulado explicitamente como telefone; números internacionais compactos sem rótulo são
 ambíguos e ficam intactos. Segredos arbitrários fora desses formatos ainda podem exigir
 anonimização manual; substitua-os por marcadores sintéticos.
+Se um PAN Luhn/IIN começar dentro do prefixo reconhecido de um telefone e avançar sobre os dígitos
+adjacentes, a união completa é redigida; PANs inteiramente adjacentes continuam sob a varredura geral.
+Uma sequência de 20 ou mais dígitos ainda pode ser ambígua: se uma janela PAN válida por IIN,
+comprimento e Luhn começa dentro do telefone e cruza para a continuação, a proteção do cartão
+prevalece e a união é redigida. Sem PAN sobreposto válido, o telefone é redigido e a continuação
+permanece intacta como identificador.
 
 Chaves `pass`, `passphrase`, `pwd`, `passwd`, `cvv`, `cvc` e `security_code` (inclusive `securityCode`)
 redigem seus valores em qualquer estrutura. O kit reconhece e decodifica somente o formato Base64 de
@@ -79,7 +110,12 @@ caracteres e nomes a 128. Cabeçalhos multipart `form-data` malformados ou grand
 parte inteira. JSON embutido com mais de 1.000.000 de caracteres, texto com 200.000 caracteres ou
 mais, ou estrutura acima de 64 níveis, vira `<redigido>` sem derrubar o gravador. Valores escalares
 preservados para replay passam pela sanitização textual de credenciais, e-mails e telefones, mas
-PAN não é varrido (ADR-95); cabeçalhos são sanitizados sem aplicar a allowlist dos campos do corpo.
+PAN não é redigido nem alterado em escalares preservados para replay. Por decisão aceita no issue
+#25, qualquer PAN detectado nesses campos faz a gravação falhar fechado com erro genérico, inclusive
+`from`, `to`, `customer_id`, `template.name` e os demais escalares da allowlist; a mensagem não
+contém o valor. O detector segue `contem_cartao` e os critérios Luhn da ADR-95. Campos limpos,
+telefones e IDs que não são classificados como PAN mantêm o comportamento de replay existente.
+Cabeçalhos são sanitizados sem aplicar a allowlist dos campos do corpo.
 Uma exceção de replay preserva somente
 `str`, `int` (sem `bool`) ou `None`; containers descem pela sanitização e `float`/`bool` em posição
 preservada falham sem eco. `csrftoken` em texto livre também é redigido.

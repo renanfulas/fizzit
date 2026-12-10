@@ -26,6 +26,47 @@ tarefas:
     evidencias:
       - "PR #27 integrado em d54fd926: contrato de privacidade v1, redação completa de PANs nos casos aceitos e correção do issue #22; issue #22 fechada"
       - "PR #31 integrado em ee7a3588: tabela IIN adotada na ADR-95 e implementada como C0.17; o risco residual de cartão colado a CVV/validade segue documentado fora do aceite da C0.16"
+  C0.2:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "docs/MAPA.md: contratos ChannelTransport e de domínio (C0.2 e C0.10) concluídos"
+      - "commit 13eb48f na main: estado das tarefas Codex atualizado após C0.2; X0.5 entregue antes do merge"
+  C0.4a:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "commit e44d7fd na main: schema de organização com RLS forçada e sessão com SET LOCAL"
+      - "commit d0e818e na main: ressalvas da revisão de segurança da C0.4a fechadas"
+  C0.4b:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #37 integrado em ce6988c4: cifra por conta, índice cego, contatos e credencial no escopo dono (b5fed43)"
+      - "commit 9932ba1 na main: achados da revisão de segurança fechados; PR #45 integrado em 7a3c17e2"
+  C0.4d:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #62 integrado: operações, outbox e despacho por classe (core/efeitos), com os testes de aceite do PR #48; três passadas do revisor-seguranca"
+      - "migrations/core/202612101000_claude_efeitos_outbox.sql na main; pendências M1 (issue #63), B1, B4 e B5 registradas em core/efeitos/README.md"
+  C0.4c:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #44 integrado em c84623a3: testes de aceite; implementação do diretório de rotas e da quarentena cifrada em ed5110d"
+      - "commit 8cc0dcf na main: achados da revisão de segurança da entrada fechados e ADR-97 registrada"
+  C0.7a:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "commit 8ea251d na main: observabilidade mínima do core com OpenTelemetry"
+      - "commits a286e2b, 33b7874 e 4742c29 na main: pendências das revisões de segurança fechadas"
+  C0.18:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #36 integrado em 49a900b7: contrato de rotas v1 (contracts/rotas.py, 62955e8)"
   X0.1:
     estado: concluida
     equipe: codex
@@ -38,6 +79,12 @@ tarefas:
     evidencias:
       - "PR #21 integrado (merge 6ce3517; head d3f2dd1): ambiente Chatwoot sobe sem inbox externa"
       - "docs/equipes/divisao-por-fase.md: X0.2 entregue sem inbox externa; conta/número de teste seguem pendentes"
+  X0.3a:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #19 integrado (merge f71c276): redação de PAN no cassete e correção de sig"
+      - "docs/equipes/divisao-por-fase.md: X0.3a integrada no PR #19"
   X0.5:
     estado: concluida
     equipe: codex
