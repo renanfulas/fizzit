@@ -90,6 +90,7 @@ class TipoDeDesfecho(StrEnum):
     EFETIVADO = "efetivado"
     NAO_EFETIVADO = "nao_efetivado"
     INDETERMINADO = "indeterminado"
+    NAO_TENTADO = "nao_tentado"  # o prazo da tentativa venceu antes da chamada: nada saiu
 
 
 class EfeitoDesconhecido(Exception):
@@ -235,13 +236,19 @@ class OperacaoRegistrada:
 
 @dataclass(frozen=True)
 class Efeito:
-    """O que o provedor recebe: a carga decifrada, fora do `repr`."""
+    """O que o provedor recebe: a carga decifrada, fora do `repr`.
+
+    `prazo` é o fim do prazo em voo da tentativa (UTC). O provedor não pode deixar a chamada de
+    rede passar dele: o tempo-limite precisa acabar antes, com folga; se não couber, levanta
+    `EfeitoDesconhecido` sem enviar. Depois do prazo outro despachante pode ler e reenviar.
+    """
 
     conta: str
     operacao_id: UUID
     acao: str
     chave_idempotencia: str
     destinatario: UUID | None
+    prazo: datetime
     carga: bytes = field(repr=False)
 
 
@@ -274,11 +281,16 @@ class LimitesDoDespacho:
     # `prazo_de_recusas` desde a primeira (padrão: `prazo_de_reconciliacao`).
     maximo_de_recusas: int = 10
     prazo_de_recusas: timedelta | None = None
+    # Carência depois de vencer um envio em voo (padrão: `espera`): a primeira leitura só vem
+    # depois dela, e `NAO_EFETIVADO` lido antes dela vale como indeterminado.
+    carencia: timedelta | None = None
 
     def __post_init__(self) -> None:
         if self.prazo_de_recusas is None:
             object.__setattr__(self, "prazo_de_recusas", self.prazo_de_reconciliacao)
-        for nome in ("em_voo", "espera", "prazo_de_reconciliacao", "prazo_de_recusas"):
+        if self.carencia is None:
+            object.__setattr__(self, "carencia", self.espera)
+        for nome in ("em_voo", "espera", "prazo_de_reconciliacao", "prazo_de_recusas", "carencia"):
             valor = getattr(self, nome)
             if not isinstance(valor, timedelta) or valor <= timedelta(0):
                 raise ValueError(f"{nome} precisa ser intervalo positivo")
@@ -299,6 +311,7 @@ class Tentativa:
     tentativa_id: UUID = field(repr=False)
     acao: str = field(repr=False)
     chave_idempotencia: str = field(repr=False)
+    prazo: datetime = field(repr=False)
     carga: bytes = field(repr=False)
 
 

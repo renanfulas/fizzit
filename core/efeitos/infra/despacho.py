@@ -65,7 +65,10 @@ class ProvedorDeEfeito(Protocol):
     def executar(self, efeito: Efeito) -> str:
         """Faz o efeito e devolve o id externo.
 
-        Levanta `EfeitoDesconhecido` no tempo esgotado, `EfeitoRecusado` quando nada saiu.
+        Levanta `EfeitoDesconhecido` no tempo esgotado, `EfeitoRecusado` quando nada saiu. O
+        tempo-limite de rede tem de terminar antes de `efeito.prazo` com folga (na prática, menor
+        que `LimitesDoDespacho.em_voo` menos a margem do relógio entre processos); passado o
+        prazo, outro despachante pode reconciliar e reenviar.
         """
         ...
 
@@ -179,12 +182,18 @@ class Despachante:
                 "   WHERE tentativa_id IS NOT NULL AND em_voo_ate <= :agora FOR UPDATE"
                 f") UPDATE {TABELA} o SET estado = 'desconhecida', "
                 "prazo_de_reconciliacao = coalesce(o.prazo_de_reconciliacao, :prazo), "
-                "proxima_em = :agora, tentativa_id = NULL, tentativa_modo = NULL, "
+                "proxima_em = :carencia, carencia_ate = CASE WHEN vencidas.tentativa_modo = "
+                "'enviar' THEN :carencia ELSE o.carencia_ate END, "
+                "tentativa_id = NULL, tentativa_modo = NULL, "
                 "em_voo_ate = NULL, atualizada_em = now() "
                 "FROM vencidas WHERE o.id = vencidas.id "
                 "RETURNING o.id, o.acao, o.classe, vencidas.tentativa_modo AS modo"
             ),
-            {"agora": agora, "prazo": agora + self._limites.prazo_de_reconciliacao},
+            {
+                "agora": agora,
+                "prazo": agora + self._limites.prazo_de_reconciliacao,
+                "carencia": agora + (self._limites.carencia or self._limites.espera),
+            },
         ).all()
         for linha in sorted(vencidas, key=lambda v: v.id):
             if linha.modo == ModoDaTentativa.ENVIAR.value:
@@ -316,6 +325,7 @@ class Despachante:
                 tentativa_id=tentativa_id,
                 acao=linha.acao,
                 chave_idempotencia=linha.chave_idempotencia,
+                prazo=agora + self._limites.em_voo,
                 carga=carga,
             ),
             False,
@@ -343,9 +353,14 @@ class Despachante:
             acao=tentativa.acao,
             chave_idempotencia=tentativa.chave_idempotencia,
             destinatario=tentativa.destinatario,
+            prazo=tentativa.prazo,
             carga=tentativa.carga,
         )
         enviar = tentativa.modo is ModoDaTentativa.ENVIAR
+        if self._agora() >= tentativa.prazo:
+            # Prazo em voo já vencido (worker atrasado): outro despachante pode estar com a
+            # operação; não chama a rede.
+            return Desfecho(tipo=TipoDeDesfecho.NAO_TENTADO)
         atributos = {
             "fizzit.modulo": "efeitos",
             "fizzit.etapa": "outbox" if enviar else "reconciliacao",
@@ -399,7 +414,8 @@ class Despachante:
         linha = tx.execute(
             text(
                 "SELECT id, acao, classe, tentativa_modo, prazo_de_reconciliacao, recusas, "
-                f"primeira_recusa_em FROM {TABELA} WHERE id = :i AND tentativa_id = :t FOR UPDATE"
+                f"primeira_recusa_em, carencia_ate FROM {TABELA} "
+                "WHERE id = :i AND tentativa_id = :t FOR UPDATE"
             ),
             {"i": tentativa.operacao_id, "t": tentativa.tentativa_id},
         ).first()
@@ -409,7 +425,15 @@ class Despachante:
         tipo = desfecho.tipo if isinstance(desfecho, Desfecho) else None
         espera = agora + self._limites.espera
         prazo = agora + self._limites.prazo_de_reconciliacao
-        if tentativa.modo is ModoDaTentativa.ENVIAR:
+        if tipo is TipoDeDesfecho.NAO_TENTADO:
+            # Nada foi chamado: a operação volta como estava, para a próxima volta.
+            estado = (
+                EstadoDaOperacao.PENDENTE
+                if tentativa.modo is ModoDaTentativa.ENVIAR
+                else EstadoDaOperacao.DESCONHECIDA
+            )
+            self._gravar(tx, linha, estado, proxima_em=agora, prazo=linha.prazo_de_reconciliacao)
+        elif tentativa.modo is ModoDaTentativa.ENVIAR:
             if tipo is TipoDeDesfecho.ACEITO:
                 self._gravar(tx, linha, EstadoDaOperacao.ACEITA, id_externo=desfecho.id_externo)
             elif tipo is TipoDeDesfecho.RECUSADO and desfecho.definitivo:
@@ -425,7 +449,9 @@ class Despachante:
                 alertas.append(self._alerta(MotivoDoAlerta.RESULTADO_DESCONHECIDO, conta, linha))
         elif tipo is TipoDeDesfecho.EFETIVADO:
             self._gravar(tx, linha, EstadoDaOperacao.ACEITA, id_externo=desfecho.id_externo)
-        elif tipo is TipoDeDesfecho.NAO_EFETIVADO:
+        elif tipo is TipoDeDesfecho.NAO_EFETIVADO and (
+            linha.carencia_ate is None or agora >= linha.carencia_ate
+        ):
             self._gravar(tx, linha, EstadoDaOperacao.PENDENTE, proxima_em=agora)
         else:
             self._gravar(
@@ -478,6 +504,7 @@ class Despachante:
                 f"UPDATE {TABELA} SET estado = :e, id_externo = coalesce(:x, id_externo), "
                 "motivo = :m, proxima_em = :p, prazo_de_reconciliacao = :prazo, "
                 "tentativa_id = NULL, tentativa_modo = NULL, em_voo_ate = NULL, "
+                "carencia_ate = CASE WHEN :e = 'desconhecida' THEN carencia_ate END, "
                 "atualizada_em = now() WHERE id = :i"
             ),
             {
@@ -498,4 +525,5 @@ _RESULTADO_DO_SPAN = {
     TipoDeDesfecho.RECUSADO: "recusado",
     TipoDeDesfecho.DESCONHECIDO: "tempo_esgotado",
     TipoDeDesfecho.INDETERMINADO: "erro",
+    TipoDeDesfecho.NAO_TENTADO: "expirado",
 }

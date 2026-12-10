@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import Engine
 
 from core.efeitos.tests.apoio import (
+    INICIO,
     A,
     ProvedorFalso,
     admitir,
@@ -69,6 +70,7 @@ def test_repr_nao_traz_carga_nem_id_externo() -> None:
         acao="enviar_mensagem",
         chave_idempotencia="fz-0",
         destinatario=None,
+        prazo=INICIO,
         carga=novo.carga,
     )
     tentativa = Tentativa(
@@ -79,6 +81,7 @@ def test_repr_nao_traz_carga_nem_id_externo() -> None:
         tentativa_id=uuid4(),
         acao="enviar_mensagem",
         chave_idempotencia="fz-0",
+        prazo=INICIO,
         carga=novo.carga,
     )
     externo = "wamid.FICTICIO-REPR-0001"
