@@ -32,13 +32,19 @@ __all__ = [
     "SemConta",
     "conta_da_transacao",
     "criar_engine",
+    "SemTransacaoAberta",
     "exigir_chave_da_transacao",
+    "ponto_de_salvamento",
     "transacao",
     "validar_conta",
 ]
 
 # USING e WITH CHECK de toda política de conta do schema `core`, como o catálogo os devolve.
 EXPRESSAO_DA_POLITICA = "(tenant_id = core.base_conta_atual())"
+
+
+class SemTransacaoAberta(Exception):
+    """Ponto de salvamento pedido fora de uma transação aberta pelo ponto de entrada."""
 
 
 class EngineSemLimpeza(Exception):
@@ -98,6 +104,21 @@ def transacao(engine: Engine, conta: str, *, somente_leitura: bool = False) -> I
         # `is_local = true` equivale a `SET LOCAL`: some ao fim da transação, sem vazar no pool.
         conexao.execute(text("SELECT set_config('app.tenant_id', :conta, true)"), {"conta": conta})
         yield conexao
+
+
+@contextmanager
+def ponto_de_salvamento(conexao: Connection) -> Iterator[None]:
+    """`SAVEPOINT` dentro da transação recebida, para isolar um passo que pode falhar.
+
+    Se o bloco levanta, desfaz só o que foi feito desde o ponto (`ROLLBACK TO SAVEPOINT`) e
+    repropaga; senão, libera o ponto. Nunca confirma nem desfaz a transação de quem chama, que
+    segue aberta e utilizável, com o mesmo `SET LOCAL`; quem confirma continua sendo o ponto de
+    entrada (ADR-82). Fora de transação aberta levanta `SemTransacaoAberta`.
+    """
+    if not conexao.in_transaction():
+        raise SemTransacaoAberta("ponto de salvamento exige a transação da etapa")
+    with conexao.begin_nested():
+        yield
 
 
 def conta_da_transacao(conexao: Connection) -> str:

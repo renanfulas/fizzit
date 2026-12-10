@@ -37,6 +37,7 @@ from core.base.api import (
     conta_da_transacao,
     decifrar,
     exigir_chave_da_transacao,
+    ponto_de_salvamento,
 )
 from core.efeitos.dominio.modelos import (
     Alerta,
@@ -355,7 +356,7 @@ class Despachante:
             try:
                 # Ponto de salvamento: se o conferente falhar (inclusive com erro de SQL), só o
                 # que ele fez é desfeito, e a transação da volta segue utilizável.
-                with tx.begin_nested():
+                with ponto_de_salvamento(tx):
                     motivo = self._conferente.conferir(tx, conferencia)
             except Exception:  # noqa: BLE001 - falha do conferente não decide a operação
                 # Não admitida e não barrada: recua e tenta de novo depois da espera, com alerta;
