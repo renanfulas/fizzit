@@ -31,6 +31,9 @@ MAXIMO_MIDIAS = 32
 MAXIMO_ID_DA_MIDIA = 256
 
 _ID_EXTERNO = re.compile(r"[!-~]+")
+# Barreira barata: a conversa fica em claro e a mídia é id opaco do provedor (B4 da revisão).
+_FORMA_DE_TELEFONE = re.compile(r"\+?[0-9]{10,15}")
+_ESQUEMA_DE_URL = "://"
 
 
 class MensagemInvalida(ValueError):
@@ -61,11 +64,13 @@ class MensagemRecebida:
     `InterpretadorDeEvento`).
 
     - `conversa`: id da conversa no provedor (a conversa do Chatwoot, ADR-96). Fica em claro no
-      banco para agrupar o turno: o conector garante que é id opaco do provedor, nunca telefone.
+      banco para agrupar o turno: o conector garante que é id opaco do provedor, nunca telefone
+      (o core recusa a forma `+?` e 10 a 15 dígitos).
     - `remetente`: id do contato no canal (`wa_id`, telefone): dado pessoal, só cifrado.
     - `id_mensagem`: id da mensagem no canal de origem (WAMID, ADR-98): dado pessoal, só cifrado.
     - `texto`: texto livre do cliente; o envelope o redige (`redigir_cartoes`) antes de gravar.
-    - `midias`: ids de mídia a capturar depois do commit (ADR-55).
+    - `midias`: ids opacos de mídia a capturar depois do commit (ADR-55), nunca URL (o core recusa
+      `://`).
 
     Campos estruturados nunca passam pela redação (ADR-95). `repr` sem nenhum campo.
     """
@@ -78,6 +83,8 @@ class MensagemRecebida:
 
     def __post_init__(self) -> None:
         _id_externo("conversa", self.conversa, MAXIMO_ID_DA_CONVERSA)
+        if _FORMA_DE_TELEFONE.fullmatch(self.conversa):
+            raise MensagemInvalida("conversa com forma de telefone")
         if (
             type(self.remetente) is not str
             or not 1 <= len(self.remetente) <= MAXIMO_REMETENTE
@@ -93,6 +100,8 @@ class MensagemRecebida:
             raise MensagemInvalida("midias precisa ser tupla dentro do limite")
         for midia in self.midias:
             _id_externo("midia", midia, MAXIMO_ID_DA_MIDIA)
+            if _ESQUEMA_DE_URL in midia:
+                raise MensagemInvalida("midia com forma de URL")
 
     def __repr__(self) -> str:
         return "MensagemRecebida(<oculta>)"

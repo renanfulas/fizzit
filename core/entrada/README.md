@@ -83,7 +83,10 @@ Decisões desta tarefa (regra mais segura):
   id da mensagem e do remetente que não é telefone exige finalidade nova em
   `contracts.privacidade.FinalidadeDoIndice`: pedido de contrato quando a busca por eles existir.
 - **Conversa e mídias em claro:** são ids opacos do provedor (conversa do Chatwoot, id de mídia) e
-  a fila agrupa por conversa sem chave. O conector garante que a conversa nunca é telefone.
+  a fila agrupa por conversa sem chave. Barreira barata no core (revisão B4): conversa com forma de
+  telefone (`^\+?\d{10,15}$`) e id de mídia com `://` dão `MensagemInvalida`, sem eco do valor.
+  **O contrato do `InterpretadorDeEvento` deve fixar `conversa` e `midias` como ids opacos do
+  provedor, nunca telefone nem URL**; a barreira não substitui essa garantia do conector.
 - **Envelope consumido:** `consumido_em` marca a saída da fila; o envelope fica para o histórico
   (retenção ADR-49 pendente, como a de `core.entrada_evento`).
 - **Ordem de admissão:** `admitido_em` (`clock_timestamp()` do banco, um relógio para todos os

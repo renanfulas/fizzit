@@ -219,3 +219,41 @@ def test_surrogate_isolado_no_json_nao_grava_nem_vaza(
         assert "MARCADOR-SURROGATE" not in repr(excecao) + str(excecao) + repr(excecao.args)
     assert contar(engine_admin, "entrada_evento") == 0
     assert contar(engine_admin, "entrada_envelope") == 0
+
+
+@pytest.mark.parametrize(
+    ("campo", "valor", "texto_do_erro"),
+    [
+        ("conversa", "+" + "55" + "11" + "9" * 9, "conversa"),
+        ("conversa", "55" + "11" + "9" * 9, "conversa"),
+        ("conversa", "1" * 10, "conversa"),
+        ("midias", ("https://example.com/midia-0001",), "midia"),
+        ("midias", ("s3://troque-aqui/midia-0001",), "midia"),
+    ],
+)
+def test_conversa_com_forma_de_telefone_e_midia_url_recusadas_sem_eco(
+    campo: str, valor: Any, texto_do_erro: str
+) -> None:
+    campos: dict[str, Any] = {
+        "conversa": "conversa-0001",
+        "remetente": "remetente-0001",
+        "id_mensagem": wamid_sintetico("b4-0001"),
+        "texto": "Cliente Teste",
+    }
+    campos[campo] = valor
+    with pytest.raises(MensagemInvalida) as erro:
+        MensagemRecebida(**campos)
+    assert texto_do_erro in str(erro.value)
+    for item in valor if isinstance(valor, tuple) else (valor,):
+        assert item not in repr(erro.value)
+
+
+def test_ids_opacos_com_digitos_seguem_aceitos() -> None:
+    for conversa in ("123", "1" * 9, "1" * 16, "conversa-" + "1" * 12):
+        MensagemRecebida(
+            conversa=conversa,
+            remetente="+" + "55" + "11" + "9" * 9,
+            id_mensagem=wamid_sintetico("b4-0002"),
+            texto=None,
+            midias=("midia-0001", "123456"),
+        )
