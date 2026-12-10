@@ -19,7 +19,8 @@ uso. Se quem chama desfaz a transação, tudo some junto, inclusive o número de
 - `PedidoDeOperacao` valida na construção e de novo no registro: `origem` em `[a-z0-9:._-]` (até
   256), `acao` e `agregado.tipo` em `[a-z_]`, revisão e versão inteiras não negativas, precondições
   só `str` (`[a-z0-9:._-]`, até 128), `int` ou `bool` (até 32 chaves), versão de controle só e
-  obrigatória no `conversacional`, destinatário UUID opaco (nunca telefone), carga `bytes` até
+  obrigatória no `conversacional`, que só aceita agregado `conversa` (o conferente do controle é
+  da conversa; achado A3 do #69), destinatário UUID opaco (nunca telefone), carga `bytes` até
   1 MiB. Fora disso, `PedidoInvalido` com mensagem que cita só o campo.
 - Deduplicação por `(conta, origem)`, com trava consultiva da origem na transação: a mesma origem
   com o mesmo pedido devolve a operação existente (`nova=False`, estado atual), sem gravar outra

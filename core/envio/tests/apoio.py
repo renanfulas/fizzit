@@ -143,13 +143,20 @@ def despachante(chaves: Mapping[str, Any], provedor: ProvedorFalso, relogio: Rel
 
 
 class ConferenteComposto:
-    """O que o `bootstrap/` registra: o controle do `envio` para conversa; o resto aceita."""
+    """O que o `bootstrap/` registra: o controle do `envio` para toda operação conversacional
+    **ou** de agregado conversa, roteado pela classe e não só pelo tipo do agregado (achado A3 do
+    #69); o resto aceita. O registro em `core.efeitos` já recusa conversacional de outro agregado,
+    e o `ConferenteDoControle` bloqueia o que não for conversacional da conversa."""
 
     def __init__(self) -> None:
         self.controle = api("core.envio.api").ConferenteDoControle()
 
     def conferir(self, tx: Any, conferencia: Any) -> str | None:
-        if conferencia.agregado.tipo == api("core.envio.api").AGREGADO_CONVERSA:
+        efeitos = api("core.efeitos.api")
+        if (
+            conferencia.classe is efeitos.ClasseDoEfeito.CONVERSACIONAL
+            or conferencia.agregado.tipo == api("core.envio.api").AGREGADO_CONVERSA
+        ):
             resultado: str | None = self.controle.conferir(tx, conferencia)
             return resultado
         return None

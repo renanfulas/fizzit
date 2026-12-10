@@ -25,6 +25,10 @@ MAXIMO_DA_CARGA = 1024 * 1024
 MAXIMO_ID_EXTERNO = 512
 MAXIMO_BIGINT = 2**63 - 1
 
+AGREGADO_DA_CONVERSA = "conversa"
+"""Único tipo de agregado de uma operação conversacional (ADR-54, ADR-58; achado A3 do #69): a
+versão de controle é da conversa, e o conferente do controle é registrado para esse tipo."""
+
 Precondicao = str | int | bool
 
 
@@ -200,6 +204,10 @@ class PedidoDeOperacao:
         if self.classe is ClasseDoEfeito.CONVERSACIONAL:
             if not _inteiro(self.versao_controle):
                 raise PedidoInvalido("conversacional exige versao_controle")
+            # Operação conversacional de outro agregado escaparia do conferente do controle,
+            # que o `bootstrap/` registra para a conversa (critério 5).
+            if self.agregado.tipo != AGREGADO_DA_CONVERSA:
+                raise PedidoInvalido("conversacional exige agregado conversa")
         elif self.versao_controle is not None:
             raise PedidoInvalido("transacional nao carrega versao_controle")
         if self.destinatario is not None and not isinstance(self.destinatario, UUID):
