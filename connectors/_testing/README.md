@@ -47,7 +47,9 @@ caracteres separadores entre dígitos, inclusive um parêntese de fechamento nor
 excedentes e o espaço seguinte. Parênteses desbalanceados não impedem a redação quando o restante
 corresponde a um número internacional; dígitos excedentes após o comprimento permitido pelo DDI
 permanecem intactos, mesmo quando estão imediatamente adjacentes. Telefone nacional sem DDI e sem
-DDD só é reconhecido no contexto explícito `ligue`.
+DDD só é reconhecido no contexto explícito `ligue`. O sufixo volta à varredura de PAN antes de sair,
+portanto um PAN válido nele continua redigido. Letras Unicode e `_` imediatamente após o trecho
+numérico impedem essa classificação.
 salvar(Path(...)) grava um cassete JSON v2; abrir(...) continua aceitando cassetes v1, que recebem
 o contexto legado default. abrir(...) e reproduzir(...) resolvem as chamadas de teste sem rede.
 Cada resposta só pode ser consumida uma vez.

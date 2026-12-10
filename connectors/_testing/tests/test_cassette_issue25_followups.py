@@ -199,6 +199,37 @@ def test_telefone_com_oito_parenteses_excedentes_preserva_vizinho_adjacente() ->
     assert sanitizar(texto) == "<redigido>1234"
 
 
+@pytest.mark.parametrize(
+    "sufixo",
+    [
+        pytest.param("12345", id="cinco-digitos"),
+        pytest.param("123456789012", id="doze-digitos"),
+    ],
+)
+def test_telefone_ddi_1_preserva_sufixo_adjacente_acima_do_teto_de_digitos(
+    sufixo: str,
+) -> None:
+    texto = "".join(("+1 (", "415) 555-", "2671", sufixo))
+
+    assert sanitizar(texto) == "<redigido>" + sufixo
+
+
+def test_pan_no_sufixo_telefone_adjacente_ainda_e_redigido() -> None:
+    pan = _pan_sintetico()
+    texto = "".join(("+1 (", "415) 555-", "2671", pan))
+
+    resultado = sanitizar(texto)
+
+    assert pan not in resultado
+
+
+@pytest.mark.parametrize("sufixo", ["abc", "_tag", "é", "ñ"])
+def test_telefone_com_letra_ou_underscore_adjacente_nao_e_reconhecido(sufixo: str) -> None:
+    texto = "".join(("+1 (", "415) 555-", "2671", sufixo))
+
+    assert sanitizar(texto) == texto
+
+
 def test_celular_nacional_sem_ddd_so_e_redigido_no_contexto_de_ligacao() -> None:
     assert sanitizar("ligue 98765-4321") == "ligue <redigido>"
     assert sanitizar("pedido 98765-4321") == "pedido 98765-4321"
@@ -352,8 +383,10 @@ def test_jsons_sequenciais_apos_prefixo_sao_todos_sanitizados() -> None:
         "from connectors._testing.cassette import sanitizar; sanitizar('xapp-' + 'a' * 199994)",
         "from connectors._testing.cassette import sanitizar; sanitizar('/a' * 99999 + 'x')",
         "from connectors._testing.cassette import sanitizar; sanitizar('+1 ' * 66666 + 'x')",
+        "from connectors._testing.cassette import sanitizar; "
+        "sanitizar(''.join(('+1 (', '415) 555-', '2671', '1' * 199980)))",
     ],
-    ids=["email", "portador", "token", "url", "telefone"],
+    ids=["email", "portador", "token", "url", "telefone", "telefone-com-sufixo-longo"],
 )
 def test_familias_de_regex_terminam_abaixo_do_limite_de_texto(codigo: str) -> None:
     _assert_subprocess_termina(codigo)

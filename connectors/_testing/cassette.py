@@ -185,7 +185,8 @@ _IPV4 = re.compile(
     r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}(?![\w.])"
 )
 _TELEFONE_INTERNACIONAL = re.compile(
-    r"(?<![\w+])\+(?:[0-9][ .()-]{0,10}){6,14}[0-9](?!\w)"
+    r"(?<![\w+])\+(?:[0-9][ .()-]{0,10}){6,14}[0-9]"
+    r"(?P<continuação>[0-9]*+)(?!\w)"
 )
 _TELEFONE = re.compile(
     r"(?<!\w)(?:\+\d{10,15}|(?:\+\d{1,3}[ .-]?)?"
@@ -558,6 +559,27 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
     """Redige credenciais, e-mails e telefones em qualquer string."""
     if len(valor) >= _TAMANHO_MAXIMO_TEXTO:
         return "<redigido>"
+    sufixos_telefone_protegidos: dict[str, str] = {}
+
+    def _substituir_telefone_internacional(encontro: re.Match[str]) -> str:
+        resultado = _redigir_telefone_internacional(encontro)
+        marcador = "<redigido>"
+        if not resultado.startswith(marcador):
+            return resultado
+        sufixo = resultado[len(marcador) :]
+        if not sufixo:
+            return resultado
+        aleatorio = secrets.token_hex(16)
+        token = "FZQ" + "".join(chr(ord("a") + int(item, 16)) for item in aleatorio) + "QZF"
+        sufixos_telefone_protegidos[token] = sufixo
+        return marcador + token
+
+    def _restaurar_sufixos_telefone(texto_sanitizado: str) -> str:
+        for token, sufixo in sufixos_telefone_protegidos.items():
+            texto_sanitizado = texto_sanitizado.replace(token, sufixo)
+        sufixos_telefone_protegidos.clear()
+        return texto_sanitizado
+
     texto = _sanitizar_multipart(valor)
     texto = _sanitizar_json_embutido(texto)
     texto = _PORTADOR.sub(_sanitizar_portador, texto)
@@ -574,17 +596,18 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
     texto = _ATRIBUICAO_SENSIVEL.sub(_sanitizar_atribuicao, texto)
     texto = _EMAIL_CODIFICADO.sub("<redigido>", texto)
     texto = _EMAIL.sub("<redigido>", texto)
-    texto = _TELEFONE_INTERNACIONAL.sub(_redigir_telefone_internacional, texto)
+    texto = _TELEFONE_INTERNACIONAL.sub(_substituir_telefone_internacional, texto)
     texto = _TELEFONE.sub("<redigido>", texto)
     texto = _TELEFONE_BR_COMPACTO.sub(_redigir_telefone_br, texto)
     texto = _TELEFONE_SEM_MAIS_ROTULADO.sub(r"\g<rotulo><redigido>", texto)
     if texto_livre:
         texto = _WAMID.sub("<redigido>", texto)
+        texto = _restaurar_sufixos_telefone(texto)
         texto = redigir_cartoes(texto).replace("<cartao-redigido>", "<redigido>")
         texto = _redigir_documentos(texto)
         texto = _CEP_FORMATO.sub("<redigido>", texto)
         texto = _IPV4.sub("<redigido>", texto)
-    return texto
+    return _restaurar_sufixos_telefone(texto)
 
 
 def _redigir_telefone_internacional(encontro: re.Match[str]) -> str:
