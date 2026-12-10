@@ -31,6 +31,8 @@ dependencies = [
 dev = [
   "setuptools>=70.1",
   "pytest",
+  # Opcional: `pytest -n auto` roda em paralelo, cada worker com banco isolado (scripts/banco_teste.py).
+  "pytest-xdist>=3.6",
   "ruff",
   "mypy",
   "import-linter",
@@ -56,6 +58,7 @@ testpaths = [
 addopts = ["--import-mode=importlib"]
 markers = [
   "banco: precisa de Postgres real; roda sempre no CI e pode ser pulado localmente (ADR-83)",
+  "relogio: mede tempo de parede; com pytest -n roda sozinho (posto pelo conftest.py da raiz)",
 ]
 
 [tool.ruff]
