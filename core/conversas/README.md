@@ -3,7 +3,44 @@
 Camada 1 do core (ADR-78): worker do turno, histórico, handoff e aguardando humano. Regras gerais em
 [`core/AGENTS.md`](../AGENTS.md).
 
-## Hoje (C0.1b)
+## Worker do turno (C0.6; ADR-02, ADR-82, ADR-89)
+
+`core.conversas.api.Turnos(chaves=..., relogio=..., limites=LimitesDoTurno(reivindicacao, lote,
+candidatas=100))` serializa os turnos de cada conversa por reivindicação lógica com prazo e
+geração, sem guardar conexão, engine nem trava entre chamadas: vários workers (vários processos)
+disputam pelo banco. O worker do `bootstrap/` roda três etapas, cada uma na sua transação curta:
+
+1. `reivindicar(tx) -> Reivindicacao | None`: percorre as conversas com envelope pendente
+   (`core.entrada.api.conversas_pendentes`, pela pendência mais antiga, até `candidatas`), dá a
+   cada uma um id estável no core (`conversa_id`, o que `core.envio` usa no controle bot/humano) e
+   pega a primeira livre (sem reivindicação ou com prazo vencido) por `UPDATE ... FOR UPDATE SKIP
+   LOCKED`, com geração nova e prazo `relogio() + reivindicacao`. Lê os pendentes dela, na ordem de
+   chegada, até `lote` (mensagens rápidas agrupadas). Conversa reivindicada por outro, com prazo em
+   vigor, é pulada; duas transações concorrentes nunca pegam a mesma conversa.
+2. Fora de qualquer transação, o trabalho do turno. **Nesta tarefa nada:** modelo, rascunho e
+   resposta entram na F1 e na C0.9.
+3. `concluir(tx, reivindicacao) -> TurnoRegistrado | None`: trava a linha da conversa e revalida a
+   geração e o prazo. Reivindicação perdida (prazo vencido, outra geração, já concluída) devolve
+   `None` sem mudar nada. Valendo, registra o turno com os envelopes reivindicados, tira-os da fila
+   (`core.entrada.api.marcar_consumidos`) e libera a conversa. Um envelope nunca entra em dois
+   turnos (`conversas_turno_envelope` tem chave `(tenant_id, envelope_id)`), e o mesmo `concluir`
+   repetido, em série ou ao mesmo tempo, registra um turno só. Transação de outra conta levanta
+   `ReivindicacaoDeOutraConta`.
+
+Mensagem que chega durante o turno fica pendente para o turno seguinte da mesma conversa. Worker
+que cai com a conversa na mão a perde quando o prazo vence: outro a retoma com geração nova, e a
+conclusão atrasada do primeiro devolve `None`. `listar_turnos(tx, conversa_id)` lista os turnos na
+ordem de registro (geração).
+
+Tabelas (`migrations/core/202612101110_claude_conversas_turno.sql`, RLS forçada, só ids, nenhum
+texto do cliente): `core.conversas_conversa` (id estável por `(tenant_id, canal_id, conversa)`,
+`geracao`, `reivindicada_ate`), `core.conversas_turno` (único por `(tenant_id, conversa_id,
+geracao)`) e `core.conversas_turno_envelope`.
+
+Ainda não existe: a cota de turnos da conta (ADR-06), a ligação do worker no `bootstrap/` (espera o
+alerta durável do issue #63 e o gate do #46) e o alerta de conversa sem resposta (critério 6).
+
+## Saneamento de texto (C0.1b)
 
 Só o saneamento de dado pessoal em texto de conversa, regra pura trazida do projeto base e
 reescrita: `core.conversas.api.sanear_texto(texto)` troca e-mail, CNPJ, CPF e telefone por
@@ -84,5 +121,5 @@ Limitação de camada: `conversas` está na camada 1 (ADR-78); `kernel`, `efeito
 `observabilidade`, abaixo dela, não podem importar `sanear_texto`. Se uma delas precisar sanear
 texto livre, a regra muda de lugar (por exemplo para `base`) por decisão do integrador.
 
-Fica para a onda 3: tabelas, worker do turno, histórico, resumo e estado de conversa (sem Redis) e
-handoff com a versão de controle.
+Fica para depois: histórico, resumo e estado de conversa (sem Redis), aguardando humano (ADR-66)
+e o handoff que chama `core.envio.api.assumir`.
