@@ -20,6 +20,12 @@ tarefas:
     evidencias:
       - "docs/MAPA.md: decisão de dados C0.13 concluída"
       - "docs/equipes/tarefas/C0.13.yaml: ADR-94 consta em decisoes_produzidas"
+  C0.16:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #27 integrado em d54fd926: contrato de privacidade v1, redação completa de PANs nos casos aceitos e correção do issue #22; issue #22 fechada"
+      - "PR #31 integrado em ee7a3588: tabela IIN adotada na ADR-95 e implementada como C0.17; o risco residual de cartão colado a CVV/validade segue documentado fora do aceite da C0.16"
   X0.1:
     estado: concluida
     equipe: codex

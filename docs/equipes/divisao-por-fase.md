@@ -194,6 +194,10 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   os limites documentados.
 - **X0.4 decidida, execução bloqueada:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; o PR #40 já alinhou a seção 7 em `main`. Antes do código, Codex precisa concluir R3 no issue #16; contexto não verifica R3. Depois, o conector ainda tem de provar reconciliação segura após timeout; a API não deduplica `source_id` e ausência imediata em GET não autoriza reenvio.
 
+#### Estado das tarefas Claude · 2026-12-10
+
+- **C0.16 concluída:** o PR #27 publicou o contrato de privacidade e fechou o issue #22; o PR #31 adotou a tabela IIN na ADR-95 e separou a implementação em C0.17. O risco documentado de cartão colado ao CVV/validade permanece fora do aceite entregue.
+
 ### Prompts de partida
 
 Os prompts operacionais das duas equipes, a ordem das ondas e os checks de falha dos primeiros
