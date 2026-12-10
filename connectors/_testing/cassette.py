@@ -185,7 +185,7 @@ _IPV4 = re.compile(
     r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}(?![\w.])"
 )
 _TELEFONE_INTERNACIONAL = re.compile(
-    r"(?<![\w+])\+(?:[0-9][ .()-]{0,2}){6,14}[0-9](?!\w)"
+    r"(?<![\w+])\+(?:[0-9][ .()-]{0,3}){6,14}[0-9](?!\w)"
 )
 _TELEFONE = re.compile(
     r"(?<!\w)(?:\+\d{10,15}|(?:\+\d{1,3}[ .-]?)?"
@@ -590,8 +590,6 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
 def _redigir_telefone_internacional(encontro: re.Match[str]) -> str:
     """Redige telefones internacionais conhecidos sem engolir dígitos vizinhos."""
     candidato = encontro.group(0)
-    if candidato.count("(") != candidato.count(")") or candidato.count("(") > 1:
-        return candidato
     digitos = re.sub(r"\D", "", candidato)
     faixa = next(
         (

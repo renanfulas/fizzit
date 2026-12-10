@@ -180,10 +180,22 @@ def test_telefone_internacional_nao_consume_digitos_do_vizinho() -> None:
     assert resultado == "<redigido> 1234"
 
 
-def test_telefone_com_parenteses_desbalanceados_nao_e_redigido_como_internacional() -> None:
-    texto = "+1 (415)) 555-2671"
+def test_telefone_com_parenteses_desbalanceados_e_redigido() -> None:
+    texto = "".join(("+1 (", "415)) 555-", "2671"))
 
-    assert sanitizar(texto) == texto
+    assert sanitizar(texto) == "<redigido>"
+
+
+def test_telefone_malformado_nao_consume_digitos_vizinhos() -> None:
+    texto = "".join(("+1 (", "415)) 555-", "2671 1234"))
+
+    assert sanitizar(texto) == "<redigido> 1234"
+
+
+def test_telefone_malformado_nao_consume_digitos_imediatamente_adjacentes() -> None:
+    texto = "".join(("+1 (", "415)) 555-", "26711234"))
+
+    assert sanitizar(texto) == "<redigido>1234"
 
 
 def test_celular_nacional_sem_ddd_so_e_redigido_no_contexto_de_ligacao() -> None:

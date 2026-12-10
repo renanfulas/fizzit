@@ -43,7 +43,9 @@ são aplicados à entrada e ao resultado sanitizado antes de manter a resposta, 
 de marcadores não causem crescimento sem controle. URLs com mais de 512 segmentos de caminho são
 redigidas por inteiro. Telefones internacionais com `+` e separadores são recortados conforme o
 comprimento reconhecido do DDI para não consumir dígitos vizinhos; telefone nacional sem DDI e sem
-DDD só é reconhecido no contexto explícito `ligue`.
+DDD só é reconhecido no contexto explícito `ligue`. Parênteses desbalanceados não impedem a redação
+quando o restante corresponde a um número internacional; dígitos excedentes após o comprimento
+permitido pelo DDI permanecem intactos, mesmo quando estão imediatamente adjacentes.
 salvar(Path(...)) grava um cassete JSON v2; abrir(...) continua aceitando cassetes v1, que recebem
 o contexto legado default. abrir(...) e reproduzir(...) resolvem as chamadas de teste sem rede.
 Cada resposta só pode ser consumida uma vez.
