@@ -20,3 +20,21 @@ tarefas:
     evidencias:
       - "docs/MAPA.md: decisão de dados C0.13 concluída"
       - "docs/equipes/tarefas/C0.13.yaml: ADR-94 consta em decisoes_produzidas"
+  X0.1:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "docs/equipes/divisao-por-fase.md: X0.1 concluída; ADR-96 escolhe Chatwoot como transporte"
+      - "docs/spikes/chatwoot.md: respostas e limites por pergunta, com verificações parciais identificadas"
+  X0.2:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #21 integrado (merge 6ce3517; head d3f2dd1): ambiente Chatwoot sobe sem inbox externa"
+      - "docs/equipes/divisao-por-fase.md: X0.2 entregue sem inbox externa; conta/número de teste seguem pendentes"
+  X0.5:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "docs/equipes/divisao-por-fase.md: estado da onda 1 Codex registra X0.5 como concluído"
+      - "docs/spikes/canais.md: matriz cobre WhatsApp, API genérica, site e Instagram; grupos, coexistência e onboarding antes/depois de Tech Provider, com limites não verificados identificados"
