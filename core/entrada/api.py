@@ -8,13 +8,29 @@ monta a `Entrada` com a porta de consulta das rotas (`contracts.rotas.DiretorioD
 seguinte da admissão normal (`entregar`). A `api` nunca abre, confirma nem desfaz transação
 (ADR-82): o `bootstrap/` chama `preparar` sem transação e `gravar` numa transação curta aberta com
 `preparado.conta`, e só responde 200 depois do commit de um resultado com `ack=True`.
-Detalhes em `core/entrada/README.md`.
+
+Envelope durável e fila do turno (C0.6): o `bootstrap/` monta `Envelopes(chaves=...,
+interpretador=...)` e passa `envelopes.entregar` como `entregar` da `Entrada`; o worker do turno
+lê a fila por `conversas_pendentes`, `envelopes_pendentes`, `ler_envelope` e `marcar_consumidos`;
+a captura de mídia, por `capturas_pendentes`. `codigo_http(resultado)` dá a resposta ao provedor
+(200 só para entrada durável). `MensagemRecebida` e `InterpretadorDeEvento` moram aqui até o
+`arquiteto-contratos` publicá-los em `contracts/`. Detalhes em `core/entrada/README.md`.
 """
 
 from __future__ import annotations
 
 from core.entrada.dominio.conta import PREFIXO_DA_QUARENTENA, conta_da_quarentena
 from core.entrada.dominio.envelope import ConteudoDivergente
+from core.entrada.dominio.mensagem import (
+    MAXIMO_DE_MIDIAS,
+    CapturaPendente,
+    Envelope,
+    InterpretadorDeEvento,
+    MensagemInvalida,
+    MensagemRecebida,
+    RefConversa,
+    codigo_http,
+)
 from core.entrada.dominio.modelos import (
     MAXIMO_CREDENCIAL,
     Admitida,
@@ -43,14 +59,24 @@ from core.entrada.servicos.admissao import (
     Entrada,
     Entregar,
 )
+from core.entrada.servicos.envelopes import (
+    Envelopes,
+    capturas_pendentes,
+    conversas_pendentes,
+    envelopes_pendentes,
+    ler_envelope,
+    marcar_consumidos,
+)
 
 __all__ = [
     "LOTE_DE_DESCARTE",
     "MAXIMO_CREDENCIAL",
+    "MAXIMO_DE_MIDIAS",
     "PREFIXO_DA_QUARENTENA",
     "Admitida",
     "AlertaAgregado",
     "Autenticador",
+    "CapturaPendente",
     "CifraDaQuarentena",
     "CifraDaQuarentenaPorChave",
     "ContaDaTransacaoDivergente",
@@ -59,17 +85,29 @@ __all__ = [
     "EmQuarentena",
     "Entrada",
     "Entregar",
+    "Envelope",
+    "Envelopes",
     "EventoAdmitido",
     "EventoAutenticado",
+    "InterpretadorDeEvento",
     "ItemDaQuarentena",
     "LimitesDaEntrada",
+    "MensagemInvalida",
+    "MensagemRecebida",
     "MotivoDeAlerta",
     "MotivoDeRecusa",
     "Preparado",
     "QuarentenaVencida",
     "Recusada",
+    "RefConversa",
     "RegistroDeDescarte",
     "RequisicaoDeEntrada",
     "ResultadoDaEntrada",
+    "capturas_pendentes",
+    "codigo_http",
     "conta_da_quarentena",
+    "conversas_pendentes",
+    "envelopes_pendentes",
+    "ler_envelope",
+    "marcar_consumidos",
 ]

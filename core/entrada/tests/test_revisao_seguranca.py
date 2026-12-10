@@ -363,6 +363,8 @@ def test_rota_de_outra_origem_nao_e_aceita() -> None:
 
 # -- COLLATE "C" nas colunas de origem e id do evento ----------------------------------------
 
+_TABELAS_COM_ORIGEM = ("entrada_evento", "entrada_quarentena", "entrada_quarentena_descarte")
+
 
 @pytest.mark.banco
 def test_origem_e_id_do_evento_com_colacao_c_e_comparacao_exata(
@@ -379,7 +381,11 @@ def test_origem_e_id_do_evento_com_colacao_c_e_comparacao_exata(
                 "AND a.attname IN ('namespace', 'conexao', 'id_evento') AND c.relkind = 'r'"
             )
         ).all()
-    assert len(linhas) == 9
+    # Cada coluna de origem e id do evento das tabelas da entrada, inclusive o envelope da C0.6.
+    assert sorted((str(r[0]), str(r[1])) for r in linhas) == sorted(
+        [(t, c) for t in _TABELAS_COM_ORIGEM for c in ("namespace", "conexao", "id_evento")]
+        + [("entrada_envelope", "namespace"), ("entrada_envelope", "id_evento")]
+    )
     assert {(str(r[2]), bool(r[3])) for r in linhas} == {("C", True)}
     # Igualdade exata: ids que só diferem por maiúscula são eventos diferentes.
     conhecida = origem_ficticia("inbox-0100", namespace=NS)
