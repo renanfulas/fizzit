@@ -79,9 +79,10 @@ resolve as chaves antes e entrega um mapa em memória.
 | Envio aceito, ou leitura `EFETIVADO` | `aceita`, com `id_externo` | — |
 | Recusa definitiva | `falhou`, com motivo | `recusado` |
 | Recusa transitória | `pendente`, mesma chave, depois de `espera`; segura a fila | — |
-| Recusa transitória número `maximo_de_recusas` (padrão 10), ou depois de `prazo_de_recusas` desde a primeira | `escalada`, motivo `recusas_esgotadas`; a fila segue | `recusas_esgotadas` |
-| Tempo esgotado ou exceção | `desconhecida`, prazo `relogio() + prazo_de_reconciliacao`, leitura depois de `espera` | `resultado_desconhecido` |
-| Leitura `NAO_EFETIVADO` (depois da carência) | `pendente`; reenvia com a mesma chave depois de conferir de novo | — |
+| Tentativa sem efeito número `maximo_de_recusas` (padrão 10), ou depois de `prazo_de_recusas` desde a primeira; contam a recusa transitória e a leitura `NAO_EFETIVADO` que devolveria a operação a pendente | `escalada`, motivo `recusas_esgotadas`; a fila segue | `recusas_esgotadas` |
+| Tempo esgotado ou exceção | `desconhecida`, prazo `relogio() + prazo_de_reconciliacao`, leitura depois de `espera`, carência até `relogio() + carencia` | `resultado_desconhecido` |
+| Leitura `NAO_EFETIVADO` antes da carência (envio vencido ou tempo esgotado) | segue `desconhecida`, como indeterminada | — |
+| Leitura `NAO_EFETIVADO` depois da carência | `pendente`; reenvia com a mesma chave depois de conferir de novo; conta no teto acima | — |
 | Leitura `INDETERMINADO` | segue `desconhecida`; lê de novo depois de `espera` | — |
 
 `situacao(tx, id)`, `listar_pendencias(tx)` (`desconhecida` e `escalada`) e `listar_falhas(tx)`
@@ -114,10 +115,11 @@ ficam em claro: só ids opacos e códigos, nunca dado do cliente (docstring de `
   `alertada_em` ou tabela) e entregá-lo depois do commit; hoje, se a transação de quem chama for
   desfeita depois do alerta, a transição é refeita na volta seguinte e o alerta pode repetir, e
   um coletor fora do ar perde alertas.
-- **Ponto de salvamento no conferente (M2):** a `api` usa `tx.begin_nested()` só em volta do
-  conferente; não confirma nem desfaz a transação de quem chama, mas é um `SAVEPOINT` fora de
-  `core/base`. Confirmar com o integrador se a ADR-82 o admite ou se o recurso vai para
-  `core/base`.
+- **Ponto de salvamento no conferente (M2):** o conferente roda dentro de
+  `core.base.api.ponto_de_salvamento(tx)`, que desfaz só o bloco e nunca confirma nem desfaz a
+  transação de quem chama; o `SAVEPOINT` fica em `core/base`. **Pendência do integrador:**
+  registrar a precisão da ADR-82 sobre `SAVEPOINT` (a numeração de ADRs está em disputa com o
+  PR #52, então `docs/decisoes.md` não foi editado).
 - **Chave sem outra carga para conferir (A3):** com uma única operação na conta e cifrado que não
   abre, não dá para separar chave errada de linha corrompida: a volta para com
   `chave_indisponivel` até um operador agir.
