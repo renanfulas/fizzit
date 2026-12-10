@@ -118,6 +118,7 @@ corpo, sem chave: classe `pessoal`, porque texto curto pode ser confirmado por t
   critério 6).
 - Ponto de entrada do `bootstrap/` sem variáveis locais com corpo ou credencial no traceback.
 - GRANTs mínimos do papel da aplicação nas tabelas `core.entrada_*`.
+- Issue #54 concluído e teste do conector provando que o WAMID não vai a log nem a trace (ADR-98).
 
 ## Nota de gatilho
 
