@@ -227,6 +227,14 @@ def listar_pendencias(tx: Connection) -> list[SituacaoDaOperacao]:
     return [situacao_da_linha(linha) for linha in linhas]
 
 
+def listar_falhas(tx: Connection) -> list[SituacaoDaOperacao]:
+    """Operações que terminaram sem efeito (`falhou` e `bloqueada`) na conta da transação."""
+    linhas = tx.execute(
+        text(f"SELECT {_COLUNAS} FROM {TABELA} WHERE estado IN ('falhou', 'bloqueada') ORDER BY id")
+    ).all()
+    return [situacao_da_linha(linha) for linha in linhas]
+
+
 def total_de_uso(tx: Connection, medida: str) -> int:
     if type(medida) is not str or not CODIGO.fullmatch(medida):
         raise ValueError("medida fora do formato [a-z_]")

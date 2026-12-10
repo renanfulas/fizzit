@@ -141,6 +141,7 @@ class Despachante:
         self._alertar = alertar
         self._relogio = relogio
         self._limites = limites
+        self.alertas_nao_entregues = 0
 
     # -- relógio e alertas --------------------------------------------------------------------
 
@@ -151,8 +152,14 @@ class Despachante:
         return agora
 
     def _emitir(self, alertas: list[Alerta]) -> None:
+        # O coletor de alertas não decide a transição: exceção dele não desfaz o estado gravado
+        # nem trava a conta. O estado segue observável (`listar_pendencias`, `listar_falhas`) e a
+        # perda é contada em `alertas_nao_entregues` para o worker expor.
         for alerta in alertas:
-            self._alertar(alerta)
+            try:
+                self._alertar(alerta)
+            except Exception:  # noqa: BLE001 - ver acima
+                self.alertas_nao_entregues += 1
 
     @staticmethod
     def _alerta_da_conta(motivo: MotivoDoAlerta, conta: str) -> Alerta:

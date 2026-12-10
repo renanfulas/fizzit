@@ -13,7 +13,8 @@ Registro, na transação de quem muda o estado:
   idempotência, sequência por destinatário, carga cifrada e uso. Deduplica por `(conta, origem)`;
   a mesma origem com outro pedido levanta `ConflitoDeOrigem`. Pedido fora do contrato levanta
   `PedidoInvalido` (na construção ou aqui).
-- `situacao(tx, operacao_id)`, `listar_pendencias(tx)`, `total_de_uso(tx, medida)`.
+- `situacao(tx, operacao_id)`, `listar_pendencias(tx)` (`desconhecida`, `escalada`),
+  `listar_falhas(tx)` (`falhou`, `bloqueada`), `total_de_uso(tx, medida)`.
 - `travar_efeitos(tx, motivo)`, `liberar_efeitos(tx)`, `efeitos_travados(tx)`.
 
 Despacho, pelo worker do `bootstrap/`: `Despachante(...)` com `admitir(tx)`, `executar(tentativa)`
@@ -55,6 +56,7 @@ from core.efeitos.infra.despacho import (
 from core.efeitos.infra.repositorio import (
     efeitos_travados,
     liberar_efeitos,
+    listar_falhas,
     listar_pendencias,
     registrar_operacao,
     situacao,
@@ -90,6 +92,7 @@ __all__ = [
     "Uso",
     "efeitos_travados",
     "liberar_efeitos",
+    "listar_falhas",
     "listar_pendencias",
     "registrar_operacao",
     "situacao",

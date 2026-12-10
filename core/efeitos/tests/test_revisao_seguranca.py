@@ -7,6 +7,8 @@
   provedor que respeita `Efeito.prazo` não envia depois dele.
 - A3: chave da conta que falha ou não abre o cifrado é erro de infraestrutura: a volta para, com
   alerta, sem marcar nada como falhou; `carga_ilegivel` só quando a mesma chave abre outra carga.
+- M1: exceção do coletor de alertas não desfaz a transição nem envenena a conta; `falhou` e
+  `bloqueada` são listáveis.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ from core.efeitos.tests.apoio import (
     cena,
     ciclos,
     concluir,
+    gravar_estado,
     motivos,
     registrar,
     situacao,
@@ -223,3 +226,46 @@ def test_carga_ilegivel_so_quando_a_chave_abre_outra_carga(
     assert lida.estado == EstadoDaOperacao.FALHOU and lida.motivo == "carga_ilegivel"
     assert situacao(banco, A, boa.operacao_id).estado == EstadoDaOperacao.ACEITA
     assert c.provedor.tipos(estragada.operacao_id) == []
+
+
+def test_coletor_de_alertas_que_falha_nao_desfaz_a_transicao(
+    banco: Engine, chaves: dict[str, Any]
+) -> None:
+    from core.base.api import transacao
+    from core.efeitos import api
+    from core.efeitos.api import EstadoDaOperacao
+
+    c = cena(chaves)
+
+    def quebrado(alerta: Any) -> None:
+        raise RuntimeError("coletor fora do ar")
+
+    c.despachante._alertar = quebrado
+    recusada = registrar(banco, chaves[A], A, destinatario=uuid4())
+    barrada = registrar(banco, chaves[A], A, destinatario=uuid4(), versao=1)
+    duvida = registrar(banco, chaves[A], A, destinatario=uuid4())
+    c.provedor.roteiro[recusada.operacao_id] = ["erro_definitivo"]
+    c.provedor.roteiro[duvida.operacao_id] = ["timeout_enviado"]
+    agregado = situacao(banco, A, barrada.operacao_id).agregado.id
+    with transacao(banco, A) as tx:
+        gravar_estado(tx, agregado, 2)
+
+    ciclos(c.despachante, banco, c.relogio, A, voltas=2)
+
+    assert situacao(banco, A, recusada.operacao_id).estado == EstadoDaOperacao.FALHOU
+    assert situacao(banco, A, barrada.operacao_id).estado == EstadoDaOperacao.BLOQUEADA
+    assert situacao(banco, A, duvida.operacao_id).estado in {
+        EstadoDaOperacao.DESCONHECIDA,
+        EstadoDaOperacao.ACEITA,
+    }
+    assert c.despachante.alertas_nao_entregues >= 3
+    with transacao(banco, A, somente_leitura=True) as tx:
+        falhas = {(f.operacao_id, f.estado) for f in api.listar_falhas(tx)}
+    assert falhas == {
+        (recusada.operacao_id, EstadoDaOperacao.FALHOU),
+        (barrada.operacao_id, EstadoDaOperacao.BLOQUEADA),
+    }
+    # A conta segue: uma operação nova sai normalmente.
+    nova = registrar(banco, chaves[A], A, destinatario=uuid4())
+    ciclos(c.despachante, banco, c.relogio, A, voltas=1)
+    assert situacao(banco, A, nova.operacao_id).estado == EstadoDaOperacao.ACEITA
