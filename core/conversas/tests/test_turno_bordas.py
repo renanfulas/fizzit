@@ -96,3 +96,66 @@ def test_concluir_em_outra_conta_nao_registra(banco: Engine) -> None:
         assert turnos.concluir(tx, reivindicacao) is not None
     with pytest.raises(TypeError), transacao(banco, A) as tx:
         turnos.concluir(tx, object())  # type: ignore[arg-type]
+
+
+@pytest.mark.banco
+def test_conversa_ilegivel_recua_e_nao_trava_a_seguinte(
+    banco: Engine, engine_admin: Engine
+) -> None:
+    from sqlalchemy import text
+
+    from core.base.api import transacao
+    from core.conversas.api import AlertaDoTurno, MotivoDoAlertaDoTurno
+
+    chaves = chaves_ficticias()
+    relogio = Relogio()
+    # A conversa mais antiga foi gravada com outra chave da mesma conta (outra mestra): a
+    # decifragem dela falha com a chave vigente.
+    Fila(chaves_ficticias(), relogio).mensagem(banco, 1, "conversa-xxxx")
+    relogio.avancar(timedelta(seconds=1))
+    Fila(chaves, relogio).mensagem(banco, 2, "conversa-yyyy")
+    alertas: list[AlertaDoTurno] = []
+    espera = timedelta(seconds=30)
+    turnos = Turnos(
+        chaves=lambda conta: chaves[conta],
+        relogio=relogio,
+        limites=LimitesDoTurno(reivindicacao=timedelta(seconds=60), lote=10, espera=espera),
+        alertar=alertas.append,
+    )
+    with transacao(banco, A) as tx:
+        reivindicacao = turnos.reivindicar(tx)
+    assert reivindicacao is not None
+    assert reivindicacao.conversa.conversa == "conversa-yyyy"
+
+    with engine_admin.connect() as con:
+        id_x, ate, geracao = con.execute(
+            text(
+                "SELECT id, reivindicada_ate, geracao FROM core.conversas_conversa "
+                "WHERE conversa = 'conversa-xxxx'"
+            )
+        ).one()
+    assert ate == relogio() + espera
+    assert geracao == 1
+    assert alertas == [
+        AlertaDoTurno(motivo=MotivoDoAlertaDoTurno.ENVELOPE_ILEGIVEL, conta=A, conversa_id=id_x)
+    ]
+    assert "MARCADOR" not in repr(alertas) and "wamid" not in repr(alertas)
+
+    # Durante o recuo a conversa ilegível não volta; depois dele, volta a ser tentada e alerta
+    # de novo. Coletor que falha não muda o turno e é contado.
+    with transacao(banco, A) as tx:
+        assert turnos.reivindicar(tx) is None
+
+    def quebrado(alerta: AlertaDoTurno) -> None:
+        raise RuntimeError("coletor fora do ar")
+
+    outro = Turnos(
+        chaves=lambda conta: chaves[conta],
+        relogio=relogio,
+        limites=LimitesDoTurno(reivindicacao=timedelta(seconds=60), lote=10, espera=espera),
+        alertar=quebrado,
+    )
+    relogio.avancar(espera + timedelta(seconds=1))
+    with transacao(banco, A) as tx:
+        assert outro.reivindicar(tx) is None
+    assert outro.alertas_nao_entregues == 1

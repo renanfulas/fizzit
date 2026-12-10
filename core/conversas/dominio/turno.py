@@ -8,6 +8,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # só tipos: o domínio não carrega a api da entrada (que fala com o banco)
@@ -16,19 +17,26 @@ if TYPE_CHECKING:  # só tipos: o domínio não carrega a api da entrada (que fa
 VARREDURA_PADRAO = 100
 """Quantas conversas com pendência a reivindicação olha por chamada, das mais antigas."""
 
+ESPERA_PADRAO = timedelta(minutes=1)
+"""Recuo da conversa cujos envelopes não puderam ser lidos (decifragem que falhou)."""
+
 
 @dataclass(frozen=True)
 class LimitesDoTurno:
     """`reivindicacao`: prazo da reivindicação do turno; `lote`: máximo de envelopes agrupados
-    num turno (mensagens rápidas); `varredura`: conversas com pendência examinadas por chamada."""
+    num turno (mensagens rápidas); `varredura`: conversas com pendência examinadas por chamada;
+    `espera`: recuo da conversa cujos envelopes não puderam ser lidos."""
 
     reivindicacao: timedelta
     lote: int
     varredura: int = VARREDURA_PADRAO
+    espera: timedelta = ESPERA_PADRAO
 
     def __post_init__(self) -> None:
-        if not isinstance(self.reivindicacao, timedelta) or self.reivindicacao <= timedelta(0):
-            raise ValueError("reivindicacao precisa ser uma duração positiva")
+        for nome in ("reivindicacao", "espera"):
+            valor = getattr(self, nome)
+            if not isinstance(valor, timedelta) or valor <= timedelta(0):
+                raise ValueError(f"{nome} precisa ser uma duração positiva")
         for nome in ("lote", "varredura"):
             valor = getattr(self, nome)
             if isinstance(valor, bool) or not isinstance(valor, int) or valor < 1:
@@ -65,6 +73,22 @@ class TurnoRegistrado:
     turno_id: uuid.UUID
     conversa_id: uuid.UUID
     envelopes: tuple[uuid.UUID, ...]
+
+
+class MotivoDoAlertaDoTurno(StrEnum):
+    ENVELOPE_ILEGIVEL = "envelope_ilegivel"
+    """Os envelopes da conversa não puderam ser lidos (decifragem que falhou): a conversa recua
+    e a fila da conta segue. Cliente possivelmente sem resposta (critério 6)."""
+
+
+@dataclass(frozen=True)
+class AlertaDoTurno:
+    """Alerta do worker do turno: só conta, motivo e id da conversa no core, nunca dado do
+    cliente nem a mensagem da exceção."""
+
+    motivo: MotivoDoAlertaDoTurno
+    conta: str
+    conversa_id: uuid.UUID
 
 
 class EnvelopeJaConsumido(Exception):

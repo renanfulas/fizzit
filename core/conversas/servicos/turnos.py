@@ -5,7 +5,11 @@ O `bootstrap/` faz o papel do worker e abre as transações; aqui só se recebe 
 1. `reivindicar(tx)`, na transação curta da conta: pega a conversa livre com o envelope pendente
    mais antigo (`core.entrada.api.conversas_pendentes`), trava a linha da conversa com `FOR UPDATE
    SKIP LOCKED`, lê os pendentes dela na ordem de admissão (até `lote`) e grava o prazo e uma
-   geração nova. Conversa reivindicada por outro, com prazo em vigor, é pulada.
+   geração nova. Conversa reivindicada por outro, com prazo em vigor, é pulada. Se a leitura dos
+   envelopes de uma conversa falha (decifragem, por exemplo), a leitura é desfeita por ponto de
+   salvamento (ADR-99), a conversa recua por `espera` com geração nova, sai o alerta
+   `envelope_ilegivel` e a reivindicação passa à próxima conversa: uma conversa ruim não trava a
+   fila da conta.
 2. Modelo e rede ficam fora de qualquer transação (F1 e C0.9; nesta tarefa o turno só é
    registrado).
 3. `concluir(tx, reivindicacao)`, na transação curta de escrita: revalida geração e prazo com a
@@ -28,10 +32,13 @@ from core.base.api import (
     conta_da_transacao,
     exigir_chave_da_transacao,
     novo_id,
+    ponto_de_salvamento,
 )
 from core.conversas.dominio.turno import (
+    AlertaDoTurno,
     EnvelopeJaConsumido,
     LimitesDoTurno,
+    MotivoDoAlertaDoTurno,
     Reivindicacao,
     TurnoRegistrado,
 )
@@ -45,7 +52,10 @@ class Turnos:
     """Reivindica e conclui turnos. Não guarda conexão, engine nem trava entre chamadas: dois
     `Turnos` (dois processos do worker) disputam pelo banco.
 
-    `chaves(conta)` devolve a chave da conta sem I/O (roda com a transação aberta).
+    `chaves(conta)` devolve a chave da conta sem I/O (roda com a transação aberta). `alertar`
+    recebe os `AlertaDoTurno` (o `bootstrap/` liga ao destino de alerta durável, issue #63);
+    exceção dele não muda o turno e é contada em `alertas_nao_entregues`, como no despachante da
+    C0.4d. Sem `alertar`, todo alerta conta como não entregue.
     """
 
     def __init__(
@@ -54,12 +64,24 @@ class Turnos:
         chaves: Callable[[str], ChaveDaConta],
         relogio: Callable[[], datetime],
         limites: LimitesDoTurno,
+        alertar: Callable[[AlertaDoTurno], None] | None = None,
     ) -> None:
         if type(limites) is not LimitesDoTurno:
             raise TypeError("limites precisa ser LimitesDoTurno")
         self._chaves = chaves
         self._relogio = relogio
         self._limites = limites
+        self._alertar = alertar
+        self.alertas_nao_entregues = 0
+
+    def _emitir(self, alerta: AlertaDoTurno) -> None:
+        if self._alertar is None:
+            self.alertas_nao_entregues += 1
+            return
+        try:
+            self._alertar(alerta)
+        except Exception:  # noqa: BLE001 - o coletor de alertas não decide o turno
+            self.alertas_nao_entregues += 1
 
     def __repr__(self) -> str:
         return "Turnos()"
@@ -81,7 +103,23 @@ class Turnos:
             conversa_id = repositorio.travar_livre(tx, conta, ref.canal.id, ref.conversa, agora)
             if conversa_id is None:
                 continue
-            envelopes = entrada.envelopes_pendentes(tx, chave, ref, limite=self._limites.lote)
+            try:
+                with ponto_de_salvamento(tx):
+                    envelopes = entrada.envelopes_pendentes(
+                        tx, chave, ref, limite=self._limites.lote
+                    )
+            except Exception:  # noqa: BLE001 - conversa ilegível recua; a fila da conta segue
+                # Geração nova junto do recuo: uma conclusão atrasada da geração anterior não
+                # vale durante o recuo.
+                repositorio.reivindicar(tx, conta, conversa_id, agora + self._limites.espera)
+                self._emitir(
+                    AlertaDoTurno(
+                        motivo=MotivoDoAlertaDoTurno.ENVELOPE_ILEGIVEL,
+                        conta=conta,
+                        conversa_id=conversa_id,
+                    )
+                )
+                continue
             if not envelopes:
                 continue
             geracao = repositorio.reivindicar(

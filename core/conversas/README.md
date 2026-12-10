@@ -112,6 +112,14 @@ Decisões desta tarefa:
 - **Reivindicação vencida:** quem passou do prazo perde a conversa para a próxima reivindicação,
   que sobe a geração; a conclusão atrasada devolve `None` sem registrar nada, e os envelopes
   voltam no turno seguinte. O prazo é lido do relógio injetado (UTC), o mesmo nas duas etapas.
+- **Conversa ilegível não trava a conta (revisão M3):** a leitura dos envelopes de cada conversa
+  roda num ponto de salvamento (`core.base.api.ponto_de_salvamento`, ADR-99). Se falhar
+  (decifragem, por exemplo), só a leitura é desfeita, a conversa recua por `LimitesDoTurno.espera`
+  (padrão 1 min) com geração nova (uma conclusão atrasada não vale durante o recuo), sai o alerta
+  `AlertaDoTurno(envelope_ilegivel, conta, conversa_id)`, sem dado do cliente, e a reivindicação
+  passa à próxima conversa. Depois do recuo a conversa é tentada de novo e alerta de novo. O
+  coletor (`alertar`, injetado pelo `bootstrap/`) segue o despachante da C0.4d: exceção dele é
+  engolida e contada em `alertas_nao_entregues`; sem coletor, todo alerta conta como não entregue.
 - **Varredura limitada:** `reivindicar` olha no máximo `varredura` conversas com pendência por
   chamada. Com mais conversas reivindicadas que isso na frente da fila, as de trás esperam a
   próxima chamada depois que alguma for concluída ou vencer; o ajuste é configuração do worker.

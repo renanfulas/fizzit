@@ -21,16 +21,20 @@ from core.conversas.dominio.saneamento import (
     sanear_texto,
 )
 from core.conversas.dominio.turno import (
+    AlertaDoTurno,
     EnvelopeJaConsumido,
     LimitesDoTurno,
+    MotivoDoAlertaDoTurno,
     Reivindicacao,
     TurnoRegistrado,
 )
 from core.conversas.servicos.turnos import Turnos, listar_turnos
 
 __all__ = [
+    "AlertaDoTurno",
     "EnvelopeJaConsumido",
     "LimitesDoTurno",
+    "MotivoDoAlertaDoTurno",
     "Reivindicacao",
     "TextoSaneado",
     "TipoDado",
