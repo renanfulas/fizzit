@@ -84,5 +84,51 @@ Limitação de camada: `conversas` está na camada 1 (ADR-78); `kernel`, `efeito
 `observabilidade`, abaixo dela, não podem importar `sanear_texto`. Se uma delas precisar sanear
 texto livre, a regra muda de lugar (por exemplo para `base`) por decisão do integrador.
 
-Fica para a onda 3: tabelas, worker do turno, histórico, resumo e estado de conversa (sem Redis) e
-handoff com a versão de controle.
+## Worker do turno (C0.6; ADR-02, ADR-82, ADR-89)
+
+`Turnos(chaves=..., relogio=..., limites=LimitesDoTurno(reivindicacao, lote, varredura=100))` não
+guarda conexão, engine nem trava entre chamadas: dois processos do worker disputam pelo banco. O
+`bootstrap/` abre cada transação; aqui só se recebe a da etapa.
+
+1. `reivindicar(tx)`, transação curta da conta: percorre `core.entrada.api.conversas_pendentes`
+   (pendente mais antigo primeiro, até `varredura` conversas), cria a conversa do core se falta,
+   trava a linha com `FOR UPDATE SKIP LOCKED` só se não há reivindicação em vigor, lê até `lote`
+   envelopes pendentes na ordem de admissão (mensagens rápidas agrupadas) e grava prazo
+   (`relogio() + reivindicacao`) e geração nova. Devolve `Reivindicacao(conta, conversa_id,
+   conversa, geracao, envelopes)` (`repr` sem envelopes) ou `None`.
+2. Modelo e rede, fora de qualquer transação: F1 e C0.9. Nesta tarefa o turno só é registrado.
+3. `concluir(tx, reivindicacao)`, transação curta de escrita: trava a conversa e revalida a mesma
+   geração com prazo em vigor; se perdeu, `None` e nada muda. Se vale, registra o turno (único por
+   conversa e geração), liga cada envelope ao turno (chave primária pelo envelope: um envelope em
+   um turno só), tira-os da fila por `core.entrada.api.marcar_consumidos` (se algum já tinha saído,
+   `EnvelopeJaConsumido` desfaz tudo) e libera a conversa. Repetir o mesmo `concluir` dá `None`.
+
+`listar_turnos(tx, conversa_id)` devolve `TurnoRegistrado(turno_id, conversa_id, envelopes)` na
+ordem do registro. `conversa_id` é o id estável da conversa no core para a mesma `RefConversa`; é
+ele que `core.envio` usa no controle bot/humano.
+
+Decisões desta tarefa:
+
+- **Reivindicação vencida:** quem passou do prazo perde a conversa para a próxima reivindicação,
+  que sobe a geração; a conclusão atrasada devolve `None` sem registrar nada, e os envelopes
+  voltam no turno seguinte. O prazo é lido do relógio injetado (UTC), o mesmo nas duas etapas.
+- **Varredura limitada:** `reivindicar` olha no máximo `varredura` conversas com pendência por
+  chamada. Com mais conversas reivindicadas que isso na frente da fila, as de trás esperam a
+  próxima chamada depois que alguma for concluída ou vencer; o ajuste é configuração do worker.
+- Cota de turnos por conta (ADR-06) e alerta de conversa parada entram com a ligação no
+  `bootstrap/` (ver o issue #63).
+
+### Tabelas (`migrations/core/202612101210_claude_conversas_turno.sql`)
+
+| Tabela | Colunas | Observação |
+| --- | --- | --- |
+| `core.conversas_conversa` | `tenant_id`, `id`, `canal_id`, `conversa`, `geracao`, `reivindicada_ate`, `criada_em` | Única por `(tenant_id, canal_id, conversa)` |
+| `core.conversas_turno` | `tenant_id`, `id`, `conversa_id`, `geracao`, `registrado_em` | Único por `(tenant_id, conversa_id, geracao)` |
+| `core.conversas_turno_envelope` | `tenant_id`, `envelope_id`, `turno_id`, `posicao` | Chave `(tenant_id, envelope_id)`: um envelope, um turno |
+
+Todas com RLS forçada pela política de `core/base` e classe `interna` em cada coluna; nenhuma
+guarda texto, remetente ou id de mensagem do cliente. A conversa do provedor (`conversa`) fica em
+claro: é o id opaco da conversa no Chatwoot (ADR-96), nunca telefone.
+
+Fica para depois: histórico, resumo e estado de conversa (sem Redis), aguardando humano (ADR-66) e
+o handoff disparado pela conversa, que chama `core.envio.api.assumir`.

@@ -202,6 +202,14 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   tentativa em voo por destinatário, reconciliação por leitura antes de reenviar, escalada no prazo,
   alertas e trava por conta (detalhe em `core/efeitos/README.md`). Nenhum worker no `bootstrap/`
   liga o despachante ainda (C0.6 e C0.9); políticas de cobrança, preparo e despacho seguem na F2/F3.
+- **C0.6 implementada na branch `claude/f0-c06-ingress`, aguardando revisão de segurança e merge:**
+  os 12 aceites passam contra Postgres real. Envelope da conta e captura de mídia na transação da
+  admissão, com texto redigido e remetente, WAMID e texto só cifrados (`core/entrada`); worker do
+  turno com reivindicação por prazo e geração (`core/conversas`); controle bot/humano com versão
+  na resposta do bot e na admissão da outbox (`core/envio`). Nada ligado no `bootstrap/`: os
+  issues #46, #54 e #63 seguem abertos. Pendências: publicar `InterpretadorDeEvento` em
+  `contracts/` (hoje provisório em `core.entrada.api`), downloader de mídia, aguardando humano
+  (ADR-66) e índice cego do id da mensagem (finalidade nova no contrato de privacidade).
 
 ### Prompts de partida
 

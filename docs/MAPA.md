@@ -57,7 +57,9 @@ teste. C0.1b segue em revisão no PR #18.
 O core tem os 17 módulos da ADR-78 e a primeira fatia já inclui persistência de organização e
 observabilidade. A ordem das camadas está no contrato do `import-linter` e `tests/test_core_modulos.py`
 barra pasta não declarada, importação fora da `api`, domínio com dependência de infraestrutura e
-tabela sem dono.
+tabela sem dono. A C0.6 (em revisão) acrescenta o envelope durável em `core/entrada`, o worker do
+turno em `core/conversas` e o controle bot/humano em `core/envio`, ainda sem ligação no
+`bootstrap/`.
 
 O guia de arquitetura ([`arquitetura/README.md`](arquitetura/README.md)) reúne o system design e os
 pontos em aberto. A revisão de 2026-12-08 virou as ADR-79 a ADR-84 (ordem de envio, camadas,
@@ -78,7 +80,7 @@ os comandos do produto continuam como aceites futuros, sem implementação de pr
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 30 | `AGENTS.md` |
-| `core/` | claude | 92 | `AGENTS.md` |
+| `core/` | claude | 104 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 2 | — |
 | `cli/` | claude | 1 | — |
@@ -121,6 +123,9 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612091020_claude_organizacao_credencial_pagamento.sql`
 - `migrations/core/202612091100_claude_entrada_quarentena.sql`
 - `migrations/core/202612101000_claude_efeitos_outbox.sql`
+- `migrations/core/202612101200_claude_entrada_envelope.sql`
+- `migrations/core/202612101210_claude_conversas_turno.sql`
+- `migrations/core/202612101220_claude_envio_controle.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões

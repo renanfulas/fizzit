@@ -3,8 +3,9 @@
 Camada 5 do core (ADR-78): admissão de webhooks antes da conta, com limites, autenticação da
 origem, deduplicação, roteamento pela cópia local dos vínculos e quarentena cifrada (ADR-57,
 ADR-59, ADR-71, ADR-97). Regras gerais em [`core/AGENTS.md`](../AGENTS.md); cifra e sessão em
-[`core/base/README.md`](../base/README.md). O envelope da conta, o worker do turno e a resposta 200
-do ponto de entrada entram na C0.6.
+[`core/base/README.md`](../base/README.md). A C0.6 acrescenta o envelope da conta, a fila do turno,
+a tarefa de captura de mídia e o código HTTP da resposta (seção "Envelope e fila do turno"); o
+worker do turno está em [`core/conversas`](../conversas/README.md).
 
 ## Fluxo (o `bootstrap/` faz o papel do ponto de entrada)
 
@@ -34,6 +35,60 @@ do ponto de entrada entram na C0.6.
 3. Só `Admitida`, `Duplicada` e `EmQuarentena` têm `ack=True`; o `bootstrap/` responde 200 só
    depois do commit. `Recusada` tem `ack=False`: nada persistiu e a resposta é o erro do contrato,
    nunca 200 (ADR-71).
+
+## Envelope e fila do turno (C0.6; ADR-02, ADR-55, ADR-71, ADR-95, ADR-98)
+
+O `bootstrap/` monta `Envelopes(chaves=..., interpretador=...)` e passa `envelopes.entregar` como o
+`entregar` da `Entrada`. A rota HTTP faz `preparar` sem transação; `Recusada` responde
+`codigo_http(recusada)` sem abrir transação; senão `gravar` numa transação curta da conta do
+`Preparado` e **só depois do commit** responde `codigo_http(resultado)`. Se o commit falhar, nada do
+envelope nem da deduplicação fica, e a repetição do provedor é admitida de novo.
+
+`codigo_http`: `Admitida`, `Duplicada` e `EmQuarentena` dão 200; `Recusada` nunca dá 200:
+`tamanho` 413, `invalida` 400, `nao_autenticada` 401, `taxa_origem` e `backlog_origem` 429 (a
+origem tenta de novo), `taxa_celula` e `backlog_celula` 503 (sobrecarga do serviço). Outro objeto
+levanta `TypeError`.
+
+`entregar(tx, evento)`, chamado pela `Entrada` depois da deduplicação:
+
+1. `ContaDaTransacaoDivergente` se a transação não é da conta da rota (nem do canal da rota);
+   `exigir_chave_da_transacao` antes de tocar nas tabelas (`ChaveDeOutraConta`).
+2. O `InterpretadorDeEvento` (porta do conector) lê `MensagemRecebida(conversa, remetente,
+   id_mensagem, texto, midias)` do corpo autenticado; `None` (status, por exemplo) não cria
+   envelope, mas a deduplicação vale. Objeto fora do contrato levanta `TypeError` e
+   `MensagemInvalida` sai do formato: a transação inteira é desfeita e o provedor recebe erro.
+3. `texto` passa por `redigir_cartoes`; `conversa`, `remetente`, `id_mensagem` e `midias`
+   **nunca** passam e voltam como chegaram (ADR-95).
+4. Grava `core.entrada_envelope` pendente, com remetente, id da mensagem e texto só cifrados com a
+   chave da conta (dado associado: tabela, linha e campo), e uma linha em `core.entrada_captura`
+   por mídia, na mesma transação, sem download (ADR-55).
+
+Fila (cada função recebe a transação da etapa): `conversas_pendentes(tx, *, limite)`,
+`envelopes_pendentes(tx, chave, conversa, *, limite)` (decifrados, na ordem de admissão),
+`ler_envelope(tx, chave, envelope_id)` (`None` se não é da conta), `marcar_consumidos(tx, ids)`
+(idempotente; devolve quantos mudaram) e `capturas_pendentes(tx, *, limite=1000)`. `Envelope`,
+`MensagemRecebida`, `RefConversa` e `CapturaPendente` têm `repr` sem remetente, texto, id da
+mensagem nem id de mídia.
+
+Decisões desta tarefa (regra mais segura):
+
+- **Interpretador dentro da transação, depois da deduplicação:** a repetição não interpreta de novo
+  e nada é lido antes de o evento estar autenticado e deduplicado. Por isso a porta é só CPU (sem
+  rede, disco, download nem espera) sobre um corpo já limitado em tamanho.
+- **Porta provisória:** `InterpretadorDeEvento` e `MensagemRecebida` moram em `core.entrada.api`
+  até o `arquiteto-contratos` publicá-las em `contracts/` (o conector não importa `core`); a forma
+  acima é a do pedido de contrato.
+- **Remetente e WAMID cifrados, sem índice cego:** ficam só cifrados com a chave da conta (ADR-98).
+  A deduplicação continua pelo id do evento autenticado (ADR-96), não pelo WAMID. O índice cego do
+  id da mensagem e do remetente que não é telefone exige finalidade nova em
+  `contracts.privacidade.FinalidadeDoIndice`: pedido de contrato quando a busca por eles existir.
+- **Conversa e mídias em claro:** são ids opacos do provedor (conversa do Chatwoot, id de mídia) e
+  a fila agrupa por conversa sem chave. O conector garante que a conversa nunca é telefone.
+- **Envelope consumido:** `consumido_em` marca a saída da fila; o envelope fica para o histórico
+  (retenção ADR-49 pendente, como a de `core.entrada_evento`).
+- **Ordem de admissão:** `admitido_em` (`clock_timestamp()` do banco, um relógio para todos os
+  processos) e o id; sem sequência, para não exigir privilégio novo do papel da aplicação.
+- Segunda barreira contra envelope duplicado: `UNIQUE (tenant_id, namespace, id_evento)`.
 
 ## Premissas do autenticador
 
@@ -89,13 +144,15 @@ origem.
   conta_da_quarentena(celula))`); chave de outra conta levanta `ChaveDeOutraConta`. O corpo
   decifrado segue para `entregar`, que recifra com a chave da conta (C0.6).
 
-## Tabelas (`migrations/core/202612091100_claude_entrada_quarentena.sql`)
+## Tabelas (`migrations/core/202612091100_claude_entrada_quarentena.sql` e C0.6)
 
 | Tabela | Colunas | Observação |
 | --- | --- | --- |
 | `core.entrada_evento` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento`, `resumo` (`pessoal`), `recebido_em`, `admitido_em` | Único por `(tenant_id, namespace, id_evento)`; conta real, nunca `quarentena-` |
 | `core.entrada_quarentena` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento`, `conteudo_cifrado` (`pessoal`), `resumo` (`pessoal`), `recebido_em`, `expira_em` | Só `quarentena-*`; único por `(tenant_id, namespace, id_evento)` |
 | `core.entrada_quarentena_descarte` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento`, `recebido_em`, `descartado_em` | Sem conteúdo; único por `(tenant_id, namespace, id_evento, recebido_em)` |
+| `core.entrada_envelope` | `tenant_id`, `id`, `namespace`, `id_evento`, `canal_id`, `conversa`, `remetente_cifrado` (`pessoal`), `id_mensagem_cifrado` (`pessoal`), `texto_cifrado` (`pessoal`), `midias`, `recebido_em`, `atrasado`, `admitido_em`, `consumido_em` | C0.6 (`202612101200_claude_entrada_envelope.sql`); único por `(tenant_id, namespace, id_evento)` |
+| `core.entrada_captura` | `tenant_id`, `id`, `envelope_id`, `posicao`, `midia`, `estado`, `criada_em` | C0.6; uma por mídia do envelope, `estado` só `pendente` até o downloader (ADR-55) |
 
 Todas com chave `(tenant_id, id)` UUIDv7, RLS forçada com a política de `core/base` e classe em cada
 coluna. `namespace`, `conexao` e `id_evento` usam `COLLATE "C"` (teste de catálogo): a igualdade já
@@ -119,6 +176,9 @@ corpo, sem chave: classe `pessoal`, porque texto curto pode ser confirmado por t
 - Ponto de entrada do `bootstrap/` sem variáveis locais com corpo ou credencial no traceback.
 - GRANTs mínimos do papel da aplicação nas tabelas `core.entrada_*`.
 - Issue #54 concluído e teste do conector provando que o WAMID não vai a log nem a trace (ADR-98).
+- C0.6: alerta durável (issue #63) para cliente sem resposta; `InterpretadorDeEvento` publicado em
+  `contracts/` e implementado pelo conector; downloader de mídia (captura prioritária com prazo,
+  ADR-55); exceção do interpretador vira resposta de erro com alerta agregado, sem corpo.
 
 ## Nota de gatilho
 
