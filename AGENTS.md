@@ -107,7 +107,7 @@ procurar.
 
 | Assunto | ADRs |
 | --- | --- |
-| Entrada, webhooks, limites antes da conta e quarentena | ADR-02, ADR-55, ADR-57, ADR-71 |
+| Entrada, webhooks, limites antes da conta e quarentena | ADR-02, ADR-55, ADR-57, ADR-71, ADR-97 |
 | Canais, capacidades e identidade por canal | ADR-07 |
 | Números de WhatsApp e canal da equipe | ADR-72, ADR-74, ADR-84 |
 | Comandos do operador com resolução segura de conta | ADR-91 |

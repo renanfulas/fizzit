@@ -78,8 +78,8 @@ os comandos do produto continuam como aceites futuros, sem implementação de pr
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 30 | `AGENTS.md` |
-| `core/` | claude | 57 | `AGENTS.md` |
-| `controle/` | claude | 0 | `AGENTS.md` |
+| `core/` | claude | 71 | `AGENTS.md` |
+| `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 2 | — |
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 8 | `AGENTS.md` |
@@ -119,12 +119,13 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612091000_claude_organizacao_credencial.sql`
 - `migrations/core/202612091010_claude_contatos.sql`
 - `migrations/core/202612091020_claude_organizacao_credencial_pagamento.sql`
+- `migrations/core/202612091100_claude_entrada_quarentena.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 96 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-96.
+- Total: 97 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-97.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

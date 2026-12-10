@@ -12,6 +12,7 @@ pode_editar:
   - connectors/chatwoot/
   - docs/equipes/
   - docs/MAPA.md
+  - docs/spikes/
 adrs: [ADR-06, ADR-07, ADR-32, ADR-50, ADR-54, ADR-58, ADR-66, ADR-68, ADR-79, ADR-96]
 guia: ["Integrar um canal novo"]
 aceite:
@@ -35,7 +36,7 @@ comandos:
   - python scripts/check_docs.py
 pare_se:
   - Gate operacional R3 ainda não foi marcado concluído no issue de sincronia #16; confirme X0.1 a X0.3 e X0.5 em main e prompts de testes atualizados
-  - PR #40 de alinhamento da seção 7 ainda não foi mergeado em main ou o guia em main ainda lista X0.4 como ponto em aberto; aguarde Claude e confira main antes da execução
+  - O cartão X0.4 e o alinhamento do guia arquitetural estão publicados em main (PR #40); se a seção 7 voltar a contradizer ADR-96, pare e peça correção à equipe dona antes da execução
   - check_docs.py --write altera docs/arquitetura/README.md; como o guia é de Claude, pare e abra solicitação para Claude regenerar/ajustar o arquivo
   - O contrato ChannelTransport ou o fake não permitem idempotência persistente sem mudança de contracts/ (abra pedido para Claude)
   - A API ou a implantação não provam busca paginada completa e visibilidade do marcador após resultado desconhecido; não faça retry cego
