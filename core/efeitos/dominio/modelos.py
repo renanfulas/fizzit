@@ -80,6 +80,7 @@ class MotivoDoAlerta(StrEnum):
     RECUSADO = "recusado"
     RESULTADO_DESCONHECIDO = "resultado_desconhecido"
     PRAZO_DE_RECONCILIACAO = "prazo_de_reconciliacao"
+    RECUSAS_ESGOTADAS = "recusas_esgotadas"
 
 
 class TipoDeDesfecho(StrEnum):
@@ -269,14 +270,22 @@ class LimitesDoDespacho:
     espera: timedelta
     prazo_de_reconciliacao: timedelta
     lote: int
+    # Recusa transitória repetida escala depois de `maximo_de_recusas` recusas ou de
+    # `prazo_de_recusas` desde a primeira (padrão: `prazo_de_reconciliacao`).
+    maximo_de_recusas: int = 10
+    prazo_de_recusas: timedelta | None = None
 
     def __post_init__(self) -> None:
-        for nome in ("em_voo", "espera", "prazo_de_reconciliacao"):
+        if self.prazo_de_recusas is None:
+            object.__setattr__(self, "prazo_de_recusas", self.prazo_de_reconciliacao)
+        for nome in ("em_voo", "espera", "prazo_de_reconciliacao", "prazo_de_recusas"):
             valor = getattr(self, nome)
             if not isinstance(valor, timedelta) or valor <= timedelta(0):
                 raise ValueError(f"{nome} precisa ser intervalo positivo")
-        if type(self.lote) is not int or self.lote < 1:
-            raise ValueError("lote precisa ser inteiro positivo")
+        for nome in ("lote", "maximo_de_recusas"):
+            valor = getattr(self, nome)
+            if type(valor) is not int or valor < 1:
+                raise ValueError(f"{nome} precisa ser inteiro positivo")
 
 
 @dataclass(frozen=True)

@@ -398,8 +398,8 @@ class Despachante:
         agora = self._agora()
         linha = tx.execute(
             text(
-                f"SELECT id, acao, classe, tentativa_modo, prazo_de_reconciliacao FROM {TABELA} "
-                "WHERE id = :i AND tentativa_id = :t FOR UPDATE"
+                "SELECT id, acao, classe, tentativa_modo, prazo_de_reconciliacao, recusas, "
+                f"primeira_recusa_em FROM {TABELA} WHERE id = :i AND tentativa_id = :t FOR UPDATE"
             ),
             {"i": tentativa.operacao_id, "t": tentativa.tentativa_id},
         ).first()
@@ -417,9 +417,7 @@ class Despachante:
                 self._gravar(tx, linha, EstadoDaOperacao.FALHOU, motivo=motivo)
                 alertas.append(self._alerta(MotivoDoAlerta.RECUSADO, conta, linha))
             elif tipo is TipoDeDesfecho.RECUSADO:
-                # Recusa transitória: nada saiu; a mesma operação, com a mesma chave, segura a
-                # fila e volta depois da espera, conferindo as precondições de novo.
-                self._gravar(tx, linha, EstadoDaOperacao.PENDENTE, proxima_em=espera)
+                self._recusa_transitoria(tx, conta, linha, agora, alertas)
             else:
                 self._gravar(
                     tx, linha, EstadoDaOperacao.DESCONHECIDA, proxima_em=espera, prazo=prazo
@@ -438,6 +436,31 @@ class Despachante:
                 prazo=linha.prazo_de_reconciliacao,
             )
         self._emitir(alertas)
+
+    def _recusa_transitoria(
+        self, tx: Connection, conta: str, linha: Any, agora: datetime, alertas: list[Alerta]
+    ) -> None:
+        # Nada saiu; a mesma operação, com a mesma chave, segura a fila e volta depois da espera,
+        # conferindo as precondições de novo. Repetida demais (em número ou em tempo), escala com
+        # alerta e a fila segue: recusa transitória não pode segurar o destinatário para sempre.
+        recusas = int(linha.recusas) + 1
+        primeira = linha.primeira_recusa_em or agora
+        prazo = self._limites.prazo_de_recusas or self._limites.prazo_de_reconciliacao
+        esgotou = recusas >= self._limites.maximo_de_recusas or agora - primeira >= prazo
+        self._gravar(
+            tx,
+            linha,
+            EstadoDaOperacao.ESCALADA if esgotou else EstadoDaOperacao.PENDENTE,
+            motivo="recusas_esgotadas" if esgotou else None,
+            proxima_em=None if esgotou else agora + self._limites.espera,
+            prazo=agora if esgotou else None,
+        )
+        tx.execute(
+            text(f"UPDATE {TABELA} SET recusas = :r, primeira_recusa_em = :p WHERE id = :i"),
+            {"r": recusas, "p": primeira, "i": linha.id},
+        )
+        if esgotou:
+            alertas.append(self._alerta(MotivoDoAlerta.RECUSAS_ESGOTADAS, conta, linha))
 
     @staticmethod
     def _gravar(

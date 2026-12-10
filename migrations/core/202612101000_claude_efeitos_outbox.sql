@@ -40,6 +40,9 @@ CREATE TABLE core.efeitos_operacao (
     em_voo_ate timestamptz,
     proxima_em timestamptz,
     prazo_de_reconciliacao timestamptz,
+    -- Recusas transitórias seguidas: limitadas em número e em tempo, depois escalam.
+    recusas integer NOT NULL DEFAULT 0 CHECK (recusas >= 0),
+    primeira_recusa_em timestamptz,
     id_externo text COLLATE "C" CHECK (length(id_externo) BETWEEN 1 AND 512),
     motivo text COLLATE "C" CHECK (motivo ~ '^[a-z_]{1,64}$'),
     registrada_em timestamptz NOT NULL DEFAULT now(),
@@ -129,6 +132,8 @@ COMMENT ON COLUMN core.efeitos_operacao.tentativa_modo IS 'classe:interna';
 COMMENT ON COLUMN core.efeitos_operacao.em_voo_ate IS 'classe:interna';
 COMMENT ON COLUMN core.efeitos_operacao.proxima_em IS 'classe:interna';
 COMMENT ON COLUMN core.efeitos_operacao.prazo_de_reconciliacao IS 'classe:interna';
+COMMENT ON COLUMN core.efeitos_operacao.recusas IS 'classe:interna';
+COMMENT ON COLUMN core.efeitos_operacao.primeira_recusa_em IS 'classe:interna';
 COMMENT ON COLUMN core.efeitos_operacao.id_externo IS 'classe:pessoal';
 COMMENT ON COLUMN core.efeitos_operacao.motivo IS 'classe:interna';
 COMMENT ON COLUMN core.efeitos_operacao.registrada_em IS 'classe:interna';
