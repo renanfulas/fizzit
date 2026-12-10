@@ -82,7 +82,7 @@ os comandos do produto continuam como aceites futuros, sem implementação de pr
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 2 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 8 | `AGENTS.md` |
+| `connectors/` | codex | 9 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |
 | `learning/` | codex | 0 | `AGENTS.md` |
 <!-- gerado:fim modulos -->

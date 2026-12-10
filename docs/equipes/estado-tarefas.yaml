@@ -38,6 +38,12 @@ tarefas:
     evidencias:
       - "PR #21 integrado (merge 6ce3517; head d3f2dd1): ambiente Chatwoot sobe sem inbox externa"
       - "docs/equipes/divisao-por-fase.md: X0.2 entregue sem inbox externa; conta/número de teste seguem pendentes"
+  X0.3a:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #19 integrado (merge f71c276): redação de PAN no cassete e correção de sig"
+      - "docs/equipes/divisao-por-fase.md: X0.3a integrada no PR #19"
   X0.5:
     estado: concluida
     equipe: codex
