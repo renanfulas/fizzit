@@ -370,7 +370,14 @@ AMOSTRAS_POSITIVAS: list[tuple[str, str]] = [
 def test_formato_de_cassete_e_barrado(tmp_path: Path, nome: str, texto: str) -> None:
     preparar_repo(tmp_path)
     (tmp_path / "exemplo.txt").write_text(texto + "\n", encoding="utf-8")
-    assert achados(tmp_path) == [f"exemplo.txt:1: {nome}"]
+    encontrados = achados(tmp_path)
+    if nome == "WAMID com telefone":
+        assert set(encontrados) == {
+            "exemplo.txt:1: WAMID real",
+            "exemplo.txt:1: WAMID com telefone",
+        }
+    else:
+        assert encontrados == [f"exemplo.txt:1: {nome}"]
 
 
 UUID = "123e4567-e89b-12d3-a456-426614174000"
@@ -384,8 +391,8 @@ AMOSTRAS_NEGATIVAS = [
     "versao +1 e +2 do contrato",
     "eyJ.curto.x",
     "APP_USR sem hifen e sk_live sem corpo",
-    '"id": "' + wamid(b"\x18\x0d" + b"id-sintetico-sem-telefone" + b"\x15\x02") + '"',
-    '"id": "' + wamid(b"\x18\x0d" + b"123456789" + b"\x15\x02") + '"',
+    '"id": "wamid.ficticio-0001"',
+    '"id": "wamid.SINTETICO-0002"',
     "wamid.curto",
     "55" + DDD + "8" + MIOLO,
     "9" + WA_ID,
