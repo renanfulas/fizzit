@@ -124,7 +124,7 @@ ficam em claro: só ids opacos e códigos, nunca dado do cliente (docstring de `
 - **Prazo em voo depende do provedor (A2):** o despachante não chama a rede depois do prazo, mas
   só o tempo-limite do provedor impede que uma chamada já iniciada termine depois dele.
 - **`id_externo` em claro (B1):** a coluna `efeitos_operacao.id_externo` guarda o id inteiro, com classe
-  `pessoal` (pode ser um WAMID, ADR-97 e ADR-98), e não tem índice nem busca. Fica fora de `repr`, alerta,
+  `pessoal` (pode ser um WAMID, ADR-97; a regra de WAMID do PR #52 vale quando ele entrar), e não tem índice nem busca. Fica fora de `repr`, alerta,
   span e mensagem de erro. Pendência: cifrar com a chave da conta, e usar índice cego (ADR-95) se um dia
   servir para correlacionar status de webhook. Exportação e exclusão por conta (ADR-39, ADR-60) dessa
   coluna e da carga ainda não têm caminho.
