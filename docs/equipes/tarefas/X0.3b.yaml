@@ -115,7 +115,7 @@ etapas:
       - Cobrir o exemplo internacional sem mais (DDI 44, DDD 20 e local 7946/0000) e preservar o número nacional sintético (DDD 20, nono dígito 9 e blocos 1234/5678; DDD não alocado); não inferir política geral além desses casos.
       - Redigir telefone internacional com até oito parênteses de fechamento excedentes após o DDD; preservar sufixos adjacentes de 5 e 12 dígitos que excedem a faixa do DDI. Letras Unicode e `_` continuam fronteira de palavra.
       - Ao detectar PAN Luhn/IIN que começa dentro do prefixo do telefone e termina em dígitos adjacentes, redigir a união completa; um PAN integralmente adjacente continua sendo redigido pela varredura existente.
-      - Preservar uma corrida original de 20 ou mais dígitos adjacente ao telefone como identificador, conforme `achar_cartoes`.
+      - Quando os dígitos do telefone mais a continuação adjacente somarem 20 ou mais, não buscar PAN em sub-janelas; redigir o telefone e preservar a continuação como identificador, conforme a fronteira de `achar_cartoes`.
       - Preservar epoch, coordenadas, ids e valores longos sem classificação de PAN, telefone ou credencial.
     testes_antes_do_codigo:
       - test_chaves_de_negocio_nao_sao_redigidas_por_substring

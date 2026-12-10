@@ -652,7 +652,7 @@ def _faixa_telefone_por_ddi(digitos: str) -> tuple[int, int]:
 
 def _fim_pan_sobreposto_ao_telefone(candidato: str, continuação: str) -> int | None:
     """Retorna o fim do PAN que começa no telefone e avança sobre dígitos vizinhos."""
-    if len(continuação) >= 20:
+    if len(continuação) >= 20 or len(re.sub(r"\D", "", candidato)) >= 20:
         return None
     posicoes_digitos = [
         indice

@@ -87,8 +87,8 @@ ambíguos e ficam intactos. Segredos arbitrários fora desses formatos ainda pod
 anonimização manual; substitua-os por marcadores sintéticos.
 Se um PAN Luhn/IIN começar dentro do prefixo reconhecido de um telefone e avançar sobre os dígitos
 adjacentes, a união completa é redigida; PANs inteiramente adjacentes continuam sob a varredura geral.
-Uma corrida original sem separadores com 20 ou mais dígitos segue classificada como identificador,
-mesmo quando aparece ao lado de um telefone formatado.
+Se os dígitos do telefone reconhecido e da continuação adjacente somam 20 ou mais, a busca de PAN
+por sub-janelas não se aplica; o telefone é redigido e a continuação permanece como identificador.
 
 Chaves `pass`, `passphrase`, `pwd`, `passwd`, `cvv`, `cvc` e `security_code` (inclusive `securityCode`)
 redigem seus valores em qualquer estrutura. O kit reconhece e decodifica somente o formato Base64 de
