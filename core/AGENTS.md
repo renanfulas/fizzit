@@ -110,6 +110,11 @@ nunca responde preço nem disponibilidade; o `agente` só lê.
   `Entrada` recebe só a porta de consulta das rotas (objeto que também cadastra vínculos levanta
   `TypeError`). Nada loga: alertas só por `drenar_alertas()`, agregados, sem corpo, credencial nem id
   de evento.
+- Envelope (C0.6, `core/entrada/README.md`): `Envelopes.entregar` grava envelope e capturas na
+  transação da conta, depois da deduplicação; o `InterpretadorDeEvento` do conector roda ali e
+  precisa ser puro (sem rede, disco nem espera). O WAMID não deduplica (pergunta 1 do spike, ADR-96).
+  A fila do turno só sai pela `api` da entrada; o worker reivindica em `core/conversas` e o controle
+  bot/humano fica em `core/envio`, nunca no status do Chatwoot (ADR-96, condição 4).
 - Mídia: envelope e tarefa de captura na mesma transação curta, sem download; captura prioritária
   com prazo, cotas, idempotência e cifra por conta; o turno espera até o limite e tem alternativa. Comprovante
   do cliente nunca muda estado de pagamento (ADR-14, ADR-55).

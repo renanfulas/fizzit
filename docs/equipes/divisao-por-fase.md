@@ -202,6 +202,13 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   tentativa em voo por destinatário, reconciliação por leitura antes de reenviar, escalada no prazo,
   alertas e trava por conta (detalhe em `core/efeitos/README.md`). Nenhum worker no `bootstrap/`
   liga o despachante ainda (C0.6 e C0.9); políticas de cobrança, preparo e despacho seguem na F2/F3.
+- **C0.6 implementada na branch `claude/f0-c06-testes-de-aceite`, aguardando revisão de segurança
+  e merge:** envelope durável e tarefa de captura em `core/entrada` (200 só depois do commit,
+  `codigo_http` por motivo de recusa, texto redigido e cifrado, remetente e WAMID só cifrados, WAMID
+  fora da deduplicação), worker do turno com reivindicação por prazo e geração em `core/conversas`
+  e controle bot/humano com versão em `core/envio`, com o conferente da outbox. Os 12 aceites passam
+  contra Postgres. Não liga rota nem worker no `bootstrap/`: esperam o gate do #46, o alerta durável
+  do #63, o interpretador real (X0.4) e a porta `InterpretadorDeEvento` em `contracts/`.
 
 ### Prompts de partida
 

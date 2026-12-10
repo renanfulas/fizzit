@@ -204,6 +204,12 @@ todo ID que o modelo devolve é conferido contra esse escopo (ADR-86).
 As consultas usam portas segregadas e transações curtas somente leitura. O modelo não recebe uma
 sessão de banco; mudança de versão enquanto ele responde é revalidada na T2, sem aplicar proposta
 antiga silenciosamente (ADR-88, ADR-89).
+Desde a C0.6: o conector interpreta o corpo (`InterpretadorDeEvento`, puro, sem rede) dentro da
+transação de admissão e só depois da deduplicação; a T1 reivindica a conversa por prazo e geração
+(`core/conversas`) e a T2 revalida a reivindicação, registra o turno e tira os envelopes da fila;
+reivindicação vencida não registra nada. A resposta do bot e a admissão dela pelo dispatcher travam
+a linha do controle em `core/envio` e comparam a mesma versão; o status do Chatwoot não decide
+(ADR-96, condição 4). Rota e worker ainda não estão ligados no `bootstrap/` (issues #46 e #63).
 O dispatcher ordena a submissão por destinatário, mas aceite pelo provedor não prova ordem de
 entrega ou de visualização. Um envio com resultado desconhecido pode chegar depois do próximo,
 inclusive após o prazo de reconciliação (ADR-79, ADR-90). A interface mostra o estado atual.
