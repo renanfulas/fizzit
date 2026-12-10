@@ -1,0 +1,131 @@
+"""SQL de `conversas`. Recebe a transação de quem chama; nunca confirma nem desfaz (ADR-82).
+
+Tabelas em `migrations/core/202612101210_claude_conversas_turno.sql`. Nenhum parâmetro leva dado
+do cliente: só ids, geração e prazos.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Sequence
+from datetime import datetime
+
+from sqlalchemy import Connection, RowMapping, text
+
+
+def garantir_conversa(
+    tx: Connection, conta: str, ident: uuid.UUID, canal_id: str, conversa: str
+) -> None:
+    """Cria a conversa do core para `(canal_id, conversa)` se ainda não existe."""
+    tx.execute(
+        text(
+            "INSERT INTO core.conversas_conversa (tenant_id, id, canal_id, conversa) "
+            "VALUES (:t, :i, :c, :v) ON CONFLICT (tenant_id, canal_id, conversa) DO NOTHING"
+        ),
+        {"t": conta, "i": ident, "c": canal_id, "v": conversa},
+    )
+
+
+def travar_livre(
+    tx: Connection, conta: str, canal_id: str, conversa: str, agora: datetime
+) -> uuid.UUID | None:
+    """Trava a conversa se ela está livre (sem reivindicação em vigor) e ninguém a segura agora.
+
+    `SKIP LOCKED`: conversa travada por outra transação é pulada sem esperar.
+    """
+    valor = tx.execute(
+        text(
+            "SELECT id FROM core.conversas_conversa "
+            "WHERE tenant_id = :t AND canal_id = :c AND conversa = :v "
+            "AND (reivindicada_ate IS NULL OR reivindicada_ate <= :agora) "
+            "FOR UPDATE SKIP LOCKED"
+        ),
+        {"t": conta, "c": canal_id, "v": conversa, "agora": agora},
+    ).scalar_one_or_none()
+    return None if valor is None else uuid.UUID(str(valor))
+
+
+def reivindicar(tx: Connection, conta: str, ident: uuid.UUID, ate: datetime) -> int:
+    """Sobe a geração e grava o prazo da conversa já travada; devolve a geração nova."""
+    return int(
+        tx.execute(
+            text(
+                "UPDATE core.conversas_conversa SET geracao = geracao + 1, reivindicada_ate = :ate "
+                "WHERE tenant_id = :t AND id = :i RETURNING geracao"
+            ),
+            {"t": conta, "i": ident, "ate": ate},
+        ).scalar_one()
+    )
+
+
+def travar_reivindicada(
+    tx: Connection, conta: str, ident: uuid.UUID, geracao: int, agora: datetime
+) -> bool:
+    """Trava a conversa se a reivindicação `geracao` ainda vale (mesma geração e prazo em vigor).
+
+    Espera a trava de outra transação; depois dela, relê a linha (READ COMMITTED) e só devolve
+    `True` se a reivindicação seguir valendo.
+    """
+    valor = tx.execute(
+        text(
+            "SELECT id FROM core.conversas_conversa WHERE tenant_id = :t AND id = :i "
+            "AND geracao = :g AND reivindicada_ate > :agora FOR UPDATE"
+        ),
+        {"t": conta, "i": ident, "g": geracao, "agora": agora},
+    ).scalar_one_or_none()
+    return valor is not None
+
+
+def liberar(tx: Connection, conta: str, ident: uuid.UUID) -> None:
+    tx.execute(
+        text(
+            "UPDATE core.conversas_conversa SET reivindicada_ate = NULL "
+            "WHERE tenant_id = :t AND id = :i"
+        ),
+        {"t": conta, "i": ident},
+    )
+
+
+def inserir_turno(
+    tx: Connection, conta: str, ident: uuid.UUID, conversa_id: uuid.UUID, geracao: int
+) -> bool:
+    """Registra o turno; `False` se a geração da conversa já tinha turno."""
+    valor = tx.execute(
+        text(
+            "INSERT INTO core.conversas_turno (tenant_id, id, conversa_id, geracao) "
+            "VALUES (:t, :i, :c, :g) "
+            "ON CONFLICT (tenant_id, conversa_id, geracao) DO NOTHING RETURNING id"
+        ),
+        {"t": conta, "i": ident, "c": conversa_id, "g": geracao},
+    ).scalar_one_or_none()
+    return valor is not None
+
+
+def inserir_envelope_do_turno(
+    tx: Connection, conta: str, turno_id: uuid.UUID, envelope_id: uuid.UUID, posicao: int
+) -> None:
+    tx.execute(
+        text(
+            "INSERT INTO core.conversas_turno_envelope (tenant_id, envelope_id, turno_id, posicao) "
+            "VALUES (:t, :e, :u, :p)"
+        ),
+        {"t": conta, "e": envelope_id, "u": turno_id, "p": posicao},
+    )
+
+
+def turnos_da_conversa(tx: Connection, conta: str, conversa_id: uuid.UUID) -> Sequence[RowMapping]:
+    """Turnos da conversa com os envelopes, na ordem do registro e da posição."""
+    return (
+        tx.execute(
+            text(
+                "SELECT t.id AS turno_id, e.envelope_id FROM core.conversas_turno t "
+                "JOIN core.conversas_turno_envelope e "
+                "ON e.tenant_id = t.tenant_id AND e.turno_id = t.id "
+                "WHERE t.tenant_id = :t AND t.conversa_id = :c "
+                "ORDER BY t.registrado_em, t.id, e.posicao"
+            ),
+            {"t": conta, "c": conversa_id},
+        )
+        .mappings()
+        .all()
+    )

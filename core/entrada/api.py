@@ -8,6 +8,12 @@ monta a `Entrada` com a porta de consulta das rotas (`contracts.rotas.DiretorioD
 seguinte da admissão normal (`entregar`). A `api` nunca abre, confirma nem desfaz transação
 (ADR-82): o `bootstrap/` chama `preparar` sem transação e `gravar` numa transação curta aberta com
 `preparado.conta`, e só responde 200 depois do commit de um resultado com `ack=True`.
+
+Envelope da conta e fila do turno (C0.6): `Envelopes(chaves=..., interpretador=...)` é o
+`entregar` da `Entrada`; `conversas_pendentes`, `envelopes_pendentes`, `ler_envelope`,
+`marcar_consumidos` e `capturas_pendentes` recebem a transação da etapa. `codigo_http(resultado)`
+dá a resposta ao provedor depois do commit (nunca 200 para `Recusada`). A porta
+`InterpretadorDeEvento` e `MensagemRecebida` são provisórias aqui até virarem contrato.
 Detalhes em `core/entrada/README.md`.
 """
 
@@ -15,6 +21,15 @@ from __future__ import annotations
 
 from core.entrada.dominio.conta import PREFIXO_DA_QUARENTENA, conta_da_quarentena
 from core.entrada.dominio.envelope import ConteudoDivergente
+from core.entrada.dominio.mensagem import (
+    CapturaPendente,
+    Envelope,
+    InterpretadorDeEvento,
+    MensagemInvalida,
+    MensagemRecebida,
+    RefConversa,
+    codigo_http,
+)
 from core.entrada.dominio.modelos import (
     MAXIMO_CREDENCIAL,
     Admitida,
@@ -43,8 +58,18 @@ from core.entrada.servicos.admissao import (
     Entrada,
     Entregar,
 )
+from core.entrada.servicos.envelopes import (
+    LIMITE_DE_CAPTURAS,
+    Envelopes,
+    capturas_pendentes,
+    conversas_pendentes,
+    envelopes_pendentes,
+    ler_envelope,
+    marcar_consumidos,
+)
 
 __all__ = [
+    "LIMITE_DE_CAPTURAS",
     "LOTE_DE_DESCARTE",
     "MAXIMO_CREDENCIAL",
     "PREFIXO_DA_QUARENTENA",
@@ -52,6 +77,7 @@ __all__ = [
     "AlertaAgregado",
     "Autenticador",
     "CifraDaQuarentena",
+    "CapturaPendente",
     "CifraDaQuarentenaPorChave",
     "ContaDaTransacaoDivergente",
     "ConteudoDivergente",
@@ -59,17 +85,29 @@ __all__ = [
     "EmQuarentena",
     "Entrada",
     "Entregar",
+    "Envelope",
+    "Envelopes",
     "EventoAdmitido",
     "EventoAutenticado",
+    "InterpretadorDeEvento",
     "ItemDaQuarentena",
     "LimitesDaEntrada",
+    "MensagemInvalida",
+    "MensagemRecebida",
     "MotivoDeAlerta",
     "MotivoDeRecusa",
     "Preparado",
     "QuarentenaVencida",
     "Recusada",
+    "RefConversa",
     "RegistroDeDescarte",
     "RequisicaoDeEntrada",
     "ResultadoDaEntrada",
+    "capturas_pendentes",
+    "codigo_http",
     "conta_da_quarentena",
+    "conversas_pendentes",
+    "envelopes_pendentes",
+    "ler_envelope",
+    "marcar_consumidos",
 ]

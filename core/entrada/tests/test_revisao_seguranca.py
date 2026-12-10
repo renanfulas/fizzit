@@ -379,7 +379,8 @@ def test_origem_e_id_do_evento_com_colacao_c_e_comparacao_exata(
                 "AND a.attname IN ('namespace', 'conexao', 'id_evento') AND c.relkind = 'r'"
             )
         ).all()
-    assert len(linhas) == 9
+    # 9 da C0.4c (evento, quarentena, descarte) e 2 do envelope da C0.6 (namespace e id_evento).
+    assert len(linhas) == 11
     assert {(str(r[2]), bool(r[3])) for r in linhas} == {("C", True)}
     # Igualdade exata: ids que só diferem por maiúscula são eventos diferentes.
     conhecida = origem_ficticia("inbox-0100", namespace=NS)
