@@ -197,6 +197,11 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 #### Estado das tarefas Claude · 2026-12-10
 
 - **C0.16 concluída:** o PR #27 publicou o contrato de privacidade e fechou o issue #22; o PR #31 adotou a tabela IIN na ADR-95 e separou a implementação em C0.17. O risco documentado de cartão colado ao CVV/validade permanece fora do aceite entregue.
+- **C0.4d implementada na branch `claude/f0-c04d-outbox`, aguardando revisão de segurança e merge:**
+  `core/efeitos` com operações e outbox por classe, deduplicação por origem, sequência e uma
+  tentativa em voo por destinatário, reconciliação por leitura antes de reenviar, escalada no prazo,
+  alertas e trava por conta (detalhe em `core/efeitos/README.md`). Nenhum worker no `bootstrap/`
+  liga o despachante ainda (C0.6 e C0.9); políticas de cobrança, preparo e despacho seguem na F2/F3.
 
 ### Prompts de partida
 
