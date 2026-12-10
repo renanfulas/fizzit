@@ -198,6 +198,7 @@ def test_resultado_desconhecido_e_observavel_e_gera_alerta(
         pendencias = api.listar_pendencias(tx)
         lida = api.situacao(tx, duvida.operacao_id)
     assert [p.operacao_id for p in pendencias] == [duvida.operacao_id]
+    assert lida is not None
     assert lida.estado == EstadoDaOperacao.DESCONHECIDA
     assert lida.prazo_de_reconciliacao == INICIO + PRAZO
     with transacao(banco, B, somente_leitura=True) as tx:
