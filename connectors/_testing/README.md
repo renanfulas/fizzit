@@ -94,10 +94,12 @@ caracteres e nomes a 128. Cabeçalhos multipart `form-data` malformados ou grand
 parte inteira. JSON embutido com mais de 1.000.000 de caracteres, texto com 200.000 caracteres ou
 mais, ou estrutura acima de 64 níveis, vira `<redigido>` sem derrubar o gravador. Valores escalares
 preservados para replay passam pela sanitização textual de credenciais, e-mails e telefones, mas
-PAN não é varrido (ADR-95); em especial, `from`, `to`, `customer_id` e `template.name` não recebem
-varredura Luhn, enquanto `number` e `identification` falham fechado se contiverem PAN. Uma política
-mais ampla de PAN em todos os escalares permitidos continua pendente de decisão. Cabeçalhos são
-sanitizados sem aplicar a allowlist dos campos do corpo.
+PAN não é redigido nem alterado em escalares preservados para replay. Por decisão aceita no issue
+#25, qualquer PAN detectado nesses campos faz a gravação falhar fechado com erro genérico, inclusive
+`from`, `to`, `customer_id`, `template.name` e os demais escalares da allowlist; a mensagem não
+contém o valor. O detector segue `contem_cartao` e os critérios Luhn da ADR-95. Campos limpos,
+telefones e IDs que não são classificados como PAN mantêm o comportamento de replay existente.
+Cabeçalhos são sanitizados sem aplicar a allowlist dos campos do corpo.
 Uma exceção de replay preserva somente
 `str`, `int` (sem `bool`) ou `None`; containers descem pela sanitização e `float`/`bool` em posição
 preservada falham sem eco. `csrftoken` em texto livre também é redigido.

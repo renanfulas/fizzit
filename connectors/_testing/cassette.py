@@ -469,30 +469,42 @@ def _sanitizar_escalar_replay(valor: Any) -> Any:
     return valor
 
 
-def _rejeitar_pan_em_campo_estruturado(valor: Any, *, chave: str = "", nivel: int = 0) -> None:
+def _rejeitar_pan_em_campo_estruturado(
+    valor: Any,
+    *,
+    chave: str = "",
+    preservado_replay: bool = False,
+    nivel: int = 0,
+) -> None:
     """Falha fechado se um PAN aparece num campo estrutural sem semântica de texto.
 
-    PANs textuais são redigidos; campos number e identification falham fechado. Campos
-    desconhecidos com PAN também não podem ser persistidos nem classificados às cegas.
+    PANs textuais são redigidos; campos estruturados com PAN falham fechado, inclusive
+    escalares preservados para replay.
     """
     if nivel > _PROFUNDIDADE_MAXIMA_JSON:
         return
     normalizada = _normalizar_chave(chave)
-    if chave and (
-        normalizada in _CHAVES_TEXTO_LIVRE
-        or normalizada in _CHAVES_URL_ESTRUTURADAS
-        or (
-            not isinstance(valor, (dict, list, tuple))
-            and (
-                (_chave_de_credencial(chave) and normalizada not in {"number", "identification"})
-                or (normalizada in _CHAVES_DE_NEGOCIO_PRESERVADAS and _escalar_replay(valor))
-            )
-        )
-    ):
-        return
+    if chave:
+        if normalizada in _CHAVES_TEXTO_LIVRE or normalizada in _CHAVES_URL_ESTRUTURADAS:
+            return
+        if (
+            _chave_de_credencial(chave)
+            and normalizada not in {"number", "identification"}
+            and not preservado_replay
+        ):
+            return
     if isinstance(valor, dict):
         for chave_filha, valor_filho in valor.items():
-            _rejeitar_pan_em_campo_estruturado(valor_filho, chave=str(chave_filha), nivel=nivel + 1)
+            chave_filha_texto = str(chave_filha)
+            eh_escalar_preservado = _escalar_replay(valor_filho) and _excecao_replay(
+                chave, valor, chave_filha_texto
+            )
+            _rejeitar_pan_em_campo_estruturado(
+                valor_filho,
+                chave=chave_filha_texto,
+                preservado_replay=eh_escalar_preservado,
+                nivel=nivel + 1,
+            )
         return
     if isinstance(valor, (list, tuple)):
         for item in valor:

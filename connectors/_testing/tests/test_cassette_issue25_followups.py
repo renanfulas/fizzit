@@ -6,7 +6,9 @@ import json
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 import pytest
@@ -40,8 +42,8 @@ def _cnpj_sintetico() -> str:
     return f"{valor[:2]}.{valor[2:5]}.{valor[5:8]}/{valor[8:12]}-{valor[12:]}"
 
 
-def _pan_sintetico() -> str:
-    prefixo = "4" + "0" * 14
+def _pan_sintetico(iin: str = "4", comprimento: int = 16) -> str:
+    prefixo = iin + "0" * (comprimento - len(iin) - 1)
     soma = 0
     for indice, caractere in enumerate(reversed(prefixo)):
         digito = int(caractere) * (2 if indice % 2 == 0 else 1)
@@ -171,7 +173,7 @@ def test_atribuicoes_e_esquemas_de_autorizacao_nao_deixam_credencial(
 
 
 def test_telefone_internacional_nao_consume_digitos_do_vizinho() -> None:
-    texto = "+1 (415) 555-2671 1234"
+    texto = "".join(("+1 (", "415) 555-", "2671 1234"))
 
     resultado = sanitizar(texto)
 
@@ -204,6 +206,114 @@ def test_documentos_mascarados_sao_redigidos_em_campos_preservados() -> None:
     assert cpf_mascarado not in str(resultado)
     assert cnpj not in str(resultado)
     assert resultado["id"] == payload["id"]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param(lambda pan: {"from": pan}, id="from"),
+        pytest.param(lambda pan: {"to": pan}, id="to"),
+        pytest.param(lambda pan: {"customer_id": pan}, id="customer_id"),
+        pytest.param(lambda pan: {"id": pan}, id="id"),
+        pytest.param(lambda pan: {"wa_id": pan}, id="wa_id"),
+        pytest.param(lambda pan: {"idempotency_key": pan}, id="idempotency_key"),
+        pytest.param(lambda pan: {"recipient_type": pan}, id="recipient_type"),
+        pytest.param(lambda pan: {"token_type": pan}, id="token_type"),
+        pytest.param(lambda pan: {"template": {"name": pan}}, id="template-name"),
+        pytest.param(lambda pan: {"error": {"code": int(pan)}}, id="error-code"),
+        pytest.param(lambda pan: {"language": {"code": pan}}, id="language-code"),
+    ],
+)
+def test_pan_em_qualquer_escalar_preservado_falha_fechado(payload: object) -> None:
+    pan = _pan_sintetico()
+    estrutura = payload(pan)  # type: ignore[operator]
+
+    with pytest.raises(ValueError, match="cassete contém PAN em campo estruturado") as erro:
+        sanitizar(estrutura)
+
+    assert pan not in str(erro.value)
+
+
+@pytest.mark.parametrize(
+    ("iin", "comprimento"), [("4", 16), ("51", 16), ("34", 15), ("6011", 16)]
+)
+def test_pan_luhn_nas_faixas_iin_aprovadas_falha_em_campo_preservado(
+    iin: str, comprimento: int
+) -> None:
+    pan = _pan_sintetico(iin, comprimento)
+
+    with pytest.raises(ValueError, match="cassete contém PAN em campo estruturado") as erro:
+        sanitizar({"from": pan})
+
+    assert pan not in str(erro.value)
+
+
+@pytest.mark.parametrize(
+    ("fabrica", "chave"),
+    [
+        pytest.param(lambda pan: {"profile": {"name": pan}}, "name", id="profile-name"),
+        pytest.param(lambda pan: {"phone": pan}, "phone", id="phone"),
+        pytest.param(lambda pan: {"email": pan}, "email", id="email"),
+    ],
+)
+def test_pan_em_chave_pii_nao_preservada_e_redigido_por_chave(
+    fabrica: Callable[[str], dict[str, Any]], chave: str
+) -> None:
+    pan = _pan_sintetico()
+    entrada = fabrica(pan)
+
+    resultado = sanitizar(entrada)
+
+    assert pan not in str(resultado)
+    if chave == "name":
+        assert resultado["profile"]["name"] == "<redigido>"
+    else:
+        assert resultado[chave] == "<redigido>"
+
+
+@pytest.mark.parametrize("chave", ["number", "identification"])
+def test_pan_em_campos_explicitos_de_cartao_continua_falhando_fechado(chave: str) -> None:
+    pan = _pan_sintetico()
+
+    with pytest.raises(ValueError, match="cassete contém PAN em campo estruturado") as erro:
+        sanitizar({chave: pan})
+
+    assert pan not in str(erro.value)
+
+
+def test_valores_legitimos_telefone_e_identificadores_nao_sao_classificados_como_pan() -> None:
+    payload = {
+        "id": "mensagem-sintetica-42",
+        "from": "+1 (415) 555-2671",
+        "customer_id": "empresa-42",
+        "template": {"name": "boas_vindas_publica"},
+    }
+
+    resultado = sanitizar(payload)
+
+    assert resultado["id"] == payload["id"]
+    assert resultado["customer_id"] == payload["customer_id"]
+    assert resultado["template"] == payload["template"]
+    assert resultado["from"] == "<redigido>"
+
+
+def test_registro_rejeita_pan_preservado_sem_reter_resposta() -> None:
+    pan = _pan_sintetico()
+    cassete = CasseteHTTP()
+
+    with pytest.raises(ValueError, match="cassete contém PAN em campo estruturado") as erro:
+        cassete.registrar(
+            contexto="teste-publico",
+            metodo="POST",
+            url="https://example.test/v1/messages",
+            corpo_requisicao={"from": pan},
+            status=200,
+            cabecalhos={},
+            corpo_resposta={},
+        )
+
+    assert pan not in str(erro.value)
+    assert cassete._respostas == []
 
 
 def test_jsons_sequenciais_apos_prefixo_sao_todos_sanitizados() -> None:
