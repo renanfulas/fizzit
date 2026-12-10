@@ -80,3 +80,20 @@ exigidas, CI verde e aprovação humana.
   fica com a pessoa que orienta o projeto e vira uma linha em `docs/decisoes.md`.
 - **Algo urgente em pasta da outra equipe** (produção quebrada): a pessoa que orienta o projeto
   autoriza no issue, a correção entra com o rótulo `excecao-dono`, e a equipe dona revisa depois.
+
+## 7. Higiene do repositório e subpacotes (movido do `AGENTS.md`)
+
+Exceção restrita aos módulos `tests` de conectores e packs: podem importar o kit
+`connectors/_testing/` para rodar a mesma suíte contra fake e implementação. Código de produção não
+importa esse kit nem módulos de teste. O CI coleta testes de todos os módulos com modo `importlib`
+para permitir arquivos de teste homônimos em plugins diferentes.
+
+Higiene do repositório: a suíte também inspeciona o inventário do Git, incluindo fontes novas antes
+do primeiro commit. Cache, ambiente virtual, log, backup, banco local, fixture bruta, configuração
+privada e marcador de merge pendente reprovam mesmo quando o arquivo é adicionado com `git add -f`.
+Artefatos legítimos do produto precisam de dados fictícios e revisão do seu conteúdo. O wheel é
+construído em diretório temporário e inspecionado nos testes: não distribui suítes nem arquivos locais.
+
+Subpacotes Python dentro das raízes monitoradas precisam de `__init__.py`, inclusive suas suítes de
+testes: o CI rejeita pastas invisíveis ao grafo do lint. A pasta `tests/` da raiz é suíte de
+infraestrutura e pode usar o modo `importlib` sem virar pacote distribuído.

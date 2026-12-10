@@ -34,24 +34,20 @@ e o resumo do plano em `docs/plano.md`.
 
 ## Documentação viva (faz parte de pronto)
 
-Uma tarefa só está pronta quando os docs descrevem o código como ele ficou. Isso vale para toda
-mudança, por menor que seja. O CI bloqueia a falta deles desde a R2 (ADR-87 cumprida); os passos abaixo valem para toda mudança.
-
-No mesmo PR da mudança:
+Uma tarefa só está pronta quando os docs descrevem o código como ele ficou (CI bloqueia, ADR-87).
+No mesmo PR:
 
 1. Rode `python scripts/check_docs.py --write` e faça commit do `docs/MAPA.md` e do
-   `docs/arquitetura/README.md` regenerados.
-2. Atualize o texto escrito à mão do `docs/MAPA.md` se a fase, o que está pronto ou o próximo passo
-   mudou, e o do guia de arquitetura se um fluxo, processo, falha ou ponto em aberto mudou.
-3. Atualize o `AGENTS.md` ou o `README.md` da pasta se uma regra, um comando ou um uso mudou.
-4. Mudou contrato: nota em `contracts/CHANGELOG.md`. Mudou decisão: linha nova em `docs/decisoes.md`.
-   Terminou ou mudou tarefa: `docs/equipes/divisao-por-fase.md`.
-5. Rode `python scripts/check_docs.py` antes de abrir o PR.
+   `docs/arquitetura/README.md` regenerados; rode `python scripts/check_docs.py` antes do PR.
+2. Atualize o texto à mão do `docs/MAPA.md` (fase, pronto, próximo passo) e do guia (fluxo,
+   processo, falha, ponto em aberto) se mudaram, e o `AGENTS.md` ou `README.md` da pasta se uma
+   regra, comando ou uso mudou.
+3. Contrato: nota em `contracts/CHANGELOG.md`. Decisão: linha nova em `docs/decisoes.md`. Tarefa:
+   `docs/equipes/divisao-por-fase.md`.
 
-Quando reativado, o CI reprova: mapa desatualizado, link quebrado, ADR citada que não existe, pasta com regras sem
-`AGENTS.md`, contrato alterado sem changelog e PR que muda código sem mudar nenhum doc. A única
-exceção é o rótulo `sem-impacto-em-docs`, com a justificativa escrita na descrição do PR. Na dúvida,
-atualize o doc: um parágrafo a mais custa menos que um doc que mente.
+O CI reprova mapa desatualizado, link quebrado, ADR inexistente, pasta com regras sem `AGENTS.md`,
+contrato alterado sem changelog e PR que muda código sem mudar doc; a única exceção é o rótulo
+`sem-impacto-em-docs`, com justificativa na descrição. Na dúvida, atualize o doc.
 
 ## Princípio que não se negocia
 
@@ -79,31 +75,19 @@ registro de decisão guarda tudo. Em concreto:
 | `bootstrap/` | claude | tudo | — (é o ponto de montagem: liga core, conectores e packs conforme a configuração do tenant) |
 | `cli/` | claude | `bootstrap/`, `core/`, `contracts/` | `connectors/`, `packs/`, `learning/` direto |
 
-O lint de importação (`import-linter`) e o teste de imports permitidos em `contracts/` aplicam esta
-tabela no CI. O teste permite apenas biblioteca padrão, Pydantic e imports internos de contratos.
-Quem precisa de algo que o contrato não oferece abre um pedido de contrato (ver protocolo);
-não contorna a fronteira.
+O `import-linter` e o teste de imports de `contracts/` (só biblioteca padrão, Pydantic e imports
+internos) aplicam esta tabela no CI. Quem precisa de algo que o contrato não oferece abre um pedido
+de contrato (ver protocolo); não contorna a fronteira.
 
-Exceção restrita aos módulos `tests` de conectores e packs: podem importar o kit
-`connectors/_testing/` para rodar a mesma suíte contra fake e implementação. Código de produção não
-importa esse kit nem módulos de teste. O CI coleta testes de todos os módulos com modo `importlib`
-para permitir arquivos de teste homônimos em plugins diferentes.
-
-Higiene do repositório: a suíte também inspeciona o inventário do Git, incluindo fontes novas antes
-do primeiro commit. Cache, ambiente virtual, log, backup, banco local, fixture bruta, configuração
-privada e marcador de merge pendente reprovam mesmo quando o arquivo é adicionado com `git add -f`.
-Artefatos legítimos do produto precisam de dados fictícios e revisão do seu conteúdo. O wheel é
-construído em diretório temporário e inspecionado nos testes: não distribui suítes nem arquivos locais.
-
-Subpacotes Python dentro das raízes monitoradas precisam de `__init__.py`, inclusive suas suítes de
-testes: o CI rejeita pastas invisíveis ao grafo do lint. A pasta `tests/` da raiz é suíte de
-infraestrutura e pode usar o modo `importlib` sem virar pacote distribuído.
+Exceção: módulos `tests` de conectores e packs podem importar `connectors/_testing/`; código de
+produção nunca importa kit nem teste. Subpacote Python em raiz monitorada tem `__init__.py`. A suíte
+inspeciona o inventário do Git: cache, venv, log, backup, banco local, fixture bruta, configuração
+privada e marcador de merge reprovam, mesmo com `git add -f`. Detalhe: `docs/equipes/protocolo.md`,
+seção 7.
 
 ## Regras por assunto
 
-O texto completo de cada regra está na ADR, em `docs/decisoes.md`; o resumo do que vale no core está
-em `core/AGENTS.md`, e as regras que não se quebram, no guia de arquitetura. Esta tabela diz onde
-procurar.
+Texto completo na ADR (`docs/decisoes.md`); resumo no `core/AGENTS.md` e no guia de arquitetura.
 
 | Assunto | ADRs |
 | --- | --- |
@@ -166,18 +150,15 @@ parceiro ou pessoa:
 - Toda tabela de dados de conta tem `tenant_id`. Acesso aos dados só pela camada que faz `SET LOCAL app.tenant_id`
   dentro da transação; nunca `SET` de sessão.
 - Toda chamada externa com efeito leva chave de idempotência. Retry só via outbox, nunca no turno.
-- Idempotência conserva o resultado da operação; não torna vigente uma autorização antiga.
-  `Iniciar preparo` é comando autenticado que confere revisão, versão e estado atuais do pedido,
-  aceite e pagamento, disputando a transição com cancelamento (ADR-90). Aviso recebido não autoriza
-  trabalho físico por si só. Repetição mostra recibo histórico e estado atual, sem reexecutar.
-- APIs que acessam dados recebem transação curta do ponto de entrada; modelo e rede ficam fora
-  dela. Claim/contexto e aplicação da proposta são transações distintas; tools usam consultas
-  curtas só de leitura e a gravação revalida as versões capturadas (ADR-89).
-- Tools recebem Protocols de consulta injetados; não importam fachadas concretas de negócio nem
-  recebem sessão de escrita ou provedor com efeito (ADR-88).
-- Comando do número compartilhado resolve conta por referência assinada verificada, nunca pelo
-  número do operador. Depois de abrir a sessão da conta, confira identidade, crachá e escopo atuais
-  antes da ação (ADR-91). Token de link não substitui autenticação do navegador (ADR-92).
+- Idempotência conserva o resultado; não torna vigente uma autorização antiga. `Iniciar preparo`
+  confere revisão, versão e estado atuais, aceite e pagamento; aviso recebido não autoriza trabalho
+  físico; repetição mostra recibo histórico e estado atual, sem reexecutar (ADR-90; guia, regra 12).
+- Modelo e rede ficam fora da transação curta; claim/contexto e aplicação da proposta são
+  transações distintas (ADR-89; guia, regra 11). Tools recebem Protocols de consulta injetados, sem
+  fachada de negócio, sessão de escrita nem provedor com efeito (ADR-88).
+- Comando do número compartilhado resolve conta por referência assinada, nunca pelo número do
+  operador; confira identidade, crachá e escopo atuais na sessão da conta (ADR-91). Token de link
+  não substitui autenticação do navegador (ADR-92; guia, regra 13).
 - Webhook é aviso, não verdade: consulte o recurso na API do provedor antes de mudar estado.
 - Nada de segredo no código, no repo do tenant ou em log. Variável nova entra no `.env.example`.
 - Telefone, nome, endereço e dado de saúde nunca crus em log, evento de aprendizado ou trace.
@@ -189,7 +170,7 @@ parceiro ou pessoa:
   cartão). Busca por telefone, e-mail ou documento usa índice cego com chave por conta
   (`indice_cego`), nunca o valor em claro nem `LIKE` (ADR-95).
 - Teste que precisa de banco leva o marcador `banco` e roda contra Postgres real no CI (ADR-83).
-- Os testes de estrutura e de docs rodam sempre (a lista de adiados de `tests/conftest.py` está vazia desde a R2, ADR-87); `pytest` sem variável roda tudo.
+- Testes de estrutura e de docs rodam sempre (lista de adiados vazia desde a R2, ADR-87).
 - Toda regra nova entra com o teste dela no mesmo commit. Todo comportamento do agente entra com um
   caso de eval.
 
@@ -225,19 +206,19 @@ Toda entrega (PR, fim de tarefa ou bloqueio) termina com este bloco, no PR ou no
 ```text
 Fase e tarefa: F1 · sync da planilha (#12)
 Branch e commit: codex/f1-sheets-sync @ abc1234
-Arquivos: connectors/google_sheets/**, evals/packs/restaurante/catalogo.yaml
-Cenário demonstrado: planilha com linha inválida é descartada inteira; catálogo anterior segue valendo
+Arquivos: connectors/google_sheets/**
+Cenário demonstrado: linha inválida descarta a planilha inteira; catálogo anterior segue valendo
 Comandos e resultado: uv run pytest connectors/google_sheets -q → 41 passed; ruff ok; mypy ok
 Contratos usados: Catalog v1
-Docs: docs/MAPA.md regenerado; connectors/google_sheets/README.md criado
-Pendências: preço com vírgula no formato "1.234,50" → issue #19, dono codex
+Docs: docs/MAPA.md regenerado; README da pasta criado
+Pendências: preço "1.234,50" → issue #19, dono codex
 Precisa da outra equipe: nada
-Ajuste de prompt sugerido: o prompt do dev_conectores não dizia o formato do preço; incluir "1.234,50"
+Ajuste de prompt sugerido: incluir no prompt do dev_conectores o formato "1.234,50"
 ```
 
-A última linha fecha o ciclo de melhoria: diga "nenhum" ou qual linha do prompt, do guia ou do
-`AGENTS.md` teria evitado um erro ou uma pergunta desta tarefa. O líder de cada equipe junta essas
-linhas ao fim de cada onda e propõe a mudança num PR pequeno.
+A última linha fecha o ciclo de melhoria: "nenhum" ou qual linha do prompt, do guia ou do
+`AGENTS.md` teria evitado um erro ou pergunta desta tarefa; o líder junta essas linhas ao fim de
+cada onda e propõe a mudança num PR pequeno.
 
 ## Fora do escopo até nova decisão
 

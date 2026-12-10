@@ -128,6 +128,38 @@ flowchart TB
   efeito exige tail sampling no coletor (ADR-85, ainda sem dono). O contexto do trace viaja gravado no envelope, na fila e na outbox, e é o id de
   correlação. Spans do agente e do modelo vão para o Langfuse, com conteúdo mascarado só quando a
   conta permite (ADR-06, ADR-85).
+  Regras de código do core para a observabilidade (detalhe movido de `core/AGENTS.md`; teste
+  em `core/observabilidade/tests/`):
+  - Instrumente só por `core.observabilidade.api.iniciar_span(nome, atributos)`, que entrega um
+    `SpanSeguro` (só `definir_atributo`, `definir_atributos` e `esta_gravando`); nunca o `Span` cru
+    do OpenTelemetry, `record_exception`, `add_event` nem `update_name`. Nome do span em
+    `[a-z0-9_.]`, sem dado do cliente (fora disso, `ValueError`).
+  - Atributo por lista de permissão: só chaves de `api.CHAVES_PERMITIDAS` (prefixo `fizzit.` e as
+    convenções do OTel listadas), cada uma com formato restrito; o resto é descartado. Texto de
+    domínio (canal, etapa, resultado, motivo, módulo, operação, provedor, modo, estado,
+    `gen_ai.operation.name`) só passa se estiver na lista fechada da chave em
+    `api.VALORES_PERMITIDOS`: valor novo entra lá, com teste. Id (`fizzit.*_id`) só como UUID
+    canônico em minúsculas, versão 4 ou 7 e variante RFC 4122. `fizzit.tenant` só no formato de id
+    de conta (`[a-z0-9]` em grupos separados por `-`, até 64); limite: não distingue `empresa-xxxx`
+    de nome de pessoa escrito como id, por isso o id de conta nunca pode ser nome de pessoa.
+    `fizzit.pack` e `fizzit.capacidade` estão fora até terem lista fechada. Números: inteiro ou
+    float com parte inteira de até 7 dígitos, status HTTP de 100 a 599, booleano. Chave nova entra
+    na lista com formato e teste.
+  - Defesa em profundidade: texto com `@` ou oito dígitos seguidos é mascarado, data inclusive
+    (pode ser nascimento: não ponha data em id, rota nem rótulo). Só há duas exceções: UUID v4/v7
+    em chave de id e, em `gen_ai.request.model`, o sufixo de data compacta do id de modelo
+    (`claude-sonnet-4-5-20250929`, ano 2020 ou depois). Exceção grava só o tipo; `GeneratorExit` e
+    `CancelledError` não marcam erro. Nem em `core/observabilidade/` o código de produção importa
+    `opentelemetry.sdk` ou `opentelemetry.exporter` (`test_fronteira_sdk.py`).
+  - SDK e exportador OTLP só em `bootstrap/observabilidade.py` (`configurar_observabilidade`),
+    ligados apenas com `OTEL_EXPORTER_OTLP_ENDPOINT` em `https` (http só em host local), sem
+    credencial na URL (segredo só por cabeçalho vindo do cofre, ADR-45) e sem espaço nem caractere
+    de controle (conferidos antes do `urlsplit`). O `ProcessadorSaneador` reaplica o filtro antes
+    do exportador e reconstrói o escopo de instrumentação só com nome e versão validados (sem
+    `schema_url` nem atributos) e o resource só com `service.name` validado. O resource é montado
+    explícito, nunca por `Resource.create`, que leria `OTEL_RESOURCE_ATTRIBUTES` e detectores do
+    ambiente. A amostragem na origem é só por razão; guardar sempre erros e turnos com efeito
+    (ADR-85) exige tail sampling no coletor. Langfuse segue desligado (ADR-94).
 
 ### 2.3 Mensagem de entrada até a resposta
 
