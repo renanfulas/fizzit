@@ -81,6 +81,7 @@ class MotivoDoAlerta(StrEnum):
     RESULTADO_DESCONHECIDO = "resultado_desconhecido"
     PRAZO_DE_RECONCILIACAO = "prazo_de_reconciliacao"
     RECUSAS_ESGOTADAS = "recusas_esgotadas"
+    CHAVE_INDISPONIVEL = "chave_indisponivel"  # da conta, sem operação
 
 
 class TipoDeDesfecho(StrEnum):
@@ -327,11 +328,13 @@ class Desfecho:
 
 @dataclass(frozen=True)
 class Alerta:
+    """Um por transição. Alerta da conta inteira (`chave_indisponivel`) vem sem operação."""
+
     motivo: MotivoDoAlerta
     conta: str
-    operacao_id: UUID
-    acao: str
-    classe: ClasseDoEfeito
+    operacao_id: UUID | None
+    acao: str | None
+    classe: ClasseDoEfeito | None
 
 
 def codigo_seguro(valor: object, padrao: str) -> str:

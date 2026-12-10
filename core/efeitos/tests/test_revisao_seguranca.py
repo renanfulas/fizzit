@@ -5,10 +5,13 @@
 - A2: chamada ao provedor mais longa que o prazo em voo não leva a reenvio duplicado enquanto um
   segundo despachante roda: a leitura vem depois da carência, a conclusão tardia é ignorada, e o
   provedor que respeita `Efeito.prazo` não envia depois dele.
+- A3: chave da conta que falha ou não abre o cifrado é erro de infraestrutura: a volta para, com
+  alerta, sem marcar nada como falhou; `carga_ilegivel` só quando a mesma chave abre outra carga.
 """
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from typing import Any
 from uuid import uuid4
@@ -20,6 +23,7 @@ from core.efeitos.tests.apoio import (
     EM_VOO,
     ESPERA,
     A,
+    CofreFicticio,
     ProvedorFalso,
     Relogio,
     admitir,
@@ -150,3 +154,72 @@ def test_tentativa_com_prazo_vencido_nao_chama_a_rede(
     ciclos(c.despachante, banco, c.relogio, A, voltas=2)
     assert c.provedor.tipos(feita.operacao_id) == ["executar"]
     assert situacao(banco, A, feita.operacao_id).estado == EstadoDaOperacao.ACEITA
+
+
+class _ChavesQueFalham:
+    """Mapa de chaves cuja leitura falha como um cofre com a chave mestra errada."""
+
+    def __init__(self, mestra_errada: bytes, cofre: CofreFicticio) -> None:
+        self.mestra = mestra_errada
+        self.cofre = cofre
+
+    def __getitem__(self, conta: str) -> Any:
+        from core.base.api import chave_da_conta
+
+        return chave_da_conta(self.cofre, self.mestra, conta)
+
+
+def test_chave_mestra_errada_nao_marca_nada_como_falhou(
+    banco: Engine, chaves: dict[str, Any]
+) -> None:
+    from core.base.api import chave_da_conta, criar_chave_da_conta
+    from core.efeitos.api import EstadoDaOperacao
+
+    cofre = CofreFicticio()
+    criar_chave_da_conta(cofre, os.urandom(32), A)
+    feitas = [registrar(banco, chaves[A], A, destinatario=uuid4()) for _ in range(2)]
+
+    # 1. O cofre não abre com a mestra errada: `chaves` levanta.
+    errada = cena(_ChavesQueFalham(os.urandom(32), cofre))  # type: ignore[arg-type]
+    ciclos(errada.despachante, banco, errada.relogio, A, voltas=2)
+    # 2. Chave válida, mas de outro cofre: não abre nenhuma carga da conta.
+    outra_mestra = os.urandom(32)
+    criar_chave_da_conta(outro := CofreFicticio(), outra_mestra, A)
+    estranha = cena({A: chave_da_conta(outro, outra_mestra, A)})
+    ciclos(estranha.despachante, banco, estranha.relogio, A, voltas=2)
+
+    for c in (errada, estranha):
+        assert c.provedor.chamadas == []
+        assert c.alertas and {str(a.motivo) for a in c.alertas} == {"chave_indisponivel"}
+        assert all(a.operacao_id is None for a in c.alertas)
+    for feita in feitas:
+        lida = situacao(banco, A, feita.operacao_id)
+        assert lida.estado == EstadoDaOperacao.PENDENTE and lida.motivo is None
+
+    # A chave certa volta a enviar tudo.
+    certa = cena(chaves)
+    ciclos(certa.despachante, banco, certa.relogio, A, voltas=2)
+    for feita in feitas:
+        assert situacao(banco, A, feita.operacao_id).estado == EstadoDaOperacao.ACEITA
+
+
+def test_carga_ilegivel_so_quando_a_chave_abre_outra_carga(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    from sqlalchemy import text
+
+    from core.efeitos.api import EstadoDaOperacao
+
+    c = cena(chaves)
+    estragada = registrar(banco, chaves[A], A, destinatario=uuid4())
+    boa = registrar(banco, chaves[A], A, destinatario=uuid4())
+    with engine_admin.connect() as con:
+        con.execute(
+            text("UPDATE core.efeitos_operacao SET carga_cifrada = :x WHERE id = :i"),
+            {"x": b"\x01" + bytes(40), "i": estragada.operacao_id},
+        )
+    ciclos(c.despachante, banco, c.relogio, A, voltas=2)
+    lida = situacao(banco, A, estragada.operacao_id)
+    assert lida.estado == EstadoDaOperacao.FALHOU and lida.motivo == "carga_ilegivel"
+    assert situacao(banco, A, boa.operacao_id).estado == EstadoDaOperacao.ACEITA
+    assert c.provedor.tipos(estragada.operacao_id) == []

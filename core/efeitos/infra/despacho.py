@@ -24,13 +24,20 @@ Garantias:
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
 from sqlalchemy import Connection, text
 
-from core.base.api import ChaveDaConta, CifraIlegivel, conta_da_transacao, decifrar
+from core.base.api import (
+    ChaveDaConta,
+    CifraIlegivel,
+    conta_da_transacao,
+    decifrar,
+    exigir_chave_da_transacao,
+)
 from core.efeitos.dominio.modelos import (
     Alerta,
     ClasseDoEfeito,
@@ -93,8 +100,28 @@ _LINHA = (
 )
 
 
+class _Abortar(Exception):
+    """A chave da conta não abre o que ela cifrou: a volta para sem mudar operação."""
+
+
+@dataclass
+class _Volta:
+    conta: str
+    agora: datetime
+    chave: ChaveDaConta
+    alertas: list[Alerta]
+    chave_ok: bool = False
+
+
 class Despachante:
-    """Despacha as operações registradas; ver o docstring do módulo."""
+    """Despacha as operações registradas; ver o docstring do módulo.
+
+    `chaves(conta)` devolve a chave da conta e **não pode fazer I/O** (rede, cofre remoto, disco):
+    é chamada com a transação de admissão aberta e a trava da conta tomada. O `bootstrap/` resolve
+    as chaves antes e entrega um dicionário em memória. Chave que falha, ou que é de outra conta,
+    é erro de infraestrutura: a volta termina sem mudar nenhuma operação, com o alerta
+    `chave_indisponivel`.
+    """
 
     def __init__(
         self,
@@ -128,6 +155,10 @@ class Despachante:
             self._alertar(alerta)
 
     @staticmethod
+    def _alerta_da_conta(motivo: MotivoDoAlerta, conta: str) -> Alerta:
+        return Alerta(motivo=motivo, conta=conta, operacao_id=None, acao=None, classe=None)
+
+    @staticmethod
     def _alerta(motivo: MotivoDoAlerta, conta: str, linha: Any) -> Alerta:
         return Alerta(
             motivo=motivo,
@@ -143,31 +174,43 @@ class Despachante:
         """Admite até `lote` tentativas da conta da transação; uma em voo por destinatário."""
         conta = conta_da_transacao(tx)
         agora = self._agora()
+        try:
+            chave = self._chaves(conta)
+            exigir_chave_da_transacao(tx, chave)
+        except Exception:  # noqa: BLE001 - qualquer falha da chave aborta a volta, sem escrita
+            self._emitir([self._alerta_da_conta(MotivoDoAlerta.CHAVE_INDISPONIVEL, conta)])
+            return []
         livre = tx.execute(
             text("SELECT pg_try_advisory_xact_lock(hashtextextended(:k, 0))"),
             {"k": f"fizzit:efeitos:admissao:{conta}"},
         ).scalar_one()
         if not livre:
             return []
-        alertas: list[Alerta] = []
-        self._vencer_em_voo(tx, conta, agora, alertas)
-        self._escalar(tx, conta, agora, alertas)
+        volta = _Volta(conta=conta, agora=agora, chave=chave, alertas=[])
+        self._vencer_em_voo(tx, conta, agora, volta.alertas)
+        self._escalar(tx, conta, agora, volta.alertas)
         travada = efeitos_travados(tx)
         tentativas: list[Tentativa] = []
         candidatas = self._cabecas(tx)
-        while candidatas and len(tentativas) < self._limites.lote:
-            linha = candidatas.pop(0)
-            if not self._elegivel(linha, agora, travada):
-                continue
-            tentativa, bloqueada = self._admitir_linha(tx, conta, linha, agora, alertas)
-            if tentativa is not None:
-                tentativas.append(tentativa)
-            elif bloqueada and linha.destinatario is not None:
-                # A operação barrada terminou: a fila do destinatário segue nesta mesma volta.
-                proxima = self._cabeca_do_destinatario(tx, linha.destinatario)
-                if proxima is not None:
-                    candidatas.insert(0, proxima)
-        self._emitir(alertas)
+        try:
+            while candidatas and len(tentativas) < self._limites.lote:
+                linha = candidatas.pop(0)
+                if not self._elegivel(linha, agora, travada):
+                    continue
+                tentativa, terminou = self._admitir_linha(tx, linha, volta)
+                if tentativa is not None:
+                    tentativas.append(tentativa)
+                elif terminou and linha.destinatario is not None:
+                    # A operação barrada terminou: a fila do destinatário segue nesta volta.
+                    proxima = self._cabeca_do_destinatario(tx, linha.destinatario)
+                    if proxima is not None:
+                        candidatas.insert(0, proxima)
+        except _Abortar:
+            # Sem tentativa admitida (nenhuma carga abriu), nada mais muda nesta volta.
+            volta.alertas.append(self._alerta_da_conta(MotivoDoAlerta.CHAVE_INDISPONIVEL, conta))
+            self._emitir(volta.alertas)
+            return []
+        self._emitir(volta.alertas)
         return tentativas
 
     def _vencer_em_voo(
@@ -251,10 +294,25 @@ class Despachante:
             return not travada  # travada, a conta registra e reconcilia, mas não envia
         return bool(linha.estado == EstadoDaOperacao.DESCONHECIDA.value)
 
+    def _chave_confere(self, tx: Connection, chave: ChaveDaConta, exceto: UUID) -> bool:
+        """A chave abre a carga de outra operação da conta? Sem outra, não dá para confirmar."""
+        outra = tx.execute(
+            text(f"SELECT id, carga_cifrada FROM {TABELA} WHERE id <> :i ORDER BY id DESC LIMIT 1"),
+            {"i": exceto},
+        ).first()
+        if outra is None:
+            return False
+        try:
+            decifrar(chave, bytes(outra.carga_cifrada), associado=associado_da_carga(outra.id))
+        except CifraIlegivel:
+            return False
+        return True
+
     def _admitir_linha(
-        self, tx: Connection, conta: str, linha: Any, agora: datetime, alertas: list[Alerta]
+        self, tx: Connection, linha: Any, volta: _Volta
     ) -> tuple[Tentativa | None, bool]:
         """Devolve a tentativa admitida, ou `None` e se a operação terminou barrada."""
+        conta, agora, alertas = volta.conta, volta.agora, volta.alertas
         if linha.estado == EstadoDaOperacao.PENDENTE.value:
             motivo = self._conferente.conferir(
                 tx,
@@ -283,16 +341,20 @@ class Despachante:
             modo = ModoDaTentativa.RECONCILIAR
         try:
             carga = decifrar(
-                self._chaves(conta),
-                bytes(linha.carga_cifrada),
-                associado=associado_da_carga(linha.id),
+                volta.chave, bytes(linha.carga_cifrada), associado=associado_da_carga(linha.id)
             )
         except CifraIlegivel:
+            # Só é defeito do cifrado desta linha se a mesma chave abre outra carga da conta;
+            # senão é a chave (infraestrutura) e nada é marcado.
+            if not volta.chave_ok and not self._chave_confere(tx, volta.chave, linha.id):
+                raise _Abortar from None
+            volta.chave_ok = True
             if modo is ModoDaTentativa.RECONCILIAR:
                 return None, False  # segue desconhecida até o prazo, e então escala
             self._terminar(tx, linha, EstadoDaOperacao.FALHOU, "carga_ilegivel", "carga_ilegivel")
             alertas.append(self._alerta(MotivoDoAlerta.RECUSADO, conta, linha))
             return None, True
+        volta.chave_ok = True
         tentativa_id = uuid4()
         novo_estado = (
             EstadoDaOperacao.EM_VOO
