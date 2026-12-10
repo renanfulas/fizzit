@@ -77,7 +77,7 @@ os comandos do produto continuam como aceites futuros, sem implementação de pr
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 25 | `AGENTS.md` |
+| `contracts/` | claude | 30 | `AGENTS.md` |
 | `core/` | claude | 71 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 2 | — |
@@ -106,6 +106,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `contracts/midia.py`
 - `contracts/modelo.py`
 - `contracts/privacidade.py`
+- `contracts/reconciliacao.py`
 - `contracts/rotas.py`
 <!-- gerado:fim contratos -->
 
