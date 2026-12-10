@@ -82,6 +82,7 @@ class MotivoDoAlerta(StrEnum):
     PRAZO_DE_RECONCILIACAO = "prazo_de_reconciliacao"
     RECUSAS_ESGOTADAS = "recusas_esgotadas"
     CHAVE_INDISPONIVEL = "chave_indisponivel"  # da conta, sem operação
+    CONFERENTE_INDISPONIVEL = "conferente_indisponivel"
 
 
 class TipoDeDesfecho(StrEnum):

@@ -321,22 +321,36 @@ class Despachante:
         """Devolve a tentativa admitida, ou `None` e se a operação terminou barrada."""
         conta, agora, alertas = volta.conta, volta.agora, volta.alertas
         if linha.estado == EstadoDaOperacao.PENDENTE.value:
-            motivo = self._conferente.conferir(
-                tx,
-                Conferencia(
-                    conta=conta,
-                    operacao_id=linha.id,
-                    acao=linha.acao,
-                    classe=ClasseDoEfeito(linha.classe),
-                    agregado=RefAgregado(tipo=linha.agregado_tipo, id=linha.agregado_id),
-                    revisao=int(linha.revisao),
-                    versao=int(linha.versao),
-                    precondicoes=precondicoes_da_linha(linha),
-                    versao_controle=(
-                        None if linha.versao_controle is None else int(linha.versao_controle)
-                    ),
+            conferencia = Conferencia(
+                conta=conta,
+                operacao_id=linha.id,
+                acao=linha.acao,
+                classe=ClasseDoEfeito(linha.classe),
+                agregado=RefAgregado(tipo=linha.agregado_tipo, id=linha.agregado_id),
+                revisao=int(linha.revisao),
+                versao=int(linha.versao),
+                precondicoes=precondicoes_da_linha(linha),
+                versao_controle=(
+                    None if linha.versao_controle is None else int(linha.versao_controle)
                 ),
             )
+            try:
+                # Ponto de salvamento: se o conferente falhar (inclusive com erro de SQL), só o
+                # que ele fez é desfeito, e a transação da volta segue utilizável.
+                with tx.begin_nested():
+                    motivo = self._conferente.conferir(tx, conferencia)
+            except Exception:  # noqa: BLE001 - falha do conferente não decide a operação
+                # Não admitida e não barrada: recua e tenta de novo depois da espera, com alerta;
+                # as outras filas seguem.
+                tx.execute(
+                    text(
+                        f"UPDATE {TABELA} SET proxima_em = :p, atualizada_em = now() "
+                        "WHERE id = :i AND tentativa_id IS NULL"
+                    ),
+                    {"p": agora + self._limites.espera, "i": linha.id},
+                )
+                alertas.append(self._alerta(MotivoDoAlerta.CONFERENTE_INDISPONIVEL, conta, linha))
+                return None, False
             if motivo is not None:
                 self._terminar(
                     tx, linha, EstadoDaOperacao.BLOQUEADA, motivo, "precondicao_invalida"

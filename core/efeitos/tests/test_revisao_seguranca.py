@@ -9,6 +9,8 @@
   alerta, sem marcar nada como falhou; `carga_ilegivel` só quando a mesma chave abre outra carga.
 - M1: exceção do coletor de alertas não desfaz a transição nem envenena a conta; `falhou` e
   `bloqueada` são listáveis.
+- M2: exceção do conferente (inclusive erro de SQL dentro dele) não trava a conta: a operação não
+  é admitida nem barrada, recua com alerta e as outras filas seguem.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from core.efeitos.tests.apoio import (
     ESPERA,
     A,
     CofreFicticio,
+    ConferenteFalso,
     ProvedorFalso,
     Relogio,
     admitir,
@@ -269,3 +272,43 @@ def test_coletor_de_alertas_que_falha_nao_desfaz_a_transicao(
     nova = registrar(banco, chaves[A], A, destinatario=uuid4())
     ciclos(c.despachante, banco, c.relogio, A, voltas=1)
     assert situacao(banco, A, nova.operacao_id).estado == EstadoDaOperacao.ACEITA
+
+
+class _ConferenteQueFalha(ConferenteFalso):
+    def __init__(self) -> None:
+        super().__init__()
+        self.falhar: set[Any] = set()
+
+    def conferir(self, tx: Any, conferencia: Any) -> str | None:
+        from sqlalchemy import text
+
+        if conferencia.operacao_id in self.falhar:
+            # Erro de SQL: deixaria a transação inteira abortada sem o ponto de salvamento.
+            tx.execute(text("SELECT 1 / 0"))
+        return super().conferir(tx, conferencia)
+
+
+def test_falha_do_conferente_nao_trava_a_conta(banco: Engine, chaves: dict[str, Any]) -> None:
+    from core.efeitos.api import EstadoDaOperacao
+
+    conferente = _ConferenteQueFalha()
+    c = cena(chaves, conferente=conferente)
+    x = uuid4()
+    problema = registrar(banco, chaves[A], A, destinatario=x)
+    atras = registrar(banco, chaves[A], A, destinatario=x)
+    livre = registrar(banco, chaves[A], A, destinatario=uuid4())
+    conferente.falhar.add(problema.operacao_id)
+
+    ciclos(c.despachante, banco, c.relogio, A, voltas=3)
+
+    lida = situacao(banco, A, problema.operacao_id)
+    assert lida.estado == EstadoDaOperacao.PENDENTE and lida.motivo is None
+    assert "conferente_indisponivel" in motivos(c.alertas, problema.operacao_id)
+    assert c.provedor.tipos(problema.operacao_id) == []
+    # A fila do destinatário segura a operação de trás; as outras filas seguem.
+    assert situacao(banco, A, atras.operacao_id).estado == EstadoDaOperacao.PENDENTE
+    assert situacao(banco, A, livre.operacao_id).estado == EstadoDaOperacao.ACEITA
+
+    conferente.falhar.clear()
+    ciclos(c.despachante, banco, c.relogio, A, voltas=3)
+    assert c.provedor.ordem[x] == [problema.operacao_id, atras.operacao_id]
