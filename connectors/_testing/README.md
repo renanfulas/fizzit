@@ -29,6 +29,21 @@ replay não são varridos por Luhn: identificadores podem passar no checksum e p
 válidos para o replay. E-mails e telefones ainda são redigidos nesses valores string. Nunca use
 dados reais nesses campos; identificadores curtos ou formatos desconhecidos em texto livre ainda
 podem exigir anonimização manual.
+
+Nomes de chaves de objetos, parâmetros de query e cabeçalhos também passam pela redação textual.
+Se duas chaves resultarem no mesmo marcador, o registro falha fechado para não descartar um valor
+silenciosamente; ao abrir uma fixture, a mensagem não ecoa o conteúdo. Valores de cabeçalho
+`Authorization` são redigidos para qualquer esquema. URLs com esquemas `nome://` têm userinfo
+removido, incluindo URLs de conexão de banco. O sanitizador processa todos os blocos JSON
+sequenciais encontrados após texto, com até 256 tentativas; entradas que excedem os limites falham
+fechado.
+
+O cassete sanitizado tem limite de 1 MB em JSON compacto e 2 MB no arquivo formatado. Os limites
+são aplicados à entrada e ao resultado sanitizado antes de manter a resposta, para que substituições
+de marcadores não causem crescimento sem controle. URLs com mais de 512 segmentos de caminho são
+redigidas por inteiro. Telefones internacionais com `+` e separadores são recortados conforme o
+comprimento reconhecido do DDI para não consumir dígitos vizinhos; telefone nacional sem DDI e sem
+DDD só é reconhecido no contexto explícito `ligue`.
 salvar(Path(...)) grava um cassete JSON v2; abrir(...) continua aceitando cassetes v1, que recebem
 o contexto legado default. abrir(...) e reproduzir(...) resolvem as chamadas de teste sem rede.
 Cada resposta só pode ser consumida uma vez.
@@ -79,7 +94,10 @@ caracteres e nomes a 128. Cabeçalhos multipart `form-data` malformados ou grand
 parte inteira. JSON embutido com mais de 1.000.000 de caracteres, texto com 200.000 caracteres ou
 mais, ou estrutura acima de 64 níveis, vira `<redigido>` sem derrubar o gravador. Valores escalares
 preservados para replay passam pela sanitização textual de credenciais, e-mails e telefones, mas
-PAN não é varrido (ADR-95); cabeçalhos são sanitizados sem aplicar a allowlist dos campos do corpo.
+PAN não é varrido (ADR-95); em especial, `from`, `to`, `customer_id` e `template.name` não recebem
+varredura Luhn, enquanto `number` e `identification` falham fechado se contiverem PAN. Uma política
+mais ampla de PAN em todos os escalares permitidos continua pendente de decisão. Cabeçalhos são
+sanitizados sem aplicar a allowlist dos campos do corpo.
 Uma exceção de replay preserva somente
 `str`, `int` (sem `bool`) ou `None`; containers descem pela sanitização e `float`/`bool` em posição
 preservada falham sem eco. `csrftoken` em texto livre também é redigido.
