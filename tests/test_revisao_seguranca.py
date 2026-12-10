@@ -36,9 +36,15 @@ def test_head_igual_ao_aprovado_passa_inclusive_com_sha_curto() -> None:
     assert rs.avaliar(["seguranca"], SHA, [_aprovacao(SHA[:7])], True, []).ok
 
 
-@pytest.mark.parametrize("arquivo", [
-    "core/x.py", "contracts/y.py", "controle/z.py", "migrations/core/1.sql",
-])
+@pytest.mark.parametrize(
+    "arquivo",
+    [
+        "core/x.py",
+        "contracts/y.py",
+        "controle/z.py",
+        "migrations/core/1.sql",
+    ],
+)
 def test_commit_sensivel_depois_da_aprovacao_reprova(arquivo: str) -> None:
     r = rs.avaliar(["seguranca"], "b" * 40, [_aprovacao()], True, ["docs/MAPA.md", arquivo])
     assert not r.ok and arquivo in r.motivo
@@ -64,7 +70,8 @@ def test_formato_diferente_nao_conta() -> None:
 
 def test_carrega_json_lines_e_array() -> None:
     assert rs.carregar_comentarios('{"body": "a"}\n{"body": "b"}\n') == [
-        {"body": "a"}, {"body": "b"},
+        {"body": "a"},
+        {"body": "b"},
     ]
     assert rs.carregar_comentarios('[{"body": "a"}]') == [{"body": "a"}]
 
@@ -75,7 +82,10 @@ def test_historico_ignora_merge_de_main_e_commit_ja_na_base(
     def vcs(*args: str) -> str:
         r = subprocess.run(
             ["git", "-c", "user.name=T", "-c", "user.email=t@example.com", *args],
-            cwd=tmp_path, capture_output=True, text=True, check=True,
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=True,
         )
         return r.stdout.strip()
 

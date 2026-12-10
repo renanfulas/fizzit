@@ -51,7 +51,9 @@ EQUIPES = "equipes:\n  claude:\n    caminhos:\n      - core/\n"
 def _vcs(repo: Path, *args: str, ok: bool = True) -> subprocess.CompletedProcess[str]:
     r = subprocess.run(
         ["git", "-c", "user.name=Teste", "-c", "user.email=t@example.com", *args],
-        cwd=repo, capture_output=True, text=True,
+        cwd=repo,
+        capture_output=True,
+        text=True,
     )
     assert not ok or r.returncode == 0, r.stdout + r.stderr
     return r
@@ -60,7 +62,10 @@ def _vcs(repo: Path, *args: str, ok: bool = True) -> subprocess.CompletedProcess
 def _script(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "scripts/check_docs.py", *args],
-        cwd=repo, capture_output=True, text=True, encoding="utf-8",
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
     )
 
 

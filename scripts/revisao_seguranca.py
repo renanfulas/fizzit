@@ -97,16 +97,18 @@ def avaliar(
 
 # ---------- git (fino) ----------
 
+
 def _git(*args: str) -> str:
-    return subprocess.run(
-        ["git", *args], check=True, capture_output=True, text=True
-    ).stdout
+    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
 
 
 def eh_ancestral(aprovado: str, head: str) -> bool:
-    return subprocess.run(
-        ["git", "merge-base", "--is-ancestor", aprovado, head], capture_output=True
-    ).returncode == 0
+    return (
+        subprocess.run(
+            ["git", "merge-base", "--is-ancestor", aprovado, head], capture_output=True
+        ).returncode
+        == 0
+    )
 
 
 def arquivos_depois(aprovado: str, head: str, base: str) -> list[str]:
