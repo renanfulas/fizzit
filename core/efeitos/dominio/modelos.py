@@ -1,0 +1,325 @@
+"""Tipos de `efeitos` e a validação do pedido de operação (ADR-50, ADR-58, ADR-68, ADR-79).
+
+Regra pura: sem banco, rede nem log. Nenhuma mensagem de exceção e nenhum `repr` daqui traz a
+carga, o id externo nem dado do cliente; só o nome do campo ou um código curto.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from enum import StrEnum
+from types import MappingProxyType
+from uuid import UUID
+
+ORIGEM = re.compile(r"[a-z0-9:._-]{1,256}")
+ACAO = re.compile(r"[a-z_]{1,64}")
+CODIGO = re.compile(r"[a-z_]{1,64}")
+CHAVE_DE_PRECONDICAO = re.compile(r"[a-z_][a-z0-9_]{0,63}")
+VALOR_DE_PRECONDICAO = re.compile(r"[a-z0-9:._-]{0,128}")
+MAXIMO_DE_PRECONDICOES = 32
+MAXIMO_DE_USOS = 16
+MAXIMO_DA_CARGA = 1024 * 1024
+MAXIMO_ID_EXTERNO = 512
+MAXIMO_BIGINT = 2**63 - 1
+
+Precondicao = str | int | bool
+
+
+class PedidoInvalido(ValueError):
+    """Pedido fora do contrato; a mensagem cita só o campo, nunca a carga."""
+
+
+class ConflitoDeOrigem(Exception):
+    """A origem já registrou outro pedido; nada muda."""
+
+
+class ClasseDoEfeito(StrEnum):
+    """Só o conversacional carrega a versão de controle e cai na transferência (ADR-58)."""
+
+    CONVERSACIONAL = "conversacional"
+    TRANSACIONAL = "transacional"
+
+
+class EstadoDaOperacao(StrEnum):
+    PENDENTE = "pendente"
+    EM_VOO = "em_voo"
+    ACEITA = "aceita"
+    DESCONHECIDA = "desconhecida"
+    ESCALADA = "escalada"
+    FALHOU = "falhou"
+    BLOQUEADA = "bloqueada"
+
+
+# Terminados: não seguram a fila do destinatário nem voltam a ser tentados sozinhos.
+TERMINADOS = frozenset(
+    {
+        EstadoDaOperacao.ACEITA,
+        EstadoDaOperacao.ESCALADA,
+        EstadoDaOperacao.FALHOU,
+        EstadoDaOperacao.BLOQUEADA,
+    }
+)
+
+
+class ModoDaTentativa(StrEnum):
+    ENVIAR = "enviar"
+    RECONCILIAR = "reconciliar"
+
+
+class Reconciliacao(StrEnum):
+    EFETIVADO = "efetivado"
+    NAO_EFETIVADO = "nao_efetivado"
+    INDETERMINADO = "indeterminado"
+
+
+class MotivoDoAlerta(StrEnum):
+    PRECONDICAO_INVALIDA = "precondicao_invalida"
+    RECUSADO = "recusado"
+    RESULTADO_DESCONHECIDO = "resultado_desconhecido"
+    PRAZO_DE_RECONCILIACAO = "prazo_de_reconciliacao"
+
+
+class TipoDeDesfecho(StrEnum):
+    ACEITO = "aceito"
+    RECUSADO = "recusado"
+    DESCONHECIDO = "desconhecido"
+    EFETIVADO = "efetivado"
+    NAO_EFETIVADO = "nao_efetivado"
+    INDETERMINADO = "indeterminado"
+
+
+class EfeitoDesconhecido(Exception):
+    """O provedor não sabe dizer se o efeito saiu (tempo esgotado): resultado desconhecido."""
+
+
+class EfeitoRecusado(Exception):
+    """O provedor recusou e nada saiu. `codigo` é curto, sem dado do cliente."""
+
+    def __init__(self, codigo: str, *, definitivo: bool) -> None:
+        super().__init__(codigo)
+        self.codigo = codigo
+        self.definitivo = definitivo
+
+
+@dataclass(frozen=True)
+class RefAgregado:
+    tipo: str
+    id: UUID
+
+
+@dataclass(frozen=True)
+class Uso:
+    medida: str
+    quantidade: int
+
+
+def _inteiro(valor: object) -> bool:
+    return type(valor) is int and 0 <= valor <= MAXIMO_BIGINT
+
+
+def precondicoes_validas(valor: object) -> MappingProxyType[str, Precondicao]:
+    """Cópia imutável das precondições, ou `PedidoInvalido`."""
+    if not isinstance(valor, Mapping) or len(valor) > MAXIMO_DE_PRECONDICOES:
+        raise PedidoInvalido("precondicoes fora do formato")
+    copia: dict[str, Precondicao] = {}
+    for chave, item in valor.items():
+        if type(chave) is not str or not CHAVE_DE_PRECONDICAO.fullmatch(chave):
+            raise PedidoInvalido("chave de precondicao fora do formato")
+        if type(item) is bool:
+            copia[chave] = item
+        elif type(item) is int:
+            if not -MAXIMO_BIGINT - 1 <= item <= MAXIMO_BIGINT:
+                raise PedidoInvalido("precondicao inteira fora do intervalo")
+            copia[chave] = item
+        elif type(item) is str:
+            if not VALOR_DE_PRECONDICAO.fullmatch(item):
+                raise PedidoInvalido("precondicao de texto fora do formato")
+            copia[chave] = item
+        else:
+            raise PedidoInvalido("precondicao so aceita str, int ou bool")
+    return MappingProxyType(copia)
+
+
+def assinatura_das_precondicoes(
+    precondicoes: Mapping[str, Precondicao],
+) -> tuple[tuple[str, str, Precondicao], ...]:
+    """Forma comparável que distingue `True` de `1` (no Python, `True == 1`)."""
+    return tuple(sorted((k, type(v).__name__, v) for k, v in precondicoes.items()))
+
+
+@dataclass(frozen=True)
+class PedidoDeOperacao:
+    """Intenção de efeito externo, registrada na transação de quem muda o estado (ADR-50)."""
+
+    origem: str
+    acao: str
+    classe: ClasseDoEfeito
+    agregado: RefAgregado
+    revisao: int
+    versao: int
+    precondicoes: Mapping[str, Precondicao]
+    versao_controle: int | None
+    destinatario: UUID | None
+    carga: bytes = field(repr=False)
+    uso: tuple[Uso, ...] = ()
+
+    def __post_init__(self) -> None:
+        if type(self.origem) is not str or not ORIGEM.fullmatch(self.origem):
+            raise PedidoInvalido("origem fora do formato [a-z0-9:._-]")
+        if type(self.acao) is not str or not ACAO.fullmatch(self.acao):
+            raise PedidoInvalido("acao fora do formato [a-z_]")
+        if not isinstance(self.classe, ClasseDoEfeito):
+            raise PedidoInvalido("classe desconhecida")
+        if (
+            not isinstance(self.agregado, RefAgregado)
+            or type(self.agregado.tipo) is not str
+            or not ACAO.fullmatch(self.agregado.tipo)
+            or not isinstance(self.agregado.id, UUID)
+        ):
+            raise PedidoInvalido("agregado fora do formato")
+        if not _inteiro(self.revisao):
+            raise PedidoInvalido("revisao precisa ser inteiro nao negativo")
+        if not _inteiro(self.versao):
+            raise PedidoInvalido("versao precisa ser inteiro nao negativo")
+        object.__setattr__(self, "precondicoes", precondicoes_validas(self.precondicoes))
+        if self.classe is ClasseDoEfeito.CONVERSACIONAL:
+            if not _inteiro(self.versao_controle):
+                raise PedidoInvalido("conversacional exige versao_controle")
+        elif self.versao_controle is not None:
+            raise PedidoInvalido("transacional nao carrega versao_controle")
+        if self.destinatario is not None and not isinstance(self.destinatario, UUID):
+            raise PedidoInvalido("destinatario precisa ser id opaco (UUID)")
+        if type(self.carga) is not bytes or len(self.carga) > MAXIMO_DA_CARGA:
+            raise PedidoInvalido("carga precisa ser bytes dentro do limite")
+        if type(self.uso) is not tuple or len(self.uso) > MAXIMO_DE_USOS:
+            raise PedidoInvalido("uso precisa ser tupla dentro do limite")
+        for item in self.uso:
+            if (
+                not isinstance(item, Uso)
+                or type(item.medida) is not str
+                or not CODIGO.fullmatch(item.medida)
+                or not _inteiro(item.quantidade)
+            ):
+                raise PedidoInvalido("uso fora do formato")
+
+
+@dataclass(frozen=True)
+class SituacaoDaOperacao:
+    operacao_id: UUID
+    acao: str
+    classe: ClasseDoEfeito
+    agregado: RefAgregado
+    revisao: int
+    versao: int
+    precondicoes: Mapping[str, Precondicao]
+    versao_controle: int | None
+    destinatario: UUID | None
+    sequencia: int | None
+    chave_idempotencia: str
+    estado: EstadoDaOperacao
+    id_externo: str | None = field(repr=False)
+    motivo: str | None
+    prazo_de_reconciliacao: datetime | None
+
+
+@dataclass(frozen=True)
+class OperacaoRegistrada:
+    operacao_id: UUID
+    nova: bool
+    estado: EstadoDaOperacao
+
+
+@dataclass(frozen=True)
+class Efeito:
+    """O que o provedor recebe: a carga decifrada, fora do `repr`."""
+
+    conta: str
+    operacao_id: UUID
+    acao: str
+    chave_idempotencia: str
+    destinatario: UUID | None
+    carga: bytes = field(repr=False)
+
+
+@dataclass(frozen=True)
+class Reconciliado:
+    situacao: Reconciliacao
+    id_externo: str | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class Conferencia:
+    conta: str
+    operacao_id: UUID
+    acao: str
+    classe: ClasseDoEfeito
+    agregado: RefAgregado
+    revisao: int
+    versao: int
+    precondicoes: Mapping[str, Precondicao]
+    versao_controle: int | None
+
+
+@dataclass(frozen=True)
+class LimitesDoDespacho:
+    em_voo: timedelta
+    espera: timedelta
+    prazo_de_reconciliacao: timedelta
+    lote: int
+
+    def __post_init__(self) -> None:
+        for nome in ("em_voo", "espera", "prazo_de_reconciliacao"):
+            valor = getattr(self, nome)
+            if not isinstance(valor, timedelta) or valor <= timedelta(0):
+                raise ValueError(f"{nome} precisa ser intervalo positivo")
+        if type(self.lote) is not int or self.lote < 1:
+            raise ValueError("lote precisa ser inteiro positivo")
+
+
+@dataclass(frozen=True)
+class Tentativa:
+    """Uma tentativa admitida; a carga decifrada viaja fora do `repr` até a rede."""
+
+    conta: str
+    operacao_id: UUID
+    destinatario: UUID | None
+    modo: ModoDaTentativa
+    tentativa_id: UUID = field(repr=False)
+    acao: str = field(repr=False)
+    chave_idempotencia: str = field(repr=False)
+    carga: bytes = field(repr=False)
+
+
+@dataclass(frozen=True)
+class Desfecho:
+    """Resultado da rede, reduzido a tipo e código curto; nunca a mensagem do provedor."""
+
+    tipo: TipoDeDesfecho
+    id_externo: str | None = field(default=None, repr=False)
+    codigo: str | None = None
+    definitivo: bool = False
+
+
+@dataclass(frozen=True)
+class Alerta:
+    motivo: MotivoDoAlerta
+    conta: str
+    operacao_id: UUID
+    acao: str
+    classe: ClasseDoEfeito
+
+
+def codigo_seguro(valor: object, padrao: str) -> str:
+    """Código curto `[a-z_]` vindo de fora (conferente, provedor); fora disso, o padrão."""
+    if type(valor) is str and CODIGO.fullmatch(valor):
+        return valor
+    return padrao
+
+
+def id_externo_valido(valor: object) -> str | None:
+    if type(valor) is str and 1 <= len(valor) <= MAXIMO_ID_EXTERNO:
+        return valor
+    return None

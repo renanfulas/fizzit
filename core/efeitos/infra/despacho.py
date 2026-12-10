@@ -1,0 +1,478 @@
+"""Despachante da outbox: admissão curta, rede sem transação, conclusão curta (ADR-50, ADR-68,
+ADR-79, ADR-89).
+
+O worker do `bootstrap/` chama, a cada volta e por conta: `admitir(tx)` numa transação curta que
+ele confirma; `executar(tentativa)` para cada tentativa, sem transação nem conexão; e
+`concluir(tx, tentativa, desfecho)` noutra transação curta. O despachante não guarda conexão,
+engine nem trava entre as chamadas.
+
+Garantias:
+
+- Admissão serializada por conta com trava consultiva de transação (`pg_try_advisory_xact_lock`):
+  um segundo despachante na mesma conta, ao mesmo tempo, não admite nada nessa volta. Assim a
+  cabeça da fila de cada destinatário é lida com o estado confirmado e nunca há duas tentativas em
+  voo para o mesmo destinatário. A trava some no commit, antes da rede.
+- Cada tentativa tem um id próprio gravado na linha; a conclusão só vale para a tentativa vigente.
+  Conclusão tardia (despachante que caiu ou atrasou) não muda nada.
+- Tempo esgotado, exceção desconhecida e tentativa em voo com prazo vencido viram resultado
+  desconhecido, reconciliado por leitura com a mesma chave antes de qualquer reenvio. Leitura
+  indeterminada segue tentando até o prazo; vencido, a operação escala e a fila segue, sem reenvio
+  (ADR-96, condição 1).
+- Alerta e span sem carga, id externo nem mensagem de erro do provedor (ADR-85). Nada aqui loga.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from typing import Any, Protocol
+from uuid import UUID, uuid4
+
+from sqlalchemy import Connection, text
+
+from core.base.api import ChaveDaConta, CifraIlegivel, conta_da_transacao, decifrar
+from core.efeitos.dominio.modelos import (
+    Alerta,
+    ClasseDoEfeito,
+    Conferencia,
+    Desfecho,
+    Efeito,
+    EfeitoRecusado,
+    EstadoDaOperacao,
+    LimitesDoDespacho,
+    ModoDaTentativa,
+    MotivoDoAlerta,
+    Reconciliacao,
+    Reconciliado,
+    RefAgregado,
+    Tentativa,
+    TipoDeDesfecho,
+    codigo_seguro,
+    id_externo_valido,
+)
+from core.efeitos.infra.repositorio import (
+    TABELA,
+    associado_da_carga,
+    efeitos_travados,
+    precondicoes_da_linha,
+)
+from core.observabilidade.api import iniciar_span
+
+
+class ProvedorDeEfeito(Protocol):
+    """Porta do provedor com efeito, ligada pelo `bootstrap/` ao conector da conta."""
+
+    def executar(self, efeito: Efeito) -> str:
+        """Faz o efeito e devolve o id externo.
+
+        Levanta `EfeitoDesconhecido` no tempo esgotado, `EfeitoRecusado` quando nada saiu.
+        """
+        ...
+
+    def reconciliar(self, efeito: Efeito) -> Reconciliado:
+        """Lê no provedor, sem efeito, se a operação com esta chave saiu."""
+        ...
+
+
+class ConferenteDePrecondicoes(Protocol):
+    """Dono do agregado (camada acima), ligado pelo `bootstrap/` (ADR-68)."""
+
+    def conferir(self, tx: Connection, conferencia: Conferencia) -> str | None:
+        """`None` se as precondições valem na transação de admissão; senão o motivo curto."""
+        ...
+
+
+_ATIVOS = "('pendente', 'em_voo', 'desconhecida')"
+_LINHA = (
+    "id, acao, classe, agregado_tipo, agregado_id, revisao, versao, precondicoes, "
+    "versao_controle, destinatario, sequencia, chave_idempotencia, estado, tentativa_id, "
+    "em_voo_ate, proxima_em, carga_cifrada"
+)
+
+
+class Despachante:
+    """Despacha as operações registradas; ver o docstring do módulo."""
+
+    def __init__(
+        self,
+        *,
+        provedor: ProvedorDeEfeito,
+        conferente: ConferenteDePrecondicoes,
+        chaves: Callable[[str], ChaveDaConta],
+        alertar: Callable[[Alerta], None],
+        relogio: Callable[[], datetime],
+        limites: LimitesDoDespacho,
+    ) -> None:
+        if not isinstance(limites, LimitesDoDespacho):
+            raise TypeError("limites precisa ser LimitesDoDespacho")
+        self._provedor = provedor
+        self._conferente = conferente
+        self._chaves = chaves
+        self._alertar = alertar
+        self._relogio = relogio
+        self._limites = limites
+
+    # -- relógio e alertas --------------------------------------------------------------------
+
+    def _agora(self) -> datetime:
+        agora = self._relogio()
+        if not isinstance(agora, datetime) or agora.utcoffset() != timedelta(0):
+            raise ValueError("o relógio precisa devolver data em UTC")
+        return agora
+
+    def _emitir(self, alertas: list[Alerta]) -> None:
+        for alerta in alertas:
+            self._alertar(alerta)
+
+    @staticmethod
+    def _alerta(motivo: MotivoDoAlerta, conta: str, linha: Any) -> Alerta:
+        return Alerta(
+            motivo=motivo,
+            conta=conta,
+            operacao_id=linha.id,
+            acao=linha.acao,
+            classe=ClasseDoEfeito(linha.classe),
+        )
+
+    # -- admissão -----------------------------------------------------------------------------
+
+    def admitir(self, tx: Connection) -> list[Tentativa]:
+        """Admite até `lote` tentativas da conta da transação; uma em voo por destinatário."""
+        conta = conta_da_transacao(tx)
+        agora = self._agora()
+        livre = tx.execute(
+            text("SELECT pg_try_advisory_xact_lock(hashtextextended(:k, 0))"),
+            {"k": f"fizzit:efeitos:admissao:{conta}"},
+        ).scalar_one()
+        if not livre:
+            return []
+        alertas: list[Alerta] = []
+        self._vencer_em_voo(tx, conta, agora, alertas)
+        self._escalar(tx, conta, agora, alertas)
+        travada = efeitos_travados(tx)
+        tentativas: list[Tentativa] = []
+        candidatas = self._cabecas(tx)
+        while candidatas and len(tentativas) < self._limites.lote:
+            linha = candidatas.pop(0)
+            if not self._elegivel(linha, agora, travada):
+                continue
+            tentativa, bloqueada = self._admitir_linha(tx, conta, linha, agora, alertas)
+            if tentativa is not None:
+                tentativas.append(tentativa)
+            elif bloqueada and linha.destinatario is not None:
+                # A operação barrada terminou: a fila do destinatário segue nesta mesma volta.
+                proxima = self._cabeca_do_destinatario(tx, linha.destinatario)
+                if proxima is not None:
+                    candidatas.insert(0, proxima)
+        self._emitir(alertas)
+        return tentativas
+
+    def _vencer_em_voo(
+        self, tx: Connection, conta: str, agora: datetime, alertas: list[Alerta]
+    ) -> None:
+        # Tentativa cujo prazo em voo venceu (despachante caiu): envio vira resultado desconhecido;
+        # leitura vencida só libera a operação para ler de novo.
+        vencidas = tx.execute(
+            text(
+                "WITH vencidas AS ("
+                f"  SELECT id, tentativa_modo FROM {TABELA} "
+                "   WHERE tentativa_id IS NOT NULL AND em_voo_ate <= :agora FOR UPDATE"
+                f") UPDATE {TABELA} o SET estado = 'desconhecida', "
+                "prazo_de_reconciliacao = coalesce(o.prazo_de_reconciliacao, :prazo), "
+                "proxima_em = :agora, tentativa_id = NULL, tentativa_modo = NULL, "
+                "em_voo_ate = NULL, atualizada_em = now() "
+                "FROM vencidas WHERE o.id = vencidas.id "
+                "RETURNING o.id, o.acao, o.classe, vencidas.tentativa_modo AS modo"
+            ),
+            {"agora": agora, "prazo": agora + self._limites.prazo_de_reconciliacao},
+        ).all()
+        for linha in sorted(vencidas, key=lambda v: v.id):
+            if linha.modo == ModoDaTentativa.ENVIAR.value:
+                alertas.append(self._alerta(MotivoDoAlerta.RESULTADO_DESCONHECIDO, conta, linha))
+
+    def _escalar(self, tx: Connection, conta: str, agora: datetime, alertas: list[Alerta]) -> None:
+        # Prazo de reconciliação vencido sem leitura confiável: escala, nunca reenvia, e a fila do
+        # destinatário segue (ADR-79).
+        escaladas = tx.execute(
+            text(
+                f"UPDATE {TABELA} SET estado = 'escalada', proxima_em = NULL, "
+                "atualizada_em = now() WHERE estado = 'desconhecida' AND tentativa_id IS NULL "
+                "AND prazo_de_reconciliacao <= :agora RETURNING id, acao, classe"
+            ),
+            {"agora": agora},
+        ).all()
+        for linha in sorted(escaladas, key=lambda e: e.id):
+            alertas.append(self._alerta(MotivoDoAlerta.PRAZO_DE_RECONCILIACAO, conta, linha))
+
+    def _cabecas(self, tx: Connection) -> list[Any]:
+        # A cabeça de cada destinatário é a operação de menor sequência ainda não terminada; as
+        # sem destinatário são independentes.
+        com_destino = tx.execute(
+            text(
+                f"SELECT DISTINCT ON (destinatario) {_LINHA} FROM {TABELA} "
+                f"WHERE destinatario IS NOT NULL AND estado IN {_ATIVOS} "
+                "ORDER BY destinatario, sequencia"
+            )
+        ).all()
+        sem_destino = tx.execute(
+            text(
+                f"SELECT {_LINHA} FROM {TABELA} WHERE destinatario IS NULL "
+                f"AND estado IN {_ATIVOS} ORDER BY id LIMIT :lote"
+            ),
+            {"lote": self._limites.lote},
+        ).all()
+        return sorted([*com_destino, *sem_destino], key=lambda linha: linha.id)
+
+    def _cabeca_do_destinatario(self, tx: Connection, destinatario: UUID) -> Any:
+        return tx.execute(
+            text(
+                f"SELECT {_LINHA} FROM {TABELA} WHERE destinatario = :d "
+                f"AND estado IN {_ATIVOS} ORDER BY sequencia LIMIT 1"
+            ),
+            {"d": destinatario},
+        ).first()
+
+    @staticmethod
+    def _elegivel(linha: Any, agora: datetime, travada: bool) -> bool:
+        if linha.tentativa_id is not None:
+            return False  # em voo (envio ou leitura) dentro do prazo
+        if linha.proxima_em is not None and linha.proxima_em > agora:
+            return False
+        if linha.estado == EstadoDaOperacao.PENDENTE.value:
+            return not travada  # travada, a conta registra e reconcilia, mas não envia
+        return bool(linha.estado == EstadoDaOperacao.DESCONHECIDA.value)
+
+    def _admitir_linha(
+        self, tx: Connection, conta: str, linha: Any, agora: datetime, alertas: list[Alerta]
+    ) -> tuple[Tentativa | None, bool]:
+        """Devolve a tentativa admitida, ou `None` e se a operação terminou barrada."""
+        if linha.estado == EstadoDaOperacao.PENDENTE.value:
+            motivo = self._conferente.conferir(
+                tx,
+                Conferencia(
+                    conta=conta,
+                    operacao_id=linha.id,
+                    acao=linha.acao,
+                    classe=ClasseDoEfeito(linha.classe),
+                    agregado=RefAgregado(tipo=linha.agregado_tipo, id=linha.agregado_id),
+                    revisao=int(linha.revisao),
+                    versao=int(linha.versao),
+                    precondicoes=precondicoes_da_linha(linha),
+                    versao_controle=(
+                        None if linha.versao_controle is None else int(linha.versao_controle)
+                    ),
+                ),
+            )
+            if motivo is not None:
+                self._terminar(
+                    tx, linha, EstadoDaOperacao.BLOQUEADA, motivo, "precondicao_invalida"
+                )
+                alertas.append(self._alerta(MotivoDoAlerta.PRECONDICAO_INVALIDA, conta, linha))
+                return None, True
+            modo = ModoDaTentativa.ENVIAR
+        else:
+            modo = ModoDaTentativa.RECONCILIAR
+        try:
+            carga = decifrar(
+                self._chaves(conta),
+                bytes(linha.carga_cifrada),
+                associado=associado_da_carga(linha.id),
+            )
+        except CifraIlegivel:
+            if modo is ModoDaTentativa.RECONCILIAR:
+                return None, False  # segue desconhecida até o prazo, e então escala
+            self._terminar(tx, linha, EstadoDaOperacao.FALHOU, "carga_ilegivel", "carga_ilegivel")
+            alertas.append(self._alerta(MotivoDoAlerta.RECUSADO, conta, linha))
+            return None, True
+        tentativa_id = uuid4()
+        novo_estado = (
+            EstadoDaOperacao.EM_VOO
+            if modo is ModoDaTentativa.ENVIAR
+            else EstadoDaOperacao(linha.estado)
+        )
+        admitida = tx.execute(
+            text(
+                f"UPDATE {TABELA} SET estado = :novo, tentativa_id = :t, tentativa_modo = :m, "
+                "em_voo_ate = :ate, proxima_em = NULL, atualizada_em = now() "
+                "WHERE id = :i AND estado = :atual AND tentativa_id IS NULL"
+            ),
+            {
+                "novo": novo_estado.value,
+                "t": tentativa_id,
+                "m": modo.value,
+                "ate": agora + self._limites.em_voo,
+                "i": linha.id,
+                "atual": linha.estado,
+            },
+        )
+        if admitida.rowcount != 1:
+            return None, False
+        return (
+            Tentativa(
+                conta=conta,
+                operacao_id=linha.id,
+                destinatario=linha.destinatario,
+                modo=modo,
+                tentativa_id=tentativa_id,
+                acao=linha.acao,
+                chave_idempotencia=linha.chave_idempotencia,
+                carga=carga,
+            ),
+            False,
+        )
+
+    @staticmethod
+    def _terminar(
+        tx: Connection, linha: Any, estado: EstadoDaOperacao, motivo: object, padrao: str
+    ) -> None:
+        tx.execute(
+            text(
+                f"UPDATE {TABELA} SET estado = :e, motivo = :m, proxima_em = NULL, "
+                "atualizada_em = now() WHERE id = :i AND tentativa_id IS NULL"
+            ),
+            {"e": estado.value, "m": codigo_seguro(motivo, padrao), "i": linha.id},
+        )
+
+    # -- rede, sem transação ------------------------------------------------------------------
+
+    def executar(self, tentativa: Tentativa) -> Desfecho:
+        """Chama o provedor fora de qualquer transação; só o tipo da exceção é considerado."""
+        efeito = Efeito(
+            conta=tentativa.conta,
+            operacao_id=tentativa.operacao_id,
+            acao=tentativa.acao,
+            chave_idempotencia=tentativa.chave_idempotencia,
+            destinatario=tentativa.destinatario,
+            carga=tentativa.carga,
+        )
+        enviar = tentativa.modo is ModoDaTentativa.ENVIAR
+        atributos = {
+            "fizzit.modulo": "efeitos",
+            "fizzit.etapa": "outbox" if enviar else "reconciliacao",
+            "fizzit.operacao": "enviar" if enviar else "reconciliar",
+            "fizzit.efeito_id": str(tentativa.operacao_id),
+            "fizzit.tenant": tentativa.conta,
+        }
+        with iniciar_span("efeitos.executar", atributos) as span:
+            desfecho = self._enviar(efeito) if enviar else self._ler(efeito)
+            span.definir_atributo("fizzit.resultado", _RESULTADO_DO_SPAN[desfecho.tipo])
+        return desfecho
+
+    def _enviar(self, efeito: Efeito) -> Desfecho:
+        try:
+            id_externo = self._provedor.executar(efeito)
+        except EfeitoRecusado as recusa:
+            return Desfecho(
+                tipo=TipoDeDesfecho.RECUSADO,
+                codigo=codigo_seguro(recusa.codigo, "recusado"),
+                definitivo=recusa.definitivo is True,
+            )
+        except Exception:  # noqa: BLE001 - qualquer outra falha é resultado desconhecido
+            return Desfecho(tipo=TipoDeDesfecho.DESCONHECIDO)
+        valido = id_externo_valido(id_externo)
+        if valido is None:
+            # Voltou sem um id utilizável: não dá para saber o que saiu; lê antes de repetir.
+            return Desfecho(tipo=TipoDeDesfecho.DESCONHECIDO)
+        return Desfecho(tipo=TipoDeDesfecho.ACEITO, id_externo=valido)
+
+    def _ler(self, efeito: Efeito) -> Desfecho:
+        try:
+            lido = self._provedor.reconciliar(efeito)
+        except Exception:  # noqa: BLE001 - leitura que falha é leitura indeterminada
+            return Desfecho(tipo=TipoDeDesfecho.INDETERMINADO)
+        if not isinstance(lido, Reconciliado):
+            return Desfecho(tipo=TipoDeDesfecho.INDETERMINADO)
+        if lido.situacao is Reconciliacao.EFETIVADO:
+            return Desfecho(
+                tipo=TipoDeDesfecho.EFETIVADO, id_externo=id_externo_valido(lido.id_externo)
+            )
+        if lido.situacao is Reconciliacao.NAO_EFETIVADO:
+            return Desfecho(tipo=TipoDeDesfecho.NAO_EFETIVADO)
+        return Desfecho(tipo=TipoDeDesfecho.INDETERMINADO)
+
+    # -- conclusão ----------------------------------------------------------------------------
+
+    def concluir(self, tx: Connection, tentativa: Tentativa, desfecho: Desfecho) -> None:
+        """Grava o desfecho se a tentativa ainda é a vigente; tentativa velha é ignorada."""
+        conta = conta_da_transacao(tx)
+        agora = self._agora()
+        linha = tx.execute(
+            text(
+                f"SELECT id, acao, classe, tentativa_modo, prazo_de_reconciliacao FROM {TABELA} "
+                "WHERE id = :i AND tentativa_id = :t FOR UPDATE"
+            ),
+            {"i": tentativa.operacao_id, "t": tentativa.tentativa_id},
+        ).first()
+        if linha is None or linha.tentativa_modo != tentativa.modo.value:
+            return
+        alertas: list[Alerta] = []
+        tipo = desfecho.tipo if isinstance(desfecho, Desfecho) else None
+        espera = agora + self._limites.espera
+        prazo = agora + self._limites.prazo_de_reconciliacao
+        if tentativa.modo is ModoDaTentativa.ENVIAR:
+            if tipo is TipoDeDesfecho.ACEITO:
+                self._gravar(tx, linha, EstadoDaOperacao.ACEITA, id_externo=desfecho.id_externo)
+            elif tipo is TipoDeDesfecho.RECUSADO and desfecho.definitivo:
+                motivo = codigo_seguro(desfecho.codigo, "recusado")
+                self._gravar(tx, linha, EstadoDaOperacao.FALHOU, motivo=motivo)
+                alertas.append(self._alerta(MotivoDoAlerta.RECUSADO, conta, linha))
+            elif tipo is TipoDeDesfecho.RECUSADO:
+                # Recusa transitória: nada saiu; a mesma operação, com a mesma chave, segura a
+                # fila e volta depois da espera, conferindo as precondições de novo.
+                self._gravar(tx, linha, EstadoDaOperacao.PENDENTE, proxima_em=espera)
+            else:
+                self._gravar(
+                    tx, linha, EstadoDaOperacao.DESCONHECIDA, proxima_em=espera, prazo=prazo
+                )
+                alertas.append(self._alerta(MotivoDoAlerta.RESULTADO_DESCONHECIDO, conta, linha))
+        elif tipo is TipoDeDesfecho.EFETIVADO:
+            self._gravar(tx, linha, EstadoDaOperacao.ACEITA, id_externo=desfecho.id_externo)
+        elif tipo is TipoDeDesfecho.NAO_EFETIVADO:
+            self._gravar(tx, linha, EstadoDaOperacao.PENDENTE, proxima_em=agora)
+        else:
+            self._gravar(
+                tx,
+                linha,
+                EstadoDaOperacao.DESCONHECIDA,
+                proxima_em=espera,
+                prazo=linha.prazo_de_reconciliacao,
+            )
+        self._emitir(alertas)
+
+    @staticmethod
+    def _gravar(
+        tx: Connection,
+        linha: Any,
+        estado: EstadoDaOperacao,
+        *,
+        id_externo: str | None = None,
+        motivo: str | None = None,
+        proxima_em: datetime | None = None,
+        prazo: datetime | None = None,
+    ) -> None:
+        tx.execute(
+            text(
+                f"UPDATE {TABELA} SET estado = :e, id_externo = coalesce(:x, id_externo), "
+                "motivo = :m, proxima_em = :p, prazo_de_reconciliacao = :prazo, "
+                "tentativa_id = NULL, tentativa_modo = NULL, em_voo_ate = NULL, "
+                "atualizada_em = now() WHERE id = :i"
+            ),
+            {
+                "e": estado.value,
+                "x": id_externo_valido(id_externo),
+                "m": motivo,
+                "p": proxima_em,
+                "prazo": prazo,
+                "i": linha.id,
+            },
+        )
+
+
+_RESULTADO_DO_SPAN = {
+    TipoDeDesfecho.ACEITO: "ok",
+    TipoDeDesfecho.EFETIVADO: "ok",
+    TipoDeDesfecho.NAO_EFETIVADO: "ok",
+    TipoDeDesfecho.RECUSADO: "recusado",
+    TipoDeDesfecho.DESCONHECIDO: "tempo_esgotado",
+    TipoDeDesfecho.INDETERMINADO: "erro",
+}
