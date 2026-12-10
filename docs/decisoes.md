@@ -510,10 +510,14 @@ estão vazios; a atualização do plano não executa pedidos, reservas, cobranç
 - R1, no início da C0.4a: `lint-imports` volta no CI e `test_core_modulos.py` sai da lista de
   adiados. Os dois rodam em segundos e só reclamam quando há violação; é o retorno que os agentes
   precisam assim que começam a escrever módulo.
-- R2, no fim da onda 2: a lista de `tests/conftest.py` fica vazia e os workflows de docs e de donos
-  de pasta voltam a rodar em PR.
-- Até lá, os agentes rodam `FIZZIT_RODAR_ADIADOS=1 pytest` antes de abrir PR (definições em
-  `.claude/agents/` e `.codex/agents/`).
+- R2, no fim da onda 2: a lista de `tests/conftest.py` ficou vazia e os workflows de docs e de donos
+  de pasta voltaram a rodar em PR; a ADR-87 foi cumprida em 2026-12-08.
+- **Orientação histórica da fase anterior à R2:** até a reativação, agentes rodavam
+  `FIZZIT_RODAR_ADIADOS=1 pytest` antes de abrir PR (definições em `.claude/agents/` e
+  `.codex/agents/`). Essa instrução não está mais vigente.
+- **Regra atual:** rode `pytest` normalmente; `tests/conftest.py` mantém `TESTES_ADIADOS` vazia,
+  então a suíte completa roda. Os workflows de docs e de donos de pasta estão ativos em PR, e
+  `lint-imports` roda no CI desde a R1.
 
 
 ## Aplicação das seis correções ADR-88 a ADR-93
