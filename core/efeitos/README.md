@@ -36,20 +36,37 @@ Por conta, a cada volta: `admitir(tx)` numa transação curta; `executar(tentati
 nem conexão; `concluir(tx, tentativa, desfecho)` noutra transação curta. O despachante não guarda
 conexão, engine nem trava entre chamadas.
 
-1. **Admissão** (`pg_try_advisory_xact_lock` por conta: um segundo despachante na mesma conta não
-   admite nada naquela volta, e a trava some no commit, antes da rede):
-   1. tentativa com prazo `em_voo` vencido: envio vira `desconhecida` com alerta
-      `resultado_desconhecido`; leitura vencida só libera a operação para ler de novo;
-   2. `desconhecida` com prazo de reconciliação vencido e sem leitura em voo vira `escalada`, com
+`chaves(conta)` **não pode fazer I/O**: roda com a transação de admissão aberta. O `bootstrap/`
+resolve as chaves antes e entrega um mapa em memória.
+
+1. **Admissão**:
+   1. a chave da conta é resolvida e conferida (`exigir_chave_da_transacao`) antes de tudo; se
+      falhar, a volta termina sem escrita, com o alerta `chave_indisponivel` (sem operação);
+   2. `pg_try_advisory_xact_lock` por conta: um segundo despachante na mesma conta não admite nada
+      naquela volta, e a trava some no commit, antes da rede;
+   3. tentativa com prazo `em_voo` vencido: envio vira `desconhecida` com alerta
+      `resultado_desconhecido` e só é lido depois da `carencia` (padrão `espera`); leitura `NAO_EFETIVADO`
+      antes do fim da carência vale como indeterminada. Leitura vencida só libera a operação;
+   4. `desconhecida` com prazo de reconciliação vencido e sem leitura em voo vira `escalada`, com
       alerta `prazo_de_reconciliacao`, nunca reenviada;
-   3. cabeça de cada destinatário (menor sequência em `pendente`, `em_voo` ou `desconhecida`) e as
+   5. cabeça de cada destinatário (menor sequência em `pendente`, `em_voo` ou `desconhecida`) e as
       operações sem destinatário. `em_voo` e leitura em voo seguram; `proxima_em` no futuro
-      segura; `pendente` vira envio (se a conta não está travada) e `desconhecida` vira leitura;
-   4. envio: o `ConferenteDePrecondicoes` confere na mesma transação; motivo devolvido deixa a
-      operação `bloqueada` (motivo curto `[a-z_]`), alerta `precondicao_invalida`, e a fila do
-      destinatário segue na mesma volta. Valendo, a operação fica `em_voo` com um id de tentativa
-      novo e prazo `em_voo`. Até `lote` tentativas por volta.
-2. **Execução**: `ENVIAR` chama `provedor.executar`; `RECONCILIAR` só `provedor.reconciliar`.
+      segura; `pendente` vira envio (se a conta não está travada) e `desconhecida` vira leitura.
+      A elegibilidade é filtrada no SQL antes do `LIMIT` do lote;
+   6. envio: o `ConferenteDePrecondicoes` confere na mesma transação, dentro de um ponto de
+      salvamento; motivo devolvido deixa a operação `bloqueada` (motivo curto `[a-z_]`), alerta
+      `precondicao_invalida`, e a fila do destinatário segue na mesma volta. Exceção do
+      conferente (inclusive erro de SQL) desfaz só o que ele fez: a operação não é admitida nem
+      barrada, recua pela `espera` com o alerta `conferente_indisponivel`, e as outras filas
+      seguem. Para o `conversacional`, o conferente compara `versao_controle` (ADR-58). Valendo,
+      a operação fica `em_voo` com um id de tentativa novo e prazo `em_voo`;
+   7. a carga é decifrada com a chave da volta. Se não abre, só é defeito da linha
+      (`falhou`, motivo `carga_ilegivel`) quando a mesma chave abre outra carga da conta; senão a
+      volta para com `chave_indisponivel`, sem marcar nada. Até `lote` tentativas por volta.
+2. **Execução**: com o prazo em voo já vencido, não chama a rede (`NAO_TENTADO`, a operação volta
+   como estava). `Efeito.prazo` leva esse prazo ao provedor, cujo tempo-limite de rede precisa
+   terminar antes dele com folga (menor que `em_voo` menos a margem de relógio): depois dele, outro
+   despachante pode ler e reenviar. `ENVIAR` chama `provedor.executar`; `RECONCILIAR` só `provedor.reconciliar`.
    `EfeitoRecusado` vira recusa (definitiva ou transitória); qualquer outra exceção e resposta sem
    id utilizável viram resultado desconhecido; leitura que falha é indeterminada. Só o tipo conta:
    a mensagem da exceção é descartada. Span `efeitos.executar` com módulo, etapa, operação, id da
@@ -62,12 +79,13 @@ conexão, engine nem trava entre chamadas.
 | Envio aceito, ou leitura `EFETIVADO` | `aceita`, com `id_externo` | — |
 | Recusa definitiva | `falhou`, com motivo | `recusado` |
 | Recusa transitória | `pendente`, mesma chave, depois de `espera`; segura a fila | — |
+| Recusa transitória número `maximo_de_recusas` (padrão 10), ou depois de `prazo_de_recusas` desde a primeira | `escalada`, motivo `recusas_esgotadas`; a fila segue | `recusas_esgotadas` |
 | Tempo esgotado ou exceção | `desconhecida`, prazo `relogio() + prazo_de_reconciliacao`, leitura depois de `espera` | `resultado_desconhecido` |
-| Leitura `NAO_EFETIVADO` | `pendente`; reenvia com a mesma chave depois de conferir de novo | — |
+| Leitura `NAO_EFETIVADO` (depois da carência) | `pendente`; reenvia com a mesma chave depois de conferir de novo | — |
 | Leitura `INDETERMINADO` | segue `desconhecida`; lê de novo depois de `espera` | — |
 
-`situacao(tx, id)` e `listar_pendencias(tx)` (`desconhecida` e `escalada`) tornam o resultado
-desconhecido observável. A sequência ordena admissão e envio, não a exibição ao cliente (ADR-79).
+`situacao(tx, id)`, `listar_pendencias(tx)` (`desconhecida` e `escalada`) e `listar_falhas(tx)`
+(`falhou` e `bloqueada`) tornam o resultado observável mesmo se um alerta se perder. A sequência ordena admissão e envio, não a exibição ao cliente (ADR-79).
 
 ## Trava da conta (ADR-53)
 
@@ -81,14 +99,32 @@ A carga é dado pessoal: só cifrada no banco, fora do `repr` de pedido, efeito 
 em alerta, span, log ou mensagem de erro. `id_externo` pode ser um WAMID, que embute o telefone:
 fica inteiro na coluna (classe `pessoal`) para reconciliação, fora do `repr` e de alerta e span
 (ADR-97). O módulo não loga; alertas só pelo `alertar` injetado, com motivo, conta, id da operação,
-ação e classe.
+ação e classe (os três últimos vazios no alerta da conta). `origem` e os textos de `precondicoes`
+ficam em claro: só ids opacos e códigos, nunca dado do cliente (docstring de `PedidoDeOperacao`).
 
 ## Limites e pendências
 
 - Sem consulta confiável no provedor (o Chatwoot no modo transporte, enquanto `source_id` e
   `echo_id` não forem ensaiados, ADR-96 condição 1), o conector deve responder `INDETERMINADO`: a
   operação escala no prazo e nunca é reenviada sozinha.
-- O alerta é emitido no fim de `admitir`/`concluir`, antes do commit de quem chama: se a transação
-  for desfeita depois, a transição é refeita na volta seguinte e o alerta pode repetir.
+- **Alerta não durável (M1, versão mínima):** o alerta é emitido no fim de `admitir`/`concluir`,
+  antes do commit de quem chama. Exceção do coletor é engolida e contada em
+  `Despachante.alertas_nao_entregues`, sem desfazer a transição; o estado fica em
+  `listar_pendencias`/`listar_falhas`. Falta: gravar o alerta na mesma transação (coluna
+  `alertada_em` ou tabela) e entregá-lo depois do commit; hoje, se a transação de quem chama for
+  desfeita depois do alerta, a transição é refeita na volta seguinte e o alerta pode repetir, e
+  um coletor fora do ar perde alertas.
+- **Ponto de salvamento no conferente (M2):** a `api` usa `tx.begin_nested()` só em volta do
+  conferente; não confirma nem desfaz a transação de quem chama, mas é um `SAVEPOINT` fora de
+  `core/base`. Confirmar com o integrador se a ADR-82 o admite ou se o recurso vai para
+  `core/base`.
+- **Chave sem outra carga para conferir (A3):** com uma única operação na conta e cifrado que não
+  abre, não dá para separar chave errada de linha corrompida: a volta para com
+  `chave_indisponivel` até um operador agir.
+- **Prazo em voo depende do provedor (A2):** o despachante não chama a rede depois do prazo, mas
+  só o tempo-limite do provedor impede que uma chamada já iniciada termine depois dele.
+- **Achados baixos B1, B4 e B5 da revisão de segurança da C0.4d:** registrados aqui como
+  pendências por pedido do integrador; o texto deles não chegou a quem implementou, então a
+  descrição fica com o parecer do `revisor-seguranca`.
 - Políticas de cobrança, preparo e despacho (F2/F3, ADR-90) não estão aqui: o conferente do dono
   do agregado decide as precondições. Nenhum worker do `bootstrap/` liga o despachante ainda.

@@ -85,7 +85,14 @@ class ProvedorDeEfeito(Protocol):
 
 
 class ConferenteDePrecondicoes(Protocol):
-    """Dono do agregado (camada acima), ligado pelo `bootstrap/` (ADR-68)."""
+    """Dono do agregado (camada acima), ligado pelo `bootstrap/` (ADR-68).
+
+    Confere, na transação recebida e com trava da linha do agregado, a versão do estado, a
+    revisão e as precondições registradas. Para operação `conversacional`, também compara
+    `versao_controle` com a versão de controle atual da conversa: tomada por humano invalida a
+    mensagem do bot (ADR-54, ADR-58). O `transacional` não carrega nem confere versão de
+    controle. Exceção aqui não barra a operação: ela recua e tenta de novo, com alerta.
+    """
 
     def conferir(self, tx: Connection, conferencia: Conferencia) -> str | None:
         """`None` se as precondições valem na transação de admissão; senão o motivo curto."""

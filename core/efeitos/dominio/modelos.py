@@ -156,7 +156,15 @@ def assinatura_das_precondicoes(
 
 @dataclass(frozen=True)
 class PedidoDeOperacao:
-    """Intenção de efeito externo, registrada na transação de quem muda o estado (ADR-50)."""
+    """Intenção de efeito externo, registrada na transação de quem muda o estado (ADR-50).
+
+    `origem` e os valores de texto de `precondicoes` ficam em claro no banco e podem aparecer em
+    alerta e diagnóstico: só levam ids opacos e códigos (`kernel:confirmacao:<uuid>`,
+    `aguardando_resposta`), nunca telefone, nome, e-mail, documento nem texto do cliente. O
+    formato restrito barra texto livre, mas não distingue um id opaco de um número pessoal
+    escrito só com dígitos: quem monta o pedido garante. Dado do cliente só vai na `carga`, que é
+    cifrada.
+    """
 
     origem: str
     acao: str
