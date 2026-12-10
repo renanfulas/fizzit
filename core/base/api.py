@@ -9,6 +9,8 @@ Outros módulos do core importam só daqui, e só se estiverem numa camada acima
   sair e desfaz se houver exceção. Conta vazia ou fora do formato levanta `SemConta` antes de tocar
   no banco; engine fora de `criar_engine` levanta `EngineSemLimpeza` (ADR-82, ADR-89, ADR-94).
 - `conta_da_transacao(conexao)`: conta aplicada na transação recebida.
+- `ponto_de_salvamento(conexao)`: `SAVEPOINT` na transação recebida; falha no bloco desfaz só o
+  bloco, e a transação de quem chama segue aberta (`SemTransacaoAberta` fora de transação).
 - `exigir_chave_da_transacao(conexao, chave)`: `ChaveDeOutraConta` se a chave não é da conta da
   transação; a `api` de quem cifra chama antes de tocar nas próprias tabelas.
 - `EXPRESSAO_DA_POLITICA`: `USING` e `WITH CHECK` exatos de toda política de conta do `core`.
@@ -44,9 +46,11 @@ from core.base.infra.sessao import (
     EXPRESSAO_DA_POLITICA,
     EngineSemLimpeza,
     SemConta,
+    SemTransacaoAberta,
     conta_da_transacao,
     criar_engine,
     exigir_chave_da_transacao,
+    ponto_de_salvamento,
     transacao,
 )
 
@@ -62,6 +66,7 @@ __all__ = [
     "EngineSemLimpeza",
     "MigracaoInvalida",
     "SemConta",
+    "SemTransacaoAberta",
     "aplicar_migracoes",
     "chave_da_conta",
     "chave_do_indice",
@@ -74,5 +79,6 @@ __all__ = [
     "decifrar",
     "exigir_chave_da_transacao",
     "novo_id",
+    "ponto_de_salvamento",
     "transacao",
 ]
