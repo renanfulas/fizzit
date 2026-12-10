@@ -180,20 +180,21 @@ def test_telefone_internacional_nao_consume_digitos_do_vizinho() -> None:
     assert resultado == "<redigido> 1234"
 
 
-def test_telefone_com_parenteses_desbalanceados_e_redigido() -> None:
-    texto = "".join(("+1 (", "415)) 555-", "2671"))
+@pytest.mark.parametrize("excedentes", range(9))
+def test_telefone_com_parenteses_excedentes_e_redigido(excedentes: int) -> None:
+    texto = "".join(("+1 (", "415", ")" * (excedentes + 1), " 555-", "2671"))
 
     assert sanitizar(texto) == "<redigido>"
 
 
-def test_telefone_malformado_nao_consume_digitos_vizinhos() -> None:
-    texto = "".join(("+1 (", "415)) 555-", "2671 1234"))
+def test_telefone_com_oito_parenteses_excedentes_preserva_vizinho_separado() -> None:
+    texto = "".join(("+1 (", "415", ")" * 9, " 555-", "2671 1234"))
 
     assert sanitizar(texto) == "<redigido> 1234"
 
 
-def test_telefone_malformado_nao_consume_digitos_imediatamente_adjacentes() -> None:
-    texto = "".join(("+1 (", "415)) 555-", "26711234"))
+def test_telefone_com_oito_parenteses_excedentes_preserva_vizinho_adjacente() -> None:
+    texto = "".join(("+1 (", "415", ")" * 9, " 555-", "26711234"))
 
     assert sanitizar(texto) == "<redigido>1234"
 

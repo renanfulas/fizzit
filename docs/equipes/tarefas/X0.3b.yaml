@@ -113,15 +113,16 @@ etapas:
     escopo:
       - Preservar a allowlist de replay declarada no escopo P1; outros nomes que contêm fragmentos de PII, inclusive product_name e file_name, são redigidos.
       - Cobrir o exemplo internacional sem mais (DDI 44, DDD 20 e local 7946/0000) e preservar o número nacional sintético (DDD 20, nono dígito 9 e blocos 1234/5678; DDD não alocado); não inferir política geral além desses casos.
+      - Redigir telefone internacional com até oito parênteses de fechamento excedentes após o DDD; preservar os dígitos vizinhos que excedem a faixa do DDI, separados ou imediatamente adjacentes.
       - Preservar epoch, coordenadas, ids e valores longos sem classificação de PAN, telefone ou credencial.
     testes_antes_do_codigo:
       - test_chaves_de_negocio_nao_sao_redigidas_por_substring
       - test_telefone_internacional_sem_mais_redige_apenas_formato_reconhecido
       - test_numero_ambiguo_de_11_digitos_nao_e_classificado_como_celular
       - test_epoch_coordenada_uuid_e_numero_sem_luhn_sao_preservados
-      - test_telefone_com_parenteses_desbalanceados_e_redigido
-      - test_telefone_malformado_nao_consume_digitos_vizinhos
-      - test_telefone_malformado_nao_consume_digitos_imediatamente_adjacentes
+      - test_telefone_com_parenteses_excedentes_e_redigido
+      - test_telefone_com_oito_parenteses_excedentes_preserva_vizinho_separado
+      - test_telefone_com_oito_parenteses_excedentes_preserva_vizinho_adjacente
 aceite:
   - Todos os testes de aceite listados em etapas são adicionados e falham contra a implementação inicial antes de qualquer alteração de produção no kit.
   - Cada família de credencial listada em P0 desaparece do objeto sanitizado, de cassetes salvas e de mensagens de erro; valores públicos de controle permanecem intactos.

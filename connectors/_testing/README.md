@@ -42,10 +42,12 @@ O cassete sanitizado tem limite de 1 MB em JSON compacto e 2 MB no arquivo forma
 são aplicados à entrada e ao resultado sanitizado antes de manter a resposta, para que substituições
 de marcadores não causem crescimento sem controle. URLs com mais de 512 segmentos de caminho são
 redigidas por inteiro. Telefones internacionais com `+` e separadores são recortados conforme o
-comprimento reconhecido do DDI para não consumir dígitos vizinhos; telefone nacional sem DDI e sem
-DDD só é reconhecido no contexto explícito `ligue`. Parênteses desbalanceados não impedem a redação
-quando o restante corresponde a um número internacional; dígitos excedentes após o comprimento
-permitido pelo DDI permanecem intactos, mesmo quando estão imediatamente adjacentes.
+comprimento reconhecido do DDI para não consumir dígitos vizinhos; o padrão aceita até dez
+caracteres separadores entre dígitos, inclusive um parêntese de fechamento normal, até oito
+excedentes e o espaço seguinte. Parênteses desbalanceados não impedem a redação quando o restante
+corresponde a um número internacional; dígitos excedentes após o comprimento permitido pelo DDI
+permanecem intactos, mesmo quando estão imediatamente adjacentes. Telefone nacional sem DDI e sem
+DDD só é reconhecido no contexto explícito `ligue`.
 salvar(Path(...)) grava um cassete JSON v2; abrir(...) continua aceitando cassetes v1, que recebem
 o contexto legado default. abrir(...) e reproduzir(...) resolvem as chamadas de teste sem rede.
 Cada resposta só pode ser consumida uma vez.
