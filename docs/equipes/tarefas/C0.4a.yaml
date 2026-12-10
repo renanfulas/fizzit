@@ -28,7 +28,7 @@ aceite:
   - core/organizacao/tests/test_rls_catalogo.py::test_sem_view_insegura_matview_ou_security_definer
   - core/organizacao/tests/test_rls_catalogo.py::test_pk_fk_indices_comecam_por_tenant_id
 comandos:
-  - FIZZIT_RODAR_ADIADOS=1 pytest -m banco -rs
+  - pytest -m banco -rs
   - ruff check . && mypy && lint-imports
   - python scripts/check_docs.py --write
 pare_se:

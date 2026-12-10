@@ -23,14 +23,17 @@ Como trabalhar:
 3. Siga a estrutura de connectors/AGENTS.md e as nove regras de todo conector.
    Efeito com resposta perdida vira resultado desconhecido para consulta/reconciliação; não emita
    uma operação nova. Captura de mídia é tarefa prioritária durável após commit do envelope, sem
-   download bloqueando o webhook. Espelho Chatwoot aguarda HumanInbox se a ADR-01 for aceita.
+   download bloqueando o webhook. ADR-96 recusou a ADR-01: Chatwoot é o transporte, sem espelho Meta,
+   `HumanInbox` ou C0.14. PR #40 já alinhou a seção 7 em `main`; X0.4 segue sem execução até R3
+   estar concluída em #16. Valide R3 diretamente no issue, pois contexto não a verifica. Preserve as
+   condições da ADR-96 para timeout, sandbox, isolamento e capacidades não verificadas.
    Instrumente com a API do OpenTelemetry, sem dado pessoal em atributo (ADR-85). No canal da
    equipe, só dado mínimo (ADR-74); o número do operador e o da marca são vínculos distintos
    (ADR-72, ADR-84).
 4. Testes de contrato com fixtures gravadas, sem rede, rodando contra o fake de contracts/fakes/
    e contra o conector. Fixtures nunca com telefone, nome ou endereço reais.
-5. Rode pytest da pasta com FIZZIT_RODAR_ADIADOS=1 (os testes de estrutura estão adiados no CI,
-   ADR-87, mas valem para você), ruff, mypy --strict e lint-imports. Rode python
+5. Rode pytest da pasta normalmente; desde a R2, a ADR-87 está cumprida e toda a suíte roda no CI.
+   Rode também ruff, mypy --strict e lint-imports. Rode python
    scripts/check_docs.py. Abra o PR com o bloco de passagem do AGENTS.md, inclusive a linha
    "Ajuste de prompt sugerido".
 6. Se tocar dinheiro ou webhook, peça revisão do revisor-seguranca da equipe Claude no PR.
@@ -44,8 +47,10 @@ Perfil de spike (X0.1, X0.5 e todo spike):
   check_docs --write). O nome do arquivo é o que o prompt pede (por exemplo docs/spikes/canais.md).
 - Sem conta ou acesso: responda pela documentação ou pelo código-fonte da versão fixada, marque
   "não verificado (fonte: ...)" e nunca invente latência.
-- Cada item da tabela de perguntas tem resposta própria; a decisão da ADR-01 segue a regra do plano
-  e é proposta ao integrador, nunca tomada no spike.
+- Cada pergunta do spike tem resposta própria. A ADR-01 foi recusada pela ADR-96; não proponha
+  espelhamento nem `HumanInbox`. Para X0.6, aguarde o pacote liberar após P0.2, registre método,
+  resultado e limite das perguntas 1–5 e 4b; qualquer "não" reabre ADR-96 e "não verificado" não
+  equivale a aprovação para produção.
 
 Pare e devolva ao líder quando o contrato não oferecer o que o provedor exige (descreva o exemplo
 mínimo) ou quando a tarefa exigir editar pasta da equipe Claude.

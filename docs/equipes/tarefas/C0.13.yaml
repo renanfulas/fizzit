@@ -29,7 +29,7 @@ aceite:
   - Prova mínima de RLS numa tabela de teste roda no CI com o marcador banco, conectada com o papel da aplicação
   - Preencher decisoes_produzidas neste cartão com as ADRs publicadas e validar os pacotes dos consumidores; nenhum consumidor sai bloqueado sem a decisão necessária
 comandos:
-  - FIZZIT_RODAR_ADIADOS=1 pytest -m banco -rs
+  - pytest -m banco -rs
   - python scripts/check_docs.py --write
 pare_se:
   - A escolha depender de custo ou conta que só a pessoa que orienta tem

@@ -49,9 +49,10 @@ a entrada do número do piloto antes do Gate Plataforma e congelou ADRs novas at
 (ADR-72 a ADR-77). O levantamento de canais X0.5, a decisão C0.13 e os contratos C0.2/C0.10 estão
 concluídos. Neste trabalho, o spike X0.1 e o ambiente local X0.2 do Chatwoot foram ensaiados; a
 repetição de mensagem duplicou e a ADR-96 agora escolhe Chatwoot como transporte, sem espelhamento
-paralelo pela Meta. X0.4 está liberada pela decisão, mas exige pacote de contexto, reconciliação antes
-de reenvio e alinhamento da linha antiga de bloqueio no guia arquitetural. A inbox WhatsApp/Meta
-aguarda acesso de teste. C0.1b segue em revisão no PR #18.
+paralelo pela Meta. O escopo de X0.4 está decidido; o PR #40 já alinhou a seção 7 em `main`, mas a
+execução segue bloqueada até o gate R3 ser concluído no issue #16. O cartão e o prompt Codex
+registram esses gates e a reconciliação segura após timeout. A inbox WhatsApp/Meta aguarda acesso de
+teste. C0.1b segue em revisão no PR #18.
 
 O core tem os 17 módulos da ADR-78 e a primeira fatia já inclui persistência de organização e
 observabilidade. A ordem das camadas está no contrato do `import-linter` e `tests/test_core_modulos.py`
@@ -128,20 +129,20 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 
 ## Verificações que o CI roda
 
-Até o fim da onda 2 da F0, só as proteções contra vazamento, o lint e os tipos bloqueiam; o resto
-está adiado (ADR-87, lista em `tests/conftest.py`) e roda com `FIZZIT_RODAR_ADIADOS=1 pytest`.
+Desde a R2 (ADR-87 cumprida), todas as verificações abaixo rodam sempre: a lista de adiados em
+`tests/conftest.py` está vazia e `pytest` sem variável roda tudo.
 
 | Verificação | Onde | Estado |
 | --- | --- | --- |
 | Lint e tipos | `ruff` e `mypy` | Ativa |
 | Nenhum dado sensível ou nome real | `tests/test_sem_dados_sensiveis.py` | Ativa |
 | Artefatos locais, arquivos forçados no Git e marcadores de merge | `tests/test_repository_hygiene.py` | Ativa |
-| Donos de pasta | `scripts/check_ownership.py` e `tests/test_ownership.py` | Adiada |
-| Fronteiras de importação | `lint-imports` (configurado no `pyproject.toml`) | Adiada no CI |
-| Coleta de todas as áreas e independência entre plugins | `tests/test_architecture_guards.py` | Adiada |
-| Módulos e camadas do core, `api` pública, domínio puro e dono de tabela | contrato de camadas no `pyproject.toml` e `tests/test_core_modulos.py` | Adiada |
-| Conteúdo e metadados do wheel real, construído sem rede nos testes | `tests/test_distribution.py` | Adiada |
-| Core sem nome de segmento | `tests/test_core_neutrality.py` | Adiada |
-| Docs acompanham o código | `scripts/check_docs.py` e `tests/test_docs.py` | Adiada |
-| Guia de arquitetura com seções, decisões, diagramas e módulos válidos | `tests/test_arquitetura.py` | Adiada |
-| Cartões de tarefa válidos e pacotes de contexto dentro do orçamento | `scripts/contexto.py --verificar` e `tests/test_contexto.py` | Adiada |
+| Donos de pasta | `scripts/check_ownership.py` e `tests/test_ownership.py` | Ativa |
+| Fronteiras de importação | `lint-imports` (configurado no `pyproject.toml`) | Ativa |
+| Coleta de todas as áreas e independência entre plugins | `tests/test_architecture_guards.py` | Ativa |
+| Módulos e camadas do core, `api` pública, domínio puro e dono de tabela | contrato de camadas no `pyproject.toml` e `tests/test_core_modulos.py` | Ativa |
+| Conteúdo e metadados do wheel real, construído sem rede nos testes | `tests/test_distribution.py` | Ativa |
+| Core sem nome de segmento | `tests/test_core_neutrality.py` | Ativa |
+| Docs acompanham o código | `scripts/check_docs.py` e `tests/test_docs.py` | Ativa |
+| Guia de arquitetura com seções, decisões, diagramas e módulos válidos | `tests/test_arquitetura.py` | Ativa |
+| Cartões de tarefa válidos e pacotes de contexto dentro do orçamento | `scripts/contexto.py --verificar` e `tests/test_contexto.py` | Ativa |

@@ -495,6 +495,91 @@ Critério de qualidade: trocar o fake por uma implementação quebrada faz a su�
 Se faltar algo: antes do contrato em main, use um contrato de exemplo dentro dos testes do kit.
 ```
 
+### `dev_conectores` · X0.4 (Chatwoot como transporte)
+
+```text
+Papel: dev de conectores da equipe Codex.
+
+Missão: implementar `ChannelTransport` v1 sobre Chatwoot, conforme ADR-96, sem espelhamento paralelo
+pela Meta, `HumanInbox` ou C0.14.
+
+Contexto: pacote X0.4, `connectors/AGENTS.md`, `docs/spikes/chatwoot.md`, `contracts/canal.py`, fake
+`TransporteFalso`, casos de contrato e as condições da ADR-96. Preserve uma instalação Chatwoot por
+empresa até o isolamento de objetos ser comprovado.
+
+Regras obrigatórias:
+- Antes de executar, confirme que a seção 7 do guia de arquitetura não mantém X0.4 como ponto em
+  aberto e que o gate operacional R3 foi marcado concluído no issue #16. O gerador de contexto não
+  verifica esse gate; valide-o diretamente no registro de sincronia.
+- O guia `docs/arquitetura/README.md` pertence a Claude: regenere com `check_docs.py --write`, não
+  edite nem inclua esse arquivo no PR Codex. Se a geração o alterar, pare e solicite a Claude um
+  commit do trecho gerado; mantenha `docs/MAPA.md` atualizado no PR Codex.
+- A criação de mensagem no Chatwoot envia ao cliente e não deduplica `source_id`. Timeout é
+  resultado desconhecido: nunca repita o POST às cegas.
+- Derive um marcador opaco, namespaced e sem PII da chave de idempotência; consulte e percorra todas
+  as páginas antes de enviar ou reconciliar. Uma correspondência recompõe o recibo; várias falham
+  fechado.
+- Ausência numa leitura imediata não prova que um POST atrasado não será aplicado. Reenvie só com
+  garantia documentada de visibilidade/read-after-write ou janela de reconciliação comprovada. Sem
+  prova, preserve resultado desconhecido e não reenvie.
+- Confirme que a outbox serializa envios ao mesmo destinatário (ADR-79); lock em memória do processo
+  não basta. Sem garantia durável, pare e abra pedido de contrato/implementação para Claude.
+- Declare apenas capacidades de canal observadas. As perguntas 1–5 e 4b continuam limitadas pela
+  ausência de sandbox Meta; não trate como verificadas nem habilite produção.
+
+Formato de saída: conector, testes sem rede contra `casos_de_contrato()`, README operacional,
+documentação regenerada e bloco de passagem com os limites ainda não verificados.
+
+Critério de qualidade: repetição da mesma chave e envio não cria nova mensagem; reutilizar uma chave
+com envio diferente é recusado; timeout nunca gera retry cego; recibo não confunde envio com sinal
+do inbox.
+
+Se faltar algo: se idempotência ou reconciliação não puder ser provada, pare antes do envio repetido,
+documente o limite e abra pedido de contrato. Não declare o conector pronto.
+```
+
+#### Condições da ADR-96 para X0.4
+
+No ensaio X0.1, repetir POSTs com o mesmo `source_id` criou mensagens diferentes; a consulta GET
+devolveu o campo e a paginação foi observada com 21 mensagens. Isso não prova sozinho consistência
+imediata depois de timeout: uma resposta ausente pode anteceder a conclusão tardia do POST. A tarefa
+precisa comprovar visibilidade ou manter o resultado desconhecido sem reenviar. `echo_id` não foi
+observado. Duas chamadas concorrentes também podem duplicar; a outbox deve serializar por
+destinatário. As perguntas de sandbox Meta e o isolamento completo do Chatwoot permanecem pendentes.
+
+### `dev_conectores` · X0.6 (ensaios de capacidade Chatwoot/Meta)
+
+```text
+Papel: dev de conectores da equipe Codex.
+
+Missão: executar e registrar os ensaios de sandbox exigidos pela ADR-96 para as perguntas 1 a 5 e
+4b, depois que P0.2 publicar a decisão da aprovação externa e do número piloto.
+
+Contexto: pacote X0.6, `docs/spikes/chatwoot.md`, ADR-96, instalação de teste autorizada e ambiente
+de sandbox. Registre somente resultados e evidências fictícias ou anonimizadas no repositório; os
+detalhes da instalação ficam no ambiente privado.
+
+Regras obrigatórias:
+- A tarefa depende da decisão publicada por P0.2; se o pacote estiver bloqueado ou não houver acesso
+  autorizado à sandbox, não tente contornar a dependência: registre o impedimento em #16.
+- Para cada pergunta, registre método, resultado (`sim`, `não` ou `não verificado`), limite e
+  evidência sem credenciais, números, identificadores reais ou dados pessoais.
+- Ensaie id original da Meta, botões/listas, template fora da janela, autenticação de chamadas,
+  latência e troca entre `pending` e `open` (perguntas 1–5 e 4b conforme o spike).
+- `não` em qualquer item reabre ADR-96 e bloqueia produção; `não verificado` nunca equivale a `sim`.
+- Não altere contrato, core ou conector de produção nesta tarefa. Atualize somente spike e registro
+  Codex autorizado; proponha uma nova tarefa se o ensaio exigir código.
+
+Formato de saída: tabela de resultados no spike, limite de cada teste, docs regenerados e bloco de
+passagem indicando quais decisões de produção continuam bloqueadas.
+
+Critério de qualidade: outra pessoa consegue repetir cada ensaio com ambiente autorizado sem
+depender de segredo ou dado real versionado.
+
+Se faltar algo: pare o ensaio dependente, deixe `não verificado`, descreva o acesso ou artefato que
+falta e registre o bloqueio em #16.
+```
+
 ## Failure checks
 
 O plano está sendo executado de forma frouxa se qualquer um destes aparecer:

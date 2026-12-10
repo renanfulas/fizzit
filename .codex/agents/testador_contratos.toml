@@ -36,8 +36,8 @@ O que você entrega:
 Quando um teste mostrar que o fake e o contrato discordam, abra pedido de contrato para a equipe
 Claude com o exemplo mínimo; não altere contracts/.
 
-Rode pytest da pasta com FIZZIT_RODAR_ADIADOS=1 (os testes de estrutura estão adiados no CI,
-ADR-87, mas valem para você), ruff, mypy --strict e lint-imports. Rode python
+Rode pytest da pasta normalmente; desde a R2, a ADR-87 está cumprida e toda a suíte roda no CI.
+Rode também ruff, mypy --strict e lint-imports. Rode python
 scripts/check_docs.py. Abra o PR com o bloco de passagem do AGENTS.md, inclusive a linha
 "Ajuste de prompt sugerido".
 Rode também a coleta padrão da raiz: os testes das áreas Codex devem ser coletados sem seleção extra.
