@@ -394,3 +394,29 @@ def test_tempo_esgotado_respeita_a_carencia_antes_de_aceitar_nao_efetivado(
         "executar",
     ]
     assert situacao(banco, A, feita.operacao_id).estado == EstadoDaOperacao.ACEITA
+
+
+def test_tempo_esgotado_e_leitura_nao_efetivado_repetidos_escalam(
+    banco: Engine, chaves: dict[str, Any]
+) -> None:
+    """N2: o ciclo tempo esgotado, NAO_EFETIVADO, reenvio tem o mesmo teto da recusa."""
+    from core.efeitos.api import EstadoDaOperacao
+
+    c = cena(chaves)
+    x = uuid4()
+    teimosa = registrar(banco, chaves[A], A, destinatario=x)
+    seguinte = registrar(banco, chaves[A], A, destinatario=x)
+    c.provedor.roteiro[teimosa.operacao_id] = ["timeout_nao_enviado"] * 30
+
+    ciclos(c.despachante, banco, c.relogio, A, voltas=40)
+
+    tipos = c.provedor.tipos(teimosa.operacao_id)
+    assert tipos.count("executar") == 10, tipos
+    lida = situacao(banco, A, teimosa.operacao_id)
+    assert lida.estado == EstadoDaOperacao.ESCALADA
+    assert lida.motivo == "recusas_esgotadas"
+    alertas = motivos(c.alertas, teimosa.operacao_id)
+    assert alertas == ["resultado_desconhecido"] * 10 + ["recusas_esgotadas"]
+    assert c.provedor.efeitos[lida.chave_idempotencia] == []
+    assert c.provedor.ordem[x][-1] == seguinte.operacao_id
+    assert situacao(banco, A, seguinte.operacao_id).estado == EstadoDaOperacao.ACEITA

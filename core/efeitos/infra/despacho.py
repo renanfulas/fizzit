@@ -542,7 +542,7 @@ class Despachante:
                 self._gravar(tx, linha, EstadoDaOperacao.FALHOU, motivo=motivo)
                 alertas.append(self._alerta(MotivoDoAlerta.RECUSADO, conta, linha))
             elif tipo is TipoDeDesfecho.RECUSADO:
-                self._recusa_transitoria(tx, conta, linha, agora, alertas)
+                self._tentar_de_novo(tx, conta, linha, agora, espera, alertas)
             else:
                 # Tempo esgotado: o envio pode ainda chegar ao provedor; `NAO_EFETIVADO` lido antes
                 # da carência vale como indeterminado, como no envio em voo vencido.
@@ -560,7 +560,9 @@ class Despachante:
         elif tipo is TipoDeDesfecho.NAO_EFETIVADO and (
             linha.carencia_ate is None or agora >= linha.carencia_ate
         ):
-            self._gravar(tx, linha, EstadoDaOperacao.PENDENTE, proxima_em=agora)
+            # Nada saiu: reenvia com a mesma chave, contando no mesmo teto da recusa transitória
+            # (o ciclo tempo esgotado, leitura NAO_EFETIVADO, reenvio não pode repetir sem fim).
+            self._tentar_de_novo(tx, conta, linha, agora, agora, alertas)
         else:
             self._gravar(
                 tx,
@@ -571,12 +573,19 @@ class Despachante:
             )
         self._emitir(alertas)
 
-    def _recusa_transitoria(
-        self, tx: Connection, conta: str, linha: Any, agora: datetime, alertas: list[Alerta]
+    def _tentar_de_novo(
+        self,
+        tx: Connection,
+        conta: str,
+        linha: Any,
+        agora: datetime,
+        proxima_em: datetime,
+        alertas: list[Alerta],
     ) -> None:
-        # Nada saiu; a mesma operação, com a mesma chave, segura a fila e volta depois da espera,
-        # conferindo as precondições de novo. Repetida demais (em número ou em tempo), escala com
-        # alerta e a fila segue: recusa transitória não pode segurar o destinatário para sempre.
+        # Nada saiu (recusa transitória ou leitura NAO_EFETIVADO): a mesma operação, com a mesma
+        # chave, segura a fila e volta em `proxima_em`, conferindo as precondições de novo.
+        # Repetida demais (em número ou em tempo), escala com alerta e a fila segue: não pode
+        # segurar o destinatário para sempre.
         recusas = int(linha.recusas) + 1
         primeira = linha.primeira_recusa_em or agora
         prazo = self._limites.prazo_de_recusas or self._limites.prazo_de_reconciliacao
@@ -586,7 +595,7 @@ class Despachante:
             linha,
             EstadoDaOperacao.ESCALADA if esgotou else EstadoDaOperacao.PENDENTE,
             motivo="recusas_esgotadas" if esgotou else None,
-            proxima_em=None if esgotou else agora + self._limites.espera,
+            proxima_em=None if esgotou else proxima_em,
             prazo=agora if esgotou else None,
         )
         tx.execute(
