@@ -71,7 +71,7 @@ PADROES: dict[str, re.Pattern[str]] = {
         r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}"
     ),
     "chave live de pagamento": re.compile(r"(?<![A-Za-z0-9_])[sp]k_live_[A-Za-z0-9]{10,}"),
-    "WAMID real": re.compile(r"\bwamid\.[A-Za-z0-9+/=_-]{24,}", re.IGNORECASE),
+    "WAMID real": re.compile(r"(?<![A-Za-z0-9])wamid\.[A-Za-z0-9+/=_-]{24,}", re.IGNORECASE),
     "link privado de artefato": re.compile(r"claude\.ai/(code/)?artifact/", re.IGNORECASE),
     "caminho de máquina": re.compile(r"\b[A-Za-z]:[\\/]\w|/home/\w+/|/Users/\w+/"),
     "chave privada": re.compile(
@@ -445,3 +445,21 @@ def test_wamid_sintetico_e_permitido(tmp_path: Path, sintetico: str) -> None:
     preparar_repo(tmp_path)
     (tmp_path / "exemplo.txt").write_text(f"id {sintetico}\n", encoding="utf-8")
     assert achados(tmp_path) == []
+
+
+@pytest.mark.parametrize("prefixo", ["WAMID.", "wamid."], ids=["maiusculas", "minusculas"])
+@pytest.mark.parametrize(
+    "corpo", ["HBgL" + "A" * 36, "HBgL" + "-_" * 18], ids=["base64", "base64url"]
+)
+def test_wamid_real_barrado_em_maiusculas_e_base64url(
+    tmp_path: Path, prefixo: str, corpo: str
+) -> None:
+    preparar_repo(tmp_path)
+    (tmp_path / "exemplo.txt").write_text(f"id {prefixo}{corpo}\n", encoding="utf-8")
+    assert achados(tmp_path) == ["exemplo.txt:1: WAMID real"]
+
+
+def test_wamid_colado_a_underscore_e_barrado(tmp_path: Path) -> None:
+    preparar_repo(tmp_path)
+    (tmp_path / "exemplo.txt").write_text("msg_wamid." + "HBgL" + "A" * 36 + "\n", encoding="utf-8")
+    assert achados(tmp_path) == ["exemplo.txt:1: WAMID real"]

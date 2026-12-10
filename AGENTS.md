@@ -169,8 +169,8 @@ parceiro ou pessoa:
   estruturado de payload nunca passam (telefone estrangeiro e id numérico ainda podem ter forma de
   cartão). Busca por telefone, e-mail ou documento usa índice cego com chave por conta
   (`indice_cego`), nunca o valor em claro nem `LIKE` (ADR-95).
-  O WAMID da Meta embute o telefone: fica inteiro no banco (idempotência), mas em log, trace e
-  aprendizado só entra o índice cego, e fixture usa id sintético (ADR-98).
+  O WAMID da Meta embute o telefone: é dado pessoal, cifrado com a chave da conta e deduplicado por
+  índice cego; em log, trace e aprendizado nunca entra cru, e fixture usa id sintético (ADR-98).
 - Teste que precisa de banco leva o marcador `banco` e roda contra Postgres real no CI (ADR-83).
 - Testes de estrutura e de docs rodam sempre (lista de adiados vazia desde a R2, ADR-87).
 - Toda regra nova entra com o teste dela no mesmo commit. Todo comportamento do agente entra com um
