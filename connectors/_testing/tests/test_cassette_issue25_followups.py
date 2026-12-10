@@ -312,6 +312,81 @@ def test_pan_em_qualquer_escalar_preservado_falha_fechado(payload: object) -> No
 
 
 @pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param(lambda wamid: {"id": wamid}, id="id"),
+        pytest.param(lambda wamid: {"context": {"id": wamid}}, id="context-id"),
+        pytest.param(lambda wamid: {"statuses": [{"id": wamid}]}, id="statuses-id"),
+        pytest.param(lambda wamid: {"idempotency_key": wamid}, id="idempotency-key"),
+    ],
+)
+def test_wamid_real_em_escalar_preservado_falha_fechado(payload: object) -> None:
+    wamid = "WAMID." + "A" * 24
+    estrutura = payload(wamid)  # type: ignore[operator]
+
+    with pytest.raises(ValueError, match="cassete contém WAMID real em campo preservado") as erro:
+        sanitizar(estrutura)
+
+    assert wamid not in str(erro.value)
+
+
+def test_registrar_recusa_wamid_real_sem_reter_resposta_ou_impressao() -> None:
+    wamid = "wamid." + "A" * 24
+    cassete = CasseteHTTP()
+
+    with pytest.raises(ValueError, match="cassete contém WAMID real em campo preservado") as erro:
+        cassete.registrar(
+            contexto="teste-publico",
+            metodo="POST",
+            url="https://example.test/v1/messages",
+            corpo_requisicao={},
+            status=200,
+            cabecalhos={},
+            corpo_resposta={"id": wamid},
+        )
+
+    assert wamid not in str(erro.value)
+    assert cassete._respostas == []
+    assert cassete._impressao_requisicoes == []
+
+
+def test_wamid_sintetico_curto_continua_preservado() -> None:
+    wamid = "wamid.ficticio-0001"
+    payload = {"id": wamid, "context": {"id": wamid}}
+
+    assert sanitizar(payload) == payload
+
+
+def test_abrir_fixture_com_wamid_real_falha_sem_eco(tmp_path: Path) -> None:
+    wamid = "wamid." + "A" * 24
+    caminho = tmp_path / "wamid-real.json"
+    caminho.write_text(
+        json.dumps(
+            {
+                "versao": CasseteHTTP.VERSAO,
+                "respostas": [
+                    {
+                        "contexto": "teste-publico",
+                        "metodo": "GET",
+                        "url": "https://example.test/v1/messages",
+                        "corpo_requisicao": None,
+                        "status": 200,
+                        "cabecalhos": {},
+                        "corpo_resposta": {"id": wamid},
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="cassete contém WAMID real em campo preservado") as erro:
+        CasseteHTTP.abrir(caminho)
+
+    assert wamid not in str(erro.value)
+
+
+@pytest.mark.parametrize(
     ("iin", "comprimento"), [("4", 16), ("51", 16), ("34", 15), ("6011", 16)]
 )
 def test_pan_luhn_nas_faixas_iin_aprovadas_falha_em_campo_preservado(

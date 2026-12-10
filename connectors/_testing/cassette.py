@@ -289,6 +289,9 @@ _TOKENS_SECRET = re.compile(
     re.IGNORECASE,
 )
 _WAMID = re.compile(r"(?i)(?<!\w)wamid\.[A-Za-z0-9._~+/\-]{8,}={0,2}")
+_WAMID_REAL_EM_CAMPO_PRESERVADO = re.compile(
+    r"(?i)(?<![A-Za-z0-9])wamid\.[A-Za-z0-9+/_=-]{24,}"
+)
 _SEGMENTOS_URL_RESTRITOS = frozenset({"auth", "contact", "user", "tenant", "inbox"})
 _SEGMENTOS_URL_PUBLICOS = frozenset(
     {
@@ -482,10 +485,11 @@ def _rejeitar_pan_em_campo_estruturado(
     preservado_replay: bool = False,
     nivel: int = 0,
 ) -> None:
-    """Falha fechado se um PAN aparece num campo estrutural sem semântica de texto.
+    """Falha fechado para PANs estruturados e WAMIDs reais preservados.
 
     PANs textuais são redigidos; campos estruturados com PAN falham fechado, inclusive
-    escalares preservados para replay.
+    escalares preservados para replay. WAMID só é rejeitado nos escalares preservados, pois
+    os demais campos passam pela sanitização textual.
     """
     if nivel > _PROFUNDIDADE_MAXIMA_JSON:
         return
@@ -518,6 +522,12 @@ def _rejeitar_pan_em_campo_estruturado(
         return
     if isinstance(valor, str) and contem_cartao(valor):
         raise ValueError("cassete contém PAN em campo estruturado")
+    if (
+        isinstance(valor, str)
+        and preservado_replay
+        and _WAMID_REAL_EM_CAMPO_PRESERVADO.search(valor)
+    ):
+        raise ValueError("cassete contém WAMID real em campo preservado")
     if (
         isinstance(valor, int)
         and not isinstance(valor, bool)
