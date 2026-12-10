@@ -173,3 +173,49 @@ def test_recusada_nunca_200() -> None:
 
     for motivo in get_args(MotivoDeRecusa):
         assert codigo_http(Recusada(motivo)) != 200
+
+
+def _cadeia(erro: BaseException) -> list[BaseException]:
+    vistas: list[BaseException] = []
+    atual: BaseException | None = erro
+    while atual is not None and atual not in vistas:
+        vistas.append(atual)
+        atual = atual.__cause__ or atual.__context__
+    return vistas
+
+
+@pytest.mark.parametrize("campo", ["texto", "remetente"])
+def test_surrogate_isolado_recusado_sem_o_valor_na_excecao(campo: str) -> None:
+    valor = "MARCADOR-SURROGATE-" + "\ud83d"
+    campos: dict[str, Any] = {
+        "conversa": "conversa-0001",
+        "remetente": "remetente-0001",
+        "id_mensagem": wamid_sintetico("surrogate-0001"),
+        "texto": "Cliente Teste",
+    }
+    campos[campo] = valor
+    with pytest.raises(MensagemInvalida) as erro:
+        MensagemRecebida(**campos)
+    for excecao in _cadeia(erro.value):
+        assert not isinstance(excecao, UnicodeError)
+        assert "MARCADOR-SURROGATE" not in repr(excecao) + str(excecao) + repr(excecao.args)
+
+
+@pytest.mark.banco
+@pytest.mark.parametrize("campo", ["texto", "remetente"])
+def test_surrogate_isolado_no_json_nao_grava_nem_vaza(
+    banco_ingress: Engine, engine_admin: Engine, chaves: dict[str, Any], campo: str
+) -> None:
+    import json
+
+    ingress = montar(chaves)
+    dados = json.loads(corpo())
+    dados[campo] = "MARCADOR-SURROGATE-" + "\ud83d"
+    conteudo = json.dumps(dados).encode()  # o JSON escapa o surrogate: chega como \\ud83d
+    with pytest.raises(MensagemInvalida) as erro:
+        receber(banco_ingress, ingress, requisicao("evento-surrogate", conteudo))
+    for excecao in _cadeia(erro.value):
+        assert not isinstance(excecao, UnicodeError)
+        assert "MARCADOR-SURROGATE" not in repr(excecao) + str(excecao) + repr(excecao.args)
+    assert contar(engine_admin, "entrada_evento") == 0
+    assert contar(engine_admin, "entrada_envelope") == 0

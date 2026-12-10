@@ -37,6 +37,19 @@ class MensagemInvalida(ValueError):
     """O interpretador devolveu mensagem fora do formato; nada é gravado. Sem eco do valor."""
 
 
+def _codifica_em_utf8(valor: str) -> bool:
+    """`False` se o texto não codifica em UTF-8 (surrogate isolado, por exemplo).
+
+    A `UnicodeEncodeError` carrega o texto inteiro (`objeto.object`): é descartada aqui, e quem
+    chama levanta `MensagemInvalida` fora do `except`, sem `__context__` com o valor.
+    """
+    try:
+        valor.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _id_externo(nome: str, valor: object, maximo: int) -> None:
     if type(valor) is not str or not 1 <= len(valor) <= maximo or not _ID_EXTERNO.fullmatch(valor):
         raise MensagemInvalida(f"{nome} fora do formato")
@@ -65,11 +78,17 @@ class MensagemRecebida:
 
     def __post_init__(self) -> None:
         _id_externo("conversa", self.conversa, MAXIMO_ID_DA_CONVERSA)
-        if type(self.remetente) is not str or not 1 <= len(self.remetente) <= MAXIMO_REMETENTE:
+        if (
+            type(self.remetente) is not str
+            or not 1 <= len(self.remetente) <= MAXIMO_REMETENTE
+            or not _codifica_em_utf8(self.remetente)
+        ):
             raise MensagemInvalida("remetente fora do formato")
         _id_externo("id_mensagem", self.id_mensagem, MAXIMO_ID_DA_MENSAGEM)
-        if self.texto is not None and type(self.texto) is not str:
-            raise MensagemInvalida("texto precisa ser str ou None")
+        if self.texto is not None and (
+            type(self.texto) is not str or not _codifica_em_utf8(self.texto)
+        ):
+            raise MensagemInvalida("texto precisa ser str em UTF-8 ou None")
         if type(self.midias) is not tuple or len(self.midias) > MAXIMO_MIDIAS:
             raise MensagemInvalida("midias precisa ser tupla dentro do limite")
         for midia in self.midias:
