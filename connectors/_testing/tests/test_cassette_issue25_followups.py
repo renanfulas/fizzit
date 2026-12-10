@@ -223,12 +223,14 @@ def test_telefone_ddi_1_preserva_sufixo_adjacente_acima_do_teto_de_digitos(
     assert sanitizar(texto) == "<redigido>" + sufixo
 
 
-def test_telefone_ddi_1_mais_nove_digitos_adjuntos_formam_identificador_de_vinte() -> None:
+def test_pan_sobreposto_de_dezenove_digitos_prevalece_sobre_corrida_de_vinte() -> None:
     sufixo = "000000008"
     texto = "+1 (415) 555-2671" + sufixo
+    digitos = "".join(caractere for caractere in texto if caractere.isdigit())
 
     assert not contem_cartao(texto)
-    assert sanitizar(texto) == "<redigido>" + sufixo
+    assert contem_cartao(digitos[1:])
+    assert sanitizar(texto) == "<redigido>"
 
 
 def test_pan_no_sufixo_telefone_adjacente_ainda_e_redigido() -> None:

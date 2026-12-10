@@ -568,9 +568,7 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
 
     def _substituir_telefone_internacional(encontro: re.Match[str]) -> str:
         if texto_livre:
-            fim_pan = _fim_pan_sobreposto_ao_telefone(
-                encontro.group(0), encontro.group("continuação")
-            )
+            fim_pan = _fim_pan_sobreposto_ao_telefone(encontro.group(0))
             candidato_com_sufixo = encontro.group(0)
             if fim_pan is not None:
                 return "<redigido>" + candidato_com_sufixo[fim_pan:]
@@ -650,15 +648,14 @@ def _faixa_telefone_por_ddi(digitos: str) -> tuple[int, int]:
     )
 
 
-def _fim_pan_sobreposto_ao_telefone(candidato: str, continuação: str) -> int | None:
+def _fim_pan_sobreposto_ao_telefone(candidato: str) -> int | None:
     """Retorna o fim do PAN que começa no telefone e avança sobre dígitos vizinhos."""
-    if len(continuação) >= 20 or len(re.sub(r"\D", "", candidato)) >= 20:
-        return None
-    posicoes_digitos = [
-        indice
-        for indice, caractere in enumerate(candidato)
-        if caractere.isascii() and caractere.isdigit()
-    ]
+    posicoes_digitos: list[int] = []
+    for indice, caractere in enumerate(candidato):
+        if caractere.isascii() and caractere.isdigit():
+            posicoes_digitos.append(indice)
+            if len(posicoes_digitos) == 34:
+                break
     digitos = "".join(candidato[indice] for indice in posicoes_digitos)
     corte_telefone = _faixa_telefone_por_ddi(digitos)[1]
     for inicio in range(min(corte_telefone, len(digitos))):
