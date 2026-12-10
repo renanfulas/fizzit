@@ -123,8 +123,15 @@ ficam em claro: só ids opacos e códigos, nunca dado do cliente (docstring de `
   `chave_indisponivel` até um operador agir.
 - **Prazo em voo depende do provedor (A2):** o despachante não chama a rede depois do prazo, mas
   só o tempo-limite do provedor impede que uma chamada já iniciada termine depois dele.
-- **Achados baixos B1, B4 e B5 da revisão de segurança da C0.4d:** registrados aqui como
-  pendências por pedido do integrador; o texto deles não chegou a quem implementou, então a
-  descrição fica com o parecer do `revisor-seguranca`.
+- **`id_externo` em claro (B1):** a coluna `efeitos_operacao.id_externo` guarda o id inteiro, com classe
+  `pessoal` (pode ser um WAMID, ADR-97 e ADR-98), e não tem índice nem busca. Fica fora de `repr`, alerta,
+  span e mensagem de erro. Pendência: cifrar com a chave da conta, e usar índice cego (ADR-95) se um dia
+  servir para correlacionar status de webhook. Exportação e exclusão por conta (ADR-39, ADR-60) dessa
+  coluna e da carga ainda não têm caminho.
+- **Privilégios do papel da aplicação (B4):** `fizzit_app` tem UPDATE e DELETE em todas as tabelas
+  `efeitos_*` (padrão do `core/conftest.py`), e poderia apagar histórico de operações e de uso ou a
+  trava. Fecha com os GRANTs mínimos da issue #46.
+- **Quem libera a trava (B5):** `travar_efeitos` e `liberar_efeitos` não têm autorização própria; ela
+  fica na camada acima, com o crachá (ADR-47), e precisa de teste quando o comando existir.
 - Políticas de cobrança, preparo e despacho (F2/F3, ADR-90) não estão aqui: o conferente do dono
   do agregado decide as precondições. Nenhum worker do `bootstrap/` liga o despachante ainda.
