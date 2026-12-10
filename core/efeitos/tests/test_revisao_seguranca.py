@@ -11,6 +11,7 @@
   `bloqueada` são listáveis.
 - M2: exceção do conferente (inclusive erro de SQL dentro dele) não trava a conta: a operação não
   é admitida nem barrada, recua com alerta e as outras filas seguem.
+- M3: operações que ainda esperam não ocupam o lote e não escondem as que podem sair.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from core.efeitos.tests.apoio import (
     Relogio,
     admitir,
     cena,
+    ciclo,
     ciclos,
     concluir,
     gravar_estado,
@@ -312,3 +314,31 @@ def test_falha_do_conferente_nao_trava_a_conta(banco: Engine, chaves: dict[str, 
     conferente.falhar.clear()
     ciclos(c.despachante, banco, c.relogio, A, voltas=3)
     assert c.provedor.ordem[x] == [problema.operacao_id, atras.operacao_id]
+
+
+def test_operacoes_em_espera_nao_ocupam_o_lote(banco: Engine, chaves: dict[str, Any]) -> None:
+    from core.efeitos.api import Despachante, EstadoDaOperacao, LimitesDoDespacho
+
+    c = cena(chaves)
+    pequeno = Despachante(
+        provedor=c.provedor,
+        conferente=c.conferente,
+        chaves=lambda conta: chaves[conta],
+        alertar=c.alertas.append,
+        relogio=c.relogio,
+        limites=LimitesDoDespacho(
+            em_voo=EM_VOO, espera=ESPERA, prazo_de_reconciliacao=EM_VOO * 30, lote=2
+        ),
+    )
+    esperando = [registrar(banco, chaves[A], A, destinatario=None) for _ in range(3)]
+    for feita in esperando:
+        c.provedor.roteiro[feita.operacao_id] = ["erro_transitorio"]
+    ciclo(pequeno, banco, A)
+    ciclo(pequeno, banco, A)  # o lote de 2 só pega duas por volta
+    for feita in esperando:
+        assert situacao(banco, A, feita.operacao_id).estado == EstadoDaOperacao.PENDENTE
+    pronta = registrar(banco, chaves[A], A, destinatario=None)
+
+    # Mesmo instante: as três esperam a recusa transitória; a nova sai.
+    assert [t.operacao_id for t in ciclo(pequeno, banco, A)] == [pronta.operacao_id]
+    assert situacao(banco, A, pronta.operacao_id).estado == EstadoDaOperacao.ACEITA

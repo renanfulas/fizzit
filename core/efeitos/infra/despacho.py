@@ -99,6 +99,13 @@ _LINHA = (
     "em_voo_ate, proxima_em, carga_cifrada"
 )
 
+# Pode sair agora: sem tentativa em voo, espera cumprida, e envio só se a conta não está travada
+# (a leitura de reconciliação segue durante a trava). `_elegivel` repete a regra em Python.
+_ELEGIVEL = (
+    "tentativa_id IS NULL AND (proxima_em IS NULL OR proxima_em <= :agora) "
+    "AND (estado = 'desconhecida' OR (estado = 'pendente' AND NOT :travada))"
+)
+
 
 class _Abortar(Exception):
     """A chave da conta não abre o que ela cifrou: a volta para sem mudar operação."""
@@ -198,7 +205,7 @@ class Despachante:
         self._escalar(tx, conta, agora, volta.alertas)
         travada = efeitos_travados(tx)
         tentativas: list[Tentativa] = []
-        candidatas = self._cabecas(tx)
+        candidatas = self._cabecas(tx, agora, travada)
         try:
             while candidatas and len(tentativas) < self._limites.lote:
                 linha = candidatas.pop(0)
@@ -263,22 +270,26 @@ class Despachante:
         for linha in sorted(escaladas, key=lambda e: e.id):
             alertas.append(self._alerta(MotivoDoAlerta.PRAZO_DE_RECONCILIACAO, conta, linha))
 
-    def _cabecas(self, tx: Connection) -> list[Any]:
+    def _cabecas(self, tx: Connection, agora: datetime, travada: bool) -> list[Any]:
         # A cabeça de cada destinatário é a operação de menor sequência ainda não terminada; as
-        # sem destinatário são independentes.
+        # sem destinatário são independentes. A elegibilidade é filtrada no SQL, antes do LIMIT:
+        # operações que esperam não podem ocupar o lote e esconder as que já podem sair.
+        parametros = {"agora": agora, "travada": travada, "lote": self._limites.lote}
         com_destino = tx.execute(
             text(
-                f"SELECT DISTINCT ON (destinatario) {_LINHA} FROM {TABELA} "
+                f"SELECT * FROM (SELECT DISTINCT ON (destinatario) {_LINHA} FROM {TABELA} "
                 f"WHERE destinatario IS NOT NULL AND estado IN {_ATIVOS} "
-                "ORDER BY destinatario, sequencia"
-            )
+                f"ORDER BY destinatario, sequencia) cabeca WHERE {_ELEGIVEL} "
+                "ORDER BY id LIMIT :lote"
+            ),
+            parametros,
         ).all()
         sem_destino = tx.execute(
             text(
                 f"SELECT {_LINHA} FROM {TABELA} WHERE destinatario IS NULL "
-                f"AND estado IN {_ATIVOS} ORDER BY id LIMIT :lote"
+                f"AND estado IN {_ATIVOS} AND {_ELEGIVEL} ORDER BY id LIMIT :lote"
             ),
-            {"lote": self._limites.lote},
+            parametros,
         ).all()
         return sorted([*com_destino, *sem_destino], key=lambda linha: linha.id)
 
