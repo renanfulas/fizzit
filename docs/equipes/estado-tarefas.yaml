@@ -44,6 +44,12 @@ tarefas:
     evidencias:
       - "PR #37 integrado em ce6988c4: cifra por conta, índice cego, contatos e credencial no escopo dono (b5fed43)"
       - "commit 9932ba1 na main: achados da revisão de segurança fechados; PR #45 integrado em 7a3c17e2"
+  C0.4d:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #62 integrado: operações, outbox e despacho por classe (core/efeitos), com os testes de aceite do PR #48; três passadas do revisor-seguranca"
+      - "migrations/core/202612101000_claude_efeitos_outbox.sql na main; pendências M1 (issue #63), B1, B4 e B5 registradas em core/efeitos/README.md"
   C0.4c:
     estado: concluida
     equipe: claude
