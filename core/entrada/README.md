@@ -91,6 +91,10 @@ Decisões desta tarefa (regra mais segura):
   (retenção ADR-49 pendente, como a de `core.entrada_evento`).
 - **Ordem de admissão:** `admitido_em` (`clock_timestamp()` do banco, um relógio para todos os
   processos) e o id; sem sequência, para não exigir privilégio novo do papel da aplicação.
+  "Em ordem" vale entre envelopes **já confirmados** (revisão B6): `admitido_em` é o instante da
+  gravação, não do commit. Duas admissões concorrentes da mesma conversa podem confirmar fora da
+  ordem de `admitido_em`; se o worker reivindicar entre os dois commits, o envelope mais antigo que
+  confirmou depois entra no turno seguinte. Ordem estrita de chegada não é prometida.
 - Segunda barreira contra envelope duplicado: `UNIQUE (tenant_id, namespace, id_evento)`.
 
 ## Premissas do autenticador
