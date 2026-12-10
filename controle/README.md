@@ -28,5 +28,7 @@ Toda coluna com `classe:interna` (classes de `contracts.rotas.CLASSES_DO_DIRETOR
 
 ## Testes
 
-`controle/tests/conftest.py` provisiona o schema `controle` e os papéis no Postgres de teste (banco
-terminado em `_test`, mesmas variáveis do core) e dá a cada diretório um engine com uma conexão.
+`controle/tests/conftest.py` provisiona o schema `controle` no banco isolado da execução (fixture
+`banco_isolado` do `conftest.py` da raiz, que cria os papéis globais; mesmas variáveis do core,
+banco terminado em `_test`) e dá a cada diretório um engine com uma conexão. Execução paralela e
+varredura de órfãos: seção "Testes" de `core/base/README.md`.

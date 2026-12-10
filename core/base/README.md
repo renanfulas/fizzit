@@ -140,13 +140,52 @@ coluna reprova; a migration que criar tabela particionada comenta as colunas de 
 ## Testes
 
 Os testes `banco` usam `FIZZIT_TEST_DATABASE_URL` (papel `fizzit_app`) e
-`FIZZIT_TEST_ADMIN_DATABASE_URL` (provisiona papéis e schema); a fixture fica em `core/conftest.py`.
-O provisionamento apaga o schema `core`, por isso só roda em banco cujo nome termina em `_test`: com
-outro nome, falha no CI e é pulado localmente. Sem as duas variáveis os testes `banco` são pulados
-localmente (e falham no CI, ADR-83); para rodá-los, exporte as duas URLs de um Postgres 16 de teste:
+`FIZZIT_TEST_ADMIN_DATABASE_URL` (administrador); são a única configuração obrigatória. Os dois
+precisam apontar para o mesmo banco, com nome terminado em `_test`: com outro nome, falha no CI e é
+pulado localmente. Sem as duas variáveis os testes `banco` são pulados localmente (e falham no CI,
+ADR-83).
+
+**Banco isolado por execução.** O banco configurado só serve de porta de entrada: a fixture
+`banco_isolado` (`conftest.py` da raiz, lógica em `scripts/banco_teste.py`) cria, do `template0`,
+um banco próprio da execução, `<banco>_iso_<sufixo>_test`, e o apaga no fim da sessão, mesmo com
+falha. O sufixo vem de `FIZZIT_TEST_ISOLAMENTO` (opcional, `[a-z0-9_]`) ou do PID com quatro
+caracteres aleatórios; cada worker do `pytest-xdist` acrescenta o seu (`gw0`, `gw1`...). As fixtures
+de `core/conftest.py`, de `controle/tests/conftest.py` e da prova mínima criam os schemas `core`,
+`controle` e `fizzit_prova` dentro desse banco; o schema `core` do banco configurado nunca é tocado.
+Schema por execução não serve porque migrations, políticas e consultas fixam o nome `core`.
+
+Os papéis (`fizzit_owner`, `fizzit_app`, `fizzit_controle_dono`, `fizzit_controle`,
+`fizzit_prova_dono`) são globais no servidor: `banco_isolado` os cria sob trava consultiva no banco
+configurado, tolera `duplicate_object` e não escreve quando os atributos já estão certos, então
+execuções simultâneas não se atropelam nem derrubam quem já está conectado. O administrador precisa
+de `CREATEDB` (o `postgres` do CI e do Postgres local tem).
 
 ```bash
-FIZZIT_TEST_DATABASE_URL=postgresql://fizzit_app:troque-aqui@localhost:55432/fizzit_test \nFIZZIT_TEST_ADMIN_DATABASE_URL=postgresql://postgres:troque-aqui@localhost:55432/fizzit_test \npytest -m banco -rs
+export FIZZIT_TEST_DATABASE_URL=postgresql://fizzit_app:troque-aqui@localhost:55432/fizzit_test
+export FIZZIT_TEST_ADMIN_DATABASE_URL=postgresql://postgres:troque-aqui@localhost:55432/fizzit_test
+pytest -m banco -rs          # só os testes de banco
+pytest -q -rs                # suíte completa, em série (é o que o CI roda)
+pytest -q -rs -n auto        # suíte completa em paralelo (opcional; um banco por worker)
+python scripts/banco_teste.py --listar   # bancos isolados existentes
+python scripts/banco_teste.py --varrer   # apaga os órfãos de execuções que morreram
 ```
 
-O resultado esperado é nenhum teste pulado (`-rs` lista os pulados).
+O resultado esperado é nenhum teste pulado (`-rs` lista os pulados). Várias suítes podem rodar ao
+mesmo tempo contra o mesmo servidor (várias worktrees e agentes). Cada execução segura uma conexão
+de guarda no próprio banco; a varredura usa `DROP DATABASE` sem `FORCE`, que o Postgres recusa em
+banco com conexão, então só apaga banco de execução morta (por exemplo, processo encerrado à força).
+
+**Testes de relógio no paralelo.** Teste que mede tempo de parede contra um orçamento
+(`perf_counter`, direto ou por ajudante do próprio módulo) recebe o marcador `relogio` no
+`conftest.py` da raiz. Com `-n`, ele vai para o fim da fila do worker e roda sozinho: os outros
+workers da mesma execução esperam (trava de leitores e escritor em `scripts/trava_relogio.py`).
+Sem isso, em `-n 6` ou mais, entradas adversariais que levam 2,5 s em série passavam do limite de
+3 s. O orçamento não é afrouxado e nenhum teste é pulado. Duas execuções separadas no mesmo
+computador ainda dividem a CPU entre si; a trava vale dentro de uma execução.
+
+Tempo da suíte completa (2.465 testes, Windows com 12 núcleos lógicos, Postgres 16 local em
+contêiner), medido em 2026-12-10: antes desta mudança, só em série, cerca de 161 a 167 s, e uma
+suíte por vez no servidor; depois, em série 160 s, `-n 4` 99 s e `-n auto` (12 workers) 95 s, com
+os mesmos 2.465 testes aprovados nos três modos. Uma execução em série e outra com `-n 4` ao mesmo
+tempo levaram 169 s e 105 s e passaram as duas. O paralelo ainda não é obrigatório no CI; entra lá
+quando provar estabilidade.

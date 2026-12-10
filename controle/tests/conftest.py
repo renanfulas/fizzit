@@ -9,21 +9,26 @@ descartável do core (`FIZZIT_TEST_ADMIN_DATABASE_URL`, banco terminado em `_tes
   controle; só `USAGE` no schema e DML nas tabelas. A senha é a mesma do papel da aplicação do
   core em `FIZZIT_TEST_DATABASE_URL`, para não exigir variável nova no CI.
 
-O provisionamento apaga o schema `controle` (nunca o `core`); por isso só roda em banco cujo nome
-termina em `_test`, como o do core. Sem as variáveis, o teste `banco` é pulado localmente e falha
-no CI (ADR-83). `controle.api` é importado antes de olhar as variáveis: sem implementação, o teste
-falha em qualquer ambiente.
+O schema mora no banco isolado da execução (`banco_isolado`, no `conftest.py` da raiz), que também
+cria os papéis globais sob trava; aqui só entra o que é do banco. O provisionamento apaga o schema
+`controle` do banco isolado (nunca o `core`, nunca o banco configurado); por isso só roda em banco
+cujo nome termina em `_test`, como o do core. Sem as variáveis, o teste `banco` é pulado
+localmente e falha no CI (ADR-83). `controle.api` é importado antes de pedir o banco isolado: sem
+implementação, o teste falha em qualquer ambiente.
 """
 
 from __future__ import annotations
 
 import os
 from collections.abc import Callable, Iterator
-from typing import Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn
 
 import pytest
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
+
+if TYPE_CHECKING:
+    from banco_teste import BancoIsolado
 
 DONO = "fizzit_controle_dono"
 APP = "fizzit_controle"
@@ -35,13 +40,10 @@ def _recusar(mensagem: str) -> NoReturn:
     pytest.skip(mensagem)
 
 
-def _url(nome: str) -> str:
-    valor = os.environ.get(nome)
-    if not valor:
-        _recusar(f"{nome} ausente: teste de banco pulado localmente")
+def _url(valor: str) -> str:
     banco = make_url(valor).database or ""
     if not banco.endswith("_test"):
-        _recusar(f"{nome} aponta para um banco que não termina em _test: provisionamento recusado")
+        _recusar(f"{banco!r} não termina em _test: provisionamento recusado")
     return valor
 
 
@@ -53,24 +55,14 @@ def _sqlalchemy(url: str, usuario: str | None = None) -> str:
 
 
 @pytest.fixture(scope="session")
-def engine_admin_controle() -> Iterator[Engine]:
+def engine_admin_controle(request: pytest.FixtureRequest) -> Iterator[Engine]:
     """Engine do administrador em AUTOCOMMIT; provisiona o schema `controle` e lê o catálogo."""
     from controle.api import aplicar_esquema
 
-    admin = create_engine(
-        _sqlalchemy(_url("FIZZIT_TEST_ADMIN_DATABASE_URL")), isolation_level="AUTOCOMMIT"
-    )
-    app = make_url(_url("FIZZIT_TEST_DATABASE_URL"))
-    senha = (app.password or "").replace("'", "''")
+    # Pedido depois do import: sem implementação o teste falha mesmo sem as variáveis.
+    banco_isolado: BancoIsolado = request.getfixturevalue("banco_isolado")
+    admin = create_engine(_sqlalchemy(_url(banco_isolado.admin_url)), isolation_level="AUTOCOMMIT")
     with admin.connect() as con:
-        for nome, opcoes in ((DONO, "NOLOGIN"), (APP, f"LOGIN PASSWORD '{senha}'")):
-            if not con.execute(
-                text("SELECT 1 FROM pg_roles WHERE rolname = :n"), {"n": nome}
-            ).first():
-                con.execute(text(f'CREATE ROLE "{nome}" {opcoes}'))
-            con.execute(
-                text(f'ALTER ROLE "{nome}" NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE')
-            )
         con.execute(text("DROP SCHEMA IF EXISTS controle CASCADE"))
         con.execute(text(f'CREATE SCHEMA controle AUTHORIZATION "{DONO}"'))
         con.execute(text(f'GRANT USAGE ON SCHEMA controle TO "{APP}"'))
@@ -86,7 +78,6 @@ def engine_admin_controle() -> Iterator[Engine]:
                 f'GRANT USAGE, SELECT ON SEQUENCES TO "{APP}"'
             )
         )
-        con.execute(text(f'GRANT "{DONO}" TO CURRENT_USER'))
         con.execute(text(f'SET ROLE "{DONO}"'))
         aplicar_esquema(con)
         con.execute(text("RESET ROLE"))
@@ -127,7 +118,7 @@ def limpar_controle(engine_admin_controle: Engine) -> Callable[[], None]:
 
 @pytest.fixture
 def engine_controle(
-    engine_admin_controle: Engine,
+    engine_admin_controle: Engine, banco_isolado: BancoIsolado
 ) -> Iterator[Callable[[], Engine]]:
     """Fábrica de engines do papel `fizzit_controle`, cada um com uma só conexão no pool.
 
@@ -135,7 +126,7 @@ def engine_controle(
     disputa entre eles só pode ser resolvida pelo banco, não por uma trava em memória.
     """
     criados: list[Engine] = []
-    url = _sqlalchemy(_url("FIZZIT_TEST_DATABASE_URL"), usuario=APP)
+    url = _sqlalchemy(_url(banco_isolado.app_url), usuario=APP)
 
     def criar() -> Engine:
         engine = create_engine(url, pool_size=1, max_overflow=0)
