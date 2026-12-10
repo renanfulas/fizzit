@@ -23,7 +23,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 
-from contracts.privacidade import contem_cartao, parece_numero_de_cartao, redigir_cartoes
+from contracts.privacidade import (
+    achar_cartoes,
+    contem_cartao,
+    parece_numero_de_cartao,
+    redigir_cartoes,
+)
 
 _SEGMENTOS_RESTRITOS = frozenset(
     {
@@ -562,6 +567,13 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
     sufixos_telefone_protegidos: dict[str, str] = {}
 
     def _substituir_telefone_internacional(encontro: re.Match[str]) -> str:
+        if texto_livre:
+            fim_pan = _fim_pan_sobreposto_ao_telefone(
+                encontro.group(0), encontro.group("continuação")
+            )
+            candidato_com_sufixo = encontro.group(0)
+            if fim_pan is not None:
+                return "<redigido>" + candidato_com_sufixo[fim_pan:]
         resultado = _redigir_telefone_internacional(encontro)
         marcador = "<redigido>"
         if not resultado.startswith(marcador):
@@ -614,14 +626,7 @@ def _redigir_telefone_internacional(encontro: re.Match[str]) -> str:
     """Redige telefones internacionais conhecidos sem engolir dígitos vizinhos."""
     candidato = encontro.group(0)
     digitos = re.sub(r"\D", "", candidato)
-    faixa = next(
-        (
-            limites
-            for ddi, limites in _DIGITOS_TOTAIS_POR_DDI.items()
-            if digitos.startswith(ddi)
-        ),
-        (7, 15),
-    )
+    faixa = _faixa_telefone_por_ddi(digitos)
     minimo, maximo = faixa
     if len(digitos) < minimo:
         return candidato
@@ -636,6 +641,33 @@ def _redigir_telefone_internacional(encontro: re.Match[str]) -> str:
                 fim = indice + 1
                 break
     return "<redigido>" + candidato[fim:]
+
+
+def _faixa_telefone_por_ddi(digitos: str) -> tuple[int, int]:
+    return next(
+        (limites for ddi, limites in _DIGITOS_TOTAIS_POR_DDI.items() if digitos.startswith(ddi)),
+        (7, 15),
+    )
+
+
+def _fim_pan_sobreposto_ao_telefone(candidato: str, continuação: str) -> int | None:
+    """Retorna o fim do PAN que começa no telefone e avança sobre dígitos vizinhos."""
+    if len(continuação) >= 20:
+        return None
+    posicoes_digitos = [
+        indice
+        for indice, caractere in enumerate(candidato)
+        if caractere.isascii() and caractere.isdigit()
+    ]
+    digitos = "".join(candidato[indice] for indice in posicoes_digitos)
+    corte_telefone = _faixa_telefone_por_ddi(digitos)[1]
+    for inicio in range(min(corte_telefone, len(digitos))):
+        trecho = digitos[inicio : inicio + 19]
+        for pan in achar_cartoes(trecho):
+            fim = inicio + pan.fim
+            if inicio < corte_telefone < fim:
+                return posicoes_digitos[fim - 1] + 1
+    return None
 
 
 def _sanitizar_json_embutido(texto: str, *, profundidade: int = 0) -> str:

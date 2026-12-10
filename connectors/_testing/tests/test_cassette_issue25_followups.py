@@ -14,6 +14,7 @@ from urllib.parse import quote
 import pytest
 
 from connectors._testing import CasseteHTTP, sanitizar, sanitizar_url
+from contracts.privacidade import achar_cartoes, contem_cartao
 
 
 def _cpf_sintetico() -> str:
@@ -42,8 +43,10 @@ def _cnpj_sintetico() -> str:
     return f"{valor[:2]}.{valor[2:5]}.{valor[5:8]}/{valor[8:12]}-{valor[12:]}"
 
 
-def _pan_sintetico(iin: str = "4", comprimento: int = 16) -> str:
-    prefixo = iin + "0" * (comprimento - len(iin) - 1)
+def _pan_sintetico(
+    iin: str = "4", comprimento: int = 16, prefixo_digitos: str | None = None
+) -> str:
+    prefixo = prefixo_digitos or iin + "0" * (comprimento - len(iin) - 1)
     soma = 0
     for indice, caractere in enumerate(reversed(prefixo)):
         digito = int(caractere) * (2 if indice % 2 == 0 else 1)
@@ -202,14 +205,20 @@ def test_telefone_com_oito_parenteses_excedentes_preserva_vizinho_adjacente() ->
 @pytest.mark.parametrize(
     "sufixo",
     [
-        pytest.param("12345", id="cinco-digitos"),
+        pytest.param("12346", id="cinco-digitos"),
         pytest.param("123456789012", id="doze-digitos"),
+        pytest.param("12345678901234567890", id="vinte-digitos-id"),
     ],
 )
 def test_telefone_ddi_1_preserva_sufixo_adjacente_acima_do_teto_de_digitos(
     sufixo: str,
 ) -> None:
     texto = "".join(("+1 (", "415) 555-", "2671", sufixo))
+    digitos = "".join(caractere for caractere in texto if caractere.isdigit())
+
+    assert not contem_cartao(digitos)
+    if len(sufixo) >= 20:
+        assert not contem_cartao(sufixo)
 
     assert sanitizar(texto) == "<redigido>" + sufixo
 
@@ -221,6 +230,20 @@ def test_pan_no_sufixo_telefone_adjacente_ainda_e_redigido() -> None:
     resultado = sanitizar(texto)
 
     assert pan not in resultado
+
+
+def test_pan_luhn_sobreposto_ao_telefone_redige_uniao_completa() -> None:
+    pan = _pan_sintetico(prefixo_digitos="4155552671" + "0" * 5)
+    digitos_pan = pan[-6:]
+    texto = "".join(("+1 (", "415) 555-", "2671", digitos_pan))
+    digitos_texto = "".join(caractere for caractere in texto if caractere.isdigit())
+    assert pan in digitos_texto
+    assert contem_cartao(digitos_texto[1:])
+    assert achar_cartoes(digitos_texto[1:])
+
+    resultado = sanitizar(texto)
+
+    assert resultado == "<redigido>"
 
 
 @pytest.mark.parametrize("sufixo", ["abc", "_tag", "é", "ñ"])

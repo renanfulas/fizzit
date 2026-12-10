@@ -85,6 +85,10 @@ brasileiros compactos são redigidos. Um telefone sem `+` em texto livre só pod
 vier rotulado explicitamente como telefone; números internacionais compactos sem rótulo são
 ambíguos e ficam intactos. Segredos arbitrários fora desses formatos ainda podem exigir
 anonimização manual; substitua-os por marcadores sintéticos.
+Se um PAN Luhn/IIN começar dentro do prefixo reconhecido de um telefone e avançar sobre os dígitos
+adjacentes, a união completa é redigida; PANs inteiramente adjacentes continuam sob a varredura geral.
+Uma corrida original sem separadores com 20 ou mais dígitos segue classificada como identificador,
+mesmo quando aparece ao lado de um telefone formatado.
 
 Chaves `pass`, `passphrase`, `pwd`, `passwd`, `cvv`, `cvc` e `security_code` (inclusive `securityCode`)
 redigem seus valores em qualquer estrutura. O kit reconhece e decodifica somente o formato Base64 de
