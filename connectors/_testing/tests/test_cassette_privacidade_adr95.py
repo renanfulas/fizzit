@@ -18,7 +18,7 @@ def test_payload_estruturado_preserva_chaves_allowlist_e_redige_pii(
     tmp_path: Path,
 ) -> None:
     wa_id = _wa_id_ficticio_com_forma_de_cartao()
-    wamid = "wamid." + "A" * 24
+    wamid = "wamid.ficticio-0001"
     pan = "4" + "1" * 15
     payload = {
         "from": wa_id,

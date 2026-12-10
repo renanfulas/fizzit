@@ -15,7 +15,11 @@ exceções de replay são `id`, `from`, `to`, `wa_id`, `idempotency_key`, `custo
 `profile.name` é redigido mesmo quando `from` é mantido; preservar a chave não preserva e-mail ou
 telefone no valor string. Campos `number` e `identification` falham
 fechado se contiverem PAN. Use valores sintéticos em toda fixture. `abrir(...)` aceita fixtures v1/v2
-limpas e rejeita sem eco qualquer fixture antiga que precise de sanitização. E-mails URL-encoded são redigidos. IDs opacos que
+limpas e rejeita sem eco qualquer fixture antiga que precise de sanitização. Em campos preservados
+para replay, um WAMID com prefixo e pelo menos 24 caracteres Base64 falha fechado com erro genérico,
+tanto em `registrar(...)` quanto em `abrir(...)`; o valor não é redigido porque isso quebraria a
+correlação do replay. WAMIDs sintéticos curtos, como `wamid.ficticio-0001`, continuam aceitos.
+E-mails URL-encoded são redigidos. IDs opacos que
 parecem UUIDs e segmentos de caminho dinâmicos são redigidos em URLs. O kit preserva slugs públicos conhecidos
 (incluindo os usados nos testes) e versões `v<dígitos>`; slug estático novo precisa entrar na lista
 com teste. Segmentos de ID diferentes no mesmo ponto viram o mesmo marcador e podem fazer fixtures
