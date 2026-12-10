@@ -172,6 +172,8 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 | X0.1 | Spike do Chatwoot: responder às sete perguntas do plano com evidência (requests, respostas, latência p95), incluindo a inbox do tipo API que decide a ADR-01 | `dev-conectores` | `docs/spikes/chatwoot.md` com sim ou não por pergunta e o impacto de cada "não" |
 | X0.2 | Ambiente Chatwoot de desenvolvimento (compose, conta de teste, inbox WhatsApp de teste, agent bot) | `dev-conectores` | `deploy/chatwoot/` sobe do zero com um comando documentado |
 | X0.3 | Kit de testes de contrato: gravação de fixtures de provedor, replay sem rede, verificação contra os fakes de `contracts/` | `testador-contratos` | Suíte roda no CI sem rede contra `TransporteFalso`; implementação que viola o contrato é reprovada |
+| X0.3a (#23) | Hardening de privacidade do kit: redigir PAN válido em cassettes; coordenar `sig` com #15 e PR #19 | `testador-contratos` | Ciclo registrar/salvar/abrir/reproduzir não mantém PAN na estrutura nem no arquivo; PR #19 contém a correção de `sig` |
+| X0.3b (#25) | Fechar achados de segurança do cassete HTTP em prioridades P0–P2; testes de aceite primeiro por risco alto | `testador-contratos` | Cartão completo com testes funcionais, PII, armazenamento/replay, codificações, desempenho, erros e falsos positivos; execução só após geração do contexto |
 | X0.5 | Levantamento de canais: capacidades, tipos de mídia aceitos, janela de resposta, regras de envio proativo, identidade e exigências de aprovação de WhatsApp, site e Instagram, para validar o C0.2; confirmar se a API do WhatsApp envia para grupos e como templates de serviço são aprovados (ADR-62); verificar se um número em uso no app WhatsApp Business pode seguir no app junto com a API, e o caminho para conectar o número de outra empresa antes e depois de virar Tech Provider (ADR-72) | `dev_conectores` | `docs/spikes/canais.md` entregue antes do merge do C0.2; o que não foi verificado fica marcado; resposta sobre o número da loja piloto antes da C0.15 |
 | X0.4 | Pela ADR-96, implementar `ChannelTransport` v1 sobre Chatwoot, sem espelhamento Meta, `HumanInbox` ou C0.14. Não confundir status do inbox com entrega ao cliente | `dev-conectores` | Testes de contrato sem rede; idempotência por chave; reconciliação comprovada antes de reenvio após resultado desconhecido; status mapeado só com evidência; revisão cruzada Claude aprova |
 
@@ -185,6 +187,11 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   continuam sem validação em sandbox.
 - **X0.1 concluída:** ensaios e limites estão em [`../spikes/chatwoot.md`](../spikes/chatwoot.md). A repetição com `source_id` duplicou mensagens (7d = não); a ADR-96 publicada em `main` escolhe Chatwoot como transporte, sem espelhamento pela Meta. O ensaio 6a segue parcial.
 - **X0.2 entregue sem inbox externa:** `deploy/chatwoot/start.ps1` subiu instalação limpa com um comando. A inbox de WhatsApp/Meta depende de conta e número de teste ainda não disponíveis.
+- **X0.3a/X0.3b integradas no PR #19:** o cassete redige PAN, credenciais, PII e telefones internacionais
+  conforme a política vigente da ADR-95; preserva apenas escalares `str`, `int` sem `bool` ou `None`
+  nos campos de replay; rejeita fixtures contaminadas; e falha fechado nos limites de tamanho e
+  profundidade. A issue #25 permanece aberta para acompanhar o risco de WAMID em campos de replay e
+  os limites documentados.
 - **X0.4 decidida, execução bloqueada:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; o PR #40 já alinhou a seção 7 em `main`. Antes do código, Codex precisa concluir R3 no issue #16; contexto não verifica R3. Depois, o conector ainda tem de provar reconciliação segura após timeout; a API não deduplica `source_id` e ausência imediata em GET não autoriza reenvio.
 
 ### Prompts de partida

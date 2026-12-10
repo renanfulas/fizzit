@@ -5,11 +5,30 @@ kit.
 
 ## Fixtures HTTP sem rede
 
-CasseteHTTP.registrar(...) captura a resposta recebida em sandbox e sanitiza cabeçalhos, URLs
-inteiras (inclusive URLs embutidas em texto/JSON) e objetos JSON antes de manter os dados. Valores
-identificados como e-mail, telefone ou credencial em segmentos de caminho também são redigidos.
-IDs opacos que parecem UUIDs e segmentos longos aleatórios são redigidos; identificadores curtos ou
-formatos desconhecidos ainda podem exigir anonimização manual.
+CasseteHTTP.registrar(...) captura a resposta recebida em sandbox e sanitiza credenciais, chaves de
+PII e URLs antes de manter os dados. E-mails e telefones são redigidos em qualquer string,
+inclusive nos valores dos campos de replay preservados. Chaves
+compactas, compostas ou plurais de PII (por exemplo `fullname`, `phonenumber`, `emailaddress`,
+`cookies` e `authorizations`) também são redigidas, inclusive em JSON, cabeçalhos e query. As únicas
+exceções de replay são `id`, `from`, `to`, `wa_id`, `idempotency_key`, `customer_id`,
+`recipient_type`, `token_type`, `error.code` inteiro, `template.name` e `language.code`. Assim,
+`profile.name` é redigido mesmo quando `from` é mantido; preservar a chave não preserva e-mail ou
+telefone no valor string. Campos `number` e `identification` falham
+fechado se contiverem PAN. Use valores sintéticos em toda fixture. `abrir(...)` aceita fixtures v1/v2
+limpas e rejeita sem eco qualquer fixture antiga que precise de sanitização. E-mails URL-encoded são redigidos. IDs opacos que
+parecem UUIDs e segmentos de caminho dinâmicos são redigidos em URLs. O kit preserva slugs públicos conhecidos
+(incluindo os usados nos testes) e versões `v<dígitos>`; slug estático novo precisa entrar na lista
+com teste. Segmentos de ID diferentes no mesmo ponto viram o mesmo marcador e podem fazer fixtures
+distintas compartilharem a mesma URL de replay; use contexto/corpo diferentes quando essa distinção
+for necessária.
+PANs com 13 a 19 dígitos são redigidos em texto livre quando passam pelo checksum Luhn, inclusive
+em strings com espaços repetidos, NBSP, tabulações, quebras de linha, hífen ou ponto e conteúdo em
+que venham precedidos de `PAN`. O kit usa `contracts.privacidade.redigir_cartoes` (ADR-95), que une
+candidatos sobrepostos sem deixar parte do cartão visível. Campos estruturados preservados para
+replay não são varridos por Luhn: identificadores podem passar no checksum e precisam continuar
+válidos para o replay. E-mails e telefones ainda são redigidos nesses valores string. Nunca use
+dados reais nesses campos; identificadores curtos ou formatos desconhecidos em texto livre ainda
+podem exigir anonimização manual.
 salvar(Path(...)) grava um cassete JSON v2; abrir(...) continua aceitando cassetes v1, que recebem
 o contexto legado default. abrir(...) e reproduzir(...) resolvem as chamadas de teste sem rede.
 Cada resposta só pode ser consumida uma vez.
@@ -20,10 +39,50 @@ respostas de cenários/escopos diferentes colidam. Não use token, identificador
 telefone ou qualquer dado privado nesse rótulo; a API recusa formatos óbvios de PII e termos de
 credenciais, mas a pessoa que escreve o teste ainda precisa escolher um rótulo público.
 
-Revise o arquivo gerado antes de adicioná-lo ao repositório. Conteúdo livre também redige
-credenciais Bearer/Basic e prefixos conhecidos de tokens de API (Stripe, GitHub, Slack e assinaturas
-de webhook). Segredos arbitrários fora desses formatos, além de IDs curtos ou formatos não
-reconhecidos, não podem ser descobertos automaticamente; substitua-os por marcadores sintéticos.
+Quando a gravação e o replay ocorrem na mesma instância de `CasseteHTTP`, uma impressão HMAC com
+chave aleatória da sessão impede que campos redigidos pelo mesmo marcador façam requisições
+diferentes coincidirem. A impressão e a chave ficam apenas em memória e nunca entram no JSON. Uma
+fixture salva e aberta compara a representação já sanitizada; para esse replay persistente, use
+valores sintéticos e campos públicos de controle que distingam as chamadas.
+
+Revise o arquivo gerado antes de adicioná-lo ao repositório. Conteúdo livre também redige atribuições
+como `token=...`, `client_secret=...`, `refresh_token=...`, `pwd=...` e `passwd=...`, valores JSON
+de qualquer tipo sob chaves sensíveis, credenciais Bearer/Basic prováveis e partes multipart cujo `name` identifica
+um segredo. Prefixos conhecidos incluem Stripe, GitHub, Slack, GitLab, AWS (`AKIA` e `ASIA`), Meta
+(`EAA`), Mercado Pago (`APP_USR-` e `TEST-`), Google (`AIza`), Shopify (`shpat_`), npm (`npm_`) e
+PyPI (`pypi-`); JWTs com ou sem assinatura também são redigidos. Números brasileiros compactos
+exigem DDD alocado pela Anatel; o exemplo de teste com DDD 20 é preservado. A lista de códigos em
+uso segue a tabela de [Códigos Nacionais da Anatel](https://www.anatel.gov.br/Portal/verificaDocumentos/documento.asp?documentoPath=318198.pdf&filtro=1&numeroPublicacao=318198&pub=principal#page=5). Chaves OAuth como
+`verificationCode` e `oauthCode` são reconhecidas em camelCase, snake_case e kebab-case; campos de
+negócio como `errorCode` permanecem intactos. A chave genérica `code` só é redigida em query de URL;
+em JSON e texto, códigos de erro permanecem com tipo e valor, enquanto chaves OAuth compostas são
+redigidas. Um Bearer alfabético curto só é redigido quando vem
+após o contexto explícito `Authorization failed:`; expressões como `Basic information` e `bearer
+bond` são preservadas. Números soltos, UUIDs e sequências ambíguas como `1234-5678` ficam intactos;
+telefones com `+` e separadores comuns (7 a 15 dígitos) e números formatados com DDD ou celulares
+brasileiros compactos são redigidos. Um telefone sem `+` em texto livre só pode ser reconhecido se
+vier rotulado explicitamente como telefone; números internacionais compactos sem rótulo são
+ambíguos e ficam intactos. Segredos arbitrários fora desses formatos ainda podem exigir
+anonimização manual; substitua-os por marcadores sintéticos.
+
+Chaves `pass`, `passphrase`, `pwd`, `passwd`, `cvv`, `cvc` e `security_code` (inclusive `securityCode`)
+redigem seus valores em qualquer estrutura. O kit reconhece e decodifica somente o formato Base64 de
+credenciais Basic quando o conteúdo corresponde a esse padrão; strings Base64 arbitrárias não são
+decodificadas nem inspecionadas e precisam ser substituídas por valores sintéticos antes de gravar.
+
+Chaves compactas de PII também são reconhecidas por fragmento, inclusive nomes juntos ou no plural.
+Somente as exceções de replay listadas acima são preservadas; outros campos estruturados podem ser
+redigidos por nome. Os padrões de e-mail URL-encoded têm limites de comprimento e fronteira de
+início; o JWT só pode começar fora de outro identificador. Digest limita a busca pelo parâmetro
+`response` a 256 caracteres da linha; multipart limita a busca do campo `name` ao cabeçalho de 256
+caracteres e nomes a 128. Cabeçalhos multipart `form-data` malformados ou grandes demais redigem a
+parte inteira. JSON embutido com mais de 1.000.000 de caracteres, texto com 200.000 caracteres ou
+mais, ou estrutura acima de 64 níveis, vira `<redigido>` sem derrubar o gravador. Valores escalares
+preservados para replay passam pela sanitização textual de credenciais, e-mails e telefones, mas
+PAN não é varrido (ADR-95); cabeçalhos são sanitizados sem aplicar a allowlist dos campos do corpo.
+Uma exceção de replay preserva somente
+`str`, `int` (sem `bool`) ou `None`; containers descem pela sanitização e `float`/`bool` em posição
+preservada falham sem eco. `csrftoken` em texto livre também é redigido.
 
 ## Suíte reutilizável
 

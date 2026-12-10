@@ -3,14 +3,34 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
 
-from connectors._testing import CasseteHTTP
+from connectors._testing import CasseteHTTP, RespostaGravada, sanitizar, sanitizar_url
 
 
-def test_gravacao_remove_dados_pessoais_e_credenciais(tmp_path: Path) -> None:
+def _pan_sintetico(comprimento: int) -> str:
+    """Monta um PAN de teste válido sem manter um número canônico no fonte."""
+    prefixo = "4" + "1" * (comprimento - 2)
+    for digito in "0123456789":
+        candidato = prefixo + digito
+        soma = 0
+        paridade = len(candidato) % 2
+        for indice, caractere in enumerate(candidato):
+            valor = int(caractere)
+            if indice % 2 == paridade:
+                valor *= 2
+                if valor > 9:
+                    valor -= 9
+            soma += valor
+        if soma % 10 == 0:
+            return candidato
+    raise AssertionError("não foi possível montar PAN sintético")
+
+
+def test_gravacao_redige_credenciais_e_preserva_telefone_estruturado(tmp_path: Path) -> None:
     cassete = CasseteHTTP()
     telefone_sintetico = "".join(("+5", "5 (1", "1) 9", "9999-0000"))
     cassete.registrar(
@@ -42,7 +62,8 @@ def test_gravacao_remove_dados_pessoais_e_credenciais(tmp_path: Path) -> None:
     assert "chave" not in texto
     assert "usuario" not in texto
     assert telefone_sintetico not in texto
-    assert "id-pessoal" not in texto
+    assert '"phone": "<redigido>"' in texto
+    assert "id-pessoal" in texto
     assert "<redigido>" in texto
 
 
@@ -159,8 +180,7 @@ def test_sanitiza_urls_embutidas_em_texto_headers_e_json(tmp_path: Path) -> None
         metodo="GET",
         url=(
             "https://sandbox.example.com/v1/items?redirect="
-            "https%3A%2F%2Fsandbox.example.com%2Fhook%3Faccess_token%3D"
-            + segredo
+            "https%3A%2F%2Fsandbox.example.com%2Fhook%3Faccess_token%3D" + segredo
         ),
         corpo_requisicao={"callback": f"https://sandbox.example.com/hook?access_token={segredo}"},
         status=302,
@@ -248,8 +268,281 @@ def test_sanitiza_tokens_conhecidos_em_texto_livre_antes_de_salvar(tmp_path: Pat
     texto_salvo = caminho.read_text(encoding="utf-8")
     for segredo in (bearer_valor, stripe_valor, github_valor, webhook_valor):
         assert segredo not in texto_salvo
-    assert "Bearer <redigido>" in texto_salvo
+    assert "Authorization: <redigido>" in texto_salvo
     assert texto_salvo.count("<redigido>") >= 8
+
+
+def test_sanitiza_credenciais_em_atribuicoes_json_e_tokens_adicionais() -> None:
+    jwt = (
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0."
+        "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+    )
+    valores_secretos = [
+        "token=abc123secret",
+        '{"password": "senha-ficticia", "event": "message.created"}',
+        "AKIA" + "IOSFODNN7EXAMPLE",
+        "github" + "_pat_" + "abcdefghijklmnopqrstuvwxyz1234567890",
+        jwt,
+        "sk" + "-" + "abcdefghijklmnopqrstuvwxyz123456",
+    ]
+    texto = sanitizar(" | ".join(valores_secretos))
+
+    for segredo in valores_secretos:
+        assert segredo not in texto
+    assert '"password": "<redigido>"' in texto
+    assert '"event": "message.created"' in texto
+
+
+def test_sanitiza_sig_code_e_segredo_curto_no_caminho(tmp_path: Path) -> None:
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="api-publica",
+        metodo="GET",
+        url=(
+            "https://sandbox.example.com/v1/sk_live_ab12/items?sig=assinatura&code=autorizacao"
+            "&error_code=400&product_code=sku-ficticio&design=publico&limit=2"
+        ),
+        corpo_requisicao=None,
+        status=200,
+        cabecalhos={},
+        corpo_resposta={},
+    )
+    caminho = tmp_path / "short-secret.json"
+    cassete.salvar(caminho)
+    texto = caminho.read_text(encoding="utf-8")
+
+    for segredo in ("sk_live_ab12", "assinatura", "autorizacao"):
+        assert segredo not in texto
+    assert "sig=%3Credigido%3E" in texto
+    assert "code=%3Credigido%3E" in texto
+    assert "error_code=400" in texto
+    assert "product_code=sku-ficticio" in texto
+    assert "design=publico" in texto
+    assert "limit=2" in texto
+
+
+def test_sanitiza_chaves_oauth_camel_case_sem_redigir_error_code() -> None:
+    segredo_verificacao = "codigo-verificacao-ficticio"
+    segredo_oauth = "codigo-oauth-ficticio"
+    dados = sanitizar(
+        {
+            "verificationCode": segredo_verificacao,
+            "oauthCode": segredo_oauth,
+            "errorCode": 400,
+            "error_code": "invalid_grant",
+        }
+    )
+    url = sanitizar_url(
+        "https://sandbox.example.com/callback"
+        f"?verificationCode={segredo_verificacao}&oauthCode={segredo_oauth}&errorCode=400"
+    )
+
+    assert dados == {
+        "verificationCode": "<redigido>",
+        "oauthCode": "<redigido>",
+        "errorCode": 400,
+        "error_code": "invalid_grant",
+    }
+    assert segredo_verificacao not in url
+    assert segredo_oauth not in url
+    assert "verificationCode=%3Credigido%3E" in url
+    assert "oauthCode=%3Credigido%3E" in url
+    assert "errorCode=400" in url
+
+
+def test_sig_e_codigo_errorCode_sao_classificados_no_contexto_correto() -> None:
+    resultado = sanitizar(
+        {"sig": "assinatura", "code": "codigo-secreto", "error_code": 400, "product_code": "sku"}
+    )
+
+    assert resultado == {
+        "sig": "<redigido>",
+        "code": "codigo-secreto",
+        "error_code": 400,
+        "product_code": "sku",
+    }
+
+
+def test_sig_em_url_direta_texto_e_cabecalho_de_redirecionamento(tmp_path: Path) -> None:
+    assinatura = "assinatura-sintetica-para-url"
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="redirecionamento-sandbox",
+        metodo="GET",
+        url=f"https://sandbox.example.com/direct?sig={assinatura}",
+        corpo_requisicao=None,
+        status=302,
+        cabecalhos={"Location": f"https://sandbox.example.com/redirect?sig={assinatura}"},
+        corpo_resposta={
+            "message": f"URL do teste https://sandbox.example.com/text?sig={assinatura}"
+        },
+    )
+    caminho = tmp_path / "signed-urls.json"
+    cassete.salvar(caminho)
+    texto = caminho.read_text(encoding="utf-8")
+
+    assert assinatura not in texto
+    assert texto.count("sig=%3Credigido%3E") == 3
+
+
+@pytest.mark.parametrize("comprimento", [13, 16, 19])
+def test_redige_pan_valido_contiguo_e_com_separadores(comprimento: int) -> None:
+    pan = _pan_sintetico(comprimento)
+    grupos = [pan[indice : indice + 4] for indice in range(0, len(pan), 4)]
+
+    assert sanitizar(pan) == "<redigido>"
+    assert sanitizar(f"PAN{pan}") == "PAN<redigido>"
+    assert sanitizar(int(pan)) == "<redigido>"
+    for separador in (" ", "  ", "\u00a0", "\t", "\n", "-", "."):
+        formatado = separador.join(grupos)
+        assert sanitizar(f"PAN: {formatado}") == "PAN: <redigido>"
+
+
+def test_pan_sobreposto_a_prefixo_numerico_nao_deixa_digitos_visiveis() -> None:
+    pan = _pan_sintetico(16)
+    formatado = "  ".join(pan[indice : indice + 4] for indice in range(0, len(pan), 4))
+    resultado = sanitizar(f"20000 {formatado}")
+
+    digitos_restantes = "".join(caractere for caractere in resultado if caractere.isdigit())
+    assert digitos_restantes in {"", "20000"}
+    assert "<redigido>" in resultado
+
+
+def test_pan_em_texto_livre_e_chave_de_cartao_nao_fica_em_cassete(tmp_path: Path) -> None:
+    pan = _pan_sintetico(16)
+    formatado = "-".join(pan[indice : indice + 4] for indice in range(0, len(pan), 4))
+    assinatura = "assinatura-sintetica-do-ciclo"
+    url = f"https://sandbox.example.com/payments?sig={assinatura}"
+    requisicao = {
+        "dados": {
+            "notas": [f"PAN {pan}", {"texto": formatado}],
+            "payment": {"card_number": int(pan)},
+        }
+    }
+    resposta = {"mensagem": f"pagamento PAN:{pan}", "detalhes": [{"texto": formatado}]}
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="pagamento-sandbox",
+        metodo="POST",
+        url=url,
+        corpo_requisicao=requisicao,
+        status=200,
+        cabecalhos={
+            "Content-Type": "application/json",
+            "Location": f"https://sandbox.example.com/receipts?sig={assinatura}",
+        },
+        corpo_resposta=resposta,
+    )
+
+    objetos_armazenados = json.dumps(
+        [asdict(item) for item in cassete._respostas], ensure_ascii=False
+    )
+    assert pan not in objetos_armazenados
+    assert formatado not in objetos_armazenados
+    assert assinatura not in objetos_armazenados
+    caminho = tmp_path / "payment.json"
+    cassete.salvar(caminho)
+    json_salvo = caminho.read_text(encoding="utf-8")
+    assert pan not in json_salvo
+    assert formatado not in json_salvo
+    assert assinatura not in json_salvo
+
+    replay = CasseteHTTP.abrir(caminho)
+    gravada = replay.reproduzir(
+        contexto="pagamento-sandbox",
+        metodo="POST",
+        url=url,
+        corpo_requisicao=requisicao,
+    )
+    json_reproduzido = json.dumps(asdict(gravada), ensure_ascii=False)
+    assert pan not in json_reproduzido
+    assert formatado not in json_reproduzido
+    assert assinatura not in json_reproduzido
+    assert "<redigido>" in json.dumps(gravada.corpo_requisicao, ensure_ascii=False)
+    assert "<redigido>" in json.dumps(gravada.corpo_resposta, ensure_ascii=False)
+
+
+def test_preserva_numero_longo_sem_checksum_de_pan() -> None:
+    numero = "7" * 13
+
+    assert sanitizar(numero) == numero
+    assert sanitizar(int(numero)) == int(numero)
+    assert sanitizar("pedido 1234-5678") == "pedido 1234-5678"
+
+
+def test_sanitiza_construtor_publico_antes_de_salvar(tmp_path: Path) -> None:
+    segredo = "Bearer token-construtor-secreto"
+    cassete = CasseteHTTP(
+        [
+            RespostaGravada(
+                metodo="GET",
+                url="https://sandbox.example.com/v1/items?access_token=secreto-query",
+                corpo_requisicao={"token": "secreto-request"},
+                status=200,
+                cabecalhos={"X-Debug": segredo, "Authorization": segredo},
+                corpo_resposta={"message": segredo},
+                contexto="api-publica",
+            )
+        ]
+    )
+    caminho = tmp_path / "constructor.json"
+    cassete.salvar(caminho)
+    texto = caminho.read_text(encoding="utf-8")
+
+    for valor in (segredo, "secreto-query", "secreto-request"):
+        assert valor not in texto
+    assert "<redigido>" in texto
+
+
+def test_nao_redige_prosa_numeros_soltos_ou_uuid_parcialmente() -> None:
+    prosa = "Basic information about the order; a bearer bond was mentioned."
+    timestamp = "1733659876"
+    coordenadas = "37.7749, -122.4194"
+    uuid = "123e4567-e89b-12d3-a456-426614174000"
+
+    resultado = sanitizar(f"{prosa} timestamp={timestamp} coordenadas={coordenadas} id={uuid}")
+
+    assert prosa in resultado
+    assert timestamp in resultado
+    assert coordenadas in resultado
+    assert uuid in resultado
+
+
+def test_redige_bearer_curto_apenas_com_contexto_explicito_de_autorizacao() -> None:
+    com_contexto = sanitizar("Authorization failed: Bearer abcdef")
+    prosa = sanitizar("Basic information about the order; a bearer bond was mentioned.")
+
+    assert com_contexto == "Authorization failed: Bearer <redigido>"
+    assert prosa == "Basic information about the order; a bearer bond was mentioned."
+    assert sanitizar("A bearer bond was mentioned.") == "A bearer bond was mentioned."
+
+
+def test_preserva_codigo_de_oito_digitos_e_redige_telefones_com_ddd() -> None:
+    codigo_ambiguo = "1234-5678"
+    telefone_com_ddd = "(11) 3456-7890"
+    celular_compacto = "".join(("11", "99999", "0000"))
+
+    resultado = sanitizar(
+        f"pedido={codigo_ambiguo}; telefone={telefone_com_ddd}; celular={celular_compacto}"
+    )
+
+    assert f"pedido={codigo_ambiguo}" in resultado
+    assert "telefone=<redigido>" in resultado
+    assert "celular=<redigido>" in resultado
+
+
+def test_redige_numero_em_formato_de_telefone_sem_redigir_epoch() -> None:
+    epoch = "1733659876"
+    telefone = "+5511999990000"
+    telefone_br_compacto = "".join(("11", "99999", "0000"))
+
+    resultado = sanitizar(f"epoch={epoch} telefone={telefone} celular={telefone_br_compacto}")
+
+    assert epoch in resultado
+    assert telefone not in resultado
+    assert telefone_br_compacto not in resultado
+    assert "telefone=<redigido>" in resultado
+    assert "celular=<redigido>" in resultado
 
 
 def test_contexto_isola_respostas_de_escopos_diferentes() -> None:
