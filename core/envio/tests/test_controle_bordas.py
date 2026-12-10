@@ -134,3 +134,66 @@ def test_tomada_espera_o_registro_da_resposta(banco: Engine, engine_app: Engine)
             assert envio.ConferenteDoControle().conferir(tx, conferencia) == "controle_mudou"
     finally:
         outro.dispose()
+
+
+@pytest.mark.banco
+def test_outra_conta_com_o_mesmo_conversa_id_nao_toca_o_controle(banco: Engine) -> None:
+    from core.base.api import ChaveDeOutraConta, transacao
+
+    envio = api("core.envio.api")
+    efeitos = api("core.efeitos.api")
+    b = "empresa-bbbb"
+    chaves = chaves_ficticias((A, b))
+    conversa = uuid4()
+    with transacao(banco, A) as tx:
+        de_a = envio.assumir(tx, conversa)
+    assert de_a.controle == envio.Controle.HUMANO and de_a.versao == 1
+
+    # A conta B usa o mesmo conversa_id: assume, devolve e responde só no próprio controle.
+    with transacao(banco, b) as tx:
+        assert envio.estado_do_controle(tx, conversa).versao == 0
+        assert envio.assumir(tx, conversa).versao == 1
+        assert envio.devolver_ao_bot(tx, conversa).versao == 2
+        resposta = envio.responder(
+            tx,
+            chaves[b],
+            envio.PedidoDeResposta(
+                conversa_id=conversa,
+                origem=f"conversas:turno:{uuid4()}",
+                destinatario=uuid4(),
+                versao_controle=2,
+                carga=b"{}",
+            ),
+        )
+        assert isinstance(resposta, envio.RespostaRegistrada)
+        # Chave de A numa transação de B: recusada antes da outbox.
+        with pytest.raises(ChaveDeOutraConta):
+            envio.responder(
+                tx,
+                chaves[A],
+                envio.PedidoDeResposta(
+                    conversa_id=conversa,
+                    origem=f"conversas:turno:{uuid4()}",
+                    destinatario=uuid4(),
+                    versao_controle=2,
+                    carga=b"{}",
+                ),
+            )
+
+    with transacao(banco, A, somente_leitura=True) as tx:
+        assert envio.estado_do_controle(tx, conversa) == de_a
+        assert efeitos.situacao(tx, resposta.operacao_id) is None
+    # Com o humano no controle de A, a resposta de A segue recusada.
+    with transacao(banco, A) as tx:
+        recusa = envio.responder(
+            tx,
+            chaves[A],
+            envio.PedidoDeResposta(
+                conversa_id=conversa,
+                origem=f"conversas:turno:{uuid4()}",
+                destinatario=uuid4(),
+                versao_controle=1,
+                carga=b"{}",
+            ),
+        )
+    assert recusa == envio.RespostaRecusada("humano_no_controle")
