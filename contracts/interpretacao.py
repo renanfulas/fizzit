@@ -37,7 +37,10 @@ Regras do v1:
   (o envelope do core) redige.
 - **Log.** ``repr`` e ``str`` de ``MensagemRecebida`` não mostram nenhum campo, e
   ``MensagemInvalida`` não repete o valor recebido. Mesmo assim, quem consome não loga o corpo,
-  o remetente, o texto nem o id da mensagem (ADR-85, ADR-98).
+  o remetente, o texto nem o id da mensagem (ADR-85, ADR-98). Do erro, quem consome loga, alerta
+  ou grava só o nome do tipo e o ``campo`` revalidado contra a lista fechada
+  (``resumo_para_log``), nunca ``str(erro)``, ``repr(erro)``, ``args`` nem o traceback: uma
+  implementação fora do contrato pode ter levantado uma subclasse ou outra exceção com o corpo.
 """
 
 from __future__ import annotations
@@ -104,6 +107,8 @@ class ErroDeInterpretacao(Exception):
 
 class MensagemInvalida(ErroDeInterpretacao):
     """O corpo não se lê ou a mensagem está fora do formato. Nada é gravado. Versão: v1.
+
+    Quem consome loga só ``resumo_para_log(erro)``, nunca ``str(erro)``.
 
     Genérica e sem eco: a mensagem é só ``"<campo> fora do formato"`` (ou ``"evento fora do
     formato"``), e ``campo`` é um dos nomes de ``CAMPOS_DA_MENSAGEM``, ``"corpo"`` ou ``None``.
@@ -320,6 +325,17 @@ class InterpretadorDeEvento(Protocol):
            campo estruturado passa por ``redigir_cartoes``.
         """
         ...
+
+
+def resumo_para_log(erro: BaseException) -> str:
+    """O que quem consome pode logar de um erro do interpretador: ``"<Tipo>:<campo>"``.
+
+    Só o nome da classe (``__name__``) e o ``campo`` se ele for exatamente ``str`` da lista
+    fechada; qualquer outra coisa vira ``-``. Não lê ``str``, ``repr`` nem ``args`` do erro.
+    """
+    campo = getattr(erro, "campo", None) if isinstance(erro, ErroDeInterpretacao) else None
+    conhecido = campo if type(campo) is str and campo in _CAMPOS_CONHECIDOS else "-"
+    return f"{type(erro).__name__}:{conhecido}"
 
 
 def blindar[**P](

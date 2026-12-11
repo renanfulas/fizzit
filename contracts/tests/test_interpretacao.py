@@ -23,6 +23,7 @@ from contracts.interpretacao import (
     MensagemInvalida,
     MensagemRecebida,
     blindar,
+    resumo_para_log,
 )
 
 MARCADOR = "MARCADOR-0001"
@@ -353,3 +354,20 @@ def test_mensagem_invalida_sobrevive_ao_pickle(campo: str | None) -> None:
     assert copia.campo == original.campo
     assert str(copia) == str(original)
     assert copia.args == original.args
+
+
+def test_resumo_para_log_so_tipo_e_campo_revalidado() -> None:
+    assert resumo_para_log(MensagemInvalida("texto")) == "MensagemInvalida:texto"
+    assert resumo_para_log(MensagemInvalida()) == "MensagemInvalida:-"
+
+    class Forjada(MensagemInvalida):
+        """Subclasse fora do contrato que guarda o corpo em ``campo`` e na mensagem."""
+
+        def __init__(self) -> None:
+            Exception.__init__(self, MARCADOR)
+            self.campo = MARCADOR
+
+    for erro in (Forjada(), ValueError(MARCADOR), KeyError(MARCADOR)):
+        resumo = resumo_para_log(erro)
+        assert MARCADOR not in resumo
+        assert resumo.endswith(":-")
