@@ -16,21 +16,28 @@ Envelope da conta e fila do turno (C0.6): `Envelopes(chaves=..., interpretador=.
 `ler_pendentes`, `registrar_leitura`, `devolver_a_fila`, `envelopes_ilegiveis`,
 `ler_envelope`, `marcar_consumidos` e `capturas_pendentes`
 recebem a transação da etapa. `codigo_http(resultado)` dá a resposta ao provedor depois do commit
-(nunca 200 para `Recusada`). A porta `InterpretadorDeEvento` e `MensagemRecebida` são provisórias
-aqui até virarem contrato. Detalhes em `core/entrada/README.md`.
+(nunca 200 para `Recusada`). A porta `InterpretadorDeEvento`, `MensagemRecebida`,
+`MensagemInvalida` e as constantes do tempo-limite vêm do contrato `contracts.interpretacao` (v1) e
+são reexportadas aqui; o core aplica `blindar` ao interpretador recebido, sem confiar que o
+conector o fez. Detalhes em `core/entrada/README.md`.
 """
 
 from __future__ import annotations
 
+from contracts.interpretacao import (
+    TAMANHO_DE_REFERENCIA,
+    TEMPO_LIMITE_DO_INTERPRETADOR,
+    ErroDeInterpretacao,
+    InterpretadorDeEvento,
+    MensagemInvalida,
+    MensagemRecebida,
+)
 from core.entrada.dominio.conta import PREFIXO_DA_QUARENTENA, conta_da_quarentena
 from core.entrada.dominio.envelope import ConteudoDivergente
 from core.entrada.dominio.mensagem import (
     CapturaPendente,
     Envelope,
-    InterpretadorDeEvento,
     LeituraDaFila,
-    MensagemInvalida,
-    MensagemRecebida,
     RefConversa,
     codigo_http,
 )
@@ -88,6 +95,8 @@ __all__ = [
     "MAXIMO_CREDENCIAL",
     "MAXIMO_EXCLUIDAS",
     "PREFIXO_DA_QUARENTENA",
+    "TAMANHO_DE_REFERENCIA",
+    "TEMPO_LIMITE_DO_INTERPRETADOR",
     "Admitida",
     "AlertaAgregado",
     "Autenticador",
@@ -98,6 +107,7 @@ __all__ = [
     "ConteudoDivergente",
     "Duplicada",
     "EmQuarentena",
+    "ErroDeInterpretacao",
     "Entrada",
     "Entregar",
     "Envelope",

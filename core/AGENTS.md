@@ -112,8 +112,10 @@ nunca responde preço nem disponibilidade; o `agente` só lê.
   lido do corpo, ADR-96); mesmo par com conteúdo diferente dá alerta `colisao`. O id do evento fica
   só cifrado e pelo índice cego, e a deduplicação consulta todas as versões vivas do índice
   (ADR-98, issue #54). `Recusada` tem `ack=False` e nada persiste: nunca 200 para entrada não
-  persistida; falha do interpretador do conector é `Recusada("interpretacao")` com alerta, sem
-  cadeia de exceção com o corpo (A1 e A4 do #69). Quarentena: corpo só pela
+  persistida; o interpretador do conector é a porta `contracts.interpretacao` (v1), chamada sempre
+  por `blindar` (o core não confia no conector) e medida contra `TEMPO_LIMITE_DO_INTERPRETADOR`;
+  falha dele é `Recusada("interpretacao")` com alerta, sem cadeia de exceção com o corpo, e do erro
+  só `resumo_para_log` pode ir a log (A1 e A4 do #69). Quarentena: corpo só pela
   `CifraDaQuarentena`, backlog por origem e por célula, `expira_em`, descarte sem conteúdo; item
   vencido não lista nem reprocessa; a cópia só sai depois que a admissão do reprocesso confirmou. A
   `Entrada` recebe só a porta de consulta das rotas (objeto que também cadastra vínculos levanta

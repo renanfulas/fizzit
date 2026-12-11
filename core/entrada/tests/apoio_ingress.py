@@ -8,8 +8,11 @@ antes e depois da implementação.
 - `AutenticadorDoIngress`: segredo fixo por namespace (uma instalação do Chatwoot por empresa,
   ADR-96, condição 3), com o `Vigia` (cópia do da C0.4d) opcional: a autenticação acontece sem
   conexão, transação nem trava abertas (ADR-89).
-- `InterpretadorFalso`: lê o corpo JSON fictício e devolve `MensagemRecebida`. Faz o papel do
-  conector, que no `bootstrap/` interpreta o payload do provedor; conta as chamadas.
+- `InterpretadorFalso`: lê o corpo JSON fictício e devolve `MensagemRecebida` do contrato
+  `contracts.interpretacao` (v1). Faz o papel do conector, que no `bootstrap/` interpreta o
+  payload do provedor; conta as chamadas. É **cru** de propósito (sem `blindar`): o core aplica
+  `blindar` por conta própria, e os testes provam isso. O fake publicado
+  (`contracts.fakes.interpretacao.InterpretadorFalso`) roda em `test_interpretador_do_contrato.py`.
 - `montar`: `Entrada` (C0.4c) com `entregar=Envelopes(...).entregar` (C0.6).
 - `receber`: o papel da rota HTTP do `bootstrap/`: `preparar` sem transação, `gravar` numa
   transação curta da conta do `Preparado`, e o código HTTP só depois do commit.
@@ -34,6 +37,7 @@ from sqlalchemy import Engine, text
 
 from contracts.canal import CanalRef
 from contracts.fakes.rotas import DiretorioFalso
+from contracts.interpretacao import MensagemRecebida
 from contracts.rotas import ContaDesconhecida, OrigemAutenticada, RotaResolvida
 from core.entrada.api import (
     Entrada,
@@ -332,11 +336,11 @@ class InterpretadorFalso:
         self._trava = threading.Lock()
         self.chamadas = 0
 
-    def interpretar(self, origem: OrigemAutenticada, corpo: bytes) -> Any:
+    def interpretar(self, origem: OrigemAutenticada, corpo: bytes) -> MensagemRecebida:
         with self._trava:
             self.chamadas += 1
         dados = json.loads(corpo)
-        return api().MensagemRecebida(
+        return MensagemRecebida(
             conversa=dados["conversa"],
             remetente=dados["remetente"],
             id_mensagem=dados["id_mensagem"],

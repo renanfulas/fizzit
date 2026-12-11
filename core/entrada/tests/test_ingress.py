@@ -19,15 +19,16 @@ Interpretação do corpo (porta injetada pelo `bootstrap/`, implementada pelo co
   de mídia a capturar.
 - `InterpretadorDeEvento` (`Protocol`): `interpretar(origem: OrigemAutenticada, corpo: bytes) ->
   MensagemRecebida | None`. `None` é evento sem mensagem do cliente (status, por exemplo): a
-  deduplicação vale e nenhum envelope nasce. **Decisão provisória destes testes:** a porta mora em
-  `core.entrada.api` até o `arquiteto-contratos` publicá-la em `contracts/` (o conector da equipe
-  Codex não importa `core`); a forma acima é a que o pedido de contrato deve levar.
+  deduplicação vale e nenhum envelope nasce. A porta e a mensagem foram publicadas no contrato
+  `contracts.interpretacao` (v1, PR #76), com `MensagemInvalida` sem eco e `blindar`;
+  `core.entrada.api` as reexporta, e o core aplica `blindar` ao interpretador recebido.
 
 Envelope (o `entregar` da C0.4c):
 
 - `Envelopes(*, chaves: Callable[[str], ChaveDaConta], interpretador: InterpretadorDeEvento)`,
   sem conexão, engine nem trava guardadas entre chamadas.
-- `Envelopes.entregar(tx, evento: EventoAdmitido) -> None`, chamado pela `Entrada` na transação
+- `Envelopes.entregar(tx, evento: EventoAdmitido) -> timedelta` (a duração da interpretação, A4
+  do #69), chamado pela `Entrada` na transação
   da conta da rota. Levanta `ContaDaTransacaoDivergente` se a conta da transação não é
   `evento.rota.tenant_id` e chama `exigir_chave_da_transacao` antes de tocar nas tabelas (chave de
   outra conta: `ChaveDeOutraConta`). Grava, na transação recebida, sem abrir, confirmar nem desfazer

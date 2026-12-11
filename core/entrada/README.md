@@ -53,11 +53,14 @@ envelope nem da deduplicação fica, e a repetição do provedor é admitida de 
 
 1. `ContaDaTransacaoDivergente` se a transação não é da conta da rota (nem do canal da rota);
    `exigir_chave_da_transacao` antes de tocar nas tabelas (`ChaveDeOutraConta`).
-2. O `InterpretadorDeEvento` (porta do conector) lê `MensagemRecebida(conversa, remetente,
-   id_mensagem, texto, midias)` do corpo autenticado; `None` (status, por exemplo) não cria
-   envelope, mas a deduplicação vale. Qualquer exceção do interpretador e objeto fora do
-   contrato viram `MensagemInvalida` genérica, levantada fora do `except` (sem `__cause__` nem
-   `__context__` com o corpo; A4). Ver "Mensagem venenosa" abaixo.
+2. O `InterpretadorDeEvento` do contrato `contracts.interpretacao` (v1; porta do conector) lê
+   `MensagemRecebida(conversa, remetente, id_mensagem, texto, midias)` do corpo autenticado;
+   `None` (status, por exemplo) não cria envelope, mas a deduplicação vale. O core não confia que
+   o conector usou `blindar`: as `Envelopes` chamam `blindar(interpretador.interpretar)`. Qualquer
+   exceção do interpretador e objeto fora do contrato viram `MensagemInvalida` do contrato,
+   levantada fora do `except` (sem `__cause__` nem `__context__` com o corpo; A4); `MemoryError`
+   sobe como um novo, sem argumentos nem cadeia. A chamada é medida (`cronometro`, padrão
+   `time.perf_counter`) e `entregar` devolve a duração. Ver "Mensagem venenosa" abaixo.
 3. `texto` passa por `redigir_cartoes`; `conversa`, `remetente`, `id_mensagem` e `midias`
    **nunca** passam e voltam como chegaram (ADR-95).
 4. Grava `core.entrada_envelope` pendente, com remetente, id da mensagem, id do evento e texto só
@@ -88,19 +91,28 @@ Decisões desta tarefa (regra mais segura):
 - **Interpretador dentro da transação, depois da deduplicação:** a repetição não interpreta de novo
   e nada é lido antes de o evento estar autenticado e deduplicado. Por isso a porta é só CPU (sem
   rede, disco, download nem espera) sobre um corpo já limitado em tamanho.
-- **Porta provisória:** `InterpretadorDeEvento` e `MensagemRecebida` moram em `core.entrada.api`
-  até o `arquiteto-contratos` publicá-las em `contracts/` (o conector não importa `core`); a forma
-  acima é a do pedido de contrato.
+- **Porta do contrato:** `InterpretadorDeEvento`, `MensagemRecebida` (Pydantic imutável:
+  atribuir campo levanta `TypeError`; `midias` é `tuple`, e lista só é aceita por
+  `model_validate_json`), `MensagemInvalida` (não é `ValueError`; mensagem só com o nome do campo),
+  `resumo_para_log`, `blindar`, `TEMPO_LIMITE_DO_INTERPRETADOR` (100 ms) e
+  `TAMANHO_DE_REFERENCIA` (256 KiB) moram em `contracts.interpretacao` (v1, PR #76);
+  `core.entrada.api` reexporta a porta, a mensagem, os erros e as duas constantes. O fake e o kit
+  de contrato estão em `contracts.fakes.interpretacao`.
+- **O que o `bootstrap/` garante ao ligar a rota:** `LimitesDaEntrada.tamanho_maximo` em até
+  `TAMANHO_DE_REFERENCIA` (o tempo-limite do conector só vale até esse tamanho; o core não o
+  impõe porque a quarentena aceita corpo maior); o interpretador do conector que passou no kit
+  `contracts.fakes.interpretacao.verificar_interpretador`; e nada além de `resumo_para_log(erro)`
+  em log de erro do interpretador.
 - **Remetente e WAMID cifrados, sem índice cego:** ficam só cifrados com a chave da conta (ADR-98).
   A deduplicação continua pelo id do evento autenticado (ADR-96), não pelo WAMID (alinhamento do
   texto com o `core/AGENTS.md`: issue #70, A5). O índice cego do id da mensagem e do remetente
   que não é telefone exige finalidade nova em `contracts.privacidade.FinalidadeDoIndice`: pedido
   de contrato quando a busca por eles existir.
 - **Conversa e mídias em claro:** são ids opacos do provedor (conversa do Chatwoot, id de mídia) e
-  a fila agrupa por conversa sem chave. Barreira barata no core (revisão B4): conversa com forma de
-  telefone (`^\+?\d{10,15}$`) e id de mídia com `://` dão `MensagemInvalida`, sem eco do valor.
-  **O contrato do `InterpretadorDeEvento` deve fixar `conversa` e `midias` como ids opacos do
-  provedor, nunca telefone nem URL**; a barreira não substitui essa garantia do conector.
+  a fila agrupa por conversa sem chave. Barreira barata, agora no modelo do contrato (revisão
+  B4): conversa com forma de telefone (`^\+?\d{10,15}$`) e id de mídia com `://` dão
+  `MensagemInvalida`, sem eco do valor. O contrato v1 fixa `conversa` e `midias` como ids opacos
+  do provedor, nunca telefone nem URL; a barreira não substitui essa garantia do conector.
 - **Envelope consumido:** `consumido_em` marca a saída da fila; o envelope fica para o histórico
   (retenção ADR-49 pendente, como a de `core.entrada_evento`).
 - **Ordem de admissão:** `admitido_em` (`clock_timestamp()` do banco, um relógio para todos os
@@ -162,10 +174,15 @@ corpo como envelope **ilegível** cifrado com a chave da conta, responder 200 e 
 reprocesso pelo operador depois de corrigir o conector; pede tabela ou estado novo, retenção e
 leitura auditada, e é decisão de produto (o que o operador faz com a mensagem).
 
-A entrega (interpretador e gravação do envelope) é cronometrada (`cronometro`, padrão
-`time.monotonic`); acima de `LimitesDaEntrada.teto_da_interpretacao` (padrão 500 ms) sai o alerta
-`interpretacao_lenta`, sem mudar o resultado. Não há tempo-limite em processo: o teste de pureza
-(sem socket nem disco) e de tempo do interpretador fica no kit de contrato do conector (X0.4).
+Interpretador lento: as `Envelopes` medem só a chamada ao interpretador (`time.perf_counter`) e
+`entregar` devolve a duração; acima de `TEMPO_LIMITE_DO_INTERPRETADOR` (100 ms, do contrato) a
+`Entrada` anota o alerta `interpretacao_lenta`. A entrega inteira (com a trava e o banco) também é
+cronometrada pela `Entrada` (`cronometro`, padrão `time.perf_counter`) contra
+`LimitesDaEntrada.teto_da_interpretacao` (padrão 500 ms), e cobre a interpretação lenta que
+falhou (essa não devolve duração). No máximo um alerta por evento; o resultado não muda. Não há
+tempo-limite em processo: o teste de pureza (sem socket nem disco) e de tempo do interpretador é o
+kit de contrato do conector (`verificar_interpretador`, X0.4). O alerta é agregado e não leva nem
+o `resumo_para_log` do erro: só a contagem por origem.
 
 ## Premissas do autenticador
 
@@ -262,12 +279,13 @@ corpo, sem chave: classe `pessoal`, porque texto curto pode ser confirmado por t
 - GRANTs mínimos do papel da aplicação nas tabelas `core.entrada_*`.
 - Issue #54 feito no core (id do evento cifrado e por índice cego); falta o teste do conector
   provando que o WAMID não vai a log nem a trace (ADR-98, gate do #46).
-- C0.6: alerta durável (issue #63) para cliente sem resposta; `InterpretadorDeEvento` publicado em
-  `contracts/` e implementado pelo conector; downloader de mídia (captura prioritária com prazo,
-  ADR-55).
+- C0.6: alerta durável (issue #63) para cliente sem resposta; `InterpretadorDeEvento` (publicado
+  em `contracts.interpretacao` v1 e já usado pelo core) implementado pelo conector e aprovado no
+  kit `verificar_interpretador`; `tamanho_maximo` da rota em até `TAMANHO_DE_REFERENCIA`;
+  downloader de mídia (captura prioritária com prazo, ADR-55).
 - Pendência M2 / A1 e A4 do #69: feitas no core (ver "Mensagem venenosa e interpretador
   lento"); falta registrar em ADR a escolha do destino da mensagem venenosa, ligar os alertas
-  ao destino durável (#63) e o teste de pureza e tempo do interpretador no kit do conector (X0.4).
+  ao destino durável (#63) e rodar o kit de pureza e tempo do contrato contra o conector (X0.4).
 
 ### Pendências da revisão de segurança do gate (sobre `1a3fe05`)
 
@@ -289,8 +307,10 @@ Ficam registrados, sem código nesta branch:
 - **B1:** a lista de conversas ocupadas excluídas da varredura tem limite de 1000, ordenada por
   `reivindicada_ate`; com mais de 1000 ocupadas a janela volta a ficar presa. Alternativas: `NOT EXISTS`
   contra `conversas_conversa` por uma porta da entrada, ou paginar.
-- **B6:** `interpretacao_lenta` mede também a espera da trava consultiva e o `registrar_evento`, o que
-  dá falso positivo sob disputa; não há tempo-limite real do interpretador (fica para o X0.4).
+- **B6:** a medida da entrega inteira contra `teto_da_interpretacao` inclui a espera da trava
+  consultiva e o `registrar_evento` e pode dar falso positivo sob disputa; a interpretação em si
+  agora tem medida própria contra `TEMPO_LIMITE_DO_INTERPRETADOR`. Não há tempo-limite que
+  interrompa a chamada (o kit do contrato confere o tempo no conector, X0.4).
 - **B7:** `vigiar` repete `sem_resposta` a cada rodada, sem deduplicação; o envelope ilegível sai do
   `vigiar`, então o cliente afetado gera um único alerta, em memória.
 

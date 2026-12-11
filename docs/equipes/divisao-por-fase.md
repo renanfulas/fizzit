@@ -219,6 +219,14 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   agregado `conversa`. Nada ligado no `bootstrap/`. Pendências: ADR do destino da mensagem
   venenosa (escolha e alternativa em `core/entrada/README.md`), finalidade `ID_EVENTO` em
   `contracts.privacidade`, #46, #63 e o gate do conector (X0.4).
+- **Core usa o contrato do interpretador (C0.6, pendência do PR #76) na branch
+  `claude/f0-core-usa-contrato-interpretador`, aguardando revisão de segurança e merge:** a cópia
+  provisória de `MensagemRecebida`, `MensagemInvalida` e `InterpretadorDeEvento` saiu de
+  `core/entrada`; a `api` reexporta `contracts.interpretacao` v1. O core aplica `blindar` ao
+  interpretador recebido (exceção crua vira `MensagemInvalida` sem cadeia; `MemoryError` passa sem
+  o corpo) e mede a chamada contra `TEMPO_LIMITE_DO_INTERPRETADOR`, com o alerta
+  `interpretacao_lenta`. Nada ligado no `bootstrap/`; ao ligar, `tamanho_maximo` da rota em até
+  `TAMANHO_DE_REFERENCIA`. Seguem pendentes a finalidade `ID_EVENTO` e o issue #78.
 - **Issue #63 integrada na `main` (PR #72):** alertas do despachante gravados em `core.efeitos_alerta` na transação da transição e
   entregues depois do commit (reserva curta, coletor sem transação, confirmação curta, reentrega
   com o mesmo id). A `api` de `core/efeitos` serve a outros módulos; ligar o `alertar` do
