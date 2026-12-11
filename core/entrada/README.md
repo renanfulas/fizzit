@@ -45,9 +45,9 @@ O `bootstrap/` monta `Envelopes(chaves=..., interpretador=...)` e passa `envelop
 envelope nem da deduplicação fica, e a repetição do provedor é admitida de novo.
 
 `codigo_http`: `Admitida`, `Duplicada` e `EmQuarentena` dão 200; `Recusada` nunca dá 200:
-`tamanho` 413, `invalida` 400, `nao_autenticada` 401, `taxa_origem` e `backlog_origem` 429 (a
-origem tenta de novo), `taxa_celula` e `backlog_celula` 503 (sobrecarga do serviço). Outro objeto
-levanta `TypeError`.
+`tamanho` 413, `invalida` 400, `nao_autenticada` 401, `interpretacao` 422 (mensagem venenosa),
+`taxa_origem` e `backlog_origem` 429 (a origem tenta de novo), `taxa_celula` e `backlog_celula`
+503 (sobrecarga do serviço). Outro objeto levanta `TypeError`.
 
 `entregar(tx, evento)`, chamado pela `Entrada` depois da deduplicação:
 
@@ -55,16 +55,29 @@ levanta `TypeError`.
    `exigir_chave_da_transacao` antes de tocar nas tabelas (`ChaveDeOutraConta`).
 2. O `InterpretadorDeEvento` (porta do conector) lê `MensagemRecebida(conversa, remetente,
    id_mensagem, texto, midias)` do corpo autenticado; `None` (status, por exemplo) não cria
-   envelope, mas a deduplicação vale. Objeto fora do contrato levanta `TypeError` e
-   `MensagemInvalida` sai do formato: a transação inteira é desfeita e o provedor recebe erro.
+   envelope, mas a deduplicação vale. Qualquer exceção do interpretador e objeto fora do
+   contrato viram `MensagemInvalida` genérica, levantada fora do `except` (sem `__cause__` nem
+   `__context__` com o corpo; A4). Ver "Mensagem venenosa" abaixo.
 3. `texto` passa por `redigir_cartoes`; `conversa`, `remetente`, `id_mensagem` e `midias`
    **nunca** passam e voltam como chegaram (ADR-95).
-4. Grava `core.entrada_envelope` pendente, com remetente, id da mensagem e texto só cifrados com a
-   chave da conta (dado associado: tabela, linha e campo), e uma linha em `core.entrada_captura`
-   por mídia, na mesma transação, sem download (ADR-55).
+4. Grava `core.entrada_envelope` pendente, com remetente, id da mensagem, id do evento e texto só
+   cifrados com a chave da conta (dado associado: tabela, linha e campo), o índice cego do id do
+   evento na versão de escrita, e uma linha em `core.entrada_captura` por mídia, na mesma
+   transação, sem download (ADR-55).
 
-Fila (cada função recebe a transação da etapa): `conversas_pendentes(tx, *, limite)`,
-`envelopes_pendentes(tx, chave, conversa, *, limite)` (decifrados, na ordem de admissão),
+Fila (cada função recebe a transação da etapa; pendente é `consumido_em` e `ilegivel_em` nulos):
+`conversas_pendentes(tx, *, limite, excluir=())` (as conversas de `excluir`, até
+`MAXIMO_EXCLUIDAS`, saem **antes** do limite: o worker passa as reivindicadas e em recuo, A2),
+`envelopes_pendentes(tx, chave, conversa, *, limite)` (decifrados, na ordem de admissão;
+`CifraIlegivel` se algum não abre), `ler_pendentes(tx, chave, conversa, *, limite)` (decifra
+envelope a envelope e devolve `LeituraDaFila(envelopes, ilegiveis)`, A2),
+`registrar_leitura(tx, leitura, *, falhas_de_leitura=3)` (cada ilegível soma uma falha e só sai
+da fila, marcado `ilegivel_em` e cifrado para investigação, na terceira falha seguida; leitura
+boa zera as falhas; M3 da revisão), `envelopes_ilegiveis(tx, *, limite)` e
+`devolver_a_fila(tx, ids)` (ação do operador: limpa `ilegivel_em` e as falhas; id de outra conta
+não muda nada),
+`conversas_sem_resposta(tx, *, recebido_antes_de, limite)` (pendente mais antigo chegou antes do
+instante: cliente sem resposta),
 `ler_envelope(tx, chave, envelope_id)` (`None` se não é da conta), `marcar_consumidos(tx, ids)`
 (idempotente; devolve quantos mudaram) e `capturas_pendentes(tx, *, limite=1000)`. `Envelope`,
 `MensagemRecebida`, `RefConversa` e `CapturaPendente` têm `repr` sem remetente, texto, id da
@@ -79,9 +92,10 @@ Decisões desta tarefa (regra mais segura):
   até o `arquiteto-contratos` publicá-las em `contracts/` (o conector não importa `core`); a forma
   acima é a do pedido de contrato.
 - **Remetente e WAMID cifrados, sem índice cego:** ficam só cifrados com a chave da conta (ADR-98).
-  A deduplicação continua pelo id do evento autenticado (ADR-96), não pelo WAMID. O índice cego do
-  id da mensagem e do remetente que não é telefone exige finalidade nova em
-  `contracts.privacidade.FinalidadeDoIndice`: pedido de contrato quando a busca por eles existir.
+  A deduplicação continua pelo id do evento autenticado (ADR-96), não pelo WAMID (alinhamento do
+  texto com o `core/AGENTS.md`: issue #70, A5). O índice cego do id da mensagem e do remetente
+  que não é telefone exige finalidade nova em `contracts.privacidade.FinalidadeDoIndice`: pedido
+  de contrato quando a busca por eles existir.
 - **Conversa e mídias em claro:** são ids opacos do provedor (conversa do Chatwoot, id de mídia) e
   a fila agrupa por conversa sem chave. Barreira barata no core (revisão B4): conversa com forma de
   telefone (`^\+?\d{10,15}$`) e id de mídia com `://` dão `MensagemInvalida`, sem eco do valor.
@@ -95,7 +109,63 @@ Decisões desta tarefa (regra mais segura):
   gravação, não do commit. Duas admissões concorrentes da mesma conversa podem confirmar fora da
   ordem de `admitido_em`; se o worker reivindicar entre os dois commits, o envelope mais antigo que
   confirmou depois entra no turno seguinte. Ordem estrita de chegada não é prometida.
-- Segunda barreira contra envelope duplicado: `UNIQUE (tenant_id, namespace, id_evento)`.
+- Segunda barreira contra envelope duplicado: `UNIQUE (tenant_id, namespace, id_evento_indice)`
+  (só na versão de escrita; a primeira barreira, `core.entrada_evento`, consulta todas as vivas).
+
+## Id do evento cifrado e índice cego (issue #54; ADR-95, ADR-97, ADR-98)
+
+`core.entrada_evento`, `core.entrada_quarentena`, `core.entrada_quarentena_descarte` e
+`core.entrada_envelope` não guardam mais o id do evento em claro
+(`202612101400_claude_entrada_id_evento_cifrado.sql`): `id_evento_cifrado` (AES-GCM com a chave da
+conta; na quarentena e no descarte, a da pseudo-conta, ADR-97; dado associado com tabela, linha e
+campo) e `id_evento_indice` (índice cego `v<n>:<64 hex>`), os dois com classe `pessoal`. A
+deduplicação é `UNIQUE (tenant_id, namespace, id_evento_indice)` e nada do id vai ao SQL em claro.
+
+- `Entrada(..., chaves=..., versoes_do_indice=VersoesDoIndice((1,)))`: `chaves(conta)` sem I/O,
+  inclusive a da pseudo-conta `quarentena-<celula>`; o `bootstrap/` passa as mesmas versões às
+  `Envelopes`.
+- **Versões vivas (ADR-98):** a deduplicação consulta o índice de **todas** as versões de
+  `VersoesDoIndice` (a primeira é a de escrita), sob trava consultiva derivada do índice da menor
+  versão viva, para que dois processos em versões diferentes não admitam o mesmo evento. Rotação
+  em dois passos: todos com `(1, 2)` (escreve `v1`, consulta as duas), depois `(2, 1)`; a `1` só
+  sai da lista quando nenhuma linha a usa (reindexação em lote: pendente, não implementada).
+- **Índice provisório (pedido de contrato):** `contracts.privacidade.FinalidadeDoIndice` não tem
+  finalidade para id de evento. Até ter, `infra/id_evento.py` calcula o índice no mesmo formato de
+  `indice_cego` (HMAC-SHA256 com `core.base.api.chave_do_indice`, prefixo, finalidade `id_evento`
+  e versão na mensagem), com normalização identidade. Pedido ao `arquiteto-contratos`:
+  `FinalidadeDoIndice.ID_EVENTO = "id_evento"` com normalização identidade; com o mesmo formato, a
+  troca não muda nenhum índice gravado.
+- **Migração:** o SQL não tem a chave da conta para indexar linhas antigas. As tabelas nunca foram
+  ligadas a rota no `bootstrap/` e estão vazias; se houver linha, o `ADD COLUMN ... NOT NULL`
+  falha e a migração inteira é desfeita, sem perder deduplicação. Instalação com dado precisaria
+  de migração em duas fases com reindexação pela aplicação.
+- Log e trace: `core/entrada` não loga nem instrumenta (teste `test_entrada_nao_loga_nem_instrumenta`);
+  alertas são agregados sem id. O teste de que o **conector** não leva o WAMID a log nem a trace
+  segue no gate do #46.
+
+## Mensagem venenosa e interpretador lento (achados A1 e A4 do #69)
+
+Na `Entrada._admitir`, o registro do evento e o `entregar` rodam num ponto de salvamento
+(`core.base.api.ponto_de_salvamento`, ADR-99). Se o interpretador falha (`MensagemInvalida`
+genérica, ver acima), só o bloco é desfeito e o resultado é `Recusada("interpretacao")`: nada
+persiste, o provedor recebe 422 (nunca 200) e sai o alerta agregado `interpretacao` por origem,
+sem corpo nem id. A cota da origem consumida **não** é devolvida: cada repetição do provedor conta
+contra ela, então a mensagem venenosa não vira loop silencioso (alerta a cada tentativa) e acaba
+recusada por `taxa_origem` na janela; a origem volta a admitir na janela seguinte.
+
+**Escolha e alternativa (decisão a registrar em ADR pelo integrador):** escolhida a opção mais
+simples que respeita a ADR-71 (entrada inválida é rejeitada, sem 200 fictício, com alerta
+agregado). Custo: a mensagem venenosa não tem destino durável (se o provedor desiste de repetir,
+ela se perde, com alerta), e uma enxurrada dela consome a cota da origem e atrasa as mensagens
+boas da mesma origem (que recebem 429 e são repetidas). Alternativa não implementada: gravar o
+corpo como envelope **ilegível** cifrado com a chave da conta, responder 200 e alertar, com
+reprocesso pelo operador depois de corrigir o conector; pede tabela ou estado novo, retenção e
+leitura auditada, e é decisão de produto (o que o operador faz com a mensagem).
+
+A entrega (interpretador e gravação do envelope) é cronometrada (`cronometro`, padrão
+`time.monotonic`); acima de `LimitesDaEntrada.teto_da_interpretacao` (padrão 500 ms) sai o alerta
+`interpretacao_lenta`, sem mudar o resultado. Não há tempo-limite em processo: o teste de pureza
+(sem socket nem disco) e de tempo do interpretador fica no kit de contrato do conector (X0.4).
 
 ## Premissas do autenticador
 
@@ -105,8 +175,9 @@ O `Autenticador` é injetado pelo `bootstrap/` (um por namespace). Ele garante:
   lido do corpo assinado. Id alegado fora disso (cabeçalho solto, por exemplo) não pode voltar:
   quem repete uma requisição válida trocando o id admitiria o mesmo evento outra vez;
 - o id do evento é único no namespace (o id da mensagem por instalação do Chatwoot, por exemplo;
-  nunca o id original da Meta, ADR-96; a coluna ainda será cifrada como defesa em profundidade, ADR-98 e #54). A deduplicação é por `(namespace, id_evento)`; o mesmo par
-  com conteúdo diferente (comparado pelo `resumo`, SHA-256 do corpo como recebido) não entra, recebe
+  nunca o id original da Meta, ADR-96). Como defesa em profundidade o id já fica só cifrado, e a
+  deduplicação é pelo índice cego dele, `(namespace, id_evento_indice)`, em todas as versões vivas
+  (ADR-98, #54; ver "Id do evento cifrado e índice cego"). O mesmo evento com conteúdo diferente (comparado pelo `resumo`, SHA-256 do corpo como recebido) não entra, recebe
   ACK e gera o alerta agregado `colisao`. Provedor que muda bytes do corpo no retry também gera
   `colisao`: o alerta é para investigar, o evento repetido nunca é admitido duas vezes.
 
@@ -118,7 +189,9 @@ sai por `drenar_alertas()`: um `AlertaAgregado(motivo, celula, origem, quantidad
 nos anteriores à autenticação. O motivo `quarentena` sinaliza cliente sem resposta (critério 6) e
 `descarte`, item vencido; `colisao`, mesmo `(namespace, id_evento)` com conteúdo diferente;
 `conteudo_divergente`, cifrado da quarentena que não abre (`CifraIlegivel`) ou não é da linha
-(`ConteudoDivergente`) no reprocesso. O dicionário de alertas guarda até 1024 chaves; o excedente agrega sem
+(`ConteudoDivergente`) no reprocesso, ou id do evento da quarentena que não abre na listagem e
+no descarte; `interpretacao`, mensagem venenosa (cliente sem resposta, critério 6);
+`interpretacao_lenta`, entrega acima do teto. O dicionário de alertas guarda até 1024 chaves; o excedente agrega sem
 origem.
 
 ## Quarentena (ADR-57, ADR-97)
@@ -138,8 +211,13 @@ origem.
   venceu); cifrado ilegível ou de outra linha levanta a exceção e anota `conteudo_divergente`;
   `gravar` confere o prazo de novo (`QuarentenaVencida`, nada gravado) e grava na
   transação da conta, pela admissão normal (sem a taxa da borda), com `recebido_em` da primeira
-  chegada e `atrasado` se passou do `frescor`; só então `apagar_da_quarentena(tx, item)` em outra
-  transação. Queda entre as duas etapas não duplica: o reprocesso seguinte dá `Duplicada`.
+  chegada e `atrasado` se passou do `frescor`; só então, depois do commit,
+  `apagar_da_quarentena(tx, item, resultado=<o que gravar devolveu>)` em outra transação. Queda
+  entre as duas etapas não duplica: o reprocesso seguinte dá `Duplicada`.
+- **Protocolo do apagamento (M1 da revisão do gate):** só `Admitida` ou `Duplicada` liberam o
+  apagamento. Qualquer outro resultado (por exemplo `Recusada("interpretacao")` de uma mensagem
+  venenosa, ou `Recusada` de backlog) levanta `ReprocessoNaoConfirmado` e a cópia fica: ela é a
+  única. O job do operador nunca apaga sem o resultado confirmado do reprocesso.
 - `descartar_vencidas(tx, *, lote=1000)` apaga, em lotes, o que tem `expira_em <= agora` e grava
   `core.entrada_quarentena_descarte` sem conteúdo; repetir não duplica o registro.
 - Número de cartão (ADR-95, ADR-97): o corpo fica cifrado com prazo curto e descarte sem conteúdo
@@ -155,14 +233,14 @@ origem.
 
 | Tabela | Colunas | Observação |
 | --- | --- | --- |
-| `core.entrada_evento` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento`, `resumo` (`pessoal`), `recebido_em`, `admitido_em` | Único por `(tenant_id, namespace, id_evento)`; conta real, nunca `quarentena-` |
-| `core.entrada_quarentena` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento`, `conteudo_cifrado` (`pessoal`), `resumo` (`pessoal`), `recebido_em`, `expira_em` | Só `quarentena-*`; único por `(tenant_id, namespace, id_evento)` |
-| `core.entrada_quarentena_descarte` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento`, `recebido_em`, `descartado_em` | Sem conteúdo; único por `(tenant_id, namespace, id_evento, recebido_em)` |
-| `core.entrada_envelope` | `tenant_id`, `id`, `namespace`, `id_evento`, `canal_id`, `conversa`, `remetente_cifrado` (`pessoal`), `id_mensagem_cifrado` (`pessoal`), `texto_cifrado` (`pessoal`), `midias`, `recebido_em`, `atrasado`, `admitido_em`, `consumido_em` | C0.6 (`202612101200_claude_entrada_envelope.sql`); único por `(tenant_id, namespace, id_evento)` |
+| `core.entrada_evento` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `resumo` (`pessoal`), `recebido_em`, `admitido_em` | Único por `(tenant_id, namespace, id_evento_indice)`; conta real, nunca `quarentena-` |
+| `core.entrada_quarentena` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `conteudo_cifrado` (`pessoal`), `resumo` (`pessoal`), `recebido_em`, `expira_em` | Só `quarentena-*`; único por `(tenant_id, namespace, id_evento_indice)` |
+| `core.entrada_quarentena_descarte` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `recebido_em`, `descartado_em` | Sem conteúdo; único por `(tenant_id, namespace, id_evento_indice, recebido_em)` |
+| `core.entrada_envelope` | `tenant_id`, `id`, `namespace`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `canal_id`, `conversa`, `remetente_cifrado` (`pessoal`), `id_mensagem_cifrado` (`pessoal`), `texto_cifrado` (`pessoal`), `midias`, `recebido_em`, `atrasado`, `admitido_em`, `consumido_em`, `ilegivel_em` | C0.6 (`202612101200_claude_entrada_envelope.sql`, `202612101410_claude_entrada_envelope_ilegivel.sql`); único por `(tenant_id, namespace, id_evento_indice)` |
 | `core.entrada_captura` | `tenant_id`, `id`, `envelope_id`, `posicao`, `midia`, `estado`, `criada_em` | C0.6; uma por mídia do envelope, `estado` só `pendente` até o downloader (ADR-55) |
 
 Todas com chave `(tenant_id, id)` UUIDv7, RLS forçada com a política de `core/base` e classe em cada
-coluna. `namespace`, `conexao` e `id_evento` usam `COLLATE "C"` (teste de catálogo): a igualdade já
+coluna. `namespace`, `conexao` e `id_evento_indice` usam `COLLATE "C"` (teste de catálogo): a igualdade já
 seria exata com qualquer colação determinística, que é o caso da colação do banco; o `"C"` fixa
 também a ordem byte a byte nos índices, sem depender da colação do banco. `resumo` é o SHA-256 do
 corpo, sem chave: classe `pessoal`, porque texto curto pode ser confirmado por tentativa.
@@ -182,17 +260,39 @@ corpo, sem chave: classe `pessoal`, porque texto curto pode ser confirmado por t
   critério 6).
 - Ponto de entrada do `bootstrap/` sem variáveis locais com corpo ou credencial no traceback.
 - GRANTs mínimos do papel da aplicação nas tabelas `core.entrada_*`.
-- Issue #54 concluído e teste do conector provando que o WAMID não vai a log nem a trace (ADR-98).
+- Issue #54 feito no core (id do evento cifrado e por índice cego); falta o teste do conector
+  provando que o WAMID não vai a log nem a trace (ADR-98, gate do #46).
 - C0.6: alerta durável (issue #63) para cliente sem resposta; `InterpretadorDeEvento` publicado em
   `contracts/` e implementado pelo conector; downloader de mídia (captura prioritária com prazo,
   ADR-55).
-- **Pendência M2 da revisão de segurança, amarrada ao issue #63:** hoje o interpretador que levanta
-  (`TypeError`, `MensagemInvalida` ou erro do conector) desfaz a transação e o provedor recebe
-  erro, mas **sem alerta** e sem tempo-limite: o provedor repete, a mesma mensagem falha de novo e
-  o cliente fica sem resposta (critério 6). Antes de ligar no `bootstrap/`: alerta agregado por
-  origem, sem corpo nem valor, para a falha do interpretador; tempo-limite do interpretador
-  (o corpo já é limitado, mas o código do conector não); e decisão de quando parar de repetir
-  (quarentena ou descarte com registro sem conteúdo). Não implementado na C0.6.
+- Pendência M2 / A1 e A4 do #69: feitas no core (ver "Mensagem venenosa e interpretador
+  lento"); falta registrar em ADR a escolha do destino da mensagem venenosa, ligar os alertas
+  ao destino durável (#63) e o teste de pureza e tempo do interpretador no kit do conector (X0.4).
+
+### Pendências da revisão de segurança do gate (sobre `1a3fe05`)
+
+Corrigidos nesta branch: M1 (apagar da quarentena exige reprocesso admitido), M2 (`repr` do
+registro de descarte sem id), M3 (ilegível só depois de falhas seguidas, `devolver_a_fila`), M4
+(teste da leitura que levanta), B2 (equivalência do índice com o contrato) e B5 (este README).
+Ficam registrados, sem código nesta branch:
+
+- **A1: destino durável da mensagem venenosa depende de ADR do integrador.** Hoje ela é recusada
+  com 422 e alerta, sem cópia durável (ver "Mensagem venenosa e interpretador lento"); a
+  alternativa (envelope ilegível com 200 e reprocesso pelo operador) é decisão de produto.
+- **B3: a rotação do índice cego é disciplina operacional, não trava do código.** O passo
+  intermediário `(1, 2)` em **todos** os processos antes de `(2, 1)` é obrigatório; pular direto
+  para `(2,)`, ou tirar a `1` da lista com linha `v1` viva, readmite reentregas antigas
+  (critério 4). Falta a reindexação em lote que permite aposentar uma versão com segurança.
+- **B4: `CHECK` no banco para "classe conversacional ⇒ agregado `conversa`" em
+  `core.efeitos_operacao`**, como segunda barreira do A3; fica para depois do merge do #72, que
+  mexe em `core/efeitos`.
+- **B1:** a lista de conversas ocupadas excluídas da varredura tem limite de 1000, ordenada por
+  `reivindicada_ate`; com mais de 1000 ocupadas a janela volta a ficar presa. Alternativas: `NOT EXISTS`
+  contra `conversas_conversa` por uma porta da entrada, ou paginar.
+- **B6:** `interpretacao_lenta` mede também a espera da trava consultiva e o `registrar_evento`, o que
+  dá falso positivo sob disputa; não há tempo-limite real do interpretador (fica para o X0.4).
+- **B7:** `vigiar` repete `sem_resposta` a cada rodada, sem deduplicação; o envelope ilegível sai do
+  `vigiar`, então o cliente afetado gera um único alerta, em memória.
 
 ## Nota de gatilho
 

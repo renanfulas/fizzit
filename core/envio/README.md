@@ -19,7 +19,12 @@ até o ensaio da pergunta 5 (ADR-96, condição 4): nada aqui lê, recebe ou sim
 | `devolver_ao_bot(tx, conversa_id)` | Volta ao `BOT` com versão nova; já com o bot, nada muda. |
 | `PedidoDeResposta(conversa_id, origem, destinatario, versao_controle, carga)` | Resposta do bot montada pelo servidor (C0.9); `origem` é a chave da origem na outbox, só com ids opacos; `versao_controle` é a lida na etapa 1 do turno; `repr` sem `carga`. |
 | `responder(tx, chave, pedido)` | Na transação de escrita do turno (etapa 3), com a trava da linha: versão diferente dá `RespostaRecusada("controle_mudou")`, humano no controle dá `RespostaRecusada("humano_no_controle")`, e nada vai para a outbox. Senão registra em `core.efeitos.api.registrar_operacao` uma operação `conversacional` (`acao="enviar_mensagem"`, agregado `RefAgregado("conversa", conversa_id)`, `versao_controle` do pedido) e devolve `RespostaRegistrada(operacao_id)`. |
-| `ConferenteDoControle()` | `ConferenteDePrecondicoes` de `core/efeitos` para o agregado `"conversa"`: na transação de admissão do despachante, com a mesma trava, devolve `None` só se o bot está no controle na versão da conferência; qualquer outro caso (humano, versão nova, outro agregado, classe transacional, sem versão) dá `"controle_mudou"` e a operação termina `bloqueada`. O `bootstrap/` o registra só para esse tipo de agregado. |
+| `ConferenteDoControle()` | `ConferenteDePrecondicoes` de `core/efeitos` para a operação conversacional: na transação de admissão do despachante, com a mesma trava, devolve `None` só se o bot está no controle na versão da conferência; qualquer outro caso (humano, versão nova, outro agregado, classe transacional, sem versão) dá `"controle_mudou"` e a operação termina `bloqueada`. O `bootstrap/` o registra roteando pela **classe** (`conferencia.classe is CONVERSACIONAL`) ou pelo agregado `"conversa"`, nunca só pelo tipo do agregado (achado A3 do #69; o composto de `tests/apoio.py` é o modelo). |
+
+Barreira no registro (A3): `core.efeitos` recusa com `PedidoInvalido` toda operação conversacional
+cujo agregado não seja `"conversa"` (`AGREGADO_CONVERSA`), na construção do pedido e de novo em
+`registrar_operacao`. Assim uma oferta do kernel não pode virar conversacional de outro agregado e
+escapar do conferente do controle (critério 5).
 
 Serialização (ADR-54): tomada, devolução, `responder` e `ConferenteDoControle` fazem `INSERT ...
 ON CONFLICT DO NOTHING` (bot, versão 0) e `SELECT ... FOR UPDATE` na mesma linha. A tomada que

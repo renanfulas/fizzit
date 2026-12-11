@@ -210,8 +210,16 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   issues #46, #54 e #63 seguem abertos. Pendências: publicar `InterpretadorDeEvento` em
   `contracts/` (hoje provisório em `core.entrada.api`), downloader de mídia, aguardando humano
   (ADR-66) e índice cego do id da mensagem (finalidade nova no contrato de privacidade).
-- **Issue #63 implementada na branch `claude/f0-alerta-duravel`, aguardando revisão de segurança e
-  merge:** alertas do despachante gravados em `core.efeitos_alerta` na transação da transição e
+- **Gate da entrada (#54 e A1–A4 do #69) na branch `claude/f0-gate-entrada`, aguardando revisão
+  de segurança e merge:** id do evento cifrado e por índice cego nas quatro tabelas da entrada,
+  com deduplicação em todas as versões vivas do índice; mensagem venenosa recusada com 422 e alerta
+  agregado, contida pela cota da origem; exceção do interpretador sem corpo na cadeia e alerta de
+  entrega lenta; envelope ilegível sai da fila com alerta, teto de tentativas do turno, alerta de
+  conversa sem resposta e varredura que exclui conversas ocupadas; operação conversacional só com
+  agregado `conversa`. Nada ligado no `bootstrap/`. Pendências: ADR do destino da mensagem
+  venenosa (escolha e alternativa em `core/entrada/README.md`), finalidade `ID_EVENTO` em
+  `contracts.privacidade`, #46, #63 e o gate do conector (X0.4).
+- **Issue #63 integrada na `main` (PR #72):** alertas do despachante gravados em `core.efeitos_alerta` na transação da transição e
   entregues depois do commit (reserva curta, coletor sem transação, confirmação curta, reentrega
   com o mesmo id). A `api` de `core/efeitos` serve a outros módulos; ligar o `alertar` do
   `Turnos` e os alertas da entrada a ela fica com a tarefa de ligação no `bootstrap/`.

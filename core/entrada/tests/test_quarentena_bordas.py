@@ -122,8 +122,8 @@ def test_reprocessar_duas_vezes_entrega_uma_so(banco: Engine) -> None:
         with transacao(banco, passo.conta) as tx:
             resultados.append(entrada.gravar(tx, passo))
     with transacao(banco, entrada.conta_da_quarentena) as tx:
-        assert entrada.apagar_da_quarentena(tx, item) is True
-        assert entrada.apagar_da_quarentena(tx, item) is False
+        assert entrada.apagar_da_quarentena(tx, item, resultado=resultados[0]) is True
+        assert entrada.apagar_da_quarentena(tx, item, resultado=resultados[1]) is False
     assert [type(r) for r in resultados] == [Admitida, Duplicada]
     assert len(atual.entregas.feitas) == 1
 
@@ -162,8 +162,14 @@ def test_gravar_em_transacao_de_outra_conta_e_recusado(banco: Engine, engine_adm
     [("entrada_quarentena", A), ("entrada_evento", "quarentena-celula-0001")],
 )
 def test_banco_recusa_prefixo_reservado_trocado(banco: Engine, tabela: str, conta: str) -> None:
-    colunas = "tenant_id, id, namespace, conexao, id_evento, resumo, recebido_em"
-    valores = ":t, gen_random_uuid(), 'ns', 'inbox-0001', 'e-1', sha256('x'::bytea), now()"
+    colunas = (
+        "tenant_id, id, namespace, conexao, id_evento_cifrado, id_evento_indice, resumo, "
+        "recebido_em"
+    )
+    valores = (
+        ":t, gen_random_uuid(), 'ns', 'inbox-0001', '\\x01'::bytea, 'v1:' || repeat('0', 64), "
+        "sha256('x'::bytea), now()"
+    )
     if tabela == "entrada_quarentena":
         colunas += ", conteudo_cifrado, expira_em"
         valores += ", '\\x01'::bytea, now() + interval '1 hour'"

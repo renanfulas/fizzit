@@ -112,6 +112,7 @@ from contracts.rotas import (
     OrigemAutenticada,
     RotaResolvida,
 )
+from core.entrada.tests.apoio import ChavesSobDemanda
 
 A, B = "empresa-aaaa", "empresa-bbbb"
 CELULA = "celula-0001"
@@ -231,6 +232,7 @@ class Cena:
     cifra: CifraFalsa
     relogio: Relogio
     entregas: Entregas
+    chaves: Any = None
 
 
 def _limites(**ajustes: Any) -> Any:
@@ -263,12 +265,14 @@ def _cena(
         cifra=CifraFalsa(),
         relogio=Relogio(),
         entregas=Entregas(),
+        chaves=ChavesSobDemanda(),
     )
     entrada = Entrada(
         celula=CELULA,
         diretorio=SoResolver(base.diretorio),
         autenticador=base.autenticador,
         cifra=base.cifra,
+        chaves=base.chaves,
         limites=_limites(**limites),
         relogio=base.relogio,
         entregar=base.entregas,
@@ -329,8 +333,10 @@ def _reprocessar(cena: Cena, engine: Engine, origem: OrigemAutenticada) -> list[
             continue
         with transacao(engine, passo.conta) as tx:
             resultados.append(entrada.gravar(tx, passo))
+        if not resultados[-1].ack:
+            continue  # sem ACK do reprocesso, a cópia da quarentena fica (M1)
         with transacao(engine, entrada.conta_da_quarentena) as tx:
-            entrada.apagar_da_quarentena(tx, item)
+            entrada.apagar_da_quarentena(tx, item, resultado=resultados[-1])
     return resultados
 
 
@@ -401,17 +407,31 @@ def _formas(segredo: bytes) -> list[str]:
     ]
 
 
-def _quarentena(admin: Engine) -> list[dict[str, Any]]:
+def _quarentena(admin: Engine, cena: Cena) -> list[dict[str, Any]]:
+    """Itens da quarentena com o id do evento decifrado pela chave da pseudo-conta (issue #54:
+    no banco só ficam o cifrado e o índice cego, nunca o id em claro)."""
+    from core.entrada.api import conta_da_quarentena
+    from core.entrada.infra.id_evento import decifrar_id
+
+    chave = cena.chaves(conta_da_quarentena(CELULA))
     with admin.connect() as con:
-        return [
+        linhas = [
             dict(r._mapping)
             for r in con.execute(
                 text(
-                    "SELECT namespace, conexao, id_evento, conteudo_cifrado, recebido_em, "
-                    "expira_em FROM core.entrada_quarentena ORDER BY id_evento"
+                    "SELECT id, namespace, conexao, id_evento_cifrado, id_evento_indice, "
+                    "conteudo_cifrado, recebido_em, expira_em FROM core.entrada_quarentena"
                 )
             )
         ]
+    for linha in linhas:
+        cifrado = bytes(linha["id_evento_cifrado"])
+        linha["id_evento"] = decifrar_id(
+            chave, cifrado, tabela=b"core.entrada_quarentena", linha=linha["id"]
+        )
+        assert linha["id_evento"].encode() not in cifrado, "id do evento em claro no banco"
+        assert linha["id_evento"] not in str(linha["id_evento_indice"])
+    return sorted(linhas, key=lambda linha: str(linha["id_evento"]))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -439,7 +459,7 @@ def test_conta_desconhecida_autenticada_entra_cifrada_nos_limites(
     assert cena.entregas.feitas == []
     assert entrada.conta_da_quarentena not in (A, B)
 
-    linhas = _quarentena(engine_admin)
+    linhas = _quarentena(engine_admin, cena)
     assert len(linhas) == 1
     guardada = linhas[0]
     assert (guardada["namespace"], guardada["conexao"]) == (origem.namespace, origem.conexao)
@@ -460,7 +480,7 @@ def test_conta_desconhecida_autenticada_entra_cifrada_nos_limites(
     assert isinstance(recusada, api.Recusada) and recusada.motivo == "tamanho"
     assert recusada.ack is False
     assert cena.autenticador.chamadas == chamadas, "autenticou antes de limitar o tamanho"
-    assert [r["id_evento"] for r in _quarentena(engine_admin)] == ["evento-0001"]
+    assert [r["id_evento"] for r in _quarentena(engine_admin, cena)] == ["evento-0001"]
 
     alertas = _alertas(cena)
     assert alertas.get(("quarentena", origem)) == 1
@@ -558,7 +578,7 @@ def test_saturacao_por_origem_e_celula_e_contida_sem_ack_e_com_alerta_agregado(
     admitida = enviar(conhecida, "k-001")
     assert isinstance(admitida, api.Admitida) and admitida.ack is True
 
-    guardados = sorted(r["id_evento"] for r in _quarentena(engine_admin))
+    guardados = sorted(r["id_evento"] for r in _quarentena(engine_admin, cena))
     assert guardados == sorted(a for a in aceitos if not a.startswith("k-"))
     assert len(guardados) == 7
     assert [evento.id_evento for _, evento in cena.entregas.feitas] == ["k-001"]
@@ -592,11 +612,11 @@ def test_reprocessar_volta_pela_admissao_normal_e_nao_duplica(
     # O provedor repete o evento ainda em quarentena: ACK sem segunda cópia.
     repetido = _receber(cena, banco, _requisicao("evento-0001", corpo=corpos["evento-0001"]))
     assert isinstance(repetido, api.Duplicada) and repetido.ack is True
-    assert len(_quarentena(engine_admin)) == 2
+    assert len(_quarentena(engine_admin, cena)) == 2
 
     # Ainda sem rota: reprocessar não tira nada da quarentena.
     assert _reprocessar(cena, banco, origem) == []
-    assert len(_quarentena(engine_admin)) == 2
+    assert len(_quarentena(engine_admin, cena)) == 2
 
     # O operador cria o vínculo; o reprocesso chega depois do prazo de frescor.
     cena.diretorio.vincular(origem, CANAL_A)
@@ -614,7 +634,7 @@ def test_reprocessar_volta_pela_admissao_normal_e_nao_duplica(
 
     resultados = _reprocessar(cena, banco, origem)
     assert sorted(type(r).__name__ for r in resultados) == ["Admitida", "Duplicada"]
-    assert _quarentena(engine_admin) == []
+    assert _quarentena(engine_admin, cena) == []
     assert _reprocessar(cena, banco, origem) == []
 
     entregues = {evento.id_evento: (conta, evento) for conta, evento in cena.entregas.feitas}
@@ -659,13 +679,13 @@ def test_prazo_vencido_descarta_com_registro_sem_conteudo(
     marcador = "MARCADOR-DO-DESCARTE-0001"
     corpo = _corpo("evento-0001", marcador)
     _receber(cena, banco, _requisicao("evento-0001", corpo=corpo))
-    cifrado = bytes(_quarentena(engine_admin)[0]["conteudo_cifrado"])
+    cifrado = bytes(_quarentena(engine_admin, cena)[0]["conteudo_cifrado"])
     cena.entrada.drenar_alertas()
 
     # Antes do prazo nada sai.
     cena.relogio.avancar(minutes=59)
     assert _descartar(cena, banco) == []
-    assert len(_quarentena(engine_admin)) == 1
+    assert len(_quarentena(engine_admin, cena)) == 1
 
     # Depois do prazo: apaga a cópia e deixa só o registro sem conteúdo.
     cena.relogio.avancar(minutes=2)
@@ -675,7 +695,7 @@ def test_prazo_vencido_descarta_com_registro_sem_conteudo(
     assert registro.origem == origem and registro.id_evento == "evento-0001"
     assert registro.recebido_em == INICIO
     assert registro.descartado_em == INICIO + timedelta(minutes=61)
-    assert _quarentena(engine_admin) == []
+    assert _quarentena(engine_admin, cena) == []
 
     with engine_admin.connect() as con:
         colunas = {
@@ -688,12 +708,41 @@ def test_prazo_vencido_descarta_com_registro_sem_conteudo(
             )
         }
         guardados = con.execute(
-            text("SELECT namespace, conexao, id_evento FROM core.entrada_quarentena_descarte")
+            text(
+                "SELECT id, namespace, conexao, id_evento_cifrado "
+                "FROM core.entrada_quarentena_descarte"
+            )
         ).all()
-    assert {"namespace", "conexao", "id_evento", "recebido_em", "descartado_em"} <= set(colunas)
-    assert not {"bytea", "json", "jsonb"} & set(colunas.values()), colunas
-    assert not any(p in c for c in colunas for p in ("conteudo", "corpo", "payload", "cifrad"))
-    assert [tuple(g) for g in guardados] == [(origem.namespace, origem.conexao, "evento-0001")]
+    # Sem conteúdo: o único bytea é o id do evento cifrado (issue #54, ADR-98).
+    assert {
+        "namespace",
+        "conexao",
+        "id_evento_cifrado",
+        "id_evento_indice",
+        "recebido_em",
+        "descartado_em",
+    } <= set(colunas)
+    assert "id_evento" not in colunas, "id do evento em claro no descarte"
+    sem_id = {c: t for c, t in colunas.items() if c != "id_evento_cifrado"}
+    assert not {"bytea", "json", "jsonb"} & set(sem_id.values()), colunas
+    assert not any(p in c for c in colunas for p in ("conteudo", "corpo", "payload"))
+    from core.entrada.api import conta_da_quarentena
+    from core.entrada.infra.id_evento import decifrar_id
+
+    chave = cena.chaves(conta_da_quarentena(CELULA))
+    assert [
+        (
+            g.namespace,
+            g.conexao,
+            decifrar_id(
+                chave,
+                bytes(g.id_evento_cifrado),
+                tabela=b"core.entrada_quarentena_descarte",
+                linha=g.id,
+            ),
+        )
+        for g in guardados
+    ] == [(origem.namespace, origem.conexao, "evento-0001")]
 
     textos = [*_linhas_da_entrada(engine_admin), repr(registros)]
     for forma in _formas(marcador.encode()) + _formas(corpo) + [cifrado.hex()]:
@@ -784,6 +833,7 @@ def test_entrada_recebe_so_a_porta_de_consulta_sem_vincular() -> None:
         "celula": CELULA,
         "autenticador": AutenticadorFalso(),
         "cifra": CifraFalsa(),
+        "chaves": ChavesSobDemanda(),
         "limites": _limites(),
         "relogio": Relogio(),
         "entregar": Entregas(),

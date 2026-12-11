@@ -41,6 +41,7 @@ from core.entrada.tests.apoio import (
     SEGREDOS,
     AutenticadorFalso,
     Cena,
+    ChavesSobDemanda,
     CifraFalsa,
     SoResolver,
     cena,
@@ -111,6 +112,7 @@ def test_id_alegado_trocado_com_a_mesma_credencial_nao_admite_de_novo(
 ) -> None:
     origem = origem_ficticia("inbox-0001", namespace=NS)
     atual = cena(DiretorioFalso(vinculos=[(origem, CANAL_A)]))
+    fonte = ChavesSobDemanda()
     atual = replace(
         atual,
         entrada=Entrada(
@@ -118,6 +120,7 @@ def test_id_alegado_trocado_com_a_mesma_credencial_nao_admite_de_novo(
             diretorio=SoResolver(atual.diretorio),
             autenticador=AutenticadorAssinado(),
             cifra=CifraFalsa(),
+            chaves=fonte,
             limites=limites(),
             relogio=atual.relogio,
             entregar=atual.entregas,
@@ -131,8 +134,15 @@ def test_id_alegado_trocado_com_a_mesma_credencial_nao_admite_de_novo(
     ]
     assert [type(r) for r in resultados] == [Admitida, Duplicada, Duplicada]
     assert [e.id_evento for _, e in atual.entregas.feitas] == ["evento-0001"]
+    from core.entrada.infra.id_evento import decifrar_id
+
     with engine_admin.connect() as con:
-        ids = [r[0] for r in con.execute(text("SELECT id_evento FROM core.entrada_evento"))]
+        ids = [
+            decifrar_id(
+                fonte(A), bytes(r.id_evento_cifrado), tabela=b"core.entrada_evento", linha=r.id
+            )
+            for r in con.execute(text("SELECT id, id_evento_cifrado FROM core.entrada_evento"))
+        ]
     assert ids == ["evento-0001"]
     assert ("colisao", origem) not in _alertas(atual)
 
@@ -157,6 +167,7 @@ def _entrada(autenticador: Any) -> Entrada:
         diretorio=SoResolver(atual.diretorio),
         autenticador=autenticador,
         cifra=CifraFalsa(),
+        chaves=ChavesSobDemanda(),
         limites=limites(),
         relogio=atual.relogio,
         entregar=atual.entregas,
@@ -315,6 +326,7 @@ def test_conteudo_divergente_ou_ilegivel_no_reprocesso_gera_alerta() -> None:
         diretorio=SoResolver(atual.diretorio),
         autenticador=AutenticadorFalso(),
         cifra=CifraQuebrada(),
+        chaves=ChavesSobDemanda(),
         limites=limites(),
         relogio=atual.relogio,
         entregar=atual.entregas,
@@ -350,6 +362,7 @@ def test_rota_de_outra_origem_nao_e_aceita() -> None:
         diretorio=DiretorioTrocado(),  # type: ignore[arg-type]
         autenticador=AutenticadorFalso(),
         cifra=CifraFalsa(),
+        chaves=ChavesSobDemanda(),
         limites=limites(),
         relogio=atual.relogio,
         entregar=atual.entregas,
@@ -376,10 +389,12 @@ def test_origem_e_id_do_evento_com_colacao_c_e_comparacao_exata(
                 "JOIN pg_namespace n ON n.oid = c.relnamespace "
                 "JOIN pg_collation co ON co.oid = a.attcollation "
                 "WHERE n.nspname = 'core' AND c.relname LIKE 'entrada\\_%' "
-                "AND a.attname IN ('namespace', 'conexao', 'id_evento') AND c.relkind = 'r'"
+                "AND a.attname IN ('namespace', 'conexao', 'id_evento_indice') "
+                "AND c.relkind = 'r'"
             )
         ).all()
-    # 9 da C0.4c (evento, quarentena, descarte) e 2 do envelope da C0.6 (namespace e id_evento).
+    # 9 da C0.4c (evento, quarentena, descarte) e 2 do envelope da C0.6 (namespace e o id do
+    # evento, que desde o issue #54 só existe como índice cego, `id_evento_indice`).
     assert len(linhas) == 11
     assert {(str(r[2]), bool(r[3])) for r in linhas} == {("C", True)}
     # Igualdade exata: ids que só diferem por maiúscula são eventos diferentes.

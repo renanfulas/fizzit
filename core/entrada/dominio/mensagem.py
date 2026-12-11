@@ -118,7 +118,9 @@ class InterpretadorDeEvento(Protocol):
 
     Roda dentro da transação curta da conta (depois da deduplicação, para que a repetição não
     interprete de novo): **só CPU**, sem rede, disco, download nem espera. O corpo já passou do
-    limite de tamanho. Exceção aqui desfaz a transação inteira e o provedor recebe erro, nunca 200.
+    limite de tamanho. Qualquer exceção aqui (ou objeto fora do contrato) vira `MensagemInvalida`
+    genérica, sem cadeia; a `Entrada` desfaz o registro do evento e o envelope, responde
+    `Recusada("interpretacao")` (nunca 200) e anota o alerta agregado `interpretacao` (A1, A4).
     """
 
     def interpretar(self, origem: OrigemAutenticada, corpo: bytes) -> MensagemRecebida | None: ...
@@ -172,10 +174,26 @@ class CapturaPendente:
     __str__ = __repr__
 
 
+@dataclass(frozen=True, repr=False)
+class LeituraDaFila:
+    """Pendentes de uma conversa lidos envelope a envelope: os legíveis, na ordem de admissão, e
+    os ids dos que não abriram (A2 do #69). `repr` só com as contagens."""
+
+    envelopes: tuple[Envelope, ...]
+    ilegiveis: tuple[uuid.UUID, ...]
+
+    def __repr__(self) -> str:
+        return f"LeituraDaFila(envelopes={len(self.envelopes)}, ilegiveis={len(self.ilegiveis)})"
+
+    __str__ = __repr__
+
+
 _CODIGOS_DE_RECUSA: dict[MotivoDeRecusa, int] = {
     "tamanho": 413,
     "invalida": 400,
     "nao_autenticada": 401,
+    # Mensagem venenosa: o interpretador do conector não leu o corpo autenticado (A1).
+    "interpretacao": 422,
     # Excesso da origem: a origem tenta de novo mais tarde.
     "taxa_origem": 429,
     "backlog_origem": 429,

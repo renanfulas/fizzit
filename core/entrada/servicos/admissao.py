@@ -13,18 +13,33 @@
 
 A `api` nunca abre, confirma nem desfaz transação (ADR-82). Nada aqui loga: o que a operação
 precisa sai em alertas agregados (`drenar_alertas`), sem corpo, credencial nem id de evento.
+
+Id do evento (issue #54, ADR-98): gravado cifrado com a chave da conta e deduplicado pelo índice
+cego em todas as versões vivas (`VersoesDoIndice`).
+
+Mensagem venenosa (achado A1 do #69): se o `entregar` levanta `MensagemInvalida` (o interpretador
+do conector falhou), o registro do evento e o envelope são desfeitos por ponto de salvamento
+(ADR-99), o resultado é `Recusada("interpretacao")` (nunca 200), a cota da origem fica consumida e
+sai o alerta agregado `interpretacao`, sem corpo nem id. A entrega é cronometrada; acima de
+`LimitesDaEntrada.teto_da_interpretacao` sai o alerta `interpretacao_lenta` (A4).
 """
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from pydantic import ValidationError
 from sqlalchemy import Connection
 
 from contracts.rotas import DiretorioDeRotas, OrigemAutenticada, RotaResolvida
-from core.base.api import novo_id
+from core.base.api import (
+    ChaveDaConta,
+    exigir_chave_da_transacao,
+    novo_id,
+    ponto_de_salvamento,
+)
 from core.entrada.dominio.conta import conta_da_quarentena, conta_reservada
 from core.entrada.dominio.cotas import Alertas, Cotas
 from core.entrada.dominio.envelope import (
@@ -33,6 +48,7 @@ from core.entrada.dominio.envelope import (
     origem_conferida,
     resumo_do_corpo,
 )
+from core.entrada.dominio.mensagem import MensagemInvalida
 from core.entrada.dominio.modelos import (
     MAXIMO_CREDENCIAL,
     Admitida,
@@ -51,9 +67,12 @@ from core.entrada.dominio.modelos import (
     QuarentenaVencida,
     Recusada,
     RegistroDeDescarte,
+    ReprocessoNaoConfirmado,
     RequisicaoDeEntrada,
+    VersoesDoIndice,
 )
 from core.entrada.infra import repositorio
+from core.entrada.infra.id_evento import cifrar_id, indices
 from core.entrada.servicos.quarentena import (
     LOTE_DE_DESCARTE,
     Quarentena,
@@ -85,8 +104,18 @@ class _SoConsulta:
         return "_SoConsulta()"
 
 
+_TABELA_DO_EVENTO = b"core.entrada_evento"
+
+
 class Entrada:
-    """Admissão pré-conta de uma célula. Thread-safe: cotas e alertas ficam sob trava."""
+    """Admissão pré-conta de uma célula. Thread-safe: cotas e alertas ficam sob trava.
+
+    `chaves(conta)` devolve a chave da conta sem I/O (roda com a transação aberta), inclusive a da
+    pseudo-conta da quarentena: cifra o id do evento e dá a chave do índice cego (ADR-98).
+    `versoes_do_indice` lista as versões vivas do índice (a primeira é a de escrita); o
+    `bootstrap/` passa a mesma às `Envelopes`. `cronometro` é relógio monotônico em segundos
+    (padrão `time.monotonic`), só para medir a entrega (A4).
+    """
 
     def __init__(
         self,
@@ -95,9 +124,12 @@ class Entrada:
         diretorio: DiretorioDeRotas,
         autenticador: Autenticador,
         cifra: CifraDaQuarentena,
+        chaves: Callable[[str], ChaveDaConta],
         limites: LimitesDaEntrada,
         relogio: Callable[[], datetime],
         entregar: Entregar,
+        versoes_do_indice: VersoesDoIndice | None = None,
+        cronometro: Callable[[], float] = time.monotonic,
     ) -> None:
         if hasattr(diretorio, _COMANDO_DO_CADASTRO):
             raise TypeError("a entrada recebe só a porta de consulta das rotas, sem cadastro")
@@ -105,13 +137,21 @@ class Entrada:
             raise TypeError("a porta de rotas precisa de resolver")
         if type(limites) is not LimitesDaEntrada:
             raise TypeError("limites precisa ser LimitesDaEntrada")
+        if not callable(chaves):
+            raise TypeError("chaves precisa ser chamável")
+        versoes = VersoesDoIndice() if versoes_do_indice is None else versoes_do_indice
+        if type(versoes) is not VersoesDoIndice:
+            raise TypeError("versoes_do_indice precisa ser VersoesDoIndice")
         self.conta_da_quarentena = conta_da_quarentena(celula)
         self._celula = celula
         self._diretorio = _SoConsulta(diretorio)
         self._autenticador = autenticador
+        self._chaves = chaves
+        self._versoes = versoes
         self._limites = limites
         self._relogio = relogio
         self._entregar = entregar
+        self._cronometro = cronometro
         self._cotas = Cotas(
             por_origem=limites.taxa_por_origem,
             por_celula=limites.taxa_por_celula,
@@ -121,6 +161,8 @@ class Entrada:
         self._quarentena = Quarentena(
             conta=self.conta_da_quarentena,
             cifra=cifra,
+            chaves=chaves,
+            versoes=versoes,
             limites=limites,
             agora=self._agora,
             rota=self._rota,
@@ -222,23 +264,15 @@ class Entrada:
 
     def _admitir(
         self, tx: Connection, conta: str, preparado: Preparado, rota: RotaResolvida
-    ) -> Admitida | Duplicada:
+    ) -> Admitida | Duplicada | Recusada:
         if conta != rota.tenant_id:
             raise ContaDaTransacaoDivergente("a conta do preparado não é a da rota")
+        chave = self._chaves(conta)
+        exigir_chave_da_transacao(tx, chave)
         origem = preparado.origem
         resumo = resumo_do_corpo(preparado.corpo)
-        anterior = repositorio.registrar_evento(
-            tx,
-            conta,
-            novo_id(),
-            origem.namespace,
-            origem.conexao,
-            preparado.id_evento,
-            resumo,
-            preparado.recebido_em,
-        )
-        if anterior is not None:
-            return repetido(self._alertas, anterior, resumo, origem)
+        ids = indices(chave, origem.namespace, preparado.id_evento, self._versoes)
+        ident = novo_id()
         evento = EventoAdmitido(
             rota=rota,
             id_evento=preparado.id_evento,
@@ -246,7 +280,36 @@ class Entrada:
             recebido_em=preparado.recebido_em,
             atrasado=self._agora() - preparado.recebido_em > self._limites.frescor,
         )
-        self._entregar(tx, evento)
+        invalida = False
+        inicio = self._cronometro()
+        try:
+            # Ponto de salvamento (ADR-99): mensagem venenosa desfaz o registro do evento e o
+            # envelope, sem abortar a transação do ponto de entrada.
+            with ponto_de_salvamento(tx):
+                anterior = repositorio.registrar_evento(
+                    tx,
+                    conta,
+                    ident,
+                    origem.namespace,
+                    origem.conexao,
+                    cifrar_id(chave, preparado.id_evento, tabela=_TABELA_DO_EVENTO, linha=ident),
+                    ids,
+                    resumo,
+                    preparado.recebido_em,
+                )
+                if anterior is not None:
+                    return repetido(self._alertas, anterior, resumo, origem)
+                self._entregar(tx, evento)
+        except MensagemInvalida:
+            # A exceção é descartada aqui, sem eco: o alerta é agregado, sem corpo nem id.
+            invalida = True
+        finally:
+            duracao = self._cronometro() - inicio
+            if timedelta(seconds=duracao) > self._limites.teto_da_interpretacao:
+                self._alertas.anotar("interpretacao_lenta", origem)
+        if invalida:
+            # A cota da origem não é devolvida: a repetição da mensagem venenosa conta contra ela.
+            return self._recusar("interpretacao", origem)
         return Admitida()
 
     # -- quarentena (operador e jobs): delega a `servicos/quarentena.py` -------------------
@@ -262,8 +325,18 @@ class Entrada:
         passou do prazo. O `Preparado` volta por `gravar`, sem passar pela taxa da borda."""
         return self._quarentena.preparar_reprocesso(item)
 
-    def apagar_da_quarentena(self, tx: Connection, item: ItemDaQuarentena) -> bool:
-        """Apaga a cópia; chame só depois que a admissão do reprocesso confirmou."""
+    def apagar_da_quarentena(
+        self, tx: Connection, item: ItemDaQuarentena, *, resultado: object
+    ) -> bool:
+        """Apaga a cópia; chame só depois que a admissão do reprocesso **confirmou**.
+
+        `resultado` é o que `gravar` devolveu no reprocesso do item. Só `Admitida` ou `Duplicada`
+        (a cópia já está durável na conta) liberam o apagamento; qualquer outro resultado, como
+        `Recusada("interpretacao")` de uma mensagem venenosa, levanta `ReprocessoNaoConfirmado` e
+        a cópia fica, porque ela seria a única (revisão de segurança do gate, M1).
+        """
+        if type(resultado) not in (Admitida, Duplicada):
+            raise ReprocessoNaoConfirmado("o reprocesso não admitiu o item; a cópia fica")
         return self._quarentena.apagar(tx, item)
 
     def descartar_vencidas(

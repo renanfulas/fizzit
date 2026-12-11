@@ -109,8 +109,11 @@ nunca responde preço nem disponibilidade; o `agente` só lê.
   guardar qualquer coisa e aplica cota por origem autenticada e por célula (recusa não consome);
   `gravar` recebe a transação da conta do `Preparado`. Deduplicação por namespace e id do evento
   **autenticado** (`EventoAutenticado`: o coberto pela credencial, nunca o alegado nem o id da Meta
-  lido do corpo, ADR-96); mesmo par com conteúdo diferente dá alerta `colisao`. `Recusada` tem
-  `ack=False` e nada persiste: nunca 200 para entrada não persistida. Quarentena: corpo só pela
+  lido do corpo, ADR-96); mesmo par com conteúdo diferente dá alerta `colisao`. O id do evento fica
+  só cifrado e pelo índice cego, e a deduplicação consulta todas as versões vivas do índice
+  (ADR-98, issue #54). `Recusada` tem `ack=False` e nada persiste: nunca 200 para entrada não
+  persistida; falha do interpretador do conector é `Recusada("interpretacao")` com alerta, sem
+  cadeia de exceção com o corpo (A1 e A4 do #69). Quarentena: corpo só pela
   `CifraDaQuarentena`, backlog por origem e por célula, `expira_em`, descarte sem conteúdo; item
   vencido não lista nem reprocessa; a cópia só sai depois que a admissão do reprocesso confirmou. A
   `Entrada` recebe só a porta de consulta das rotas (objeto que também cadastra vínculos levanta
@@ -156,7 +159,8 @@ nunca responde preço nem disponibilidade; o `agente` só lê.
 - A outbox numera mensagens por destinatário; no máximo uma tentativa em voo por destinatário. Isso
   ordena admissão e envio, não a exibição; aviso antigo nunca autoriza preparo (ADR-79, ADR-90).
 - Tomada de controle e admissão de envio usam a mesma versão. Só item `conversacional` carrega a
-  versão de controle e cai na transferência; o `transacional` segue as ADR-50 e ADR-68 e aparece
+  versão de controle e cai na transferência, e só com agregado `conversa` (o registro recusa outro;
+  o conferente composto roteia pela classe, A3 do #69); o `transacional` segue as ADR-50 e ADR-68 e aparece
   para o atendente. Timeout conversacional antigo vira alerta, nunca retry (ADR-54, ADR-58).
   Aguardando humano: só confirmação, horário e prazo do banco e respostas diretas, sem oferta; prazo
   vencido alerta (ADR-66).

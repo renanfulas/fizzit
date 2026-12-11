@@ -21,8 +21,14 @@ MotivoDeRecusa = Literal[
     "taxa_celula",
     "backlog_origem",
     "backlog_celula",
+    "interpretacao",
 ]
-"""Por que a entrada não foi aceita; nada foi persistido e não há ACK."""
+"""Por que a entrada não foi aceita; nada foi persistido e não há ACK.
+
+`interpretacao`: o interpretador do conector falhou com o corpo autenticado (mensagem venenosa,
+achado A1 do #69). Nada fica gravado, a cota da origem consumida não é devolvida (a repetição do
+provedor conta contra ela) e sai o alerta agregado `interpretacao`.
+"""
 
 MotivoDeAlerta = Literal[
     "tamanho",
@@ -32,6 +38,8 @@ MotivoDeAlerta = Literal[
     "taxa_celula",
     "backlog_origem",
     "backlog_celula",
+    "interpretacao",
+    "interpretacao_lenta",
     "quarentena",
     "descarte",
     "colisao",
@@ -42,7 +50,39 @@ MotivoDeAlerta = Literal[
 `colisao`: o mesmo `(namespace, id_evento)` chegou de novo com conteúdo diferente (a premissa de
 id único por namespace falhou ou a origem reusa ids); o repetido não entra. `conteudo_divergente`:
 o cifrado da quarentena não abre ou não é da linha em que estava; o item não é reprocessado.
+`interpretacao`: o interpretador falhou (cliente sem resposta, critério 6). `interpretacao_lenta`:
+a entrega à conta (interpretador e gravação do envelope) passou de
+`LimitesDaEntrada.teto_da_interpretacao` com a transação aberta (A4).
 """
+
+_VERSAO_MAXIMA_DO_INDICE = 0xFFFF
+
+
+@dataclass(frozen=True)
+class VersoesDoIndice:
+    """Versões vivas do índice cego do id do evento; a primeira é a de escrita (ADR-98).
+
+    A deduplicação consulta todas. Rotação em dois passos: todos os processos com `(1, 2)`
+    (escreve `v1`, consulta as duas), depois `(2, 1)`; a `1` só sai quando nenhuma linha a usa.
+    """
+
+    versoes: tuple[int, ...] = (1,)
+
+    def __post_init__(self) -> None:
+        if type(self.versoes) is not tuple or not self.versoes:
+            raise ValueError("versoes precisa ser tupla não vazia")
+        for versao in self.versoes:
+            if isinstance(versao, bool) or not isinstance(versao, int):
+                raise ValueError("versão do índice precisa ser inteiro")
+            if not 1 <= versao <= _VERSAO_MAXIMA_DO_INDICE:
+                raise ValueError(f"versão do índice vai de 1 a {_VERSAO_MAXIMA_DO_INDICE}")
+        if len(set(self.versoes)) != len(self.versoes):
+            raise ValueError("versão do índice repetida")
+
+    @property
+    def escrita(self) -> int:
+        return self.versoes[0]
+
 
 MOTIVOS_DE_CELULA: frozenset[str] = frozenset(
     {"tamanho", "invalida", "nao_autenticada", "taxa_celula", "backlog_celula"}
@@ -149,6 +189,9 @@ class LimitesDaEntrada:
     - `backlog_por_origem` e `backlog_por_celula`: itens na quarentena.
     - `retencao`: prazo da quarentena desde a chegada.
     - `frescor`: acima disso, o evento reprocessado entra marcado como atrasado.
+    - `teto_da_interpretacao`: duração máxima esperada da entrega à conta (interpretador do
+      conector e gravação do envelope, com a transação aberta); acima dela, alerta
+      `interpretacao_lenta` (A4). Não interrompe: tempo-limite real fica no kit do conector.
     """
 
     tamanho_maximo: int
@@ -159,6 +202,7 @@ class LimitesDaEntrada:
     backlog_por_celula: int
     retencao: timedelta
     frescor: timedelta
+    teto_da_interpretacao: timedelta = timedelta(milliseconds=500)
 
     def __post_init__(self) -> None:
         for nome in (
@@ -169,7 +213,7 @@ class LimitesDaEntrada:
             "backlog_por_celula",
         ):
             _inteiro_positivo(nome, getattr(self, nome))
-        for nome in ("janela", "retencao", "frescor"):
+        for nome in ("janela", "retencao", "frescor", "teto_da_interpretacao"):
             _duracao_positiva(nome, getattr(self, nome))
 
 
@@ -233,6 +277,10 @@ class QuarentenaVencida(Exception):
     """O item da quarentena passou de `expira_em`: não é reprocessado; o descarte o apaga."""
 
 
+class ReprocessoNaoConfirmado(Exception):
+    """`apagar_da_quarentena` recebeu resultado de reprocesso sem ACK de admissão: a cópia fica."""
+
+
 @dataclass(frozen=True)
 class Admitida:
     """Evento gravado e entregue à admissão normal da conta; ACK depois do commit."""
@@ -282,14 +330,23 @@ class ItemDaQuarentena:
     __str__ = __repr__
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class RegistroDeDescarte:
-    """Registro sem conteúdo de um item vencido e apagado da quarentena (ADR-57)."""
+    """Registro sem conteúdo de um item vencido e apagado da quarentena (ADR-57).
+
+    `id_evento` é dado pessoal (pode ser o WAMID, ADR-98): `repr` e `str` não o mostram (M2 da
+    revisão do gate), porque a lista devolvida pode parar num log ou num traceback.
+    """
 
     origem: OrigemAutenticada
     id_evento: str
     recebido_em: datetime
     descartado_em: datetime
+
+    def __repr__(self) -> str:
+        return "RegistroDeDescarte(<oculto>)"
+
+    __str__ = __repr__
 
 
 @dataclass(frozen=True)
