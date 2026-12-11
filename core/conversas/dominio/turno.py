@@ -23,6 +23,9 @@ ESPERA_PADRAO = timedelta(minutes=1)
 TENTATIVAS_PADRAO = 5
 """Reivindicações seguidas sem conclusão antes de a conversa parar com alerta (A2 do #69)."""
 
+FALHAS_DE_LEITURA_PADRAO = 3
+"""Falhas seguidas de decifragem de um envelope antes de ele sair da fila como ilegível."""
+
 SEM_RESPOSTA_PADRAO = timedelta(minutes=5)
 """Idade do envelope pendente mais antigo acima da qual a conversa está sem resposta."""
 
@@ -33,7 +36,8 @@ class LimitesDoTurno:
     num turno (mensagens rápidas); `varredura`: conversas com pendência examinadas por chamada;
     `espera`: recuo da conversa cuja leitura falhou ou que esgotou as tentativas; `tentativas`:
     teto de reivindicações seguidas sem conclusão (um turno que sempre cai na etapa 2);
-    `sem_resposta`: idade do pendente mais antigo que `vigiar` alerta."""
+    `sem_resposta`: idade do pendente mais antigo que `vigiar` alerta; `falhas_de_leitura`: falhas
+    seguidas de decifragem antes de o envelope sair da fila como ilegível (M3)."""
 
     reivindicacao: timedelta
     lote: int
@@ -41,13 +45,14 @@ class LimitesDoTurno:
     espera: timedelta = ESPERA_PADRAO
     tentativas: int = TENTATIVAS_PADRAO
     sem_resposta: timedelta = SEM_RESPOSTA_PADRAO
+    falhas_de_leitura: int = FALHAS_DE_LEITURA_PADRAO
 
     def __post_init__(self) -> None:
         for nome in ("reivindicacao", "espera", "sem_resposta"):
             valor = getattr(self, nome)
             if not isinstance(valor, timedelta) or valor <= timedelta(0):
                 raise ValueError(f"{nome} precisa ser uma duração positiva")
-        for nome in ("lote", "varredura", "tentativas"):
+        for nome in ("lote", "varredura", "tentativas", "falhas_de_leitura"):
             valor = getattr(self, nome)
             if isinstance(valor, bool) or not isinstance(valor, int) or valor < 1:
                 raise ValueError(f"{nome} precisa ser inteiro positivo")

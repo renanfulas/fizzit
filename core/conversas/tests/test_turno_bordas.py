@@ -111,14 +111,16 @@ def _turnos(chaves: Any, relogio: Relogio, alertas: list[Any] | None = None, **a
 
 
 @pytest.mark.banco
-def test_envelope_ilegivel_sai_da_fila_com_alerta_e_os_outros_seguem(
+def test_envelope_ilegivel_sai_da_fila_so_depois_de_n_falhas_e_volta_pelo_operador(
     banco: Engine,
 ) -> None:
-    """A2 do #69: o envelope que não decifra (gravado com outra chave da mesma conta) sai da fila
-    marcado ilegível, com alerta; os legíveis da mesma conversa e das outras seguem."""
+    """A2 do #69 e M3 da revisão: o envelope que não decifra (gravado com outra chave da mesma
+    conta) conta uma falha por leitura e a conversa recua; só na `falhas_de_leitura`-ésima falha
+    seguida ele sai da fila marcado ilegível e os legíveis seguem. O operador o devolve à fila."""
     from core.base.api import transacao
     from core.conversas.api import AlertaDoTurno, MotivoDoAlertaDoTurno
 
+    entrada = api("core.entrada.api")
     chaves = chaves_ficticias()
     relogio = Relogio()
     Fila(chaves_ficticias(), relogio).mensagem(banco, 1, "conversa-xxxx")  # outra chave
@@ -127,33 +129,49 @@ def test_envelope_ilegivel_sai_da_fila_com_alerta_e_os_outros_seguem(
     relogio.avancar(timedelta(seconds=1))
     Fila(chaves, relogio).mensagem(banco, 3, "conversa-xxxx")
     alertas: list[AlertaDoTurno] = []
-    turnos = _turnos(chaves, relogio, alertas)
+    espera = timedelta(seconds=30)
+    turnos = _turnos(chaves, relogio, alertas, falhas_de_leitura=2, espera=espera)
 
+    # Primeira falha: x recua inteira (a ordem não é pulada) e y segue.
+    with transacao(banco, A) as tx:
+        segunda = turnos.reivindicar(tx)
+    assert segunda is not None and segunda.conversa.conversa == "conversa-yyyy"
+    assert [a.motivo for a in alertas] == [MotivoDoAlertaDoTurno.ENVELOPE_ILEGIVEL]
+    assert "MARCADOR" not in repr(alertas) and "wamid" not in repr(alertas)
+    with transacao(banco, A) as tx:
+        assert turnos.reivindicar(tx) is None  # x em recuo, y reivindicada
+        assert entrada.envelopes_ilegiveis(tx) == []
+    # Segunda falha, depois do recuo: sai da fila e o legível de x segue.
+    relogio.avancar(espera + timedelta(seconds=1))
     with transacao(banco, A) as tx:
         primeira = turnos.reivindicar(tx)
     assert primeira is not None and primeira.conversa.conversa == "conversa-xxxx"
     assert [e.id_mensagem for e in primeira.envelopes] == [wamid_sintetico("mensagem-0003")]
-    assert [a.motivo for a in alertas] == [MotivoDoAlertaDoTurno.ENVELOPE_ILEGIVEL]
-    assert alertas[0].conta == A and alertas[0].conversa_id == primeira.conversa_id
-    assert "MARCADOR" not in repr(alertas) and "wamid" not in repr(alertas)
+    assert len(alertas) == 2 and alertas[1].conversa_id == primeira.conversa_id
     with transacao(banco, A) as tx:
-        segunda = turnos.reivindicar(tx)
-    assert segunda is not None and segunda.conversa.conversa == "conversa-yyyy"
-    # O ilegível segue guardado (lido pela api da entrada, que o recusa por não abrir) e fora da
-    # fila: nenhuma conversa pendente além das duas já reivindicadas.
-    with transacao(banco, A, somente_leitura=True) as tx:
-        entrada = api("core.entrada.api")
-        vistas = entrada.conversas_pendentes(tx, limite=10)
-        assert set(vistas) == {primeira.conversa, segunda.conversa} and len(vistas) == 2
-        pendentes_x = entrada.ler_pendentes(tx, chaves[A], primeira.conversa, limite=10)
-        assert pendentes_x.ilegiveis == ()
-    # O ilegível não volta: concluídos os dois turnos, a fila está vazia e não há novo alerta.
+        [ilegivel] = entrada.envelopes_ilegiveis(tx)
     for reivindicacao in (primeira, segunda):
         with transacao(banco, A) as tx:
             assert turnos.concluir(tx, reivindicacao) is not None
     with transacao(banco, A) as tx:
         assert turnos.reivindicar(tx) is None
-    assert len(alertas) == 1
+    assert len(alertas) == 2
+
+    # O operador devolve à fila: outra conta não muda nada; na conta, volta com as falhas zeradas.
+    with transacao(banco, "empresa-bbbb") as tx:
+        assert entrada.devolver_a_fila(tx, [ilegivel]) == 0
+    with transacao(banco, A) as tx:
+        assert entrada.devolver_a_fila(tx, [ilegivel]) == 1
+        assert entrada.devolver_a_fila(tx, [ilegivel]) == 0
+        assert entrada.envelopes_ilegiveis(tx) == []
+        assert len(entrada.conversas_pendentes(tx, limite=10)) == 1
+    with transacao(banco, A) as tx:
+        assert turnos.reivindicar(tx) is None  # ainda não abre: primeira falha de novo, recua
+    assert len(alertas) == 3
+    with transacao(banco, A) as tx:
+        assert entrada.envelopes_ilegiveis(tx) == []
+        with pytest.raises(TypeError):
+            entrada.devolver_a_fila(tx, ["nao-e-uuid"])
 
     # Coletor de alertas que falha não muda o turno e é contado.
     Fila(chaves_ficticias(), relogio).mensagem(banco, 4, "conversa-zzzz")

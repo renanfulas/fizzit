@@ -181,9 +181,62 @@ def marcar_consumidos(tx: Connection, conta: str, ids: Sequence[uuid.UUID]) -> i
     return _marcar(tx, conta, "consumido_em", ids)
 
 
-def separar_ilegiveis(tx: Connection, conta: str, ids: Sequence[uuid.UUID]) -> int:
-    """Marca como ilegíveis (fora da fila) os pendentes da lista; devolve quantos mudaram."""
-    return _marcar(tx, conta, "ilegivel_em", ids)
+_IDS = bindparam("ids", type_=ARRAY(UUID(as_uuid=True)))
+
+
+def registrar_falhas(
+    tx: Connection, conta: str, ids: Sequence[uuid.UUID], limite_de_falhas: int
+) -> int:
+    """Soma uma falha de leitura a cada pendente da lista e tira da fila (marca `ilegivel_em`) os
+    que chegaram a `limite_de_falhas`; devolve quantos saíram da fila."""
+    resultado: Any = tx.execute(
+        text(
+            "UPDATE core.entrada_envelope SET falhas_de_leitura = falhas_de_leitura + 1, "
+            "ilegivel_em = CASE WHEN falhas_de_leitura + 1 >= :n THEN clock_timestamp() END "
+            f"WHERE tenant_id = :t AND id = ANY(:ids) AND {_PENDENTE} "
+            "RETURNING ilegivel_em"
+        ).bindparams(_IDS),
+        {"t": conta, "ids": list(ids), "n": limite_de_falhas},
+    )
+    return sum(1 for linha in resultado if linha.ilegivel_em is not None)
+
+
+def zerar_falhas(tx: Connection, conta: str, ids: Sequence[uuid.UUID]) -> None:
+    """Leitura boa: zera as falhas dos pendentes da lista que tinham alguma."""
+    tx.execute(
+        text(
+            "UPDATE core.entrada_envelope SET falhas_de_leitura = 0 "
+            "WHERE tenant_id = :t AND id = ANY(:ids) AND falhas_de_leitura > 0"
+        ).bindparams(_IDS),
+        {"t": conta, "ids": list(ids)},
+    )
+
+
+def ilegiveis(tx: Connection, conta: str, limite: int) -> Sequence[RowMapping]:
+    """Ids dos envelopes marcados ilegíveis (fora da fila), dos mais antigos."""
+    return (
+        tx.execute(
+            text(
+                "SELECT id FROM core.entrada_envelope WHERE tenant_id = :t "
+                "AND ilegivel_em IS NOT NULL ORDER BY admitido_em, id LIMIT :l"
+            ),
+            {"t": conta, "l": limite},
+        )
+        .mappings()
+        .all()
+    )
+
+
+def devolver_a_fila(tx: Connection, conta: str, ids: Sequence[uuid.UUID]) -> int:
+    """Devolve à fila os ilegíveis da lista (limpa `ilegivel_em` e as falhas); devolve quantos."""
+    resultado: Any = tx.execute(
+        text(
+            "UPDATE core.entrada_envelope SET ilegivel_em = NULL, falhas_de_leitura = 0 "
+            "WHERE tenant_id = :t AND id = ANY(:ids) AND ilegivel_em IS NOT NULL"
+        ).bindparams(_IDS),
+        {"t": conta, "ids": list(ids)},
+    )
+    return int(resultado.rowcount)
 
 
 def capturas_pendentes(tx: Connection, conta: str, limite: int) -> Sequence[RowMapping]:

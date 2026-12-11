@@ -87,7 +87,7 @@ texto livre, a regra muda de lugar (por exemplo para `base`) por decisão do int
 ## Worker do turno (C0.6; ADR-02, ADR-82, ADR-89)
 
 `Turnos(chaves=..., relogio=..., limites=LimitesDoTurno(reivindicacao, lote, varredura=100,
-espera=1 min, tentativas=5, sem_resposta=5 min), alertar=...)` não guarda conexão, engine nem trava
+espera=1 min, tentativas=5, sem_resposta=5 min, falhas_de_leitura=3), alertar=...)` não guarda conexão, engine nem trava
 entre chamadas: dois processos do worker disputam pelo banco. O `bootstrap/` abre cada transação;
 aqui só se recebe a da etapa.
 
@@ -121,17 +121,21 @@ Decisões desta tarefa:
 - **Reivindicação vencida:** quem passou do prazo perde a conversa para a próxima reivindicação,
   que sobe a geração; a conclusão atrasada devolve `None` sem registrar nada, e os envelopes
   voltam no turno seguinte. O prazo é lido do relógio injetado (UTC), o mesmo nas duas etapas.
-- **Envelope ilegível sai da fila (revisão M3 e A2 do #69):** os pendentes são decifrados um a um;
-  o que não abre (rotação de chave, linha corrompida) é marcado `ilegivel_em` em
-  `core.entrada_envelope` (sai da fila, fica cifrado para investigação) e sai o alerta
-  `AlertaDoTurno(envelope_ilegivel, conta, conversa_id)`, sem dado do cliente; os legíveis da mesma
-  conversa seguem no turno. Se a leitura inteira falha (erro de banco, por exemplo), ela roda num
-  ponto de salvamento (`core.base.api.ponto_de_salvamento`, ADR-99): só a leitura é desfeita, a
-  conversa recua por `espera` com geração nova e alerta `envelope_ilegivel`, e a reivindicação
-  passa à próxima conversa. O coletor (`alertar`, injetado pelo `bootstrap/`) segue o despachante
-  da C0.4d: exceção dele é engolida e contada em `alertas_nao_entregues`; sem coletor, todo alerta
-  conta como não entregue. Devolver à fila um envelope ilegível (depois de corrigir a chave) é
-  ação de operador ainda não implementada.
+- **Envelope ilegível sai da fila só depois de N falhas (A2 do #69 e M3 da revisão do gate):** os
+  pendentes são decifrados um a um. O que não abre soma uma falha (`falhas_de_leitura` em
+  `core.entrada_envelope`), sai o alerta `AlertaDoTurno(envelope_ilegivel, conta, conversa_id)`,
+  sem dado do cliente, e a conversa inteira recua por `espera` com geração nova (a ordem não é
+  pulada e a próxima falha só conta depois do recuo). Na `LimitesDoTurno.falhas_de_leitura`-ésima
+  falha seguida (padrão 3) o envelope é marcado `ilegivel_em` e sai da fila, cifrado para
+  investigação, e os legíveis seguem no turno; leitura boa zera as falhas. Um cofre que devolva a
+  chave errada por algum tempo gera alertas e recuo, não marcação imediata de todos os pendentes; o
+  que foi marcado por engano o operador devolve com `core.entrada.api.devolver_a_fila(tx, ids)`
+  (lista: `envelopes_ilegiveis(tx)`). Se a leitura inteira falha (erro de banco, por exemplo), ela
+  roda num ponto de salvamento (`core.base.api.ponto_de_salvamento`, ADR-99): só a leitura é
+  desfeita, a conversa recua por `espera` com geração nova e alerta `envelope_ilegivel`, e a
+  reivindicação passa à próxima conversa. O coletor (`alertar`, injetado pelo `bootstrap/`) segue o
+  despachante da C0.4d: exceção dele é engolida e contada em `alertas_nao_entregues`; sem coletor,
+  todo alerta conta como não entregue.
 - **Varredura sem bloqueio (A2 do #69):** a seleção exclui, antes do limite, até
   `core.entrada.api.MAXIMO_EXCLUIDAS` (1000) conversas com reivindicação ou recuo em vigor, então
   `varredura` conversas ocupadas na frente da fila não escondem as de trás. Com mais de 1000

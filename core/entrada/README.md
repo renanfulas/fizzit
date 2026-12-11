@@ -71,7 +71,11 @@ Fila (cada função recebe a transação da etapa; pendente é `consumido_em` e 
 `envelopes_pendentes(tx, chave, conversa, *, limite)` (decifrados, na ordem de admissão;
 `CifraIlegivel` se algum não abre), `ler_pendentes(tx, chave, conversa, *, limite)` (decifra
 envelope a envelope e devolve `LeituraDaFila(envelopes, ilegiveis)`, A2),
-`separar_ilegiveis(tx, ids)` (marca `ilegivel_em`: sai da fila, fica cifrado para investigação),
+`registrar_leitura(tx, leitura, *, falhas_de_leitura=3)` (cada ilegível soma uma falha e só sai
+da fila, marcado `ilegivel_em` e cifrado para investigação, na terceira falha seguida; leitura
+boa zera as falhas; M3 da revisão), `envelopes_ilegiveis(tx, *, limite)` e
+`devolver_a_fila(tx, ids)` (ação do operador: limpa `ilegivel_em` e as falhas; id de outra conta
+não muda nada),
 `conversas_sem_resposta(tx, *, recebido_antes_de, limite)` (pendente mais antigo chegou antes do
 instante: cliente sem resposta),
 `ler_envelope(tx, chave, envelope_id)` (`None` se não é da conta), `marcar_consumidos(tx, ids)`

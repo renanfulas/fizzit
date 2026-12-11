@@ -13,7 +13,8 @@ ADR-98).
 
 Envelope da conta e fila do turno (C0.6): `Envelopes(chaves=..., interpretador=...)` é o
 `entregar` da `Entrada`; `conversas_pendentes`, `conversas_sem_resposta`, `envelopes_pendentes`,
-`ler_pendentes`, `separar_ilegiveis`, `ler_envelope`, `marcar_consumidos` e `capturas_pendentes`
+`ler_pendentes`, `registrar_leitura`, `devolver_a_fila`, `envelopes_ilegiveis`,
+`ler_envelope`, `marcar_consumidos` e `capturas_pendentes`
 recebem a transação da etapa. `codigo_http(resultado)` dá a resposta ao provedor depois do commit
 (nunca 200 para `Recusada`). A porta `InterpretadorDeEvento` e `MensagemRecebida` são provisórias
 aqui até virarem contrato. Detalhes em `core/entrada/README.md`.
@@ -64,20 +65,24 @@ from core.entrada.servicos.admissao import (
     Entregar,
 )
 from core.entrada.servicos.envelopes import (
+    FALHAS_DE_LEITURA_PADRAO,
     LIMITE_DE_CAPTURAS,
     MAXIMO_EXCLUIDAS,
     Envelopes,
     capturas_pendentes,
     conversas_pendentes,
     conversas_sem_resposta,
+    devolver_a_fila,
+    envelopes_ilegiveis,
     envelopes_pendentes,
     ler_envelope,
     ler_pendentes,
     marcar_consumidos,
-    separar_ilegiveis,
+    registrar_leitura,
 )
 
 __all__ = [
+    "FALHAS_DE_LEITURA_PADRAO",
     "LIMITE_DE_CAPTURAS",
     "LOTE_DE_DESCARTE",
     "MAXIMO_CREDENCIAL",
@@ -121,9 +126,11 @@ __all__ = [
     "conta_da_quarentena",
     "conversas_pendentes",
     "conversas_sem_resposta",
+    "devolver_a_fila",
+    "envelopes_ilegiveis",
     "envelopes_pendentes",
     "ler_envelope",
     "ler_pendentes",
     "marcar_consumidos",
-    "separar_ilegiveis",
+    "registrar_leitura",
 ]

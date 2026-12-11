@@ -13,7 +13,8 @@ carrega o corpo ou o valor que a provocou (um `ValidationError` do Pydantic traz
 achado A4 do #69). A `Entrada` a transforma em `Recusada("interpretacao")` com alerta (A1).
 
 As funções da fila (`conversas_pendentes`, `envelopes_pendentes`, `ler_pendentes`,
-`separar_ilegiveis`, `conversas_sem_resposta`, `ler_envelope`, `marcar_consumidos`,
+`registrar_leitura`, `devolver_a_fila`, `envelopes_ilegiveis`,
+`conversas_sem_resposta`, `ler_envelope`, `marcar_consumidos`,
 `capturas_pendentes`) recebem a transação da etapa e nunca a confirmam (ADR-82). Nada aqui loga.
 """
 
@@ -64,7 +65,9 @@ __all__ = [
     "ler_envelope",
     "ler_pendentes",
     "marcar_consumidos",
-    "separar_ilegiveis",
+    "devolver_a_fila",
+    "envelopes_ilegiveis",
+    "registrar_leitura",
 ]
 
 LIMITE_DE_CAPTURAS = 1000
@@ -309,17 +312,50 @@ def ler_pendentes(
     return LeituraDaFila(envelopes=tuple(legiveis), ilegiveis=tuple(ilegiveis))
 
 
-def separar_ilegiveis(tx: Connection, envelope_ids: Sequence[uuid.UUID]) -> int:
-    """Tira da fila, marcados como ilegíveis, os pendentes que não abrem; devolve quantos mudaram.
+FALHAS_DE_LEITURA_PADRAO = 3
+"""Falhas seguidas de leitura antes de o envelope sair da fila como ilegível (M3)."""
 
-    O envelope fica na tabela, cifrado, para investigação; quem chama emite o alerta (critério 6).
-    """
+
+def _ids(envelope_ids: Sequence[uuid.UUID]) -> list[uuid.UUID]:
     ids = list(envelope_ids)
     if not all(isinstance(i, uuid.UUID) for i in ids):
         raise TypeError("envelope_ids precisa ser sequência de UUID")
+    return ids
+
+
+def registrar_leitura(
+    tx: Connection, leitura: LeituraDaFila, *, falhas_de_leitura: int = FALHAS_DE_LEITURA_PADRAO
+) -> int:
+    """Registra o resultado de `ler_pendentes`: cada ilegível soma uma falha e sai da fila
+    (`ilegivel_em`) só na `falhas_de_leitura`-ésima falha seguida; cada legível zera as suas.
+    Devolve quantos saíram da fila. O envelope fica cifrado para investigação e o operador o
+    devolve com `devolver_a_fila`; quem chama emite o alerta (critério 6)."""
+    if type(leitura) is not LeituraDaFila:
+        raise TypeError("leitura precisa sair de ler_pendentes")
+    conta = conta_da_transacao(tx)
+    if leitura.envelopes:
+        repositorio.zerar_falhas(tx, conta, [e.id for e in leitura.envelopes])
+    if not leitura.ilegiveis:
+        return 0
+    return repositorio.registrar_falhas(
+        tx, conta, list(leitura.ilegiveis), _limite(falhas_de_leitura)
+    )
+
+
+def envelopes_ilegiveis(tx: Connection, *, limite: int = 1000) -> list[uuid.UUID]:
+    """Ids dos envelopes da conta da transação marcados ilegíveis (para o operador)."""
+    conta = conta_da_transacao(tx)
+    return [uuid.UUID(str(r["id"])) for r in repositorio.ilegiveis(tx, conta, _limite(limite))]
+
+
+def devolver_a_fila(tx: Connection, envelope_ids: Sequence[uuid.UUID]) -> int:
+    """Ação do operador: devolve à fila os envelopes marcados ilegíveis (depois de corrigir a
+    chave, por exemplo), com as falhas zeradas; devolve quantos voltaram. Id de outra conta, ou
+    de envelope que não está ilegível, não muda nada (mesma checagem de conta do `rearmar`)."""
+    ids = _ids(envelope_ids)
     if not ids:
         return 0
-    return repositorio.separar_ilegiveis(tx, conta_da_transacao(tx), ids)
+    return repositorio.devolver_a_fila(tx, conta_da_transacao(tx), ids)
 
 
 def ler_envelope(tx: Connection, chave: ChaveDaConta, envelope_id: uuid.UUID) -> Envelope | None:

@@ -6,8 +6,10 @@ O `bootstrap/` faz o papel do worker e abre as transações; aqui só se recebe 
    mais antigo (`core.entrada.api.conversas_pendentes`, já sem as conversas reivindicadas ou em
    recuo, para que elas não ocupem a janela), trava a linha da conversa com `FOR UPDATE SKIP
    LOCKED`, lê os pendentes dela envelope a envelope na ordem de admissão (até `lote`) e grava o
-   prazo, uma geração nova e mais uma tentativa. Envelope que não decifra sai da fila marcado
-   ilegível, com o alerta `envelope_ilegivel`, e os outros seguem (A2 do #69). Se a leitura inteira
+   prazo, uma geração nova e mais uma tentativa. Envelope que não decifra conta uma falha e a
+   conversa recua por `espera`, com o alerta `envelope_ilegivel`; na `falhas_de_leitura`-ésima
+   falha seguida ele sai da fila marcado ilegível e os outros seguem (A2 do #69, M3 da revisão);
+   o operador o devolve com `core.entrada.api.devolver_a_fila`. Se a leitura inteira
    falha, ela é desfeita por ponto de salvamento (ADR-99) e a conversa recua por `espera`. Conversa
    que chegou ao teto de tentativas sem concluir recua com o alerta `tentativas_esgotadas`.
 2. Modelo e rede ficam fora de qualquer transação (F1 e C0.9; nesta tarefa o turno só é
@@ -132,14 +134,21 @@ class Turnos:
             try:
                 with ponto_de_salvamento(tx):
                     leitura = entrada.ler_pendentes(tx, chave, ref, limite=limites.lote)
-                    if leitura.ilegiveis:
-                        entrada.separar_ilegiveis(tx, leitura.ilegiveis)
+                    separados = entrada.registrar_leitura(
+                        tx, leitura, falhas_de_leitura=limites.falhas_de_leitura
+                    )
             except Exception:  # noqa: BLE001 - conversa ilegível recua; a fila da conta segue
                 repositorio.reivindicar(tx, conta, conversa_id, agora + limites.espera)
                 self._emitir(MotivoDoAlertaDoTurno.ENVELOPE_ILEGIVEL, conta, conversa_id)
                 continue
             if leitura.ilegiveis:
                 self._emitir(MotivoDoAlertaDoTurno.ENVELOPE_ILEGIVEL, conta, conversa_id)
+                if separados < len(leitura.ilegiveis):
+                    # Ilegível ainda abaixo do teto de falhas (erro talvez transitório, como uma
+                    # chave errada do cofre): a conversa inteira recua, sem pular a ordem, e a
+                    # próxima falha só conta depois de `espera`.
+                    repositorio.reivindicar(tx, conta, conversa_id, agora + limites.espera)
+                    continue
             if not leitura.envelopes:
                 continue
             geracao = repositorio.reivindicar(
