@@ -5,7 +5,7 @@ equipe: codex
 agente: dev_conectores
 modelo: padrao
 risco: alto
-depende_de: [X0.1, C0.2, X0.3]
+depende_de: [X0.1, C0.2, X0.3, R3]
 prompt: "`dev_conectores` · X0.4 (Chatwoot como transporte)"
 anexos: ["#### Condições da ADR-96 para X0.4"]
 pode_editar:
