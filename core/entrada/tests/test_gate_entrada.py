@@ -432,3 +432,44 @@ def test_registro_de_descarte_sem_id_do_evento_no_repr() -> None:
     for texto in (repr(registro), str(registro), repr([registro]), f"{registro}"):
         assert id_evento not in texto and "descarte-0001" not in texto
     assert registro.id_evento == id_evento
+
+
+class _FinalidadeIdEvento:
+    """Faz o papel de `FinalidadeDoIndice.ID_EVENTO` (pedido de contrato), sem editar o contrato."""
+
+    value = "id_evento"
+
+
+@pytest.mark.parametrize("versao", [1, 2, 65535])
+@pytest.mark.parametrize(
+    "id_evento",
+    [
+        "evento-0001",
+        wamid_sintetico("equivalencia-01"),
+        "conversa:123/mensagem:456",
+        "x" * 256,
+        "ação-ñ-日本-" + "\U0001f600",
+    ],
+)
+def test_indice_do_id_evento_igual_ao_indice_cego_do_contrato(
+    versao: int, id_evento: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """B2 da revisão do gate: o índice provisório de `infra/id_evento.py` é o mesmo que
+    `contracts.privacidade.indice_cego` dará quando a finalidade `id_evento` existir com
+    normalização identidade; a troca não muda nenhum índice gravado."""
+    from contracts import privacidade
+    from core.base.api import chave_do_indice
+    from core.entrada.infra.id_evento import indice
+
+    finalidade = _FinalidadeIdEvento()
+    normalizadores: dict[Any, Any] = privacidade._NORMALIZADORES
+    monkeypatch.setitem(normalizadores, finalidade, lambda valor: valor)
+    chave = ChavesSobDemanda()("empresa-aaaa")
+    esperado = privacidade.indice_cego(
+        finalidade,  # type: ignore[arg-type]
+        id_evento,
+        chave=chave_do_indice(chave, versao=versao),
+        versao=versao,
+    )
+    assert indice(chave, id_evento, versao) == esperado
+    assert esperado.startswith(f"v{versao}:")
