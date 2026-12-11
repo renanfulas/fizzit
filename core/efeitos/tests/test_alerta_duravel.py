@@ -428,7 +428,7 @@ def test_api_de_alertas_serve_a_outro_modulo(banco: Engine, chaves: dict[str, An
         )
     entrega = api.entregar_alertas(reservados, recebidos.append, id_de=lambda a: a.id)
     with transacao(banco, A) as tx:
-        api.confirmar_alertas(tx, entrega, agora=INICIO, espera=ESPERA)
+        api.confirmar_alertas(tx, entrega, modulo="conversas", agora=INICIO, espera=ESPERA)
     assert [a.id for a in recebidos] == [gravado]
     assert _pendentes(banco, A, None) == []
 
@@ -569,3 +569,37 @@ def test_disjuntor_para_a_rodada_na_primeira_falha_do_coletor(
     terceira = entregar(c.despachante, banco, A)
     assert terceira.entregues == entrega.falhos
     assert _pendentes(banco, A) == []
+
+
+def test_um_modulo_nao_confirma_alertas_de_outro(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    """B2 da revisão: a confirmação filtra pelo módulo e só aceita ids UUID."""
+    from core.base.api import transacao
+    from core.efeitos import api
+    from core.efeitos.api import EntregaDeAlertas
+    from core.efeitos.tests.apoio import INICIO
+
+    c = cena(chaves)
+    with transacao(banco, A) as tx:
+        alheio = api.registrar_alerta(
+            tx, modulo="conversas", motivo="interpretador_indisponivel", referencia=uuid4()
+        )
+    entrega = EntregaDeAlertas(entregues=(alheio,))
+    with transacao(banco, A) as tx:
+        c.despachante.confirmar_alertas(tx, entrega)
+        api.confirmar_alertas(tx, entrega, modulo="entrada", agora=INICIO, espera=ESPERA)
+    assert [a.id for a in _pendentes(banco, A, "conversas")] == [alheio]
+
+    for errada in (
+        EntregaDeAlertas(entregues=(str(alheio),)),  # type: ignore[arg-type]
+        EntregaDeAlertas(falhos=("nao-e-uuid",)),  # type: ignore[arg-type]
+        EntregaDeAlertas(nao_tentados=[alheio]),  # type: ignore[arg-type]
+    ):
+        with pytest.raises(ValueError), transacao(banco, A) as tx:
+            api.confirmar_alertas(tx, errada, modulo="conversas", agora=INICIO, espera=ESPERA)
+    assert [a.id for a in _pendentes(banco, A, "conversas")] == [alheio]
+
+    with transacao(banco, A) as tx:
+        api.confirmar_alertas(tx, entrega, modulo="conversas", agora=INICIO, espera=ESPERA)
+    assert _pendentes(banco, A, "conversas") == []

@@ -224,7 +224,11 @@ class Despachante:
     def confirmar_alertas(self, tx: Connection, entrega: EntregaDeAlertas) -> None:
         """Transação curta: grava os entregues (idempotente) e adia os que falharam."""
         alertas_duraveis.confirmar_alertas(
-            tx, entrega, agora=self._agora(), espera=self._limites.espera
+            tx,
+            entrega,
+            modulo=MODULO_DOS_ALERTAS,
+            agora=self._agora(),
+            espera=self._limites.espera,
         )
 
     @staticmethod

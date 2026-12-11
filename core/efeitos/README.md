@@ -120,7 +120,8 @@ operação, ação e classe; nunca carga, `id_externo`, telefone nem mensagem de
 `registrar_alerta(tx, modulo=, motivo=, referencia=, acao=, classe=)` na transação da transição
 (códigos `[a-z_]` e referência UUID; qualquer outra coisa levanta `ValueError`),
 `reservar_alertas(tx, modulo=, agora=, reserva=, limite=)`, `entregar_alertas(alertas, coletor,
-id_de=)` sem transação, `confirmar_alertas(tx, entrega, agora=, espera=)` e
+id_de=)` sem transação, `confirmar_alertas(tx, entrega, modulo=, agora=, espera=)` (só toca
+alertas do `modulo`; ids que não são `UUID` levantam `ValueError`) e
 `listar_alertas_pendentes(tx, modulo=None)`. O `Turnos` de `core/conversas` (camada 1) e a entrada
 (camada 5) podem importá-la; cada um filtra pelo seu `modulo`. A sequência ordena admissão e envio, não a exibição ao cliente (ADR-79).
 

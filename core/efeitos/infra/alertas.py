@@ -228,39 +228,54 @@ def entregar_alertas[T](
     )
 
 
+def _ids(valores: object) -> list[str]:
+    if not isinstance(valores, tuple) or not all(isinstance(v, UUID) for v in valores):
+        raise ValueError("ids da entrega precisam ser tupla de UUID")
+    return [str(v) for v in valores]
+
+
 def confirmar_alertas(
-    tx: Connection, entrega: EntregaDeAlertas, *, agora: datetime, espera: timedelta
+    tx: Connection,
+    entrega: EntregaDeAlertas,
+    *,
+    modulo: str,
+    agora: datetime,
+    espera: timedelta,
 ) -> None:
     """Grava a entrega (idempotente), adia por `espera` os que falharam e devolve à fila, sem
-    contar tentativa, os que o disjuntor deixou de tentar."""
+    contar tentativa, os que o disjuntor deixou de tentar. Só toca alertas do `modulo`."""
     if not isinstance(entrega, EntregaDeAlertas):
         raise TypeError("entrega precisa ser EntregaDeAlertas")
+    _modulo(modulo)
     agora = _utc(agora, "agora")
     espera = _intervalo(espera, "espera")
-    if entrega.entregues:
+    entregues = _ids(entrega.entregues)
+    falhos = _ids(entrega.falhos)
+    nao_tentados = _ids(entrega.nao_tentados)
+    if entregues:
         tx.execute(
             text(
                 f"UPDATE {TABELA_ALERTA} SET entregue_em = :agora, entrega_ate = NULL "
-                "WHERE id = ANY(CAST(:ids AS uuid[])) AND entregue_em IS NULL"
+                "WHERE id = ANY(CAST(:ids AS uuid[])) AND modulo = :mod AND entregue_em IS NULL"
             ),
-            {"agora": agora, "ids": [str(i) for i in entrega.entregues]},
+            {"agora": agora, "ids": entregues, "mod": modulo},
         )
-    if entrega.falhos:
+    if falhos:
         tx.execute(
             text(
                 f"UPDATE {TABELA_ALERTA} SET entrega_ate = :ate "
-                "WHERE id = ANY(CAST(:ids AS uuid[])) AND entregue_em IS NULL"
+                "WHERE id = ANY(CAST(:ids AS uuid[])) AND modulo = :mod AND entregue_em IS NULL"
             ),
-            {"ate": agora + espera, "ids": [str(i) for i in entrega.falhos]},
+            {"ate": agora + espera, "ids": falhos, "mod": modulo},
         )
-    if entrega.nao_tentados:
+    if nao_tentados:
         tx.execute(
             text(
                 f"UPDATE {TABELA_ALERTA} SET entrega_ate = NULL, "
                 "tentativas_de_entrega = greatest(tentativas_de_entrega - 1, 0) "
-                "WHERE id = ANY(CAST(:ids AS uuid[])) AND entregue_em IS NULL"
+                "WHERE id = ANY(CAST(:ids AS uuid[])) AND modulo = :mod AND entregue_em IS NULL"
             ),
-            {"ids": [str(i) for i in entrega.nao_tentados]},
+            {"ids": nao_tentados, "mod": modulo},
         )
 
 

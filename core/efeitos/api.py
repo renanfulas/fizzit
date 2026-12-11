@@ -25,10 +25,12 @@ entregues depois do commit: `reservar_alertas(tx)`, `entregar_alertas(alertas)` 
 
 Alertas duráveis para qualquer módulo de camada acima (issue #63), no mesmo padrão:
 
-- `registrar_alerta(tx, modulo=, motivo=, referencia=, acao=, classe=) -> UUID`, na transação da
-  transição; alerta da conta (sem referência) não se repete enquanto o anterior não for entregue;
-- `reservar_alertas(tx, modulo=, agora=, reserva=, limite=)` curta, `entregar_alertas(alertas,
-  coletor, id_de=)` sem transação e `confirmar_alertas(tx, entrega, agora=, espera=)` curta;
+- `registrar_alerta(tx, modulo=, motivo=, referencia=, acao=, classe=, agora=, silencio=)`, na
+  transação da transição; `motivo` é código de catálogo, nunca texto livre; alerta da conta (sem
+  referência) não se repete enquanto o anterior não for entregue nem dentro do `silencio`;
+- `reservar_alertas(tx, modulo=, agora=, reserva=, limite=)` curta; `entregar_alertas(alertas,
+  coletor, id_de=)` sem transação, com disjuntor; `confirmar_alertas(tx, entrega, modulo=,
+  agora=, espera=)` curta, só no módulo dado;
 - `listar_alertas_pendentes(tx, modulo=None)`: o que ainda não chegou ao coletor.
 """
 
