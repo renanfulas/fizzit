@@ -42,7 +42,8 @@ resolve as chaves antes e entrega um mapa em memória.
 
 1. **Admissão**:
    1. a chave da conta é resolvida e conferida (`exigir_chave_da_transacao`) antes de tudo; se
-      falhar, a volta termina sem escrita, com o alerta `chave_indisponivel` (sem operação);
+      falhar, a volta termina sem mudar nenhuma operação; a única escrita é o alerta
+      `chave_indisponivel` da conta (sem operação), sujeito à janela de silêncio;
    2. `pg_try_advisory_xact_lock` por conta: um segundo despachante na mesma conta não admite nada
       naquela volta, e a trava some no commit, antes da rede;
    3. tentativa com prazo `em_voo` vencido: envio vira `desconhecida` com alerta
@@ -88,7 +89,8 @@ resolve as chaves antes e entrega um mapa em memória.
 
 `situacao(tx, id)`, `listar_pendencias(tx)` (`desconhecida` e `escalada`) e `listar_falhas(tx)`
 (`falhou` e `bloqueada`) tornam o resultado observável; cada `SituacaoDaOperacao` traz
-`alertas_pendentes`, o número de alertas dela gravados e ainda não entregues.
+`alertas_pendentes`, o número de alertas dela gravados e ainda não entregues. A sequência ordena
+admissão e envio, não a exibição ao cliente (ADR-79).
 
 ## Alertas duráveis (issue #63)
 
@@ -117,13 +119,16 @@ não grava uma linha por volta. O alerta só leva conta, módulo, motivo, id da
 operação, ação e classe; nunca carga, `id_externo`, telefone nem mensagem de erro.
 
 **Para outros módulos (reuso pelo `bootstrap/`):** a `api` expõe o mesmo padrão sem o despachante:
-`registrar_alerta(tx, modulo=, motivo=, referencia=, acao=, classe=)` na transação da transição
-(códigos `[a-z_]` e referência UUID; qualquer outra coisa levanta `ValueError`),
+`registrar_alerta(tx, modulo=, motivo=, referencia=, acao=, classe=, agora=, silencio=)` na
+transação da transição (códigos `[a-z_]` e referência UUID; qualquer outra coisa levanta
+`ValueError`). `motivo` é um código do catálogo do módulo (um `StrEnum` como `MotivoDoAlerta`),
+nunca texto livre, nome, telefone ou mensagem de erro; no módulo `efeitos` só valem os valores de
+`MotivoDoAlerta`, e linha antiga fora dele é entregue como `motivo_desconhecido`. Depois vêm
 `reservar_alertas(tx, modulo=, agora=, reserva=, limite=)`, `entregar_alertas(alertas, coletor,
 id_de=)` sem transação, `confirmar_alertas(tx, entrega, modulo=, agora=, espera=)` (só toca
 alertas do `modulo`; ids que não são `UUID` levantam `ValueError`) e
 `listar_alertas_pendentes(tx, modulo=None)`. O `Turnos` de `core/conversas` (camada 1) e a entrada
-(camada 5) podem importá-la; cada um filtra pelo seu `modulo`. A sequência ordena admissão e envio, não a exibição ao cliente (ADR-79).
+(camada 5) podem importá-la; cada um filtra pelo seu `modulo`.
 
 ## Trava da conta (ADR-53)
 
