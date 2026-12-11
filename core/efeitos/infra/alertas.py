@@ -7,8 +7,9 @@ Três passos, como o despacho (ADR-89):
 2. Depois do commit, `reservar_alertas(tx, ...)` numa transação curta marca até `limite` alertas
    ainda não entregues com uma reserva (`entrega_ate`) e os devolve; quem chama confirma.
    `entregar_alertas(alertas, coletor)` chama o coletor **sem transação nem conexão**; exceção
-   dele vira falha daquele alerta só, nunca do lote. `confirmar_alertas(tx, entrega, ...)` noutra
-   transação curta grava `entregue_em` dos entregues e adia os que falharam.
+   dele abre o disjuntor: o alerta que falhou é adiado e os restantes voltam à fila sem contar
+   tentativa. `confirmar_alertas(tx, entrega, ...)` noutra transação curta grava `entregue_em`
+   dos entregues, adia os que falharam e devolve os não tentados.
 3. Entrega pelo menos uma vez: quem cai entre a chamada e a confirmação deixa o alerta reservado
    até `entrega_ate`; vencida a reserva, ele é reentregue com o mesmo `id`, que é a chave de
    idempotência do coletor. Confirmar duas vezes não muda nada.

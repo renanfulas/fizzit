@@ -187,3 +187,14 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
   fica na camada acima, com o crachá (ADR-47), e precisa de teste quando o comando existir.
 - Políticas de cobrança, preparo e despacho (F2/F3, ADR-90) não estão aqui: o conferente do dono
   do agregado decide as precondições. Nenhum worker do `bootstrap/` liga o despachante ainda.
+
+## Limites aceitos do alerta durável
+
+- **Liberação sem token de reserva:** `confirmar_alertas` devolve os não tentados zerando
+  `entrega_ate` sem conferir a reserva original. Se a reserva de A venceu e B reservou de novo,
+  a linha pode ser entregue duas vezes; o coletor idempotente por `Alerta.id` absorve isso, na
+  mesma classe de risco da entrega pelo menos uma vez. Correção futura: filtrar o UPDATE por
+  `entrega_ate = <reserva original>`.
+- **Janela de silêncio e recaída:** a janela do `chave_indisponivel` (padrão 15 min) também cobre
+  recaída da mesma causa: se a chave volta e cai de novo dentro da janela, o segundo alerta só sai
+  quando a janela fecha. Com falha persistente, sai um alerta por janela.

@@ -222,7 +222,8 @@ class Despachante:
         return entrega
 
     def confirmar_alertas(self, tx: Connection, entrega: EntregaDeAlertas) -> None:
-        """Transação curta: grava os entregues (idempotente) e adia os que falharam."""
+        """Transação curta: grava os entregues (idempotente), adia os que falharam e devolve
+        à fila, sem contar tentativa, os que o disjuntor não tentou."""
         alertas_duraveis.confirmar_alertas(
             tx,
             entrega,
