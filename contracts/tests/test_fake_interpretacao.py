@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import socket
 import threading
 import time
@@ -356,3 +357,42 @@ def test_falha_do_kit_nao_repete_o_corpo() -> None:
     with pytest.raises(AssertionError) as erro:
         caso.verificar(caso.executar(_ValueErrorComCorpo()))
     assert kit.MARCADOR_PADRAO not in str(erro.value)
+
+
+class _LogaOCorpo:
+    """Loga o corpo em DEBUG antes de interpretar (como faria um FileHandler já aberto)."""
+
+    def __init__(self) -> None:
+        self._falso = InterpretadorFalso()
+
+    def interpretar(self, origem: Any, corpo: bytes) -> MensagemRecebida | None:
+        logging.getLogger("conector.ficticio").debug("corpo recebido: %r", corpo)
+        return self._falso.interpretar(origem, corpo)
+
+
+class _LogaOErro:
+    """Loga a exceção interna com traceback: o JSONDecodeError traz o documento."""
+
+    def __init__(self) -> None:
+        self._falso = InterpretadorFalso()
+
+    def interpretar(self, origem: Any, corpo: bytes) -> MensagemRecebida | None:
+        try:
+            json.loads(corpo)
+        except ValueError:
+            logging.getLogger("conector.ficticio").exception("corpo ilegível")
+        return self._falso.interpretar(origem, corpo)
+
+
+@pytest.mark.parametrize("impl", [_LogaOCorpo, _LogaOErro])
+def test_kit_reprova_log_com_o_corpo(impl: type) -> None:
+    _reprova("interpretação não loga o corpo", impl(), "logou")
+
+
+def test_captura_de_logs_restaura_o_logger_raiz() -> None:
+    raiz = logging.getLogger()
+    antes = (raiz.level, list(raiz.handlers))
+    with kit.capturar_logs() as textos:
+        logging.getLogger("conector.ficticio").debug("registro %s", "fictício")
+    assert (raiz.level, list(raiz.handlers)) == antes
+    assert any("registro fictício" in texto for texto in textos)

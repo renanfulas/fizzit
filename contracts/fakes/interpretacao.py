@@ -20,11 +20,25 @@ caso reprova. O gancho vale para o processo inteiro enquanto a chamada dura: uma
 conector que faça rede nesse instante também reprova. Espera por trava, ``Event`` ou ``sleep``
 guardado antes da chamada não gera evento; o tempo-limite a pega. O gancho não pode ser removido
 depois de instalado; fora da chamada ele não faz nada.
+
+Brechas conhecidas do monitor (o kit não prova pureza; reprova só o que vê):
+
+- Socket, arquivo ou conexão **abertos antes** da chamada: escrever ou ler neles (``send``,
+  ``write``) não gera evento de auditoria; só abrir, conectar e resolver nome geram.
+- ``logging.FileHandler`` (ou outro handler de arquivo e rede) já aberto: o registro sai pelo
+  arquivo aberto antes, sem evento. Por isso o caso "interpretação não loga o corpo" põe um
+  handler no logger raiz em ``DEBUG`` durante a chamada e reprova se o marcador do corpo, o
+  remetente, o texto ou o id da mensagem aparecem em algum registro. Logger com
+  ``propagate=False`` ou nível próprio acima de ``DEBUG`` escapa dessa captura.
+- Extensão em C (inclusive bibliotecas de parse aceleradas) pode fazer I/O sem evento de
+  auditoria.
+- Espera por trava, ``Event``, ``select`` ou ``sleep`` guardado antes da chamada: só o tempo.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import sys
 import threading
 import time
@@ -233,6 +247,50 @@ def monitorar_pureza() -> Iterator[list[str]]:
 def _sleep_proibido(_segundos: float) -> None:
     _vistos.append("time.sleep")
     raise EfeitoProibido("time.sleep")
+
+
+class _Coletor(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(logging.DEBUG)
+        self.registros: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.registros.append(record)
+
+
+def _texto_do_registro(registro: logging.LogRecord) -> str:
+    partes = [str(registro.msg), repr(registro.args)]
+    with suppress(Exception):
+        partes.append(registro.getMessage())
+    if registro.exc_info and registro.exc_info[1] is not None:
+        partes.append(_texto_da_excecao(registro.exc_info[1]))
+    if registro.exc_text:
+        partes.append(registro.exc_text)
+    if registro.stack_info:
+        partes.append(registro.stack_info)
+    return "\n".join(partes)
+
+
+@contextmanager
+def capturar_logs() -> Iterator[list[str]]:
+    """Põe um handler no logger raiz em ``DEBUG`` durante o bloco; devolve o texto dos registros.
+
+    O texto é montado depois do bloco (formatar traceback lê arquivo, fora do monitor).
+    """
+    raiz = logging.getLogger()
+    nivel = raiz.level
+    coletor = _Coletor()
+    # Primeiro da lista: um handler que formata o traceback na hora (e lê arquivo, bloqueado
+    # pelo monitor) ou relança erro não impede a coleta.
+    raiz.handlers.insert(0, coletor)
+    raiz.setLevel(logging.DEBUG)
+    textos: list[str] = []
+    try:
+        yield textos
+    finally:
+        raiz.removeHandler(coletor)
+        raiz.setLevel(nivel)
+        textos.extend(_texto_do_registro(registro) for registro in coletor.registros)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -561,6 +619,27 @@ def casos_de_contrato(
                 "o mesmo corpo deu resultados diferentes",
             )
 
+    def logs(impl: InterpretadorDeEvento) -> list[str]:
+        corpos = [
+            *(corpo for corpo, _ in amostras.com_mensagem),
+            *amostras.sem_mensagem,
+            *amostras.invalidos,
+            *hostis,
+        ]
+        with capturar_logs() as registros:
+            todas(impl, corpos)
+        return registros
+
+    def verificar_logs(registros: list[str]) -> None:
+        proibidos = {amostras.marcador}
+        for _, esperada in amostras.com_mensagem:
+            for valor in (esperada.remetente, esperada.id_mensagem, esperada.texto):
+                if valor is not None and len(valor) > 3:
+                    proibidos.add(valor)
+        for registro in registros:
+            for valor in proibidos:
+                _exigir(valor not in registro, "interpretar logou corpo ou campo da mensagem")
+
     return [
         CasoDeContrato("mensagem do cliente vira MensagemRecebida", mensagens, verificar_mensagens),
         CasoDeContrato(
@@ -574,6 +653,7 @@ def casos_de_contrato(
         ),
         CasoDeContrato("interpretação dentro do tempo-limite", tempo, verificar_tempo),
         CasoDeContrato("interpretação determinística", deterministica, verificar_deterministica),
+        CasoDeContrato("interpretação não loga o corpo", logs, verificar_logs),
     ]
 
 
