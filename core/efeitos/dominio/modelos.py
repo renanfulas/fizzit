@@ -17,6 +17,7 @@ from uuid import UUID
 ORIGEM = re.compile(r"[a-z0-9:._-]{1,256}")
 ACAO = re.compile(r"[a-z_]{1,64}")
 CODIGO = re.compile(r"[a-z_]{1,64}")
+MODULO = re.compile(r"[a-z_]{1,32}")
 CHAVE_DE_PRECONDICAO = re.compile(r"[a-z_][a-z0-9_]{0,63}")
 VALOR_DE_PRECONDICAO = re.compile(r"[a-z0-9:._-]{0,128}")
 MAXIMO_DE_PRECONDICOES = 32
@@ -83,6 +84,9 @@ class MotivoDoAlerta(StrEnum):
     RECUSAS_ESGOTADAS = "recusas_esgotadas"
     CHAVE_INDISPONIVEL = "chave_indisponivel"  # da conta, sem operação
     CONFERENTE_INDISPONIVEL = "conferente_indisponivel"
+    # Linha gravada com motivo fora deste catálogo (motivo renomeado num deploy, linha antiga):
+    # entregue assim, sem derrubar a entrega das outras.
+    MOTIVO_DESCONHECIDO = "motivo_desconhecido"
 
 
 class TipoDeDesfecho(StrEnum):
@@ -235,6 +239,8 @@ class SituacaoDaOperacao:
     id_externo: str | None = field(repr=False)
     motivo: str | None
     prazo_de_reconciliacao: datetime | None
+    # Alertas gravados para esta operação e ainda não entregues ao coletor.
+    alertas_pendentes: int = 0
 
 
 @dataclass(frozen=True)
@@ -294,8 +300,17 @@ class LimitesDoDespacho:
     # Carência depois de vencer um envio em voo (padrão: `espera`): a primeira leitura só vem
     # depois dela, e `NAO_EFETIVADO` lido antes dela vale como indeterminado.
     carencia: timedelta | None = None
+    # Janela de silêncio do alerta da conta inteira (`chave_indisponivel`): entregue um, outro
+    # com o mesmo motivo só é gravado depois dela. `None` grava de novo assim que o anterior é
+    # entregue.
+    silencio_da_conta: timedelta | None = timedelta(minutes=15)
 
     def __post_init__(self) -> None:
+        if self.silencio_da_conta is not None and (
+            not isinstance(self.silencio_da_conta, timedelta)
+            or self.silencio_da_conta <= timedelta(0)
+        ):
+            raise ValueError("silencio_da_conta precisa ser intervalo positivo ou None")
         if self.prazo_de_recusas is None:
             object.__setattr__(self, "prazo_de_recusas", self.prazo_de_reconciliacao)
         if self.carencia is None:
@@ -337,13 +352,52 @@ class Desfecho:
 
 @dataclass(frozen=True)
 class Alerta:
-    """Um por transição. Alerta da conta inteira (`chave_indisponivel`) vem sem operação."""
+    """Um por transição. Alerta da conta inteira (`chave_indisponivel`) vem sem operação.
+
+    O alerta é gravado na transação da transição e entregue depois do commit, pelo menos uma vez.
+    `id` é o id durável (UUIDv7) e a chave de idempotência do coletor: o mesmo alerta reentregue
+    chega com o mesmo `id`. Sem `id` só o alerta montado e ainda não gravado.
+    """
 
     motivo: MotivoDoAlerta
     conta: str
     operacao_id: UUID | None
     acao: str | None
     classe: ClasseDoEfeito | None
+    id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class AlertaGravado:
+    """Alerta durável de qualquer módulo do core (`core.efeitos_alerta`).
+
+    Só códigos e ids opacos: `modulo` e `motivo` em `[a-z_]`, `referencia` UUID (operação,
+    conversa), `acao` e `classe` só no alerta de efeito. Nunca carga, id externo, telefone nem
+    mensagem de erro (ADR-85, ADR-97). `id` é a chave de idempotência da entrega.
+    """
+
+    id: UUID
+    conta: str
+    modulo: str
+    motivo: str
+    referencia: UUID | None
+    acao: str | None
+    classe: ClasseDoEfeito | None
+    tentativas_de_entrega: int
+    entregue: bool
+
+
+@dataclass(frozen=True)
+class EntregaDeAlertas:
+    """Resultado da chamada ao coletor, fora de transação.
+
+    `entregues` e `falhos` foram tentados; `nao_tentados` ficaram para trás quando o disjuntor
+    abriu na primeira falha da rodada e voltam à fila sem contar tentativa.
+    """
+
+    entregues: tuple[UUID, ...] = ()
+    falhos: tuple[UUID, ...] = ()
+    nao_tentados: tuple[UUID, ...] = ()
 
 
 def codigo_seguro(valor: object, padrao: str) -> str:
