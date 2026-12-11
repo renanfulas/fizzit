@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -60,6 +61,9 @@ class ChavesSobDemanda:
         self._guardadas: dict[str, bytes] = {}
         self._mestra = os.urandom(32)
         self._criadas: dict[str, Any] = {}
+        # Dois `gravar` em paralelo pedem a chave da mesma pseudo-conta ao mesmo tempo; sem a trava,
+        # os dois entram em `criar_chave_da_conta` e um deles levanta `ChaveJaExiste`.
+        self._trava = threading.Lock()
 
     # O próprio objeto faz o papel do `CofreDeChaves` em memória.
     def ler(self, conta: str) -> bytes | None:
@@ -79,10 +83,11 @@ class ChavesSobDemanda:
 
         if conta in self._base:
             return self._base[conta]
-        if conta not in self._criadas:
-            criar_chave_da_conta(self, self._mestra, conta)
-            self._criadas[conta] = chave_da_conta(self, self._mestra, conta)
-        return self._criadas[conta]
+        with self._trava:
+            if conta not in self._criadas:
+                criar_chave_da_conta(self, self._mestra, conta)
+                self._criadas[conta] = chave_da_conta(self, self._mestra, conta)
+            return self._criadas[conta]
 
 
 @dataclass
