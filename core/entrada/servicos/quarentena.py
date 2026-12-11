@@ -78,9 +78,11 @@ def repetido(
     quarentena_id: UUID | None = None,
 ) -> Duplicada:
     """Repetição do evento: ACK sem efeito; conteúdo outro dá alerta. No reprocesso, o recibo leva
-    o id do item da quarentena (issue #78)."""
+    o id do item da quarentena (issue #78) só se o conteúdo é o mesmo: na colisão a cópia da
+    quarentena é a única com aquele conteúdo e não pode ser apagada (B2 da revisão)."""
     if anterior != resumo:
         alertas.anotar("colisao", origem)
+        return Duplicada()
     return Duplicada(quarentena_id=quarentena_id)
 
 

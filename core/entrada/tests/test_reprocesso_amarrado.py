@@ -148,3 +148,31 @@ def test_recibo_compara_e_mostra_igual_sem_o_id_do_item() -> None:
     assert marcado == Admitida() and Duplicada(quarentena_id=uuid4()) == Duplicada()
     assert str(marcado.quarentena_id) not in repr(marcado)
     assert repr(marcado) == repr(Admitida())
+
+
+@pytest.mark.banco
+def test_colisao_no_reprocesso_nao_libera_apagar_a_copia(
+    banco: Engine, engine_admin: Engine
+) -> None:
+    """B2 da revisão: o mesmo id de evento já admitido na conta com outro conteúdo é colisão; o
+    recibo sai sem `quarentena_id` e a cópia divergente fica na quarentena, com alerta."""
+    atual = cena()
+    origem = origem_ficticia("inbox-0001")
+    quarentenado = requisicao("e-colisao-0001", corpo=b'{"content": "primeiro"}')
+    assert isinstance(_receber(atual, banco, quarentenado), EmQuarentena)
+    atual.diretorio.vincular(origem, CANAL_A)
+    outro = requisicao("e-colisao-0001", corpo=b'{"content": "segundo"}')
+    assert isinstance(_receber(atual, banco, outro), Admitida)
+    atual.entrada.drenar_alertas()
+    entrada = atual.entrada
+    with transacao(banco, entrada.conta_da_quarentena) as tx:
+        (item,) = entrada.listar_quarentena(tx, origem)
+    passo = entrada.preparar_reprocesso(item)
+    assert passo is not None
+    with transacao(banco, passo.conta) as tx:
+        resultado = entrada.gravar(tx, passo)
+    assert isinstance(resultado, Duplicada) and resultado.quarentena_id is None
+    assert [a.motivo for a in entrada.drenar_alertas()] == ["colisao"]
+    with pytest.raises(ReprocessoNaoConfirmado):
+        _apagar(atual, banco, item, resultado)
+    assert _na_quarentena(engine_admin) == 1

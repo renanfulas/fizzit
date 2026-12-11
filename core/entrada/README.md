@@ -248,8 +248,10 @@ origem.
   `resultado.quarentena_id == item.id`. Qualquer outro resultado levanta
   `ReprocessoNaoConfirmado` e a cópia fica, porque ela é a única: `Recusada("interpretacao")` de
   uma mensagem venenosa, `Recusada` de backlog, recibo montado à mão (`Admitida()` sem id ou com
-  id de outro tipo), recibo da borda (sem `quarentena_id`) ou recibo do reprocesso de outro item
-  (laço de lote com defeito). O job do operador nunca apaga sem o resultado confirmado do
+  id de outro tipo), recibo da borda (sem `quarentena_id`), recibo do reprocesso de outro item
+  (laço de lote com defeito) ou colisão: o mesmo id de evento já admitido na conta com outro
+  conteúdo dá `Duplicada` **sem** `quarentena_id` e o alerta `colisao`, e a cópia divergente
+  fica para investigação (B2 da revisão de segurança). O job do operador nunca apaga sem o resultado confirmado do
   reprocesso. Limite: um recibo forjado com o id certo passa; a conferência protege contra erro de
   quem chama, não contra código hostil dentro do processo.
 - `descartar_vencidas(tx, *, lote=1000)` apaga, em lotes, o que tem `expira_em <= agora` e grava
