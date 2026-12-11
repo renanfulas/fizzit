@@ -85,6 +85,12 @@ tarefas:
     evidencias:
       - "PR #19 integrado (merge f71c276): redação de PAN no cassete e correção de sig"
       - "docs/equipes/divisao-por-fase.md: X0.3a integrada no PR #19"
+  X0.3b:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #19 e follow-ups #57 integrados após revisão de segurança e CI; testes P0–P2 do cartão X0.3b foram concluídos."
+      - "PR #68 integrado: WAMID real em campos preservados de replay falha fechado; issue #25 segue aberta apenas pelos gates operacionais #54/#46."
   X0.5:
     estado: concluida
     equipe: codex
