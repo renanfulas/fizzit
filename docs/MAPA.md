@@ -52,9 +52,7 @@ repetição de mensagem duplicou e a ADR-96 agora escolhe Chatwoot como transpor
 paralelo pela Meta. O escopo de X0.4 está decidido; o PR #40 já alinhou a seção 7 em `main`, mas a
 execução segue bloqueada até o gate R3 ser concluído no issue #16. O cartão e o prompt Codex
 registram esses gates e a reconciliação segura após timeout. A conclusão original de X0.3 é
-registrada separadamente de X0.3b; R3 agora é dependência explícita de X0.4/X0.6. Os
-[pedidos de fechamento da F0](equipes/pedidos-claude-fechamento-f0.md) reúnem o que falta por dono,
-incluindo a migração do core para o contrato de interpretação já publicado no PR #76. A inbox WhatsApp/Meta aguarda acesso de
+registrada separadamente de X0.3b; R3 agora é dependência explícita de X0.4/X0.6. A inbox WhatsApp/Meta aguarda acesso de
 teste. C0.1b segue em revisão no PR #18.
 
 O core tem os 17 módulos da ADR-78 e a primeira fatia já inclui persistência de organização e

@@ -206,9 +206,8 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 - **X0.4:** espera R3; nenhum código do conector foi iniciado nesta passagem. O contrato do
   interpretador já foi publicado no PR #76, mas o core ainda precisa migrar seu consumo.
 - **X0.6:** espera a aprovação P0.2 e R3; acesso/resultado não são presumidos.
-- Os [pedidos preparados para Claude](pedidos-claude-fechamento-f0.md) agrupam os gates existentes,
-  tarefas de core ainda pendentes, decisões externas, recuperação e transição à F1. Os estados
-  Claude permanecem sob responsabilidade da própria equipe; conferir #16 antes de executar.
+- O issue de sincronia #16 e os issues de tarefa mantêm o status e os aceites vigentes; antes de
+  executar, conferir os corpos atuais, o estado canônico e os gates operacionais.
 
 #### Estado das tarefas Claude · 2026-12-10
 
