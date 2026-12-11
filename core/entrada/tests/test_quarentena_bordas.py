@@ -122,8 +122,8 @@ def test_reprocessar_duas_vezes_entrega_uma_so(banco: Engine) -> None:
         with transacao(banco, passo.conta) as tx:
             resultados.append(entrada.gravar(tx, passo))
     with transacao(banco, entrada.conta_da_quarentena) as tx:
-        assert entrada.apagar_da_quarentena(tx, item) is True
-        assert entrada.apagar_da_quarentena(tx, item) is False
+        assert entrada.apagar_da_quarentena(tx, item, resultado=resultados[0]) is True
+        assert entrada.apagar_da_quarentena(tx, item, resultado=resultados[1]) is False
     assert [type(r) for r in resultados] == [Admitida, Duplicada]
     assert len(atual.entregas.feitas) == 1
 

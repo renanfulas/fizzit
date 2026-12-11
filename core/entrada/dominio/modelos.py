@@ -277,6 +277,10 @@ class QuarentenaVencida(Exception):
     """O item da quarentena passou de `expira_em`: não é reprocessado; o descarte o apaga."""
 
 
+class ReprocessoNaoConfirmado(Exception):
+    """`apagar_da_quarentena` recebeu resultado de reprocesso sem ACK de admissão: a cópia fica."""
+
+
 @dataclass(frozen=True)
 class Admitida:
     """Evento gravado e entregue à admissão normal da conta; ACK depois do commit."""

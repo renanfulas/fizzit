@@ -357,3 +357,60 @@ def test_entrega_lenta_gera_alerta_sem_mudar_o_resultado(
     rapido = requisicao("evento-rapido-0001", corpo(id_mensagem=wamid_sintetico("rapido-1")))
     assert isinstance(receber(banco_ingress, ingress, rapido).resultado, Admitida)
     assert _alertas(ingress) == {}
+
+
+@pytest.mark.banco
+def test_reprocesso_venenoso_nao_apaga_a_unica_copia_da_quarentena(
+    banco_ingress: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    """M1 da revisão do gate: o reprocesso de uma mensagem venenosa dá `Recusada`; apagar a cópia
+    com esse resultado é recusado e ela fica na quarentena. Com `Admitida`, o apagamento vale."""
+    from core.base.api import transacao
+    from core.entrada.api import ReprocessoNaoConfirmado
+    from core.entrada.tests.apoio_ingress import CANAL_A
+
+    ingress = montar(chaves)
+    origem = OrigemAutenticada(namespace=NS_A, conexao="inbox-0009")
+    for id_evento, conteudo in (
+        ("evento-q-veneno", b"MARCADOR-VENENO-0002"),
+        ("evento-q-bom", corpo(id_mensagem=wamid_sintetico("q-bom-1"))),
+    ):
+        req = requisicao(id_evento, conteudo, conexao="inbox-0009")
+        assert isinstance(receber(banco_ingress, ingress, req).resultado, EmQuarentena)
+    ingress.diretorio.vincular(origem, CANAL_A)
+    bom = InterpretadorFalso()
+    venenoso = _Venenoso("runtime")
+
+    class _PorCorpo:
+        def interpretar(self, de: OrigemAutenticada, conteudo: bytes) -> Any:
+            alvo = venenoso if b"VENENO" in conteudo else bom
+            return alvo.interpretar(de, conteudo)
+
+    _com_interpretador(ingress, chaves, _PorCorpo())
+    entrada = ingress.entrada
+    with transacao(banco_ingress, entrada.conta_da_quarentena) as tx:
+        itens = entrada.listar_quarentena(tx, origem)
+    assert len(itens) == 2
+    resultados = {}
+    for item in itens:
+        passo = entrada.preparar_reprocesso(item)
+        assert passo is not None
+        with transacao(banco_ingress, passo.conta) as tx:
+            resultados[item.id_evento] = (item, entrada.gravar(tx, passo))
+    item_v, resultado_v = resultados["evento-q-veneno"]
+    item_b, resultado_b = resultados["evento-q-bom"]
+    assert resultado_v == Recusada("interpretacao") and isinstance(resultado_b, Admitida)
+    with (
+        pytest.raises(ReprocessoNaoConfirmado),
+        transacao(banco_ingress, entrada.conta_da_quarentena) as tx,
+    ):
+        entrada.apagar_da_quarentena(tx, item_v, resultado=resultado_v)
+    for invalido in (None, "Admitida", Recusada("tamanho")):
+        with (
+            pytest.raises(ReprocessoNaoConfirmado),
+            transacao(banco_ingress, entrada.conta_da_quarentena) as tx,
+        ):
+            entrada.apagar_da_quarentena(tx, item_v, resultado=invalido)
+    with transacao(banco_ingress, entrada.conta_da_quarentena) as tx:
+        assert entrada.apagar_da_quarentena(tx, item_b, resultado=resultado_b) is True
+    assert contar(engine_admin, "entrada_quarentena") == 1  # só a venenosa ficou

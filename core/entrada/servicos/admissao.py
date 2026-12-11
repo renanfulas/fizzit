@@ -67,6 +67,7 @@ from core.entrada.dominio.modelos import (
     QuarentenaVencida,
     Recusada,
     RegistroDeDescarte,
+    ReprocessoNaoConfirmado,
     RequisicaoDeEntrada,
     VersoesDoIndice,
 )
@@ -324,8 +325,18 @@ class Entrada:
         passou do prazo. O `Preparado` volta por `gravar`, sem passar pela taxa da borda."""
         return self._quarentena.preparar_reprocesso(item)
 
-    def apagar_da_quarentena(self, tx: Connection, item: ItemDaQuarentena) -> bool:
-        """Apaga a cópia; chame só depois que a admissão do reprocesso confirmou."""
+    def apagar_da_quarentena(
+        self, tx: Connection, item: ItemDaQuarentena, *, resultado: object
+    ) -> bool:
+        """Apaga a cópia; chame só depois que a admissão do reprocesso **confirmou**.
+
+        `resultado` é o que `gravar` devolveu no reprocesso do item. Só `Admitida` ou `Duplicada`
+        (a cópia já está durável na conta) liberam o apagamento; qualquer outro resultado, como
+        `Recusada("interpretacao")` de uma mensagem venenosa, levanta `ReprocessoNaoConfirmado` e
+        a cópia fica, porque ela seria a única (revisão de segurança do gate, M1).
+        """
+        if type(resultado) not in (Admitida, Duplicada):
+            raise ReprocessoNaoConfirmado("o reprocesso não admitiu o item; a cópia fica")
         return self._quarentena.apagar(tx, item)
 
     def descartar_vencidas(

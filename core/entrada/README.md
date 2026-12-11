@@ -206,8 +206,13 @@ origem.
   venceu); cifrado ilegível ou de outra linha levanta a exceção e anota `conteudo_divergente`;
   `gravar` confere o prazo de novo (`QuarentenaVencida`, nada gravado) e grava na
   transação da conta, pela admissão normal (sem a taxa da borda), com `recebido_em` da primeira
-  chegada e `atrasado` se passou do `frescor`; só então `apagar_da_quarentena(tx, item)` em outra
-  transação. Queda entre as duas etapas não duplica: o reprocesso seguinte dá `Duplicada`.
+  chegada e `atrasado` se passou do `frescor`; só então, depois do commit,
+  `apagar_da_quarentena(tx, item, resultado=<o que gravar devolveu>)` em outra transação. Queda
+  entre as duas etapas não duplica: o reprocesso seguinte dá `Duplicada`.
+- **Protocolo do apagamento (M1 da revisão do gate):** só `Admitida` ou `Duplicada` liberam o
+  apagamento. Qualquer outro resultado (por exemplo `Recusada("interpretacao")` de uma mensagem
+  venenosa, ou `Recusada` de backlog) levanta `ReprocessoNaoConfirmado` e a cópia fica: ela é a
+  única. O job do operador nunca apaga sem o resultado confirmado do reprocesso.
 - `descartar_vencidas(tx, *, lote=1000)` apaga, em lotes, o que tem `expira_em <= agora` e grava
   `core.entrada_quarentena_descarte` sem conteúdo; repetir não duplica o registro.
 - Número de cartão (ADR-95, ADR-97): o corpo fica cifrado com prazo curto e descarte sem conteúdo

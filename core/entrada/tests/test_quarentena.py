@@ -333,8 +333,10 @@ def _reprocessar(cena: Cena, engine: Engine, origem: OrigemAutenticada) -> list[
             continue
         with transacao(engine, passo.conta) as tx:
             resultados.append(entrada.gravar(tx, passo))
+        if not resultados[-1].ack:
+            continue  # sem ACK do reprocesso, a cópia da quarentena fica (M1)
         with transacao(engine, entrada.conta_da_quarentena) as tx:
-            entrada.apagar_da_quarentena(tx, item)
+            entrada.apagar_da_quarentena(tx, item, resultado=resultados[-1])
     return resultados
 
 
