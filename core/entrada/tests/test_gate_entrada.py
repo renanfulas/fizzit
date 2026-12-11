@@ -414,3 +414,21 @@ def test_reprocesso_venenoso_nao_apaga_a_unica_copia_da_quarentena(
     with transacao(banco_ingress, entrada.conta_da_quarentena) as tx:
         assert entrada.apagar_da_quarentena(tx, item_b, resultado=resultado_b) is True
     assert contar(engine_admin, "entrada_quarentena") == 1  # só a venenosa ficou
+
+
+def test_registro_de_descarte_sem_id_do_evento_no_repr() -> None:
+    """M2 da revisão do gate: o id do evento (dado pessoal, ADR-98) não aparece em `repr`/`str`."""
+    from datetime import UTC, datetime
+
+    from core.entrada.api import RegistroDeDescarte
+
+    id_evento = wamid_sintetico("descarte-0001")
+    registro = RegistroDeDescarte(
+        origem=ORIGEM_A,
+        id_evento=id_evento,
+        recebido_em=datetime(2027, 1, 4, tzinfo=UTC),
+        descartado_em=datetime(2027, 1, 5, tzinfo=UTC),
+    )
+    for texto in (repr(registro), str(registro), repr([registro]), f"{registro}"):
+        assert id_evento not in texto and "descarte-0001" not in texto
+    assert registro.id_evento == id_evento

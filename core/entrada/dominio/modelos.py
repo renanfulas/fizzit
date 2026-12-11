@@ -330,14 +330,23 @@ class ItemDaQuarentena:
     __str__ = __repr__
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class RegistroDeDescarte:
-    """Registro sem conteúdo de um item vencido e apagado da quarentena (ADR-57)."""
+    """Registro sem conteúdo de um item vencido e apagado da quarentena (ADR-57).
+
+    `id_evento` é dado pessoal (pode ser o WAMID, ADR-98): `repr` e `str` não o mostram (M2 da
+    revisão do gate), porque a lista devolvida pode parar num log ou num traceback.
+    """
 
     origem: OrigemAutenticada
     id_evento: str
     recebido_em: datetime
     descartado_em: datetime
+
+    def __repr__(self) -> str:
+        return "RegistroDeDescarte(<oculto>)"
+
+    __str__ = __repr__
 
 
 @dataclass(frozen=True)
