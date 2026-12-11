@@ -5,7 +5,7 @@ equipe: codex
 agente: dev_conectores
 modelo: padrao
 risco: alto
-depende_de: [P0.2, X0.1, X0.2, X0.5, R3]
+depende_de: [P0.2, X0.1, X0.2, X0.5]
 requer_decisoes_de: [P0.2]
 prompt: "`dev_conectores` · X0.6 (ensaios de capacidade Chatwoot/Meta)"
 anexos: ["### Regras comuns da onda 3"]

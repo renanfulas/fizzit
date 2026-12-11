@@ -201,8 +201,9 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   PR #76, com amostras sintéticas de outro formato e implementações negativas. Isso valida o kit,
   sem implementar Chatwoot nem aprovar os gates da entrada.
 - **X0.3b/R3:** permanecem pendentes do scanner #74, da revalidação Codex e do registro do marco
-  pelo integrador. X0.3 original não substitui esse aceite. R3 agora consta explicitamente em
-  `depende_de` de X0.4/X0.6 para o semáforo manter o bloqueio.
+  pelo integrador. X0.3 original não substitui esse aceite. Embora a divisão registre R3 como gate,
+  `depende_de` dos cartões X0.4/X0.6 ainda não inclui R3; o integrador precisa alinhar esses cartões
+  e as dependências aplicáveis de P0.2 antes da execução.
 - **X0.4:** espera R3; nenhum código do conector foi iniciado nesta passagem. O contrato do
   interpretador já foi publicado no PR #76, mas o core ainda precisa migrar seu consumo.
 - **X0.6:** espera a aprovação P0.2 e R3; acesso/resultado não são presumidos.
