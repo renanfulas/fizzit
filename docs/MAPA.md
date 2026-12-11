@@ -137,8 +137,8 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 99 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-99.
-- Ainda propostas: ADR-30.
+- Total: 100 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-100.
+- Ainda propostas: ADR-30, ADR-100.
 <!-- gerado:fim decisoes -->
 
 ## Verificações que o CI roda
