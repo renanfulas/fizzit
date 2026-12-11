@@ -19,6 +19,12 @@ Garantias:
   indeterminada segue tentando até o prazo; vencido, a operação escala e a fila segue, sem reenvio
   (ADR-96, condição 1).
 - Alerta e span sem carga, id externo nem mensagem de erro do provedor (ADR-85). Nada aqui loga.
+- Alerta durável (issue #63): `admitir` e `concluir` gravam o alerta em `core.efeitos_alerta` na
+  mesma transação da transição, sem chamar o coletor. Depois do commit, o worker entrega em três
+  passos: `reservar_alertas(tx)` curta, `entregar_alertas(alertas)` sem transação (chama o
+  `alertar` injetado) e `confirmar_alertas(tx, entrega)` curta. O coletor nunca roda com
+  transação ou trava abertas; exceção dele deixa o alerta pendente e visível, para reentrega com o
+  mesmo `Alerta.id`, sem desfazer a transição.
 """
 
 from __future__ import annotations
@@ -41,11 +47,13 @@ from core.base.api import (
 )
 from core.efeitos.dominio.modelos import (
     Alerta,
+    AlertaGravado,
     ClasseDoEfeito,
     Conferencia,
     Desfecho,
     Efeito,
     EfeitoRecusado,
+    EntregaDeAlertas,
     EstadoDaOperacao,
     LimitesDoDespacho,
     ModoDaTentativa,
@@ -58,6 +66,7 @@ from core.efeitos.dominio.modelos import (
     codigo_seguro,
     id_externo_valido,
 )
+from core.efeitos.infra import alertas as alertas_duraveis
 from core.efeitos.infra.repositorio import (
     TABELA,
     associado_da_carga,
@@ -100,6 +109,7 @@ class ConferenteDePrecondicoes(Protocol):
         ...
 
 
+MODULO_DOS_ALERTAS = "efeitos"
 _ATIVOS = "('pendente', 'em_voo', 'desconhecida')"
 _LINHA = (
     "id, acao, classe, agregado_tipo, agregado_id, revisao, versao, precondicoes, "
@@ -136,6 +146,11 @@ class Despachante:
     as chaves antes e entrega um dicionário em memória. Chave que falha, ou que é de outra conta,
     é erro de infraestrutura: a volta termina sem mudar nenhuma operação, com o alerta
     `chave_indisponivel`.
+
+    `alertar(alerta)` é o coletor (destino externo do alerta). Só é chamado por
+    `entregar_alertas`, fora de transação; nunca por `admitir` nem por `concluir`.
+    `alertas_nao_entregues` conta as entregas que falharam neste processo (o estado durável está
+    em `listar_alertas_pendentes`).
     """
 
     def __init__(
@@ -166,15 +181,59 @@ class Despachante:
             raise ValueError("o relógio precisa devolver data em UTC")
         return agora
 
-    def _emitir(self, alertas: list[Alerta]) -> None:
-        # O coletor de alertas não decide a transição: exceção dele não desfaz o estado gravado
-        # nem trava a conta. O estado segue observável (`listar_pendencias`, `listar_falhas`) e a
-        # perda é contada em `alertas_nao_entregues` para o worker expor.
+    @staticmethod
+    def _gravar_alertas(tx: Connection, alertas: list[Alerta]) -> None:
+        # Na transação da transição: desfeita, o alerta some junto; confirmada, ele fica
+        # pendente até ser entregue. O coletor não é chamado aqui (ADR-89).
         for alerta in alertas:
-            try:
-                self._alertar(alerta)
-            except Exception:  # noqa: BLE001 - ver acima
-                self.alertas_nao_entregues += 1
+            alertas_duraveis.registrar_alerta(
+                tx,
+                modulo=MODULO_DOS_ALERTAS,
+                motivo=alerta.motivo.value,
+                referencia=alerta.operacao_id,
+                acao=alerta.acao,
+                classe=alerta.classe,
+            )
+
+    # -- entrega dos alertas, depois do commit --------------------------------------------------
+
+    def reservar_alertas(self, tx: Connection) -> list[Alerta]:
+        """Transação curta: reserva até `lote` alertas pendentes da conta pelo prazo `em_voo`."""
+        reservados = alertas_duraveis.reservar_alertas(
+            tx,
+            modulo=MODULO_DOS_ALERTAS,
+            agora=self._agora(),
+            reserva=self._limites.em_voo,
+            limite=self._limites.lote,
+        )
+        return [self._alerta_gravado(gravado) for gravado in reservados]
+
+    def entregar_alertas(self, alertas: list[Alerta]) -> EntregaDeAlertas:
+        """Sem transação nem conexão: chama o coletor para cada alerta reservado.
+
+        Exceção do coletor não decide nada: o alerta segue pendente (adiado por `espera`) e a
+        falha conta em `alertas_nao_entregues`. A mensagem da exceção é descartada.
+        """
+        entrega = alertas_duraveis.entregar_alertas(alertas, self._alertar, id_de=_id_do_alerta)
+        self.alertas_nao_entregues += len(entrega.falhos)
+        return entrega
+
+    def confirmar_alertas(self, tx: Connection, entrega: EntregaDeAlertas) -> None:
+        """Transação curta: grava os entregues (idempotente) e adia os que falharam."""
+        alertas_duraveis.confirmar_alertas(
+            tx, entrega, agora=self._agora(), espera=self._limites.espera
+        )
+
+    @staticmethod
+    def _alerta_gravado(gravado: AlertaGravado) -> Alerta:
+        return Alerta(
+            motivo=MotivoDoAlerta(gravado.motivo),
+            conta=gravado.conta,
+            operacao_id=gravado.referencia,
+            acao=gravado.acao,
+            classe=gravado.classe,
+            id=gravado.id,
+        )
 
     @staticmethod
     def _alerta_da_conta(motivo: MotivoDoAlerta, conta: str) -> Alerta:
@@ -199,8 +258,11 @@ class Despachante:
         try:
             chave = self._chaves(conta)
             exigir_chave_da_transacao(tx, chave)
-        except Exception:  # noqa: BLE001 - qualquer falha da chave aborta a volta, sem escrita
-            self._emitir([self._alerta_da_conta(MotivoDoAlerta.CHAVE_INDISPONIVEL, conta)])
+        except Exception:  # noqa: BLE001 - qualquer falha da chave aborta a volta
+            # Nenhuma operação muda; só o alerta da conta é gravado (um enquanto não entregue).
+            self._gravar_alertas(
+                tx, [self._alerta_da_conta(MotivoDoAlerta.CHAVE_INDISPONIVEL, conta)]
+            )
             return []
         livre = tx.execute(
             text("SELECT pg_try_advisory_xact_lock(hashtextextended(:k, 0))"),
@@ -230,9 +292,9 @@ class Despachante:
         except _Abortar:
             # Sem tentativa admitida (nenhuma carga abriu), nada mais muda nesta volta.
             volta.alertas.append(self._alerta_da_conta(MotivoDoAlerta.CHAVE_INDISPONIVEL, conta))
-            self._emitir(volta.alertas)
+            self._gravar_alertas(tx, volta.alertas)
             return []
-        self._emitir(volta.alertas)
+        self._gravar_alertas(tx, volta.alertas)
         return tentativas
 
     def _vencer_em_voo(
@@ -572,7 +634,7 @@ class Despachante:
                 proxima_em=espera,
                 prazo=linha.prazo_de_reconciliacao,
             )
-        self._emitir(alertas)
+        self._gravar_alertas(tx, alertas)
 
     def _tentar_de_novo(
         self,
@@ -637,6 +699,12 @@ class Despachante:
                 "i": linha.id,
             },
         )
+
+
+def _id_do_alerta(alerta: Alerta) -> UUID:
+    if alerta.id is None:
+        raise ValueError("alerta sem id durável")
+    return alerta.id
 
 
 _RESULTADO_DO_SPAN = {
