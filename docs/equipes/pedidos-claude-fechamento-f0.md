@@ -1,7 +1,8 @@
 # Pedidos para fechar a F0 e liberar a F1
 
-Preparados em 2026-12-11, contra `main@a08e50d`, depois de consultar o corpo vigente de #16,
-#25 e #74. São rascunhos de encaminhamento por dono; os issues existentes continuam sendo a
+Preparados em 2026-12-11, inicialmente contra `main@a08e50d`, depois de consultar o corpo vigente
+de #16, #25 e #74, e atualizados após o merge de #77 em `main@0ca6b38`. São rascunhos de
+encaminhamento por dono; os issues existentes continuam sendo a
 fonte de status. Antes de executar, conferir o head e a situação atual para não repetir trabalho
 que outra equipe integrou. Não há declaração de F0 concluída neste documento.
 
@@ -49,21 +50,43 @@ e revisão de segurança. Usar #46/#54/#64/#67/#69/#70/#78 e PR #77 conforme o e
 
 | Referência | Próxima entrega | Aceite verificável |
 | --- | --- | --- |
-| #69 A1/A4 + PR #76 | Migrar a porta provisória do core e tratar erros/tempo pelo contrato | Corpo inválido não vira ACK de evento perdido; exceção sem corpo/cadeia; limite de 100 ms para até 256 KiB medido e falha repetida alertada de forma durável |
-| #54 | Concluir migração das três tabelas de entrada para cifra e índice cego | Deduplicação preservada na rotação, inclusive pseudo-conta da quarentena; WAMID ausente de log/trace; comprovar código integrado e migration aplicada |
+| #69 A1/A4 + PR #76/#77 | Migrar a porta provisória do core para o contrato publicado e concluir os alertas | #77 já recusa/alerta falha do interpretador. Falta conferir destino durável e medir apenas a chamada: o alerta atual inclui espera de trava e gravação (B6). Limite de 100 ms para até 256 KiB, erros sem corpo/cadeia |
+| #54 + PR #77 | Reunir evidência de fechamento e condições de operação da cifra/índice | #77 já trouxe migrations e implementação em `entrada_evento`, `entrada_quarentena`, `entrada_quarentena_descarte` e `entrada_envelope`. Conferir aplicação, deduplicação na rotação e pseudo-conta, WAMID ausente de log/trace. Não reimplementar; registrar as limitações de implantação/rotação documentadas antes do uso |
 | #67 | Impedir WAMID cru no recibo/id externo da outbox | Envio/reconciliação recusam sem eco antes de persistir/devolver; classificação e migration coerentes; regressões com Postgres |
 | #64 | Conferir cumprimento da ADR-99 e guarda estrutural de SAVEPOINT | Aplicação só usa o ponto de salvamento oferecido por core/base; teste negativo reprova caminho fora da fronteira; ADR-99 já existe, não criar outra por repetição |
 | #46 | Completar proteção da entrada e ligação operacional | Cotas e backlog por namespace/célula compartilhados entre processos, HMAC do resumo, teto HTTP antes da leitura, retenção/jobs, privilégios mínimos e consulta de rotas sem comandos |
-| #69/#70 e PR #77 | Concluir falhas duráveis, fila, controle e identidade | Mensagem venenosa e envelope ilegível não prendem a fila nem somem sem alerta; controle por classe; ordem/dedup/retenção conforme os aceites do issue |
+| #69/#70 e PR #77 | Concluir integração operacional e ressalvas depois do código integrado | #77 já acrescenta recuo/falhas, vigilância e controle por classe; não repetir. Ligar alertas ao destino durável, resolver destino de mensagem venenosa e limites B1/B3/B4/B6/B7, ordem/dedup/retenção e identidade conforme os issues e README vigentes |
 | #78 | Vincular reprocesso ao item da quarentena antes de ligar o job correspondente | Resultado forjado ou de outro item não apaga a cópia; recibo vincula o item; corrigir o texto de B7 conforme os alertas realmente emitidos |
+| Integração operacional dos alertas #63 | Concluir ligação dos outros módulos e observação do coletor | Medir pendentes por idade e tentativas, deduplicar pelo id do alerta, alertar por outro canal se o coletor permanecer indisponível e definir retenção; o merge #72 não liga essas partes |
 
-O estado deve distinguir código já integrado, ressalva aceita e gate ainda aberto. Conferir o
-head de #77 antes de duplicar qualquer correção dele. Não ligar rota/worker para produzir a
+O estado deve distinguir código já integrado, ressalva aceita e gate ainda aberto. #77 foi
+integrado em `0ca6b38`; seu README enumera os limites remanescentes. Não ligar rota/worker para produzir a
 evidência desta revisão. A ligação segue C0.9, depois dos pré-requisitos.
 
 **Consumidor Codex:** X0.4 precisa da porta real e de leitura de reconciliação com visibilidade
 ensaiada. A suíte do interpretador já fornece amostras e casos de pureza/tempo; reusar pelo kit
 Codex. GET vazio após timeout não prova que o envio não aconteceu.
+
+### Pedido de contrato complementar · finalidade do índice do evento
+
+**Destino:** Claude · arquiteto-contratos e consumidor `core/entrada`; acompanhar em #54/#46.
+
+**Contrato:** `indice_cego` v1, enum `FinalidadeDoIndice`.
+
+**Falta:** publicar `ID_EVENTO` com o valor `id_evento` e normalização identidade. Na base atual,
+`core/entrada/infra/id_evento.py` ainda calcula HMAC provisório com essa finalidade; não há valor
+correspondente no enum publicado. Não usar normalização de telefone nem redigir o id.
+
+**Exemplo mínimo:** para chave/versão e id sintético iguais, a API publicada deve produzir
+exatamente o índice atual do core. Um caractere diferente do id muda o índice. Nenhum exemplo
+usa WAMID real e nenhum erro/log contém o valor.
+
+**Aceite:** exemplos, teste de vetor independente e changelog no contrato; prova de equivalência
+byte a byte ao índice provisório para versões vivas; consumidor migrado pela equipe Claude sem
+quebrar deduplicação ou rotação. Codex consome o contrato publicado, sem copiar a HMAC do core.
+
+**Bloqueia:** encerramento do adaptador provisório e comprovação do gate de deduplicação; não é
+pedido para recriar as migrations já integradas em #77.
 
 ## Pedido 3 · tarefas F0 que podem avançar sem sandbox
 
@@ -117,10 +140,10 @@ Codex executa X0.6 quando liberado.
 
 ```text
 Fase e tarefa: F0 · X0.3 e preparação dos pedidos de fechamento
-Branch e commit: codex/f0-pureza-interpretador (base main@a08e50d)
+Branch e commit: codex/f0-pureza-interpretador (base atualizada com main@0ca6b38)
 Arquivos: connectors/_testing/**, cartões/quadro Codex, estado e docs da passagem
 Cenário demonstrado: casos publicados executados pelo kit Codex; R3 continua bloqueando consumidores
-Comandos e resultado: consultar o resultado efetivo da entrega antes de encaminhar
+Comandos e resultado: pytest -q -n 2 → 2677 passed, 189 skipped localmente; mypy (243 fontes), ruff, lint-imports, contexto, docs e ownership passaram
 Contratos usados: InterpretadorDeEvento v1, ChannelTransport v1
 Docs: MAPA e guia regenerados; pedidos preparados por dono e issue existente
 Pendências: R3/#74, P0.2 e gates do core/recuperação; F1 não iniciada
