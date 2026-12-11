@@ -210,6 +210,11 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   issues #46, #54 e #63 seguem abertos. Pendências: publicar `InterpretadorDeEvento` em
   `contracts/` (hoje provisório em `core.entrada.api`), downloader de mídia, aguardando humano
   (ADR-66) e índice cego do id da mensagem (finalidade nova no contrato de privacidade).
+- **Issue #63 implementada na branch `claude/f0-alerta-duravel`, aguardando revisão de segurança e
+  merge:** alertas do despachante gravados em `core.efeitos_alerta` na transação da transição e
+  entregues depois do commit (reserva curta, coletor sem transação, confirmação curta, reentrega
+  com o mesmo id). A `api` de `core/efeitos` serve a outros módulos; ligar o `alertar` do
+  `Turnos` e os alertas da entrada a ela fica com a tarefa de ligação no `bootstrap/`.
 
 ### Prompts de partida
 
