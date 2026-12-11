@@ -84,6 +84,9 @@ class MotivoDoAlerta(StrEnum):
     RECUSAS_ESGOTADAS = "recusas_esgotadas"
     CHAVE_INDISPONIVEL = "chave_indisponivel"  # da conta, sem operação
     CONFERENTE_INDISPONIVEL = "conferente_indisponivel"
+    # Linha gravada com motivo fora deste catálogo (motivo renomeado num deploy, linha antiga):
+    # entregue assim, sem derrubar a entrega das outras.
+    MOTIVO_DESCONHECIDO = "motivo_desconhecido"
 
 
 class TipoDeDesfecho(StrEnum):

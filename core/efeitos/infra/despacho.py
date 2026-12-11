@@ -109,7 +109,7 @@ class ConferenteDePrecondicoes(Protocol):
         ...
 
 
-MODULO_DOS_ALERTAS = "efeitos"
+MODULO_DOS_ALERTAS = alertas_duraveis.MODULO_DE_EFEITOS
 _ATIVOS = "('pendente', 'em_voo', 'desconhecida')"
 _LINHA = (
     "id, acao, classe, agregado_tipo, agregado_id, revisao, versao, precondicoes, "
@@ -226,8 +226,14 @@ class Despachante:
 
     @staticmethod
     def _alerta_gravado(gravado: AlertaGravado) -> Alerta:
+        # Uma linha fora do catálogo (gravada à mão, motivo renomeado num deploy) não pode
+        # derrubar a entrega da conta: vai como `motivo_desconhecido`, com o mesmo id.
+        try:
+            motivo = MotivoDoAlerta(gravado.motivo)
+        except ValueError:
+            motivo = MotivoDoAlerta.MOTIVO_DESCONHECIDO
         return Alerta(
-            motivo=MotivoDoAlerta(gravado.motivo),
+            motivo=motivo,
             conta=gravado.conta,
             operacao_id=gravado.referencia,
             acao=gravado.acao,

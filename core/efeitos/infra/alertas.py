@@ -34,9 +34,12 @@ from core.efeitos.dominio.modelos import (
     AlertaGravado,
     ClasseDoEfeito,
     EntregaDeAlertas,
+    MotivoDoAlerta,
 )
 
 TABELA_ALERTA = "core.efeitos_alerta"
+MODULO_DE_EFEITOS = "efeitos"
+_MOTIVOS_DE_EFEITOS = frozenset(m.value for m in MotivoDoAlerta)
 MAXIMO_DO_LOTE = 1000
 
 _COLUNAS = (
@@ -87,12 +90,17 @@ def registrar_alerta(
 ) -> UUID:
     """Grava o alerta na transação recebida e devolve o id dele.
 
+    `motivo` é código de catálogo do módulo, nunca texto livre. No módulo `efeitos`, só os
+    valores de `MotivoDoAlerta`: o despachante converte a linha de volta nesse catálogo.
+
     Alerta da conta inteira (sem `referencia`) não se repete enquanto o anterior com o mesmo
     módulo e motivo não for entregue: devolve o id do que já espera.
     """
     _modulo(modulo)
     if type(motivo) is not str or not CODIGO.fullmatch(motivo):
         raise ValueError("motivo fora do formato [a-z_]")
+    if modulo == MODULO_DE_EFEITOS and motivo not in _MOTIVOS_DE_EFEITOS:
+        raise ValueError("motivo fora do catalogo de efeitos")
     if referencia is not None and not isinstance(referencia, UUID):
         raise ValueError("referencia precisa ser id opaco (UUID)")
     if acao is not None and (type(acao) is not str or not ACAO.fullmatch(acao)):

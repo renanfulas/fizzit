@@ -451,3 +451,42 @@ def test_alerta_so_aceita_codigos_e_ids_opacos(
     with pytest.raises(ValueError), transacao(banco, A) as tx:
         api.registrar_alerta(tx, **campos)
     assert contar(engine_admin, "SELECT count(*) FROM core.efeitos_alerta") == 0
+
+
+def test_motivo_fora_do_catalogo_de_efeitos_e_recusado(banco: Engine, engine_admin: Engine) -> None:
+    from core.base.api import transacao
+    from core.efeitos import api
+
+    with pytest.raises(ValueError), transacao(banco, A) as tx:
+        api.registrar_alerta(tx, modulo="efeitos", motivo="motivo_inventado")
+    assert contar(engine_admin, "SELECT count(*) FROM core.efeitos_alerta") == 0
+
+
+def test_linha_fora_do_catalogo_nao_derruba_a_entrega_da_conta(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    """M1 da revisão: motivo renomeado num deploy ou linha gravada à mão segue entregável."""
+    c = cena(chaves)
+    recusada, barrada = _falhou_e_bloqueada(banco, chaves, c)
+    _volta_sem_entrega(c.despachante, banco, A)
+    estranha = UUID("00000000-0000-7000-8000-000000000001")  # primeira da fila, por id
+    with engine_admin.connect() as con:
+        con.execute(
+            text(
+                "INSERT INTO core.efeitos_alerta (tenant_id, id, modulo, motivo) "
+                "VALUES (:c, :i, 'efeitos', 'motivo_inventado')"
+            ),
+            {"c": A, "i": estranha},
+        )
+
+    entrega = entregar(c.despachante, banco, A)
+
+    assert entrega is not None and entrega.falhos == ()
+    recebidos = {a.id: (str(a.motivo), a.operacao_id) for a in c.alertas}
+    assert recebidos[estranha] == ("motivo_desconhecido", None)
+    assert sorted(m for m, op in recebidos.values() if op is not None) == [
+        "precondicao_invalida",
+        "recusado",
+    ]
+    assert {op for _, op in recebidos.values()} == {None, recusada.operacao_id, barrada.operacao_id}
+    assert _pendentes(banco, A) == []
