@@ -294,7 +294,6 @@ def test_leitura_que_levanta_recua_com_geracao_nova_e_alerta_sem_dado(
 
     from core.base.api import transacao
     from core.conversas.api import AlertaDoTurno, MotivoDoAlertaDoTurno
-    from core.conversas.servicos import turnos as modulo
 
     chaves = chaves_ficticias()
     relogio = Relogio()
@@ -302,7 +301,8 @@ def test_leitura_que_levanta_recua_com_geracao_nova_e_alerta_sem_dado(
     fila.mensagem(banco, 1, "conversa-xxxx")
     relogio.avancar(timedelta(seconds=1))
     fila.mensagem(banco, 2, "conversa-yyyy")
-    original = modulo.entrada.ler_pendentes
+    entrada = api("core.entrada.api")
+    original = entrada.ler_pendentes
     marcador = "MARCADOR-" + "EXCECAO-0001"
 
     def quebrada(tx: Any, chave: Any, ref: Any, *, limite: int) -> Any:
@@ -311,7 +311,7 @@ def test_leitura_que_levanta_recua_com_geracao_nova_e_alerta_sem_dado(
             raise RuntimeError(marcador)
         return original(tx, chave, ref, limite=limite)
 
-    monkeypatch.setattr(modulo.entrada, "ler_pendentes", quebrada)
+    monkeypatch.setattr(entrada, "ler_pendentes", quebrada)  # o módulo que `turnos` usa
     alertas: list[AlertaDoTurno] = []
     espera = timedelta(seconds=30)
     turnos = _turnos(chaves, relogio, alertas, espera=espera)
