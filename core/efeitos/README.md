@@ -153,11 +153,15 @@ reconciliação, na construção de `Desfecho` e `Reconciliado`, na gravação e
 exceção, alerta ou span. No envio e na leitura `EFETIVADO`, id com WAMID real deixa a operação
 `aceita` sem `id_externo`, com o alerta `id_externo_fora_do_contrato` (só o fato, nunca o valor):
 o efeito saiu, e tratá-lo como desconhecido abriria um reenvio se a leitura respondesse
-`NAO_EFETIVADO` depois da carência (critério 4; M1 da revisão de segurança). Id sintético com menos de 24 caracteres depois de `wamid.` e id do Chatwoot
-continuam válidos. A recusa fica no código e não num `CHECK` da coluna de propósito: o erro de
-violação do Postgres traz a linha inteira no `DETAIL`, e o WAMID iria parar na mensagem de erro. O módulo não loga; alertas só pelo `alertar` injetado, depois do commit, com id, motivo,
-conta, id da operação, ação e classe (os três últimos vazios no alerta da conta). `origem` e os textos de `precondicoes`
-ficam em claro: só ids opacos e códigos, nunca dado do cliente (docstring de `PedidoDeOperacao`).
+`NAO_EFETIVADO` depois da carência (critério 4; M1 da revisão de segurança). Id sintético com
+menos de 24 caracteres depois de `wamid.` e id do Chatwoot continuam válidos. A recusa fica no
+código e não num `CHECK` da coluna de propósito: o erro de violação do Postgres traz a linha
+inteira no `DETAIL`, e o WAMID iria parar na mensagem de erro.
+
+O módulo não loga; alertas só pelo `alertar` injetado, depois do commit, com id, motivo, conta, id
+da operação, ação e classe (os três últimos vazios no alerta da conta). `origem` e os textos de
+`precondicoes` ficam em claro: só ids opacos e códigos, nunca dado do cliente (docstring de
+`PedidoDeOperacao`).
 O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
 
 ## Limites e pendências
@@ -189,17 +193,20 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
   `chave_indisponivel` até um operador agir.
 - **Prazo em voo depende do provedor (A2):** o despachante não chama a rede depois do prazo, mas
   só o tempo-limite do provedor impede que uma chamada já iniciada termine depois dele.
-- **`id_externo` em claro (B1, issue #67):** a coluna `efeitos_operacao.id_externo` guarda o id inteiro, em
-  `text`, sem índice nem busca, fora de `repr`, alerta, span e mensagem de erro. Desde o #67 o WAMID real é
-  recusado antes de gravar (seção "Privacidade"), então a coluna só recebe o id do transporte. **Decisão
-  da classe pendente (integrador):** a coluna segue com o comentário `classe:pessoal`, que hoje não bate
-  com o texto em claro. Escolha registrada aqui, sem migration: (a) reclassificar como `classe:interna`
-  por uma linha nova em `docs/decisoes.md`, apoiada na ADR-98 (item 5: o recibo carrega o id do
-  Chatwoot) e no `contracts/canal.py` (`Recibo.id_externo` já é `INTERNA`); ou (b) cifrar com a chave
-  da conta, o que exige a chave em `concluir` e em `situacao` (hoje só a admissão a recebe). A
-  recomendação é (a), com a recusa do WAMID como a defesa; um id de outro formato com telefone embutido
-  (só dígitos, por exemplo) não é detectado pela regra e depende do contrato do transporte. Exportação
-  e exclusão por conta (ADR-39, ADR-60) dessa coluna e da carga ainda não têm caminho.
+- **`id_externo` em claro (B1, issue #67; M2 da revisão de segurança):** a coluna
+  `efeitos_operacao.id_externo` guarda o id inteiro, em `text`, sem índice nem busca, fora de
+  `repr`, alerta, span e mensagem de erro. Desde o #67 o WAMID real é recusado antes de gravar
+  (seção "Privacidade"), então a coluna só recebe o id do transporte.
+  **Decisão da classe pendente (integrador; o #67 só fecha depois dela):** a coluna segue com o
+  comentário `classe:pessoal`, que hoje não bate com o texto em claro. Opções, sem migration
+  nesta branch: (a) reclassificar como `classe:interna` por uma ADR nova em `docs/decisoes.md`,
+  apoiada na ADR-98 (item 5: o recibo carrega o id do Chatwoot) e no `contracts/canal.py`
+  (`Recibo.id_externo` já é `INTERNA`), com a migration que troca o comentário; ou (b) cifrar com
+  a chave da conta, o que exige a chave em `concluir` e em `situacao` (hoje só a admissão a
+  recebe). A recomendação é (a), com a recusa do WAMID como a defesa. Um id de outro formato com
+  telefone embutido (só dígitos, por exemplo) não é detectado pela regra e depende do contrato do
+  transporte. Exportação e exclusão por conta (ADR-39, ADR-60) dessa coluna e da carga ainda não
+  têm caminho.
 - **Privilégios do papel da aplicação (B4):** `fizzit_app` tem UPDATE e DELETE em todas as tabelas
   `efeitos_*` (padrão do `core/conftest.py`), e poderia apagar histórico de operações e de uso ou a
   trava. Fecha com os GRANTs mínimos da issue #46.
