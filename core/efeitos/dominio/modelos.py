@@ -278,8 +278,14 @@ class Efeito:
 
 @dataclass(frozen=True)
 class Reconciliado:
+    """Leitura do provedor. `id_externo` fora do contrato (inclusive WAMID real, issue #67) vira
+    `None` já na construção: o valor não fica no objeto."""
+
     situacao: Reconciliacao
     id_externo: str | None = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "id_externo", id_externo_valido(self.id_externo))
 
 
 @dataclass(frozen=True)
@@ -350,12 +356,17 @@ class Tentativa:
 
 @dataclass(frozen=True)
 class Desfecho:
-    """Resultado da rede, reduzido a tipo e código curto; nunca a mensagem do provedor."""
+    """Resultado da rede, reduzido a tipo e código curto; nunca a mensagem do provedor.
+
+    `id_externo` fora do contrato (inclusive WAMID real, issue #67) vira `None` na construção."""
 
     tipo: TipoDeDesfecho
     id_externo: str | None = field(default=None, repr=False)
     codigo: str | None = None
     definitivo: bool = False
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "id_externo", id_externo_valido(self.id_externo))
 
 
 @dataclass(frozen=True)
@@ -415,7 +426,29 @@ def codigo_seguro(valor: object, padrao: str) -> str:
     return padrao
 
 
+WAMID_REAL = re.compile(r"wamid\.[A-Za-z0-9+/=_-]{24,}", re.IGNORECASE)
+"""Forma de um WAMID real da Meta (ADR-98, item 4): `wamid.` seguido de 24 ou mais caracteres
+base64 ou base64url, sem diferenciar maiúsculas e minúsculas. É a mesma regra da barreira de
+`tests/test_sem_dados_sensiveis.py`, aqui sem a exigência de fronteira antes de `wamid.`: em
+`id_externo` qualquer ocorrência basta para recusar. Id sintético com menos de 24 caracteres
+depois de `wamid.` (`wamid.ficticio-0001`) e o id numérico do Chatwoot não casam."""
+
+
+def tem_forma_de_wamid(valor: str) -> bool:
+    """O texto contém um WAMID real? Só a resposta; o valor nunca entra em exceção nem log."""
+    return WAMID_REAL.search(valor) is not None
+
+
 def id_externo_valido(valor: object) -> str | None:
-    if type(valor) is str and 1 <= len(valor) <= MAXIMO_ID_EXTERNO:
-        return valor
-    return None
+    """O id externo utilizável, ou `None`.
+
+    `None` para o que não é texto de 1 a `MAXIMO_ID_EXTERNO` caracteres e para o que contém um
+    WAMID real (issue #67): o recibo do transporte carrega o id dele (o do Chatwoot, ADR-96),
+    nunca o WAMID, que embute o telefone (ADR-98, item 5). Recusado, o valor não é guardado,
+    devolvido, logado nem citado em exceção; quem chama trata como id ausente.
+    """
+    if type(valor) is not str or not 1 <= len(valor) <= MAXIMO_ID_EXTERNO:
+        return None
+    if tem_forma_de_wamid(valor):
+        return None
+    return valor

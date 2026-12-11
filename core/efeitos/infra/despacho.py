@@ -563,8 +563,11 @@ class Despachante:
         except Exception:  # noqa: BLE001 - qualquer outra falha é resultado desconhecido
             return Desfecho(tipo=TipoDeDesfecho.DESCONHECIDO)
         valido = id_externo_valido(id_externo)
+        del id_externo  # recusado (WAMID real, issue #67), o valor não fica no quadro
         if valido is None:
-            # Voltou sem um id utilizável: não dá para saber o que saiu; lê antes de repetir.
+            # Voltou sem um id utilizável, ou com um WAMID real que não pode ser guardado nem
+            # devolvido (ADR-98): não dá para confiar no que saiu; lê antes de repetir, com o
+            # alerta `resultado_desconhecido`, que não traz o valor.
             return Desfecho(tipo=TipoDeDesfecho.DESCONHECIDO)
         return Desfecho(tipo=TipoDeDesfecho.ACEITO, id_externo=valido)
 
@@ -576,6 +579,8 @@ class Despachante:
         if not isinstance(lido, Reconciliado):
             return Desfecho(tipo=TipoDeDesfecho.INDETERMINADO)
         if lido.situacao is Reconciliacao.EFETIVADO:
+            # Efetivado vale mesmo sem id utilizável: o efeito saiu e não se repete. Um WAMID
+            # real lido aqui é descartado (issue #67): `aceita` fica sem `id_externo`.
             return Desfecho(
                 tipo=TipoDeDesfecho.EFETIVADO, id_externo=id_externo_valido(lido.id_externo)
             )

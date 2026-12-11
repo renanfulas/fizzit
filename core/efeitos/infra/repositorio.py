@@ -36,6 +36,7 @@ from core.efeitos.dominio.modelos import (
     SituacaoDaOperacao,
     Uso,
     assinatura_das_precondicoes,
+    id_externo_valido,
 )
 from core.observabilidade.api import id_correlacao_atual
 
@@ -90,7 +91,8 @@ def situacao_da_linha(linha: Any) -> SituacaoDaOperacao:
         sequencia=None if linha.sequencia is None else int(linha.sequencia),
         chave_idempotencia=linha.chave_idempotencia,
         estado=EstadoDaOperacao(linha.estado),
-        id_externo=linha.id_externo,
+        # Linha gravada antes da recusa do WAMID (issue #67) não o devolve na leitura.
+        id_externo=id_externo_valido(linha.id_externo),
         motivo=linha.motivo,
         prazo_de_reconciliacao=linha.prazo_de_reconciliacao,
         alertas_pendentes=int(linha.alertas_pendentes),
