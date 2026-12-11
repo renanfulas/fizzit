@@ -263,7 +263,8 @@ def _levanta(erro: BaseException) -> Any:
         RecursionError(MARCADOR),
         ValueError(MARCADOR),
         UnicodeDecodeError("utf-8", MARCADOR.encode(), 0, 1, "x"),
-        MemoryError(MARCADOR),
+        TypeError(MARCADOR),
+        AttributeError(MARCADOR),
     ],
 )
 def test_blindar_troca_qualquer_excecao_por_mensagem_invalida_sem_cadeia(
@@ -312,7 +313,7 @@ def test_blindar_recusa_retorno_fora_do_contrato() -> None:
     assert nada(origem_ficticia(), b"") is None
 
 
-@pytest.mark.parametrize("passa", [KeyboardInterrupt(), SystemExit(1)])
+@pytest.mark.parametrize("passa", [KeyboardInterrupt(), SystemExit(1), MemoryError()])
 def test_blindar_deixa_passar_interrupcao(passa: BaseException) -> None:
     with pytest.raises(type(passa)):
         _levanta(passa)(origem_ficticia(), b"")

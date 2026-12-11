@@ -316,11 +316,19 @@ def blindar[**P](
 
     - ``MensagemInvalida`` levantada dentro sai como uma nova ``MensagemInvalida`` com o mesmo
       ``campo`` (da lista fechada) e sem cadeia.
-    - Qualquer outra ``Exception`` (``JSONDecodeError``, ``KeyError``, ``RecursionError``,
-      ``MemoryError``, erro do Pydantic) vira ``MensagemInvalida("corpo")``, levantada fora do
-      ``except``: sem ``__cause__`` nem ``__context__``.
+    - Qualquer outra ``Exception`` (``JSONDecodeError``, ``KeyError``, ``RecursionError``, erro
+      do Pydantic) vira ``MensagemInvalida("corpo")``, levantada fora do ``except``: sem
+      ``__cause__`` nem ``__context__``.
     - Retorno que não é exatamente ``MensagemRecebida`` nem ``None`` vira ``MensagemInvalida``.
-    - ``BaseException`` que não é ``Exception`` (``KeyboardInterrupt``, ``SystemExit``) passa.
+    - ``MemoryError`` passa como está: é falta de recurso do processo, não corpo inválido.
+      ``BaseException`` que não é ``Exception`` (``KeyboardInterrupt``, ``SystemExit``) também.
+
+    Atenção: um **bug do conector** (``KeyError`` por campo que o código esperava, ``TypeError``,
+    ``AttributeError``) também vira ``MensagemInvalida("corpo")``, indistinguível de corpo
+    malformado de verdade. Quem consome (o core) alerta ``interpretacao`` agregado por origem
+    e distingue os dois casos pela taxa: falha isolada é corpo ruim; falha de todos os eventos de
+    uma origem, ou logo depois de uma versão nova do conector, é bug e precisa de alerta de
+    operação, não só de descarte.
 
     Não mede tempo nem impede rede ou disco: pureza e tempo-limite são de quem implementa, e o
     kit de contrato (``contracts.fakes.interpretacao``) os confere.
@@ -333,6 +341,8 @@ def blindar[**P](
             resultado = funcao(*args, **kwargs)
         except MensagemInvalida as erro:
             campo = erro.campo
+        except MemoryError:
+            raise
         except Exception:  # qualquer erro interno vira o erro único do contrato
             pass
         else:
