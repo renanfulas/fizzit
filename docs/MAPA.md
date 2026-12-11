@@ -129,6 +129,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612101400_claude_entrada_id_evento_cifrado.sql`
 - `migrations/core/202612101410_claude_entrada_envelope_ilegivel.sql`
 - `migrations/core/202612101420_claude_conversas_tentativas.sql`
+- `migrations/core/202612101430_claude_entrada_envelope_falhas.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões
