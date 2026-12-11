@@ -189,12 +189,12 @@ Os nomes novos de contratos são necessidades dos consumidores; o produtor defin
 | 2 · X1.1 · planilha | Codex · dev_conectores | `connectors/google_sheets/`, `docs/spikes/`, docs próprios | C1.1 | Leitura gera carga normalizada pelo contrato, com validação de arquivo/linhas; erro não vira carga parcial; teste de contrato roda sem rede. Ensaio de publicação espera C1.5 |
 | 2 · X1.2 · restaurante v0 | Codex · dev_packs | `packs/restaurante/`, `evals/packs/restaurante/`, docs próprios | C1.1, C1.2 | Schema, capacidades, regras puras e renderização usam IDs/dados aprovados; casos de catálogo, ambiguidades e handoff têm efeitos permitidos e respostas proibidas |
 | 2 · X1.3 · nota no Chatwoot | Codex · dev_conectores | `connectors/chatwoot/`, `docs/spikes/`, docs próprios | C1.3, X0.4 | Mesmo alvo/chave gera recibo estável ou desconhecido; nunca usa envio público como alternativa; simula timeout/consulta ambígua e comprova visibilidade privada em sandbox antes de ligar |
-| 2 · X1.4 · medição | Codex · dev_aprendizado | `learning/`, `migrations/learning/`, docs próprios | C1.4 | Retry não duplica fatos; atribuição estável por conversa/tenant/versão do experimento, holdout sem sugestão e métricas com denominadores explícitos; nenhuma PII crua |
+| 2 · X1.4 · medição | Codex · dev_aprendizado | `learning/`, `migrations/learning/`, docs próprios | C1.4 | `learning/` registra idempotentemente a atribuição estável por conversa/tenant/versão e mede os resultados; o core escolhe a conversa de holdout e suprime a sugestão antes de qualquer efeito de saída, inclusive em retry/recuperação; métricas têm denominadores explícitos e nenhuma PII crua |
 | 2 · X1.5 · suíte de contrato | Codex · testador_contratos | `connectors/_testing/` e testes delegados explicitamente | Cada contrato publicado de C1.1/C1.3/C1.4 | Mesmos casos passam no fake e na implementação correspondente; uma implementação deliberadamente inválida falha. Kit comum não é importado por produção |
 | 3 · C1.7 · agente e aplicação | Claude · dev-core | `core/agente/`, `core/conversas/`, `core/kernel/`, adaptadores em `bootstrap/`, testes próprios | C1.2, C1.5, C1.6; integração contra a interface/fake do pack publicada em C1.2 | Modelo lento não retém conexão/lock; cada consulta termina em leitura curta; T2 recusa proposta obsoleta, ID fora do escopo ou autorização revogada; core não importa `packs/restaurante` nem depende do pack real X1.2 |
 | 3 · C1.8 · transcrição | Claude · dev-core | `core/midia/`, `core/conversas/`, `bootstrap/`, testes próprios | Captura F0, C1.6, capacidades de mídia verificadas | Áudio vira entrada não confiável, redigida antes de persistir/modelo, cifrada e com retenção; prazo/falha tem alternativa e alerta. Modelo datado, sem promessas extraídas de mídia |
 | 3 · E1.1 · evals do agente | Claude · engenheiro-evals | `evals/core/`, runner autorizado, docs próprios | C1.7; fake/interface de pack publicada; evals específicas do pack podem completar depois de X1.2 | Proposta inválida, tool com erro, injeção, dado ausente e tentativa de inventar compromisso bloqueiam a candidata. Replay fictício sem rede é separado de avaliação do modelo datado |
-| 4 · C1.9 · integração e candidata estável | Claude · integrador | `bootstrap/`, testes de integração e docs próprios | C1.3 a C1.8, X1.1 a X1.5, E1.1 | Mensagem de teste gera sugestão privada via outbox, com holdout silencioso, visibilidade autorizada e rastreio de versões; queda após publicar nota não causa retry cego |
+| 4 · C1.9 · integração e candidata estável | Claude · integrador | `bootstrap/`, testes de integração e docs próprios | C1.3 a C1.8, X1.1 a X1.5, E1.1 | Mensagem de teste gera sugestão privada via outbox, com visibilidade autorizada e rastreio de versões; o core atribui holdout por conversa e impede criar/submeter o efeito da nota nesses casos, inclusive em retry/recuperação; queda após publicar nota não causa retry cego |
 | F1b · E1.2 · observar e decidir | Integrador e pessoa responsável; Codex mede | Instalação privada; repo recebe só protocolo e agregados anonimizados | C1.9, gate F1a e protocolo preenchido | Pelo menos 14 dias após a candidata estável, baseline comparável e amostra suficiente; violação bloqueadora interrompe liberação; insuficiência estende janela |
 
 C1.6 pode precisar de cartões separados para publicação de configuração e auditoria; C1.9 pode
@@ -376,7 +376,10 @@ Missão: medir o copiloto; não treinar modelo, bandit ou recompra.
 Entradas: contrato C1.4, protocolo F1b, critérios do piloto e learning/AGENTS.md.
 Deduplicate por conta/origem e preserve versão/horário. Na F1, a unidade do holdout é a conversa
 (ADR-76); a atribuição estável não depende do hash aleatório de processo. A regra de marketing
-por contato não substitui esse desenho. A nota deve ser suprimida antes da publicação no controle.
+por contato não substitui esse desenho. O core sorteia e conserva a atribuição por conversa; quando
+ela é holdout, o core suprime a nota antes de criar/submeter qualquer efeito de saída, inclusive em
+retry ou recuperação da outbox. `learning/` registra essa atribuição e mede os resultados, sem
+decidir a supressão nem controlar a publicação da nota.
 Similaridade não prova aproveitamento correto. Exponha denominadores, custo técnico/humano e
 indisponível quando não houver pedido. Eventos não carregam WAMID, telefone, texto ou dado de saúde.
 Qualidade: retry/replay não alteram contagem nem grupo; outra conta não compartilha fatos;
@@ -422,8 +425,10 @@ Registrar no issue de sincronia e na instalação do piloto, sem publicar dados 
 - versão do sistema, configuração, prompt, modelo datado, pack e catálogo;
 - responsável por operação, coleta, revisão e decisão do gate;
 - protocolo de medição da baseline no próprio inbox e unidade de comparação: fração de holdout
-  definida antes da observação e sorteada por conversa, sem sugestão. Se o volume não permitir, os primeiros
-  dias da F1b rodam no inbox sem sugestões, com composição registrada, antes de ligar o copiloto
+  definida antes da observação e sorteada pelo core por conversa, sem sugestão. O core impede a
+  criação/submissão de nota para holdout, inclusive após retry ou recuperação; `learning/` só registra
+  a atribuição e mede resultados. Se o volume não permitir, os primeiros dias da F1b rodam no inbox
+  sem sugestões, com composição registrada, antes de ligar o copiloto
   (ADR-76). Atendimento anterior ao Fizzit não serve de baseline;
 - definições de elegibilidade, aproveitamento correto, intervenção/handoff, abandono, conclusão,
   tempo poupado e custo, com denominadores explícitos;
