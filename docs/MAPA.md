@@ -74,6 +74,12 @@ e versão atuais, resolução de conta no canal compartilhado, links autenticado
 obrigatório com decisões das dependências. O gerador de contexto e o lint têm regressões próprias;
 os comandos do produto continuam como aceites futuros, sem implementação de preparo declarada.
 
+A preparação detalhada da F1, com recortes de cartões, prompts e dependências, está em
+[`equipes/plano-f1-corda.md`](equipes/plano-f1-corda.md). O plano depende do gate F0 e
+do registro no gerador pelo integrador. Os
+[pedidos para Claude](equipes/pedidos-claude-fechamento-f0.md) e a
+[revisão do ritmo](equipes/revisao-ritmo-f1.md) acompanham esta preparação.
+
 ## Pastas de código
 
 <!-- gerado:inicio modulos -->

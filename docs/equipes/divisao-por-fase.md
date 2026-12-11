@@ -266,6 +266,27 @@ aceites.
 
 ## F1 a F6
 
+### Preparação Codex da F1 · 2026-12-11
+
+O [plano F1](plano-f1-corda.md) detalha os recortes de futuros cartões, dependências, prompts e
+aceites. A [revisão do ritmo](revisao-ritmo-f1.md) registra o histórico consultado e as melhorias
+aplicadas ao guia do líder. O planejamento não aprova a F0 nem ativa cartões F1 no gerador.
+
+| Referência de preparação | Dono Codex | Dependência específica | Situação desta entrega |
+| --- | --- | --- | --- |
+| X1.1 · sync de planilha | `dev_conectores` | Contrato de catálogo/carga; core publicado para o ensaio integrado | Recorte e prompt preparados; implementação bloqueada pelos gates da fase |
+| X1.2 · restaurante v0 | `dev_packs` | Catálogo, proposta e interface de pack | Recorte e prompt preparados; contratos ainda não publicados |
+| X1.3 · notas privadas | `dev_conectores` | Porta privada e controle humano resolvidos; X0.4 | Recorte e prompt preparados; sem presumir suporte no `ChannelTransport` |
+| X1.4 · medição do copiloto | `dev_aprendizado` | Fatos versionados e unidade de comparação definida | Recorte e prompt preparados; holdout F1 por conversa, distinto do marketing |
+| X1.5 · kit de contrato | `testador_contratos` | Cada contrato específico publicado | Recorte e prompt preparados; dono dos testes combinado antes de delegar |
+
+As referências acima ainda não são cartões em `tarefas/`; o integrador registra o plano F1 no
+gerador e publica os cartões depois do gate F0. A situação vigente continua no issue de sincronia
+e no estado canônico, com evidências por equipe. A implementação Claude mantém seus próprios
+cartões e revisões; o plano mostra os pontos de consumo necessários à equipe Codex.
+
+### Fases seguintes
+
 O integrador detalha cada fase no mesmo formato (tarefas numeradas, subagente, aceite e prompts
 de partida) antes de iniciar a fase, a partir dos gates e da capacidade disponível. Não se usa
 uma semana de calendário como autorização automática. Instrumentação mínima de fatos existentes
