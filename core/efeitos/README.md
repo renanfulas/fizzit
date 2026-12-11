@@ -101,10 +101,12 @@ passos, como o despacho (ADR-89):
 1. `Despachante.reservar_alertas(tx)`, transação curta: até `lote` alertas sem reserva vigente
    recebem `entrega_ate = agora + em_voo` (`FOR UPDATE SKIP LOCKED`); o worker confirma.
 2. `Despachante.entregar_alertas(alertas)`, **sem transação nem conexão**: chama o `alertar`
-   injetado para cada um. Exceção do coletor vale só para aquele alerta (o tipo importa, a
-   mensagem é descartada) e conta em `alertas_nao_entregues`; os outros seguem.
+   injetado para cada um, com disjuntor: na primeira exceção da rodada (o tipo importa, a
+   mensagem é descartada) aquele alerta conta em `alertas_nao_entregues` e é adiado, e os
+   restantes não são tentados (`nao_tentados`), para não martelar um coletor fora do ar.
 3. `Despachante.confirmar_alertas(tx, entrega)`, transação curta: grava `entregue_em` dos
-   entregues (idempotente: confirmar de novo não muda nada) e adia por `espera` os que falharam.
+   entregues (idempotente: confirmar de novo não muda nada), adia por `espera` os que falharam e
+   devolve à fila, sem contar tentativa, os não tentados.
 
 Entrega pelo menos uma vez: worker que cai entre a reserva e a confirmação deixa o alerta reservado
 até `entrega_ate`; depois ele é reentregue com o mesmo `Alerta.id` (UUIDv7), que é a chave de
@@ -151,8 +153,10 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
   rede com transação aberta. Este módulo não edita `conversas` nem `entrada`.
 - **Coletor sem deduplicação:** a entrega é pelo menos uma vez; um coletor que não deduplica pelo
   `Alerta.id` pode receber o mesmo alerta duas vezes depois de uma queda. Alerta cuja entrega falha
-  sempre fica pendente para sempre (sem teto nem escalada); a métrica a expor é
-  `listar_alertas_pendentes` com `tentativas_de_entrega`.
+  sempre fica pendente para sempre (sem teto nem escalada). **Pendência do worker:** expor como
+  métrica o estoque de alertas pendentes por idade (`listar_alertas_pendentes`, com
+  `tentativas_de_entrega`) e alertar, por outro canal, quando o mais antigo passar de um limite:
+  é o sinal de coletor fora do ar.
 - **Retenção dos alertas entregues (ADR-49):** as linhas entregues ficam na tabela; a limpeza em
   lotes por conta, com a retenção da classe, fica pendente para a tarefa de retenção.
 - **Ponto de salvamento no conferente (M2):** o conferente roda dentro de

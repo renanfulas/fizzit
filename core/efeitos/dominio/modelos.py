@@ -389,10 +389,15 @@ class AlertaGravado:
 
 @dataclass(frozen=True)
 class EntregaDeAlertas:
-    """Resultado da chamada ao coletor, fora de transação: ids entregues e ids que falharam."""
+    """Resultado da chamada ao coletor, fora de transação.
+
+    `entregues` e `falhos` foram tentados; `nao_tentados` ficaram para trás quando o disjuntor
+    abriu na primeira falha da rodada e voltam à fila sem contar tentativa.
+    """
 
     entregues: tuple[UUID, ...] = ()
     falhos: tuple[UUID, ...] = ()
+    nao_tentados: tuple[UUID, ...] = ()
 
 
 def codigo_seguro(valor: object, padrao: str) -> str:

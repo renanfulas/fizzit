@@ -202,27 +202,37 @@ def _qualificar(apelido: str) -> str:
 def entregar_alertas[T](
     alertas: Iterable[T], coletor: Callable[[T], None], *, id_de: Callable[[T], UUID]
 ) -> EntregaDeAlertas:
-    """Chama o coletor para cada alerta, **fora de transação**; um que falha não para os outros.
+    """Chama o coletor para cada alerta, **fora de transação**, com disjuntor.
 
-    Só o tipo do erro importa e ele é descartado: a mensagem do coletor não vai a lugar nenhum.
+    Na primeira exceção da rodada o disjuntor abre: o alerta que falhou é adiado e os restantes
+    não são tentados (coletor fora do ar não é martelado uma vez por alerta); `confirmar_alertas`
+    os devolve à fila sem contar tentativa. Só o tipo do erro importa e ele é descartado: a
+    mensagem do coletor não vai a lugar nenhum.
     """
     entregues: list[UUID] = []
     falhos: list[UUID] = []
+    nao_tentados: list[UUID] = []
     for alerta in alertas:
         ident = id_de(alerta)  # antes do coletor: alerta sem id durável não é entregue
+        if falhos:
+            nao_tentados.append(ident)
+            continue
         try:
             coletor(alerta)
         except Exception:  # noqa: BLE001 - o coletor não decide nada; o alerta segue pendente
             falhos.append(ident)
         else:
             entregues.append(ident)
-    return EntregaDeAlertas(entregues=tuple(entregues), falhos=tuple(falhos))
+    return EntregaDeAlertas(
+        entregues=tuple(entregues), falhos=tuple(falhos), nao_tentados=tuple(nao_tentados)
+    )
 
 
 def confirmar_alertas(
     tx: Connection, entrega: EntregaDeAlertas, *, agora: datetime, espera: timedelta
 ) -> None:
-    """Grava a entrega (idempotente) e adia por `espera` os alertas cuja entrega falhou."""
+    """Grava a entrega (idempotente), adia por `espera` os que falharam e devolve à fila, sem
+    contar tentativa, os que o disjuntor deixou de tentar."""
     if not isinstance(entrega, EntregaDeAlertas):
         raise TypeError("entrega precisa ser EntregaDeAlertas")
     agora = _utc(agora, "agora")
@@ -242,6 +252,15 @@ def confirmar_alertas(
                 "WHERE id = ANY(CAST(:ids AS uuid[])) AND entregue_em IS NULL"
             ),
             {"ate": agora + espera, "ids": [str(i) for i in entrega.falhos]},
+        )
+    if entrega.nao_tentados:
+        tx.execute(
+            text(
+                f"UPDATE {TABELA_ALERTA} SET entrega_ate = NULL, "
+                "tentativas_de_entrega = greatest(tentativas_de_entrega - 1, 0) "
+                "WHERE id = ANY(CAST(:ids AS uuid[])) AND entregue_em IS NULL"
+            ),
+            {"ids": [str(i) for i in entrega.nao_tentados]},
         )
 
 

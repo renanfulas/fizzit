@@ -532,3 +532,40 @@ def test_alerta_da_conta_respeita_a_janela_de_silencio(
             lote=50,
             silencio_da_conta=timedelta(0),
         )
+
+
+def test_disjuntor_para_a_rodada_na_primeira_falha_do_coletor(
+    banco: Engine, chaves: dict[str, Any]
+) -> None:
+    """B1 da revisão: coletor fora do ar não é chamado uma vez por alerta pendente."""
+    c = cena(chaves)
+    feitas = [registrar(banco, chaves[A], A, destinatario=uuid4()) for _ in range(3)]
+    for feita in feitas:
+        c.provedor.roteiro[feita.operacao_id] = ["erro_definitivo"]
+    _volta_sem_entrega(c.despachante, banco, A)
+    chamadas: list[Any] = []
+    fora_do_ar = True
+
+    def coletor(alerta: Any) -> None:
+        chamadas.append(alerta.id)
+        if fora_do_ar:
+            raise ConnectionError("coletor fora do ar")
+        c.alertas.append(alerta)
+
+    c.despachante._alertar = coletor
+    entrega = entregar(c.despachante, banco, A)
+
+    assert len(chamadas) == 1 and c.despachante.alertas_nao_entregues == 1
+    assert entrega.entregues == () and len(entrega.falhos) == 1
+    assert len(entrega.nao_tentados) == 2
+    pendentes = {p.id: p.tentativas_de_entrega for p in _pendentes(banco, A)}
+    assert pendentes == {entrega.falhos[0]: 1, **dict.fromkeys(entrega.nao_tentados, 0)}
+
+    # Os não tentados voltam à fila já; o que falhou espera a `espera`.
+    fora_do_ar = False
+    segunda = entregar(c.despachante, banco, A)
+    assert set(segunda.entregues) == set(entrega.nao_tentados)
+    c.relogio.avancar(ESPERA)
+    terceira = entregar(c.despachante, banco, A)
+    assert terceira.entregues == entrega.falhos
+    assert _pendentes(banco, A) == []
