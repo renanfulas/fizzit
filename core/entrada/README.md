@@ -306,6 +306,20 @@ corpo, sem chave: classe `pessoal`, porque texto curto pode ser confirmado por t
   lento"); falta registrar em ADR a escolha do destino da mensagem venenosa, ligar os alertas
   ao destino durável (#63) e rodar o kit de pureza e tempo do contrato contra o conector (X0.4).
 
+### O que a ligação no `bootstrap/` garante, cada item com teste (issue #81; base do cartão)
+
+1. **Trava do tamanho:** a montagem da `Entrada` falha se `LimitesDaEntrada.tamanho_maximo`
+   passar de `TAMANHO_DE_REFERENCIA` (256 KiB, `contracts.interpretacao`). Teste: montar com
+   `TAMANHO_DE_REFERENCIA + 1` levanta erro e nenhuma rota sobe; com o valor exato, monta.
+2. **Sem eco de `BaseException` da entrega:** o ponto de entrada não loga `args`, `str` nem
+   traceback de `BaseException` que não é `Exception` vinda de `gravar`/`entregar`
+   (`KeyboardInterrupt`, `SystemExit`, que o `blindar` deixa passar como vieram), e só
+   `resumo_para_log(erro)` de `ErroDeInterpretacao`. Teste: um interpretador que levanta
+   `SystemExit` e `KeyboardInterrupt` com um marcador do corpo nos `args`; o marcador não aparece
+   em nenhum registro de log capturado nem em span, e a transação é desfeita.
+3. **Sem locais com corpo ou credencial no traceback** (já listado acima): captura de locais
+   desligada; teste com o mesmo marcador.
+
 ### Pendências da revisão de segurança do gate (sobre `1a3fe05`)
 
 Corrigidos nesta branch: M1 (apagar da quarentena exige reprocesso admitido), M2 (`repr` do
