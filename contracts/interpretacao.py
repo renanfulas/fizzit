@@ -266,6 +266,15 @@ class MensagemRecebida(ModeloImutavel):
             dados = {**dados, "midias": tuple(dados["midias"])}
         return cls.model_validate(dados, **opcoes)
 
+    def __setattr__(self, nome: str, valor: Any) -> None:
+        """Imutável. ``TypeError`` sem o valor (o ``frozen`` do Pydantic levantaria um
+        ``ValidationError`` com ``input_value``)."""
+        raise TypeError("MensagemRecebida é imutável")
+
+    def __delattr__(self, nome: str) -> None:
+        """Imutável. ``TypeError`` sem o valor."""
+        raise TypeError("MensagemRecebida é imutável")
+
     def __repr__(self) -> str:
         return "MensagemRecebida(<oculta>)"
 

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import copy
 import json
+import pickle
 from collections.abc import Callable
 from typing import Any
 
@@ -161,8 +163,16 @@ def test_repr_e_str_sem_nenhum_campo() -> None:
 
 def test_imutavel_e_copia_validada() -> None:
     mensagem = MensagemRecebida.model_validate(exemplos.MENSAGEM)
-    with pytest.raises(ValidationError):
-        setattr(mensagem, "texto", "outro")  # noqa: B010 - imutabilidade
+    with pytest.raises(TypeError) as erro_de_tipo:
+        setattr(mensagem, "texto", MARCADOR)  # noqa: B010 - imutabilidade
+    assert not isinstance(erro_de_tipo.value, ValidationError)
+    assert MARCADOR not in repr(erro_de_tipo.value) + str(erro_de_tipo.value)
+    assert erro_de_tipo.value.__context__ is None
+    with pytest.raises(TypeError):
+        delattr(mensagem, "texto")  # noqa: B010 - imutabilidade
+    assert mensagem.texto == exemplos.MENSAGEM["texto"]
+    assert pickle.loads(pickle.dumps(mensagem)) == mensagem
+    assert copy.deepcopy(mensagem) == mensagem
     assert mensagem.model_copy(update={"texto": None}).texto is None
     with pytest.raises(MensagemInvalida) as erro:
         mensagem.model_copy(update={"conversa": "+5511999990000"})
