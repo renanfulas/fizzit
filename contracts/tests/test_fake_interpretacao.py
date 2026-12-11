@@ -396,3 +396,26 @@ def test_captura_de_logs_restaura_o_logger_raiz() -> None:
         logging.getLogger("conector.ficticio").debug("registro %s", "fictício")
     assert (raiz.level, list(raiz.handlers)) == antes
     assert any("registro fictício" in texto for texto in textos)
+
+
+@pytest.mark.parametrize("modulo", ["_strptime", "zoneinfo"])
+def test_kit_reprova_import_preguicoso(modulo: str) -> None:
+    """``strptime`` e ``zoneinfo`` importados na primeira chamada leem disco (B7)."""
+    import importlib
+    import sys
+
+    original = sys.modules.pop(modulo, None)
+
+    def preguicoso(corpo: bytes) -> None:
+        importlib.import_module(modulo)
+
+    try:
+        _reprova("interpretação sem rede, disco, thread nem espera", _com_defeito(preguicoso))
+    finally:
+        sys.modules.pop(modulo, None)
+        if original is not None:
+            sys.modules[modulo] = original
+
+
+def test_tamanho_de_referencia_e_256_kib() -> None:
+    assert TAMANHO_DE_REFERENCIA == 256 * 1024

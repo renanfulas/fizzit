@@ -14,8 +14,13 @@ Regras do v1:
 
 - **Pureza.** ``interpretar`` roda dentro da transação curta da conta, depois da deduplicação
   (ADR-89): só CPU sobre o corpo recebido. Sem rede, disco, banco, download, subprocesso, thread
-  nem espera (``sleep``, trava, evento). Importe tudo no carregamento do módulo, não na chamada.
-  O corpo já passou do limite de tamanho da entrada.
+  nem espera (``sleep``, trava, evento). Importe tudo no carregamento do módulo, não na chamada:
+  import preguiçoso lê disco na primeira mensagem. Cuidado com os implícitos:
+  ``datetime.strptime`` (importa ``_strptime``), ``zoneinfo.ZoneInfo`` (lê a base de fusos),
+  ``bytes.decode``/``codecs`` com codificação fora das embutidas (importa ``encodings.<nome>``).
+  Carregue-os no import do conector, ou evite-os. O corpo já passou do limite de tamanho da
+  entrada: o ``tamanho_maximo`` da entrada no ``bootstrap/`` precisa ser no máximo
+  ``TAMANHO_DE_REFERENCIA``, para o tempo-limite valer.
 - **Tempo-limite.** Cada chamada termina em até ``TEMPO_LIMITE_DO_INTERPRETADOR`` para corpos de
   até ``TAMANHO_DE_REFERENCIA`` bytes, inclusive corpo hostil (aninhamento profundo, lixo). O
   core não interrompe a chamada; ele mede e alerta acima do teto.
@@ -28,9 +33,12 @@ Regras do v1:
   ``doc`` e o ``ValidationError`` do Pydantic guarda o valor de entrada em ``errors()``.
   ``blindar`` faz isso por quem implementa.
 - **Ids opacos.** ``conversa`` e ``midias`` são ids do provedor (a conversa e o anexo no Chatwoot,
-  ADR-96), nunca telefone, ``wa_id``, e-mail nem URL: o core guarda os dois em claro para agrupar
-  o turno e capturar a mídia depois do commit. O modelo recusa a forma de telefone na conversa e
-  ``://`` na mídia, mas a garantia é do conector, não da barreira.
+  ADR-96), nunca telefone, ``wa_id``, e-mail nem URL. No Chatwoot, ``conversa`` é o id da
+  conversa, **nunca** ``contact_inbox.source_id``, que numa inbox do WhatsApp é o ``wa_id`` do
+  cliente (e passa pela barreira de forma de telefone se vier com prefixo ou sufixo). O core
+  guarda os dois em claro para agrupar o turno e capturar a mídia depois do commit. O modelo
+  recusa a forma de telefone na conversa e ``://`` na mídia, mas a garantia é do conector, não
+  da barreira.
 - **Campos estruturados intactos.** ``conversa``, ``remetente``, ``id_mensagem`` e ``midias`` saem
   exatamente como o provedor os deu: nunca passam por ``redigir_cartoes`` (ADR-95; redigir o
   remetente perderia o cliente sem alerta). ``texto`` sai como o cliente escreveu: quem grava
