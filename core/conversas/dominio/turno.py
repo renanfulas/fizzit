@@ -18,26 +18,36 @@ VARREDURA_PADRAO = 100
 """Quantas conversas com pendência a reivindicação olha por chamada, das mais antigas."""
 
 ESPERA_PADRAO = timedelta(minutes=1)
-"""Recuo da conversa cujos envelopes não puderam ser lidos (decifragem que falhou)."""
+"""Recuo da conversa cuja leitura falhou ou que esgotou as tentativas."""
+
+TENTATIVAS_PADRAO = 5
+"""Reivindicações seguidas sem conclusão antes de a conversa parar com alerta (A2 do #69)."""
+
+SEM_RESPOSTA_PADRAO = timedelta(minutes=5)
+"""Idade do envelope pendente mais antigo acima da qual a conversa está sem resposta."""
 
 
 @dataclass(frozen=True)
 class LimitesDoTurno:
     """`reivindicacao`: prazo da reivindicação do turno; `lote`: máximo de envelopes agrupados
     num turno (mensagens rápidas); `varredura`: conversas com pendência examinadas por chamada;
-    `espera`: recuo da conversa cujos envelopes não puderam ser lidos."""
+    `espera`: recuo da conversa cuja leitura falhou ou que esgotou as tentativas; `tentativas`:
+    teto de reivindicações seguidas sem conclusão (um turno que sempre cai na etapa 2);
+    `sem_resposta`: idade do pendente mais antigo que `vigiar` alerta."""
 
     reivindicacao: timedelta
     lote: int
     varredura: int = VARREDURA_PADRAO
     espera: timedelta = ESPERA_PADRAO
+    tentativas: int = TENTATIVAS_PADRAO
+    sem_resposta: timedelta = SEM_RESPOSTA_PADRAO
 
     def __post_init__(self) -> None:
-        for nome in ("reivindicacao", "espera"):
+        for nome in ("reivindicacao", "espera", "sem_resposta"):
             valor = getattr(self, nome)
             if not isinstance(valor, timedelta) or valor <= timedelta(0):
                 raise ValueError(f"{nome} precisa ser uma duração positiva")
-        for nome in ("lote", "varredura"):
+        for nome in ("lote", "varredura", "tentativas"):
             valor = getattr(self, nome)
             if isinstance(valor, bool) or not isinstance(valor, int) or valor < 1:
                 raise ValueError(f"{nome} precisa ser inteiro positivo")
@@ -77,8 +87,17 @@ class TurnoRegistrado:
 
 class MotivoDoAlertaDoTurno(StrEnum):
     ENVELOPE_ILEGIVEL = "envelope_ilegivel"
-    """Os envelopes da conversa não puderam ser lidos (decifragem que falhou): a conversa recua
-    e a fila da conta segue. Cliente possivelmente sem resposta (critério 6)."""
+    """Envelope da conversa que não decifra saiu da fila (marcado ilegível), ou a leitura da
+    conversa falhou e ela recuou; a fila da conta segue. Cliente possivelmente sem resposta
+    (critério 6)."""
+
+    TENTATIVAS_ESGOTADAS = "tentativas_esgotadas"
+    """A conversa foi reivindicada `LimitesDoTurno.tentativas` vezes sem concluir o turno: ela
+    para (recuo a cada tentativa, com alerta) até o operador rearmá-la (`rearmar`)."""
+
+    SEM_RESPOSTA = "sem_resposta"
+    """O envelope pendente mais antigo da conversa passou de `LimitesDoTurno.sem_resposta`:
+    cliente sem resposta (critério 6)."""
 
 
 @dataclass(frozen=True)

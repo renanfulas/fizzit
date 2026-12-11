@@ -86,22 +86,31 @@ texto livre, a regra muda de lugar (por exemplo para `base`) por decisão do int
 
 ## Worker do turno (C0.6; ADR-02, ADR-82, ADR-89)
 
-`Turnos(chaves=..., relogio=..., limites=LimitesDoTurno(reivindicacao, lote, varredura=100))` não
-guarda conexão, engine nem trava entre chamadas: dois processos do worker disputam pelo banco. O
-`bootstrap/` abre cada transação; aqui só se recebe a da etapa.
+`Turnos(chaves=..., relogio=..., limites=LimitesDoTurno(reivindicacao, lote, varredura=100,
+espera=1 min, tentativas=5, sem_resposta=5 min), alertar=...)` não guarda conexão, engine nem trava
+entre chamadas: dois processos do worker disputam pelo banco. O `bootstrap/` abre cada transação;
+aqui só se recebe a da etapa.
 
 1. `reivindicar(tx)`, transação curta da conta: percorre `core.entrada.api.conversas_pendentes`
-   (pendente mais antigo primeiro, até `varredura` conversas), cria a conversa do core se falta,
+   (pendente mais antigo primeiro, até `varredura` conversas, **sem** as conversas com
+   reivindicação ou recuo em vigor, excluídas antes do limite), cria a conversa do core se falta,
    trava a linha com `FOR UPDATE SKIP LOCKED` só se não há reivindicação em vigor, lê até `lote`
-   envelopes pendentes na ordem de admissão (mensagens rápidas agrupadas) e grava prazo
-   (`relogio() + reivindicacao`) e geração nova. Devolve `Reivindicacao(conta, conversa_id,
-   conversa, geracao, envelopes)` (`repr` sem envelopes) ou `None`.
+   envelopes pendentes envelope a envelope (`ler_pendentes`) na ordem de admissão (mensagens
+   rápidas agrupadas) e grava prazo (`relogio() + reivindicacao`), geração nova e mais uma
+   tentativa. Devolve `Reivindicacao(conta, conversa_id, conversa, geracao, envelopes)` (`repr` sem
+   envelopes) ou `None`.
 2. Modelo e rede, fora de qualquer transação: F1 e C0.9. Nesta tarefa o turno só é registrado.
 3. `concluir(tx, reivindicacao)`, transação curta de escrita: trava a conversa e revalida a mesma
    geração com prazo em vigor; se perdeu, `None` e nada muda. Se vale, registra o turno (único por
    conversa e geração), liga cada envelope ao turno (chave primária pelo envelope: um envelope em
    um turno só), tira-os da fila por `core.entrada.api.marcar_consumidos` (se algum já tinha saído,
-   `EnvelopeJaConsumido` desfaz tudo) e libera a conversa. Repetir o mesmo `concluir` dá `None`.
+   `EnvelopeJaConsumido` desfaz tudo), libera a conversa e zera as tentativas. Repetir o mesmo
+   `concluir` dá `None`.
+
+`vigiar(tx)` (tarefa agendada, transação curta da conta) emite `AlertaDoTurno(sem_resposta, conta,
+conversa_id)` para cada conversa (até `varredura`) cujo envelope pendente mais antigo chegou
+(`recebido_em`) há mais de `sem_resposta`, e devolve quantas. `rearmar(tx, conversa_id)` é a ação
+do operador que zera as tentativas e libera a conversa parada (`False` se não é da conta).
 
 `listar_turnos(tx, conversa_id)` devolve `TurnoRegistrado(turno_id, conversa_id, envelopes)` na
 ordem do registro. `conversa_id` é o id estável da conversa no core para a mesma `RefConversa`; é
@@ -112,25 +121,33 @@ Decisões desta tarefa:
 - **Reivindicação vencida:** quem passou do prazo perde a conversa para a próxima reivindicação,
   que sobe a geração; a conclusão atrasada devolve `None` sem registrar nada, e os envelopes
   voltam no turno seguinte. O prazo é lido do relógio injetado (UTC), o mesmo nas duas etapas.
-- **Conversa ilegível não trava a conta (revisão M3):** a leitura dos envelopes de cada conversa
-  roda num ponto de salvamento (`core.base.api.ponto_de_salvamento`, ADR-99). Se falhar
-  (decifragem, por exemplo), só a leitura é desfeita, a conversa recua por `LimitesDoTurno.espera`
-  (padrão 1 min) com geração nova (uma conclusão atrasada não vale durante o recuo), sai o alerta
-  `AlertaDoTurno(envelope_ilegivel, conta, conversa_id)`, sem dado do cliente, e a reivindicação
-  passa à próxima conversa. Depois do recuo a conversa é tentada de novo e alerta de novo. O
-  coletor (`alertar`, injetado pelo `bootstrap/`) segue o despachante da C0.4d: exceção dele é
-  engolida e contada em `alertas_nao_entregues`; sem coletor, todo alerta conta como não entregue.
-- **Varredura limitada:** `reivindicar` olha no máximo `varredura` conversas com pendência por
-  chamada. Com mais conversas reivindicadas que isso na frente da fila, as de trás esperam a
-  próxima chamada depois que alguma for concluída ou vencer; o ajuste é configuração do worker.
-- Cota de turnos por conta (ADR-06) e alerta de conversa parada entram com a ligação no
-  `bootstrap/` (ver o issue #63).
+- **Envelope ilegível sai da fila (revisão M3 e A2 do #69):** os pendentes são decifrados um a um;
+  o que não abre (rotação de chave, linha corrompida) é marcado `ilegivel_em` em
+  `core.entrada_envelope` (sai da fila, fica cifrado para investigação) e sai o alerta
+  `AlertaDoTurno(envelope_ilegivel, conta, conversa_id)`, sem dado do cliente; os legíveis da mesma
+  conversa seguem no turno. Se a leitura inteira falha (erro de banco, por exemplo), ela roda num
+  ponto de salvamento (`core.base.api.ponto_de_salvamento`, ADR-99): só a leitura é desfeita, a
+  conversa recua por `espera` com geração nova e alerta `envelope_ilegivel`, e a reivindicação
+  passa à próxima conversa. O coletor (`alertar`, injetado pelo `bootstrap/`) segue o despachante
+  da C0.4d: exceção dele é engolida e contada em `alertas_nao_entregues`; sem coletor, todo alerta
+  conta como não entregue. Devolver à fila um envelope ilegível (depois de corrigir a chave) é
+  ação de operador ainda não implementada.
+- **Varredura sem bloqueio (A2 do #69):** a seleção exclui, antes do limite, até
+  `core.entrada.api.MAXIMO_EXCLUIDAS` (1000) conversas com reivindicação ou recuo em vigor, então
+  `varredura` conversas ocupadas na frente da fila não escondem as de trás. Com mais de 1000
+  ocupadas ao mesmo tempo na conta, as excedentes voltam a ocupar a janela.
+- **Teto de tentativas (A2 do #69):** cada reivindicação que entrega envelopes soma uma tentativa;
+  concluir zera. Na `tentativas`-ésima sem conclusão (turno que sempre cai na etapa 2), a conversa
+  não vai mais ao worker: recua por `espera` com geração nova e alerta `tentativas_esgotadas` a
+  cada recuo, até o operador chamar `rearmar`.
+- Cota de turnos por conta (ADR-06) e destino durável dos alertas (issue #63) entram com a ligação
+  no `bootstrap/`.
 
-### Tabelas (`migrations/core/202612101210_claude_conversas_turno.sql`)
+### Tabelas (`migrations/core/202612101210_claude_conversas_turno.sql` e `202612101420_claude_conversas_tentativas.sql`)
 
 | Tabela | Colunas | Observação |
 | --- | --- | --- |
-| `core.conversas_conversa` | `tenant_id`, `id`, `canal_id`, `conversa`, `geracao`, `reivindicada_ate`, `criada_em` | Única por `(tenant_id, canal_id, conversa)` |
+| `core.conversas_conversa` | `tenant_id`, `id`, `canal_id`, `conversa`, `geracao`, `reivindicada_ate`, `criada_em`, `tentativas` | Única por `(tenant_id, canal_id, conversa)` |
 | `core.conversas_turno` | `tenant_id`, `id`, `conversa_id`, `geracao`, `registrado_em` | Único por `(tenant_id, conversa_id, geracao)` |
 | `core.conversas_turno_envelope` | `tenant_id`, `envelope_id`, `turno_id`, `posicao` | Chave `(tenant_id, envelope_id)`: um envelope, um turno |
 

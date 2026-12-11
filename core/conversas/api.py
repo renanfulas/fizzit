@@ -7,7 +7,9 @@ Outros módulos do core importam só daqui, e só se estiverem numa camada acima
 - Worker do turno (C0.6): `Turnos(chaves=..., relogio=..., limites=LimitesDoTurno(...))` com
   `reivindicar(tx)` (etapa 1, transação curta) e `concluir(tx, reivindicacao)` (etapa 3, revalida
   geração e prazo); `listar_turnos(tx, conversa_id)`. Uma conversa por vez, em ordem; nesta tarefa
-  o turno só é registrado (modelo, rascunho e resposta: F1 e C0.9). Detalhes no README.
+  o turno só é registrado (modelo, rascunho e resposta: F1 e C0.9). `Turnos.vigiar(tx)` alerta
+  conversa sem resposta e `rearmar(tx, conversa_id)` solta a conversa que esgotou as tentativas
+  (A2 do #69). Detalhes no README.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ from core.conversas.dominio.turno import (
     Reivindicacao,
     TurnoRegistrado,
 )
-from core.conversas.servicos.turnos import Turnos, listar_turnos
+from core.conversas.servicos.turnos import Turnos, listar_turnos, rearmar
 
 __all__ = [
     "AlertaDoTurno",
@@ -44,5 +46,6 @@ __all__ = [
     "cnpj_valido",
     "cpf_valido",
     "listar_turnos",
+    "rearmar",
     "sanear_texto",
 ]
