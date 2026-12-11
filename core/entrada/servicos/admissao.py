@@ -305,7 +305,13 @@ class Entrada:
                     preparado.recebido_em,
                 )
                 if anterior is not None:
-                    return repetido(self._alertas, anterior, resumo, origem)
+                    return repetido(
+                        self._alertas,
+                        anterior,
+                        resumo,
+                        origem,
+                        quarentena_id=preparado.quarentena_id,
+                    )
                 interpretacao = self._entregar(tx, evento)
                 lenta = (
                     type(interpretacao) is timedelta
@@ -321,7 +327,7 @@ class Entrada:
         if invalida:
             # A cota da origem não é devolvida: a repetição da mensagem venenosa conta contra ela.
             return self._recusar("interpretacao", origem)
-        return Admitida()
+        return Admitida(quarentena_id=preparado.quarentena_id)
 
     # -- quarentena (operador e jobs): delega a `servicos/quarentena.py` -------------------
 
@@ -341,13 +347,20 @@ class Entrada:
     ) -> bool:
         """Apaga a cópia; chame só depois que a admissão do reprocesso **confirmou**.
 
-        `resultado` é o que `gravar` devolveu no reprocesso do item. Só `Admitida` ou `Duplicada`
-        (a cópia já está durável na conta) liberam o apagamento; qualquer outro resultado, como
-        `Recusada("interpretacao")` de uma mensagem venenosa, levanta `ReprocessoNaoConfirmado` e
-        a cópia fica, porque ela seria a única (revisão de segurança do gate, M1).
+        `resultado` é o que `gravar` devolveu no reprocesso **deste** item. Só `Admitida` ou
+        `Duplicada` (a cópia já está durável na conta) cujo `quarentena_id` é o `item.id` liberam o
+        apagamento. Qualquer outro resultado levanta `ReprocessoNaoConfirmado` e a cópia fica,
+        porque ela seria a única: `Recusada("interpretacao")` de uma mensagem venenosa (revisão de
+        segurança do gate, M1), recibo montado à mão, recibo da borda (`quarentena_id` vazio) ou
+        recibo do reprocesso de outro item, num laço de lote com defeito (issue #78).
         """
         if type(resultado) not in (Admitida, Duplicada):
             raise ReprocessoNaoConfirmado("o reprocesso não admitiu o item; a cópia fica")
+        if type(item) is not ItemDaQuarentena:
+            raise TypeError("item precisa sair de listar_quarentena")
+        quarentena_id = getattr(resultado, "quarentena_id", None)
+        if quarentena_id is None or quarentena_id != item.id:
+            raise ReprocessoNaoConfirmado("o resultado é de outro reprocesso; a cópia fica")
         return self._quarentena.apagar(tx, item)
 
     def descartar_vencidas(

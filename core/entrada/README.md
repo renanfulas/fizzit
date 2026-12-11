@@ -231,10 +231,17 @@ origem.
   chegada e `atrasado` se passou do `frescor`; só então, depois do commit,
   `apagar_da_quarentena(tx, item, resultado=<o que gravar devolveu>)` em outra transação. Queda
   entre as duas etapas não duplica: o reprocesso seguinte dá `Duplicada`.
-- **Protocolo do apagamento (M1 da revisão do gate):** só `Admitida` ou `Duplicada` liberam o
-  apagamento. Qualquer outro resultado (por exemplo `Recusada("interpretacao")` de uma mensagem
-  venenosa, ou `Recusada` de backlog) levanta `ReprocessoNaoConfirmado` e a cópia fica: ela é a
-  única. O job do operador nunca apaga sem o resultado confirmado do reprocesso.
+- **Protocolo do apagamento (M1 da revisão do gate; issue #78):** só `Admitida` ou `Duplicada`
+  do reprocesso **deste** item liberam o apagamento. `preparar_reprocesso` põe o id do item no
+  `Preparado` (`quarentena_id`) e `gravar` o devolve no recibo (`Admitida.quarentena_id` ou
+  `Duplicada.quarentena_id`, fora da comparação e do `repr`); `apagar_da_quarentena` confere
+  `resultado.quarentena_id == item.id`. Qualquer outro resultado levanta
+  `ReprocessoNaoConfirmado` e a cópia fica, porque ela é a única: `Recusada("interpretacao")` de
+  uma mensagem venenosa, `Recusada` de backlog, recibo montado à mão (`Admitida()` sem id ou com
+  id de outro tipo), recibo da borda (sem `quarentena_id`) ou recibo do reprocesso de outro item
+  (laço de lote com defeito). O job do operador nunca apaga sem o resultado confirmado do
+  reprocesso. Limite: um recibo forjado com o id certo passa; a conferência protege contra erro de
+  quem chama, não contra código hostil dentro do processo.
 - `descartar_vencidas(tx, *, lote=1000)` apaga, em lotes, o que tem `expira_em <= agora` e grava
   `core.entrada_quarentena_descarte` sem conteúdo; repetir não duplica o registro.
 - Número de cartão (ADR-95, ADR-97): o corpo fica cifrado com prazo curto e descarte sem conteúdo
@@ -311,8 +318,11 @@ Ficam registrados, sem código nesta branch:
   consultiva e o `registrar_evento` e pode dar falso positivo sob disputa; a interpretação em si
   agora tem medida própria contra `TEMPO_LIMITE_DO_INTERPRETADOR`. Não há tempo-limite que
   interrompa a chamada (o kit do contrato confere o tempo no conector, X0.4).
-- **B7:** `vigiar` repete `sem_resposta` a cada rodada, sem deduplicação; o envelope ilegível sai do
-  `vigiar`, então o cliente afetado gera um único alerta, em memória.
+- **B7:** `vigiar` repete `sem_resposta` a cada rodada, sem deduplicação. O envelope ilegível sai do
+  `vigiar`, e com o M3 o cliente afetado gera N alertas `envelope_ilegivel` (um por falha de
+  leitura, até `LimitesDoTurno.falhas_de_leitura`, padrão 3, antes da marcação `ilegivel_em`), todos
+  em memória até o `alertar` do `core.conversas.Turnos` ser ligado ao destino durável (issue #63);
+  depois da marcação, nenhum alerta novo dele.
 
 ## Nota de gatilho
 

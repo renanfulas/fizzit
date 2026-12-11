@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
+from uuid import UUID
 
 from sqlalchemy import Connection
 
@@ -69,12 +70,18 @@ def exigir_conta(tx: Connection, esperada: str) -> str:
 
 
 def repetido(
-    alertas: Alertas, anterior: bytes, resumo: bytes, origem: OrigemAutenticada
+    alertas: Alertas,
+    anterior: bytes,
+    resumo: bytes,
+    origem: OrigemAutenticada,
+    *,
+    quarentena_id: UUID | None = None,
 ) -> Duplicada:
-    """Repetição do evento: ACK sem efeito; conteúdo outro dá alerta."""
+    """Repetição do evento: ACK sem efeito; conteúdo outro dá alerta. No reprocesso, o recibo leva
+    o id do item da quarentena (issue #78)."""
     if anterior != resumo:
         alertas.anotar("colisao", origem)
-    return Duplicada()
+    return Duplicada(quarentena_id=quarentena_id)
 
 
 class Quarentena:
@@ -240,6 +247,7 @@ class Quarentena:
             rota=rota,
             janela=None,
             expira_em=item.expira_em,
+            quarentena_id=item.id,
         )
 
     def apagar(self, tx: Connection, item: ItemDaQuarentena) -> bool:
