@@ -54,9 +54,11 @@ decidir qualquer ação.
 
 Na F1, as sugestões ficam em **nota privada no inbox**, para revisão do atendente, conforme a
 divisão por fase. O atendente decide o que enviar ao consumidor. O copiloto não envia respostas
-automaticamente nem antecipa o fluxo de pedido/Pix da F2; publicar a nota usa o transporte e a outbox,
-fora das tools do modelo. A nota não confirma pedido nem autoriza ação comercial: essa autorização
-continua dependente da confirmação da revisão vigente no kernel.
+automaticamente nem antecipa o fluxo de pedido/Pix da F2. Publicar a nota é efeito externo pela outbox,
+fora das tools do modelo, e depende de contrato que expresse a saída privada: o
+[`ChannelTransport` v1](../../contracts/canal.py) atual só descreve envio ao contato e não oferece
+essa operação. A nota não confirma pedido nem autoriza ação comercial: essa autorização continua
+dependente da confirmação da revisão vigente no kernel.
 
 Ao fim da F1b, registrar se a versão observada atende aos critérios de qualidade e valor definidos
 antes do início, com amostra representativa, baseline comparável, custos e responsáveis. Uma janela
@@ -82,6 +84,13 @@ de 14 dias sem amostra suficiente não aprova o gate.
    seguem classes de dados e regras de privacidade. Conteúdo de conversa não é coletado por padrão.
 7. **Expansão de escopo.** API genérica, canais adicionais, pagamento, despacho, aprendizado e pack
    clínica não são requisitos de aceite da F1.
+8. **Saída privada sem contrato.** O ensaio local de nota com `private=true` no
+   [spike Chatwoot](../spikes/chatwoot.md) não publica uma porta nem comprova isolamento no piloto.
+   Claude deve definir o contrato e o tratamento
+   das sugestões sob controle humano, conforme as ADR-54 e ADR-58; Codex implementa o adaptador após
+   a publicação. Não presumir suporte no `ChannelTransport` v1, recriar `HumanInbox` (ADR-96) ou
+   classificar a sugestão como transacional para contornar handoff. Compatibilidade não resolvida
+   bloqueia a integração das notas e a observação, sem exceção decidida por este plano.
 
 ## D · Direção
 
@@ -103,7 +112,7 @@ de 14 dias sem amostra suficiente não aprova o gate.
 2. Depois de aprovada a decomposição, preparar os cartões produtores dos contratos e das decisões
    da F1. Cada produtor só executa com suas próprias dependências e contexto liberados (ADR-93).
 3. A equipe Claude publica e submete à revisão cruzada `Catalog`/`Availability` e as portas da F1,
-   incluindo a definição do catálogo concreto de tools, ainda aberto na seção 7 do guia.
+   incluindo a saída privada e a definição do catálogo concreto de tools, ainda aberto na seção 7 do guia.
 4. Preparar os cartões consumidores com IDs, donos, aceites e dependências do produtor declaradas.
    Só executar cada consumidor após a publicação das suas dependências e geração completa do contexto;
    trabalho independente pode seguir em paralelo conforme pastas e dependências, não só por equipe.
@@ -128,10 +137,11 @@ dependências publicadas e o pacote `contexto.py <ID>` completo e sem bloqueio. 
 
 | Pacote proposto | Dono primário | Dependências de liberação | Aceite proposto |
 | --- | --- | --- | --- |
-| Contratos de catálogo, disponibilidade e proposta do agente | Claude · contratos/core | Gates aplicáveis da F0 e decisões vigentes; revisão cruzada Codex | Protocols/modelos versionados, exemplos e fakes; escopo por conta/loja definido; changelog e casos de contrato publicados antes dos consumidores |
+| Contratos de catálogo, disponibilidade, proposta e saída privada | Claude · contratos/core | Gates aplicáveis da F0 e decisões vigentes; revisão cruzada Codex | Protocols/modelos versionados, exemplos e fakes; escopo por conta/loja e visibilidade privada explícitos; tratamento de sugestão sob controle humano compatível com ADR-54 e ADR-58; changelog e casos de contrato publicados antes dos consumidores; formato da porta privada definido pelo produtor, sem presumir suporte no v1 |
 | Catálogo e publicação de dado operacional | Claude · core/bootstrap | `Catalog`/`Availability` e portas publicadas; cartão/contexto completos | Publicação atômica de preço e estoque pelo core; lote inválido preserva a versão anterior; schema, versão, autor, auditoria e volta conforme as ADR-64 e ADR-80 |
 | Pack restaurante v0 | Codex · packs | Contratos publicados; cartão/contexto completos | Schemas e capacidades sem regra de tenant; intenções referenciam IDs válidos; preço, horário, política e disponibilidade nunca são fonte do modelo |
 | Importação e sync de catálogo por planilha | Codex · conectores | Contrato `Catalog` e porta de carga publicados; origem/formato acordados; publicação pelo core antes do ensaio integrado; cartão/contexto completos | Linhas e arquivo validados e entregues pelo contrato, sem importar core/pack; integração demonstra preservação da versão anterior em lote inválido; sem rede nos testes de contrato |
+| Adaptador de saída privada no inbox | Codex · conector Chatwoot; Claude · ligação no core/bootstrap | Contrato de saída privada e controle humano resolvidos; cartão/contexto completos por dono | Nota visível só a atendente autorizado da conta/loja; nunca enviada ao consumidor nem exposta a outro tenant; holdout sem sugestão; casos de contrato sem rede e ensaio de visibilidade no piloto; chave estável e reconciliação antes de repetir após timeout |
 | Evals do copiloto e do pack | Claude · `evals/core/`; Codex · `evals/packs/` | Comportamento e schemas definidos; dados fictícios; cartão/contexto completos de cada dono | Casos para pedido ambíguo, item inexistente/esgotado, dado ausente, tentativa de inventar preço/prazo/política, instrução maliciosa e handoff; falha bloqueia a liberação |
 | Agente, contexto, tools e aplicação da proposta | Claude · core/bootstrap | Contratos e catálogo concreto de tools publicados; F0 e ADR-86, ADR-88 e ADR-89 satisfeitas | Nota privada para revisão humana, sem envio automático ao consumidor; tools tipadas, limitadas e somente leitura; modelo fora das transações; IDs, versões e autorização revalidados; proposta inválida/obsoleta não grava operação; falha/teto leva ao modo sem LLM ou handoff |
 | Configuração, transcrição e auditoria do copiloto | Claude · core/bootstrap | Entregas da F1a na divisão por fase; capacidades de mídia e classes de dados; cartão/contexto completos | Comportamento versionado com evals, simulação e volta (ADR-22, ADR-64); compromissos só de dados/textos aprovados (ADR-24); transcrição como entrada não confiável, com alternativa em falha; modelo em versão datada (ADR-27); transcrição e registro de decisão cifrados por conta e com retenção (ADR-34) |
@@ -144,6 +154,8 @@ dependências publicadas e o pacote `contexto.py <ID>` completo e sem bloqueio. 
 - Revisão humana e execução seguem o kernel; nenhuma ação externa sai do modelo.
 - Copiloto demonstrado em nota privada, sem resposta automática ao consumidor; catálogo, configuração,
   transcrição e auditoria cobertos pelos aceites da F1a da divisão por fase.
+- Contrato/adaptador de saída privada publicados e integrados; ensaios comprovam visibilidade,
+  isolamento, ausência de sugestão no holdout e respeito ao controle humano, sem contornar a ADR-58.
 - Versão, prompt, modelo datado e catálogo identificados para reproduzir a avaliação.
 - Observabilidade necessária à F1b validada, orçamento e protocolo preparados e versão declarada
   estável para uso supervisionado.
@@ -158,8 +170,8 @@ Registrar no issue de sincronia e na instalação do piloto, sem publicar dados 
 
 - versão do sistema, configuração, prompt, modelo datado, pack e catálogo;
 - responsável por operação, coleta, revisão e decisão do gate;
-- baseline medida no próprio inbox e unidade de comparação: fração de holdout definida antes da
-  observação e sorteada por conversa, sem sugestão. Se o volume não permitir holdout, os primeiros
+- protocolo de medição da baseline no próprio inbox e unidade de comparação: fração de holdout
+  definida antes da observação e sorteada por conversa, sem sugestão. Se o volume não permitir, os primeiros
   dias da F1b rodam no inbox sem sugestões, com composição registrada, antes de ligar o copiloto
   (ADR-76). Atendimento anterior ao Fizzit não serve de baseline;
 - definições de elegibilidade, aproveitamento correto, intervenção/handoff, abandono, conclusão,
