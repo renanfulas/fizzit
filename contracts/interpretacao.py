@@ -216,7 +216,9 @@ class MensagemRecebida(ModeloImutavel):
       (``://`` é recusado): a URL do provedor expira e pode carregar credencial.
 
     Garantias: imutável, sem campos extras, tipos estritos (``5511`` não vira texto; ``midias``
-    é ``tuple``, ou lista no JSON). Construção, ``model_validate``, ``model_validate_json``,
+    é ``tuple``: lista é recusada no construtor, em ``model_validate`` e em dados vindos de
+    ``json.loads`` do próprio conector; só ``MensagemRecebida.model_validate_json`` converte a
+    lista JSON de ``midias`` em ``tuple``). Construção, ``model_validate``, ``model_validate_json``,
     ``model_copy`` e ``model_construct`` levantam ``MensagemInvalida`` com só o nome do campo,
     sem ``__cause__`` nem ``__context__``: nunca ``ValidationError``, que traria o valor. Dentro
     de outro modelo Pydantic o erro também sai como ``MensagemInvalida``. Os campos estruturados
@@ -257,7 +259,10 @@ class MensagemRecebida(ModeloImutavel):
 
     @classmethod
     def model_validate_json(cls, json_data: str | bytes | bytearray, **opcoes: Any) -> Self:
-        """Valida JSON como o construtor, com ``midias`` como lista JSON.
+        """Valida JSON como o construtor; só aqui a lista JSON de ``midias`` vira ``tuple``.
+
+        Conector que lê o JSON por conta própria (``json.loads``) passa ``tuple(midias)`` ao
+        construtor; lista ali é recusada.
 
         JSON que não se lê (sintaxe, UTF-8 inválido, aninhamento profundo) dá
         ``MensagemInvalida("corpo")``, sem cadeia: o ``JSONDecodeError`` guardaria o documento.

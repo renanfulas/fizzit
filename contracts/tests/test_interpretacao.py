@@ -371,3 +371,15 @@ def test_resumo_para_log_so_tipo_e_campo_revalidado() -> None:
         resumo = resumo_para_log(erro)
         assert MARCADOR not in resumo
         assert resumo.endswith(":-")
+
+
+def test_lista_de_midias_so_vira_tupla_no_model_validate_json() -> None:
+    corpo = json.dumps(exemplos.MENSAGEM | {"midias": ["anexo-0001"]})
+    assert MensagemRecebida.model_validate_json(corpo).midias == ("anexo-0001",)
+    lido = json.loads(corpo)
+    with pytest.raises(MensagemInvalida) as erro:
+        MensagemRecebida.model_validate(lido)
+    assert erro.value.campo == "midias"
+    with pytest.raises(MensagemInvalida):
+        MensagemRecebida(**lido)
+    assert MensagemRecebida(**(lido | {"midias": tuple(lido["midias"])})).midias == ("anexo-0001",)
