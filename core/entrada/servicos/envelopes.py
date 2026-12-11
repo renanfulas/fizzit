@@ -14,8 +14,9 @@ do `except`: nenhuma exceção da cadeia (`__cause__`, `__context__`) carrega o 
 a provocou (um `ValidationError` do Pydantic traz `input_value`; achado A4 do #69). `MemoryError`
 passa (um novo, sem argumentos nem cadeia). A `Entrada` transforma `MensagemInvalida` em
 `Recusada("interpretacao")` com alerta (A1). A chamada é medida com `time.perf_counter` e
-`entregar` devolve a duração; acima de `TEMPO_LIMITE_DO_INTERPRETADOR` a `Entrada` anota o alerta
-`interpretacao_lenta` (o core não interrompe a chamada).
+`entregar` devolve a duração; a medida vai também a `evento.medida`, num `finally`, para que a
+interpretação que falha não perca a duração (issue #81). Acima de `TEMPO_LIMITE_DO_INTERPRETADOR`
+a `Entrada` anota o alerta `interpretacao_lenta` (o core não interrompe a chamada).
 
 As funções da fila (`conversas_pendentes`, `envelopes_pendentes`, `ler_pendentes`,
 `registrar_leitura`, `devolver_a_fila`, `envelopes_ilegiveis`,
@@ -147,8 +148,14 @@ class Envelopes:
         chave = self._chaves(conta)
         exigir_chave_da_transacao(tx, chave)
         inicio = self._cronometro()
-        mensagem = self._interpretar(rota.origem, evento.corpo)
-        duracao = timedelta(seconds=self._cronometro() - inicio)
+        try:
+            mensagem = self._interpretar(rota.origem, evento.corpo)
+        finally:
+            # Também na falha (issue #81): a duração vai à medida do evento, que a `Entrada` lê
+            # depois de converter a `MensagemInvalida`. O `finally` não levanta nem troca a
+            # exceção, que sai como o `blindar` a deixou (sem cadeia).
+            duracao = timedelta(seconds=self._cronometro() - inicio)
+            evento.medida.registrar(duracao)
         if mensagem is None:
             return duracao
         ident = novo_id()

@@ -222,12 +222,35 @@ class LimitesDaEntrada:
             _duracao_positiva(nome, getattr(self, nome))
 
 
+class MedidaDaInterpretacao:
+    """Duração da interpretação de um evento, anotada pelo `entregar` mesmo quando ela falha.
+
+    Um objeto por evento, criado pela `Entrada` (issue #81): a `MensagemInvalida` do contrato não
+    leva a duração, e uma interpretação lenta que falha entre `TEMPO_LIMITE_DO_INTERPRETADOR` e o
+    teto da entrega se perderia. Guarda só a duração: nem corpo, nem campo, nem mensagem de erro.
+    Valor fora de `timedelta` não negativo é ignorado.
+    """
+
+    __slots__ = ("duracao",)
+
+    def __init__(self) -> None:
+        self.duracao: timedelta | None = None
+
+    def registrar(self, duracao: object) -> None:
+        if type(duracao) is timedelta and duracao >= timedelta(0):
+            self.duracao = duracao
+
+    def __repr__(self) -> str:
+        return f"MedidaDaInterpretacao(duracao={self.duracao!r})"
+
+
 @dataclass(frozen=True, repr=False)
 class EventoAdmitido:
     """O evento que segue pela admissão normal da conta (o envelope da C0.6).
 
     `recebido_em` é o da primeira chegada (UTC); `atrasado` diz que passou do frescor e que o
-    turno não executa intenção antiga (ADR-57).
+    turno não executa intenção antiga (ADR-57). `medida` recebe a duração da interpretação,
+    inclusive na falha (issue #81); fora da comparação.
     """
 
     rota: RotaResolvida
@@ -235,6 +258,7 @@ class EventoAdmitido:
     corpo: bytes
     recebido_em: datetime
     atrasado: bool
+    medida: MedidaDaInterpretacao = field(default_factory=MedidaDaInterpretacao, compare=False)
 
     def __repr__(self) -> str:
         return f"EventoAdmitido(atrasado={self.atrasado})"
@@ -250,6 +274,9 @@ class Preparado:
     combinação levanta `ValueError`. `janela` identifica a cota consumida (para devolvê-la se o
     backlog recusar); `None` no reprocesso, que não passa pela taxa da borda. `expira_em` é o prazo
     do item da quarentena no reprocesso (`gravar` confere de novo); `None` na borda.
+    `quarentena_id` é o id do item da quarentena que este reprocesso leva (issue #78): `gravar` o
+    devolve no `Admitida` ou `Duplicada`, e `apagar_da_quarentena` só apaga esse item; `None` na
+    borda.
     """
 
     conta: str
@@ -260,8 +287,11 @@ class Preparado:
     rota: RotaResolvida | None
     janela: int | None
     expira_em: datetime | None = None
+    quarentena_id: uuid.UUID | None = None
 
     def __post_init__(self) -> None:
+        if self.quarentena_id is not None and type(self.quarentena_id) is not uuid.UUID:
+            raise ValueError("quarentena_id precisa ser UUID ou None")
         if self.rota is not None:
             if self.conta != self.rota.tenant_id:
                 raise ValueError("a conta do preparado não é a da rota")
@@ -283,20 +313,28 @@ class QuarentenaVencida(Exception):
 
 
 class ReprocessoNaoConfirmado(Exception):
-    """`apagar_da_quarentena` recebeu resultado de reprocesso sem ACK de admissão: a cópia fica."""
+    """`apagar_da_quarentena` recebeu resultado sem ACK ou de outro item: a cópia fica."""
 
 
 @dataclass(frozen=True)
 class Admitida:
-    """Evento gravado e entregue à admissão normal da conta; ACK depois do commit."""
+    """Evento gravado e entregue à admissão normal da conta; ACK depois do commit.
 
+    `quarentena_id` amarra o recibo ao item da quarentena reprocessado (issue #78); `None` na
+    entrada pela borda. Fora da comparação e do `repr`: o recibo da borda e o do reprocesso são o
+    mesmo resultado para quem responde ao provedor."""
+
+    quarentena_id: uuid.UUID | None = field(default=None, compare=False, repr=False)
     ack: ClassVar[bool] = True
 
 
 @dataclass(frozen=True)
 class Duplicada:
-    """Evento já durável (na conta ou na quarentena); ACK sem efeito novo."""
+    """Evento já durável (na conta ou na quarentena); ACK sem efeito novo.
 
+    `quarentena_id`: como em `Admitida`."""
+
+    quarentena_id: uuid.UUID | None = field(default=None, compare=False, repr=False)
     ack: ClassVar[bool] = True
 
 
