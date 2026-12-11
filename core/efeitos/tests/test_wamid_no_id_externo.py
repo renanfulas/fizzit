@@ -106,11 +106,12 @@ def test_regex_do_wamid_e_linear_em_200_mil_caracteres() -> None:
 
 
 class _DevolveWamid(ProvedorFalso):
-    """Transporte fora do contrato: devolve o WAMID no envio e na reconciliação."""
+    """Transporte fora do contrato: devolve o WAMID no envio; a leitura responde pelo roteiro."""
 
-    def __init__(self, real: str) -> None:
+    def __init__(self, real: str, leitura: str = "efetivado") -> None:
         super().__init__()
         self.real = real
+        self.leitura = leitura
 
     def executar(self, efeito: Any) -> str:
         super().executar(efeito)
@@ -120,7 +121,15 @@ class _DevolveWamid(ProvedorFalso):
         from core.efeitos.api import Reconciliacao, Reconciliado
 
         super().reconciliar(efeito)
+        if self.leitura == "nao_efetivado":
+            return Reconciliado(situacao=Reconciliacao.NAO_EFETIVADO)
         return Reconciliado(situacao=Reconciliacao.EFETIVADO, id_externo=self.real)
+
+
+def _sem_o_valor(real: str, textos: list[str]) -> None:
+    for texto in textos:
+        assert real not in texto
+        assert real[len(PREFIXO) :] not in texto
 
 
 @pytest.mark.banco
@@ -133,36 +142,74 @@ def test_wamid_do_provedor_nao_chega_ao_banco_ao_recibo_nem_a_situacao(
     c = cena(chaves, provedor=_DevolveWamid(real))
     feita = registrar(banco, chaves[A], A, destinatario=uuid4())
 
-    # Envio: o id devolvido é WAMID, recusado; o recibo (desfecho) sai sem ele.
+    # Envio: o efeito saiu; o id devolvido é WAMID, descartado; o recibo sai sem ele.
     [tentativa] = admitir(c.despachante, banco, A)
     desfecho = c.despachante.executar(tentativa)
-    assert desfecho.tipo is TipoDeDesfecho.DESCONHECIDO
-    assert desfecho.id_externo is None
+    assert desfecho.tipo is TipoDeDesfecho.ACEITO
+    assert desfecho.id_externo is None and desfecho.id_fora_do_contrato is True
     concluir(c.despachante, banco, A, tentativa, desfecho)
-    lida = situacao(banco, A, feita.operacao_id)
-    assert lida.estado == EstadoDaOperacao.DESCONHECIDA
-    assert lida.id_externo is None
-    assert motivos(c.alertas, feita.operacao_id) == ["resultado_desconhecido"]
+    final = situacao(banco, A, feita.operacao_id)
+    assert final.estado == EstadoDaOperacao.ACEITA
+    assert final.id_externo is None
+    assert motivos(c.alertas, feita.operacao_id) == ["id_externo_fora_do_contrato"]
+    _sem_o_valor(
+        real,
+        [
+            *linhas_de_efeitos(engine_admin),
+            repr(desfecho),
+            repr(final),
+            str(vars(final)),
+            repr(c.alertas),
+            str([vars(alerta) for alerta in c.alertas]),
+        ],
+    )
 
-    # Reconciliação: efetivado, mas o WAMID lido é descartado; nada é reenviado.
+
+@pytest.mark.banco
+def test_wamid_no_envio_nao_reenvia_mesmo_com_leitura_nao_efetivado(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    """M1 da revisão: tratar o WAMID como desconhecido abriria reenvio se a leitura dissesse
+    `NAO_EFETIVADO` depois da carência; o efeito já saiu e não pode sair de novo (critério 4)."""
+    from core.efeitos.api import EstadoDaOperacao
+
+    real = _wamid_real("HBgL" + "R" * 36)
+    c = cena(chaves, provedor=_DevolveWamid(real, leitura="nao_efetivado"))
+    feita = registrar(banco, chaves[A], A, destinatario=uuid4())
+    for _ in range(8):  # bem além da carência e da espera
+        ciclo(c.despachante, banco, A)
+        c.relogio.avancar(timedelta(seconds=30))
+    assert c.provedor.tipos(feita.operacao_id) == ["executar"]
+    assert c.provedor.executadas() == [feita.operacao_id]
+    final = situacao(banco, A, feita.operacao_id)
+    assert final.estado == EstadoDaOperacao.ACEITA and final.id_externo is None
+    assert motivos(c.alertas, feita.operacao_id) == ["id_externo_fora_do_contrato"]
+    _sem_o_valor(real, [*linhas_de_efeitos(engine_admin), repr(c.alertas)])
+
+
+@pytest.mark.banco
+def test_wamid_na_reconciliacao_fica_aceita_sem_id_e_alerta(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    from core.efeitos.api import EstadoDaOperacao
+
+    real = _wamid_real("HBgL" + "S" * 36)
+    provedor = _DevolveWamid(real)
+    c = cena(chaves, provedor=provedor)
+    feita = registrar(banco, chaves[A], A, destinatario=uuid4())
+    provedor.roteiro[feita.operacao_id] = ["timeout_enviado"]
+    ciclo(c.despachante, banco, A)
+    assert situacao(banco, A, feita.operacao_id).estado == EstadoDaOperacao.DESCONHECIDA
     c.relogio.avancar(timedelta(seconds=10))
     ciclo(c.despachante, banco, A)
     final = situacao(banco, A, feita.operacao_id)
     assert c.provedor.tipos(feita.operacao_id) == ["executar", "reconciliar"]
-    assert final.estado == EstadoDaOperacao.ACEITA
-    assert final.id_externo is None
-
-    textos = [
-        *linhas_de_efeitos(engine_admin),
-        repr(final),
-        str(vars(final)),
-        repr(lida),
-        repr(c.alertas),
-        str([vars(alerta) for alerta in c.alertas]),
+    assert final.estado == EstadoDaOperacao.ACEITA and final.id_externo is None
+    assert motivos(c.alertas, feita.operacao_id) == [
+        "resultado_desconhecido",
+        "id_externo_fora_do_contrato",
     ]
-    for texto in textos:
-        assert real not in texto
-        assert real[len(PREFIXO) :] not in texto
+    _sem_o_valor(real, [*linhas_de_efeitos(engine_admin), repr(c.alertas)])
 
 
 @pytest.mark.banco

@@ -88,6 +88,9 @@ class MotivoDoAlerta(StrEnum):
     RECUSAS_ESGOTADAS = "recusas_esgotadas"
     CHAVE_INDISPONIVEL = "chave_indisponivel"  # da conta, sem operação
     CONFERENTE_INDISPONIVEL = "conferente_indisponivel"
+    # O transporte devolveu id com WAMID real (issue #67, ADR-98): o efeito saiu e a operação fica
+    # `aceita` sem `id_externo`; o alerta não traz o valor.
+    ID_EXTERNO_FORA_DO_CONTRATO = "id_externo_fora_do_contrato"
     # Linha gravada com motivo fora deste catálogo (motivo renomeado num deploy, linha antiga):
     # entregue assim, sem derrubar a entrega das outras.
     MOTIVO_DESCONHECIDO = "motivo_desconhecido"
@@ -279,12 +282,15 @@ class Efeito:
 @dataclass(frozen=True)
 class Reconciliado:
     """Leitura do provedor. `id_externo` fora do contrato (inclusive WAMID real, issue #67) vira
-    `None` já na construção: o valor não fica no objeto."""
+    `None` já na construção: o valor não fica no objeto. `id_fora_do_contrato` marca que veio um
+    WAMID (calculado, não recebido)."""
 
     situacao: Reconciliacao
     id_externo: str | None = field(default=None, repr=False)
+    id_fora_do_contrato: bool = field(default=False, init=False)
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "id_fora_do_contrato", contem_wamid(self.id_externo))
         object.__setattr__(self, "id_externo", id_externo_valido(self.id_externo))
 
 
@@ -358,14 +364,21 @@ class Tentativa:
 class Desfecho:
     """Resultado da rede, reduzido a tipo e código curto; nunca a mensagem do provedor.
 
-    `id_externo` fora do contrato (inclusive WAMID real, issue #67) vira `None` na construção."""
+    `id_externo` fora do contrato (inclusive WAMID real, issue #67) vira `None` na construção.
+    `id_fora_do_contrato` diz que o provedor devolveu um WAMID: o efeito saiu, o id não se guarda
+    e sai o alerta `id_externo_fora_do_contrato`. Também é ligado se `id_externo` trouxer WAMID.
+    """
 
     tipo: TipoDeDesfecho
     id_externo: str | None = field(default=None, repr=False)
     codigo: str | None = None
     definitivo: bool = False
+    id_fora_do_contrato: bool = False
 
     def __post_init__(self) -> None:
+        if contem_wamid(self.id_externo):
+            object.__setattr__(self, "id_fora_do_contrato", True)
+        object.__setattr__(self, "id_fora_do_contrato", self.id_fora_do_contrato is True)
         object.__setattr__(self, "id_externo", id_externo_valido(self.id_externo))
 
 
@@ -437,6 +450,11 @@ depois de `wamid.` (`wamid.ficticio-0001`) e o id numérico do Chatwoot não cas
 def tem_forma_de_wamid(valor: str) -> bool:
     """O texto contém um WAMID real? Só a resposta; o valor nunca entra em exceção nem log."""
     return WAMID_REAL.search(valor) is not None
+
+
+def contem_wamid(valor: object) -> bool:
+    """`valor` é texto com WAMID real, de qualquer tamanho (issue #67)? Só a resposta."""
+    return type(valor) is str and tem_forma_de_wamid(valor)
 
 
 def id_externo_valido(valor: object) -> str | None:

@@ -64,6 +64,7 @@ from core.efeitos.dominio.modelos import (
     Tentativa,
     TipoDeDesfecho,
     codigo_seguro,
+    contem_wamid,
     id_externo_valido,
 )
 from core.efeitos.infra import alertas as alertas_duraveis
@@ -562,12 +563,17 @@ class Despachante:
             )
         except Exception:  # noqa: BLE001 - qualquer outra falha é resultado desconhecido
             return Desfecho(tipo=TipoDeDesfecho.DESCONHECIDO)
-        valido = id_externo_valido(id_externo)
+        fora_do_contrato = contem_wamid(id_externo)
+        valido = None if fora_do_contrato else id_externo_valido(id_externo)
         del id_externo  # recusado (WAMID real, issue #67), o valor não fica no quadro
+        if fora_do_contrato:
+            # O transporte confirmou o envio, mas devolveu um WAMID (ADR-98): o efeito saiu e
+            # não se repete. Tratar como desconhecido abriria reenvio se a leitura dissesse
+            # `NAO_EFETIVADO` depois da carência (critério 4). Fica `aceita` sem o id, com alerta.
+            return Desfecho(tipo=TipoDeDesfecho.ACEITO, id_fora_do_contrato=True)
         if valido is None:
-            # Voltou sem um id utilizável, ou com um WAMID real que não pode ser guardado nem
-            # devolvido (ADR-98): não dá para confiar no que saiu; lê antes de repetir, com o
-            # alerta `resultado_desconhecido`, que não traz o valor.
+            # Voltou sem um id utilizável (vazio ou longo demais): não dá para saber o que saiu;
+            # lê antes de repetir, com o alerta `resultado_desconhecido`.
             return Desfecho(tipo=TipoDeDesfecho.DESCONHECIDO)
         return Desfecho(tipo=TipoDeDesfecho.ACEITO, id_externo=valido)
 
@@ -582,7 +588,9 @@ class Despachante:
             # Efetivado vale mesmo sem id utilizável: o efeito saiu e não se repete. Um WAMID
             # real lido aqui é descartado (issue #67): `aceita` fica sem `id_externo`.
             return Desfecho(
-                tipo=TipoDeDesfecho.EFETIVADO, id_externo=id_externo_valido(lido.id_externo)
+                tipo=TipoDeDesfecho.EFETIVADO,
+                id_externo=id_externo_valido(lido.id_externo),
+                id_fora_do_contrato=lido.id_fora_do_contrato is True,
             )
         if lido.situacao is Reconciliacao.NAO_EFETIVADO:
             return Desfecho(tipo=TipoDeDesfecho.NAO_EFETIVADO)
@@ -619,6 +627,7 @@ class Despachante:
         elif tentativa.modo is ModoDaTentativa.ENVIAR:
             if tipo is TipoDeDesfecho.ACEITO:
                 self._gravar(tx, linha, EstadoDaOperacao.ACEITA, id_externo=desfecho.id_externo)
+                self._alertar_id_fora(desfecho, conta, linha, alertas)
             elif tipo is TipoDeDesfecho.RECUSADO and desfecho.definitivo:
                 motivo = codigo_seguro(desfecho.codigo, "recusado")
                 self._gravar(tx, linha, EstadoDaOperacao.FALHOU, motivo=motivo)
@@ -639,6 +648,7 @@ class Despachante:
                 alertas.append(self._alerta(MotivoDoAlerta.RESULTADO_DESCONHECIDO, conta, linha))
         elif tipo is TipoDeDesfecho.EFETIVADO:
             self._gravar(tx, linha, EstadoDaOperacao.ACEITA, id_externo=desfecho.id_externo)
+            self._alertar_id_fora(desfecho, conta, linha, alertas)
         elif tipo is TipoDeDesfecho.NAO_EFETIVADO and (
             linha.carencia_ate is None or agora >= linha.carencia_ate
         ):
@@ -654,6 +664,13 @@ class Despachante:
                 prazo=linha.prazo_de_reconciliacao,
             )
         self._gravar_alertas(tx, alertas, agora)
+
+    def _alertar_id_fora(
+        self, desfecho: Desfecho, conta: str, linha: Any, alertas: list[Alerta]
+    ) -> None:
+        # Só o fato, nunca o valor: o id com WAMID já foi descartado no `Desfecho` (issue #67).
+        if desfecho.id_fora_do_contrato is True:
+            alertas.append(self._alerta(MotivoDoAlerta.ID_EXTERNO_FORA_DO_CONTRATO, conta, linha))
 
     def _tentar_de_novo(
         self,

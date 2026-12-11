@@ -80,8 +80,9 @@ resolve as chaves antes e entrega um mapa em memória.
 | Desfecho | Novo estado | Alerta |
 | --- | --- | --- |
 | Envio aceito, ou leitura `EFETIVADO` | `aceita`, com `id_externo` | — |
-| Envio aceito com id fora do contrato (vazio, longo demais ou WAMID real, issue #67) | `desconhecida`, como o tempo esgotado: lê antes de repetir | `resultado_desconhecido` |
-| Leitura `EFETIVADO` com WAMID real | `aceita`, sem `id_externo` (o valor é descartado) | — |
+| Envio aceito com id que contém WAMID real (issue #67) | `aceita`, sem `id_externo` (o valor é descartado): o efeito saiu e não se repete, nem com leitura `NAO_EFETIVADO` depois | `id_externo_fora_do_contrato` |
+| Envio aceito com id vazio ou acima de 512 caracteres | `desconhecida`, como o tempo esgotado: lê antes de repetir | `resultado_desconhecido` |
+| Leitura `EFETIVADO` com WAMID real | `aceita`, sem `id_externo` (o valor é descartado) | `id_externo_fora_do_contrato` |
 | Recusa definitiva | `falhou`, com motivo | `recusado` |
 | Recusa transitória | `pendente`, mesma chave, depois de `espera`; segura a fila | — |
 | Tentativa sem efeito número `maximo_de_recusas` (padrão 10), ou depois de `prazo_de_recusas` desde a primeira; contam a recusa transitória e a leitura `NAO_EFETIVADO` que devolveria a operação a pendente | `escalada`, motivo `recusas_esgotadas`; a fila segue | `recusas_esgotadas` |
@@ -149,7 +150,10 @@ base64 ou base64url, sem diferenciar maiúsculas (`WAMID_REAL`, a mesma regra da
 `tests/test_sem_dados_sensiveis.py`, sem exigir fronteira antes). A recusa vale no envio, na
 reconciliação, na construção de `Desfecho` e `Reconciliado`, na gravação e na leitura de
 `situacao` (linha antiga não devolve o valor); o valor recusado não é guardado nem citado em
-exceção, alerta ou span. Id sintético com menos de 24 caracteres depois de `wamid.` e id do Chatwoot
+exceção, alerta ou span. No envio e na leitura `EFETIVADO`, id com WAMID real deixa a operação
+`aceita` sem `id_externo`, com o alerta `id_externo_fora_do_contrato` (só o fato, nunca o valor):
+o efeito saiu, e tratá-lo como desconhecido abriria um reenvio se a leitura respondesse
+`NAO_EFETIVADO` depois da carência (critério 4; M1 da revisão de segurança). Id sintético com menos de 24 caracteres depois de `wamid.` e id do Chatwoot
 continuam válidos. A recusa fica no código e não num `CHECK` da coluna de propósito: o erro de
 violação do Postgres traz a linha inteira no `DETAIL`, e o WAMID iria parar na mensagem de erro. O módulo não loga; alertas só pelo `alertar` injetado, depois do commit, com id, motivo,
 conta, id da operação, ação e classe (os três últimos vazios no alerta da conta). `origem` e os textos de `precondicoes`
