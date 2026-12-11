@@ -7,10 +7,15 @@ antes de gravar; conversa, remetente, id da mensagem e mídias nunca passam (ADR
 da mensagem, id do evento e texto só entram cifrados com a chave da conta, com tabela, linha e
 campo no dado associado (ADR-11, ADR-98); o id do evento também pelo índice cego (issue #54).
 
-Qualquer exceção do interpretador do conector, e objeto fora do contrato, vira `MensagemInvalida`
-genérica levantada **fora** do `except`: nenhuma exceção da cadeia (`__cause__`, `__context__`)
-carrega o corpo ou o valor que a provocou (um `ValidationError` do Pydantic traz `input_value`;
-achado A4 do #69). A `Entrada` a transforma em `Recusada("interpretacao")` com alerta (A1).
+O interpretador é a porta `contracts.interpretacao.InterpretadorDeEvento` (v1). O core não confia
+que o conector usou `blindar`: aplica `blindar` ao `interpretar` recebido. Qualquer exceção do
+interpretador, e objeto fora do contrato, vira `MensagemInvalida` do contrato levantada **fora**
+do `except`: nenhuma exceção da cadeia (`__cause__`, `__context__`) carrega o corpo ou o valor que
+a provocou (um `ValidationError` do Pydantic traz `input_value`; achado A4 do #69). `MemoryError`
+passa (um novo, sem argumentos nem cadeia). A `Entrada` transforma `MensagemInvalida` em
+`Recusada("interpretacao")` com alerta (A1). A chamada é medida com `time.perf_counter` e
+`entregar` devolve a duração; acima de `TEMPO_LIMITE_DO_INTERPRETADOR` a `Entrada` anota o alerta
+`interpretacao_lenta` (o core não interrompe a chamada).
 
 As funções da fila (`conversas_pendentes`, `envelopes_pendentes`, `ler_pendentes`,
 `registrar_leitura`, `devolver_a_fila`, `envelopes_ilegiveis`,
@@ -20,15 +25,18 @@ As funções da fila (`conversas_pendentes`, `envelopes_pendentes`, `ler_pendent
 
 from __future__ import annotations
 
+import time
 import uuid
 from collections.abc import Callable, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import Connection
 
 from contracts.canal import CanalRef
+from contracts.interpretacao import InterpretadorDeEvento, MensagemRecebida, blindar
 from contracts.privacidade import redigir_cartoes
+from contracts.rotas import OrigemAutenticada
 from core.base.api import (
     ChaveDaConta,
     CifraIlegivel,
@@ -41,10 +49,7 @@ from core.base.api import (
 from core.entrada.dominio.mensagem import (
     CapturaPendente,
     Envelope,
-    InterpretadorDeEvento,
     LeituraDaFila,
-    MensagemInvalida,
-    MensagemRecebida,
     RefConversa,
 )
 from core.entrada.dominio.modelos import (
@@ -90,30 +95,15 @@ def _limite(valor: object) -> int:
     return valor
 
 
-def _interpretar(
-    interpretador: InterpretadorDeEvento, evento: EventoAdmitido
-) -> MensagemRecebida | None:
-    """Chama o interpretador; qualquer falha vira `MensagemInvalida` sem cadeia (A4)."""
-    falhou = False
-    mensagem: object = None
-    try:
-        mensagem = interpretador.interpretar(evento.rota.origem, evento.corpo)
-    except Exception:  # noqa: BLE001 - erro do conector não sobe com o corpo (ADR-85, ADR-98)
-        falhou = True
-    if falhou:
-        raise MensagemInvalida("o interpretador falhou")
-    if mensagem is None or type(mensagem) is MensagemRecebida:
-        return mensagem
-    raise MensagemInvalida("o interpretador devolveu objeto fora do contrato")
-
-
 class Envelopes:
     """Grava o envelope da conta. Não guarda conexão, engine nem trava entre chamadas.
 
     `chaves(conta)` devolve a chave da conta sem I/O (roda com a transação aberta): o `bootstrap/`
     resolve as chaves antes e entrega um dicionário em memória. `interpretador` é a porta do
-    conector (só CPU; ver `InterpretadorDeEvento`). `versoes_do_indice` é a mesma da `Entrada`
-    (o envelope grava o índice da versão de escrita).
+    conector (`contracts.interpretacao.InterpretadorDeEvento`, só CPU), chamada sempre por
+    `blindar`. `versoes_do_indice` é a mesma da `Entrada` (o envelope grava o índice da versão de
+    escrita). `cronometro` é relógio monotônico em segundos (padrão `time.perf_counter`), só para
+    medir a interpretação.
     """
 
     def __init__(
@@ -122,6 +112,7 @@ class Envelopes:
         chaves: Callable[[str], ChaveDaConta],
         interpretador: InterpretadorDeEvento,
         versoes_do_indice: VersoesDoIndice | None = None,
+        cronometro: Callable[[], float] = time.perf_counter,
     ) -> None:
         if not callable(getattr(interpretador, "interpretar", None)):
             raise TypeError("o interpretador precisa de interpretar")
@@ -129,18 +120,23 @@ class Envelopes:
         if type(versoes) is not VersoesDoIndice:
             raise TypeError("versoes_do_indice precisa ser VersoesDoIndice")
         self._chaves = chaves
-        self._interpretador = interpretador
+        # Defesa em profundidade: o conector deveria ter aplicado `blindar`, mas o core não confia.
+        self._interpretar: Callable[[OrigemAutenticada, bytes], MensagemRecebida | None] = blindar(
+            interpretador.interpretar
+        )
+        self._cronometro = cronometro
         self._versoes = versoes
 
     def __repr__(self) -> str:
         return "Envelopes()"
 
-    def entregar(self, tx: Connection, evento: EventoAdmitido) -> None:
+    def entregar(self, tx: Connection, evento: EventoAdmitido) -> timedelta:
         """Grava o envelope do evento admitido na transação recebida (ver o docstring do módulo).
 
-        Levanta `ContaDaTransacaoDivergente` se a transação não é da conta da rota e
-        `ChaveDeOutraConta` se a chave não é dela, antes de tocar nas tabelas;
-        `MensagemInvalida` se o interpretador falhou ou devolveu objeto fora do contrato.
+        Devolve a duração da chamada ao interpretador (só ela, sem o banco). Levanta
+        `ContaDaTransacaoDivergente` se a transação não é da conta da rota e `ChaveDeOutraConta`
+        se a chave não é dela, antes de tocar nas tabelas; `MensagemInvalida` (do contrato, sem
+        cadeia) se o interpretador falhou ou devolveu objeto fora do contrato.
         """
         if type(evento) is not EventoAdmitido:
             raise TypeError("evento precisa ser EventoAdmitido")
@@ -150,9 +146,11 @@ class Envelopes:
             raise ContaDaTransacaoDivergente("a transação não é da conta da rota")
         chave = self._chaves(conta)
         exigir_chave_da_transacao(tx, chave)
-        mensagem = _interpretar(self._interpretador, evento)
+        inicio = self._cronometro()
+        mensagem = self._interpretar(rota.origem, evento.corpo)
+        duracao = timedelta(seconds=self._cronometro() - inicio)
         if mensagem is None:
-            return
+            return duracao
         ident = novo_id()
         texto = None if mensagem.texto is None else redigir_cartoes(mensagem.texto)
         linha = repositorio.EnvelopeCifrado(
@@ -180,9 +178,10 @@ class Envelopes:
             atrasado=evento.atrasado,
         )
         if not repositorio.inserir(tx, conta, linha):
-            return  # o evento já tinha envelope: nada de novo, nem captura
+            return duracao  # o evento já tinha envelope: nada de novo, nem captura
         for posicao, midia in enumerate(mensagem.midias):
             repositorio.inserir_captura(tx, conta, novo_id(), ident, posicao, midia)
+        return duracao
 
 
 def _envelope(chave: ChaveDaConta, conta: str, linha: Any) -> Envelope:

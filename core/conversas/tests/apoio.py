@@ -26,6 +26,7 @@ from typing import Any
 from sqlalchemy import Engine, text
 
 from contracts.canal import CanalRef
+from contracts.interpretacao import MensagemRecebida
 from contracts.rotas import OrigemAutenticada, RotaResolvida
 from core.entrada.api import EventoAdmitido
 
@@ -181,11 +182,12 @@ def wamid_sintetico(sufixo: str) -> str:
 
 
 class InterpretadorFalso:
-    """O conector interpretando o corpo: aqui o corpo é `conversa|id_mensagem|texto`."""
+    """O conector interpretando o corpo: aqui o corpo é `conversa|id_mensagem|texto`; devolve a
+    `MensagemRecebida` do contrato `contracts.interpretacao` (v1)."""
 
-    def interpretar(self, origem: OrigemAutenticada, corpo: bytes) -> Any:
+    def interpretar(self, origem: OrigemAutenticada, corpo: bytes) -> MensagemRecebida:
         conversa, id_mensagem, texto = corpo.decode().split("|", 2)
-        return api("core.entrada.api").MensagemRecebida(
+        return MensagemRecebida(
             conversa=conversa,
             remetente="remetente-0001",
             id_mensagem=id_mensagem,

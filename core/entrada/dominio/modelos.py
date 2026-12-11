@@ -51,8 +51,9 @@ MotivoDeAlerta = Literal[
 id único por namespace falhou ou a origem reusa ids); o repetido não entra. `conteudo_divergente`:
 o cifrado da quarentena não abre ou não é da linha em que estava; o item não é reprocessado.
 `interpretacao`: o interpretador falhou (cliente sem resposta, critério 6). `interpretacao_lenta`:
-a entrega à conta (interpretador e gravação do envelope) passou de
-`LimitesDaEntrada.teto_da_interpretacao` com a transação aberta (A4).
+com a transação aberta, a chamada ao interpretador passou de
+`contracts.interpretacao.TEMPO_LIMITE_DO_INTERPRETADOR`, ou a entrega inteira à conta
+(interpretador e gravação do envelope) passou de `LimitesDaEntrada.teto_da_interpretacao` (A4).
 """
 
 _VERSAO_MAXIMA_DO_INDICE = 0xFFFF
@@ -191,7 +192,11 @@ class LimitesDaEntrada:
     - `frescor`: acima disso, o evento reprocessado entra marcado como atrasado.
     - `teto_da_interpretacao`: duração máxima esperada da entrega à conta (interpretador do
       conector e gravação do envelope, com a transação aberta); acima dela, alerta
-      `interpretacao_lenta` (A4). Não interrompe: tempo-limite real fica no kit do conector.
+      `interpretacao_lenta` (A4). A chamada ao interpretador sozinha é comparada com
+      `TEMPO_LIMITE_DO_INTERPRETADOR` (100 ms) pelas `Envelopes`. Nada interrompe a chamada.
+    - `tamanho_maximo` precisa ficar em até `contracts.interpretacao.TAMANHO_DE_REFERENCIA`
+      (256 KiB) na rota com interpretador, para o tempo-limite do conector valer; quem garante é
+      o `bootstrap/`.
     """
 
     tamanho_maximo: int

@@ -17,11 +17,15 @@ precisa sai em alertas agregados (`drenar_alertas`), sem corpo, credencial nem i
 Id do evento (issue #54, ADR-98): gravado cifrado com a chave da conta e deduplicado pelo índice
 cego em todas as versões vivas (`VersoesDoIndice`).
 
-Mensagem venenosa (achado A1 do #69): se o `entregar` levanta `MensagemInvalida` (o interpretador
-do conector falhou), o registro do evento e o envelope são desfeitos por ponto de salvamento
-(ADR-99), o resultado é `Recusada("interpretacao")` (nunca 200), a cota da origem fica consumida e
-sai o alerta agregado `interpretacao`, sem corpo nem id. A entrega é cronometrada; acima de
-`LimitesDaEntrada.teto_da_interpretacao` sai o alerta `interpretacao_lenta` (A4).
+Mensagem venenosa (achado A1 do #69): se o `entregar` levanta `MensagemInvalida` (do contrato
+`contracts.interpretacao`: o interpretador do conector falhou), o registro do evento e o envelope
+são desfeitos por ponto de salvamento (ADR-99), o resultado é `Recusada("interpretacao")` (nunca
+200), a cota da origem fica consumida e sai o alerta agregado `interpretacao`, sem corpo nem id
+(nem o `resumo_para_log` do erro: o alerta só conta). Outra exceção (`MemoryError`, erro de banco)
+sobe ao ponto de entrada. Interpretador lento (A4): sai o alerta `interpretacao_lenta` quando o
+`entregar` devolve a duração da interpretação acima de `TEMPO_LIMITE_DO_INTERPRETADOR` ou quando a
+entrega inteira (com o banco) passa de `LimitesDaEntrada.teto_da_interpretacao`; no máximo um
+alerta por evento.
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ from datetime import UTC, datetime, timedelta
 from pydantic import ValidationError
 from sqlalchemy import Connection
 
+from contracts.interpretacao import TEMPO_LIMITE_DO_INTERPRETADOR, MensagemInvalida
 from contracts.rotas import DiretorioDeRotas, OrigemAutenticada, RotaResolvida
 from core.base.api import (
     ChaveDaConta,
@@ -48,7 +53,6 @@ from core.entrada.dominio.envelope import (
     origem_conferida,
     resumo_do_corpo,
 )
-from core.entrada.dominio.mensagem import MensagemInvalida
 from core.entrada.dominio.modelos import (
     MAXIMO_CREDENCIAL,
     Admitida,
@@ -82,8 +86,10 @@ from core.entrada.servicos.quarentena import (
 
 __all__ = ["LOTE_DE_DESCARTE", "ContaDaTransacaoDivergente", "Entrada", "Entregar"]
 
-Entregar = Callable[[Connection, EventoAdmitido], None]
-"""O passo seguinte da admissão normal (o envelope da C0.6), na transação da conta da rota."""
+Entregar = Callable[[Connection, EventoAdmitido], timedelta | None]
+"""O passo seguinte da admissão normal (o envelope da C0.6), na transação da conta da rota.
+
+Devolve a duração da interpretação (comparada com `TEMPO_LIMITE_DO_INTERPRETADOR`) ou `None`."""
 
 # Nome do método de comando do cadastro de vínculos: o objeto que o tem não entra no core.
 _COMANDO_DO_CADASTRO = "vin" + "cular"
@@ -114,7 +120,7 @@ class Entrada:
     pseudo-conta da quarentena: cifra o id do evento e dá a chave do índice cego (ADR-98).
     `versoes_do_indice` lista as versões vivas do índice (a primeira é a de escrita); o
     `bootstrap/` passa a mesma às `Envelopes`. `cronometro` é relógio monotônico em segundos
-    (padrão `time.monotonic`), só para medir a entrega (A4).
+    (padrão `time.perf_counter`), só para medir a entrega (A4).
     """
 
     def __init__(
@@ -129,7 +135,7 @@ class Entrada:
         relogio: Callable[[], datetime],
         entregar: Entregar,
         versoes_do_indice: VersoesDoIndice | None = None,
-        cronometro: Callable[[], float] = time.monotonic,
+        cronometro: Callable[[], float] = time.perf_counter,
     ) -> None:
         if hasattr(diretorio, _COMANDO_DO_CADASTRO):
             raise TypeError("a entrada recebe só a porta de consulta das rotas, sem cadastro")
@@ -281,6 +287,7 @@ class Entrada:
             atrasado=self._agora() - preparado.recebido_em > self._limites.frescor,
         )
         invalida = False
+        lenta = False
         inicio = self._cronometro()
         try:
             # Ponto de salvamento (ADR-99): mensagem venenosa desfaz o registro do evento e o
@@ -299,13 +306,17 @@ class Entrada:
                 )
                 if anterior is not None:
                     return repetido(self._alertas, anterior, resumo, origem)
-                self._entregar(tx, evento)
+                interpretacao = self._entregar(tx, evento)
+                lenta = (
+                    type(interpretacao) is timedelta
+                    and interpretacao > TEMPO_LIMITE_DO_INTERPRETADOR
+                )
         except MensagemInvalida:
             # A exceção é descartada aqui, sem eco: o alerta é agregado, sem corpo nem id.
             invalida = True
         finally:
             duracao = self._cronometro() - inicio
-            if timedelta(seconds=duracao) > self._limites.teto_da_interpretacao:
+            if lenta or timedelta(seconds=duracao) > self._limites.teto_da_interpretacao:
                 self._alertas.anotar("interpretacao_lenta", origem)
         if invalida:
             # A cota da origem não é devolvida: a repetição da mensagem venenosa conta contra ela.
