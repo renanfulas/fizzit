@@ -91,8 +91,19 @@ letra, separadores invisíveis, e-mail com acento, idempotência) e o divisor (s
 (ex.: `12.ABC.345/01DE-35`) e o e-mail com parte local acima de 64 caracteres foram fechados depois
 (issue #20, itens 1 e 3); a revisão de segurança do PR #26 restringiu o CNPJ alfanumérico pontuado
 à máscara canônica com verificador certo (sem falso positivo em palavra com hífen e dígitos),
-fez o e-mail absorver documento colado na parte local e fechou o CNPJ canônico colado a dígitos (o sem
-pontuação colado e o canônico depois de domínio de e-mail seguem como limites conhecidos, issue #28). Fica como
+fez o e-mail absorver documento colado na parte local e fechou o CNPJ canônico colado a dígitos.
+Depois (issues #20, item 6, e #28) a parte local passou a aceitar o `atext` da RFC 5322 (e-mail com
+apóstrofo sai inteiro), o CNPJ que começa dentro do domínio estende o `[email]`, o sem pontuação
+encostado em número ou depois de `/` e `_` é mascarado inteiro e o formato com espaços passou a
+valer. A revisão de segurança do PR #35 fechou mais três pontos: a sobra de um número cortado antes
+de um CNPJ continua mascarada mesmo com menos de oito dígitos; o CNPJ sem pontuação colado a palavra,
+a número, a outro CNPJ ou a trecho misto de um lado só leva a sequência alfanumérica inteira para
+`[cnpj]` (fail-closed, sem sobra parcial; basta um lado limpo, e só o misto dos dois lados, como no
+meio de um hash, fica visível); e um `@dominio` colado depois de um e-mail entra na mesma marca. A
+segunda revisão tirou o custo quadrático de sequência longa com números dentro (tabelas por
+sequência, consulta por busca binária). Id técnico em texto
+livre pode ser alterado (taxas no README de `conversas`) e deve ir em atributo estruturado (ADR-85).
+Fica como
 pendência da onda 3, em `conversas`, decidir se o saneamento
 desce de camada caso `kernel`, `efeitos` ou `observabilidade` precisem dele.
 

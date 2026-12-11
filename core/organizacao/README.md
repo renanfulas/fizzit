@@ -10,12 +10,13 @@ A conta não é tabela aqui: o diretório de contas é do plano de controle (ADR
 
 | Tabela | Colunas | Observação |
 | --- | --- | --- |
-| `core.organizacao_empresa` | `tenant_id`, `id`, `nome` | CNPJ e dado pessoal entram na C0.4b, com cifra |
+| `core.organizacao_empresa` | `tenant_id`, `id`, `nome` | CNPJ e razão social ainda não existem; entram em coluna própria, cifrada e com índice cego para o documento |
 | `core.organizacao_marca` | `tenant_id`, `id`, `nome` | O que o consumidor vê |
 | `core.organizacao_loja` | `tenant_id`, `id`, `empresa_id`, `nome`, `fuso` | Fuso IANA; horário e fuso vêm da loja |
 | `core.organizacao_local_estoque` | `tenant_id`, `id`, `nome` | |
 | `core.organizacao_loja_marca` | `tenant_id`, `loja_id`, `marca_id` | Relação N:N |
 | `core.organizacao_local_estoque_loja` | `tenant_id`, `local_estoque_id`, `loja_id` | Relação N:N |
+| `core.organizacao_credencial` | `tenant_id`, `id`, `tipo`, `empresa_id`, `marca_id`, `loja_id`, `segredo_cifrado`, `atualizada_em` | Migration `202612091000_claude_organizacao_credencial.sql`. Exatamente um dono (`CHECK num_nonnulls(...) = 1`), FKs compostas para empresa, marca e loja, uma vigente por `(tenant_id, tipo, dono)` (índices únicos parciais), segredo só cifrado (`bytea`, classe `sensivel`) |
 
 Chave `(tenant_id, id)` com UUIDv7, FKs compostas por `tenant_id` (uma linha não aponta para outra
 conta), índices começando por `tenant_id`, RLS forçada com a política de `core/base` e classe de
@@ -24,7 +25,8 @@ dado por coluna. `tenant_id` tem `CHECK` de formato (`^[a-z0-9-]{1,64}$`, migrat
 antes do banco. Detalhes da política em [`core/base/README.md`](../base/README.md).
 
 `nome` (empresa, marca, loja, local de estoque) é um rótulo interno escolhido pela loja, não dado
-cadastral. A razão social da empresa entra na C0.4b como coluna própria, cifrada (ADR-37).
+cadastral. A razão social e o CNPJ da empresa entram em tarefa futura, como colunas próprias e
+cifradas (ADR-37, ADR-95).
 
 ## Api (`core.organizacao.api`)
 
@@ -33,3 +35,31 @@ cadastral. A razão social da empresa entra na C0.4b como coluna própria, cifra
 função recebe a transação aberta pelo ponto de entrada (`core.base.api.transacao`) e nunca
 confirma nem desfaz (ADR-82). A conta é a da transação; não há parâmetro de conta. Fuso inválido
 levanta `FusoInvalido` antes do banco.
+
+## Credenciais no escopo dono (ADR-45, ADR-72, ADR-11)
+
+Credenciais de pagamento, canal e entrega (`TipoDeCredencial`) pertencem à empresa, à marca ou à
+loja, nunca à conta inteira. Escopos aceitos por tipo (`escopos_aceitos`, na ordem de procura):
+
+| Tipo | Escopos | Por quê |
+| --- | --- | --- |
+| `pagamento` | loja, empresa | O recebedor do Pix vem da empresa da loja que vendeu (ADR-45). A marca não tem empresa e se liga a lojas de empresas diferentes (N:N, ADR-19): pagamento na marca mandaria o Pix de uma loja para o recebedor de outra empresa. Recusado na `api` (`EscopoInvalido`) e no banco (`CHECK organizacao_credencial_pagamento_sem_marca`, migration `202612091020_claude_organizacao_credencial_pagamento.sql`). |
+| `canal` | loja, marca, empresa | O número do consumidor é um por marca, ou por loja com número próprio (ADR-72). |
+| `entrega` | loja, marca, empresa | |
+
+- `guardar_credencial(tx, chave, *, tipo, segredo, empresa_id=None, marca_id=None, loja_id=None)`:
+  exatamente um dono entre os escopos aceitos para o tipo; nenhum, mais de um ou escopo não aceito
+  (pagamento na marca) levanta `EscopoInvalido` antes do banco, segredo vazio
+  levanta `ValueError`. O segredo é cifrado na aplicação com a chave da conta
+  (`core.base.api.cifrar`), com tipo, escopo e dono no dado associado: o cifrado copiado para outro
+  dono não abre. Nenhum parâmetro de SQL leva o segredo em claro. Guardar de novo no mesmo
+  `(tipo, dono)` substitui o cifrado e devolve o mesmo id.
+- `resolver_credencial(tx, chave, *, tipo, loja_id, marca_id=None) -> CredencialResolvida`: procura
+  na loja que vende, depois na marca (só se informada e ligada à loja; marca solta é ignorada) e
+  depois na empresa da loja. Pagamento ignora a marca: só loja e empresa da loja. Não cai para outro tipo, outra
+  empresa nem a conta. Sem credencial, ou loja fora da conta da transação, levanta
+  `CredencialAusente`.
+- `CredencialResolvida` é imutável (`tipo`, `escopo`, `dono_id`, `segredo`); `repr` e `str` não
+  mostram o segredo.
+- Chave de outra conta levanta `core.base.api.ChaveDeOutraConta` antes de ler qualquer tabela.
+  Nada aqui loga.

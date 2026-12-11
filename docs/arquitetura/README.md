@@ -30,7 +30,7 @@ Toda mudança respeita estas regras. Cada uma tem a decisão de origem e uma ver
    não segura e não divide (ADR-09, ADR-25, ADR-63).
 7. Todo campo declara uma classe de dado; dado pessoal é cifrado com a chave da conta e nunca vai cru
    para log, trace ou evento de aprendizado. Busca por igualdade usa índice cego com chave por conta,
-   e número de cartão (Luhn) nunca é gravado nem logado (ADR-11, ADR-37, ADR-74, ADR-95).
+   e número de cartão (Luhn) nunca é gravado nem logado; o WAMID também é dado pessoal (ADR-11, ADR-37, ADR-74, ADR-95, ADR-98).
 8. O bot não fala enquanto um humano tem a conversa: a tomada e a admissão de envio usam a mesma
    versão de controle (ADR-54, ADR-58, ADR-66).
 9. O core não conhece segmento nem canal: nada de `if pack`, `if tenant` ou `if canal`; o core lê
@@ -84,7 +84,7 @@ flowchart TB
     db[(Postgres da célula<br/>dados das contas com RLS,<br/>entrada, filas e outbox)]
   end
   controle[(Plano de controle, código em controle/<br/>contas, células, vínculos de canal)]
-  quarentena[(Quarentena de entrada<br/>schema próprio, chave própria)]
+  quarentena[(Quarentena de entrada<br/>schema core, pseudo-conta da célula,<br/>chave própria)]
   objetos[(Armazenamento de objetos<br/>mídia cifrada, diário de exclusões,<br/>arquivo do log)]
   cofre[(Cofre<br/>chaves mestras e credenciais)]
   inbox[Chatwoot<br/>com Postgres e Redis próprios]
@@ -128,6 +128,38 @@ flowchart TB
   efeito exige tail sampling no coletor (ADR-85, ainda sem dono). O contexto do trace viaja gravado no envelope, na fila e na outbox, e é o id de
   correlação. Spans do agente e do modelo vão para o Langfuse, com conteúdo mascarado só quando a
   conta permite (ADR-06, ADR-85).
+  Regras de código do core para a observabilidade (detalhe movido de `core/AGENTS.md`; teste
+  em `core/observabilidade/tests/`):
+  - Instrumente só por `core.observabilidade.api.iniciar_span(nome, atributos)`, que entrega um
+    `SpanSeguro` (só `definir_atributo`, `definir_atributos` e `esta_gravando`); nunca o `Span` cru
+    do OpenTelemetry, `record_exception`, `add_event` nem `update_name`. Nome do span em
+    `[a-z0-9_.]`, sem dado do cliente (fora disso, `ValueError`).
+  - Atributo por lista de permissão: só chaves de `api.CHAVES_PERMITIDAS` (prefixo `fizzit.` e as
+    convenções do OTel listadas), cada uma com formato restrito; o resto é descartado. Texto de
+    domínio (canal, etapa, resultado, motivo, módulo, operação, provedor, modo, estado,
+    `gen_ai.operation.name`) só passa se estiver na lista fechada da chave em
+    `api.VALORES_PERMITIDOS`: valor novo entra lá, com teste. Id (`fizzit.*_id`) só como UUID
+    canônico em minúsculas, versão 4 ou 7 e variante RFC 4122. `fizzit.tenant` só no formato de id
+    de conta (`[a-z0-9]` em grupos separados por `-`, até 64); limite: não distingue `empresa-xxxx`
+    de nome de pessoa escrito como id, por isso o id de conta nunca pode ser nome de pessoa.
+    `fizzit.pack` e `fizzit.capacidade` estão fora até terem lista fechada. Números: inteiro ou
+    float com parte inteira de até 7 dígitos, status HTTP de 100 a 599, booleano. Chave nova entra
+    na lista com formato e teste.
+  - Defesa em profundidade: texto com `@` ou oito dígitos seguidos é mascarado, data inclusive
+    (pode ser nascimento: não ponha data em id, rota nem rótulo). Só há duas exceções: UUID v4/v7
+    em chave de id e, em `gen_ai.request.model`, o sufixo de data compacta do id de modelo
+    (`claude-sonnet-4-5-20250929`, ano 2020 ou depois). Exceção grava só o tipo; `GeneratorExit` e
+    `CancelledError` não marcam erro. Nem em `core/observabilidade/` o código de produção importa
+    `opentelemetry.sdk` ou `opentelemetry.exporter` (`test_fronteira_sdk.py`).
+  - SDK e exportador OTLP só em `bootstrap/observabilidade.py` (`configurar_observabilidade`),
+    ligados apenas com `OTEL_EXPORTER_OTLP_ENDPOINT` em `https` (http só em host local), sem
+    credencial na URL (segredo só por cabeçalho vindo do cofre, ADR-45) e sem espaço nem caractere
+    de controle (conferidos antes do `urlsplit`). O `ProcessadorSaneador` reaplica o filtro antes
+    do exportador e reconstrói o escopo de instrumentação só com nome e versão validados (sem
+    `schema_url` nem atributos) e o resource só com `service.name` validado. O resource é montado
+    explícito, nunca por `Resource.create`, que leria `OTEL_RESOURCE_ATTRIBUTES` e detectores do
+    ambiente. A amostragem na origem é só por razão; guardar sempre erros e turnos com efeito
+    (ADR-85) exige tail sampling no coletor. Langfuse segue desligado (ADR-94).
 
 ### 2.3 Mensagem de entrada até a resposta
 
@@ -164,7 +196,8 @@ sequenceDiagram
   P-->>E: status de entrega
 ```
 
-Sem conta conhecida ou com rota vencida, o envelope vai para a quarentena (ADR-57, ADR-71). Se o
+Sem conta conhecida ou com rota vencida, o envelope vai para a quarentena, no schema `core` sob a
+pseudo-conta reservada `quarentena-<celula>`, cifrado e com prazo curto (ADR-57, ADR-71, ADR-97). Se o
 modelo falhar, estiver lento ou o teto de gasto acabar, o turno segue por botões e listas (ADR-04).
 Durante o turno, o agente consulta tools só de leitura; conta, loja e crachá vêm do servidor, e
 todo ID que o modelo devolve é conferido contra esse escopo (ADR-86).
@@ -333,7 +366,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | Mandar mensagem à equipe da loja | `core/envio/`, por template e com dado mínimo; comando tem referência assinada e autorização atual, e aviso não libera preparo sozinho | ADR-62, ADR-72, ADR-73, ADR-74, ADR-90, ADR-91, ADR-92 |
 | Tratar handoff ou espera por humano | `core/conversas/`, tomada pela `api` de `core/envio/` | ADR-54, ADR-66 |
 | Receber webhook de um provedor | `core/entrada/` | ADR-02, ADR-55, ADR-71 |
-| Guardar dado pessoal | Classe de dado, cifra por conta, em `core/contatos/` quando for do consumidor; busca por igualdade por índice cego, cartão nunca gravado | ADR-11, ADR-37, ADR-95 |
+| Guardar dado pessoal | Classe de dado, cifra por conta, em `core/contatos/` quando for do consumidor; busca por igualdade por índice cego, cartão nunca gravado, WAMID cifrado e nunca cru em log | ADR-11, ADR-37, ADR-95, ADR-98 |
 | Decidir quem vê o quê | `core/autorizacao/` (`pode()`, `escopos_visiveis()`) | ADR-21, ADR-47 |
 | Mudar configuração ou dado operacional | `core/configuracao/` ou `core/catalogo/` | ADR-22, ADR-64 |
 | Criar tabela | `migrations/core/`, prefixo do módulo dono, RLS forçada, classe de dado | ADR-37, ADR-42, ADR-49, ADR-78 |
@@ -365,9 +398,14 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 Não construa em cima destes pontos antes de a decisão sair. Ao resolver um, troque o item pela
 decisão e pela ADR no mesmo PR.
 
+O dono do canal foi decidido pela ADR-96: Chatwoot é o transporte do piloto, sem espelhamento
+paralelo pela Meta e sem `HumanInbox`; a ADR-01 foi recusada e C0.14 não será executada. X0.4 e
+C0.9 seguem as condições da ADR-96, incluindo reconciliação após timeout e ensaios antes de
+produção. Um bloqueio residual sobre esses cartões aqui é inconsistência documental e precisa ser
+corrigido antes de a situação ser considerada liberada.
+
 | Ponto | Situação | Bloqueia |
 | --- | --- | --- |
-| Dono do canal | ADR-96 aceita (condicional): Chatwoot é o transporte; a ADR-01 foi recusada | `ChannelTransport` sobre o Chatwoot (X0.4) e integração (C0.9); `HumanInbox` e C0.14 não serão executados |
 | Licença | ADR-30 proposta | Tornar o repositório público |
 | Hospedagem do Langfuse | Adiada e desligada (ADR-94); decidir com custo, região e retenção antes de enviar conteúdo (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
 | Provedor do Postgres gerenciado | Requisitos na ADR-94 (PITR, Postgres 16); provedor, custo e restore medido são da pessoa que orienta | Primeiro provisionamento e ensaio de restore (C0.8) |
@@ -382,5 +420,15 @@ decisão e pela ADR no mesmo PR.
   agentes, preservando regras obrigatórias e decisões vigentes das dependências (ADR-93). Mantenha
   títulos e tabelas, e rode `python scripts/contexto.py --verificar` depois de mudar. Pacote sem
   regra obrigatória ou decisão requerida não libera execução; orçamento não permite truncá-las.
+- `python scripts/contexto.py --situacao <ID>` mostra bloqueios do cartão e inconsistências com os
+  pontos em aberto. `--github` acrescenta PRs relacionados como indícios; estados/títulos de PR
+  nunca declaram uma tarefa concluída nem liberam execução. O comando valida os tipos dos campos do
+  cartão e os cartões das dependências antes de aceitar seus estados canônicos; cartão inválido
+  permanece bloqueado com diagnóstico.
+- O registro canônico de dependências é `docs/equipes/estado-tarefas.yaml`. A equipe dona registra
+  `estado: concluida` ou `estado: dispensada` com evidências; sem entrada ou evidência, o semáforo
+  mantém a tarefa bloqueada. PRs e títulos não substituem esse registro. ADRs citadas diretamente
+  precisam estar aceitas; na seção 7, o cartão precisa aparecer na coluna Bloqueia e uma ADR
+  proposta na coluna Situação mantém o ponto aberto mesmo quando a linha também cita ADRs aceitas.
 - `tests/test_arquitetura.py` reprova seção obrigatória faltando, regra sem ADR, diagrama
   malformado, pasta de código ausente e caminho de módulo que não existe. Ele e os testes de módulos rodam sempre desde a R2 (ADR-87 cumprida).

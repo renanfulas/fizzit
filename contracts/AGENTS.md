@@ -17,3 +17,15 @@ mudanças; não edita.
 - Comandos autenticados declaram ação, conta, escopo, pedido, revisão, versão esperada e validade
   da referência (ADR-90, ADR-91). Resultado idempotente distingue recibo histórico de estado atual;
   repetição não se torna nova autorização. Os contratos concretos entram na fase correspondente.
+
+## Privacidade (`contracts.privacidade`, ADR-95, ADR-97)
+
+- Cartão é Luhn válido com comprimento da bandeira do prefixo (tabela IIN); `wa_id` brasileiro não
+  é mais redigido. `redigir_cartoes` só vale para campo de texto livre; nunca para id, telefone,
+  `wa_id` ou campo estruturado de payload.
+- Motivo: telefone estrangeiro de 13 dígitos começando por 4, `50`, `56`-`59` ou 6 (Visa ou
+  Maestro) e id numérico de 16 com prefixo de bandeira ainda passam cerca de 1 em 10 vezes, e
+  redigir o payload inteiro perderia o `from` desse cliente sem alerta (critério 6 do `AGENTS.md`).
+- Busca por telefone, e-mail ou documento usa `indice_cego` com chave por conta, nunca valor em
+  claro nem `LIKE`. O WAMID da Meta embute o telefone: inteiro só no banco (idempotência); em log,
+  trace e aprendizado entra só o índice cego, e fixture usa id sintético.

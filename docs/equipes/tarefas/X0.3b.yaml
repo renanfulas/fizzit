@@ -1,0 +1,161 @@
+id: X0.3b
+titulo: "Fechar achados de segurança do cassete HTTP"
+onda: 2
+equipe: codex
+agente: testador_contratos
+modelo: forte
+risco: alto
+depende_de: [X0.3a, C0.16]
+prompt: "`testador_contratos` · X0.3b · Fechar achados de segurança do cassete HTTP"
+pode_editar:
+  - connectors/_testing/
+  - docs/equipes/tarefas/
+  - docs/equipes/divisao-por-fase.md
+  - docs/equipes/plano-f0-corda.md
+adrs: [ADR-11, ADR-37, ADR-87, ADR-93, ADR-95]
+guia: []
+etapas:
+  - prioridade: P0
+    foco: credenciais funcionais
+    escopo:
+      - Redigir client_secret, refresh_token, pwd e passwd em form-urlencoded, atribuições compostas, JSON não parseável e multipart, encerrando parte apenas no boundary real.
+      - Substituir por marcador o valor de qualquer tipo JSON sob uma chave sensível, incluindo listas, objetos, números e booleanos.
+      - Preservar a redação de chaves sensíveis concatenadas em minúsculas (accessToken/authtoken/clientsecret/SECRETKEY).
+      - Redigir fragmentos compactos de PII em chaves juntas ou plurais (fullname, phonenumber, emails, customers, cookies, authorizations), preservando somente a allowlist de replay definida no cartão.
+      - Restringir `code` genérico a query de URL; preservar tipos não textuais e redigir códigos OAuth por chaves compostas.
+      - Comparar requisições registradas na mesma sessão por HMAC efêmero, sem persistir a impressão nem sua chave.
+      - Detectar tokens Meta EAA, Mercado Pago APP_USR-/TEST-, Google AIza, AWS ASIA, JWT com ou sem assinatura, xapp-, shpat_, npm_ e pypi-, inclusive prefixos colados a caractere de palavra.
+      - Tratar X-Auth, X-Session, X-Csrf, jwt, hmac, otp, pin, ticket, sessionId, ;jsessionid=, Cookie em texto, Digest response= e listas sob tokens sem redigir campos públicos que apenas contenham palavras parecidas.
+    testes_antes_do_codigo:
+      - test_form_urlencoded_redige_chaves_compostas_sem_vazar_valores
+      - test_redige_chaves_compostas_sem_separadores
+      - test_code_preserva_tipo_e_so_redige_contexto_oauth
+      - test_chave_sensivel_redige_valores_json_aninhados
+      - test_replay_hmac_da_sessao_nao_casa_requisicao_com_pii_diferente
+      - test_impressao_hmac_nao_e_persistida
+      - test_json_nao_parseavel_redige_atribuicoes_compostas
+      - test_multipart_redige_partes_com_nome_sensivel
+      - test_multipart_nao_encerra_parte_em_linha_com_prefixo_de_boundary
+      - test_prefixos_de_tokens_conhecidos_redigem_com_e_sem_limite_de_palavra
+      - test_chaves_incomuns_plural_e_cabecalhos_redigem_segredos
+      - test_chaves_pii_juntas_ou_no_plural_sao_redigidas
+      - test_chaves_pii_estruturadas_sao_redigidas_e_excecoes_de_replay_preservadas
+  - prioridade: P1
+    foco: PII em todas as strings e exceções explícitas de replay
+    escopo:
+      - Redigir e-mail e telefone em toda string e PII por chave estruturada compacta, composta ou plural.
+      - Preservar somente id, from, to, wa_id, idempotency_key, customer_id, recipient_type, token_type, error.code inteiro, template.name e language.code.
+      - Redigir profile.name e demais campos de PII estruturados; conforme ADR-95 integrada no PR #59 e complemento humano registrado no comentário do issue #25 em 2026-12-10, qualquer PAN detectado em escalar preservado para replay (incluindo from, to, customer_id e template.name) falha fechado sem eco.
+      - Manter a redação de credenciais em qualquer campo e por chave estruturada; nomes explícitos de campos de cartão são proibidos e continuam redigidos.
+      - Rejeitar em abrir(...) fixture previamente contaminada em vez de sanitizá-la silenciosamente.
+    testes_antes_do_codigo:
+      - test_documentos_estruturados_sao_redigidos_e_texto_livre_tambem
+      - test_telefone_em_payload_estruturado_e_redigido_salvo_excecao_de_replay
+      - test_wamid_estruturado_e_redigido
+      - test_campos_cep_data_usuario_ip_estruturados_sao_redigidos
+      - test_payload_estruturado_preserva_allowlist_e_redige_pii
+      - test_campo_de_cartao_proibido_e_redigido_pela_chave
+      - test_pan_em_qualquer_escalar_preservado_falha_fechado
+      - test_valores_legitimos_telefone_e_identificadores_nao_sao_classificados_como_pan
+      - test_registro_rejeita_pan_preservado_sem_reter_resposta
+  - prioridade: P1
+    foco: integridade de armazenamento e replay
+    escopo:
+      - Ao abrir fixture v1/v2 já gravada, rejeitar com erro seguro qualquer conteúdo que precisaria ser sanitizado, em vez de corrigi-lo silenciosamente em memória.
+      - Provar ausência de valores proibidos no objeto retido, JSON salvo, fixture aberta e resposta do replay.
+      - Preservar replay offline, consumo único, contexto e compatibilidade de fixtures limpas v1/v2.
+    testes_antes_do_codigo:
+      - test_abrir_rejeita_fixture_legada_com_segredo_sem_ecoar_valor
+      - test_ciclo_registrar_salvar_abrir_reproduzir_nao_retem_credenciais_ou_pii
+      - test_abrir_preserva_fixtures_v1_v2_limpas_e_replay_offline
+  - prioridade: P2
+    foco: codificações e representações encadeadas
+    escopo:
+      - Redigir JSON serializado mais de uma vez, JSON após prefixo de texto e conteúdo URL-encoded nos formatos aceitos pelo cassete.
+      - Definir explicitamente o limite para conteúdo arbitrário em Base64 no README; cobrir separadamente o identificador wamid conforme P1 sem assumir que todo Base64 pode ser decodificado com segurança.
+      - Evitar marcadores duplicados em URLs aninhadas e preservar texto adjacente.
+    testes_antes_do_codigo:
+      - test_json_duplamente_serializado_e_apos_prefixo_redige_segundo_nivel
+      - test_form_urlencoded_e_email_codificado_redigem_sem_corromper_texto_adjacente
+      - test_url_aninhada_nao_duplica_marcadores
+  - prioridade: P2
+    foco: desempenho em entrada hostil
+    escopo:
+      - Conter backtracking e varreduras quadráticas nas expressões novas e existentes usadas pelo saneamento.
+      - Medir cada família de padrão contra entradas adversariais de até 200 mil caracteres e estabelecer limites reproduzíveis no teste.
+    testes_antes_do_codigo:
+      - test_regex_de_email_termina_em_entrada_adversarial_de_200k
+      - test_redacao_de_portador_termina_em_entrada_adversarial_de_200k
+      - test_demais_padroes_novos_terminam_em_entrada_adversarial_de_200k
+      - test_familias_de_regex_e_json_hostil_terminam_em_200k
+      - test_familias_de_regex_terminam_em_1m
+  - prioridade: P2
+    foco: erros seguros e tipos de entrada
+    escopo:
+      - Não incluir caminho de URL, nome de chave, payload ou valor sensível em LookupError, TypeError ou erros de validação.
+      - Tratar autoridade/porta inválida com erro genérico sem ecoar o valor cru.
+      - Rejeitar no registro tipos que não pertençam ao domínio JSON, antes de reter estado, com erro estável e sem eco.
+      - JSON embutido fora do limite de tamanho ou que provoque ValueError/RecursionError falha fechado sem derrubar o gravador.
+      - Redigir todo segmento de caminho não vazio que não esteja na lista de rotas públicas/versões; preserve slugs conhecidos do kit e `v<dígitos>`. Segmentos dinâmicos distintos normalizam para o mesmo marcador.
+    testes_antes_do_codigo:
+      - test_erro_de_replay_nao_ecoa_caminho_ou_segredo_curto
+      - test_url_com_segredo_curto_no_caminho_nao_persiste_valor
+      - test_segmentos_dinamicos_das_urls_sao_normalizados
+      - test_segmentos_de_rota_e_versao_publicos_sao_preservados
+      - test_erro_de_sanitizacao_nao_ecoa_nome_de_chave_sensivel
+      - test_porta_invalida_nao_vaza_valor_ao_registrar
+      - test_registrar_rejeita_tipos_nao_json_sem_reter_valor
+      - test_json_patologico_falha_fechado_sem_excecao_ou_eco
+      - test_json_profundo_e_json_aninhado_em_string_falham_fechado
+      - test_json_embutido_acima_do_limite_de_tamanho_falha_fechado
+  - prioridade: P2
+    foco: falsos positivos e formatos de telefone
+    escopo:
+      - Preservar a allowlist de replay declarada no escopo P1; outros nomes que contêm fragmentos de PII, inclusive product_name e file_name, são redigidos.
+      - Cobrir o exemplo internacional sem mais (DDI 44, DDD 20 e local 7946/0000) e preservar o número nacional sintético (DDD 20, nono dígito 9 e blocos 1234/5678; DDD não alocado); não inferir política geral além desses casos.
+      - Redigir telefone internacional com até oito parênteses de fechamento excedentes após o DDD; preservar sufixos adjacentes de 5 e 12 dígitos que excedem a faixa do DDI. Letras Unicode e `_` continuam fronteira de palavra.
+      - Ao detectar PAN Luhn/IIN que começa dentro do prefixo do telefone e termina em dígitos adjacentes, redigir a união completa; um PAN integralmente adjacente continua sendo redigido pela varredura existente.
+      - Em sequência de 20 ou mais dígitos, um PAN Luhn/IIN válido que começa no telefone e cruza para a continuação prevalece sobre a classificação ambígua como ID; redigir a união. Sem PAN sobreposto válido, redigir o telefone e preservar a continuação.
+      - Preservar epoch, coordenadas, ids e valores longos sem classificação de PAN, telefone ou credencial.
+    testes_antes_do_codigo:
+      - test_chaves_de_negocio_nao_sao_redigidas_por_substring
+      - test_telefone_internacional_sem_mais_redige_apenas_formato_reconhecido
+      - test_numero_ambiguo_de_11_digitos_nao_e_classificado_como_celular
+      - test_epoch_coordenada_uuid_e_numero_sem_luhn_sao_preservados
+      - test_telefone_com_parenteses_excedentes_e_redigido
+      - test_telefone_com_oito_parenteses_excedentes_preserva_vizinho_separado
+      - test_telefone_com_oito_parenteses_excedentes_preserva_vizinho_adjacente
+      - test_telefone_ddi_1_preserva_sufixo_adjacente_acima_do_teto_de_digitos
+      - test_pan_no_sufixo_telefone_adjacente_ainda_e_redigido
+      - test_pan_luhn_sobreposto_ao_telefone_redige_uniao_completa
+      - test_telefone_com_letra_ou_underscore_adjacente_nao_e_reconhecido
+aceite:
+  - Todos os testes de aceite listados em etapas são adicionados e falham contra a implementação inicial antes de qualquer alteração de produção no kit.
+  - Cada família de credencial listada em P0 desaparece do objeto sanitizado, de cassetes salvas e de mensagens de erro; valores públicos de controle permanecem intactos.
+  - Credenciais e PII por chave continuam redigidas em qualquer estrutura; e-mails e telefones são redigidos em toda string, exceto nos campos da allowlist de replay.
+  - Fragmentos compactos de PII redigem chaves concatenadas ou plurais, respeitando primeiro a allowlist de replay explicitamente declarada.
+  - Segundo ADR-95 integrada no PR #59 e complemento humano registrado no comentário do issue #25 em 2026-12-10, PAN detectado pelo `contem_cartao` em qualquer escalar preservado para replay falha fechado com erro genérico, inclusive `from`, `to`, `customer_id`, `template.name` e demais campos da allowlist; valores limpos, telefones e IDs não classificados como PAN mantêm o comportamento de replay existente.
+  - >-
+    `abrir()` rejeita fixture v1/v2 contaminada sem persistir nem devolver o valor; fixtures limpas
+    v1/v2 continuam reproduzíveis sem rede.
+  - As codificações explicitamente suportadas são redigidas sem marcador repetido e sem consumir texto adjacente; README descreve a fronteira Base64.
+  - Cada padrão avaliado em entradas adversariais de 200 mil caracteres termina dentro do limite determinístico aprovado nos testes, sem timeout global ou crescimento quadrático observável.
+  - JSON patológico (número de 200 mil dígitos, nesting profundo ou mais de 1 milhão de caracteres) falha fechado sem exceção nem eco.
+  - Chaves e valores de negócio explicitamente preservados permanecem byte a byte iguais quando limpos; telefones só são redigidos em formatos aprovados pelos casos positivo e negativo.
+  - O ciclo registrar, salvar, abrir e reproduzir permanece offline, de consumo único e isolado por contexto; não mantém PAN/PII em texto livre nem credenciais, e preserva apenas valores estruturados sintéticos.
+  - Segmentos dinâmicos e segredos curtos de caminho são redigidos; rotas públicas da allowlist e versões `v<dígitos>` permanecem. IDs distintos no mesmo segmento geram a mesma URL sanitizada e podem colidir em replay.
+comandos:
+  - pytest connectors/_testing/tests/test_cassette.py -q
+  - pytest tests/test_sem_dados_sensiveis.py -q
+  - pytest -q
+  - ruff check connectors/_testing
+  - mypy --strict connectors/_testing
+  - lint-imports
+  - python scripts/check_docs.py --write
+  - python scripts/check_docs.py
+pare_se:
+  - Um caso exigir mudança em contracts/, core/ ou em outro domínio fora da propriedade Codex; abra pedido ao dono e preserve o limite do kit.
+  - "Um novo slug estático aparecer em cassettes: antes de usá-lo, confirme que é rota pública e acrescente-o à allowlist com teste; segmentos fora dela são tratados como dinâmicos."
+  - A equipe pedir ampliar a cobertura além dos exemplos GB com DDI 44, DDD 20 e blocos locais 7946/0000 e BR com DDD 20, nono dígito 9 e blocos 1234/5678; obtenha tabela de numeração aprovada e critérios antes de classificar outros números sem `+`.
+  - Cobrir Base64 arbitrário exigir decodificação genérica com falsos positivos ou retenção temporária do conteúdo bruto; limite-se ao formato de wamid e documente a fronteira.
+  - Uma otimização ampliar o escopo ou tornar o replay incompatível com fixtures v1/v2 limpas.

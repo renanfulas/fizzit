@@ -6,8 +6,8 @@ agente: dev-core
 modelo: forte
 risco: alto
 # Testes de aceite escritos antes pelo integrador na branch, falhando; revisor-seguranca antes do merge.
-# O contrato de rotas é publicado em contracts/ pelo arquiteto-contratos antes desta tarefa (ADR-81).
-depende_de: [C0.4a]
+# O contrato de rotas (contracts/rotas.py) é publicado pela C0.18 antes desta tarefa (ADR-81).
+depende_de: [C0.4a, C0.18]
 requer_decisoes_de: [C0.13]
 prompt: "`dev-core` · risco alto da onda 3 (C0.4b, C0.4c, C0.4d, C0.6)"
 anexos: ["### Regras comuns da onda 3"]
@@ -16,7 +16,7 @@ pode_editar:
   - core/entrada/
   - migrations/core/
 modulos: [entrada]
-adrs: [ADR-52, ADR-57, ADR-71, ADR-96]
+adrs: [ADR-52, ADR-57, ADR-71, ADR-96, ADR-97]
 guia: ["Ler rota de canal ou dado do plano de controle", "Receber webhook de um provedor", "Criar tabela", "Escrever teste que precisa de banco"]
 aceite:
   - controle/tests/test_diretorio.py::test_celula_unica_com_vinculos_fixos_resolve_a_conta_da_origem_autenticada
@@ -28,16 +28,51 @@ aceite:
   - core/entrada/tests/test_quarentena.py::test_reprocessar_volta_pela_admissao_normal_e_nao_duplica
   - core/entrada/tests/test_quarentena.py::test_prazo_vencido_descarta_com_registro_sem_conteudo
   - core/entrada/tests/test_quarentena.py::test_log_e_alerta_sem_payload_nem_credencial
+  # Revisão de segurança do PR #36 (C0.18): o diretório real roda os casos de contrato do fake,
+  # inclusive a comparação exata da origem (unicidade de (namespace, conexao) sem collation que
+  # ignore maiúsculas); vincular concorrente na mesma origem com canais diferentes, contra o
+  # Postgres, dá um sucesso e uma ReatribuicaoDesabilitada; e o core/entrada recebe só a visão de
+  # consulta (o objeto não tem vincular), porque a separação das portas no contrato é só de tipo.
+  # Decisão do integrador: a visão só de consulta é montada em core/entrada, que embrulha o objeto
+  # recebido e expõe só resolver; bootstrap/ não entra no pode_editar desta tarefa.
+  - controle/tests/test_diretorio.py::test_diretorio_passa_nos_casos_de_contrato_das_rotas
+  - controle/tests/test_diretorio.py::test_vincular_concorrente_na_mesma_origem_tem_um_so_sucesso_no_banco
+  - core/entrada/tests/test_quarentena.py::test_entrada_recebe_so_a_porta_de_consulta_sem_vincular
 comandos:
   - pytest -m banco -rs
   - pytest -q
   - ruff check . && ruff format --check . && mypy && lint-imports
   - python scripts/check_docs.py --write && python scripts/check_docs.py
+# Decisões do integrador (testes de aceite escritos, PR em rascunho):
+# 1. A quarentena fica no schema core com uma pseudo-conta reservada `quarentena-<celula>`: o diretório
+#    recusa vincular conta com o prefixo `quarentena-`, e a tabela segue a varredura de RLS e de classe de
+#    dado (sem exceção na varredura). Evento de conta desconhecida nunca ganha tenant de conta real.
+# 2. O DDL do controle fica em controle/ (`aplicar_esquema`), sem pasta de migration, na F0 com uma célula;
+#    ao surgir segundo papel ou banco do plano de controle, abrir tarefa para migrations/controle/ com dono
+#    declarado em equipes.yaml. O pare_se sobre pasta de migration não vale para este caso.
+# 3. A API não abre transação (ADR-82): o bootstrap/ abre uma por etapa e, ao reprocessar, a cópia da
+#    quarentena só é apagada depois que a admissão confirma.
+# 4. Decidido pela pessoa que orienta o projeto (ADR-97): o pagamento previsto é página hospedada com Apple Pay
+#    ou Google Wallet, e o cliente não digita cartão no chat. Por isso o corpo em quarentena fica cifrado
+#    (chave dedicada da pseudo-conta), com prazo curto e descarte sem conteúdo, e não é redigido ao
+#    reprocessar; a redação de texto livre da ADR-95 segue nos pontos de gravação do envelope, log e
+#    envio ao modelo, e o reprocesso passa pela admissão normal, que a aplica.
+# 5. Revisão de segurança do PR #44: o Autenticador devolve a origem e o id do evento cobertos pela
+#    credencial (EventoAutenticado), e só esse id deduplica; mesmo (namespace, id_evento) com conteúdo
+#    diferente dá alerta agregado `colisao`; item vencido não lista nem reprocessa sem o descarte rodar;
+#    Preparado só vai para a conta da rota; credencial acima de MAXIMO_CREDENCIAL é recusada antes de
+#    autenticar; cifrado ilegível ou de outra linha dá alerta `conteudo_divergente`; o diretório só
+#    atualiza a cópia local depois do commit. Fora desta tarefa (issue #46): cota e backlog por
+#    namespace com orçamento separado, descarte agendado, retenção, leitura auditada do operador,
+#    teto HTTP e GRANTs mínimos.
+# Nota de gatilho: core/entrada/servicos está dividido em admissao.py e quarentena.py dentro do módulo
+# entrada. Dividir em módulo próprio quando a quarentena ganhar retenção e leitura pelo operador, ou
+# quando um arquivo de serviço passar de ~500 linhas, o que vier primeiro.
 pare_se:
   - Os testes de aceite não estão na branch, falhando, antes de começar
-  - O contrato de rotas não está em main (abrir pedido de contrato ao arquiteto-contratos)
+  - O contrato de rotas da C0.18 (contracts/rotas.py) não está em main, ou falta nele o que um aceite exige (pedido de contrato ao arquiteto-contratos)
   - Recifrar com a chave da conta exigir a cifra da C0.4b antes de ela estar em main
-  - O banco e os papéis próprios do controle exigirem pasta de migration que ainda não existe
+  - O banco e os papéis próprios do controle exigirem pasta de migration além do DDL em controle/ (decisão 2 acima)
   - A deduplicação depender do id original da Meta (pergunta 1 do spike, não verificada; ADR-96)
   - Algum teste banco é pulado
   - A tarefa pedir validade de rota, troca de vínculo ou mais de uma célula (fora da F0)

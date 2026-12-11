@@ -22,10 +22,9 @@ O que verificar:
 3. Mudança incompatível veio como v2 ao lado de v1, com nota no CHANGELOG de contracts/.
 4. Rode a suíte de contrato de connectors/_testing/ contra o fake novo e cole o resultado.
 5. Os docs descrevem o código como ficou: rode python scripts/check_docs.py (o bloqueio no CI
-   está adiado, ADR-87) e confira mapa e guia regenerados, docs/decisoes.md e contracts/CHANGELOG.md
+   está ativo desde a R2, ADR-87 cumprida) e confira mapa e guia regenerados, docs/decisoes.md e contracts/CHANGELOG.md
    atualizados quando o contrato ou a decisão mudou.
-6. Nenhum conector, pack ou aprendizado existente quebra (rode FIZZIT_RODAR_ADIADOS=1 pytest em
-   connectors/, packs/ e learning/).
+6. Nenhum conector, pack ou aprendizado existente quebra (rode `pytest connectors/ packs/ learning/`).
 7. O bloco de passagem tem a linha "Ajuste de prompt sugerido"; se o agente errou algo que o prompt
    ou o guia deveriam ter evitado, diga qual linha mudar.
 

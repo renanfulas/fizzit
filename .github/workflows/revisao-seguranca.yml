@@ -1,0 +1,39 @@
+name: revisao-seguranca
+
+# Só leitura, sem segredos: usa o GITHUB_TOKEN de leitura para listar os comentários do PR.
+# Depois de comentar `revisao-seguranca: aprovado @ <sha>`, rode o job de novo ("Re-run jobs").
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  aprovacao-presa-ao-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Lista os comentários do PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh api --paginate
+          "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments"
+          --jq '.[] | {body, author_association}' > comentarios.jsonl
+      - name: Confere que nada sensível mudou depois da última aprovação
+        env:
+          ROTULOS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: >-
+          python scripts/revisao_seguranca.py
+          --base origin/${{ github.base_ref }}
+          --head ${{ github.event.pull_request.head.sha }}
+          --rotulos "$ROTULOS"
+          --comentarios comentarios.jsonl

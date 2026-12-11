@@ -1,40 +1,323 @@
 """Gravação sanitizada e replay offline de chamadas HTTP de conectores.
 
-Este módulo é para testes, nunca para o caminho de produção. O gravador remove campos pessoais e
-credenciais antes de manter uma resposta em memória ou no arquivo da fixture. O replay não faz
-conexões de rede e consome cada chamada gravada uma única vez.
+Este módulo é para testes, nunca para o caminho de produção. O gravador redige credenciais e PII
+conforme a chave e o conteúdo, com exceções escalares estritas para os campos necessários ao replay.
+Fixtures usam exclusivamente valores sintéticos. O replay não faz conexões de rede e consome cada
+chamada gravada uma única vez.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
+import contextvars
+import hashlib
+import hmac
 import json
+import math
 import re
-from dataclasses import asdict, dataclass
+import secrets
+import unicodedata
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 
-_CAMPOS_RESTRITOS = re.compile(
-    r"(?:authorization|cookie|token|secret|password|senha|email|e-mail|phone|telefone|"
-    r"api.?key|signature|credential|address|endereco|endereço|cpf|cnpj|name|nome|"
-    r"customer|cliente|recipient|recebedor)",
-    re.IGNORECASE,
+from contracts.privacidade import (
+    achar_cartoes,
+    contem_cartao,
+    parece_numero_de_cartao,
+    redigir_cartoes,
 )
-_EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
-_TELEFONE = re.compile(r"(?<!\w)(?:\+?\d[\d ().-]{7,}\d)(?!\w)")
+
+_SEGMENTOS_RESTRITOS = frozenset(
+    {
+        "authorization",
+        "cookie",
+        "token",
+        "secret",
+        "password",
+        "senha",
+        "card",
+        "pan",
+        "email",
+        "phone",
+        "telefone",
+        "api_key",
+        "key",
+        "signature",
+        "sig",
+        "credential",
+        "address",
+        "endereco",
+        "endereço",
+        "cpf",
+        "cnpj",
+        "name",
+        "nome",
+        "customer",
+        "cliente",
+        "recipient",
+        "recebedor",
+        "document",
+        "tax_id",
+        "cep",
+        "birth_date",
+        "username",
+        "ip",
+        "wamid",
+        "tokens",
+        "csrf",
+        "jwt",
+        "hmac",
+        "otp",
+        "pin",
+        "ticket",
+        "sessionid",
+        "jsessionid",
+    }
+)
+_CHAVES_URL_SENSIVEIS_EXATAS = frozenset(
+    {"sig", "code", "auth_code", "oauth_code", "authorization_code", "verification_code"}
+)
+_CHAVES_EXATAS_SENSIVEIS = frozenset(
+    {
+        "sig",
+        "auth_code",
+        "oauth_code",
+        "authorization_code",
+        "verification_code",
+        "pwd",
+        "passwd",
+        "pass",
+        "passphrase",
+        "cvv",
+        "cvc",
+        "security_code",
+    }
+)
+_FRAGMENTOS_DE_CHAVE_SENSIVEIS = (
+    "token",
+    "secret",
+    "password",
+    "senha",
+    "apikey",
+    "credential",
+    "signature",
+)
+_FRAGMENTOS_PII_DE_CHAVE = (
+    "name",
+    "nome",
+    "phone",
+    "telefone",
+    "email",
+    "address",
+    "endereco",
+    "cpf",
+    "cnpj",
+    "customer",
+    "cliente",
+    "recipient",
+    "cookie",
+    "authorization",
+        "recebedor",
+        "passcode",
+        "pass_code",
+)
+_CHAVES_RESTRITAS_EXATAS = frozenset(
+    {"x_auth", "x_session", "x_csrf", "session_id", "tax_id", "birth_date"}
+)
+_CHAVES_DE_NEGOCIO_PRESERVADAS = frozenset(
+    {"id", "from", "to", "wa_id", "idempotency_key", "customer_id", "recipient_type", "token_type"}
+)
+_CHAVES_PII_ESTRUTURADAS = frozenset(
+    {
+        "wamid",
+        "phone",
+        "telefone",
+        "email",
+        "name",
+        "nome",
+        "address",
+        "endereco",
+        "endereço",
+        "customer",
+        "recipient",
+        "document",
+        "tax_id",
+        "cpf",
+        "cnpj",
+        "cep",
+        "birth_date",
+        "username",
+        "ip",
+        "identification",
+        "number",
+    }
+)
+_CHAVES_TEXTO_LIVRE = frozenset(
+    {
+        "body",
+        "text",
+        "caption",
+        "message",
+        "mensagem",
+        "texto",
+        "content",
+        "description",
+        "details",
+        "note",
+        "notas",
+        "observacao",
+        "comment",
+        "title",
+        "summary",
+        "error_description",
+        "display_text",
+    }
+)
+_CHAVES_URL_ESTRUTURADAS = frozenset({"url", "location", "href"})
+_EMAIL = re.compile(r"\b[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})*\.[A-Za-z]{2,63}\b")
+_EMAIL_CODIFICADO = re.compile(
+    r"(?i)(?<![\w.+%-])[\w.+%-]{1,64}%(?:40|2[eE])"
+    r"[\w.%-]{1,253}(?:%2[eE]|\.)[A-Z]{2,63}(?![\w.-])"
+)
+_CPF_FORMATO = re.compile(r"(?<!\d)(?:\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})(?!\d)")
+_CNPJ_FORMATO = re.compile(r"(?<!\d)(?:\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}|\d{14})(?!\d)")
+_CEP_FORMATO = re.compile(r"(?<!\d)\d{5}-\d{3}(?!\d)")
+_IPV4 = re.compile(
+    r"(?<![\w.])(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
+    r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}(?![\w.])"
+)
+_TELEFONE_INTERNACIONAL = re.compile(
+    r"(?<![\w+])\+(?:[0-9][ .()-]{0,10}){6,14}[0-9]"
+    r"(?P<continuação>[0-9]*+)(?!\w)"
+)
+_TELEFONE = re.compile(
+    r"(?<!\w)(?:\+\d{10,15}|(?:\+\d{1,3}[ .-]?)?"
+    r"(?:\(?\d{2,3}\)?[ .-]?)\d{4,5}[ .-]\d{4})(?!\w)"
+)
+_TELEFONE_BR_COMPACTO = re.compile(r"(?<!\d)(?:55)?\d{10,11}(?!\d)")
+_TELEFONE_SEM_MAIS_ROTULADO = re.compile(
+    r"(?i)(?P<rotulo>\b(?:telefone|phone|telephone|ligue)(?:\s+de\s+exemplo)?\b\s*[:=]?\s*)"
+    r"(?P<numero>(?:\d{10,15}|\d{5}[ .-]\d{4}))(?!\d)"
+)
+# 67 Códigos Nacionais em uso segundo a tabela da Anatel (lista citada no README do kit).
+_DDDS_BR = frozenset(
+    {
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "21",
+        "22",
+        "24",
+        "27",
+        "28",
+        "31",
+        "32",
+        "33",
+        "34",
+        "35",
+        "37",
+        "38",
+        "41",
+        "42",
+        "43",
+        "44",
+        "45",
+        "46",
+        "47",
+        "48",
+        "49",
+        "51",
+        "53",
+        "54",
+        "55",
+        "61",
+        "62",
+        "63",
+        "64",
+        "65",
+        "66",
+        "67",
+        "68",
+        "69",
+        "71",
+        "73",
+        "74",
+        "75",
+        "77",
+        "79",
+        "81",
+        "82",
+        "83",
+        "84",
+        "85",
+        "86",
+        "87",
+        "88",
+        "89",
+        "91",
+        "92",
+        "93",
+        "94",
+        "95",
+        "96",
+        "97",
+        "98",
+        "99",
+    }
+)
 _PORTADOR = re.compile(
-    r"\b(?P<tipo>Bearer|Basic)(?P<espaco>\s+)[A-Za-z0-9._~+/=-]+",
+    r"\b(?P<tipo>Bearer|Basic)(?P<espaco>\s+)(?P<token>[A-Za-z0-9._~+/=-]+)",
     re.IGNORECASE,
 )
 _TOKENS_SECRET = re.compile(
-    r"\b(?:sk_(?:live|test)_|rk_(?:live|test)_|sk-proj-|sk-ant-api\d+-|whsec_|"
-    r"xox[baprs]-|gh[pousr]_|glpat-)[A-Za-z0-9_-]{8,}\b",
+    r"(?:sk_(?:live|test)_|rk_(?:live|test)_|sk-proj-|sk-ant-api\d+-|whsec_|"
+    r"xox[baprs]-|gh[pousr]_|glpat-|github_pat_|AKIA|sk-)[A-Za-z0-9_-]{4,}\b|"
+    r"EAA[A-Za-z0-9]{20,}\b|APP_USR-[A-Za-z0-9_-]{20,}\b|TEST-[A-Za-z0-9_-]{24,}\b|"
+    r"AIza[A-Za-z0-9_-]{20,}\b|ASIA[A-Z0-9]{12,}\b|xapp-[A-Za-z0-9_-]{12,}\b|"
+    r"shpat_[A-Za-z0-9_-]{12,}\b|npm_[A-Za-z0-9_-]{12,}\b|pypi-[A-Za-z0-9_-]{12,}\b|"
+    r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}"
+    r"(?:\.[A-Za-z0-9_-]{6,})?\b",
     re.IGNORECASE,
 )
-_CAMPOS_URL_RESTRITOS = re.compile(
-    r"(?:token|secret|password|senha|key|auth|signature|credential|email|phone|telefone|"
-    r"cpf|cnpj|address|name|contact|customer|cliente|recipient|recebedor|user|tenant|inbox)",
-    re.IGNORECASE,
+_WAMID = re.compile(r"(?i)(?<!\w)wamid\.[A-Za-z0-9._~+/\-]{8,}={0,2}")
+_WAMID_REAL_EM_CAMPO_PRESERVADO = re.compile(
+    r"(?i)(?<![A-Za-z0-9])wamid\.[A-Za-z0-9+/_=-]{24,}"
+)
+_SEGMENTOS_URL_RESTRITOS = frozenset({"auth", "contact", "user", "tenant", "inbox"})
+_SEGMENTOS_URL_PUBLICOS = frozenset(
+    {
+        ".",
+        "..",
+        "access_token",
+        "api",
+        "callback",
+        "contacts",
+        "direct",
+        "events",
+        "hook",
+        "inboxes",
+        "items",
+        "login",
+        "messages",
+        "orders",
+        "path",
+        "payments",
+        "receipts",
+        "redirect",
+        "reset",
+        "text",
+        "users",
+        "webhooks",
+    }
 )
 _PARAMETRO_SENSIVEL_EM_CAMINHO = re.compile(r"^(?P<chave>[^=:]+)(?P<separador>=|:)(?P<valor>.*)$")
 _SEGMENTO_OPACO = re.compile(
@@ -42,82 +325,739 @@ _SEGMENTO_OPACO = re.compile(
     re.IGNORECASE,
 )
 _URL_EM_TEXTO = re.compile(
-    r"https?://[^\s<>\"']+|(?<![\w:/])(?:\.\.?/|/)[^\s<>\"'?#]+"
+    r"\b[a-z][a-z0-9+.-]{1,31}://[^\s<>\"']+|(?<![\w:/])(?:\.\.?/|/)[^\s<>\"'?#]+"
     r"(?:\?[^\s<>\"'#]*)?",
     re.IGNORECASE,
 )
 _PONTUACAO_FINAL_URL = ".,;:!?)]}"
 _MARCADOR_URL = quote("<redigido>", safe="")
+_ATRIBUICAO_SENSIVEL = re.compile(
+    r"(?P<chave>(?<![A-Za-z0-9])(?:--)?[A-Za-z0-9_-]{0,48}?"
+    r"(?:auth[_-]?code|oauth[_-]?code|authorization[_-]?code|verification[_-]?code|"
+    r"access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|senha|"
+    r"passwd|passphrase|passcode|pass[_-]code|pass|pwd|api[_-]?key|key|authorization|"
+    r"credential|signature|sig|x[_-]?auth|x[_-]?session|x[_-]?csrf|session(?:[_-]?id)?|"
+    r"phpsessid|jsessionid|csrf(?:[_-]?token)?|jwt|hmac|otp|pin|ticket)"
+    r"(?![A-Za-z0-9_-]))(?P<sep>\s*[=:]\s*)"
+    r"(?P<aspas>[\"']?)(?P<valor>[^\s,;&\"']+)(?P=aspas)",
+    re.IGNORECASE,
+)
+_CABECALHO_AUTORIZACAO = re.compile(
+    r"(?i)(?P<prefix>(?<![A-Za-z0-9_-])Authorization\s*:\s*)"
+    r"(?:Bearer|Basic|Token|Bot|OAuth)\s+[^\s,;]+"
+)
+_PROPRIEDADE_JSON_SENSIVEL = re.compile(
+    r'(?P<chave>"(?:auth[_-]?code|oauth[_-]?code|authorization[_-]?code|verification[_-]?code|'
+    r"access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|"
+    r"senha|passwd|pwd|api[_-]?key|key|authorization|credential|signature|sig|jwt|hmac|otp|"
+    r'pin|ticket|session(?:[_-]?id)?|jsessionid|csrf(?:[_-]?token)?)"\s*:\s*)"(?P<valor>(?:\\.|[^"\\])*)"',
+    re.IGNORECASE,
+)
+_MULTIPART_DISPOSITION = re.compile(
+    r"content-disposition\s*:\s*form-data\b[^\r\n]{0,256}?\bname\s*=\s*"
+    r"(?:\"(?P<quoted>[^\"]{1,128})\"|(?P<bare>[^;\s]{1,128}))",
+    re.IGNORECASE,
+)
+_DIGEST_RESPONSE = re.compile(
+    r"(?i)(\bDigest\b[^\r\n]{0,256}?\bresponse\s*=\s*)"
+    r"(?:\"[^\"\r\n]*\"|[^\s,;\r\n]+)"
+)
+_CABECALHO_COOKIE = re.compile(r"(?im)(?P<prefix>\b(?:cookie|set-cookie)\s*:)\s*[^\r\n]*")
+_DISPOSICAO_FORM_DATA = re.compile(r"(?i)\A\s*content-disposition\s*:\s*form-data\b")
+_TAMANHO_MAXIMO_JSON_EMBUTIDO = 1_000_000
+_TAMANHO_MAXIMO_TEXTO = 200_000
+_TAMANHO_MAXIMO_CASSETE_COMPACTO = 1_000_000
+_TAMANHO_MAXIMO_CASSETE_ARQUIVO = 2_000_000
+_PROFUNDIDADE_MAXIMA_JSON = 64
+_MAXIMO_SEGMENTOS_URL = 512
+_MAXIMO_JSON_EMBUTIDO = 256
+_DIGITOS_TOTAIS_POR_DDI = {
+    "351": (12, 12),
+    "55": (12, 13),
+    "49": (8, 15),
+    "44": (12, 12),
+    "33": (11, 11),
+    "1": (11, 11),
+}
+_PROFUNDIDADE_URL_EMBUTIDA: contextvars.ContextVar[int] = contextvars.ContextVar(
+    "profundidade_url_embutida", default=0
+)
 
 
-def sanitizar(valor: Any, *, chave: str = "") -> Any:
-    """Redige dados sensíveis de uma estrutura JSON sem alterar tipos não textuais.
-
-    Campos com nomes sensíveis são substituídos por marcadores estáveis. Strings restantes passam
-    por filtros de e-mail e telefone; para conteúdo livre, use um marcador explícito no teste.
-    """
-    if chave and _CAMPOS_RESTRITOS.search(chave):
+def sanitizar(valor: Any, *, chave: str = "", pai_chave: str = "", _nivel: int = 0) -> Any:
+    """Redige por chave sensível e conteúdo; preserva somente exceções explícitas de replay."""
+    if _nivel > _PROFUNDIDADE_MAXIMA_JSON:
+        return "<redigido>"
+    if chave and _chave_de_credencial(chave):
         return "<redigido>"
     if isinstance(valor, dict):
-        return {str(k): sanitizar(v, chave=str(k)) for k, v in valor.items()}
+        _rejeitar_pan_em_campo_estruturado(valor)
+        resultado: dict[str, Any] = {}
+        for chave_filha, valor_filho in valor.items():
+            nome_original = str(chave_filha)
+            nome = _sanitizar_nome_chave(nome_original)
+            if nome in resultado:
+                raise ValueError("chaves do cassete colidem após sanitização")
+            if _excecao_replay(pai_chave, valor, nome_original):
+                if isinstance(valor_filho, (dict, list, tuple)):
+                    resultado[nome] = _sanitizar_valor(
+                        valor_filho,
+                        chave=nome_original,
+                        pai_chave=pai_chave,
+                        texto_livre=True,
+                        nivel=_nivel + 1,
+                    )
+                elif _escalar_replay(valor_filho):
+                    resultado[nome] = _sanitizar_escalar_replay(valor_filho)
+                else:
+                    raise TypeError("tipo não escalar inválido em campo preservado de replay")
+            elif (
+                pai_chave == "error" and _normalizar_chave(nome) == "code"
+            ) or _chave_de_credencial(nome_original):
+                resultado[nome] = "<redigido>"
+            else:
+                resultado[nome] = _sanitizar_valor(
+                    valor_filho,
+                    chave=nome_original,
+                    pai_chave=pai_chave,
+                    texto_livre=True,
+                    nivel=_nivel + 1,
+                )
+        return resultado
     if isinstance(valor, list):
-        return [sanitizar(item) for item in valor]
+        _rejeitar_pan_em_campo_estruturado(valor)
+        return [_sanitizar_valor(item, texto_livre=True, nivel=_nivel + 1) for item in valor]
     if isinstance(valor, tuple):
-        return [sanitizar(item) for item in valor]
+        _rejeitar_pan_em_campo_estruturado(valor)
+        return [_sanitizar_valor(item, texto_livre=True, nivel=_nivel + 1) for item in valor]
+    return _sanitizar_valor(valor, chave=chave, texto_livre=True)
+
+
+def _sanitizar_nome_chave(chave: str) -> str:
+    """Redige PII/credenciais embutidas no nome de uma chave sem ecoá-lo."""
+    return _sanitizar_texto(chave, texto_livre=True)
+
+
+def _chave_de_credencial(chave: str) -> bool:
+    """Classifica credenciais e PII em nomes de chave compactos ou compostos."""
+    normalizada = _normalizar_chave(chave)
+    if normalizada in _CHAVES_DE_NEGOCIO_PRESERVADAS:
+        return False
+    return (
+        _chave_restrita(chave)
+        or normalizada in _CHAVES_EXATAS_SENSIVEIS
+        or normalizada in _CHAVES_PII_ESTRUTURADAS
+    )
+
+
+def _excecao_replay(pai_chave: str, pai: dict[Any, Any], chave: str) -> bool:
+    normalizada = _normalizar_chave(chave)
+    if normalizada in _CHAVES_DE_NEGOCIO_PRESERVADAS:
+        return True
+    if normalizada == "code" and pai_chave == "error":
+        valor = pai.get(chave)
+        return isinstance(valor, int) and not isinstance(valor, bool)
+    if normalizada == "name" and pai_chave == "template":
+        return True
+    return normalizada == "code" and pai_chave == "language"
+
+
+def _escalar_replay(valor: Any) -> bool:
+    return (
+        valor is None
+        or isinstance(valor, str)
+        or (isinstance(valor, int) and not isinstance(valor, bool))
+    )
+
+
+def _sanitizar_escalar_replay(valor: Any) -> Any:
     if isinstance(valor, str):
-        texto = _URL_EM_TEXTO.sub(_sanitizar_url_embutida, valor)
-        texto = _PORTADOR.sub(lambda match: f"{match.group('tipo')} <redigido>", texto)
-        texto = _TOKENS_SECRET.sub("<redigido>", texto)
-        return _TELEFONE.sub("<redigido>", _EMAIL.sub("<redigido>", texto))
+        # Exceção de replay preserva a chave/campo, não dispensa a redação de PII textual.
+        # PAN continua fora desta passagem: ADR-95 não varre identificadores estruturados.
+        return _redigir_documentos(_sanitizar_texto(valor, texto_livre=False))
     return valor
+
+
+def _rejeitar_pan_em_campo_estruturado(
+    valor: Any,
+    *,
+    chave: str = "",
+    preservado_replay: bool = False,
+    nivel: int = 0,
+) -> None:
+    """Falha fechado para PANs estruturados e WAMIDs reais preservados.
+
+    PANs textuais são redigidos; campos estruturados com PAN falham fechado, inclusive
+    escalares preservados para replay. WAMID só é rejeitado nos escalares preservados, pois
+    os demais campos passam pela sanitização textual.
+    """
+    if nivel > _PROFUNDIDADE_MAXIMA_JSON:
+        return
+    normalizada = _normalizar_chave(chave)
+    if chave:
+        if normalizada in _CHAVES_TEXTO_LIVRE or normalizada in _CHAVES_URL_ESTRUTURADAS:
+            return
+        if (
+            _chave_de_credencial(chave)
+            and normalizada not in {"number", "identification"}
+            and not preservado_replay
+        ):
+            return
+    if isinstance(valor, dict):
+        for chave_filha, valor_filho in valor.items():
+            chave_filha_texto = str(chave_filha)
+            eh_escalar_preservado = _escalar_replay(valor_filho) and _excecao_replay(
+                chave, valor, chave_filha_texto
+            )
+            _rejeitar_pan_em_campo_estruturado(
+                valor_filho,
+                chave=chave_filha_texto,
+                preservado_replay=eh_escalar_preservado,
+                nivel=nivel + 1,
+            )
+        return
+    if isinstance(valor, (list, tuple)):
+        for item in valor:
+            _rejeitar_pan_em_campo_estruturado(item, nivel=nivel + 1)
+        return
+    if isinstance(valor, str) and contem_cartao(valor):
+        raise ValueError("cassete contém PAN em campo estruturado")
+    if (
+        isinstance(valor, str)
+        and preservado_replay
+        and _WAMID_REAL_EM_CAMPO_PRESERVADO.search(valor)
+    ):
+        raise ValueError("cassete contém WAMID real em campo preservado")
+    if (
+        isinstance(valor, int)
+        and not isinstance(valor, bool)
+        and valor >= 0
+        and parece_numero_de_cartao(str(valor))
+    ):
+        raise ValueError("cassete contém PAN em campo estruturado")
+
+
+def _sanitizar_valor(
+    valor: Any,
+    *,
+    chave: str = "",
+    pai_chave: str = "",
+    texto_livre: bool,
+    nivel: int = 0,
+) -> Any:
+    """Sanitiza um escalar segundo o campo que o contém, sem perder tipos públicos."""
+    if chave and _chave_de_credencial(chave):
+        return "<redigido>"
+    if isinstance(valor, dict):
+        return sanitizar(valor, pai_chave=chave, _nivel=nivel)
+    if isinstance(valor, (list, tuple)):
+        return [
+            _sanitizar_valor(
+                item, pai_chave=pai_chave, texto_livre=texto_livre, nivel=nivel + 1
+            )
+            for item in valor
+        ]
+    if isinstance(valor, str):
+        return _sanitizar_texto(valor, texto_livre=texto_livre)
+    if (
+        texto_livre
+        and isinstance(valor, int)
+        and not isinstance(valor, bool)
+        and valor >= 0
+        and parece_numero_de_cartao(str(valor))
+    ):
+        return "<redigido>"
+    return valor
+
+
+def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
+    """Redige credenciais, e-mails e telefones em qualquer string."""
+    if len(valor) >= _TAMANHO_MAXIMO_TEXTO:
+        return "<redigido>"
+    sufixos_telefone_protegidos: dict[str, str] = {}
+
+    def _substituir_telefone_internacional(encontro: re.Match[str]) -> str:
+        if texto_livre:
+            fim_pan = _fim_pan_sobreposto_ao_telefone(encontro.group(0))
+            candidato_com_sufixo = encontro.group(0)
+            if fim_pan is not None:
+                return "<redigido>" + candidato_com_sufixo[fim_pan:]
+        resultado = _redigir_telefone_internacional(encontro)
+        marcador = "<redigido>"
+        if not resultado.startswith(marcador):
+            return resultado
+        sufixo = resultado[len(marcador) :]
+        if not sufixo:
+            return resultado
+        aleatorio = secrets.token_hex(16)
+        token = "FZQ" + "".join(chr(ord("a") + int(item, 16)) for item in aleatorio) + "QZF"
+        sufixos_telefone_protegidos[token] = sufixo
+        return marcador + token
+
+    def _restaurar_sufixos_telefone(texto_sanitizado: str) -> str:
+        for token, sufixo in sufixos_telefone_protegidos.items():
+            texto_sanitizado = texto_sanitizado.replace(token, sufixo)
+        sufixos_telefone_protegidos.clear()
+        return texto_sanitizado
+
+    texto = _sanitizar_multipart(valor)
+    texto = _sanitizar_json_embutido(texto)
+    texto = _PORTADOR.sub(_sanitizar_portador, texto)
+    texto = _CABECALHO_AUTORIZACAO.sub(
+        lambda match: f"{match.group('prefix')}<redigido>", texto
+    )
+    texto = _CABECALHO_COOKIE.sub(lambda match: f"{match.group('prefix')} <redigido>", texto)
+    texto = _PROPRIEDADE_JSON_SENSIVEL.sub(
+        lambda match: f'{match.group("chave")}"<redigido>"', texto
+    )
+    texto = _DIGEST_RESPONSE.sub(r"\1<redigido>", texto)
+    texto = _TOKENS_SECRET.sub("<redigido>", texto)
+    texto = _URL_EM_TEXTO.sub(_sanitizar_url_embutida, texto)
+    texto = _ATRIBUICAO_SENSIVEL.sub(_sanitizar_atribuicao, texto)
+    texto = _EMAIL_CODIFICADO.sub("<redigido>", texto)
+    texto = _EMAIL.sub("<redigido>", texto)
+    texto = _TELEFONE_INTERNACIONAL.sub(_substituir_telefone_internacional, texto)
+    texto = _TELEFONE.sub("<redigido>", texto)
+    texto = _TELEFONE_BR_COMPACTO.sub(_redigir_telefone_br, texto)
+    texto = _TELEFONE_SEM_MAIS_ROTULADO.sub(r"\g<rotulo><redigido>", texto)
+    if texto_livre:
+        texto = _WAMID.sub("<redigido>", texto)
+        texto = _restaurar_sufixos_telefone(texto)
+        texto = redigir_cartoes(texto).replace("<cartao-redigido>", "<redigido>")
+        texto = _redigir_documentos(texto)
+        texto = _CEP_FORMATO.sub("<redigido>", texto)
+        texto = _IPV4.sub("<redigido>", texto)
+    return _restaurar_sufixos_telefone(texto)
+
+
+def _redigir_telefone_internacional(encontro: re.Match[str]) -> str:
+    """Redige telefones internacionais conhecidos sem engolir dígitos vizinhos."""
+    candidato = encontro.group(0)
+    digitos = re.sub(r"\D", "", candidato)
+    faixa = _faixa_telefone_por_ddi(digitos)
+    minimo, maximo = faixa
+    if len(digitos) < minimo:
+        return candidato
+    if len(digitos) <= maximo:
+        return "<redigido>"
+    vistos = 0
+    fim = 0
+    for indice, caractere in enumerate(candidato):
+        if caractere.isascii() and caractere.isdigit():
+            vistos += 1
+            if vistos == maximo:
+                fim = indice + 1
+                break
+    return "<redigido>" + candidato[fim:]
+
+
+def _faixa_telefone_por_ddi(digitos: str) -> tuple[int, int]:
+    return next(
+        (limites for ddi, limites in _DIGITOS_TOTAIS_POR_DDI.items() if digitos.startswith(ddi)),
+        (7, 15),
+    )
+
+
+def _fim_pan_sobreposto_ao_telefone(candidato: str) -> int | None:
+    """Retorna o fim do PAN que começa no telefone e avança sobre dígitos vizinhos."""
+    posicoes_digitos: list[int] = []
+    for indice, caractere in enumerate(candidato):
+        if caractere.isascii() and caractere.isdigit():
+            posicoes_digitos.append(indice)
+            if len(posicoes_digitos) == 34:
+                break
+    digitos = "".join(candidato[indice] for indice in posicoes_digitos)
+    corte_telefone = _faixa_telefone_por_ddi(digitos)[1]
+    for inicio in range(min(corte_telefone, len(digitos))):
+        trecho = digitos[inicio : inicio + 19]
+        for pan in achar_cartoes(trecho):
+            fim = inicio + pan.fim
+            if inicio < corte_telefone < fim:
+                return posicoes_digitos[fim - 1] + 1
+    return None
+
+
+def _sanitizar_json_embutido(texto: str, *, profundidade: int = 0) -> str:
+    """Sanitiza JSON inteiro, encapsulado ou precedido por texto dentro de uma string."""
+    if len(texto) > _TAMANHO_MAXIMO_JSON_EMBUTIDO or profundidade > 3:
+        return "<redigido>"
+    try:
+        documento = json.loads(texto)
+    except json.JSONDecodeError:
+        return _sanitizar_json_com_prefixo(texto)
+    except (TypeError, ValueError, RecursionError):
+        return "<redigido>"
+    if isinstance(documento, (dict, list)):
+        try:
+            return json.dumps(sanitizar(documento), ensure_ascii=False)
+        except (TypeError, ValueError, RecursionError):
+            return "<redigido>"
+    if isinstance(documento, str) and profundidade < 3:
+        interior = _sanitizar_json_embutido(documento, profundidade=profundidade + 1)
+        if interior != documento:
+            return json.dumps(interior, ensure_ascii=False)
+    return texto
+
+
+def _sanitizar_json_com_prefixo(texto: str) -> str:
+    """Sanitiza todos os objetos/arrays JSON encontrados no texto, com orçamento fixo."""
+    decodificador = json.JSONDecoder()
+    cursor = 0
+    tentativas = 0
+    partes: list[str] = []
+    while True:
+        candidatos = [pos for pos in (texto.find("{", cursor), texto.find("[", cursor)) if pos >= 0]
+        if not candidatos:
+            partes.append(texto[cursor:])
+            return "".join(partes)
+        inicio = min(candidatos)
+        tentativas += 1
+        if tentativas > _MAXIMO_JSON_EMBUTIDO:
+            return "<redigido>"
+        try:
+            documento, fim = decodificador.raw_decode(texto, inicio)
+        except json.JSONDecodeError as erro:
+            if erro.pos - inicio > 4096:
+                return "<redigido>"
+            cursor = inicio + 1
+            continue
+        except (TypeError, ValueError, RecursionError):
+            return "<redigido>"
+        if not isinstance(documento, (dict, list)):
+            cursor = inicio + 1
+            continue
+        try:
+            seguro = json.dumps(sanitizar(documento), ensure_ascii=False)
+        except (TypeError, ValueError, RecursionError):
+            return "<redigido>"
+        partes.extend((texto[cursor:inicio], seguro))
+        cursor = fim
+
+
+def _sanitizar_atribuicao(encontro: re.Match[str]) -> str:
+    """Redige atribuição sensível e deixa marcador já aplicado idempotente."""
+    if unquote(encontro.group("valor")) == "<redigido>":
+        return encontro.group(0)
+    return (
+        f"{encontro.group('chave')}{encontro.group('sep')}"
+        f"{encontro.group('aspas')}<redigido>{encontro.group('aspas')}"
+    )
+
+
+def _validar_json(valor: Any) -> None:
+    """Rejeita tipos fora de JSON sem incluir chaves ou valores na mensagem de erro."""
+    tamanho = [0]
+    _validar_json_nivel(valor, 0, tamanho)
+
+
+def _validar_json_nivel(valor: Any, nivel: int, tamanho: list[int]) -> None:
+    if nivel > _PROFUNDIDADE_MAXIMA_JSON:
+        raise ValueError("cassete excede a profundidade JSON permitida")
+    if valor is None:
+        _somar_tamanho_json(tamanho, 4)
+        return
+    if isinstance(valor, bool):
+        _somar_tamanho_json(tamanho, 5 if valor else 6)
+        return
+    if isinstance(valor, str):
+        _somar_tamanho_json(tamanho, len(valor.encode("utf-8")) + 2)
+        return
+    if isinstance(valor, int):
+        try:
+            tamanho_valor = len(str(valor))
+        except ValueError:
+            raise ValueError("cassete excede o tamanho permitido") from None
+        _somar_tamanho_json(tamanho, tamanho_valor)
+        return
+    if isinstance(valor, float):
+        if math.isfinite(valor):
+            _somar_tamanho_json(tamanho, 32)
+            return
+        raise TypeError("cassete aceita apenas valores JSON finitos")
+    if isinstance(valor, list):
+        _somar_tamanho_json(tamanho, 2 + max(0, len(valor) - 1))
+        for item in valor:
+            _validar_json_nivel(item, nivel + 1, tamanho)
+        return
+    if isinstance(valor, dict):
+        _somar_tamanho_json(tamanho, 2 + max(0, len(valor) - 1))
+        for chave, item in valor.items():
+            if not isinstance(chave, str):
+                raise TypeError("cassete aceita apenas chaves JSON textuais")
+            _somar_tamanho_json(tamanho, len(chave.encode("utf-8")) + 3)
+            _validar_json_nivel(item, nivel + 1, tamanho)
+        return
+    raise TypeError("cassete aceita apenas valores JSON")
+
+
+def _somar_tamanho_json(tamanho: list[int], adicional: int) -> None:
+    tamanho[0] += adicional
+    if tamanho[0] > _TAMANHO_MAXIMO_CASSETE_COMPACTO:
+        raise ValueError("cassete excede o tamanho permitido")
+
+
+def _tamanho_json_compacto(valor: Any) -> int:
+    """Conta bytes exatos do JSON compacto para limitar dados já sanitizados."""
+    return len(
+        json.dumps(valor, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
+            "utf-8"
+        )
+    )
+
+
+def _sanitizar_multipart(texto: str) -> str:
+    """Redige o conteúdo de partes form-data cujo nome identifica dado sensível."""
+    linhas = texto.splitlines(keepends=True)
+    boundary: str | None = None
+    if linhas:
+        primeira = linhas[0].rstrip("\r\n")
+        if primeira.startswith("--") and len(primeira) > 2 and not primeira.endswith("--"):
+            boundary = primeira
+    resultado: list[str] = []
+    indice = 0
+    while indice < len(linhas):
+        linha = linhas[indice]
+        disposicao = _MULTIPART_DISPOSITION.search(linha) if len(linha) <= 2048 else None
+        nome = (disposicao.group("quoted") or disposicao.group("bare")) if disposicao else None
+        cabecalho_malformado = disposicao is None and _DISPOSICAO_FORM_DATA.match(linha)
+        if not cabecalho_malformado and (not nome or not _chave_restrita(nome)):
+            resultado.append(linha)
+            indice += 1
+            continue
+
+        resultado.append(linha)
+        indice += 1
+        while indice < len(linhas) and linhas[indice].strip():
+            resultado.append(linhas[indice])
+            indice += 1
+        if indice < len(linhas):
+            resultado.append(linhas[indice])
+            indice += 1
+
+        terminador = ""
+        while indice < len(linhas):
+            linha_sem_quebra = linhas[indice].rstrip("\r\n")
+            if boundary is not None and linha_sem_quebra in {boundary, f"{boundary}--"}:
+                break
+            terminador = "\r\n" if linhas[indice].endswith("\r\n") else "\n"
+            indice += 1
+        resultado.append("<redigido>" + terminador)
+    return "".join(resultado)
+
+
+def _sanitizar_portador(encontro: re.Match[str]) -> str:
+    """Redige credenciais prováveis sem transformar palavras em inglês em token."""
+    token = encontro.group("token")
+    prefixo = encontro.string[max(0, encontro.start() - 40) : encontro.start()]
+    contexto_autorizacao = re.search(r"\bAuthorization\s+failed\s*:\s*$", prefixo, re.IGNORECASE)
+    basic_com_credenciais = False
+    if encontro.group("tipo").casefold() == "basic":
+        try:
+            basic_com_credenciais = b":" in base64.b64decode(token, validate=True)
+        except (ValueError, binascii.Error):
+            basic_com_credenciais = False
+    parece_credencial = (
+        len(token) >= 16
+        or any(not char.isalpha() for char in token)
+        or contexto_autorizacao is not None
+        or basic_com_credenciais
+    )
+    if parece_credencial:
+        return f"{encontro.group('tipo')}{encontro.group('espaco')}<redigido>"
+    return encontro.group(0)
+
+
+def _palavras_da_chave(chave: str) -> set[str]:
+    """Divide nomes snake_case, kebab-case e camelCase em palavras exatas."""
+    normalizada = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", chave)
+    return {palavra.casefold() for palavra in re.findall(r"[A-Za-zÀ-ÿ0-9]+", normalizada)}
+
+
+def _normalizar_chave(chave: str) -> str:
+    """Normaliza camelCase e separadores para comparar nomes sensíveis completos."""
+    com_separadores = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", chave)
+    return re.sub(r"[-\s]+", "_", com_separadores).casefold()
+
+
+def _chave_restrita(chave: str, *, incluir_pii_compacta: bool = True) -> bool:
+    palavras = _palavras_da_chave(chave)
+    normalizada = _normalizar_chave(chave)
+    compacta = "".join(
+        caractere
+        for caractere in unicodedata.normalize("NFKD", normalizada)
+        if caractere.isascii() and caractere.isalpha()
+    )
+    if normalizada in _CHAVES_DE_NEGOCIO_PRESERVADAS:
+        return False
+    return (
+        bool(palavras & _SEGMENTOS_RESTRITOS)
+        or compacta == "email"
+        or any(fragmento in compacta for fragmento in _FRAGMENTOS_DE_CHAVE_SENSIVEIS)
+        or (
+            incluir_pii_compacta
+            and any(fragmento in compacta for fragmento in _FRAGMENTOS_PII_DE_CHAVE)
+        )
+        or normalizada in _CHAVES_EXATAS_SENSIVEIS
+        or normalizada in _CHAVES_RESTRITAS_EXATAS
+    )
+
+
+def _chave_url_restrita(chave: str) -> bool:
+    normalizada = _normalizar_chave(chave)
+    palavras = _palavras_da_chave(chave)
+    return (
+        _chave_restrita(chave)
+        or normalizada in _CHAVES_URL_SENSIVEIS_EXATAS
+        or bool(palavras & _SEGMENTOS_URL_RESTRITOS)
+    )
+
+
+def _segmento_dinamico_url(segmento: str) -> bool:
+    """Classifica como dinâmico todo segmento fora da allowlist pública de rotas."""
+    normalizado = unquote(segmento).casefold()
+    return (
+        bool(normalizado)
+        and normalizado not in _SEGMENTOS_URL_PUBLICOS
+        and not re.fullmatch(r"v[0-9]+", normalizado)
+    )
 
 
 def _sanitizar_url_embutida(encontro: re.Match[str]) -> str:
     """Redige URL dentro de texto sem consumir a pontuação que a segue."""
     url_com_pontuacao = encontro.group(0)
+    if len(url_com_pontuacao) > _TAMANHO_MAXIMO_TEXTO:
+        return "<redigido>"
     url = url_com_pontuacao.rstrip(_PONTUACAO_FINAL_URL)
     pontuacao = url_com_pontuacao[len(url) :]
-    return sanitizar_url(url) + pontuacao
+    profundidade = _PROFUNDIDADE_URL_EMBUTIDA.get()
+    if profundidade >= 8:
+        return "<redigido>" + pontuacao
+    token = _PROFUNDIDADE_URL_EMBUTIDA.set(profundidade + 1)
+    try:
+        return sanitizar_url(url) + pontuacao
+    finally:
+        _PROFUNDIDADE_URL_EMBUTIDA.reset(token)
 
 
 def sanitizar_url(url: str) -> str:
     """Preserva dados públicos; redige PII e segredos em query e segmentos de caminho."""
-    partes = urlsplit(url)
-    hostname = partes.hostname or ""
+    if len(url) >= _TAMANHO_MAXIMO_TEXTO or _PROFUNDIDADE_URL_EMBUTIDA.get() > 8:
+        return "<redigido>"
+    try:
+        partes = urlsplit(url)
+        hostname = partes.hostname or ""
+        porta = partes.port
+    except ValueError:
+        raise ValueError("URL inválida para cassete") from None
     if ":" in hostname and not hostname.startswith("["):
         hostname = f"[{hostname}]"
-    if partes.port is not None:
-        hostname = f"{hostname}:{partes.port}"
+    if porta is not None:
+        hostname = f"{hostname}:{porta}"
     query = [
         (
-            chave,
-            "<redigido>" if _CAMPOS_URL_RESTRITOS.search(chave) else sanitizar(valor),
+            _sanitizar_nome_chave(chave),
+            "<redigido>" if _chave_url_restrita(chave) else sanitizar(valor),
         )
         for chave, valor in parse_qsl(partes.query, keep_blank_values=True)
     ]
+    if partes.path.count("/") > _MAXIMO_SEGMENTOS_URL:
+        return "<redigido>"
     segmentos = partes.path.split("/")
     caminho_seguro: list[str] = []
     redigir_proximo = False
     for segmento in segmentos:
         decodificado = unquote(segmento)
         parametro = _PARAMETRO_SENSIVEL_EM_CAMINHO.fullmatch(decodificado)
-        tem_pii = _EMAIL.search(decodificado) or _TELEFONE.search(decodificado)
+        tem_pii = (
+            _EMAIL.search(decodificado)
+            or _TELEFONE.search(decodificado)
+            or _tem_telefone_br(decodificado)
+            or contem_cartao(decodificado)
+        )
         e_opaco = bool(_SEGMENTO_OPACO.fullmatch(decodificado))
-        chave_sensivel = bool(_CAMPOS_URL_RESTRITOS.search(decodificado))
-        if redigir_proximo or tem_pii or e_opaco:
+        chave_sensivel = _chave_url_restrita(decodificado)
+        if redigir_proximo or tem_pii or e_opaco or _TOKENS_SECRET.search(decodificado):
             caminho_seguro.append(_MARCADOR_URL)
-            redigir_proximo = chave_sensivel
-        elif parametro is not None and _CAMPOS_URL_RESTRITOS.search(parametro.group("chave")):
+            redigir_proximo = False
+        elif parametro is not None and _chave_url_restrita(parametro.group("chave")):
             chave = quote(parametro.group("chave"), safe="")
             separador = quote(parametro.group("separador"), safe="")
             caminho_seguro.append(f"{chave}{separador}{_MARCADOR_URL}")
-        elif chave_sensivel:
+        elif not _segmento_dinamico_url(decodificado):
             caminho_seguro.append(segmento)
-            redigir_proximo = True
+            redigir_proximo = chave_sensivel
         else:
-            caminho_seguro.append(segmento)
+            caminho_seguro.append(_MARCADOR_URL)
     caminho = "/".join(caminho_seguro)
     return urlunsplit((partes.scheme, hostname, caminho, urlencode(query), ""))
+
+
+def _cpf_valido(candidato: str) -> bool:
+    digitos = re.sub(r"\D", "", candidato)
+    if len(digitos) != 11 or len(set(digitos)) == 1:
+        return False
+    soma_1 = sum(
+        int(digito) * peso for digito, peso in zip(digitos[:9], range(10, 1, -1), strict=True)
+    )
+    digito_1 = (soma_1 * 10 % 11) % 10
+    soma_2 = sum(
+        int(digito) * peso for digito, peso in zip(digitos[:10], range(11, 1, -1), strict=True)
+    )
+    digito_2 = (soma_2 * 10 % 11) % 10
+    return digitos[-2:] == f"{digito_1}{digito_2}"
+
+
+def _cnpj_valido(candidato: str) -> bool:
+    digitos = re.sub(r"\D", "", candidato)
+    if len(digitos) != 14 or len(set(digitos)) == 1:
+        return False
+    pesos_1 = (5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2)
+    soma_1 = sum(int(digito) * peso for digito, peso in zip(digitos[:12], pesos_1, strict=True))
+    digito_1 = 0 if soma_1 % 11 < 2 else 11 - soma_1 % 11
+    pesos_2 = (6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2)
+    soma_2 = sum(
+        int(digito) * peso
+        for digito, peso in zip(digitos[:12] + str(digito_1), pesos_2, strict=True)
+    )
+    digito_2 = 0 if soma_2 % 11 < 2 else 11 - soma_2 % 11
+    return digitos[-2:] == f"{digito_1}{digito_2}"
+
+
+def _telefone_br_compacto_valido(candidato: str) -> bool:
+    digitos = re.sub(r"\D", "", candidato)
+    if len(digitos) in {12, 13} and digitos.startswith("55"):
+        digitos = digitos[2:]
+    if len(digitos) not in {10, 11} or digitos[:2] not in _DDDS_BR:
+        return False
+    numero = digitos[2:]
+    return (len(numero) == 8 and numero[0] in "2345") or (len(numero) == 9 and numero[0] == "9")
+
+
+def _redigir_telefone_br(encontro: re.Match[str]) -> str:
+    """Redige telefone nacional compacto somente com DDD alocado e prefixo plausível."""
+    prefixo = encontro.string[max(0, encontro.start() - 24) : encontro.start()]
+    if re.search(r"(?i)(?:epoch|timestamp)\s*[=:]\s*$", prefixo):
+        return encontro.group(0)
+    return "<redigido>" if _telefone_br_compacto_valido(encontro.group(0)) else encontro.group(0)
+
+
+def _tem_telefone_br(texto: str) -> bool:
+    return any(
+        _telefone_br_compacto_valido(encontro.group(0))
+        for encontro in _TELEFONE_BR_COMPACTO.finditer(texto)
+    )
+
+
+def _redigir_documentos(texto: str) -> str:
+    """Redige CPF/CNPJ em texto somente quando seus dígitos verificadores são válidos."""
+    texto = _CPF_FORMATO.sub(
+        lambda encontro: "<redigido>" if _cpf_valido(encontro.group(0)) else encontro.group(0),
+        texto,
+    )
+    return _CNPJ_FORMATO.sub(
+        lambda encontro: "<redigido>" if _cnpj_valido(encontro.group(0)) else encontro.group(0),
+        texto,
+    )
 
 
 def _canonico(valor: Any) -> str:
@@ -143,16 +1083,49 @@ class CasseteHTTP:
     VERSAO = 2
 
     def __init__(self, respostas: list[RespostaGravada] | None = None) -> None:
-        self._respostas = list(respostas or [])
+        self._chave_hmac_sessao = secrets.token_bytes(32)
+        self._respostas: list[RespostaGravada] = []
+        self._tamanho_json = _tamanho_json_compacto({"versao": self.VERSAO, "respostas": []})
+        for resposta in respostas or []:
+            _validar_json(asdict(resposta))
+            segura = _sanitizar_resposta(resposta)
+            tamanho_item = _tamanho_json_compacto(asdict(segura))
+            proximo = self._tamanho_json + tamanho_item + bool(self._respostas)
+            if proximo > _TAMANHO_MAXIMO_CASSETE_COMPACTO:
+                raise ValueError("cassete excede o tamanho permitido")
+            self._respostas.append(segura)
+            self._tamanho_json = proximo
+        # Impressões só para requisições registradas nesta instância; nunca vão ao arquivo.
+        self._impressao_requisicoes: list[str | None] = [None] * len(self._respostas)
         self._consumidas: set[int] = set()
+
+    def _imprimir_requisicao(
+        self, *, contexto: str, metodo: str, url: str, corpo_requisicao: Any
+    ) -> str:
+        payload = json.dumps(
+            [contexto, metodo.upper(), url, corpo_requisicao],
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return hmac.new(self._chave_hmac_sessao, payload, hashlib.sha256).hexdigest()
 
     @classmethod
     def abrir(cls, caminho: Path) -> CasseteHTTP:
-        """Abre uma fixture JSON previamente sanitizada."""
+        """Abre apenas fixtures limpas; conteúdo legado que exige redação falha fechado."""
+        if caminho.stat().st_size > _TAMANHO_MAXIMO_CASSETE_ARQUIVO:
+            raise ValueError("cassete excede o tamanho permitido")
         documento = json.loads(caminho.read_text(encoding="utf-8"))
         if documento.get("versao") not in {1, cls.VERSAO}:
             raise ValueError("versão de cassete não suportada")
-        return cls([RespostaGravada(**item) for item in documento["respostas"]])
+        respostas: list[RespostaGravada] = []
+        for item in documento["respostas"]:
+            original = RespostaGravada(**item)
+            sanitizada = _sanitizar_resposta(original)
+            if sanitizada != original:
+                raise ValueError("cassete contém dados que exigem sanitização")
+            respostas.append(sanitizada)
+        return cls(respostas)
 
     def registrar(
         self,
@@ -167,27 +1140,42 @@ class CasseteHTTP:
     ) -> None:
         """Acrescenta uma resposta capturada do sandbox após sanitizar todo o conteúdo."""
         _validar_contexto(contexto)
-        cabecalhos_seguros = {
-            nome: "<redigido>" if _CAMPOS_RESTRITOS.search(nome) else str(valor)
-            for nome, valor in cabecalhos.items()
-        }
-        self._respostas.append(
-            RespostaGravada(
-                metodo=metodo.upper(),
-                url=sanitizar_url(url),
-                corpo_requisicao=sanitizar(corpo_requisicao),
-                status=status,
-                cabecalhos=sanitizar(cabecalhos_seguros),
-                corpo_resposta=sanitizar(corpo_resposta),
-                contexto=contexto,
-            )
+        original = RespostaGravada(
+            metodo=metodo,
+            url=url,
+            corpo_requisicao=corpo_requisicao,
+            status=status,
+            cabecalhos=cabecalhos,
+            corpo_resposta=corpo_resposta,
+            contexto=contexto,
         )
+        _validar_json(asdict(original))
+        impressao_requisicao = self._imprimir_requisicao(
+            contexto=contexto,
+            metodo=metodo,
+            url=url,
+            corpo_requisicao=corpo_requisicao,
+        )
+        segura = _sanitizar_resposta(original)
+        tamanho_item = _tamanho_json_compacto(asdict(segura))
+        proximo = self._tamanho_json + tamanho_item + bool(self._respostas)
+        if proximo > _TAMANHO_MAXIMO_CASSETE_COMPACTO:
+            raise ValueError("cassete excede o tamanho permitido")
+        self._respostas.append(segura)
+        self._tamanho_json = proximo
+        self._impressao_requisicoes.append(impressao_requisicao)
 
     def salvar(self, caminho: Path) -> None:
-        """Grava o cassete em JSON UTF-8. O conteúdo salvo já foi sanitizado no registro."""
+        """Sanitiza novamente e grava o cassete em JSON UTF-8."""
         caminho.parent.mkdir(parents=True, exist_ok=True)
-        documento = {"versao": self.VERSAO, "respostas": [asdict(item) for item in self._respostas]}
+        respostas_seguras = [_sanitizar_resposta(item) for item in self._respostas]
+        documento = {
+            "versao": self.VERSAO,
+            "respostas": [asdict(item) for item in respostas_seguras],
+        }
         texto = json.dumps(documento, ensure_ascii=False, indent=2) + "\n"
+        if len(texto.encode("utf-8")) > _TAMANHO_MAXIMO_CASSETE_ARQUIVO:
+            raise ValueError("cassete excede o tamanho permitido")
         caminho.write_text(texto, encoding="utf-8")
 
     def reproduzir(
@@ -201,6 +1189,12 @@ class CasseteHTTP:
             sanitizar_url(url),
             _canonico(sanitizar(corpo_requisicao)),
         )
+        impressao_alvo = self._imprimir_requisicao(
+            contexto=contexto,
+            metodo=metodo,
+            url=url,
+            corpo_requisicao=corpo_requisicao,
+        )
         for indice, resposta in enumerate(self._respostas):
             assinatura = (
                 resposta.contexto,
@@ -208,11 +1202,16 @@ class CasseteHTTP:
                 resposta.url,
                 _canonico(resposta.corpo_requisicao),
             )
-            if indice not in self._consumidas and assinatura == alvo:
+            impressao_gravada = self._impressao_requisicoes[indice]
+            corresponde = (
+                hmac.compare_digest(impressao_gravada, impressao_alvo)
+                if impressao_gravada is not None
+                else assinatura == alvo
+            )
+            if indice not in self._consumidas and corresponde:
                 self._consumidas.add(indice)
                 return resposta
-        rota = sanitizar_url(url)
-        raise LookupError(f"nenhuma resposta gravada disponível para {metodo.upper()} {rota}")
+        raise LookupError(f"nenhuma resposta gravada disponível para {metodo.upper()}")
 
     def verificar_consumidas(self) -> None:
         """Falha se o teste deixou respostas gravadas sem uso."""
@@ -228,9 +1227,33 @@ def _validar_contexto(contexto: str) -> None:
     ):
         raise ValueError("contexto deve ser um rótulo público simples de até 64 caracteres")
     if (
-        _CAMPOS_RESTRITOS.search(contexto)
+        _chave_restrita(contexto, incluir_pii_compacta=False)
         or _EMAIL.search(contexto)
         or _TELEFONE.search(contexto)
+        or _tem_telefone_br(contexto)
         or _SEGMENTO_OPACO.fullmatch(contexto)
     ):
         raise ValueError("contexto não pode conter PII nem termos de credencial")
+
+
+def _sanitizar_resposta(resposta: RespostaGravada) -> RespostaGravada:
+    """Sanitiza também respostas construídas diretamente ou lidas de cassete legado."""
+    _validar_contexto(resposta.contexto)
+    cabecalhos: dict[str, str] = {}
+    for nome, valor in resposta.cabecalhos.items():
+        nome_seguro = _sanitizar_nome_chave(nome)
+        if nome_seguro in cabecalhos:
+            raise ValueError("nomes de cabeçalho colidem após sanitização")
+        cabecalhos[nome_seguro] = (
+            "<redigido>"
+            if _chave_restrita(nome)
+            else _sanitizar_texto(str(valor), texto_livre=True)
+        )
+    return replace(
+        resposta,
+        metodo=resposta.metodo.upper(),
+        url=sanitizar_url(resposta.url),
+        corpo_requisicao=sanitizar(resposta.corpo_requisicao),
+        cabecalhos=cabecalhos,
+        corpo_resposta=sanitizar(resposta.corpo_resposta),
+    )

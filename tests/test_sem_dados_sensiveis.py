@@ -7,8 +7,11 @@ pessoa não quer ver no repo, um termo por linha.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 import subprocess
+import time
 import unicodedata
 from pathlib import Path
 
@@ -36,8 +39,17 @@ CARTOES_DE_TESTE_PUBLICADOS = frozenset(
 # Domínios reservados para exemplo (RFC 2606) podem aparecer em e-mails de exemplo.
 DOMINIOS_DE_EXEMPLO = ("example.com", "example.org", "example.net", "exemplo.com")
 
+# Telefones fictícios documentados que podem aparecer em fixtures e testes (só os dígitos contam):
+# BR 99999-0000 (qualquer DDD), NANP com central 555 (reservada para ficção), faixa 7946 0xxx do
+# Reino Unido (reservada pela Ofcom) e exemplos sequenciais de Portugal, Alemanha e França.
+TELEFONE_FICTICIO = re.compile(
+    r"55\d{2}999990000|1\d{3}555\d{4}|4420794600\d{2}|351912345678|4930123456|33612345678"
+)
+NOMES_DE_TELEFONE = ("wa_id/telefone BR compacto", "telefone internacional")
+
 PADROES: dict[str, re.Pattern[str]] = {
-    "e-mail": re.compile(r"[\w.+-]+@([\w-]+\.)+[a-z]{2,}", re.IGNORECASE),
+    # O lookbehind evita começar a busca no meio de uma palavra longa (seria quadrático).
+    "e-mail": re.compile(r"(?<![\w.+-])[\w.+-]+@([\w-]+\.)+[a-z]{2,}", re.IGNORECASE),
     "telefone BR": re.compile(r"(\+?55\s?)?\(?\b\d{2}\)?\s?9\d{4}[-\s]?\d{4}\b"),
     "CPF": re.compile(r"\b\d{3}\.\d{3}\.\d{3}-\d{2}\b"),
     "CNPJ": re.compile(r"\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b"),
@@ -45,12 +57,47 @@ PADROES: dict[str, re.Pattern[str]] = {
         r"\b(sk-[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}"
         r"|AKIA[0-9A-Z]{16}|xox[abpr]-[A-Za-z0-9-]{10,})"
     ),
+    # Formatos que um cassete HTTP costuma carregar (M7). Todos lineares: sem grupo aninhado
+    # ilimitado, para uma linha de 200 mil caracteres não travar o scanner.
+    "wa_id/telefone BR compacto": re.compile(r"(?<![\w+])\+?55[1-9]\d9\d{8}(?!\w)"),
+    "telefone internacional": re.compile(
+        r"(?<![\w+])\+(?:(?!55[1-9]\d9\d{8}(?!\w))[1-9]\d{9,14}(?!\d)"
+        r"|[1-9]\d{0,2}[ .-]\(?\d{1,5}\)?(?:[ .-]\d{2,6}){2,4}(?!\d))"
+    ),
+    "token da Meta (EAA)": re.compile(r"(?<![A-Za-z0-9])EAA[A-Za-z0-9]{20,}"),
+    "token do Mercado Pago (APP_USR)": re.compile(r"(?<![A-Za-z0-9_])APP_USR-[A-Za-z0-9-]{10,}"),
+    "chave Google (AIza)": re.compile(r"(?<![A-Za-z0-9_-])AIza[A-Za-z0-9_-]{35}"),
+    "JWT": re.compile(
+        r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}"
+    ),
+    "chave live de pagamento": re.compile(r"(?<![A-Za-z0-9_])[sp]k_live_[A-Za-z0-9]{10,}"),
+    "WAMID real": re.compile(r"(?<![A-Za-z0-9])wamid\.[A-Za-z0-9+/=_-]{24,}", re.IGNORECASE),
     "link privado de artefato": re.compile(r"claude\.ai/(code/)?artifact/", re.IGNORECASE),
     "caminho de máquina": re.compile(r"\b[A-Za-z]:[\\/]\w|/home/\w+/|/Users/\w+/"),
     "chave privada": re.compile(
         r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"
     ),
 }
+
+
+_WAMID = re.compile(r"(?<![A-Za-z0-9_])wamid\.([A-Za-z0-9+/_=-]{8,})")
+_DIGITOS_DE_TELEFONE = re.compile(r"(?<!\d)\d{10,15}(?!\d)")
+
+
+def wamids_com_telefone(linha: str) -> int:
+    """Conta WAMIDs cujo corpo em Base64 decodificado guarda de 10 a 15 dígitos (o telefone)."""
+    total = 0
+    for achado in _WAMID.finditer(linha):
+        corpo = achado.group(1).rstrip("=").replace("-", "+").replace("_", "/")
+        if len(corpo) % 4 == 1:
+            corpo = corpo[:-1]
+        try:
+            decodificado = base64.b64decode(corpo + "=" * (-len(corpo) % 4))
+        except (binascii.Error, ValueError):
+            continue
+        if _DIGITOS_DE_TELEFONE.search(decodificado.decode("latin-1")):
+            total += 1
+    return total
 
 
 def cartoes_no_texto(texto: str) -> list[tuple[int, str]]:
@@ -131,7 +178,15 @@ def achados(raiz: Path = RAIZ) -> list[str]:
                         and achado.group(0).lower().rsplit("@", 1)[1] in DOMINIOS_DE_EXEMPLO
                     ):
                         continue
+                    if nome in NOMES_DE_TELEFONE and TELEFONE_FICTICIO.fullmatch(
+                        re.sub(r"\D", "", achado.group(0))
+                    ):
+                        continue
                     resultado.append(f"{relativo}:{numero}: {nome}")
+            resultado.extend(
+                f"{relativo}:{numero}: WAMID com telefone"
+                for _ in range(wamids_com_telefone(linha))
+            )
             for termo in termos:
                 if termo.search(linha):
                     resultado.append(f"{relativo}:{numero}: termo da lista local")
@@ -277,3 +332,141 @@ def test_numero_longo_sem_luhn_nao_e_acusado(tmp_path: Path) -> None:
     invalido = PAN_FICTICIO[:-1] + str((int(PAN_FICTICIO[-1]) + 1) % 10)
     (tmp_path / "exemplo.txt").write_text(f"id {invalido}\n", encoding="utf-8")
     assert achados(tmp_path) == []
+
+
+# --- Formatos de cassete HTTP (M7) -------------------------------------------------------------
+# O scanner lê todo arquivo de texto do Git (inclusive .json/.yaml de cassete sob connectors/),
+# sem depender de `abrir()`. Amostras abaixo são montadas em tempo de execução, por concatenação:
+# nenhum literal sensível neste arquivo, senão o próprio scanner o reprovaria.
+
+DDD, NONO, MIOLO = "11", "9", "87654321"
+WA_ID = "55" + DDD + NONO + MIOLO
+
+
+def wamid(corpo: bytes) -> str:
+    return "wamid." + base64.b64encode(corpo).decode("ascii").rstrip("=")
+
+
+AMOSTRAS_POSITIVAS: list[tuple[str, str]] = [
+    ("wa_id/telefone BR compacto", f'"wa_id": "{WA_ID}"'),
+    ("wa_id/telefone BR compacto", f'"from": "+{WA_ID}"'),
+    ("telefone internacional", "contato +" + "351 961 234 599"),
+    ("telefone internacional", "contato +" + "1-212-867-5309"),
+    ("telefone internacional", "contato +" + WA_ID[:12]),
+    ("token da Meta (EAA)", '"access_token": "' + "EAA" + "B" * 40 + '"'),
+    ("token do Mercado Pago (APP_USR)", "APP_" + "USR-" + "1234567890-ab12cd34"),
+    ("chave Google (AIza)", "key=AI" + "za" + "Sy" + "A" * 33),
+    ("JWT", "eyJ" + "hbGciOi" + "." + "eyJ" + "zdWIiOi" + "." + "assinatura1"),
+    ("chave live de pagamento", "s" + "k_live_" + "a1B2c3D4e5F6"),
+    ("chave live de pagamento", "p" + "k_live_" + "a1B2c3D4e5F6"),
+    (
+        "WAMID com telefone",
+        '"id": "' + wamid(b"\x18\x0d" + WA_ID.encode() + b"\x15\x02\x00") + '"',
+    ),
+]
+
+
+@pytest.mark.parametrize(("nome", "texto"), AMOSTRAS_POSITIVAS)
+def test_formato_de_cassete_e_barrado(tmp_path: Path, nome: str, texto: str) -> None:
+    preparar_repo(tmp_path)
+    (tmp_path / "exemplo.txt").write_text(texto + "\n", encoding="utf-8")
+    encontrados = achados(tmp_path)
+    if nome == "WAMID com telefone":
+        assert set(encontrados) == {
+            "exemplo.txt:1: WAMID real",
+            "exemplo.txt:1: WAMID com telefone",
+        }
+    else:
+        assert encontrados == [f"exemplo.txt:1: {nome}"]
+
+
+UUID = "123e4567-e89b-12d3-a456-426614174000"
+HASH = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+AMOSTRAS_NEGATIVAS = [
+    f'"id": "{UUID}"',
+    f"sha256: {HASH}",
+    "ts: " + str(1_700_000_000_000),
+    "EAA curto",
+    "contato cliente" + "@example.com",
+    "versao +1 e +2 do contrato",
+    "eyJ.curto.x",
+    "APP_USR sem hifen e sk_live sem corpo",
+    '"id": "wamid.ficticio-0001"',
+    '"id": "wamid.SINTETICO-0002"',
+    "wamid.curto",
+    "55" + DDD + "8" + MIOLO,
+    "9" + WA_ID,
+]
+
+
+@pytest.mark.parametrize("texto", AMOSTRAS_NEGATIVAS)
+def test_dado_inofensivo_de_cassete_nao_e_acusado(tmp_path: Path, texto: str) -> None:
+    preparar_repo(tmp_path)
+    (tmp_path / "exemplo.txt").write_text(texto + "\n", encoding="utf-8")
+    assert achados(tmp_path) == []
+
+
+@pytest.mark.parametrize("extensao", ["json", "yaml", "yml", "cassette"])
+def test_cassete_commitado_e_examinado_sem_abrir(tmp_path: Path, extensao: str) -> None:
+    preparar_repo(tmp_path)
+    pasta = tmp_path / "connectors" / "exemplo" / "tests" / "cassettes"
+    pasta.mkdir(parents=True)
+    (pasta / f"envio.{extensao}").write_text(f'{{"wa_id": "{WA_ID}"}}\n', encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    assert achados(tmp_path) == [
+        f"connectors/exemplo/tests/cassettes/envio.{extensao}:1: wa_id/telefone BR compacto"
+    ]
+
+
+def test_linha_de_200_mil_caracteres_nao_trava_o_scanner(tmp_path: Path) -> None:
+    preparar_repo(tmp_path)
+    n = 200_000
+    linhas = [
+        "5" * n,
+        "+1 " * (n // 3),
+        "EAA" + "A" * n,
+        "eyJ" + "a" * n,
+        "eyJaaaaaa." * (n // 10),
+        "AIza" + "a" * n,
+        "wamid." + "A" * n,
+        "wamid." * (n // 6),
+        "APP_USR-" * (n // 8),
+        "s" + "k_live_" + "a" * n,
+        "+" + "1 " * (n // 2),
+    ]
+    (tmp_path / "grande.txt").write_text("\n".join(linhas), encoding="utf-8")
+    inicio = time.monotonic()
+    achados(tmp_path)
+    assert time.monotonic() - inicio < 20
+
+
+def test_wamid_com_formato_real_e_barrado(tmp_path: Path) -> None:
+    preparar_repo(tmp_path)
+    real = "wamid." + "HBgL" + "A" * 36
+    (tmp_path / "exemplo.txt").write_text(f"id {real}\n", encoding="utf-8")
+    assert achados(tmp_path) == ["exemplo.txt:1: WAMID real"]
+
+
+@pytest.mark.parametrize("sintetico", ["wamid.ficticio-0001", "wamid.SINTETICO-0001"])
+def test_wamid_sintetico_e_permitido(tmp_path: Path, sintetico: str) -> None:
+    preparar_repo(tmp_path)
+    (tmp_path / "exemplo.txt").write_text(f"id {sintetico}\n", encoding="utf-8")
+    assert achados(tmp_path) == []
+
+
+@pytest.mark.parametrize("prefixo", ["WAMID.", "wamid."], ids=["maiusculas", "minusculas"])
+@pytest.mark.parametrize(
+    "corpo", ["HBgL" + "A" * 36, "HBgL" + "-_" * 18], ids=["base64", "base64url"]
+)
+def test_wamid_real_barrado_em_maiusculas_e_base64url(
+    tmp_path: Path, prefixo: str, corpo: str
+) -> None:
+    preparar_repo(tmp_path)
+    (tmp_path / "exemplo.txt").write_text(f"id {prefixo}{corpo}\n", encoding="utf-8")
+    assert achados(tmp_path) == ["exemplo.txt:1: WAMID real"]
+
+
+def test_wamid_colado_a_underscore_e_barrado(tmp_path: Path) -> None:
+    preparar_repo(tmp_path)
+    (tmp_path / "exemplo.txt").write_text("msg_wamid." + "HBgL" + "A" * 36 + "\n", encoding="utf-8")
+    assert achados(tmp_path) == ["exemplo.txt:1: WAMID real"]

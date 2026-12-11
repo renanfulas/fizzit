@@ -13,7 +13,6 @@ Não instrumenta: `base` fica abaixo de `observabilidade` (ADR-85).
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -23,29 +22,33 @@ from sqlalchemy.engine import URL
 from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.pool import ConnectionPoolEntry, PoolResetState
 
-# Conta: minúsculas, dígitos e hífen ("empresa-xxxx"), até 64 caracteres.
-FORMATO_CONTA = re.compile(r"[a-z0-9-]{1,64}")
+from core.base.dominio.cifra import ChaveDaConta, ChaveDeOutraConta
+from core.base.dominio.conta import FORMATO_CONTA, SemConta, validar_conta
+
+__all__ = [
+    "EXPRESSAO_DA_POLITICA",
+    "FORMATO_CONTA",
+    "EngineSemLimpeza",
+    "SemConta",
+    "conta_da_transacao",
+    "criar_engine",
+    "SemTransacaoAberta",
+    "exigir_chave_da_transacao",
+    "ponto_de_salvamento",
+    "transacao",
+    "validar_conta",
+]
+
 # USING e WITH CHECK de toda política de conta do schema `core`, como o catálogo os devolve.
 EXPRESSAO_DA_POLITICA = "(tenant_id = core.base_conta_atual())"
 
 
-class SemConta(Exception):
-    """Sessão pedida sem conta válida: levantada antes de tocar no banco (ADR-18)."""
+class SemTransacaoAberta(Exception):
+    """Ponto de salvamento pedido fora de uma transação aberta pelo ponto de entrada."""
 
 
 class EngineSemLimpeza(Exception):
     """Engine criado fora de `criar_engine`: um `SET` de sessão poderia vazar no pool."""
-
-
-def validar_conta(conta: object) -> str:
-    """Devolve a conta se estiver no formato `^[a-z0-9-]{1,64}$`; senão levanta `SemConta`."""
-    if not isinstance(conta, str) or not conta.strip():
-        raise SemConta("transação pedida sem conta (app.tenant_id)")
-    if conta != conta.strip():
-        raise SemConta("conta com espaço nas bordas")
-    if not FORMATO_CONTA.fullmatch(conta):
-        raise SemConta("conta fora do formato: minúsculas, dígitos e hífen, até 64 caracteres")
-    return conta
 
 
 def _limpar_sessao(
@@ -73,12 +76,14 @@ def _limpar_sessao(
 def criar_engine(url: str | URL, **opcoes: Any) -> Engine:
     """Engine do core com limpeza da sessão a cada devolução ao pool.
 
-    Aceita as opções de `sqlalchemy.create_engine`, menos `pool_reset_on_return`: a limpeza
-    substitui o `ROLLBACK` padrão.
+    Aceita as opções de `sqlalchemy.create_engine`, menos `pool_reset_on_return` (a limpeza
+    substitui o `ROLLBACK` padrão) e `hide_parameters`, fixado em `True`: parâmetros (cifrados,
+    índices cegos, ids) não aparecem em log nem na mensagem de `IntegrityError`/`DBAPIError`.
     """
-    if "pool_reset_on_return" in opcoes:
-        raise ValueError("pool_reset_on_return é fixado por criar_engine")
-    engine = create_engine(url, pool_reset_on_return=None, **opcoes)
+    for fixada in ("pool_reset_on_return", "hide_parameters"):
+        if fixada in opcoes:
+            raise ValueError(f"{fixada} é fixado por criar_engine")
+    engine = create_engine(url, pool_reset_on_return=None, hide_parameters=True, **opcoes)
     event.listen(engine, "reset", _limpar_sessao)
     return engine
 
@@ -101,7 +106,34 @@ def transacao(engine: Engine, conta: str, *, somente_leitura: bool = False) -> I
         yield conexao
 
 
+@contextmanager
+def ponto_de_salvamento(conexao: Connection) -> Iterator[None]:
+    """`SAVEPOINT` dentro da transação recebida, para isolar um passo que pode falhar.
+
+    Se o bloco levanta, desfaz só o que foi feito desde o ponto (`ROLLBACK TO SAVEPOINT`) e
+    repropaga; senão, libera o ponto. Nunca confirma nem desfaz a transação de quem chama, que
+    segue aberta e utilizável, com o mesmo `SET LOCAL`; quem confirma continua sendo o ponto de
+    entrada (ADR-82). Fora de transação aberta levanta `SemTransacaoAberta`.
+    """
+    if not conexao.in_transaction():
+        raise SemTransacaoAberta("ponto de salvamento exige a transação da etapa")
+    with conexao.begin_nested():
+        yield
+
+
 def conta_da_transacao(conexao: Connection) -> str:
     """Conta aplicada na transação corrente; falha no banco se não houver (ADR-94)."""
     valor = conexao.execute(text("SELECT current_setting('app.tenant_id')")).scalar_one()
     return validar_conta(valor)
+
+
+def exigir_chave_da_transacao(conexao: Connection, chave: ChaveDaConta) -> str:
+    """Confere que a chave é da conta da transação e devolve a conta.
+
+    Chamada pela `api` de quem cifra ou indexa antes de tocar nas próprias tabelas: chave de outra
+    conta levanta `ChaveDeOutraConta` (só lê `current_setting`, nenhuma tabela é consultada).
+    """
+    conta = conta_da_transacao(conexao)
+    if type(chave) is not ChaveDaConta or chave.conta != conta:
+        raise ChaveDeOutraConta("a chave recebida não é da conta da transação")
+    return conta

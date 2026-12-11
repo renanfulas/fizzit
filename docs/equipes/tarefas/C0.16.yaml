@@ -24,7 +24,7 @@ aceite:
   - Scanner do repositório barra os formatos acordados e mantém as exceções explícitas dos números de teste publicados
   - ADR do contrato numerada sem colidir com a ADR-94 da camada de dados; AGENTS.md, core/AGENTS.md e contracts/CHANGELOG.md citam a ADR nova
 comandos:
-  - FIZZIT_RODAR_ADIADOS=1 pytest contracts tests/test_sem_dados_sensiveis.py -q
+  - pytest contracts tests/test_sem_dados_sensiveis.py -q
   - ruff check . && ruff format --check . && mypy && lint-imports
   - python scripts/check_docs.py --write && python scripts/check_docs.py
 pare_se:

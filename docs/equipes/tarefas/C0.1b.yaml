@@ -17,7 +17,7 @@ aceite:
   - Testes trazidos verdes
   - Nenhuma pasta fora do mapa de módulos
 comandos:
-  - FIZZIT_RODAR_ADIADOS=1 pytest -q
+  - pytest -q
   - pytest tests/test_sem_dados_sensiveis.py
 pare_se:
   - O código trazido exige módulo fora do mapa da ADR-78

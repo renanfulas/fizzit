@@ -5,6 +5,9 @@ Outros módulos do core importam só daqui, e só se estiverem numa camada acima
 Empresa, marca, loja e local de estoque da conta, ligados por relações (ADR-19). Toda função
 recebe a transação aberta pelo ponto de entrada com `core.base.api.transacao` e nunca confirma,
 desfaz nem abre outra (ADR-82). A conta é a da transação: não há parâmetro de conta.
+
+Credenciais de pagamento, canal e entrega ficam no escopo dono (empresa, marca ou loja), com o
+segredo cifrado pela chave da conta (ADR-11, ADR-45): `guardar_credencial` e `resolver_credencial`.
 """
 
 from __future__ import annotations
@@ -13,20 +16,36 @@ import uuid
 
 from sqlalchemy import Connection
 
+from core.base.api import ChaveDaConta, cifrar, decifrar, exigir_chave_da_transacao
+from core.organizacao.dominio.credencial import (
+    CredencialAusente,
+    CredencialResolvida,
+    EscopoInvalido,
+    TipoDeCredencial,
+    contexto_do_segredo,
+    escopo_do_dono,
+    escopos_aceitos,
+)
 from core.organizacao.dominio.fuso import FusoInvalido, validar_fuso
-from core.organizacao.infra import repositorio
+from core.organizacao.infra import credenciais, repositorio
 
 __all__ = [
+    "CredencialAusente",
+    "CredencialResolvida",
+    "EscopoInvalido",
     "FusoInvalido",
+    "TipoDeCredencial",
     "criar_empresa",
     "criar_local_estoque",
     "criar_loja",
     "criar_marca",
     "fuso_da_loja",
+    "guardar_credencial",
     "ligar_local_estoque_a_loja",
     "ligar_marca_a_loja",
     "locais_estoque_da_loja",
     "marcas_da_loja",
+    "resolver_credencial",
 ]
 
 
@@ -75,3 +94,65 @@ def marcas_da_loja(tx: Connection, loja_id: uuid.UUID) -> list[uuid.UUID]:
 def locais_estoque_da_loja(tx: Connection, loja_id: uuid.UUID) -> list[uuid.UUID]:
     """Ids dos locais de estoque ligados à loja, na conta da transação."""
     return repositorio.ler_locais_da_loja(tx, loja_id)
+
+
+def guardar_credencial(
+    tx: Connection,
+    chave: ChaveDaConta,
+    *,
+    tipo: TipoDeCredencial,
+    segredo: str,
+    empresa_id: uuid.UUID | None = None,
+    marca_id: uuid.UUID | None = None,
+    loja_id: uuid.UUID | None = None,
+) -> uuid.UUID:
+    """Grava a credencial no escopo dono: exatamente um entre empresa, marca e loja.
+
+    Nenhum ou mais de um dono, ou escopo que o tipo não aceita (pagamento na marca), levanta
+    `EscopoInvalido` antes do banco; chave de outra conta, `ChaveDeOutraConta`. O segredo vai ao
+    banco só cifrado com a chave da conta, ligado a tipo, escopo e dono. Guardar de novo no mesmo
+    `(tipo, dono)` substitui e devolve o mesmo id.
+    """
+    tipo = TipoDeCredencial(tipo)
+    escopo, dono_id = escopo_do_dono(tipo, empresa_id, marca_id, loja_id)
+    if not isinstance(segredo, str) or not segredo:
+        raise ValueError("segredo vazio")
+    conta = exigir_chave_da_transacao(tx, chave)
+    cifrado = cifrar(chave, segredo.encode(), associado=contexto_do_segredo(tipo, escopo, dono_id))
+    return credenciais.gravar(tx, conta, tipo, escopo, dono_id, cifrado)
+
+
+def resolver_credencial(
+    tx: Connection,
+    chave: ChaveDaConta,
+    *,
+    tipo: TipoDeCredencial,
+    loja_id: uuid.UUID,
+    marca_id: uuid.UUID | None = None,
+) -> CredencialResolvida:
+    """Credencial da loja que vende: na loja, na marca (se ligada à loja) e na empresa da loja.
+
+    Pagamento ignora a marca e resolve só na loja e na empresa da loja: o recebedor do Pix vem da
+    empresa da loja que vendeu (ADR-45). Não cai para outro tipo, outra empresa nem a conta
+    inteira. Sem credencial, ou com a loja fora da conta da transação, levanta
+    `CredencialAusente`; chave de outra conta, `ChaveDeOutraConta` antes de ler qualquer tabela.
+    """
+    tipo = TipoDeCredencial(tipo)
+    ordem = escopos_aceitos(tipo)
+    conta = exigir_chave_da_transacao(tx, chave)
+    empresa_id = credenciais.empresa_da_loja(tx, conta, loja_id)
+    if empresa_id is None:
+        raise CredencialAusente("loja fora da conta da transação")
+    if marca_id is not None and (
+        "marca" not in ordem or not credenciais.marca_ligada_a_loja(tx, conta, loja_id, marca_id)
+    ):
+        marca_id = None
+    achadas = credenciais.candidatas(tx, conta, tipo, loja_id, marca_id, empresa_id)
+    for escopo in ordem:
+        if escopo in achadas:
+            dono_id, cifrado = achadas[escopo]
+            segredo = decifrar(
+                chave, cifrado, associado=contexto_do_segredo(tipo, escopo, dono_id)
+            ).decode()
+            return CredencialResolvida(tipo=tipo, escopo=escopo, dono_id=dono_id, segredo=segredo)
+    raise CredencialAusente("nenhuma credencial do tipo no escopo dono da loja")

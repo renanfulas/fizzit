@@ -5,18 +5,23 @@ RLS forçada e política que falha quando a conta não foi definida. Os testes d
 diante repetem este padrão sobre as tabelas do core.
 
 Variáveis: FIZZIT_TEST_DATABASE_URL (papel da aplicação) e FIZZIT_TEST_ADMIN_DATABASE_URL
-(administrador que cria papéis e o schema). No CI o teste falha sem banco; localmente é pulado.
+(administrador que cria papéis e o schema). O schema mora no banco isolado da execução
+(`banco_isolado`, no `conftest.py` da raiz), que também cria os papéis globais sob trava. No CI o
+teste falha sem banco; localmente é pulado.
 """
 
 from __future__ import annotations
 
-import os
 from collections.abc import Iterator
+from typing import TYPE_CHECKING
 
 import psycopg
 import pytest
 from psycopg import errors, sql
 from psycopg.conninfo import conninfo_to_dict
+
+if TYPE_CHECKING:
+    from banco_teste import BancoIsolado
 
 pytestmark = pytest.mark.banco
 
@@ -25,24 +30,10 @@ DONO = "fizzit_prova_dono"
 CLASSES = {"publica", "interna", "pessoal", "sensivel", "financeira_fiscal"}
 
 
-def _url(nome: str) -> str:
-    valor = os.environ.get(nome)
-    if valor:
-        return valor
-    if os.environ.get("CI") == "true":
-        pytest.fail(f"{nome} ausente no CI (ADR-83)")
-    pytest.skip(f"{nome} ausente: teste de banco pulado localmente")
-
-
 @pytest.fixture(scope="module")
-def urls() -> Iterator[tuple[str, str]]:
-    app_url, admin_url = _url("FIZZIT_TEST_DATABASE_URL"), _url("FIZZIT_TEST_ADMIN_DATABASE_URL")
-    try:
-        admin = psycopg.connect(admin_url, autocommit=True, connect_timeout=5)
-    except psycopg.OperationalError as erro:
-        if os.environ.get("CI") == "true":
-            pytest.fail(f"banco não responde no CI: {erro}")
-        pytest.skip(f"banco não responde: {erro}")
+def urls(banco_isolado: BancoIsolado) -> Iterator[tuple[str, str]]:
+    app_url, admin_url = banco_isolado.app_url, banco_isolado.admin_url
+    admin = psycopg.connect(admin_url, autocommit=True, connect_timeout=5)
     for url in (app_url, admin_url):
         banco = str(conninfo_to_dict(url).get("dbname", ""))
         if not banco.endswith("_test"):
@@ -50,23 +41,9 @@ def urls() -> Iterator[tuple[str, str]]:
                 f"banco {banco!r} não termina em _test: recusado para não alterar papéis reais"
             )
     info = conninfo_to_dict(app_url)
-    papel, senha = str(info["user"]), str(info.get("password", ""))
+    papel = str(info["user"])
     with admin:
         admin.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(SCHEMA)))
-        for nome, login in ((DONO, False), (papel, True)):
-            existe = admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (nome,)).fetchone()
-            if not existe:
-                opcoes = (
-                    sql.SQL("LOGIN PASSWORD {}").format(sql.Literal(senha))
-                    if login
-                    else sql.SQL("NOLOGIN")
-                )
-                admin.execute(sql.SQL("CREATE ROLE {} {}").format(sql.Identifier(nome), opcoes))
-            admin.execute(
-                sql.SQL("ALTER ROLE {} NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE").format(
-                    sql.Identifier(nome)
-                )
-            )
         admin.execute(
             sql.SQL("CREATE SCHEMA {} AUTHORIZATION {}").format(
                 sql.Identifier(SCHEMA), sql.Identifier(DONO)

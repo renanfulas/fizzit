@@ -49,14 +49,17 @@ a entrada do número do piloto antes do Gate Plataforma e congelou ADRs novas at
 (ADR-72 a ADR-77). O levantamento de canais X0.5, a decisão C0.13 e os contratos C0.2/C0.10 estão
 concluídos. Neste trabalho, o spike X0.1 e o ambiente local X0.2 do Chatwoot foram ensaiados; a
 repetição de mensagem duplicou e a ADR-96 agora escolhe Chatwoot como transporte, sem espelhamento
-paralelo pela Meta. X0.4 está liberada pela decisão, mas exige pacote de contexto, reconciliação antes
-de reenvio e alinhamento da linha antiga de bloqueio no guia arquitetural. A inbox WhatsApp/Meta
-aguarda acesso de teste. C0.1b segue em revisão no PR #18.
+paralelo pela Meta. O escopo de X0.4 está decidido; o PR #40 já alinhou a seção 7 em `main`, mas a
+execução segue bloqueada até o gate R3 ser concluído no issue #16. O cartão e o prompt Codex
+registram esses gates e a reconciliação segura após timeout. A inbox WhatsApp/Meta aguarda acesso de
+teste. C0.1b segue em revisão no PR #18.
 
 O core tem os 17 módulos da ADR-78 e a primeira fatia já inclui persistência de organização e
 observabilidade. A ordem das camadas está no contrato do `import-linter` e `tests/test_core_modulos.py`
 barra pasta não declarada, importação fora da `api`, domínio com dependência de infraestrutura e
-tabela sem dono.
+tabela sem dono. A C0.6 (em revisão) acrescenta o envelope durável em `core/entrada`, o worker do
+turno em `core/conversas` e o controle bot/humano em `core/envio`, ainda sem ligação no
+`bootstrap/`.
 
 O guia de arquitetura ([`arquitetura/README.md`](arquitetura/README.md)) reúne o system design e os
 pontos em aberto. A revisão de 2026-12-08 virou as ADR-79 a ADR-84 (ordem de envio, camadas,
@@ -76,12 +79,12 @@ os comandos do produto continuam como aceites futuros, sem implementação de pr
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 20 | `AGENTS.md` |
-| `core/` | claude | 37 | `AGENTS.md` |
-| `controle/` | claude | 0 | `AGENTS.md` |
+| `contracts/` | claude | 30 | `AGENTS.md` |
+| `core/` | claude | 104 | `AGENTS.md` |
+| `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 2 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 5 | `AGENTS.md` |
+| `connectors/` | codex | 9 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |
 | `learning/` | codex | 0 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
@@ -105,6 +108,8 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `contracts/midia.py`
 - `contracts/modelo.py`
 - `contracts/privacidade.py`
+- `contracts/reconciliacao.py`
+- `contracts/rotas.py`
 <!-- gerado:fim contratos -->
 
 ## Migrations
@@ -113,31 +118,39 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612081000_claude_base_conta_atual.sql`
 - `migrations/core/202612081010_claude_organizacao.sql`
 - `migrations/core/202612081020_claude_organizacao_formato_conta.sql`
+- `migrations/core/202612091000_claude_organizacao_credencial.sql`
+- `migrations/core/202612091010_claude_contatos.sql`
+- `migrations/core/202612091020_claude_organizacao_credencial_pagamento.sql`
+- `migrations/core/202612091100_claude_entrada_quarentena.sql`
+- `migrations/core/202612101000_claude_efeitos_outbox.sql`
+- `migrations/core/202612101200_claude_entrada_envelope.sql`
+- `migrations/core/202612101210_claude_conversas_turno.sql`
+- `migrations/core/202612101220_claude_envio_controle.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 96 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-96.
+- Total: 99 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-99.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 
 ## Verificações que o CI roda
 
-Até o fim da onda 2 da F0, só as proteções contra vazamento, o lint e os tipos bloqueiam; o resto
-está adiado (ADR-87, lista em `tests/conftest.py`) e roda com `FIZZIT_RODAR_ADIADOS=1 pytest`.
+Desde a R2 (ADR-87 cumprida), todas as verificações abaixo rodam sempre: a lista de adiados em
+`tests/conftest.py` está vazia e `pytest` sem variável roda tudo.
 
 | Verificação | Onde | Estado |
 | --- | --- | --- |
 | Lint e tipos | `ruff` e `mypy` | Ativa |
 | Nenhum dado sensível ou nome real | `tests/test_sem_dados_sensiveis.py` | Ativa |
 | Artefatos locais, arquivos forçados no Git e marcadores de merge | `tests/test_repository_hygiene.py` | Ativa |
-| Donos de pasta | `scripts/check_ownership.py` e `tests/test_ownership.py` | Adiada |
-| Fronteiras de importação | `lint-imports` (configurado no `pyproject.toml`) | Adiada no CI |
-| Coleta de todas as áreas e independência entre plugins | `tests/test_architecture_guards.py` | Adiada |
-| Módulos e camadas do core, `api` pública, domínio puro e dono de tabela | contrato de camadas no `pyproject.toml` e `tests/test_core_modulos.py` | Adiada |
-| Conteúdo e metadados do wheel real, construído sem rede nos testes | `tests/test_distribution.py` | Adiada |
-| Core sem nome de segmento | `tests/test_core_neutrality.py` | Adiada |
-| Docs acompanham o código | `scripts/check_docs.py` e `tests/test_docs.py` | Adiada |
-| Guia de arquitetura com seções, decisões, diagramas e módulos válidos | `tests/test_arquitetura.py` | Adiada |
-| Cartões de tarefa válidos e pacotes de contexto dentro do orçamento | `scripts/contexto.py --verificar` e `tests/test_contexto.py` | Adiada |
+| Donos de pasta | `scripts/check_ownership.py` e `tests/test_ownership.py` | Ativa |
+| Fronteiras de importação | `lint-imports` (configurado no `pyproject.toml`) | Ativa |
+| Coleta de todas as áreas e independência entre plugins | `tests/test_architecture_guards.py` | Ativa |
+| Módulos e camadas do core, `api` pública, domínio puro e dono de tabela | contrato de camadas no `pyproject.toml` e `tests/test_core_modulos.py` | Ativa |
+| Conteúdo e metadados do wheel real, construído sem rede nos testes | `tests/test_distribution.py` | Ativa |
+| Core sem nome de segmento | `tests/test_core_neutrality.py` | Ativa |
+| Docs acompanham o código | `scripts/check_docs.py` e `tests/test_docs.py` | Ativa |
+| Guia de arquitetura com seções, decisões, diagramas e módulos válidos | `tests/test_arquitetura.py` | Ativa |
+| Cartões de tarefa válidos e pacotes de contexto dentro do orçamento | `scripts/contexto.py --verificar` e `tests/test_contexto.py` | Ativa |

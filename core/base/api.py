@@ -9,32 +9,76 @@ Outros módulos do core importam só daqui, e só se estiverem numa camada acima
   sair e desfaz se houver exceção. Conta vazia ou fora do formato levanta `SemConta` antes de tocar
   no banco; engine fora de `criar_engine` levanta `EngineSemLimpeza` (ADR-82, ADR-89, ADR-94).
 - `conta_da_transacao(conexao)`: conta aplicada na transação recebida.
+- `ponto_de_salvamento(conexao)`: `SAVEPOINT` na transação recebida; falha no bloco desfaz só o
+  bloco, e a transação de quem chama segue aberta (`SemTransacaoAberta` fora de transação).
+- `exigir_chave_da_transacao(conexao, chave)`: `ChaveDeOutraConta` se a chave não é da conta da
+  transação; a `api` de quem cifra chama antes de tocar nas próprias tabelas.
 - `EXPRESSAO_DA_POLITICA`: `USING` e `WITH CHECK` exatos de toda política de conta do `core`.
 - `aplicar_migracoes(conexao, diretorio)`: executor de SQL puro com o papel dono (ADR-94).
 - `novo_id()`: UUIDv7 (ADR-18).
+- Cifra por conta (ADR-11, ADR-95): `CofreDeChaves`, `criar_chave_da_conta`, `chave_da_conta`,
+  `ChaveDaConta`, `cifrar`, `decifrar`, `chave_do_indice` e as exceções `CifraIlegivel`,
+  `ChaveDaContaAusente`, `ChaveJaExiste`, `ChaveDeOutraConta`, `ChaveMestraInvalida`.
+- Classe de dado por coluna (ADR-37): `classes_das_colunas(conexao)` e
+  `colunas_sem_classe(conexao)`.
 """
 
 from __future__ import annotations
 
+from core.base.dominio.cifra import (
+    ChaveDaConta,
+    ChaveDaContaAusente,
+    ChaveDeOutraConta,
+    ChaveJaExiste,
+    ChaveMestraInvalida,
+    CifraIlegivel,
+    CofreDeChaves,
+    chave_da_conta,
+    chave_do_indice,
+    cifrar,
+    criar_chave_da_conta,
+    decifrar,
+)
 from core.base.dominio.ids import novo_id
+from core.base.infra.classes import classes_das_colunas, colunas_sem_classe
 from core.base.infra.migracoes import MigracaoInvalida, aplicar_migracoes
 from core.base.infra.sessao import (
     EXPRESSAO_DA_POLITICA,
     EngineSemLimpeza,
     SemConta,
+    SemTransacaoAberta,
     conta_da_transacao,
     criar_engine,
+    exigir_chave_da_transacao,
+    ponto_de_salvamento,
     transacao,
 )
 
 __all__ = [
     "EXPRESSAO_DA_POLITICA",
+    "ChaveDaConta",
+    "ChaveDaContaAusente",
+    "ChaveDeOutraConta",
+    "ChaveJaExiste",
+    "ChaveMestraInvalida",
+    "CifraIlegivel",
+    "CofreDeChaves",
     "EngineSemLimpeza",
     "MigracaoInvalida",
     "SemConta",
+    "SemTransacaoAberta",
     "aplicar_migracoes",
+    "chave_da_conta",
+    "chave_do_indice",
+    "cifrar",
+    "classes_das_colunas",
+    "colunas_sem_classe",
     "conta_da_transacao",
+    "criar_chave_da_conta",
     "criar_engine",
+    "decifrar",
+    "exigir_chave_da_transacao",
     "novo_id",
+    "ponto_de_salvamento",
     "transacao",
 ]

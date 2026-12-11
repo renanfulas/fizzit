@@ -61,7 +61,36 @@ A revisão termina com um de três veredictos no PR: `aprovado`, `aprovado com p
 #…)` ou `bloqueado: <critério>`. Merge só com `aprovado` (ou pendências registradas) nas revisões
 exigidas, CI verde e aprovação humana.
 
+### Aprovação de segurança presa ao commit
+
+Em PR com o rótulo `seguranca`, o `revisor-seguranca` registra a aprovação num comentário do PR,
+uma linha, exatamente neste formato (sha de 7 a 40 caracteres hexadecimais minúsculos):
+
+```text
+revisao-seguranca: aprovado @ <sha>
+```
+
+O workflow `revisao-seguranca` (só leitura, sem segredos) reprova o PR se, depois do último sha
+aprovado, entrou commit do PR que mude arquivo de `core/`, `contracts/`, `controle/` ou
+`migrations/`. Não contam merge de main, commit que já está em main e mudança fora dessas pastas
+(como `docs/MAPA.md`). Só vale comentário de quem tem associação OWNER, MEMBER ou COLLABORATOR com o
+repositório, e vale o último. Se o histórico for reescrito (force push) e o sha aprovado sumir, o
+check reprova.
+
+Depois de nova revisão: comente o novo `revisao-seguranca: aprovado @ <sha do head revisado>` e
+rode o job de novo ("Re-run jobs"), porque comentário não dispara o workflow. Limites: o check ignora
+resolução de conflito feita dentro de commit de merge e não protege contra autor que altere o próprio
+script; a revisão humana do diff de `scripts/` e `.github/` cobre isso. Lógica em
+`scripts/revisao_seguranca.py`, testada em `tests/test_revisao_seguranca.py`.
+
 ## 5. Integração
+
+- Conflito de merge em `docs/MAPA.md` ou `docs/arquitetura/README.md` dentro de um bloco gerado
+  (`<!-- gerado:... -->`): depois de trazer a main para a branch, rode
+  `python scripts/check_docs.py --write`, adicione `docs/` ao índice e conclua o merge. O comando
+  resolve sozinho os conflitos que estão só nos blocos e regenera tudo; conflito em texto escrito à
+  mão ele recusa, e quem integra resolve esse trecho antes e roda de novo. O CI continua reprovando
+  bloco desatualizado.
 
 - A equipe Claude é a integradora: depois do merge de uma entrega da equipe Codex, ela liga a
   entrega ao core (configuração do tenant, roteamento, testes ponta a ponta).
@@ -80,3 +109,20 @@ exigidas, CI verde e aprovação humana.
   fica com a pessoa que orienta o projeto e vira uma linha em `docs/decisoes.md`.
 - **Algo urgente em pasta da outra equipe** (produção quebrada): a pessoa que orienta o projeto
   autoriza no issue, a correção entra com o rótulo `excecao-dono`, e a equipe dona revisa depois.
+
+## 7. Higiene do repositório e subpacotes (movido do `AGENTS.md`)
+
+Exceção restrita aos módulos `tests` de conectores e packs: podem importar o kit
+`connectors/_testing/` para rodar a mesma suíte contra fake e implementação. Código de produção não
+importa esse kit nem módulos de teste. O CI coleta testes de todos os módulos com modo `importlib`
+para permitir arquivos de teste homônimos em plugins diferentes.
+
+Higiene do repositório: a suíte também inspeciona o inventário do Git, incluindo fontes novas antes
+do primeiro commit. Cache, ambiente virtual, log, backup, banco local, fixture bruta, configuração
+privada e marcador de merge pendente reprovam mesmo quando o arquivo é adicionado com `git add -f`.
+Artefatos legítimos do produto precisam de dados fictícios e revisão do seu conteúdo. O wheel é
+construído em diretório temporário e inspecionado nos testes: não distribui suítes nem arquivos locais.
+
+Subpacotes Python dentro das raízes monitoradas precisam de `__init__.py`, inclusive suas suítes de
+testes: o CI rejeita pastas invisíveis ao grafo do lint. A pasta `tests/` da raiz é suíte de
+infraestrutura e pode usar o modo `importlib` sem virar pacote distribuído.
