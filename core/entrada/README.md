@@ -175,8 +175,9 @@ O `Autenticador` é injetado pelo `bootstrap/` (um por namespace). Ele garante:
   lido do corpo assinado. Id alegado fora disso (cabeçalho solto, por exemplo) não pode voltar:
   quem repete uma requisição válida trocando o id admitiria o mesmo evento outra vez;
 - o id do evento é único no namespace (o id da mensagem por instalação do Chatwoot, por exemplo;
-  nunca o id original da Meta, ADR-96; a coluna ainda será cifrada como defesa em profundidade, ADR-98 e #54). A deduplicação é por `(namespace, id_evento)`; o mesmo par
-  com conteúdo diferente (comparado pelo `resumo`, SHA-256 do corpo como recebido) não entra, recebe
+  nunca o id original da Meta, ADR-96). Como defesa em profundidade o id já fica só cifrado, e a
+  deduplicação é pelo índice cego dele, `(namespace, id_evento_indice)`, em todas as versões vivas
+  (ADR-98, #54; ver "Id do evento cifrado e índice cego"). O mesmo evento com conteúdo diferente (comparado pelo `resumo`, SHA-256 do corpo como recebido) não entra, recebe
   ACK e gera o alerta agregado `colisao`. Provedor que muda bytes do corpo no retry também gera
   `colisao`: o alerta é para investigar, o evento repetido nunca é admitido duas vezes.
 
@@ -267,6 +268,26 @@ corpo, sem chave: classe `pessoal`, porque texto curto pode ser confirmado por t
 - Pendência M2 / A1 e A4 do #69: feitas no core (ver "Mensagem venenosa e interpretador
   lento"); falta registrar em ADR a escolha do destino da mensagem venenosa, ligar os alertas
   ao destino durável (#63) e o teste de pureza e tempo do interpretador no kit do conector (X0.4).
+
+### Pendências da revisão de segurança do gate (sobre `1a3fe05`)
+
+Corrigidos nesta branch: M1 (apagar da quarentena exige reprocesso admitido), M2 (`repr` do
+registro de descarte sem id), M3 (ilegível só depois de falhas seguidas, `devolver_a_fila`), M4
+(teste da leitura que levanta), B2 (equivalência do índice com o contrato) e B5 (este README).
+Ficam registrados, sem código nesta branch:
+
+- **A1: destino durável da mensagem venenosa depende de ADR do integrador.** Hoje ela é recusada
+  com 422 e alerta, sem cópia durável (ver "Mensagem venenosa e interpretador lento"); a
+  alternativa (envelope ilegível com 200 e reprocesso pelo operador) é decisão de produto.
+- **B3: a rotação do índice cego é disciplina operacional, não trava do código.** O passo
+  intermediário `(1, 2)` em **todos** os processos antes de `(2, 1)` é obrigatório; pular direto
+  para `(2,)`, ou tirar a `1` da lista com linha `v1` viva, readmite reentregas antigas
+  (critério 4). Falta a reindexação em lote que permite aposentar uma versão com segurança.
+- **B4: `CHECK` no banco para "classe conversacional ⇒ agregado `conversa`" em
+  `core.efeitos_operacao`**, como segunda barreira do A3; fica para depois do merge do #72, que
+  mexe em `core/efeitos`.
+- **B1, B6 e B7:** achados baixos da revisão do gate, registrados no relatório do
+  `revisor-seguranca`; não tratados nesta branch.
 
 ## Nota de gatilho
 
