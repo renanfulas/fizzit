@@ -343,3 +343,13 @@ def test_blindar_em_metodo() -> None:
     )
     with pytest.raises(MensagemInvalida):
         conector.interpretar(origem_ficticia(), b"{")
+
+
+@pytest.mark.parametrize("campo", [*CAMPOS_DA_MENSAGEM, CAMPO_CORPO, None])
+def test_mensagem_invalida_sobrevive_ao_pickle(campo: str | None) -> None:
+    original = MensagemInvalida(campo)
+    copia = pickle.loads(pickle.dumps(original))
+    assert type(copia) is MensagemInvalida
+    assert copia.campo == original.campo
+    assert str(copia) == str(original)
+    assert copia.args == original.args

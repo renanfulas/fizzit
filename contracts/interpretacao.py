@@ -120,6 +120,10 @@ class MensagemInvalida(ErroDeInterpretacao):
             "evento fora do formato" if conhecido is None else f"{conhecido} fora do formato"
         )
 
+    def __reduce__(self) -> tuple[type[MensagemInvalida], tuple[str | None]]:
+        """Pickle pelo ``campo``: a cópia tem o mesmo ``campo`` e a mesma mensagem."""
+        return (type(self), (self.campo,))
+
 
 # ---------------------------------------------------------------------------------------------
 # Validação sem eco
