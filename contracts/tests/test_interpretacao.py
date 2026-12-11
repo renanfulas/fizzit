@@ -324,7 +324,7 @@ def test_blindar_recusa_retorno_fora_do_contrato() -> None:
     assert nada(origem_ficticia(), b"") is None
 
 
-@pytest.mark.parametrize("passa", [KeyboardInterrupt(), SystemExit(1), MemoryError()])
+@pytest.mark.parametrize("passa", [KeyboardInterrupt(), SystemExit(1)])
 def test_blindar_deixa_passar_interrupcao(passa: BaseException) -> None:
     with pytest.raises(type(passa)):
         _levanta(passa)(origem_ficticia(), b"")
@@ -383,3 +383,31 @@ def test_lista_de_midias_so_vira_tupla_no_model_validate_json() -> None:
     with pytest.raises(MensagemInvalida):
         MensagemRecebida(**lido)
     assert MensagemRecebida(**(lido | {"midias": tuple(lido["midias"])})).midias == ("anexo-0001",)
+
+
+def _sem_memoria_no_json(origem: Any, corpo: bytes) -> MensagemRecebida | None:
+    try:
+        json.loads(corpo)
+    except ValueError:
+        raise MemoryError() from None
+    return None
+
+
+def _sem_memoria_com_corpo(origem: Any, corpo: bytes) -> MensagemRecebida | None:
+    raise MemoryError(corpo.decode())
+
+
+@pytest.mark.parametrize("interna", [_sem_memoria_no_json, _sem_memoria_com_corpo])
+def test_blindar_relanca_memory_error_novo_sem_o_corpo(
+    interna: Callable[[Any, bytes], MensagemRecebida | None],
+) -> None:
+    import traceback
+
+    corpo = b"{" + MARCADOR.encode()
+    with pytest.raises(MemoryError) as erro:
+        blindar(interna)(origem_ficticia(), corpo)
+    assert type(erro.value) is MemoryError
+    assert erro.value.args == ()
+    assert erro.value.__cause__ is None and erro.value.__context__ is None
+    formatado = "".join(traceback.format_exception(erro.value))
+    assert MARCADOR not in formatado + repr(erro.value) + str(erro.value)

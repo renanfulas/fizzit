@@ -362,7 +362,9 @@ def blindar[**P](
       do Pydantic) vira ``MensagemInvalida("corpo")``, levantada fora do ``except``: sem
       ``__cause__`` nem ``__context__``.
     - Retorno que não é exatamente ``MensagemRecebida`` nem ``None`` vira ``MensagemInvalida``.
-    - ``MemoryError`` passa como está: é falta de recurso do processo, não corpo inválido.
+    - ``MemoryError`` não vira ``MensagemInvalida``: é falta de recurso do processo, não corpo
+      inválido. Sai um ``MemoryError()`` novo, sem argumentos e sem cadeia, levantado fora do
+      ``except`` (o original poderia trazer o corpo nos argumentos ou no ``__context__``).
       ``BaseException`` que não é ``Exception`` (``KeyboardInterrupt``, ``SystemExit``) também.
 
     Atenção: um **bug do conector** (``KeyError`` por campo que o código esperava, ``TypeError``,
@@ -379,18 +381,23 @@ def blindar[**P](
     @functools.wraps(funcao)
     def envolvida(*args: P.args, **kwargs: P.kwargs) -> MensagemRecebida | None:
         campo: str | None = CAMPO_CORPO
+        sem_memoria = False
         try:
             resultado = funcao(*args, **kwargs)
         except MensagemInvalida as erro:
             campo = erro.campo
         except MemoryError:
-            raise
+            # Só a marca aqui: relançar o original levaria a cadeia (por exemplo um
+            # ``JSONDecodeError`` com o corpo em ``doc``) ou um ``MemoryError(corpo)``.
+            sem_memoria = True
         except Exception:  # qualquer erro interno vira o erro único do contrato
             pass
         else:
             if resultado is None or type(resultado) is MensagemRecebida:
                 return resultado
             campo = None
+        if sem_memoria:
+            raise MemoryError()
         raise MensagemInvalida(campo)
 
     return envolvida
