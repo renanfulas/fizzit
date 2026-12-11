@@ -1,0 +1,236 @@
+"""Alertas duráveis: gravados na transação da transição, entregues depois do commit (issue #63).
+
+Três passos, como o despacho (ADR-89):
+
+1. `registrar_alerta(tx, ...)` grava o alerta na transação de quem muda o estado. Se ela é
+   desfeita, o alerta some junto; confirmada, o alerta sobrevive ao coletor fora do ar.
+2. Depois do commit, `reservar_alertas(tx, ...)` numa transação curta marca até `limite` alertas
+   ainda não entregues com uma reserva (`entrega_ate`) e os devolve; quem chama confirma.
+   `entregar_alertas(alertas, coletor)` chama o coletor **sem transação nem conexão**; exceção
+   dele vira falha daquele alerta só, nunca do lote. `confirmar_alertas(tx, entrega, ...)` noutra
+   transação curta grava `entregue_em` dos entregues e adia os que falharam.
+3. Entrega pelo menos uma vez: quem cai entre a chamada e a confirmação deixa o alerta reservado
+   até `entrega_ate`; vencida a reserva, ele é reentregue com o mesmo `id`, que é a chave de
+   idempotência do coletor. Confirmar duas vezes não muda nada.
+
+Recebe a transação da etapa e nunca confirma, desfaz nem abre outra (ADR-82); a conta sai da
+transação. Nada aqui loga, e o alerta só leva códigos e ids opacos (ADR-85, ADR-97).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from datetime import datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import Connection, text
+
+from core.base.api import conta_da_transacao, novo_id
+from core.efeitos.dominio.modelos import (
+    ACAO,
+    CODIGO,
+    MODULO,
+    AlertaGravado,
+    ClasseDoEfeito,
+    EntregaDeAlertas,
+)
+
+TABELA_ALERTA = "core.efeitos_alerta"
+MAXIMO_DO_LOTE = 1000
+
+_COLUNAS = (
+    "id, tenant_id, modulo, motivo, referencia, acao, classe, tentativas_de_entrega, entregue_em"
+)
+
+
+def _utc(valor: object, nome: str) -> datetime:
+    if not isinstance(valor, datetime) or valor.utcoffset() != timedelta(0):
+        raise ValueError(f"{nome} precisa ser data em UTC")
+    return valor
+
+
+def _intervalo(valor: object, nome: str) -> timedelta:
+    if not isinstance(valor, timedelta) or valor <= timedelta(0):
+        raise ValueError(f"{nome} precisa ser intervalo positivo")
+    return valor
+
+
+def _modulo(valor: object) -> str:
+    if type(valor) is not str or not MODULO.fullmatch(valor):
+        raise ValueError("modulo fora do formato [a-z_]")
+    return valor
+
+
+def alerta_da_linha(linha: Any) -> AlertaGravado:
+    return AlertaGravado(
+        id=linha.id,
+        conta=linha.tenant_id,
+        modulo=linha.modulo,
+        motivo=linha.motivo,
+        referencia=linha.referencia,
+        acao=linha.acao,
+        classe=None if linha.classe is None else ClasseDoEfeito(linha.classe),
+        tentativas_de_entrega=int(linha.tentativas_de_entrega),
+        entregue=linha.entregue_em is not None,
+    )
+
+
+def registrar_alerta(
+    tx: Connection,
+    *,
+    modulo: str,
+    motivo: str,
+    referencia: UUID | None = None,
+    acao: str | None = None,
+    classe: ClasseDoEfeito | None = None,
+) -> UUID:
+    """Grava o alerta na transação recebida e devolve o id dele.
+
+    Alerta da conta inteira (sem `referencia`) não se repete enquanto o anterior com o mesmo
+    módulo e motivo não for entregue: devolve o id do que já espera.
+    """
+    _modulo(modulo)
+    if type(motivo) is not str or not CODIGO.fullmatch(motivo):
+        raise ValueError("motivo fora do formato [a-z_]")
+    if referencia is not None and not isinstance(referencia, UUID):
+        raise ValueError("referencia precisa ser id opaco (UUID)")
+    if acao is not None and (type(acao) is not str or not ACAO.fullmatch(acao)):
+        raise ValueError("acao fora do formato [a-z_]")
+    if classe is not None and not isinstance(classe, ClasseDoEfeito):
+        raise ValueError("classe desconhecida")
+    parametros = {
+        "c": conta_da_transacao(tx),
+        "id": novo_id(),
+        "mod": modulo,
+        "mot": motivo,
+        "ref": referencia,
+        "acao": acao,
+        "classe": None if classe is None else classe.value,
+    }
+    inserir = (
+        f"INSERT INTO {TABELA_ALERTA} (tenant_id, id, modulo, motivo, referencia, acao, classe) "
+        "VALUES (:c, :id, :mod, :mot, :ref, :acao, :classe)"
+    )
+    if referencia is not None:
+        tx.execute(text(inserir), parametros)
+        return UUID(str(parametros["id"]))
+    while True:
+        # O que espera pode ser entregue entre o INSERT recusado e o SELECT: tenta de novo.
+        gravado = tx.execute(
+            text(
+                f"{inserir} ON CONFLICT (tenant_id, modulo, motivo) "
+                "WHERE referencia IS NULL AND entregue_em IS NULL DO NOTHING RETURNING id"
+            ),
+            parametros,
+        ).scalar_one_or_none()
+        if gravado is not None:
+            return UUID(str(gravado))
+        existente = tx.execute(
+            text(
+                f"SELECT id FROM {TABELA_ALERTA} WHERE modulo = :mod AND motivo = :mot "
+                "AND referencia IS NULL AND entregue_em IS NULL"
+            ),
+            parametros,
+        ).scalar_one_or_none()
+        if existente is not None:
+            return UUID(str(existente))
+
+
+def reservar_alertas(
+    tx: Connection,
+    *,
+    modulo: str,
+    agora: datetime,
+    reserva: timedelta,
+    limite: int,
+) -> list[AlertaGravado]:
+    """Reserva até `limite` alertas não entregues do módulo, sem reserva vigente, por `reserva`.
+
+    Linhas reservadas por outra transação aberta são puladas (`SKIP LOCKED`). Quem chama confirma
+    a transação antes de chamar o coletor.
+    """
+    _modulo(modulo)
+    agora = _utc(agora, "agora")
+    reserva = _intervalo(reserva, "reserva")
+    if type(limite) is not int or not 1 <= limite <= MAXIMO_DO_LOTE:
+        raise ValueError("limite precisa ser inteiro entre 1 e 1000")
+    linhas = tx.execute(
+        text(
+            "WITH livres AS ("
+            f"  SELECT id FROM {TABELA_ALERTA} WHERE modulo = :mod AND entregue_em IS NULL "
+            "   AND (entrega_ate IS NULL OR entrega_ate <= :agora) "
+            "   ORDER BY id LIMIT :lim FOR UPDATE SKIP LOCKED"
+            f") UPDATE {TABELA_ALERTA} a SET entrega_ate = :ate, "
+            "tentativas_de_entrega = a.tentativas_de_entrega + 1 "
+            f"FROM livres WHERE a.id = livres.id RETURNING {_qualificar('a')}"
+        ),
+        {"mod": modulo, "agora": agora, "ate": agora + reserva, "lim": limite},
+    ).all()
+    return sorted((alerta_da_linha(linha) for linha in linhas), key=lambda a: a.id)
+
+
+def _qualificar(apelido: str) -> str:
+    return ", ".join(f"{apelido}.{coluna.strip()}" for coluna in _COLUNAS.split(","))
+
+
+def entregar_alertas[T](
+    alertas: Iterable[T], coletor: Callable[[T], None], *, id_de: Callable[[T], UUID]
+) -> EntregaDeAlertas:
+    """Chama o coletor para cada alerta, **fora de transação**; um que falha não para os outros.
+
+    Só o tipo do erro importa e ele é descartado: a mensagem do coletor não vai a lugar nenhum.
+    """
+    entregues: list[UUID] = []
+    falhos: list[UUID] = []
+    for alerta in alertas:
+        ident = id_de(alerta)  # antes do coletor: alerta sem id durável não é entregue
+        try:
+            coletor(alerta)
+        except Exception:  # noqa: BLE001 - o coletor não decide nada; o alerta segue pendente
+            falhos.append(ident)
+        else:
+            entregues.append(ident)
+    return EntregaDeAlertas(entregues=tuple(entregues), falhos=tuple(falhos))
+
+
+def confirmar_alertas(
+    tx: Connection, entrega: EntregaDeAlertas, *, agora: datetime, espera: timedelta
+) -> None:
+    """Grava a entrega (idempotente) e adia por `espera` os alertas cuja entrega falhou."""
+    if not isinstance(entrega, EntregaDeAlertas):
+        raise TypeError("entrega precisa ser EntregaDeAlertas")
+    agora = _utc(agora, "agora")
+    espera = _intervalo(espera, "espera")
+    if entrega.entregues:
+        tx.execute(
+            text(
+                f"UPDATE {TABELA_ALERTA} SET entregue_em = :agora, entrega_ate = NULL "
+                "WHERE id = ANY(CAST(:ids AS uuid[])) AND entregue_em IS NULL"
+            ),
+            {"agora": agora, "ids": [str(i) for i in entrega.entregues]},
+        )
+    if entrega.falhos:
+        tx.execute(
+            text(
+                f"UPDATE {TABELA_ALERTA} SET entrega_ate = :ate "
+                "WHERE id = ANY(CAST(:ids AS uuid[])) AND entregue_em IS NULL"
+            ),
+            {"ate": agora + espera, "ids": [str(i) for i in entrega.falhos]},
+        )
+
+
+def listar_alertas_pendentes(tx: Connection, modulo: str | None = None) -> list[AlertaGravado]:
+    """Alertas gravados e ainda não entregues da conta da transação, do mais antigo ao novo."""
+    filtro = ""
+    parametros: dict[str, Any] = {}
+    if modulo is not None:
+        filtro = " AND modulo = :mod"
+        parametros["mod"] = _modulo(modulo)
+    linhas = tx.execute(
+        text(
+            f"SELECT {_COLUNAS} FROM {TABELA_ALERTA} WHERE entregue_em IS NULL{filtro} ORDER BY id"
+        ),
+        parametros,
+    ).all()
+    return [alerta_da_linha(linha) for linha in linhas]
