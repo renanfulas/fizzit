@@ -99,10 +99,14 @@ Decisões desta tarefa (regra mais segura):
   `core.entrada.api` reexporta a porta, a mensagem, os erros e as duas constantes. O fake e o kit
   de contrato estão em `contracts.fakes.interpretacao`.
 - **O que o `bootstrap/` garante ao ligar a rota:** `LimitesDaEntrada.tamanho_maximo` em até
-  `TAMANHO_DE_REFERENCIA` (o tempo-limite do conector só vale até esse tamanho; o core não o
-  impõe porque a quarentena aceita corpo maior); o interpretador do conector que passou no kit
-  `contracts.fakes.interpretacao.verificar_interpretador`; e nada além de `resumo_para_log(erro)`
-  em log de erro do interpretador.
+  `TAMANHO_DE_REFERENCIA` (256 KiB), com **trava na montagem** (a montagem falha se passar; o
+  tempo-limite do conector só vale até esse tamanho, e o core não o impõe porque a quarentena
+  aceita corpo maior; issue #81); o interpretador do conector que passou no kit
+  `contracts.fakes.interpretacao.verificar_interpretador`; nada além de `resumo_para_log(erro)`
+  em log de erro do interpretador; e, para `BaseException` que não é `Exception` vinda da entrega
+  (`KeyboardInterrupt`, `SystemExit`, que o `blindar` deixa passar como vieram), nenhum log dos
+  `args` nem do traceback: eles podem carregar o corpo (issue #81). `MemoryError` já sai novo,
+  sem argumentos nem cadeia.
 - **Remetente e WAMID cifrados, sem índice cego:** ficam só cifrados com a chave da conta (ADR-98).
   A deduplicação continua pelo id do evento autenticado (ADR-96), não pelo WAMID (alinhamento do
   texto com o `core/AGENTS.md`: issue #70, A5). O índice cego do id da mensagem e do remetente
@@ -174,12 +178,18 @@ corpo como envelope **ilegível** cifrado com a chave da conta, responder 200 e 
 reprocesso pelo operador depois de corrigir o conector; pede tabela ou estado novo, retenção e
 leitura auditada, e é decisão de produto (o que o operador faz com a mensagem).
 
-Interpretador lento: as `Envelopes` medem só a chamada ao interpretador (`time.perf_counter`) e
-`entregar` devolve a duração; acima de `TEMPO_LIMITE_DO_INTERPRETADOR` (100 ms, do contrato) a
-`Entrada` anota o alerta `interpretacao_lenta`. A entrega inteira (com a trava e o banco) também é
-cronometrada pela `Entrada` (`cronometro`, padrão `time.perf_counter`) contra
-`LimitesDaEntrada.teto_da_interpretacao` (padrão 500 ms), e cobre a interpretação lenta que
-falhou (essa não devolve duração). No máximo um alerta por evento; o resultado não muda. Não há
+Interpretador lento: as `Envelopes` medem só a chamada ao interpretador (`time.perf_counter`) num
+`try`/`finally` e `entregar` devolve a duração; acima de `TEMPO_LIMITE_DO_INTERPRETADOR` (100 ms, do
+contrato) a `Entrada` anota o alerta `interpretacao_lenta`. Quando a interpretação falha, a
+`MensagemInvalida` do contrato não leva a duração: o `finally` a anota em `evento.medida`
+(`MedidaDaInterpretacao`, um objeto por evento criado pela `Entrada`, só com a duração), e a
+`Entrada` a lê depois de converter o erro em `Recusada("interpretacao")` (issue #81). Assim um
+corpo hostil que faz o conector gastar 300 ms e falhar gera `interpretacao` e
+`interpretacao_lenta`, sem corpo nem `resumo_para_log`; a exceção segue exata e sem cadeia. A
+entrega inteira (com a trava e o banco) também é cronometrada pela `Entrada` (`cronometro`, padrão
+`time.perf_counter`) contra `LimitesDaEntrada.teto_da_interpretacao` (padrão 500 ms). Um
+`entregar` que não seja o das `Envelopes` e não anote a medida só conta com esse teto na falha. No
+máximo um alerta por evento; o resultado não muda. Não há
 tempo-limite em processo: o teste de pureza (sem socket nem disco) e de tempo do interpretador é o
 kit de contrato do conector (`verificar_interpretador`, X0.4). O alerta é agregado e não leva nem
 o `resumo_para_log` do erro: só a contagem por origem.

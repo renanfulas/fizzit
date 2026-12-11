@@ -22,10 +22,11 @@ Mensagem venenosa (achado A1 do #69): se o `entregar` levanta `MensagemInvalida`
 são desfeitos por ponto de salvamento (ADR-99), o resultado é `Recusada("interpretacao")` (nunca
 200), a cota da origem fica consumida e sai o alerta agregado `interpretacao`, sem corpo nem id
 (nem o `resumo_para_log` do erro: o alerta só conta). Outra exceção (`MemoryError`, erro de banco)
-sobe ao ponto de entrada. Interpretador lento (A4): sai o alerta `interpretacao_lenta` quando o
-`entregar` devolve a duração da interpretação acima de `TEMPO_LIMITE_DO_INTERPRETADOR` ou quando a
-entrega inteira (com o banco) passa de `LimitesDaEntrada.teto_da_interpretacao`; no máximo um
-alerta por evento.
+sobe ao ponto de entrada. Interpretador lento (A4): sai o alerta `interpretacao_lenta` quando a
+duração da interpretação passa de `TEMPO_LIMITE_DO_INTERPRETADOR` (devolvida pelo `entregar` ou,
+quando a interpretação falha, anotada por ele em `evento.medida`, issue #81) ou quando a entrega
+inteira (com o banco) passa de `LimitesDaEntrada.teto_da_interpretacao`; no máximo um alerta por
+evento.
 """
 
 from __future__ import annotations
@@ -66,6 +67,7 @@ from core.entrada.dominio.modelos import (
     EventoAutenticado,
     ItemDaQuarentena,
     LimitesDaEntrada,
+    MedidaDaInterpretacao,
     MotivoDeRecusa,
     Preparado,
     QuarentenaVencida,
@@ -279,12 +281,14 @@ class Entrada:
         resumo = resumo_do_corpo(preparado.corpo)
         ids = indices(chave, origem.namespace, preparado.id_evento, self._versoes)
         ident = novo_id()
+        medida = MedidaDaInterpretacao()
         evento = EventoAdmitido(
             rota=rota,
             id_evento=preparado.id_evento,
             corpo=preparado.corpo,
             recebido_em=preparado.recebido_em,
             atrasado=self._agora() - preparado.recebido_em > self._limites.frescor,
+            medida=medida,
         )
         invalida = False
         lenta = False
@@ -322,7 +326,16 @@ class Entrada:
             invalida = True
         finally:
             duracao = self._cronometro() - inicio
-            if lenta or timedelta(seconds=duracao) > self._limites.teto_da_interpretacao:
+            # A medida do evento cobre a interpretação que falhou: a `MensagemInvalida` não traz
+            # a duração (issue #81). Um alerta por evento, no máximo.
+            medida_lenta = (
+                medida.duracao is not None and medida.duracao > TEMPO_LIMITE_DO_INTERPRETADOR
+            )
+            if (
+                lenta
+                or medida_lenta
+                or timedelta(seconds=duracao) > self._limites.teto_da_interpretacao
+            ):
                 self._alertas.anotar("interpretacao_lenta", origem)
         if invalida:
             # A cota da origem não é devolvida: a repetição da mensagem venenosa conta contra ela.

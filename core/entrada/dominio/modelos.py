@@ -222,12 +222,35 @@ class LimitesDaEntrada:
             _duracao_positiva(nome, getattr(self, nome))
 
 
+class MedidaDaInterpretacao:
+    """Duração da interpretação de um evento, anotada pelo `entregar` mesmo quando ela falha.
+
+    Um objeto por evento, criado pela `Entrada` (issue #81): a `MensagemInvalida` do contrato não
+    leva a duração, e uma interpretação lenta que falha entre `TEMPO_LIMITE_DO_INTERPRETADOR` e o
+    teto da entrega se perderia. Guarda só a duração: nem corpo, nem campo, nem mensagem de erro.
+    Valor fora de `timedelta` não negativo é ignorado.
+    """
+
+    __slots__ = ("duracao",)
+
+    def __init__(self) -> None:
+        self.duracao: timedelta | None = None
+
+    def registrar(self, duracao: object) -> None:
+        if type(duracao) is timedelta and duracao >= timedelta(0):
+            self.duracao = duracao
+
+    def __repr__(self) -> str:
+        return f"MedidaDaInterpretacao(duracao={self.duracao!r})"
+
+
 @dataclass(frozen=True, repr=False)
 class EventoAdmitido:
     """O evento que segue pela admissão normal da conta (o envelope da C0.6).
 
     `recebido_em` é o da primeira chegada (UTC); `atrasado` diz que passou do frescor e que o
-    turno não executa intenção antiga (ADR-57).
+    turno não executa intenção antiga (ADR-57). `medida` recebe a duração da interpretação,
+    inclusive na falha (issue #81); fora da comparação.
     """
 
     rota: RotaResolvida
@@ -235,6 +258,7 @@ class EventoAdmitido:
     corpo: bytes
     recebido_em: datetime
     atrasado: bool
+    medida: MedidaDaInterpretacao = field(default_factory=MedidaDaInterpretacao, compare=False)
 
     def __repr__(self) -> str:
         return f"EventoAdmitido(atrasado={self.atrasado})"
