@@ -33,6 +33,8 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from pydantic import ValidationError
+
 from contracts.fakes.canal import CasoDeContrato
 from contracts.fakes.rotas import origem_ficticia
 from contracts.interpretacao import (
@@ -406,6 +408,11 @@ def _texto_da_excecao(erro: BaseException) -> str:
     partes = [repr(erro), str(erro), repr(erro.args), repr(getattr(erro, "__notes__", ""))]
     with suppress(TypeError):
         partes.append(repr(vars(erro)))
+    if isinstance(erro, ValidationError):
+        partes.append(repr(erro.errors(include_input=True, include_context=True)))
+    for atributo in ("doc", "object", "input"):
+        if hasattr(erro, atributo):
+            partes.append(repr(getattr(erro, atributo)))
     return "\n".join(partes)
 
 
@@ -425,7 +432,11 @@ def _exigir_invalida(chamada: Chamada, marcador: str) -> None:
         f"corpo inválido precisa dar só MensagemInvalida: {_descreve(chamada)}",
     )
     assert erro is not None
-    _exigir(erro.__cause__ is None, "MensagemInvalida com __cause__: use 'from None'")
+    _exigir(erro.__cause__ is None, "MensagemInvalida com __cause__: levante fora do except")
+    _exigir(
+        erro.__context__ is None,
+        "MensagemInvalida com __context__: 'from None' não basta, levante fora do except",
+    )
     for elo in _cadeia(erro):
         _exigir(
             marcador not in _texto_da_excecao(elo),

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import BaseModel, ValidationError
 
 from contracts.fakes import interpretacao as kit
 from contracts.fakes.canal import CasoDeContrato
@@ -231,8 +232,42 @@ class _ValueErrorComCorpo:
         raise ValueError(corpo.decode("utf-8", "replace"))
 
 
+class _Carga(BaseModel):
+    """Modelo do conector sem ``hide_input_in_errors``: o erro guarda o valor de entrada."""
+
+    numero: int
+
+
+class _ContextoComValidationError:
+    """Caso reproduzido na revisão (M1): ``from None`` com ``ValidationError`` no contexto."""
+
+    def interpretar(self, origem: Any, corpo: bytes) -> MensagemRecebida | None:
+        try:
+            _Carga.model_validate({"numero": corpo.decode("utf-8", "replace")})
+        except ValidationError:
+            raise MensagemInvalida("corpo") from None
+        raise MensagemInvalida("corpo")
+
+
+def test_from_none_deixa_o_valor_no_contexto() -> None:
+    corpo = kit.MARCADOR_PADRAO.encode()
+    with pytest.raises(MensagemInvalida) as erro:
+        _ContextoComValidationError().interpretar(origem_ficticia(), corpo)
+    contexto = erro.value.__context__
+    assert isinstance(contexto, ValidationError)
+    assert kit.MARCADOR_PADRAO in repr(contexto.errors(include_input=True))
+    assert kit.MARCADOR_PADRAO not in str(erro.value)
+
+
 @pytest.mark.parametrize(
-    "impl", [_ExcecaoComCorpo, _ContextoComDocumento, _ComCausa, _ValueErrorComCorpo]
+    "impl",
+    [
+        _ExcecaoComCorpo,
+        _ContextoComDocumento,
+        _ComCausa,
+        _ValueErrorComCorpo,
+        _ContextoComValidationError,
+    ],
 )
 def test_kit_reprova_excecao_com_eco_ou_de_outro_tipo(impl: type) -> None:
     _reprova("corpo inválido dá só MensagemInvalida, sem eco", impl())

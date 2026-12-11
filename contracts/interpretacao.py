@@ -22,10 +22,11 @@ Regras do v1:
 - **Erro único e sem eco.** Corpo que não se lê, ou mensagem fora do formato, levanta só
   ``MensagemInvalida``, com no máximo o nome do campo. Qualquer outra exceção interna (de JSON,
   de Pydantic, ``KeyError``, ``RecursionError``) é relançada como ``MensagemInvalida`` genérica
-  **fora** do ``except`` ou ``from None``, e nenhuma exceção da cadeia (``__cause__`` e
-  ``__context__``) carrega o corpo ou pedaço dele: o ``JSONDecodeError`` guarda o documento
-  inteiro em ``doc`` e o ``ValidationError`` do Pydantic guarda o valor de entrada. ``blindar``
-  faz isso por quem implementa.
+  **fora** do bloco ``except``, sem ``__cause__`` e sem ``__context__``. ``raise ... from None``
+  dentro do ``except`` não basta: esconde a cadeia na impressão, mas o ``__context__`` continua
+  apontando para a exceção original, e o ``JSONDecodeError`` guarda o documento inteiro em
+  ``doc`` e o ``ValidationError`` do Pydantic guarda o valor de entrada em ``errors()``.
+  ``blindar`` faz isso por quem implementa.
 - **Ids opacos.** ``conversa`` e ``midias`` são ids do provedor (a conversa e o anexo no Chatwoot,
   ADR-96), nunca telefone, ``wa_id``, e-mail nem URL: o core guarda os dois em claro para agrupar
   o turno e capturar a mídia depois do commit. O modelo recusa a forma de telefone na conversa e
