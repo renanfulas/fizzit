@@ -227,6 +227,15 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   o corpo) e mede a chamada contra `TEMPO_LIMITE_DO_INTERPRETADOR`, com o alerta
   `interpretacao_lenta`. Nada ligado no `bootstrap/`; ao ligar, `tamanho_maximo` da rota em até
   `TAMANHO_DE_REFERENCIA`. Seguem pendentes a finalidade `ID_EVENTO` e o issue #78.
+- **Gate de ligação da entrada e da outbox (#67, #78 e #81) na branch `claude/f0-gate-67-78-81`,
+  aguardando revisão de segurança e merge:** (#67) `id_externo` da outbox recusa WAMID real no
+  envio, na reconciliação, no `Desfecho`, no `Reconciliado` e na leitura de `situacao`, sem citar o
+  valor; a classe da coluna `efeitos_operacao.id_externo` (`pessoal` em claro) fica como decisão
+  do integrador em `core/efeitos/README.md`. (#78) o recibo do reprocesso leva o id do item da
+  quarentena e `apagar_da_quarentena` só apaga o item dele. (#81) a duração da interpretação que
+  falha chega à `Entrada` por `evento.medida` e gera `interpretacao_lenta`. Nada ligado no
+  `bootstrap/`; ao ligar, trava do `tamanho_maximo` e nenhum log de `BaseException` da entrega
+  (`core/entrada/README.md`).
 - **Issue #63 integrada na `main` (PR #72):** alertas do despachante gravados em `core.efeitos_alerta` na transação da transição e
   entregues depois do commit (reserva curta, coletor sem transação, confirmação curta, reentrega
   com o mesmo id). A `api` de `core/efeitos` serve a outros módulos; ligar o `alertar` do
