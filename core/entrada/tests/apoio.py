@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import os
@@ -54,40 +55,50 @@ class CifraFalsa:
 
 class ChavesSobDemanda:
     """`chaves(conta)` da `Entrada`: devolve a chave dada em `base` ou cria uma na hora, num cofre
-    em memória com mestra sorteada (inclusive a da pseudo-conta da quarentena)."""
+    em memória com mestra sorteada (inclusive a da pseudo-conta da quarentena).
+
+    Seguro entre threads, como a fonte real do `bootstrap/` precisa ser: a primeira chamada de uma
+    conta pode vir ao mesmo tempo de dois `gravar` concorrentes. Quem perde a corrida da criação
+    (`ChaveJaExiste`) relê a chave vencedora do cofre e segue, sem erro para o chamador; nunca
+    sobrescreve. A gravação no cofre em memória é atômica (compare-and-set, como exige o
+    `CofreDeChaves`).
+    """
 
     def __init__(self, base: Mapping[str, Any] | None = None) -> None:
         self._base = dict(base or {})
         self._guardadas: dict[str, bytes] = {}
         self._mestra = os.urandom(32)
         self._criadas: dict[str, Any] = {}
-        # Dois `gravar` em paralelo pedem a chave da mesma pseudo-conta ao mesmo tempo; sem a trava,
-        # os dois entram em `criar_chave_da_conta` e um deles levanta `ChaveJaExiste`.
         self._trava = threading.Lock()
 
     # O próprio objeto faz o papel do `CofreDeChaves` em memória.
     def ler(self, conta: str) -> bytes | None:
-        return self._guardadas.get(conta)
+        with self._trava:
+            return self._guardadas.get(conta)
 
     def gravar_se_ausente(self, conta: str, embrulhada: bytes) -> bool:
-        if conta in self._guardadas:
-            return False
-        self._guardadas[conta] = embrulhada
-        return True
+        with self._trava:
+            return self._guardadas.setdefault(conta, embrulhada) is embrulhada
 
     def apagar(self, conta: str) -> None:
-        self._guardadas.pop(conta, None)
+        with self._trava:
+            self._guardadas.pop(conta, None)
 
     def __call__(self, conta: str) -> Any:
-        from core.base.api import chave_da_conta, criar_chave_da_conta
+        from core.base.api import ChaveJaExiste, chave_da_conta, criar_chave_da_conta
 
         if conta in self._base:
             return self._base[conta]
         with self._trava:
-            if conta not in self._criadas:
-                criar_chave_da_conta(self, self._mestra, conta)
-                self._criadas[conta] = chave_da_conta(self, self._mestra, conta)
-            return self._criadas[conta]
+            pronta = self._criadas.get(conta)
+        if pronta is not None:
+            return pronta
+        # Outra thread criou primeiro: vale a chave dela, relida abaixo.
+        with contextlib.suppress(ChaveJaExiste):
+            criar_chave_da_conta(self, self._mestra, conta)
+        chave = chave_da_conta(self, self._mestra, conta)
+        with self._trava:
+            return self._criadas.setdefault(conta, chave)
 
 
 @dataclass
@@ -161,7 +172,12 @@ class Cena:
     entregas: Entregas
 
 
-def cena(diretorio: DiretorioFalso | None = None, **ajustes: Any) -> Cena:
+def cena(
+    diretorio: DiretorioFalso | None = None,
+    *,
+    chaves: ChavesSobDemanda | None = None,
+    **ajustes: Any,
+) -> Cena:
     diretorio = diretorio or DiretorioFalso()
     autenticador = AutenticadorFalso()
     relogio = Relogio()
@@ -171,7 +187,7 @@ def cena(diretorio: DiretorioFalso | None = None, **ajustes: Any) -> Cena:
         diretorio=SoResolver(diretorio),
         autenticador=autenticador,
         cifra=CifraFalsa(),
-        chaves=ChavesSobDemanda(),
+        chaves=chaves if chaves is not None else ChavesSobDemanda(),
         limites=limites(**ajustes),
         relogio=relogio,
         entregar=entregas,

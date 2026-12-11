@@ -135,7 +135,11 @@ deduplicação é `UNIQUE (tenant_id, namespace, id_evento_indice)` e nada do id
 
 - `Entrada(..., chaves=..., versoes_do_indice=VersoesDoIndice((1,)))`: `chaves(conta)` sem I/O,
   inclusive a da pseudo-conta `quarentena-<celula>`; o `bootstrap/` passa as mesmas versões às
-  `Envelopes`.
+  `Envelopes`. A fonte é chamada por `gravar` concorrentes, então precisa ser segura entre threads
+  e processos: se ela cria a chave de uma conta nova sob demanda, quem perde a criação
+  (`ChaveJaExiste` de `criar_chave_da_conta`) relê a chave vencedora com `chave_da_conta` e segue,
+  sem erro para o chamador e sem sobrescrever. O `ChavesSobDemanda` dos testes faz assim; a
+  regressão `test_primeira_chave_da_conta_criada_em_corrida_relida_por_quem_perde` força a corrida.
 - **Versões vivas (ADR-98):** a deduplicação consulta o índice de **todas** as versões de
   `VersoesDoIndice` (a primeira é a de escrita), sob trava consultiva derivada do índice da menor
   versão viva, para que dois processos em versões diferentes não admitam o mesmo evento. Rotação
