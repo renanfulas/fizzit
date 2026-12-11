@@ -42,7 +42,7 @@ from core.entrada.api import (
     Recusada,
     RequisicaoDeEntrada,
 )
-from core.entrada.tests.apoio import CifraFalsa
+from core.entrada.tests.apoio import ChavesSobDemanda, CifraFalsa
 
 A, B = "empresa-aaaa", "empresa-bbbb"
 CELULA = "celula-0001"
@@ -424,10 +424,12 @@ class Ingress:
 
 
 def montar(
-    chaves: Mapping[str, Any],
+    chaves: Mapping[str, Any] | ChavesSobDemanda,
     *,
     relogio: Relogio | None = None,
     vigia: Any | None = None,
+    versoes: Any | None = None,
+    cronometro: Callable[[], float] | None = None,
     **ajustes: Any,
 ) -> Ingress:
     """Um processo novo do ingress: nada em memória sobrevive de uma montagem para outra."""
@@ -442,15 +444,23 @@ def montar(
     relogio = relogio if relogio is not None else Relogio()
     autenticador = AutenticadorDoIngress(vigia)
     interpretador = InterpretadorFalso()
-    envelopes = modulo.Envelopes(chaves=lambda conta: chaves[conta], interpretador=interpretador)
+    # Um `ChavesSobDemanda` pronto é reusado (dois processos com o mesmo cofre, inclusive a chave
+    # da pseudo-conta da quarentena); um dicionário ganha a pseudo-conta sob demanda.
+    fonte = chaves if isinstance(chaves, ChavesSobDemanda) else ChavesSobDemanda(chaves)
+    envelopes = modulo.Envelopes(
+        chaves=fonte, interpretador=interpretador, versoes_do_indice=versoes
+    )
     entrada = Entrada(
         celula=CELULA,
         diretorio=SoResolver(diretorio),
         autenticador=autenticador,
         cifra=CifraFalsa(),
+        chaves=fonte,
         limites=limites(**ajustes),
         relogio=relogio,
         entregar=envelopes.entregar,
+        versoes_do_indice=versoes,
+        **({} if cronometro is None else {"cronometro": cronometro}),
     )
     return Ingress(entrada, envelopes, diretorio, autenticador, interpretador, relogio)
 

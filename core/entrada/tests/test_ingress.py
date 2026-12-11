@@ -226,6 +226,8 @@ def test_excesso_de_tamanho_ou_taxa_antes_do_tenant_recebe_erro_sem_200(
         "taxa_celula": 503,
         "backlog_origem": 429,
         "backlog_celula": 503,
+        # Mensagem venenosa (A1 do #69): recusa sem 200, a repetição conta contra a origem.
+        "interpretacao": 422,
     }
 
 
