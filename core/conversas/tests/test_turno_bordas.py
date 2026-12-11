@@ -281,3 +281,54 @@ def test_vigiar_alerta_conversa_sem_resposta(banco: Engine) -> None:
         assert turnos.concluir(tx, reivindicacao) is not None
     with transacao(banco, A) as tx:
         assert turnos.vigiar(tx) == 0
+
+
+@pytest.mark.banco
+def test_leitura_que_levanta_recua_com_geracao_nova_e_alerta_sem_dado(
+    banco: Engine, engine_admin: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M4 da revisão do gate: se `ler_pendentes` levanta (erro de banco, por exemplo), só a
+    leitura é desfeita (ponto de salvamento), a conversa recua por `espera` com geração nova, sai
+    o alerta `envelope_ilegivel` sem dado do cliente e a seguinte é reivindicada."""
+    from sqlalchemy import text
+
+    from core.base.api import transacao
+    from core.conversas.api import AlertaDoTurno, MotivoDoAlertaDoTurno
+    from core.conversas.servicos import turnos as modulo
+
+    chaves = chaves_ficticias()
+    relogio = Relogio()
+    fila = Fila(chaves, relogio)
+    fila.mensagem(banco, 1, "conversa-xxxx")
+    relogio.avancar(timedelta(seconds=1))
+    fila.mensagem(banco, 2, "conversa-yyyy")
+    original = modulo.entrada.ler_pendentes
+    marcador = "MARCADOR-" + "EXCECAO-0001"
+
+    def quebrada(tx: Any, chave: Any, ref: Any, *, limite: int) -> Any:
+        if ref.conversa == "conversa-xxxx":
+            tx.execute(text("SELECT 1/0"))  # aborta o bloco no banco, como um erro real
+            raise RuntimeError(marcador)
+        return original(tx, chave, ref, limite=limite)
+
+    monkeypatch.setattr(modulo.entrada, "ler_pendentes", quebrada)
+    alertas: list[AlertaDoTurno] = []
+    espera = timedelta(seconds=30)
+    turnos = _turnos(chaves, relogio, alertas, espera=espera)
+    with transacao(banco, A) as tx:
+        reivindicacao = turnos.reivindicar(tx)
+    assert reivindicacao is not None and reivindicacao.conversa.conversa == "conversa-yyyy"
+    with engine_admin.connect() as con:
+        ate, geracao = con.execute(
+            text(
+                "SELECT reivindicada_ate, geracao FROM core.conversas_conversa "
+                "WHERE conversa = 'conversa-xxxx'"
+            )
+        ).one()
+    assert ate == relogio() + espera
+    assert geracao == 1
+    assert [a.motivo for a in alertas] == [MotivoDoAlertaDoTurno.ENVELOPE_ILEGIVEL]
+    assert marcador not in repr(alertas) and "conversa-xxxx" not in repr(alertas)
+    # Durante o recuo ela não volta; a fila segue com a conversa saudável já reivindicada.
+    with transacao(banco, A) as tx:
+        assert turnos.reivindicar(tx) is None
