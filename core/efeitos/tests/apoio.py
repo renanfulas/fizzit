@@ -420,8 +420,15 @@ def cena(
         chaves=lambda conta: chaves[conta],
         alertar=alertas.append,
         relogio=relogio,
+        # Sem janela de silêncio do alerta da conta: os aceites da C0.4d contam um
+        # `chave_indisponivel` por despachante, cada um com o relógio recomeçado em `INICIO`. A
+        # janela padrão tem os testes próprios em `test_alerta_duravel.py`.
         limites=LimitesDoDespacho(
-            em_voo=EM_VOO, espera=ESPERA, prazo_de_reconciliacao=PRAZO, lote=LOTE
+            em_voo=EM_VOO,
+            espera=ESPERA,
+            prazo_de_reconciliacao=PRAZO,
+            lote=LOTE,
+            silencio_da_conta=None,
         ),
     )
     return Cena(despachante, provedor, conferente, relogio, alertas)

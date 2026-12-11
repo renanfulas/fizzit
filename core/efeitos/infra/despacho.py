@@ -181,11 +181,12 @@ class Despachante:
             raise ValueError("o relógio precisa devolver data em UTC")
         return agora
 
-    @staticmethod
-    def _gravar_alertas(tx: Connection, alertas: list[Alerta]) -> None:
+    def _gravar_alertas(self, tx: Connection, alertas: list[Alerta], agora: datetime) -> None:
         # Na transação da transição: desfeita, o alerta some junto; confirmada, ele fica
-        # pendente até ser entregue. O coletor não é chamado aqui (ADR-89).
+        # pendente até ser entregue. O coletor não é chamado aqui (ADR-89). O alerta da conta
+        # (sem operação) respeita a janela de silêncio: não cresce uma linha por volta.
         for alerta in alertas:
+            silencio = self._limites.silencio_da_conta if alerta.operacao_id is None else None
             alertas_duraveis.registrar_alerta(
                 tx,
                 modulo=MODULO_DOS_ALERTAS,
@@ -193,6 +194,8 @@ class Despachante:
                 referencia=alerta.operacao_id,
                 acao=alerta.acao,
                 classe=alerta.classe,
+                agora=agora,
+                silencio=silencio,
             )
 
     # -- entrega dos alertas, depois do commit --------------------------------------------------
@@ -267,7 +270,7 @@ class Despachante:
         except Exception:  # noqa: BLE001 - qualquer falha da chave aborta a volta
             # Nenhuma operação muda; só o alerta da conta é gravado (um enquanto não entregue).
             self._gravar_alertas(
-                tx, [self._alerta_da_conta(MotivoDoAlerta.CHAVE_INDISPONIVEL, conta)]
+                tx, [self._alerta_da_conta(MotivoDoAlerta.CHAVE_INDISPONIVEL, conta)], agora
             )
             return []
         livre = tx.execute(
@@ -298,9 +301,9 @@ class Despachante:
         except _Abortar:
             # Sem tentativa admitida (nenhuma carga abriu), nada mais muda nesta volta.
             volta.alertas.append(self._alerta_da_conta(MotivoDoAlerta.CHAVE_INDISPONIVEL, conta))
-            self._gravar_alertas(tx, volta.alertas)
+            self._gravar_alertas(tx, volta.alertas, agora)
             return []
-        self._gravar_alertas(tx, volta.alertas)
+        self._gravar_alertas(tx, volta.alertas, agora)
         return tentativas
 
     def _vencer_em_voo(
@@ -640,7 +643,7 @@ class Despachante:
                 proxima_em=espera,
                 prazo=linha.prazo_de_reconciliacao,
             )
-        self._gravar_alertas(tx, alertas)
+        self._gravar_alertas(tx, alertas, agora)
 
     def _tentar_de_novo(
         self,

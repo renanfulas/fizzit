@@ -29,6 +29,7 @@ from sqlalchemy import Engine, text
 from core.efeitos.tests.apoio import (
     EM_VOO,
     ESPERA,
+    PRAZO,
     A,
     B,
     Vigia,
@@ -490,3 +491,44 @@ def test_linha_fora_do_catalogo_nao_derruba_a_entrega_da_conta(
     ]
     assert {op for _, op in recebidos.values()} == {None, recusada.operacao_id, barrada.operacao_id}
     assert _pendentes(banco, A) == []
+
+
+def test_alerta_da_conta_respeita_a_janela_de_silencio(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    """M2 da revisão: com o coletor saudável, 50 voltas na janela não crescem a tabela."""
+    from datetime import timedelta
+
+    from core.efeitos.api import Despachante, LimitesDoDespacho
+
+    c = cena(chaves)
+    padrao = LimitesDoDespacho(em_voo=EM_VOO, espera=ESPERA, prazo_de_reconciliacao=PRAZO, lote=50)
+    assert padrao.silencio_da_conta == timedelta(minutes=15)
+    despachante = Despachante(
+        provedor=c.provedor,
+        conferente=c.conferente,
+        chaves=lambda conta: chaves[B],  # chave de outra conta: toda volta para
+        alertar=c.alertas.append,
+        relogio=c.relogio,
+        limites=padrao,
+    )
+    registrar(banco, chaves[A], A, destinatario=uuid4())
+    sql = "SELECT count(*) FROM core.efeitos_alerta WHERE tenant_id = :c"
+
+    ciclos(despachante, banco, c.relogio, A, voltas=50)  # 50 x 10 s, dentro dos 15 min
+    assert contar(engine_admin, sql, c=A) == 1
+    assert [str(a.motivo) for a in c.alertas] == ["chave_indisponivel"]
+
+    c.relogio.avancar(timedelta(minutes=15))  # passada a janela, volta a alertar
+    ciclos(despachante, banco, c.relogio, A, voltas=1)
+    assert contar(engine_admin, sql, c=A) == 2
+    assert [str(a.motivo) for a in c.alertas] == ["chave_indisponivel"] * 2
+
+    with pytest.raises(ValueError):
+        LimitesDoDespacho(
+            em_voo=EM_VOO,
+            espera=ESPERA,
+            prazo_de_reconciliacao=PRAZO,
+            lote=50,
+            silencio_da_conta=timedelta(0),
+        )

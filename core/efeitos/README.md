@@ -109,7 +109,9 @@ passos, como o despacho (ADR-89):
 Entrega pelo menos uma vez: worker que cai entre a reserva e a confirmação deixa o alerta reservado
 até `entrega_ate`; depois ele é reentregue com o mesmo `Alerta.id` (UUIDv7), que é a chave de
 idempotência do coletor. Alerta da conta sem operação (`chave_indisponivel`) não se repete enquanto
-o anterior não for entregue (índice único parcial). O alerta só leva conta, módulo, motivo, id da
+o anterior não for entregue (índice único parcial) nem durante a janela de silêncio depois da
+entrega (`LimitesDoDespacho.silencio_da_conta`, padrão 15 min; `None` desliga): a chave fora do ar
+não grava uma linha por volta. O alerta só leva conta, módulo, motivo, id da
 operação, ação e classe; nunca carga, `id_externo`, telefone nem mensagem de erro.
 
 **Para outros módulos (reuso pelo `bootstrap/`):** a `api` expõe o mesmo padrão sem o despachante:
@@ -150,8 +152,9 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
 - **Coletor sem deduplicação:** a entrega é pelo menos uma vez; um coletor que não deduplica pelo
   `Alerta.id` pode receber o mesmo alerta duas vezes depois de uma queda. Alerta cuja entrega falha
   sempre fica pendente para sempre (sem teto nem escalada); a métrica a expor é
-  `listar_alertas_pendentes` com `tentativas_de_entrega`. Retenção de alertas entregues: sem
-  limpeza ainda.
+  `listar_alertas_pendentes` com `tentativas_de_entrega`.
+- **Retenção dos alertas entregues (ADR-49):** as linhas entregues ficam na tabela; a limpeza em
+  lotes por conta, com a retenção da classe, fica pendente para a tarefa de retenção.
 - **Ponto de salvamento no conferente (M2):** o conferente roda dentro de
   `core.base.api.ponto_de_salvamento(tx)`, que desfaz só o bloco e nunca confirma nem desfaz a
   transação de quem chama; o `SAVEPOINT` fica em `core/base`. **Pendência do integrador:**

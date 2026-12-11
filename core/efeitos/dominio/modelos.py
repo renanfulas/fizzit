@@ -300,8 +300,17 @@ class LimitesDoDespacho:
     # Carência depois de vencer um envio em voo (padrão: `espera`): a primeira leitura só vem
     # depois dela, e `NAO_EFETIVADO` lido antes dela vale como indeterminado.
     carencia: timedelta | None = None
+    # Janela de silêncio do alerta da conta inteira (`chave_indisponivel`): entregue um, outro
+    # com o mesmo motivo só é gravado depois dela. `None` grava de novo assim que o anterior é
+    # entregue.
+    silencio_da_conta: timedelta | None = timedelta(minutes=15)
 
     def __post_init__(self) -> None:
+        if self.silencio_da_conta is not None and (
+            not isinstance(self.silencio_da_conta, timedelta)
+            or self.silencio_da_conta <= timedelta(0)
+        ):
+            raise ValueError("silencio_da_conta precisa ser intervalo positivo ou None")
         if self.prazo_de_recusas is None:
             object.__setattr__(self, "prazo_de_recusas", self.prazo_de_reconciliacao)
         if self.carencia is None:

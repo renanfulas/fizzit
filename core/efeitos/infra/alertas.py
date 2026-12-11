@@ -87,6 +87,8 @@ def registrar_alerta(
     referencia: UUID | None = None,
     acao: str | None = None,
     classe: ClasseDoEfeito | None = None,
+    agora: datetime | None = None,
+    silencio: timedelta | None = None,
 ) -> UUID:
     """Grava o alerta na transação recebida e devolve o id dele.
 
@@ -94,7 +96,8 @@ def registrar_alerta(
     valores de `MotivoDoAlerta`: o despachante converte a linha de volta nesse catálogo.
 
     Alerta da conta inteira (sem `referencia`) não se repete enquanto o anterior com o mesmo
-    módulo e motivo não for entregue: devolve o id do que já espera.
+    módulo e motivo não for entregue: devolve o id do que já espera. Com `silencio` (e `agora`),
+    também não se repete se um igual foi entregue há menos de `silencio`: devolve o id dele.
     """
     _modulo(modulo)
     if type(motivo) is not str or not CODIGO.fullmatch(motivo):
@@ -107,6 +110,9 @@ def registrar_alerta(
         raise ValueError("acao fora do formato [a-z_]")
     if classe is not None and not isinstance(classe, ClasseDoEfeito):
         raise ValueError("classe desconhecida")
+    if silencio is not None:
+        silencio = _intervalo(silencio, "silencio")
+        agora = _utc(agora, "agora")
     parametros = {
         "c": conta_da_transacao(tx),
         "id": novo_id(),
@@ -123,6 +129,17 @@ def registrar_alerta(
     if referencia is not None:
         tx.execute(text(inserir), parametros)
         return UUID(str(parametros["id"]))
+    if silencio is not None and agora is not None:
+        recente = tx.execute(
+            text(
+                f"SELECT id FROM {TABELA_ALERTA} WHERE modulo = :mod AND motivo = :mot "
+                "AND referencia IS NULL AND entregue_em > :desde "
+                "ORDER BY entregue_em DESC LIMIT 1"
+            ),
+            {**parametros, "desde": agora - silencio},
+        ).scalar_one_or_none()
+        if recente is not None:
+            return UUID(str(recente))
     while True:
         # O que espera pode ser entregue entre o INSERT recusado e o SELECT: tenta de novo.
         gravado = tx.execute(
