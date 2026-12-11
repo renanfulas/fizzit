@@ -344,11 +344,24 @@ def resumo_para_log(erro: BaseException) -> str:
     """O que quem consome pode logar de um erro do interpretador: ``"<Tipo>:<campo>"``.
 
     Só o nome da classe (``__name__``) e o ``campo`` se ele for exatamente ``str`` da lista
-    fechada; qualquer outra coisa vira ``-``. Não lê ``str``, ``repr`` nem ``args`` do erro.
+    fechada; qualquer outra coisa vira ``-``. Não lê ``str``, ``repr`` nem ``args`` do erro e
+    nunca levanta: ``campo`` que falha ao ser lido (property de uma subclasse fora do contrato)
+    também vira ``-``, sem encadear a exceção.
     """
-    campo = getattr(erro, "campo", None) if isinstance(erro, ErroDeInterpretacao) else None
-    conhecido = campo if type(campo) is str and campo in _CAMPOS_CONHECIDOS else "-"
-    return f"{type(erro).__name__}:{conhecido}"
+    campo = _campo_seguro(erro) if isinstance(erro, ErroDeInterpretacao) else None
+    return f"{type(erro).__name__}:{'-' if campo is None else campo}"
+
+
+def _campo_seguro(erro: BaseException) -> str | None:
+    """``campo`` do erro se for exatamente ``str`` da lista fechada; ``None`` se não, ou se a
+    leitura falhar. A exceção da leitura é descartada aqui, sem chegar a quem chamou."""
+    try:
+        campo = getattr(erro, "campo", None)
+        if type(campo) is str and campo in _CAMPOS_CONHECIDOS:
+            return campo
+    except Exception:  # leitura de campo de subclasse fora do contrato
+        pass
+    return None
 
 
 def blindar[**P](
@@ -385,7 +398,7 @@ def blindar[**P](
         try:
             resultado = funcao(*args, **kwargs)
         except MensagemInvalida as erro:
-            campo = erro.campo
+            campo = _campo_seguro(erro)
         except MemoryError:
             # Só a marca aqui: relançar o original levaria a cadeia (por exemplo um
             # ``JSONDecodeError`` com o corpo em ``doc``) ou um ``MemoryError(corpo)``.

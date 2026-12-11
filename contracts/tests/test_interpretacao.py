@@ -411,3 +411,31 @@ def test_blindar_relanca_memory_error_novo_sem_o_corpo(
     assert erro.value.__cause__ is None and erro.value.__context__ is None
     formatado = "".join(traceback.format_exception(erro.value))
     assert MARCADOR not in formatado + repr(erro.value) + str(erro.value)
+
+
+class _CampoQueLevanta(MensagemInvalida):
+    """Subclasse fora do contrato cuja leitura de ``campo`` levanta com o corpo."""
+
+    @property
+    def campo(self) -> str | None:
+        raise RuntimeError(MARCADOR)
+
+    @campo.setter
+    def campo(self, valor: str | None) -> None:
+        pass
+
+
+def test_resumo_para_log_nao_levanta_quando_o_campo_falha() -> None:
+    erro = _CampoQueLevanta("texto")
+    assert resumo_para_log(erro) == "_CampoQueLevanta:-"
+
+
+def test_blindar_com_campo_que_levanta_sai_sem_cadeia() -> None:
+    @blindar
+    def interpretar(origem: Any, corpo: bytes) -> MensagemRecebida | None:
+        raise _CampoQueLevanta("texto")
+
+    with pytest.raises(MensagemInvalida) as erro:
+        interpretar(origem_ficticia(), b"")
+    assert erro.value.campo is None
+    _sem_eco(erro.value, MARCADOR)
