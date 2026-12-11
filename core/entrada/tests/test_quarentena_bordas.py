@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 
 from contracts.canal import CanalRef
 from contracts.fakes.rotas import DiretorioFalso, origem_ficticia
-from core.base.api import criar_engine, transacao
+from core.base.api import chave_do_indice, cifrar, criar_engine, decifrar, transacao
 from core.entrada.api import (
     Admitida,
     ContaDaTransacaoDivergente,
@@ -262,7 +262,14 @@ class _CofreQueSoltaJuntos(ChavesSobDemanda):
         self.largada = threading.Barrier(2)
         self.leituras: dict[str, int] = {}
         self.perdeu: list[str] = []
+        self.devolvidas: list[Any] = []
         self._contagem = threading.Lock()
+
+    def __call__(self, conta: str) -> Any:
+        chave = super().__call__(conta)
+        with self._contagem:
+            self.devolvidas.append(chave)
+        return chave
 
     def ler(self, conta: str) -> bytes | None:
         with self._contagem:
@@ -305,6 +312,12 @@ def test_primeira_chave_da_conta_criada_em_corrida_relida_por_quem_perde(
     quarentena = "quarentena-celula-0001"
     assert {getattr(p, "conta", None) for p in passos} == {quarentena}
     assert cofre.perdeu == [quarentena]
+    # As duas gravações receberam a mesma chave: o que uma cifra a outra abre, e o índice cego de
+    # um mesmo id coincide (a deduplicação entre processos depende disso, ADR-95).
+    primeira, segunda = cofre.devolvidas
+    assert primeira is segunda
+    assert decifrar(segunda, cifrar(primeira, b"prova", associado=b"a"), associado=b"a") == b"prova"
+    assert chave_do_indice(primeira) == chave_do_indice(segunda)
     assert _contar(engine_admin, "entrada_quarentena") == 1
 
 

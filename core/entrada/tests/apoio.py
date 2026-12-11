@@ -57,7 +57,8 @@ class ChavesSobDemanda:
     """`chaves(conta)` da `Entrada`: devolve a chave dada em `base` ou cria uma na hora, num cofre
     em memória com mestra sorteada (inclusive a da pseudo-conta da quarentena).
 
-    Seguro entre threads, como a fonte real do `bootstrap/` precisa ser: a primeira chamada de uma
+    Só para testes: junta na chamada o provisionamento (criar a chave) e a consulta, que no
+    `bootstrap/` ficam separados (README da pasta). Seguro entre threads: a primeira chamada de uma
     conta pode vir ao mesmo tempo de dois `gravar` concorrentes. Quem perde a corrida da criação
     (`ChaveJaExiste`) relê a chave vencedora do cofre e segue, sem erro para o chamador; nunca
     sobrescreve. A gravação no cofre em memória é atômica (compare-and-set, como exige o
@@ -78,7 +79,10 @@ class ChavesSobDemanda:
 
     def gravar_se_ausente(self, conta: str, embrulhada: bytes) -> bool:
         with self._trava:
-            return self._guardadas.setdefault(conta, embrulhada) is embrulhada
+            if conta in self._guardadas:
+                return False
+            self._guardadas[conta] = embrulhada
+            return True
 
     def apagar(self, conta: str) -> None:
         with self._trava:
