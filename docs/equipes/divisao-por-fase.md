@@ -219,6 +219,10 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   agregado `conversa`. Nada ligado no `bootstrap/`. Pendências: ADR do destino da mensagem
   venenosa (escolha e alternativa em `core/entrada/README.md`), finalidade `ID_EVENTO` em
   `contracts.privacidade`, #46, #63 e o gate do conector (X0.4).
+- **Issue #63 integrada na `main` (PR #72):** alertas do despachante gravados em `core.efeitos_alerta` na transação da transição e
+  entregues depois do commit (reserva curta, coletor sem transação, confirmação curta, reentrega
+  com o mesmo id). A `api` de `core/efeitos` serve a outros módulos; ligar o `alertar` do
+  `Turnos` e os alertas da entrada a ela fica com a tarefa de ligação no `bootstrap/`.
 
 ### Prompts de partida
 

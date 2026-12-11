@@ -19,13 +19,26 @@ Registro, na transação de quem muda o estado:
 
 Despacho, pelo worker do `bootstrap/`: `Despachante(...)` com `admitir(tx)`, `executar(tentativa)`
 sem transação e `concluir(tx, tentativa, desfecho)`. Portas: `ProvedorDeEfeito` e
-`ConferenteDePrecondicoes`.
+`ConferenteDePrecondicoes`. Os alertas do despacho são gravados na transação da transição e
+entregues depois do commit: `reservar_alertas(tx)`, `entregar_alertas(alertas)` sem transação e
+`confirmar_alertas(tx, entrega)`.
+
+Alertas duráveis para qualquer módulo de camada acima (issue #63), no mesmo padrão:
+
+- `registrar_alerta(tx, modulo=, motivo=, referencia=, acao=, classe=, agora=, silencio=)`, na
+  transação da transição; `motivo` é código de catálogo, nunca texto livre; alerta da conta (sem
+  referência) não se repete enquanto o anterior não for entregue nem dentro do `silencio`;
+- `reservar_alertas(tx, modulo=, agora=, reserva=, limite=)` curta; `entregar_alertas(alertas,
+  coletor, id_de=)` sem transação, com disjuntor; `confirmar_alertas(tx, entrega, modulo=,
+  agora=, espera=)` curta, só no módulo dado;
+- `listar_alertas_pendentes(tx, modulo=None)`: o que ainda não chegou ao coletor.
 """
 
 from __future__ import annotations
 
 from core.efeitos.dominio.modelos import (
     Alerta,
+    AlertaGravado,
     ClasseDoEfeito,
     Conferencia,
     ConflitoDeOrigem,
@@ -33,6 +46,7 @@ from core.efeitos.dominio.modelos import (
     Efeito,
     EfeitoDesconhecido,
     EfeitoRecusado,
+    EntregaDeAlertas,
     EstadoDaOperacao,
     LimitesDoDespacho,
     ModoDaTentativa,
@@ -47,6 +61,13 @@ from core.efeitos.dominio.modelos import (
     Tentativa,
     TipoDeDesfecho,
     Uso,
+)
+from core.efeitos.infra.alertas import (
+    confirmar_alertas,
+    entregar_alertas,
+    listar_alertas_pendentes,
+    registrar_alerta,
+    reservar_alertas,
 )
 from core.efeitos.infra.despacho import (
     ConferenteDePrecondicoes,
@@ -66,6 +87,7 @@ from core.efeitos.infra.repositorio import (
 
 __all__ = [
     "Alerta",
+    "AlertaGravado",
     "ClasseDoEfeito",
     "Conferencia",
     "ConferenteDePrecondicoes",
@@ -75,6 +97,7 @@ __all__ = [
     "Efeito",
     "EfeitoDesconhecido",
     "EfeitoRecusado",
+    "EntregaDeAlertas",
     "EstadoDaOperacao",
     "LimitesDoDespacho",
     "ModoDaTentativa",
@@ -90,11 +113,16 @@ __all__ = [
     "Tentativa",
     "TipoDeDesfecho",
     "Uso",
+    "confirmar_alertas",
     "efeitos_travados",
+    "entregar_alertas",
     "liberar_efeitos",
+    "listar_alertas_pendentes",
     "listar_falhas",
     "listar_pendencias",
+    "registrar_alerta",
     "registrar_operacao",
+    "reservar_alertas",
     "situacao",
     "total_de_uso",
     "travar_efeitos",

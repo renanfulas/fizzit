@@ -44,6 +44,12 @@ nunca responde preço nem disponibilidade; o `agente` só lê.
 - Turnos da mesma conversa são serializados por reivindicação lógica com prazo e geração; perdê-la
   impede aplicar a proposta. Mensagens rápidas são agrupadas; isso não substitui as precondições
   do rascunho nem a serialização do controle de envio.
+- Alerta que não pode se perder (critério 6) nasce na transação da transição, por
+  `core.efeitos.api.registrar_alerta`, e é entregue depois do commit: reserva curta, coletor sem
+  transação, conexão nem trava, confirmação curta, reentrega com o mesmo id. Coletor injetado nunca
+  é chamado com transação aberta; exceção dele não desfaz a transição (issue #63, ADR-89). O
+  `alertar` de `core.conversas.Turnos` ainda roda dentro da transação: a tarefa que o liga no
+  `bootstrap/` passa a usar este padrão antes de ligar o worker.
 
 ## Dados e conta
 

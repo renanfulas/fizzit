@@ -286,8 +286,13 @@ Ficam registrados, sem código nesta branch:
 - **B4: `CHECK` no banco para "classe conversacional ⇒ agregado `conversa`" em
   `core.efeitos_operacao`**, como segunda barreira do A3; fica para depois do merge do #72, que
   mexe em `core/efeitos`.
-- **B1, B6 e B7:** achados baixos da revisão do gate, registrados no relatório do
-  `revisor-seguranca`; não tratados nesta branch.
+- **B1:** a lista de conversas ocupadas excluídas da varredura tem limite de 1000, ordenada por
+  `reivindicada_ate`; com mais de 1000 ocupadas a janela volta a ficar presa. Alternativas: `NOT EXISTS`
+  contra `conversas_conversa` por uma porta da entrada, ou paginar.
+- **B6:** `interpretacao_lenta` mede também a espera da trava consultiva e o `registrar_evento`, o que
+  dá falso positivo sob disputa; não há tempo-limite real do interpretador (fica para o X0.4).
+- **B7:** `vigiar` repete `sem_resposta` a cada rodada, sem deduplicação; o envelope ilegível sai do
+  `vigiar`, então o cliente afetado gera um único alerta, em memória.
 
 ## Nota de gatilho
 
