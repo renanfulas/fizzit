@@ -6,7 +6,8 @@ TIPO DE DOCUMENTO:
 - não é cartão de tarefa, não autoriza implementação e não substitui o issue de sincronia
 
 AUTORIDADE:
-- detalha a divisão por fase e os critérios do piloto para a F1, sem substituí-los
+- proposta preparatória da equipe Codex para validação e adoção pelo integrador
+- não é fonte de status, decisão, autorização de execução ou substituto dos documentos canônicos
 - subordinado a docs/decisoes.md, docs/arquitetura/README.md e docs/plano.md
 
 DOCUMENTOS PAIS:
@@ -23,7 +24,7 @@ QUANDO USAR:
 STATUS:
 - preparação detalhada a pedido da pessoa que orienta; implementação condicionada aos gates abaixo
 - referências de tarefas propostas neste plano ainda não são cartões executáveis
-- revisão para Claude preparada sobre main em 2026-12-11, commit 0ca6b38
+- conteúdo conferido contra main em 2026-12-11, commit 136b09d; o branch do PR ainda precisa ser atualizado
 -->
 
 # C.O.R.D.A. · F1 — copiloto
@@ -41,26 +42,16 @@ supervisionado (F1b). O roadmap prevê a F1a depois da F0 e pelo menos 14 dias d
 O calendário é referência; aprovação depende de evidência, amostra representativa, qualidade e
 limites econômicos registrados antes da observação.
 
-Na `main` consultada para esta proposta, F1 ainda não está liberada: o issue de sincronia [#16](https://github.com/renanfulas/fizzit/issues/16)
-mantém gates da F0 em aberto, e `contracts/` ainda não publica `Catalog` nem `Availability`. Portanto
-este documento organiza trabalho futuro, mas não cria cartões executáveis nem permite iniciar código.
+Na `main` consultada para esta proposta, `contracts/` ainda não publica `Catalog` nem
+`Availability`. Os gates e o estado da F0 permanecem nas fontes de status e issues de sincronia,
+que o integrador deve reconciliar antes de liberar execução. A divisão por fase e o registro
+canônico também contêm diferenças históricas; este plano não repete a lista de pendências nem
+declara conclusão operacional.
 
-Há divergência de status nas fontes: a seção de estado Claude da divisão por fase ainda descreve
-C0.4d/C0.6 como aguardando merge; o corpo vigente do issue #16 registra ambas integradas, com
-ressalvas e gates antes da ligação no `bootstrap/`. O registro canônico
-[`estado-tarefas.yaml`](estado-tarefas.yaml) marca C0.4d concluída, mas ainda não registra C0.6.
-Cabe ao integrador reconciliar esses registros com as evidências; este plano não declara a F0
-concluída nem trata integração de código como liberação operacional.
-
-Esta preparação continua os commits `15ed438`, `5916065` e `0a15c2f`, preservando os gates das
-notas privadas. A revisão do histórico completo e do corpo vigente de #16 em 2026-12-11 confirmou
-pendências #46/#54/#64/#67/#69 antes da ligação do core, #74 no scanner, R3 para X0.4 e P0.2 para
-X0.6. A situação deve ser consultada de novo antes de cada execução; esta lista é o recorte que
-explica a ordem proposta, não uma segunda fonte de status.
-
-A [revisão do ritmo de desenvolvimento](revisao-ritmo-f1.md) registra as evidências e as melhorias
-de processo. Preparar os recortes e prompts pode avançar agora. Código F1, ligação no `bootstrap/`
-e observação continuam dependendo do encerramento da F0 registrado pelo integrador.
+O conteúdo foi conferido contra `main` em `136b09d`; o PR ainda precisa ser atualizado contra a base
+vigente antes de integração. Preparar e revisar este plano pode avançar enquanto a F0 fecha. Registrar
+o plano e produzir cartões não libera código F1, a ligação no `bootstrap/` nem observação: cada
+consumidor continua bloqueado até seus próprios gates, contratos e pacote de contexto estarem liberados.
 
 ## O · Objetivo
 
@@ -69,13 +60,21 @@ catálogo e disponibilidade publicados, sem inventar preço, horário, estoque, 
 servidor e o kernel continuam responsáveis por compor informação comercial, validar a proposta e
 decidir qualquer ação.
 
-Na F1, as sugestões ficam em **nota privada no inbox**, para revisão do atendente, conforme a
-divisão por fase. O atendente decide o que enviar ao consumidor. O copiloto não envia respostas
-automaticamente nem antecipa o fluxo de pedido/Pix da F2. Publicar a nota é efeito externo pela outbox,
-fora das tools do modelo, e depende de contrato que expresse a saída privada: o
+Na F1, a proposta da divisão por fase é revisar sugestões em **nota privada no inbox**. O atendente
+decidiria o que enviar ao consumidor; o copiloto não enviaria respostas automaticamente nem
+anteciparia o fluxo de pedido/Pix da F2. Porém, essa saída ainda está bloqueada: publicar a nota é
+efeito externo pela outbox, fora das tools do modelo, e depende de contrato que expresse a saída privada: o
 [`ChannelTransport` v1](../../contracts/canal.py) atual só descreve envio ao contato e não oferece
 essa operação. A nota não confirma pedido nem autoriza ação comercial: essa autorização continua
 dependente da confirmação da revisão vigente no kernel.
+
+Antes de definir o contrato ou implementar a nota, o integrador e a pessoa responsável pela decisão
+precisam resolver sua classificação e compatibilidade com as ADR-54/58: a ADR-58 bloqueia mensagens
+conversacionais do bot após a tomada humana, mas não há contrato publicado para esta nota privada.
+O spike local do Chatwoot com `private=true` não prova suporte do contrato, isolamento no piloto ou
+compatibilidade com o controle humano. Não presumir uma exceção à ADR-58, usar envio ao consumidor
+como fallback ou reintroduzir `HumanInbox` (ADR-96). Sem decisão registrada, contrato e aceites de
+visibilidade/controle, C1.3, X1.3, a integração e a observação que dependem da nota permanecem bloqueadas.
 
 Ao fim da F1b, registrar se a versão observada atende aos critérios de qualidade e valor definidos
 antes do início, com amostra representativa, baseline comparável, custos e responsáveis. Uma janela
@@ -101,13 +100,12 @@ de 14 dias sem amostra suficiente não aprova o gate.
    seguem classes de dados e regras de privacidade. Conteúdo de conversa não é coletado por padrão.
 7. **Expansão de escopo.** API genérica, canais adicionais, pagamento, despacho, aprendizado e pack
    clínica não são requisitos de aceite da F1.
-8. **Saída privada sem contrato.** O ensaio local de nota com `private=true` no
-   [spike Chatwoot](../spikes/chatwoot.md) não publica uma porta nem comprova isolamento no piloto.
-   Claude deve definir o contrato e o tratamento
-   das sugestões sob controle humano, conforme as ADR-54 e ADR-58; Codex implementa o adaptador após
-   a publicação. Não presumir suporte no `ChannelTransport` v1, recriar `HumanInbox` (ADR-96) ou
-   classificar a sugestão como transacional para contornar handoff. Compatibilidade não resolvida
-   bloqueia a integração das notas e a observação, sem exceção decidida por este plano.
+8. **Saída privada sem contrato ou decisão de controle.** O ensaio local de nota com `private=true`
+   no [spike Chatwoot](../spikes/chatwoot.md) não publica uma porta nem comprova isolamento no piloto.
+   Antes do contrato, resolver como a nota é admitida quando um humano controla a conversa segundo
+   ADR-54/58. Não presumir suporte no `ChannelTransport` v1, criar exceção à ADR-58, recriar
+   `HumanInbox` (ADR-96) ou classificar a sugestão como transacional para contornar handoff. Sem
+   decisão e contrato publicados, bloquear a integração das notas e a observação que depende delas.
 
 ## D · Direção
 
@@ -125,19 +123,22 @@ de 14 dias sem amostra suficiente não aprova o gate.
 
 ### Ordem proposta
 
-1. Fechar os gates da F0 em `main` e registrar evidências e commit de liberação no issue #16.
-2. Preparar os recortes de cartão abaixo; depois da liberação da F0, o integrador registra o plano
-   F1 no gerador e publica os cartões produtores. Cada produtor só executa com suas próprias
-   dependências e contexto liberados (ADR-93).
-3. A equipe Claude publica e submete à revisão cruzada `Catalog`/`Availability` e as portas da F1,
+1. O integrador valida/adota esta proposta e pode preparar o plano e os cartões enquanto a F0 fecha;
+   preparação não registra status concluído nem libera execução.
+2. O integrador reconcilia as fontes da F0 no issue #16 e registra evidências e commit de liberação
+   antes de liberar os consumidores da F1 (protocolo, seção 5).
+3. Criar cartões produtores e consumidores com IDs reais, donos, aceites, dependências e `pare_se`.
+   A execução de cada cartão só começa quando seu próprio pacote `contexto.py <ID>` estiver completo
+   e sem bloqueio (ADR-93); o contrato produtor pode ter sua própria decisão/gate.
+4. A equipe Claude publica e submete à revisão cruzada `Catalog`/`Availability` e as portas da F1,
    incluindo a saída privada e a definição do catálogo concreto de tools, ainda aberto na seção 7 do guia.
-4. Preparar os cartões consumidores com IDs, donos, aceites e dependências do produtor declaradas.
-   Só executar cada consumidor após a publicação das suas dependências e geração completa do contexto;
+5. Liberar consumidores somente depois que seus contratos e gates aplicáveis estiverem publicados;
    trabalho independente pode seguir em paralelo conforme pastas e dependências, não só por equipe.
-5. Integrar catálogo, agente, contexto e notas privadas do copiloto; estabilizar e versionar a candidata.
-6. Registrar protocolo, baseline, limites e responsáveis da F1b antes de liberar a observação.
-7. Iniciar os 14 dias supervisionados depois da versão estável; estender se a amostra for insuficiente.
-8. Fechar o gate com evidências, custos, pendências e decisão explícita no issue de sincronia.
+6. Integrar catálogo e agente; a integração e a observação de notas privadas dependem também de a
+   decisão/contrato da saída privada estar resolvida. Estabilizar e versionar a candidata.
+7. Registrar protocolo, baseline, limites e responsáveis da F1b antes de liberar a observação.
+8. Iniciar os 14 dias supervisionados depois da versão estável; estender se a amostra for insuficiente.
+9. Fechar o gate com evidências, custos, pendências e decisão explícita no issue de sincronia.
 
 ### Preparação e execução
 
@@ -157,7 +158,7 @@ pacote `contexto.py <ID>` completo e sem bloqueio.
 
 | Pacote proposto | Dono primário | Dependências de liberação | Aceite proposto |
 | --- | --- | --- | --- |
-| Contratos de catálogo, disponibilidade, proposta e saída privada | Claude · contratos/core | Gates aplicáveis da F0 e decisões vigentes; revisão cruzada Codex | Protocols/modelos versionados, exemplos e fakes; escopo por conta/loja e visibilidade privada explícitos; tratamento de sugestão sob controle humano compatível com ADR-54 e ADR-58; changelog e casos de contrato publicados antes dos consumidores; formato da porta privada definido pelo produtor, sem presumir suporte no v1 |
+| Contratos de catálogo, disponibilidade, proposta e saída privada | Claude · contratos/core | Gates aplicáveis da F0 e decisões vigentes; decisão sobre classificação/admissão da nota sob ADR-54/58 registrada antes de publicar a saída privada; revisão cruzada Codex | Protocols/modelos versionados, exemplos e fakes; escopo por conta/loja e visibilidade privada explícitos; tratamento de sugestão sob controle humano compatível com ADR-54 e ADR-58; changelog e casos de contrato publicados antes dos consumidores; formato da porta privada definido pelo produtor, sem presumir suporte no v1 |
 | Catálogo e publicação de dado operacional | Claude · core/bootstrap | `Catalog`/`Availability` e portas publicadas; cartão/contexto completos | Publicação atômica de preço e estoque pelo core; lote inválido preserva a versão anterior; schema, versão, autor, auditoria e volta conforme as ADR-64 e ADR-80 |
 | Pack restaurante v0 | Codex · packs | Contratos publicados; cartão/contexto completos | Schemas e capacidades sem regra de tenant; intenções referenciam IDs válidos; preço, horário, política e disponibilidade nunca são fonte do modelo |
 | Importação e sync de catálogo por planilha | Codex · conectores | Contrato `Catalog` e porta de carga publicados; origem/formato acordados; publicação pelo core antes do ensaio integrado; cartão/contexto completos | Linhas e arquivo validados e entregues pelo contrato, sem importar core/pack; integração demonstra preservação da versão anterior em lote inválido; sem rede nos testes de contrato |
@@ -171,26 +172,28 @@ pacote `contexto.py <ID>` completo e sem bloqueio.
 
 Cada linha cabe em um cartão; quando houver mais de um cenário, dividir o cartão antes de
 distribuir. A equipe dona confirma o recorte e escreve os aceites de risco alto na branch antes
-de delegar. Todas as linhas dependem da liberação da F0, além das dependências específicas.
+de delegar. O planejamento dos cartões pode ocorrer enquanto a F0 fecha; cada cartão registra
+separadamente seus gates de execução. Nenhum consumidor Codex executa sem F0 liberada, contrato
+específico publicado e contexto sem bloqueio.
 Os nomes novos de contratos são necessidades dos consumidores; o produtor define sua API final.
 
 | Onda / referência | Dono / agente | Pode editar no cartão futuro | Depende de | Cenário que encerra o cartão |
 | --- | --- | --- | --- | --- |
-| 0 · C1.0 · contexto da F1 | Claude · integrador | `scripts/contexto.py`, `tests/test_contexto.py`, cartões e docs da fase | Gate F0 registrado | Gerador encontra prompts/anexos da F1, preserva os planos F0 e bloqueia dependência/decisão pendente; cartões F1 passam estrutura e orçamento sem cortar regras |
+| 0 · C1.0 · contexto da F1 | Claude · integrador | `scripts/contexto.py`, `tests/test_contexto.py`, cartões e docs da fase | Preparação pode começar durante o fechamento da F0; liberar execução dos consumidores só após o integrador registrar o gate F0 | Gerador encontra prompts/anexos da F1, preserva os planos F0 e bloqueia dependência/decisão pendente; cartões F1 passam estrutura e orçamento sem cortar regras |
 | 1 · C1.1 · catálogo e carga | Claude · arquiteto-contratos | `contracts/`, exemplos, fakes e changelog | C1.0 | `Catalog`/`Availability` e porta de carga versionados distinguem consulta de publicação; item de outra loja, carga inválida e versão obsoleta têm erros tipados |
 | 1 · C1.2 · proposta, pack e tools | Claude · arquiteto-contratos | `contracts/`, docs de decisões/guia e cartão produtor | C1.0 | `Proposta`, interface mínima de pack e consultas permitem o restaurante v0; catálogo concreto de tools definido e publicado, com escopo do servidor, limites e nenhuma porta com efeito |
-| 1 · C1.3 · saída privada | Claude · arquiteto-contratos | `contracts/`, docs de decisões/guia e cartão produtor | C1.0 | Porta expressa nota privada, alvo e autorização; define admissão sob controle humano, recibo, desconhecido/reconciliação e falha de visibilidade, sem reaproveitar envio ao consumidor |
-| 1 · C1.4 · fatos de medição | Claude · arquiteto-contratos | `contracts/`, exemplos, fakes e changelog | C1.0 | Fatos versionados distinguem sugestão elegível, exibida, revisada/usada, intervenção e conclusão, com origem deduplicável e grupo por conversa; uso cobrável permanece separado |
+| 1 · C1.3 · saída privada | Claude · arquiteto-contratos | `contracts/`, docs de decisões/guia e cartão produtor | C1.0; decisão registrada sobre classificação da nota e compatibilidade ADR-54/58 | Porta expressa nota privada, alvo e autorização; define admissão sob controle humano, recibo, desconhecido/reconciliação e falha de visibilidade, sem reaproveitar envio ao consumidor |
+| 1 · C1.4 · fatos de medição | Claude · arquiteto-contratos | `contracts/`, exemplos, fakes e changelog | C1.0 | Fatos versionados distinguem sugestão elegível, exibida, revisada/usada, intervenção e conclusão, com origem deduplicável, grupo por conversa e versões de configuração/modelo/prompt/pack; uso cobrável permanece separado |
 | 2 · C1.5 · catálogo publicado | Claude · dev-core | `core/catalogo/`, `core/recursos/`, `migrations/core/`, testes próprios | C1.1 | Publica preço e estoque na mesma transação; linha inválida conserva integralmente a versão anterior; duas contas com mesmo ID permanecem isoladas |
-| 2 · C1.6 · configuração e auditoria | Claude · dev-core | `core/configuracao/`, `core/kernel/`, `migrations/core/`, testes próprios | C1.2, C1.4, configuração mínima F0 | Versão candidata registra modelo datado, prompt/pack, política aprovada, auditoria e retenção; mudança de comportamento exige validação/evals/simulação e pode voltar |
+| 2 · C1.6 · configuração e auditoria | Claude · dev-core | `core/configuracao/`, `core/kernel/`, `migrations/core/`, testes próprios | C1.2, configuração mínima F0 | Versão candidata registra modelo datado, prompt/pack, política aprovada, auditoria e retenção; fatos de medição identificam essa versão sem depender da publicação de C1.4; mudança de comportamento exige validação/evals/simulação e pode voltar |
 | 2 · X1.1 · planilha | Codex · dev_conectores | `connectors/google_sheets/`, `docs/spikes/`, docs próprios | C1.1 | Leitura gera carga normalizada pelo contrato, com validação de arquivo/linhas; erro não vira carga parcial; teste de contrato roda sem rede. Ensaio de publicação espera C1.5 |
 | 2 · X1.2 · restaurante v0 | Codex · dev_packs | `packs/restaurante/`, `evals/packs/restaurante/`, docs próprios | C1.1, C1.2 | Schema, capacidades, regras puras e renderização usam IDs/dados aprovados; casos de catálogo, ambiguidades e handoff têm efeitos permitidos e respostas proibidas |
 | 2 · X1.3 · nota no Chatwoot | Codex · dev_conectores | `connectors/chatwoot/`, `docs/spikes/`, docs próprios | C1.3, X0.4 | Mesmo alvo/chave gera recibo estável ou desconhecido; nunca usa envio público como alternativa; simula timeout/consulta ambígua e comprova visibilidade privada em sandbox antes de ligar |
 | 2 · X1.4 · medição | Codex · dev_aprendizado | `learning/`, `migrations/learning/`, docs próprios | C1.4 | Retry não duplica fatos; atribuição estável por conversa/tenant/versão do experimento, holdout sem sugestão e métricas com denominadores explícitos; nenhuma PII crua |
 | 2 · X1.5 · suíte de contrato | Codex · testador_contratos | `connectors/_testing/` e testes delegados explicitamente | Cada contrato publicado de C1.1/C1.3/C1.4 | Mesmos casos passam no fake e na implementação correspondente; uma implementação deliberadamente inválida falha. Kit comum não é importado por produção |
-| 3 · C1.7 · agente e aplicação | Claude · dev-core | `core/agente/`, `core/conversas/`, `core/kernel/`, adaptadores em `bootstrap/`, testes próprios | C1.2, C1.5, C1.6, X1.2 | Modelo lento não retém conexão/lock; cada consulta termina em leitura curta; T2 recusa proposta obsoleta, ID fora do escopo ou autorização revogada |
+| 3 · C1.7 · agente e aplicação | Claude · dev-core | `core/agente/`, `core/conversas/`, `core/kernel/`, adaptadores em `bootstrap/`, testes próprios | C1.2, C1.5, C1.6; integração contra a interface/fake do pack publicada em C1.2 | Modelo lento não retém conexão/lock; cada consulta termina em leitura curta; T2 recusa proposta obsoleta, ID fora do escopo ou autorização revogada; core não importa `packs/restaurante` nem depende do pack real X1.2 |
 | 3 · C1.8 · transcrição | Claude · dev-core | `core/midia/`, `core/conversas/`, `bootstrap/`, testes próprios | Captura F0, C1.6, capacidades de mídia verificadas | Áudio vira entrada não confiável, redigida antes de persistir/modelo, cifrada e com retenção; prazo/falha tem alternativa e alerta. Modelo datado, sem promessas extraídas de mídia |
-| 3 · E1.1 · evals do agente | Claude · engenheiro-evals | `evals/core/`, runner autorizado, docs próprios | C1.7; casos de pack de X1.2 | Proposta inválida, tool com erro, injeção, dado ausente e tentativa de inventar compromisso bloqueiam a candidata. Replay fictício sem rede é separado de avaliação do modelo datado |
+| 3 · E1.1 · evals do agente | Claude · engenheiro-evals | `evals/core/`, runner autorizado, docs próprios | C1.7; fake/interface de pack publicada; evals específicas do pack podem completar depois de X1.2 | Proposta inválida, tool com erro, injeção, dado ausente e tentativa de inventar compromisso bloqueiam a candidata. Replay fictício sem rede é separado de avaliação do modelo datado |
 | 4 · C1.9 · integração e candidata estável | Claude · integrador | `bootstrap/`, testes de integração e docs próprios | C1.3 a C1.8, X1.1 a X1.5, E1.1 | Mensagem de teste gera sugestão privada via outbox, com holdout silencioso, visibilidade autorizada e rastreio de versões; queda após publicar nota não causa retry cego |
 | F1b · E1.2 · observar e decidir | Integrador e pessoa responsável; Codex mede | Instalação privada; repo recebe só protocolo e agregados anonimizados | C1.9, gate F1a e protocolo preenchido | Pelo menos 14 dias após a candidata estável, baseline comparável e amostra suficiente; violação bloqueadora interrompe liberação; insuficiência estende janela |
 
@@ -209,22 +212,21 @@ no changelog, nos exemplos e nos modelos comuns.
 
 ```mermaid
 flowchart TD
-  F0[Gate F0 e commit de liberação] --> CTX[C1.0 Contexto e cartões]
-  CTX --> CAT[C1.1 Catálogo e carga]
-  CTX --> PROP[C1.2 Proposta pack e tools]
-  CTX --> NOTA[C1.3 Saída privada e controle]
-  CTX --> FATOS[C1.4 Fatos de medição]
+  PLAN[Proposta Codex validada pelo integrador] --> CTX[C1.0 Preparar contexto e cartões]
+  F0[Gate F0 e commit de liberação] --> PROD[Execução dos produtores liberados]
+  CTX --> PROD
+  PROD --> CAT[C1.1 Catálogo e carga]
+  PROD --> PROP[C1.2 Proposta pack e tools]
+  PROD --> NOTA[C1.3 Saída privada e controle resolvidos]
+  PROD --> FATOS[C1.4 Fatos de medição]
   CAT --> PUB[C1.5 Publicação atômica]
   CAT --> SHEETS[X1.1 Planilha]
-  CAT --> PACK[X1.2 Restaurante]
-  PROP --> PACK
+  PROP --> PACK[X1.2 Restaurante]
   PROP --> CFG[C1.6 Configuração e auditoria]
-  FATOS --> CFG
   NOTA --> CW[X1.3 Nota privada]
   FATOS --> MED[X1.4 Medição]
   PUB --> AG[C1.7 Agente e aplicação]
   CFG --> AG
-  PACK --> AG
   CFG --> AUDIO[C1.8 Transcrição após captura F0]
   AG --> EV[E1.1 Evals]
   EV --> INT[C1.9 Integração e candidata]
@@ -261,9 +263,11 @@ a construção.
 
 ### Prompts de partida para os cartões futuros
 
-Os prompts abaixo são entradas para C1.0: o integrador registra este plano em `PLANOS`, cria os
-cartões e confirma que o pacote inclui a seção comum e a seção específica. Hoje o gerador só
-consulta os planos F0; estes textos não substituem sua saída nem liberam execução manual.
+Os prompts abaixo são entradas para C1.0: depois de validar/adotar esta proposta, o integrador pode
+registrar o plano em `PLANOS` e preparar cartões enquanto a F0 fecha. O registro e cartões preparados
+não liberam execução; o gerador deve manter como bloqueados os consumidores cujo gate, decisão ou
+dependência ainda falte. Hoje o gerador só consulta os planos F0; estes textos não substituem sua
+saída nem liberam execução manual.
 
 ### F1 · Regras comuns dos executores
 
@@ -290,9 +294,11 @@ devolva ao líder o exemplo mínimo do que falta e continue apenas no trabalho i
 Papel: integrador Claude, dono da ligação no core/bootstrap e de C1.0/C1.9.
 Missão: abrir a F1 a partir do gate F0 comprovado e entregar uma candidata estável supervisionada.
 Entradas: este plano, protocolo, critérios do piloto, estado canônico e issue vigente da sincronia.
-Primeiro C1.0: inclua o plano F1 no gerador sem perder F0; teste prompt/anexo ausente, decisão
-pendente, dependência inválida e orçamento excedido. Crie cartões completos pelos recortes acima.
-Não rebatize R3: ela já existe na F0. Não declare encerramento da F0 ao cadastrar este plano.
+Primeiro C1.0: enquanto a F0 fecha, prepare a inclusão do plano F1 no gerador sem perder F0; teste
+prompt/anexo ausente, decisão pendente, dependência inválida e orçamento excedido. Crie cartões
+completos pelos recortes acima e mantenha bloqueados os que aguardam gate, decisão ou contrato.
+Registrar o plano e os cartões não declara encerramento da F0 nem libera execução de consumidor.
+Não rebatize R3: ela já existe na F0.
 Depois monte os adaptadores publicados. Modelo lento não segura conexão; publicação e consulta
 do catálogo têm transações curtas; aplicação revalida autorização, estado e versões. Efeito de
 nota privada passa por outbox e nunca vira mensagem pública como alternativa. Ligue a medição
