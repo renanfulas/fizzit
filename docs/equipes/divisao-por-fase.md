@@ -205,7 +205,9 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   `depende_de` dos cartões X0.4/X0.6 ainda não inclui R3; o integrador precisa alinhar esses cartões
   e as dependências aplicáveis de P0.2 antes da execução.
 - **X0.4:** espera R3; nenhum código do conector foi iniciado nesta passagem. O contrato do
-  interpretador já foi publicado no PR #76, mas o core ainda precisa migrar seu consumo.
+  interpretador já foi publicado no PR #76, mas o core ainda precisa migrar seu consumo. O aceite
+  também precisa exigir `Recibo.id_externo` curto e opaco, sem forma de WAMID ou telefone (ADR-100),
+  separado do `source_id` usado como marcador de idempotência.
 - **X0.6:** espera a aprovação P0.2 e R3; acesso/resultado não são presumidos.
 - O issue de sincronia #16 e os issues de tarefa mantêm o status e os aceites vigentes; antes de
   executar, conferir os corpos atuais, o estado canônico e os gates operacionais.

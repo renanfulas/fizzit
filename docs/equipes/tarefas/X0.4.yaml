@@ -18,6 +18,7 @@ guia: ["Integrar um canal novo"]
 aceite:
   - connectors/chatwoot/tests/test_transport.py::test_passa_casos_de_contrato_sem_rede
   - connectors/chatwoot/tests/test_transport.py::test_source_id_opaco_deriva_da_chave_sem_pii
+  - connectors/chatwoot/tests/test_transport.py::test_recibo_id_externo_opaco_curto_sem_wamid_ou_telefone
   - connectors/chatwoot/tests/test_transport.py::test_repeticao_com_mesma_chave_recompõe_recibo_sem_novo_post
   - connectors/chatwoot/tests/test_transport.py::test_reutilizacao_da_chave_com_outro_envio_e_recusada
   - connectors/chatwoot/tests/test_transport.py::test_reconciliacao_percorre_todas_as_paginas
@@ -26,6 +27,7 @@ aceite:
   - connectors/chatwoot/tests/test_transport.py::test_envios_ao_mesmo_destinatario_sao_serializados
   - connectors/chatwoot/tests/test_transport.py::test_capacidades_nao_verificadas_ficam_sem_suporte
   - connectors/chatwoot/tests/test_transport.py::test_recibo_nao_confunde_envio_com_status_do_inbox
+  - Recibo.id_externo é curto e opaco, sem forma de WAMID nem de telefone (ADR-100); o source_id de idempotência não substitui esse aceite
   - README registra credenciais, instalação por empresa, sandbox, reconciliação, operação e testes
   - Nenhum transporte Meta paralelo, HumanInbox ou C0.14 é implementado
 comandos:
