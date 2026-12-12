@@ -236,12 +236,14 @@ gates abaixo.
   fonte de limites sem I/O sob trava, documentação de ambiente/migration/HMAC e lacunas de teste.
 - **ADR-100 aceita** (PRs #85 e #86): (1)(a) quarentena do corpo recusado na conta, (2)(a) classe
   `interna` de `id_externo` com a barreira de forma de telefone.
-- **Gates ainda abertos antes de ligar a entrada:** #46 (itens 1–9 e B5), #64, #69 (A2/A3), #70
-  (A5/A8 e versão de controle), #88 (B5/I1/I3), #94, R3 e P0.2. Ao ligar, o `bootstrap/` precisa de
+- **Gates ainda abertos antes de ligar a entrada C0.6:** #46 (itens 1–9 e B5), #64, #69 (A2/A3),
+  #70 (A5/A8 e versão de controle), #88 (B5/I1/I3) e #94. Ao ligar, o `bootstrap/` precisa de
   `limites_da_conta` por conta, job de `descartar_vencidas_da_conta`, entrega dos alertas duráveis do
   módulo `entrada` e do `Turnos`, `tamanho_maximo` em até `TAMANHO_DE_REFERENCIA` (256 KiB), nenhum log
   de `args` nem de traceback de `BaseException` da entrega e o kit do conector (X0.4) exigindo id
   externo opaco curto, sem WAMID e sem forma de telefone (`core/entrada/README.md`).
+- **Gates externos de C0.9:** X0.4 ainda aguarda R3; os ensaios de sandbox dependem de P0.2. Esses
+  gates de integração e validação externa não substituem os gates técnicos da C0.6 acima.
 - **Pendências de contrato e produto:** finalidade `ID_EVENTO` em `contracts.privacidade`, downloader de
   mídia, aguardando humano (ADR-66) e o aval de quem orienta para 100 ms e 256 KiB do contrato do
   interpretador.
