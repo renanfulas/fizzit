@@ -13,7 +13,7 @@ pode_editar:
   - docs/equipes/
   - docs/MAPA.md
   - docs/spikes/
-adrs: [ADR-06, ADR-07, ADR-32, ADR-50, ADR-54, ADR-58, ADR-66, ADR-68, ADR-79, ADR-96, ADR-98]
+adrs: [ADR-06, ADR-07, ADR-32, ADR-50, ADR-68, ADR-79, ADR-96, ADR-98, ADR-100]
 guia: ["Integrar um canal novo"]
 aceite:
   - connectors/chatwoot/tests/test_transport.py::test_passa_casos_de_contrato_sem_rede

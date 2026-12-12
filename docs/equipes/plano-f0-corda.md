@@ -563,6 +563,8 @@ Regras obrigatórias:
 - Separe o marcador `source_id` do `Recibo.id_externo`: conforme ADR-100, o id externo do recibo
   deve ser curto e opaco, sem forma de WAMID nem de telefone. Cubra isso no teste do conector; se o
   contrato não permitir cumprir a regra, pare e peça suporte à equipe Claude.
+- O controle bot/humano e a validade atual da operação são responsabilidade do core/outbox
+  (ADR-54, ADR-58, ADR-66); consuma o contrato publicado e não replique essa lógica no conector.
 - Ausência numa leitura imediata não prova que um POST atrasado não será aplicado. Reenvie só com
   garantia documentada de visibilidade/read-after-write ou janela de reconciliação comprovada. Sem
   prova, preserve resultado desconhecido e não reenvie.
