@@ -227,21 +227,23 @@ gates abaixo.
   #80 (o core usa o contrato do interpretador), #84 (#78, #81 e a parte de código da #67) e #87
   (implementação da ADR-100). A coluna `id_externo` é `interna` e o corpo recusado vai para a
   quarentena da conta.
-- **Gate da entrada, bloco 2 (#88 B1 a B4 e #46 itens 10 e B6):** item `sem_rota` que a interpretação recusa
+- **Gate da entrada, bloco 2 — integrado no PR #93 (`70d9d35`) (#88 B1 a B4 e #46 itens 10 e B6):** item `sem_rota` que a interpretação recusa
   passa para a quarentena da conta antes de a cópia da célula poder ser apagada; alerta de colisão
   durável; devolução de cota provada com taxa 1; limites da conta lidos depois da deduplicação; resumo do
   corpo com HMAC por escopo (a migration falha fechada se houver linha: esvaziar as duas tabelas em
-  ambiente de desenvolvimento); trava da quarentena da célula por célula. Pendentes: contador de
-  backlog em tabela, GRANTs mínimos (#46 B5) e deduplicar o alerta `colisao` por referência.
+  ambiente de desenvolvimento); trava da quarentena da célula por célula. Esses itens estão resolvidos;
+  o PR #93 não fecha as issues completas. O follow-up #94 acompanha deduplicação do alerta `colisao`,
+  fonte de limites sem I/O sob trava, documentação de ambiente/migration/HMAC e lacunas de teste.
 - **ADR-100 aceita** (PRs #85 e #86): (1)(a) quarentena do corpo recusado na conta, (2)(a) classe
   `interna` de `id_externo` com a barreira de forma de telefone.
-- **Gates ainda abertos antes de ligar a entrada:** #46 (GRANTs mínimos, job agendado de descarte,
-  leitura auditada do operador, teto HTTP, cota compartilhada entre processos), #64, #69 (A5 a A8
-  estão na #70), #70 e #88 (B1 e B4 no mínimo). Ao ligar, o `bootstrap/` precisa de
+- **Gates ainda abertos antes de ligar a entrada C0.6:** #46 (itens 1–9 e B5), #64, #69 (A2/A3),
+  #70 (A5/A8 e versão de controle), #88 (B5/I1/I3) e #94. Ao ligar, o `bootstrap/` precisa de
   `limites_da_conta` por conta, job de `descartar_vencidas_da_conta`, entrega dos alertas duráveis do
   módulo `entrada` e do `Turnos`, `tamanho_maximo` em até `TAMANHO_DE_REFERENCIA` (256 KiB), nenhum log
   de `args` nem de traceback de `BaseException` da entrega e o kit do conector (X0.4) exigindo id
   externo opaco curto, sem WAMID e sem forma de telefone (`core/entrada/README.md`).
+- **Gates externos de C0.9:** X0.4 ainda aguarda R3; os ensaios de sandbox dependem de P0.2. Esses
+  gates de integração e validação externa não substituem os gates técnicos da C0.6 acima.
 - **Pendências de contrato e produto:** finalidade `ID_EVENTO` em `contracts.privacidade`, downloader de
   mídia, aguardando humano (ADR-66) e o aval de quem orienta para 100 ms e 256 KiB do contrato do
   interpretador.
