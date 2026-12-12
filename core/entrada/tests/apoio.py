@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
+import threading
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -47,6 +50,44 @@ class CifraFalsa:
         assert dado.startswith(self.PREFIXO)
         corpo = dado[len(self.PREFIXO) :]
         return bytes(a ^ b for a, b in zip(corpo, self._fluxo(len(corpo)), strict=True))
+
+
+class ChavesSobDemanda:
+    """`chaves(conta)` da `Entrada`: devolve a chave dada em `base` ou cria uma na hora, num cofre
+    em memória com mestra sorteada (inclusive a da pseudo-conta da quarentena)."""
+
+    def __init__(self, base: Mapping[str, Any] | None = None) -> None:
+        self._base = dict(base or {})
+        self._guardadas: dict[str, bytes] = {}
+        self._mestra = os.urandom(32)
+        self._criadas: dict[str, Any] = {}
+        # Dois `gravar` em paralelo pedem a chave da mesma pseudo-conta ao mesmo tempo; sem a trava,
+        # os dois entram em `criar_chave_da_conta` e um deles levanta `ChaveJaExiste`.
+        self._trava = threading.Lock()
+
+    # O próprio objeto faz o papel do `CofreDeChaves` em memória.
+    def ler(self, conta: str) -> bytes | None:
+        return self._guardadas.get(conta)
+
+    def gravar_se_ausente(self, conta: str, embrulhada: bytes) -> bool:
+        if conta in self._guardadas:
+            return False
+        self._guardadas[conta] = embrulhada
+        return True
+
+    def apagar(self, conta: str) -> None:
+        self._guardadas.pop(conta, None)
+
+    def __call__(self, conta: str) -> Any:
+        from core.base.api import chave_da_conta, criar_chave_da_conta
+
+        if conta in self._base:
+            return self._base[conta]
+        with self._trava:
+            if conta not in self._criadas:
+                criar_chave_da_conta(self, self._mestra, conta)
+                self._criadas[conta] = chave_da_conta(self, self._mestra, conta)
+            return self._criadas[conta]
 
 
 @dataclass
@@ -130,6 +171,7 @@ def cena(diretorio: DiretorioFalso | None = None, **ajustes: Any) -> Cena:
         diretorio=SoResolver(diretorio),
         autenticador=autenticador,
         cifra=CifraFalsa(),
+        chaves=ChavesSobDemanda(),
         limites=limites(**ajustes),
         relogio=relogio,
         entregar=entregas,

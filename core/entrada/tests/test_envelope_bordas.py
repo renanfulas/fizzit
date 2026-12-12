@@ -9,6 +9,7 @@ from typing import Any, cast
 import pytest
 from sqlalchemy import Engine
 
+from contracts.rotas import OrigemAutenticada
 from core.entrada.api import (
     Admitida,
     Duplicada,
@@ -19,9 +20,12 @@ from core.entrada.api import (
     codigo_http,
 )
 from core.entrada.tests.apoio_ingress import (
+    INBOX_A,
+    NS_A,
     A,
     contar,
     corpo,
+    linhas,
     montar,
     pendentes,
     receber,
@@ -118,7 +122,7 @@ def test_evento_sem_mensagem_deduplica_sem_envelope(
 
 
 @pytest.mark.banco
-def test_interpretador_fora_do_contrato_nao_grava_nem_da_200(
+def test_interpretador_fora_do_contrato_vai_para_a_quarentena_da_conta(
     banco_ingress: Engine, engine_admin: Engine, chaves: dict[str, Any]
 ) -> None:
     from core.entrada import api
@@ -127,10 +131,14 @@ def test_interpretador_fora_do_contrato_nao_grava_nem_da_200(
     ingress.entrada._entregar = api.Envelopes(
         chaves=lambda conta: chaves[conta], interpretador=cast(Any, _ForaDoContrato())
     ).entregar
-    with pytest.raises(TypeError):
-        receber(banco_ingress, ingress, requisicao("evento-0001", corpo()))
+    # Objeto fora do contrato é falha do interpretador (A1 do #69): nenhum evento nem envelope;
+    # a cópia fica na quarentena da própria conta e o 200 vem depois do commit dela (ADR-100).
+    resposta = receber(banco_ingress, ingress, requisicao("evento-0001", corpo()))
+    assert resposta.resultado == EmQuarentena(motivo="interpretacao")
+    assert resposta.status == 200
     assert contar(engine_admin, "entrada_evento") == 0
     assert contar(engine_admin, "entrada_envelope") == 0
+    assert contar(engine_admin, "entrada_quarentena") == 1
 
 
 @pytest.mark.banco
@@ -203,7 +211,7 @@ def test_surrogate_isolado_recusado_sem_o_valor_na_excecao(campo: str) -> None:
 
 @pytest.mark.banco
 @pytest.mark.parametrize("campo", ["texto", "remetente"])
-def test_surrogate_isolado_no_json_nao_grava_nem_vaza(
+def test_surrogate_isolado_no_json_nao_vira_envelope_nem_vaza(
     banco_ingress: Engine, engine_admin: Engine, chaves: dict[str, Any], campo: str
 ) -> None:
     import json
@@ -212,13 +220,32 @@ def test_surrogate_isolado_no_json_nao_grava_nem_vaza(
     dados = json.loads(corpo())
     dados[campo] = "MARCADOR-SURROGATE-" + "\ud83d"
     conteudo = json.dumps(dados).encode()  # o JSON escapa o surrogate: chega como \\ud83d
-    with pytest.raises(MensagemInvalida) as erro:
-        receber(banco_ingress, ingress, requisicao("evento-surrogate", conteudo))
+    # Pela borda: falha do interpretador não vira evento nem envelope (A1 do #69); a cópia fica
+    # cifrada na quarentena da conta, sem o valor em claro (ADR-100).
+    resposta = receber(banco_ingress, ingress, requisicao("evento-surrogate", conteudo))
+    assert resposta.resultado == EmQuarentena(motivo="interpretacao") and resposta.status == 200
+    assert contar(engine_admin, "entrada_evento") == 0
+    assert contar(engine_admin, "entrada_envelope") == 0
+    assert contar(engine_admin, "entrada_quarentena") == 1
+    assert all("MARCADOR-SURROGATE" not in linha for linha in linhas(engine_admin, "entrada_"))
+    # Direto no `entregar`: a exceção é genérica e nenhuma da cadeia traz o valor (A4).
+    from core.base.api import transacao
+    from core.entrada.api import EventoAdmitido
+
+    rota = ingress.diretorio.resolver(OrigemAutenticada(namespace=NS_A, conexao=INBOX_A))
+    evento = EventoAdmitido(
+        rota=cast(Any, rota),
+        id_evento="evento-surrogate",
+        corpo=conteudo,
+        recebido_em=ingress.relogio(),
+        atrasado=False,
+    )
+    with pytest.raises(MensagemInvalida) as erro, transacao(banco_ingress, A) as tx:
+        ingress.envelopes.entregar(tx, evento)
     for excecao in _cadeia(erro.value):
         assert not isinstance(excecao, UnicodeError)
         assert "MARCADOR-SURROGATE" not in repr(excecao) + str(excecao) + repr(excecao.args)
-    assert contar(engine_admin, "entrada_evento") == 0
-    assert contar(engine_admin, "entrada_envelope") == 0
+    assert erro.value.__cause__ is None and erro.value.__context__ is None
 
 
 @pytest.mark.parametrize(

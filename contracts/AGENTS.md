@@ -29,3 +29,20 @@ mudanças; não edita.
 - Busca por telefone, e-mail ou documento usa `indice_cego` com chave por conta, nunca valor em
   claro nem `LIKE`. O WAMID da Meta embute o telefone: inteiro só no banco (idempotência); em log,
   trace e aprendizado entra só o índice cego, e fixture usa id sintético.
+
+## Interpretação do evento de canal (`contracts.interpretacao`)
+
+- O conector implementa `InterpretadorDeEvento` e roda o kit `contracts.fakes.interpretacao`
+  (`casos_de_contrato(AmostrasDoProvedor)`) com amostras sintéticas do provedor.
+- `interpretar` é pura (sem rede, disco, thread, subprocesso nem espera) e cabe em
+  `TEMPO_LIMITE_DO_INTERPRETADOR`; o único erro é `MensagemInvalida`, sem cadeia que carregue o
+  corpo (use `blindar`). `conversa` e `midias` são ids opacos, nunca telefone nem URL; campo
+  estruturado nunca passa por `redigir_cartoes`.
+- No Chatwoot, `conversa` é o id da conversa, **nunca** `contact_inbox.source_id` (numa inbox do
+  WhatsApp ele é o `wa_id` do cliente).
+- O `tamanho_maximo` da entrada ligado no `bootstrap/` é no máximo `TAMANHO_DE_REFERENCIA`
+  (256 KiB); acima disso o tempo-limite não vale.
+- Nada de import preguiçoso em `interpretar`: `datetime.strptime` (importa `_strptime`),
+  `zoneinfo` (lê a base de fusos) e `codecs`/`bytes.decode` com codificação não embutida
+  (importa `encodings.<nome>`) leem disco na primeira chamada; carregue no import do conector.
+- Do erro do interpretador, loga-se só `resumo_para_log(erro)` (tipo e campo), nunca `str(erro)`.

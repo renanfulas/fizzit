@@ -10,11 +10,20 @@ prompt: "`testador_contratos` · X0.3"
 pode_editar:
   - connectors/_testing/
   - connectors/
-adrs: [ADR-07, ADR-50]
+  - docs/equipes/tarefas/X0.3.yaml
+  - docs/equipes/plano-f0-corda.md
+  - docs/equipes/divisao-por-fase.md
+  - docs/equipes/estado-tarefas.yaml
+  - docs/MAPA.md
+adrs: [ADR-07, ADR-50, ADR-71, ADR-85, ADR-89, ADR-98]
 guia: ["Integrar um canal novo"]
 aceite:
   - A suíte roda no CI sem rede contra o fake
   - Trocar o fake por uma implementação quebrada faz a suíte falhar
+  - O executor Codex consome casos_de_contrato de contracts.fakes.interpretacao sem duplicar monitor, limites ou tipos
+  - Casos sintéticos próprios de outro formato exercitam a mesma lista de verificações pelo executor compartilhado
+  - Implementações com efeito proibido, alteração de campo, erro com cadeia e lentidão são reprovadas pelo executor
+  - O resultado comprova o kit e suas amostras; não libera X0.4, R3, bootstrap nem sandbox
 comandos:
   - pytest connectors -q
   - ruff check . && mypy && lint-imports

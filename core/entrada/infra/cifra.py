@@ -4,15 +4,40 @@ A quarentena da célula usa uma chave dedicada: a chave da pseudo-conta reservad
 `quarentena-<celula>`, criada e lida no cofre como a de qualquer conta (`core.base.api`). Essa
 chave só cifra entrada ainda sem conta (exceção restrita da ADR-57 à ADR-11); ao reprocessar, o
 corpo decifrado segue para a admissão normal, que recifra com a chave da conta.
+
+O item da quarentena na própria conta (`motivo` `interpretacao`, ADR-100) não usa essa chave: é
+cifrado com a chave da conta (`cifrar_conteudo_da_conta`).
 """
 
 from __future__ import annotations
+
+import uuid
 
 from core.base.api import ChaveDaConta, ChaveDeOutraConta, cifrar, decifrar
 from core.entrada.dominio.conta import conta_da_quarentena
 
 # Dado associado: o cifrado da quarentena não abre como outro dado da mesma chave.
 _ASSOCIADO = b"entrada_quarentena/conteudo_cifrado/v1"
+
+# Item da quarentena na própria conta (ADR-100): dado associado com tabela, linha e campo, como o
+# resto do que a conta cifra; o cifrado copiado para outra linha não abre.
+_SEPARADOR = b"\x1f"
+_TABELA = b"core.entrada_quarentena"
+_CAMPO = b"conteudo_cifrado"
+
+
+def _associado_da_conta(linha: uuid.UUID) -> bytes:
+    return _SEPARADOR.join((_TABELA, linha.bytes, _CAMPO))
+
+
+def cifrar_conteudo_da_conta(chave: ChaveDaConta, dado: bytes, *, linha: uuid.UUID) -> bytes:
+    """Cifra o conteúdo do item `interpretacao` com a chave da conta (ADR-11, ADR-100)."""
+    return cifrar(chave, dado, associado=_associado_da_conta(linha))
+
+
+def decifrar_conteudo_da_conta(chave: ChaveDaConta, dado: bytes, *, linha: uuid.UUID) -> bytes:
+    """Abre o conteúdo do item `interpretacao`; `CifraIlegivel` se não é desta chave e linha."""
+    return decifrar(chave, dado, associado=_associado_da_conta(linha))
 
 
 class CifraDaQuarentenaPorChave:

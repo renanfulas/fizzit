@@ -51,8 +51,10 @@ concluídos. Neste trabalho, o spike X0.1 e o ambiente local X0.2 do Chatwoot fo
 repetição de mensagem duplicou e a ADR-96 agora escolhe Chatwoot como transporte, sem espelhamento
 paralelo pela Meta. O escopo de X0.4 está decidido; o PR #40 já alinhou a seção 7 em `main`, mas a
 execução segue bloqueada até o gate R3 ser concluído no issue #16. O cartão e o prompt Codex
-registram esses gates e a reconciliação segura após timeout. A inbox WhatsApp/Meta aguarda acesso de
-teste. C0.1b segue em revisão no PR #18.
+registram esses gates e a reconciliação segura após timeout. A conclusão original de X0.3 é
+registrada separadamente de X0.3b. A divisão por fase registra R3 como gate, mas a inclusão de
+R3/P0.2 nas dependências dos cartões X0.4/X0.6 continua como follow-up documental do integrador.
+A inbox WhatsApp/Meta aguarda acesso de teste. C0.1b segue em revisão no PR #18.
 
 O core tem os 17 módulos da ADR-78 e a primeira fatia já inclui persistência de organização e
 observabilidade. A ordem das camadas está no contrato do `import-linter` e `tests/test_core_modulos.py`
@@ -74,17 +76,23 @@ e versão atuais, resolução de conta no canal compartilhado, links autenticado
 obrigatório com decisões das dependências. O gerador de contexto e o lint têm regressões próprias;
 os comandos do produto continuam como aceites futuros, sem implementação de preparo declarada.
 
+A preparação detalhada da F1, com recortes de cartões, prompts e dependências, está em
+[`equipes/plano-f1-corda.md`](equipes/plano-f1-corda.md). O plano depende do gate F0 e
+do registro no gerador pelo integrador. Os
+[pedidos para Claude](equipes/pedidos-claude-fechamento-f0.md) e a
+[revisão do ritmo](equipes/revisao-ritmo-f1.md) acompanham esta preparação.
+
 ## Pastas de código
 
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 30 | `AGENTS.md` |
-| `core/` | claude | 104 | `AGENTS.md` |
+| `contracts/` | claude | 35 | `AGENTS.md` |
+| `core/` | claude | 116 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 2 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 9 | `AGENTS.md` |
+| `connectors/` | codex | 10 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |
 | `learning/` | codex | 0 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
@@ -105,6 +113,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `contracts/classificacao.py`
 - `contracts/conta.py`
 - `contracts/dinheiro.py`
+- `contracts/interpretacao.py`
 - `contracts/midia.py`
 - `contracts/modelo.py`
 - `contracts/privacidade.py`
@@ -126,12 +135,19 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612101200_claude_entrada_envelope.sql`
 - `migrations/core/202612101210_claude_conversas_turno.sql`
 - `migrations/core/202612101220_claude_envio_controle.sql`
+- `migrations/core/202612101330_claude_efeitos_alerta.sql`
+- `migrations/core/202612101400_claude_entrada_id_evento_cifrado.sql`
+- `migrations/core/202612101410_claude_entrada_envelope_ilegivel.sql`
+- `migrations/core/202612101420_claude_conversas_tentativas.sql`
+- `migrations/core/202612101430_claude_entrada_envelope_falhas.sql`
+- `migrations/core/202612111000_claude_efeitos_id_externo_interna.sql`
+- `migrations/core/202612111010_claude_entrada_quarentena_da_conta.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 99 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-99.
+- Total: 100 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-100.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

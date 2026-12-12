@@ -23,6 +23,7 @@ from core.entrada.tests.apoio import (
     CELULA,
     INICIO,
     AutenticadorFalso,
+    ChavesSobDemanda,
     CifraFalsa,
     Entregas,
     Relogio,
@@ -149,6 +150,7 @@ def test_entrada_recusa_cadastro_mesmo_embrulhado_por_atributo() -> None:
         "celula": CELULA,
         "autenticador": AutenticadorFalso(),
         "cifra": CifraFalsa(),
+        "chaves": ChavesSobDemanda(),
         "limites": limites(),
         "relogio": Relogio(),
         "entregar": Entregas(),
@@ -231,6 +233,7 @@ def test_rota_para_conta_reservada_vai_para_a_quarentena() -> None:
         diretorio=DiretorioHostil(),  # type: ignore[arg-type]
         autenticador=AutenticadorFalso(),
         cifra=CifraFalsa(),
+        chaves=ChavesSobDemanda(),
         limites=limites(),
         relogio=atual.relogio,
         entregar=atual.entregas,

@@ -44,6 +44,12 @@ nunca responde preço nem disponibilidade; o `agente` só lê.
 - Turnos da mesma conversa são serializados por reivindicação lógica com prazo e geração; perdê-la
   impede aplicar a proposta. Mensagens rápidas são agrupadas; isso não substitui as precondições
   do rascunho nem a serialização do controle de envio.
+- Alerta que não pode se perder (critério 6) nasce na transação da transição, por
+  `core.efeitos.api.registrar_alerta`, e é entregue depois do commit: reserva curta, coletor sem
+  transação, conexão nem trava, confirmação curta, reentrega com o mesmo id. Coletor injetado nunca
+  é chamado com transação aberta; exceção dele não desfaz a transição (issue #63, ADR-89). O
+  `alertar` de `core.conversas.Turnos` ainda roda dentro da transação: a tarefa que o liga no
+  `bootstrap/` passa a usar este padrão antes de ligar o worker.
 
 ## Dados e conta
 
@@ -103,13 +109,22 @@ nunca responde preço nem disponibilidade; o `agente` só lê.
   guardar qualquer coisa e aplica cota por origem autenticada e por célula (recusa não consome);
   `gravar` recebe a transação da conta do `Preparado`. Deduplicação por namespace e id do evento
   **autenticado** (`EventoAutenticado`: o coberto pela credencial, nunca o alegado nem o id da Meta
-  lido do corpo, ADR-96); mesmo par com conteúdo diferente dá alerta `colisao`. `Recusada` tem
-  `ack=False` e nada persiste: nunca 200 para entrada não persistida. Quarentena: corpo só pela
+  lido do corpo, ADR-96); mesmo par com conteúdo diferente dá alerta `colisao`. O id do evento fica
+  só cifrado e pelo índice cego, e a deduplicação consulta todas as versões vivas do índice
+  (ADR-98, issue #54). `Recusada` tem `ack=False` e nada persiste: nunca 200 para entrada não
+  persistida; o interpretador do conector é a porta `contracts.interpretacao` (v1), chamada sempre
+  por `blindar` (o core não confia no conector) e medida contra `TEMPO_LIMITE_DO_INTERPRETADOR`;
+  falha dele dá alerta, sem cadeia de exceção com o corpo, e do erro só `resumo_para_log` pode ir
+  a log (A1 e A4 do #69). Na borda, a mensagem que ele recusa vira item da quarentena **na própria
+  conta** (`motivo` `interpretacao`, chave e índice cego da conta, backlog, taxa e retenção da conta
+  fora do orçamento da célula, alerta durável por `registrar_alerta`) com 200 só depois do commit;
+  se a cópia não persiste, 429 ou 503, nunca 200 (ADR-100); no reprocesso, `Recusada
+  ("interpretacao")` e a cópia fica. Quarentena sem conta: corpo só pela
   `CifraDaQuarentena`, backlog por origem e por célula, `expira_em`, descarte sem conteúdo; item
   vencido não lista nem reprocessa; a cópia só sai depois que a admissão do reprocesso confirmou. A
   `Entrada` recebe só a porta de consulta das rotas (objeto que também cadastra vínculos levanta
   `TypeError`). Nada loga: alertas só por `drenar_alertas()`, agregados, sem corpo, credencial nem id
-  de evento.
+  de evento, e os duráveis da quarentena da conta por `core.efeitos.api.registrar_alerta`.
 - Mídia: envelope e tarefa de captura na mesma transação curta, sem download; captura prioritária
   com prazo, cotas, idempotência e cifra por conta; o turno espera até o limite e tem alternativa. Comprovante
   do cliente nunca muda estado de pagamento (ADR-14, ADR-55).
@@ -150,7 +165,8 @@ nunca responde preço nem disponibilidade; o `agente` só lê.
 - A outbox numera mensagens por destinatário; no máximo uma tentativa em voo por destinatário. Isso
   ordena admissão e envio, não a exibição; aviso antigo nunca autoriza preparo (ADR-79, ADR-90).
 - Tomada de controle e admissão de envio usam a mesma versão. Só item `conversacional` carrega a
-  versão de controle e cai na transferência; o `transacional` segue as ADR-50 e ADR-68 e aparece
+  versão de controle e cai na transferência, e só com agregado `conversa` (o registro recusa outro;
+  o conferente composto roteia pela classe, A3 do #69); o `transacional` segue as ADR-50 e ADR-68 e aparece
   para o atendente. Timeout conversacional antigo vira alerta, nunca retry (ADR-54, ADR-58).
   Aguardando humano: só confirmação, horário e prazo do banco e respostas diretas, sem oferta; prazo
   vencido alerta (ADR-66).

@@ -194,6 +194,22 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   os limites documentados.
 - **X0.4 decidida, execução bloqueada:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; o PR #40 já alinhou a seção 7 em `main`. Antes do código, Codex precisa concluir R3 no issue #16; contexto não verifica R3. Depois, o conector ainda tem de provar reconciliação segura após timeout; a API não deduplica `source_id` e ausência imediata em GET não autoriza reenvio.
 
+#### Passagem Codex para fechar a F0 · 2026-12-11
+
+- **X0.3 original:** conclusão canônica registrada com o PR #7 e o teste do contrato de canal.
+  O incremento atual integra ao executor Codex a suíte de `InterpretadorDeEvento` publicada pelo
+  PR #76, com amostras sintéticas de outro formato e implementações negativas. Isso valida o kit,
+  sem implementar Chatwoot nem aprovar os gates da entrada.
+- **X0.3b/R3:** permanecem pendentes do scanner #74, da revalidação Codex e do registro do marco
+  pelo integrador. X0.3 original não substitui esse aceite. Embora a divisão registre R3 como gate,
+  `depende_de` dos cartões X0.4/X0.6 ainda não inclui R3; o integrador precisa alinhar esses cartões
+  e as dependências aplicáveis de P0.2 antes da execução.
+- **X0.4:** espera R3; nenhum código do conector foi iniciado nesta passagem. O contrato do
+  interpretador já foi publicado no PR #76, mas o core ainda precisa migrar seu consumo.
+- **X0.6:** espera a aprovação P0.2 e R3; acesso/resultado não são presumidos.
+- O issue de sincronia #16 e os issues de tarefa mantêm o status e os aceites vigentes; antes de
+  executar, conferir os corpos atuais, o estado canônico e os gates operacionais.
+
 #### Estado das tarefas Claude · 2026-12-10
 
 - **C0.16 concluída:** o PR #27 publicou o contrato de privacidade e fechou o issue #22; o PR #31 adotou a tabela IIN na ADR-95 e separou a implementação em C0.17. O risco documentado de cartão colado ao CVV/validade permanece fora do aceite entregue.
@@ -210,6 +226,52 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   issues #46, #54 e #63 seguem abertos. Pendências: publicar `InterpretadorDeEvento` em
   `contracts/` (hoje provisório em `core.entrada.api`), downloader de mídia, aguardando humano
   (ADR-66) e índice cego do id da mensagem (finalidade nova no contrato de privacidade).
+- **Gate da entrada (#54 e A1–A4 do #69) na branch `claude/f0-gate-entrada`, aguardando revisão
+  de segurança e merge:** id do evento cifrado e por índice cego nas quatro tabelas da entrada,
+  com deduplicação em todas as versões vivas do índice; mensagem venenosa recusada com 422 e alerta
+  agregado, contida pela cota da origem; exceção do interpretador sem corpo na cadeia e alerta de
+  entrega lenta; envelope ilegível sai da fila com alerta, teto de tentativas do turno, alerta de
+  conversa sem resposta e varredura que exclui conversas ocupadas; operação conversacional só com
+  agregado `conversa`. Nada ligado no `bootstrap/`. Pendências: ADR do destino da mensagem
+  venenosa (escolha e alternativa em `core/entrada/README.md`), finalidade `ID_EVENTO` em
+  `contracts.privacidade`, #46, #63 e o gate do conector (X0.4).
+- **Core usa o contrato do interpretador (C0.6, pendência do PR #76) na branch
+  `claude/f0-core-usa-contrato-interpretador`, aguardando revisão de segurança e merge:** a cópia
+  provisória de `MensagemRecebida`, `MensagemInvalida` e `InterpretadorDeEvento` saiu de
+  `core/entrada`; a `api` reexporta `contracts.interpretacao` v1. O core aplica `blindar` ao
+  interpretador recebido (exceção crua vira `MensagemInvalida` sem cadeia; `MemoryError` passa sem
+  o corpo) e mede a chamada contra `TEMPO_LIMITE_DO_INTERPRETADOR`, com o alerta
+  `interpretacao_lenta`. Nada ligado no `bootstrap/`; ao ligar, `tamanho_maximo` da rota em até
+  `TAMANHO_DE_REFERENCIA`. Seguem pendentes a finalidade `ID_EVENTO` e o issue #78.
+- **Gate de ligação da entrada e da outbox (#67, #78 e #81) na branch `claude/f0-gate-67-78-81`,
+  revisão de segurança aprovada com ressalvas, corrigidas na branch:** (#67) `id_externo` da
+  outbox recusa WAMID real no envio, na reconciliação, no `Desfecho`, no `Reconciliado` e na
+  leitura de `situacao`, sem citar o valor; envio ou leitura com WAMID fica `aceita` sem o id, com
+  o alerta `id_externo_fora_do_contrato`, sem reenvio (M1). O #67 só fecha depois da ADR do
+  integrador sobre a classe da coluna `efeitos_operacao.id_externo` (`pessoal` em claro;
+  recomendação: reclassificar como `interna`, `core/efeitos/README.md`). (#78) o recibo do
+  reprocesso leva o id do item da quarentena e `apagar_da_quarentena` só apaga o item dele; na
+  colisão o recibo sai sem o id e a cópia fica (B2). (#81) a duração da interpretação que
+  falha chega à `Entrada` por `evento.medida` e gera `interpretacao_lenta`. Nada ligado no
+  `bootstrap/`; ao ligar, trava do `tamanho_maximo` e nenhum log de `BaseException` da entrega
+  (`core/entrada/README.md`).
+- **Issue #63 integrada na `main` (PR #72):** alertas do despachante gravados em `core.efeitos_alerta` na transação da transição e
+  entregues depois do commit (reserva curta, coletor sem transação, confirmação curta, reentrega
+  com o mesmo id). A `api` de `core/efeitos` serve a outros módulos; ligar o `alertar` do
+  `Turnos` e os alertas da entrada a ela fica com a tarefa de ligação no `bootstrap/`.
+- **ADR-100 implementada na branch `claude/f0-adr100-impl`, escolhas (1)(a) e (2)(a), aguardando
+  revisão de segurança e merge:** (1) a mensagem que a interpretação recusa vira item da
+  quarentena na própria conta (`motivo` `interpretacao`, chave e índice cego da conta, backlog,
+  taxa e retenção da conta fora do orçamento da célula, alerta durável `interpretacao` e
+  `descarte` por `registrar_alerta`), com 200 só depois do commit da cópia e 429 ou 503 quando ela
+  não persiste; migration `202612111010_claude_entrada_quarentena_da_conta.sql` (coluna `motivo` e
+  `CHECK` que amarra a conta ao motivo). (2) `core.efeitos_operacao.id_externo` passa a `interna`
+  (`202612111000_claude_efeitos_id_externo_interna.sql`) e o id com forma de telefone segue o
+  caminho do id fora do contrato, sem reenvio. Fecha o #67 e o A1 do #69. Nada ligado no
+  `bootstrap/`; ao ligar: `limites_da_conta` da configuração de cada conta, job de
+  `descartar_vencidas_da_conta`, entrega dos alertas do módulo `entrada`, leitura auditada (#46) e
+  o pedido à equipe Codex de exigir no kit do conector (X0.4) id externo opaco curto, sem WAMID e
+  sem forma de telefone.
 
 ### Prompts de partida
 
@@ -219,6 +281,27 @@ passos estão em [`plano-f0-corda.md`](plano-f0-corda.md); a onda 3 está em
 aceites.
 
 ## F1 a F6
+
+### Preparação Codex da F1 · 2026-12-11
+
+O [plano F1](plano-f1-corda.md) detalha os recortes de futuros cartões, dependências, prompts e
+aceites. A [revisão do ritmo](revisao-ritmo-f1.md) registra o histórico consultado e as melhorias
+aplicadas ao guia do líder. O planejamento não aprova a F0 nem ativa cartões F1 no gerador.
+
+| Referência de preparação | Dono Codex | Dependência específica | Situação desta entrega |
+| --- | --- | --- | --- |
+| X1.1 · sync de planilha | `dev_conectores` | Contrato de catálogo/carga; core publicado para o ensaio integrado | Recorte e prompt preparados; implementação bloqueada pelos gates da fase |
+| X1.2 · restaurante v0 | `dev_packs` | Catálogo, proposta e interface de pack | Recorte e prompt preparados; contratos ainda não publicados |
+| X1.3 · notas privadas | `dev_conectores` | Porta privada e controle humano resolvidos; X0.4 | Recorte e prompt preparados; sem presumir suporte no `ChannelTransport` |
+| X1.4 · medição do copiloto | `dev_aprendizado` | Fatos versionados e unidade de comparação definida | Recorte e prompt preparados; holdout F1 por conversa, distinto do marketing |
+| X1.5 · kit de contrato | `testador_contratos` | Cada contrato específico publicado | Recorte e prompt preparados; dono dos testes combinado antes de delegar |
+
+As referências acima ainda não são cartões em `tarefas/`; o integrador registra o plano F1 no
+gerador e publica os cartões depois do gate F0. A situação vigente continua no issue de sincronia
+e no estado canônico, com evidências por equipe. A implementação Claude mantém seus próprios
+cartões e revisões; o plano mostra os pontos de consumo necessários à equipe Codex.
+
+### Fases seguintes
 
 O integrador detalha cada fase no mesmo formato (tarefas numeradas, subagente, aceite e prompts
 de partida) antes de iniciar a fase, a partir dos gates e da capacidade disponível. Não se usa

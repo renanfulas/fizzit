@@ -17,6 +17,7 @@ from uuid import UUID
 ORIGEM = re.compile(r"[a-z0-9:._-]{1,256}")
 ACAO = re.compile(r"[a-z_]{1,64}")
 CODIGO = re.compile(r"[a-z_]{1,64}")
+MODULO = re.compile(r"[a-z_]{1,32}")
 CHAVE_DE_PRECONDICAO = re.compile(r"[a-z_][a-z0-9_]{0,63}")
 VALOR_DE_PRECONDICAO = re.compile(r"[a-z0-9:._-]{0,128}")
 MAXIMO_DE_PRECONDICOES = 32
@@ -24,6 +25,10 @@ MAXIMO_DE_USOS = 16
 MAXIMO_DA_CARGA = 1024 * 1024
 MAXIMO_ID_EXTERNO = 512
 MAXIMO_BIGINT = 2**63 - 1
+
+AGREGADO_DA_CONVERSA = "conversa"
+"""Único tipo de agregado de uma operação conversacional (ADR-54, ADR-58; achado A3 do #69): a
+versão de controle é da conversa, e o conferente do controle é registrado para esse tipo."""
 
 Precondicao = str | int | bool
 
@@ -83,6 +88,13 @@ class MotivoDoAlerta(StrEnum):
     RECUSAS_ESGOTADAS = "recusas_esgotadas"
     CHAVE_INDISPONIVEL = "chave_indisponivel"  # da conta, sem operação
     CONFERENTE_INDISPONIVEL = "conferente_indisponivel"
+    # O transporte devolveu id com WAMID real (issue #67, ADR-98) ou com forma de telefone
+    # (ADR-100): o efeito saiu e a operação fica `aceita` sem `id_externo`; o alerta não traz o
+    # valor.
+    ID_EXTERNO_FORA_DO_CONTRATO = "id_externo_fora_do_contrato"
+    # Linha gravada com motivo fora deste catálogo (motivo renomeado num deploy, linha antiga):
+    # entregue assim, sem derrubar a entrega das outras.
+    MOTIVO_DESCONHECIDO = "motivo_desconhecido"
 
 
 class TipoDeDesfecho(StrEnum):
@@ -200,6 +212,10 @@ class PedidoDeOperacao:
         if self.classe is ClasseDoEfeito.CONVERSACIONAL:
             if not _inteiro(self.versao_controle):
                 raise PedidoInvalido("conversacional exige versao_controle")
+            # Operação conversacional de outro agregado escaparia do conferente do controle,
+            # que o `bootstrap/` registra para a conversa (critério 5).
+            if self.agregado.tipo != AGREGADO_DA_CONVERSA:
+                raise PedidoInvalido("conversacional exige agregado conversa")
         elif self.versao_controle is not None:
             raise PedidoInvalido("transacional nao carrega versao_controle")
         if self.destinatario is not None and not isinstance(self.destinatario, UUID):
@@ -235,6 +251,8 @@ class SituacaoDaOperacao:
     id_externo: str | None = field(repr=False)
     motivo: str | None
     prazo_de_reconciliacao: datetime | None
+    # Alertas gravados para esta operação e ainda não entregues ao coletor.
+    alertas_pendentes: int = 0
 
 
 @dataclass(frozen=True)
@@ -264,8 +282,19 @@ class Efeito:
 
 @dataclass(frozen=True)
 class Reconciliado:
+    """Leitura do provedor. `id_externo` fora do contrato (WAMID real, issue #67, ou forma de
+    telefone, ADR-100) vira `None` já na construção: o valor não fica no objeto.
+    `id_fora_do_contrato` marca que veio um desses (calculado, não recebido)."""
+
     situacao: Reconciliacao
     id_externo: str | None = field(default=None, repr=False)
+    id_fora_do_contrato: bool = field(default=False, init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self, "id_fora_do_contrato", id_externo_fora_do_contrato(self.id_externo)
+        )
+        object.__setattr__(self, "id_externo", id_externo_valido(self.id_externo))
 
 
 @dataclass(frozen=True)
@@ -294,8 +323,17 @@ class LimitesDoDespacho:
     # Carência depois de vencer um envio em voo (padrão: `espera`): a primeira leitura só vem
     # depois dela, e `NAO_EFETIVADO` lido antes dela vale como indeterminado.
     carencia: timedelta | None = None
+    # Janela de silêncio do alerta da conta inteira (`chave_indisponivel`): entregue um, outro
+    # com o mesmo motivo só é gravado depois dela. `None` grava de novo assim que o anterior é
+    # entregue.
+    silencio_da_conta: timedelta | None = timedelta(minutes=15)
 
     def __post_init__(self) -> None:
+        if self.silencio_da_conta is not None and (
+            not isinstance(self.silencio_da_conta, timedelta)
+            or self.silencio_da_conta <= timedelta(0)
+        ):
+            raise ValueError("silencio_da_conta precisa ser intervalo positivo ou None")
         if self.prazo_de_recusas is None:
             object.__setattr__(self, "prazo_de_recusas", self.prazo_de_reconciliacao)
         if self.carencia is None:
@@ -327,23 +365,75 @@ class Tentativa:
 
 @dataclass(frozen=True)
 class Desfecho:
-    """Resultado da rede, reduzido a tipo e código curto; nunca a mensagem do provedor."""
+    """Resultado da rede, reduzido a tipo e código curto; nunca a mensagem do provedor.
+
+    `id_externo` fora do contrato (WAMID real, issue #67, ou forma de telefone, ADR-100) vira
+    `None` na construção. `id_fora_do_contrato` diz que o provedor devolveu um desses: o efeito
+    saiu, o id não se guarda e sai o alerta `id_externo_fora_do_contrato`. Também é ligado se
+    `id_externo` trouxer um deles.
+    """
 
     tipo: TipoDeDesfecho
     id_externo: str | None = field(default=None, repr=False)
     codigo: str | None = None
     definitivo: bool = False
+    id_fora_do_contrato: bool = False
+
+    def __post_init__(self) -> None:
+        if id_externo_fora_do_contrato(self.id_externo):
+            object.__setattr__(self, "id_fora_do_contrato", True)
+        object.__setattr__(self, "id_fora_do_contrato", self.id_fora_do_contrato is True)
+        object.__setattr__(self, "id_externo", id_externo_valido(self.id_externo))
 
 
 @dataclass(frozen=True)
 class Alerta:
-    """Um por transição. Alerta da conta inteira (`chave_indisponivel`) vem sem operação."""
+    """Um por transição. Alerta da conta inteira (`chave_indisponivel`) vem sem operação.
+
+    O alerta é gravado na transação da transição e entregue depois do commit, pelo menos uma vez.
+    `id` é o id durável (UUIDv7) e a chave de idempotência do coletor: o mesmo alerta reentregue
+    chega com o mesmo `id`. Sem `id` só o alerta montado e ainda não gravado.
+    """
 
     motivo: MotivoDoAlerta
     conta: str
     operacao_id: UUID | None
     acao: str | None
     classe: ClasseDoEfeito | None
+    id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class AlertaGravado:
+    """Alerta durável de qualquer módulo do core (`core.efeitos_alerta`).
+
+    Só códigos e ids opacos: `modulo` e `motivo` em `[a-z_]`, `referencia` UUID (operação,
+    conversa), `acao` e `classe` só no alerta de efeito. Nunca carga, id externo, telefone nem
+    mensagem de erro (ADR-85, ADR-97). `id` é a chave de idempotência da entrega.
+    """
+
+    id: UUID
+    conta: str
+    modulo: str
+    motivo: str
+    referencia: UUID | None
+    acao: str | None
+    classe: ClasseDoEfeito | None
+    tentativas_de_entrega: int
+    entregue: bool
+
+
+@dataclass(frozen=True)
+class EntregaDeAlertas:
+    """Resultado da chamada ao coletor, fora de transação.
+
+    `entregues` e `falhos` foram tentados; `nao_tentados` ficaram para trás quando o disjuntor
+    abriu na primeira falha da rodada e voltam à fila sem contar tentativa.
+    """
+
+    entregues: tuple[UUID, ...] = ()
+    falhos: tuple[UUID, ...] = ()
+    nao_tentados: tuple[UUID, ...] = ()
 
 
 def codigo_seguro(valor: object, padrao: str) -> str:
@@ -353,7 +443,68 @@ def codigo_seguro(valor: object, padrao: str) -> str:
     return padrao
 
 
+WAMID_REAL = re.compile(r"wamid\.[A-Za-z0-9+/=_-]{24,}", re.IGNORECASE)
+"""Forma de um WAMID real da Meta (ADR-98, item 4): `wamid.` seguido de 24 ou mais caracteres
+base64 ou base64url, sem diferenciar maiúsculas e minúsculas. É a mesma regra da barreira de
+`tests/test_sem_dados_sensiveis.py`, aqui sem a exigência de fronteira antes de `wamid.`: em
+`id_externo` qualquer ocorrência basta para recusar. Id sintético com menos de 24 caracteres
+depois de `wamid.` (`wamid.ficticio-0001`) e o id numérico do Chatwoot não casam."""
+
+
+def tem_forma_de_wamid(valor: str) -> bool:
+    """O texto contém um WAMID real? Só a resposta; o valor nunca entra em exceção nem log."""
+    return WAMID_REAL.search(valor) is not None
+
+
+def contem_wamid(valor: object) -> bool:
+    """`valor` é texto com WAMID real, de qualquer tamanho (issue #67)? Só a resposta."""
+    return type(valor) is str and tem_forma_de_wamid(valor)
+
+
+FORMA_DE_TELEFONE = re.compile(r"\s*\+?\d{10,15}\s*")
+"""Forma de telefone que `id_externo` recusa (ADR-100, item 2): o texto **inteiro**, com espaço
+nas pontas tolerado, é um `+` opcional e de 10 a 15 dígitos (`^\\+?\\d{10,15}$` da decisão,
+aplicado por `fullmatch`; `\\d` também aceita dígito Unicode, o que só recusa mais). Falso
+positivo conhecido: id numérico do transporte com 10 dígitos ou mais (o id de mensagem do
+Chatwoot passa disso acima de 999.999.999) perde a correlação de status e sai com o alerta
+`id_externo_fora_do_contrato`.
+Risco que sobra: telefone com separador ou embutido em outro formato (base64 sem `wamid.`) não
+casa; o contrato do transporte e o kit do conector (X0.4) exigem id opaco curto sem forma de
+telefone."""
+
+
+def tem_forma_de_telefone(valor: str) -> bool:
+    """O texto inteiro tem forma de telefone? Só a resposta; o valor nunca vai a exceção nem log."""
+    return FORMA_DE_TELEFONE.fullmatch(valor) is not None
+
+
+def id_externo_fora_do_contrato(valor: object) -> bool:
+    """`valor` é texto que o contrato do id externo recusa por poder trazer dado pessoal?
+
+    Verdadeiro para texto com WAMID real (issue #67, ADR-98) ou com forma de telefone (ADR-100,
+    item 2), de qualquer tamanho. O despachante trata os dois do mesmo jeito: o efeito saiu,
+    a operação fica `aceita` sem `id_externo` e sai o alerta `id_externo_fora_do_contrato`, nunca
+    resultado desconhecido nem reenvio. Só a resposta; o valor não é citado.
+    """
+    if type(valor) is not str:
+        return False
+    if len(valor) <= MAXIMO_ID_EXTERNO and tem_forma_de_telefone(valor):
+        return True
+    return tem_forma_de_wamid(valor)
+
+
 def id_externo_valido(valor: object) -> str | None:
-    if type(valor) is str and 1 <= len(valor) <= MAXIMO_ID_EXTERNO:
-        return valor
-    return None
+    """O id externo utilizável, ou `None`.
+
+    `None` para o que não é texto de 1 a `MAXIMO_ID_EXTERNO` caracteres e para o que está fora do
+    contrato (`id_externo_fora_do_contrato`: WAMID real, issue #67, ou forma de telefone,
+    ADR-100): o recibo do transporte carrega o id opaco dele (o do Chatwoot, ADR-96), nunca o
+    WAMID, que embute o telefone (ADR-98, item 5), nem um telefone. Por isso a coluna
+    `core.efeitos_operacao.id_externo` tem classe `interna` (ADR-100). Recusado, o valor não é
+    guardado, devolvido, logado nem citado em exceção; quem chama trata como id ausente.
+    """
+    if type(valor) is not str or not 1 <= len(valor) <= MAXIMO_ID_EXTERNO:
+        return None
+    if id_externo_fora_do_contrato(valor):
+        return None
+    return valor

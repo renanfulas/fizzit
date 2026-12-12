@@ -43,6 +43,29 @@ acrescentá-lo à lista. Os dados e a configuração de clientes reais vivem só
 
 ## Como o líder trabalha
 
+### Antes de distribuir trabalho
+
+Confira o checkout e o histórico antes de concluir que falta plano, cartão ou implementação:
+
+```bash
+git status --short --branch
+git worktree list
+git log --all -20 --oneline
+git log -1 --oneline origin/main
+```
+
+Atualize as referências remotas quando houver acesso. Procure o plano e o ID nas outras branches
+com `git log --all -- <caminho>` e leia com `git show <ref>:<caminho>`; `rg` pesquisa apenas o
+checkout atual. Use o worktree existente da tarefa depois de conferir seu estado. Com alterações
+locais de outra tarefa, prepare um worktree separado. Registre o commit da base na passagem.
+
+Código integrado, conclusão no `estado-tarefas.yaml` e gate operacional são verificações distintas.
+Confira o corpo vigente do issue de sincronia e os gates que o semáforo ainda não representa;
+comentário histórico e PR fechado não liberam uma tarefa. Sem acesso ao issue, registre a falta
+de verificação e avance apenas na preparação que não dependa dele.
+
+### Execução por dependências
+
 1. No início da fase, leia `docs/equipes/divisao-por-fase.md` e, na F0, o plano
    `docs/equipes/plano-f0-corda.md` com os prompts prontos. Abra os issues da equipe Codex.
    Ao delegar, cole o prompt do plano e aponte a linha do guia de arquitetura
@@ -68,6 +91,27 @@ acrescentá-lo à lista. Os dados e a configuração de clientes reais vivem só
 7. Cada entrega termina com o bloco de passagem do `AGENTS.md` e um registro no issue de sincronia.
    Ao fim de cada onda, junte as linhas "Ajuste de prompt sugerido" e proponha a mudança no prompt
    ou no guia num PR pequeno.
+
+### Reduzir espera e retrabalho
+
+- Use o [plano F1](../docs/equipes/plano-f1-corda.md) e a
+  [revisão do ritmo](../docs/equipes/revisao-ritmo-f1.md) na preparação da fase. As referências de
+  tarefa propostas no plano ainda precisam virar cartões reconhecidos pelo gerador.
+- Libere o consumidor assim que o contrato específico dele estiver publicado e os gates da fase
+  estiverem satisfeitos. Reserve um agente para revisão enquanto houver PR pronto; quem aguarda
+  dependência pode preparar casos fictícios e exemplos de consumo no escopo autorizado.
+- Defina um dono por conjunto de arquivos, inclusive testes e docs escritos à mão. O testador
+  cuida do kit comum; combinar antes de editar a suíte que outro agente está implementando.
+- No PR de conclusão Codex, atualize o próprio quadro e o estado canônico com evidência verificável
+  da entrega. Pendência bloqueadora continua explícita; não marque como concluída pela existência
+  do PR. Os estados da equipe Claude são atualizados por ela.
+- Durante a implementação, rode os testes da fatia alterada; antes do PR, rode a suíte e as
+  verificações exigidas pelo projeto. `pytest -n auto` é opcional quando `pytest-xdist` estiver
+  instalado; os testes `banco` continuam exigindo Postgres real. Use o recurso existente, sem
+  reduzir o CI ou considerar teste pulado como prova de banco.
+- Antes de solicitar revisão, reúna os casos de fronteira do cartão: outra conta com o mesmo ID,
+  revisão obsoleta, efeito com resposta perdida, exceção sem conteúdo pessoal e alerta indisponível.
+  Peça nova revisão do código alterado após aprovação de segurança, conforme o protocolo.
 
 ## Não faça
 

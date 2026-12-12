@@ -1,7 +1,8 @@
 """SQL de `conversas`. Recebe a transação de quem chama; nunca confirma nem desfaz (ADR-82).
 
-Tabelas em `migrations/core/202612101210_claude_conversas_turno.sql`. Nenhum parâmetro leva dado
-do cliente: só ids, geração e prazos.
+Tabelas em `migrations/core/202612101210_claude_conversas_turno.sql` (e `tentativas`, em
+`202612101420_claude_conversas_tentativas.sql`). Nenhum parâmetro leva dado do cliente: só ids,
+geração, tentativas e prazos.
 """
 
 from __future__ import annotations
@@ -26,34 +27,68 @@ def garantir_conversa(
     )
 
 
-def travar_livre(
-    tx: Connection, conta: str, canal_id: str, conversa: str, agora: datetime
-) -> uuid.UUID | None:
-    """Trava a conversa se ela está livre (sem reivindicação em vigor) e ninguém a segura agora.
-
-    `SKIP LOCKED`: conversa travada por outra transação é pulada sem esperar.
-    """
+def id_da_conversa(tx: Connection, conta: str, canal_id: str, conversa: str) -> uuid.UUID | None:
     valor = tx.execute(
         text(
             "SELECT id FROM core.conversas_conversa "
+            "WHERE tenant_id = :t AND canal_id = :c AND conversa = :v"
+        ),
+        {"t": conta, "c": canal_id, "v": conversa},
+    ).scalar_one_or_none()
+    return None if valor is None else uuid.UUID(str(valor))
+
+
+def ocupadas(tx: Connection, conta: str, agora: datetime, limite: int) -> Sequence[RowMapping]:
+    """`canal_id` e `conversa` das conversas com reivindicação ou recuo em vigor."""
+    return (
+        tx.execute(
+            text(
+                "SELECT canal_id, conversa FROM core.conversas_conversa "
+                "WHERE tenant_id = :t AND reivindicada_ate > :agora "
+                "ORDER BY reivindicada_ate, id LIMIT :l"
+            ),
+            {"t": conta, "agora": agora, "l": limite},
+        )
+        .mappings()
+        .all()
+    )
+
+
+def travar_livre(
+    tx: Connection, conta: str, canal_id: str, conversa: str, agora: datetime
+) -> tuple[uuid.UUID, int] | None:
+    """Trava a conversa se ela está livre (sem reivindicação em vigor) e ninguém a segura agora;
+    devolve o id e as tentativas seguidas sem conclusão.
+
+    `SKIP LOCKED`: conversa travada por outra transação é pulada sem esperar.
+    """
+    linha = tx.execute(
+        text(
+            "SELECT id, tentativas FROM core.conversas_conversa "
             "WHERE tenant_id = :t AND canal_id = :c AND conversa = :v "
             "AND (reivindicada_ate IS NULL OR reivindicada_ate <= :agora) "
             "FOR UPDATE SKIP LOCKED"
         ),
         {"t": conta, "c": canal_id, "v": conversa, "agora": agora},
-    ).scalar_one_or_none()
-    return None if valor is None else uuid.UUID(str(valor))
+    ).first()
+    return None if linha is None else (uuid.UUID(str(linha.id)), int(linha.tentativas))
 
 
-def reivindicar(tx: Connection, conta: str, ident: uuid.UUID, ate: datetime) -> int:
-    """Sobe a geração e grava o prazo da conversa já travada; devolve a geração nova."""
+def reivindicar(
+    tx: Connection, conta: str, ident: uuid.UUID, ate: datetime, *, tentativa: bool = False
+) -> int:
+    """Sobe a geração e grava o prazo da conversa já travada; devolve a geração nova.
+
+    `tentativa=True` conta mais uma reivindicação sem conclusão (zerada por `liberar`).
+    """
     return int(
         tx.execute(
             text(
-                "UPDATE core.conversas_conversa SET geracao = geracao + 1, reivindicada_ate = :ate "
+                "UPDATE core.conversas_conversa SET geracao = geracao + 1, "
+                "reivindicada_ate = :ate, tentativas = tentativas + CAST(:n AS integer) "
                 "WHERE tenant_id = :t AND id = :i RETURNING geracao"
             ),
-            {"t": conta, "i": ident, "ate": ate},
+            {"t": conta, "i": ident, "ate": ate, "n": 1 if tentativa else 0},
         ).scalar_one()
     )
 
@@ -76,14 +111,16 @@ def travar_reivindicada(
     return valor is not None
 
 
-def liberar(tx: Connection, conta: str, ident: uuid.UUID) -> None:
-    tx.execute(
+def liberar(tx: Connection, conta: str, ident: uuid.UUID) -> bool:
+    """Libera a conversa e zera as tentativas; `False` se a conversa não é da conta."""
+    valor = tx.execute(
         text(
-            "UPDATE core.conversas_conversa SET reivindicada_ate = NULL "
-            "WHERE tenant_id = :t AND id = :i"
+            "UPDATE core.conversas_conversa SET reivindicada_ate = NULL, tentativas = 0 "
+            "WHERE tenant_id = :t AND id = :i RETURNING id"
         ),
         {"t": conta, "i": ident},
-    )
+    ).scalar_one_or_none()
+    return valor is not None
 
 
 def inserir_turno(

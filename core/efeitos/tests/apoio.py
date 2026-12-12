@@ -17,7 +17,8 @@ para que cada teste falhe sozinho enquanto a api não existe.
   (na produção, o dono do agregado, numa camada acima). Lê o estado atual do agregado na
   transação de admissão que recebe, com `FOR UPDATE`, numa tabela de andaime dos testes.
 - `ciclo`/`ciclos`: o que o worker do `bootstrap/` faz a cada volta: admite numa transação curta,
-  chama o provedor sem transação e conclui noutra transação curta.
+  chama o provedor sem transação e conclui noutra transação curta. Depois de cada commit, entrega
+  os alertas gravados (`entregar`: reserva curta, coletor sem transação, confirmação curta).
 
 Dados fictícios: contas `empresa-aaaa` e `empresa-bbbb`, "Cliente Teste" e marcadores de texto.
 """
@@ -419,25 +420,52 @@ def cena(
         chaves=lambda conta: chaves[conta],
         alertar=alertas.append,
         relogio=relogio,
+        # Sem janela de silêncio do alerta da conta: os aceites da C0.4d contam um
+        # `chave_indisponivel` por despachante, cada um com o relógio recomeçado em `INICIO`. A
+        # janela padrão tem os testes próprios em `test_alerta_duravel.py`.
         limites=LimitesDoDespacho(
-            em_voo=EM_VOO, espera=ESPERA, prazo_de_reconciliacao=PRAZO, lote=LOTE
+            em_voo=EM_VOO,
+            espera=ESPERA,
+            prazo_de_reconciliacao=PRAZO,
+            lote=LOTE,
+            silencio_da_conta=None,
         ),
     )
     return Cena(despachante, provedor, conferente, relogio, alertas)
 
 
-def admitir(despachante: Any, engine: Engine, conta: str) -> list[Any]:
+def entregar(despachante: Any, engine: Engine, conta: str) -> Any:
+    """Entrega dos alertas gravados, depois do commit: reserva curta, coletor sem transação,
+    confirmação curta (issue #63, ADR-89). Devolve a `EntregaDeAlertas`, ou `None` sem alerta."""
     from core.base.api import transacao
 
     with transacao(engine, conta) as tx:
-        return list(despachante.admitir(tx))
+        reservados = list(despachante.reservar_alertas(tx))
+    if not reservados:
+        return None
+    entrega = despachante.entregar_alertas(reservados)
+    with transacao(engine, conta) as tx:
+        despachante.confirmar_alertas(tx, entrega)
+    return entrega
+
+
+def admitir(despachante: Any, engine: Engine, conta: str) -> list[Any]:
+    """Admissão numa transação curta e, depois do commit, a entrega dos alertas dela."""
+    from core.base.api import transacao
+
+    with transacao(engine, conta) as tx:
+        tentativas = list(despachante.admitir(tx))
+    entregar(despachante, engine, conta)
+    return tentativas
 
 
 def concluir(despachante: Any, engine: Engine, conta: str, tentativa: Any, desfecho: Any) -> None:
+    """Conclusão numa transação curta e, depois do commit, a entrega dos alertas dela."""
     from core.base.api import transacao
 
     with transacao(engine, conta) as tx:
         despachante.concluir(tx, tentativa, desfecho)
+    entregar(despachante, engine, conta)
 
 
 def ciclo(despachante: Any, engine: Engine, *contas: str) -> list[Any]:

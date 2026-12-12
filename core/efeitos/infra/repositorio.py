@@ -36,6 +36,7 @@ from core.efeitos.dominio.modelos import (
     SituacaoDaOperacao,
     Uso,
     assinatura_das_precondicoes,
+    id_externo_valido,
 )
 from core.observabilidade.api import id_correlacao_atual
 
@@ -64,7 +65,10 @@ def _trava_da_origem(tx: Connection, conta: str, origem: str) -> None:
 _COLUNAS = (
     "id, acao, classe, agregado_tipo, agregado_id, revisao, versao, precondicoes, "
     "versao_controle, destinatario, sequencia, chave_idempotencia, estado, id_externo, motivo, "
-    "prazo_de_reconciliacao"
+    "prazo_de_reconciliacao, "
+    # Alertas desta operação gravados e ainda não entregues (issue #63).
+    "(SELECT count(*) FROM core.efeitos_alerta a WHERE a.modulo = 'efeitos' "
+    "AND a.referencia = efeitos_operacao.id AND a.entregue_em IS NULL) AS alertas_pendentes"
 )
 
 
@@ -87,9 +91,11 @@ def situacao_da_linha(linha: Any) -> SituacaoDaOperacao:
         sequencia=None if linha.sequencia is None else int(linha.sequencia),
         chave_idempotencia=linha.chave_idempotencia,
         estado=EstadoDaOperacao(linha.estado),
-        id_externo=linha.id_externo,
+        # Linha gravada antes da recusa do WAMID (issue #67) não o devolve na leitura.
+        id_externo=id_externo_valido(linha.id_externo),
         motivo=linha.motivo,
         prazo_de_reconciliacao=linha.prazo_de_reconciliacao,
+        alertas_pendentes=int(linha.alertas_pendentes),
     )
 
 

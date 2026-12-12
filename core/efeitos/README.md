@@ -7,7 +7,8 @@ ADR-79). Regras gerais em [`core/AGENTS.md`](../AGENTS.md); sessão e cifra em
 
 Tabelas (migration `202612101000_claude_efeitos_outbox.sql`, RLS forçada e classe em cada coluna):
 `core.efeitos_operacao` (intenção, chave, sequência, estado, carga cifrada), `core.efeitos_sequencia`
-(último número por destinatário), `core.efeitos_uso` e `core.efeitos_trava`.
+(último número por destinatário), `core.efeitos_uso` e `core.efeitos_trava`. Alertas duráveis em
+`core.efeitos_alerta` (migration `202612101330_claude_efeitos_alerta.sql`, issue #63).
 
 ## Registro (na transação de quem muda o estado)
 
@@ -19,7 +20,8 @@ uso. Se quem chama desfaz a transação, tudo some junto, inclusive o número de
 - `PedidoDeOperacao` valida na construção e de novo no registro: `origem` em `[a-z0-9:._-]` (até
   256), `acao` e `agregado.tipo` em `[a-z_]`, revisão e versão inteiras não negativas, precondições
   só `str` (`[a-z0-9:._-]`, até 128), `int` ou `bool` (até 32 chaves), versão de controle só e
-  obrigatória no `conversacional`, destinatário UUID opaco (nunca telefone), carga `bytes` até
+  obrigatória no `conversacional`, que só aceita agregado `conversa` (o conferente do controle é
+  da conversa; achado A3 do #69), destinatário UUID opaco (nunca telefone), carga `bytes` até
   1 MiB. Fora disso, `PedidoInvalido` com mensagem que cita só o campo.
 - Deduplicação por `(conta, origem)`, com trava consultiva da origem na transação: a mesma origem
   com o mesmo pedido devolve a operação existente (`nova=False`, estado atual), sem gravar outra
@@ -41,7 +43,8 @@ resolve as chaves antes e entrega um mapa em memória.
 
 1. **Admissão**:
    1. a chave da conta é resolvida e conferida (`exigir_chave_da_transacao`) antes de tudo; se
-      falhar, a volta termina sem escrita, com o alerta `chave_indisponivel` (sem operação);
+      falhar, a volta termina sem mudar nenhuma operação; a única escrita é o alerta
+      `chave_indisponivel` da conta (sem operação), sujeito à janela de silêncio;
    2. `pg_try_advisory_xact_lock` por conta: um segundo despachante na mesma conta não admite nada
       naquela volta, e a trava some no commit, antes da rede;
    3. tentativa com prazo `em_voo` vencido: envio vira `desconhecida` com alerta
@@ -77,6 +80,9 @@ resolve as chaves antes e entrega um mapa em memória.
 | Desfecho | Novo estado | Alerta |
 | --- | --- | --- |
 | Envio aceito, ou leitura `EFETIVADO` | `aceita`, com `id_externo` | — |
+| Envio aceito com id fora do contrato: contém WAMID real (issue #67) ou tem forma de telefone (ADR-100) | `aceita`, sem `id_externo` (o valor é descartado): o efeito saiu e não se repete, nem com leitura `NAO_EFETIVADO` depois | `id_externo_fora_do_contrato` |
+| Envio aceito com id vazio ou acima de 512 caracteres | `desconhecida`, como o tempo esgotado: lê antes de repetir | `resultado_desconhecido` |
+| Leitura `EFETIVADO` com id fora do contrato (WAMID real ou forma de telefone) | `aceita`, sem `id_externo` (o valor é descartado) | `id_externo_fora_do_contrato` |
 | Recusa definitiva | `falhou`, com motivo | `recusado` |
 | Recusa transitória | `pendente`, mesma chave, depois de `espera`; segura a fila | — |
 | Tentativa sem efeito número `maximo_de_recusas` (padrão 10), ou depois de `prazo_de_recusas` desde a primeira; contam a recusa transitória e a leitura `NAO_EFETIVADO` que devolveria a operação a pendente | `escalada`, motivo `recusas_esgotadas`; a fila segue | `recusas_esgotadas` |
@@ -86,7 +92,47 @@ resolve as chaves antes e entrega um mapa em memória.
 | Leitura `INDETERMINADO` | segue `desconhecida`; lê de novo depois de `espera` | — |
 
 `situacao(tx, id)`, `listar_pendencias(tx)` (`desconhecida` e `escalada`) e `listar_falhas(tx)`
-(`falhou` e `bloqueada`) tornam o resultado observável mesmo se um alerta se perder. A sequência ordena admissão e envio, não a exibição ao cliente (ADR-79).
+(`falhou` e `bloqueada`) tornam o resultado observável; cada `SituacaoDaOperacao` traz
+`alertas_pendentes`, o número de alertas dela gravados e ainda não entregues. A sequência ordena
+admissão e envio, não a exibição ao cliente (ADR-79).
+
+## Alertas duráveis (issue #63)
+
+Toda transição que alerta (tabela acima, mais `precondicao_invalida`, `conferente_indisponivel` e
+`chave_indisponivel`) grava o alerta em `core.efeitos_alerta` **na mesma transação**, sem chamar o
+coletor. Desfeita a transação, o alerta some com a transição; confirmada, ele sobrevive ao coletor
+fora do ar e fica em `listar_alertas_pendentes(tx)`. Depois do commit, o worker entrega em três
+passos, como o despacho (ADR-89):
+
+1. `Despachante.reservar_alertas(tx)`, transação curta: até `lote` alertas sem reserva vigente
+   recebem `entrega_ate = agora + em_voo` (`FOR UPDATE SKIP LOCKED`); o worker confirma.
+2. `Despachante.entregar_alertas(alertas)`, **sem transação nem conexão**: chama o `alertar`
+   injetado para cada um, com disjuntor: na primeira exceção da rodada (o tipo importa, a
+   mensagem é descartada) aquele alerta conta em `alertas_nao_entregues` e é adiado, e os
+   restantes não são tentados (`nao_tentados`), para não martelar um coletor fora do ar.
+3. `Despachante.confirmar_alertas(tx, entrega)`, transação curta: grava `entregue_em` dos
+   entregues (idempotente: confirmar de novo não muda nada), adia por `espera` os que falharam e
+   devolve à fila, sem contar tentativa, os não tentados.
+
+Entrega pelo menos uma vez: worker que cai entre a reserva e a confirmação deixa o alerta reservado
+até `entrega_ate`; depois ele é reentregue com o mesmo `Alerta.id` (UUIDv7), que é a chave de
+idempotência do coletor. Alerta da conta sem operação (`chave_indisponivel`) não se repete enquanto
+o anterior não for entregue (índice único parcial) nem durante a janela de silêncio depois da
+entrega (`LimitesDoDespacho.silencio_da_conta`, padrão 15 min; `None` desliga): a chave fora do ar
+não grava uma linha por volta. O alerta só leva conta, módulo, motivo, id da
+operação, ação e classe; nunca carga, `id_externo`, telefone nem mensagem de erro.
+
+**Para outros módulos (reuso pelo `bootstrap/`):** a `api` expõe o mesmo padrão sem o despachante:
+`registrar_alerta(tx, modulo=, motivo=, referencia=, acao=, classe=, agora=, silencio=)` na
+transação da transição (códigos `[a-z_]` e referência UUID; qualquer outra coisa levanta
+`ValueError`). `motivo` é um código do catálogo do módulo (um `StrEnum` como `MotivoDoAlerta`),
+nunca texto livre, nome, telefone ou mensagem de erro; no módulo `efeitos` só valem os valores de
+`MotivoDoAlerta`, e linha antiga fora dele é entregue como `motivo_desconhecido`. Depois vêm
+`reservar_alertas(tx, modulo=, agora=, reserva=, limite=)`, `entregar_alertas(alertas, coletor,
+id_de=)` sem transação, `confirmar_alertas(tx, entrega, modulo=, agora=, espera=)` (só toca
+alertas do `modulo`; ids que não são `UUID` levantam `ValueError`) e
+`listar_alertas_pendentes(tx, modulo=None)`. O `Turnos` de `core/conversas` (camada 1) e a entrada
+(camada 5) podem importá-la; cada um filtra pelo seu `modulo`.
 
 ## Trava da conta (ADR-53)
 
@@ -97,24 +143,74 @@ nenhum envio dela é admitido. Outras contas não são afetadas.
 ## Privacidade
 
 A carga é dado pessoal: só cifrada no banco, fora do `repr` de pedido, efeito e tentativa, e nunca
-em alerta, span, log ou mensagem de erro. `id_externo` pode ser um WAMID, que embute o telefone:
-fica inteiro na coluna (classe `pessoal`) para reconciliação, fora do `repr` e de alerta e span
-(ADR-97). O módulo não loga; alertas só pelo `alertar` injetado, com motivo, conta, id da operação,
-ação e classe (os três últimos vazios no alerta da conta). `origem` e os textos de `precondicoes`
-ficam em claro: só ids opacos e códigos, nunca dado do cliente (docstring de `PedidoDeOperacao`).
+em alerta, span, log ou mensagem de erro. `id_externo` é o id que o transporte deu ao efeito (o do
+Chatwoot, ADR-96), opaco, e **nunca** um WAMID, que embute o telefone (ADR-98, item 5; issue #67),
+nem um telefone (ADR-100, item 2). `id_externo_fora_do_contrato` (e, por ele, `id_externo_valido`)
+recusa:
+
+- texto que contenha `wamid.` seguido de 24 ou mais caracteres base64 ou base64url, sem
+  diferenciar maiúsculas (`WAMID_REAL`, a mesma regra da barreira de
+  `tests/test_sem_dados_sensiveis.py`, sem exigir fronteira antes);
+- texto que, inteiro (espaço nas pontas tolerado), tenha forma de telefone: `+` opcional e de 10
+  a 15 dígitos (`FORMA_DE_TELEFONE`, o `^\+?\d{10,15}$` da ADR-100, por `fullmatch`; dígito
+  Unicode também conta). **Falso positivo conhecido:** id numérico do transporte com 10 dígitos ou
+  mais (o id de mensagem do Chatwoot passa disso acima de 999.999.999) cai no mesmo caminho e
+  perde só a correlação de status, com o alerta.
+
+A recusa vale no envio, na reconciliação, na construção de `Desfecho` e `Reconciliado`, na
+gravação e na leitura de `situacao` (linha antiga não devolve o valor); o valor recusado não é
+guardado nem citado em exceção, alerta ou span. No envio e na leitura `EFETIVADO`, id fora do
+contrato deixa a operação `aceita` sem `id_externo`, com o alerta `id_externo_fora_do_contrato` (só
+o fato, nunca o valor): o efeito saiu, e tratá-lo como desconhecido abriria um reenvio se a leitura
+respondesse `NAO_EFETIVADO` depois da carência (critério 4; M1 da revisão de segurança;
+`test_telefone_no_id_externo.py` e `test_wamid_no_id_externo.py`). Id sintético com menos de 24
+caracteres depois de `wamid.`, id do Chatwoot até 9 dígitos e id com letras continuam válidos. A
+recusa fica no código e não num `CHECK` da coluna de propósito: o erro de violação do Postgres
+traz a linha inteira no `DETAIL`, e o valor iria parar na mensagem de erro.
+
+**Classe da coluna `id_externo`: `interna` (ADR-100, item 2(a); fecha o #67).** A migration
+`202612111000_claude_efeitos_id_externo_interna.sql` troca o comentário (antes `pessoal`) e corrige
+o cabeçalho de `202612101000_claude_efeitos_outbox.sql`. Apoio: a recusa acima (um id recusado não
+chega à coluna) e `Recibo.id_externo` (`contracts/canal.py`), já `INTERNA`.
+
+- **Escopo:** vale para ids de provedores cujo contrato declare id opaco não pessoal (hoje o
+  Chatwoot no modo transporte). Provedor novo cujo id seja pessoal ou financeiro (ADR-37) reabre a
+  classe antes de usar a outbox; se ela voltar a `pessoal`, a coluna passa a cifrada com a chave da
+  conta e a busca por ela exige índice cego (ADR-95). Sem busca por ela hoje, não há índice cego.
+- **Exportação e exclusão:** como `interna`, a coluna não entra na exportação do titular (ADR-60)
+  e sai com a exclusão da conta (ADR-39), junto da linha da operação.
+- **Risco que sobra:** um id em outro formato com telefone embutido (dígitos com separador, como
+  `55-11-...`, ou base64 sem o prefixo `wamid.`) não é detectado e depende do contrato do
+  transporte e do kit do conector.
+- **Pedido à equipe Codex:** o kit de contrato do conector (X0.4, `connectors/_testing/`) deve
+  exigir que o `Recibo.id_externo` seja id opaco curto, sem WAMID e sem forma de telefone. Este
+  módulo não edita `connectors/`.
+
+O módulo não loga; alertas só pelo `alertar` injetado, depois do commit, com id, motivo, conta, id
+da operação, ação e classe (os três últimos vazios no alerta da conta). `origem` e os textos de
+`precondicoes` ficam em claro: só ids opacos e códigos, nunca dado do cliente (docstring de
+`PedidoDeOperacao`).
+O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
 
 ## Limites e pendências
 
 - Sem consulta confiável no provedor (o Chatwoot no modo transporte, enquanto `source_id` e
   `echo_id` não forem ensaiados, ADR-96 condição 1), o conector deve responder `INDETERMINADO`: a
   operação escala no prazo e nunca é reenviada sozinha.
-- **Alerta não durável (M1, versão mínima):** o alerta é emitido no fim de `admitir`/`concluir`,
-  antes do commit de quem chama. Exceção do coletor é engolida e contada em
-  `Despachante.alertas_nao_entregues`, sem desfazer a transição; o estado fica em
-  `listar_pendencias`/`listar_falhas`. Falta: gravar o alerta na mesma transação (coluna
-  `alertada_em` ou tabela) e entregá-lo depois do commit; hoje, se a transação de quem chama for
-  desfeita depois do alerta, a transição é refeita na volta seguinte e o alerta pode repetir, e
-  um coletor fora do ar perde alertas.
+- **Alertas de outros módulos (issue #63, pendência da tarefa de ligação):** o `alertar` de
+  `core.conversas.Turnos` (C0.6, M3) ainda roda dentro da transação com a linha travada, e os
+  alertas agregados da entrada ficam em memória (`drenar_alertas`). Antes de ligar esses workers,
+  a tarefa do `bootstrap/` precisa gravá-los por `registrar_alerta` na transação da transição e
+  entregá-los no mesmo passo de entrega (ou fila em memória esvaziada depois do commit), sem
+  rede com transação aberta. Este módulo não edita `conversas` nem `entrada`.
+- **Coletor sem deduplicação:** a entrega é pelo menos uma vez; um coletor que não deduplica pelo
+  `Alerta.id` pode receber o mesmo alerta duas vezes depois de uma queda. Alerta cuja entrega falha
+  sempre fica pendente para sempre (sem teto nem escalada). **Pendência do worker:** expor como
+  métrica o estoque de alertas pendentes por idade (`listar_alertas_pendentes`, com
+  `tentativas_de_entrega`) e alertar, por outro canal, quando o mais antigo passar de um limite:
+  é o sinal de coletor fora do ar.
+- **Retenção dos alertas entregues (ADR-49):** as linhas entregues ficam na tabela; a limpeza em
+  lotes por conta, com a retenção da classe, fica pendente para a tarefa de retenção.
 - **Ponto de salvamento no conferente (M2):** o conferente roda dentro de
   `core.base.api.ponto_de_salvamento(tx)`, que desfaz só o bloco e nunca confirma nem desfaz a
   transação de quem chama; o `SAVEPOINT` fica em `core/base`. **Pendência do integrador:**
@@ -125,11 +221,10 @@ ficam em claro: só ids opacos e códigos, nunca dado do cliente (docstring de `
   `chave_indisponivel` até um operador agir.
 - **Prazo em voo depende do provedor (A2):** o despachante não chama a rede depois do prazo, mas
   só o tempo-limite do provedor impede que uma chamada já iniciada termine depois dele.
-- **`id_externo` em claro (B1):** a coluna `efeitos_operacao.id_externo` guarda o id inteiro, com classe
-  `pessoal` (pode ser um WAMID, ADR-97 e ADR-98), e não tem índice nem busca. Fica fora de `repr`, alerta,
-  span e mensagem de erro. Pendência: cifrar com a chave da conta, e usar índice cego (ADR-95) se um dia
-  servir para correlacionar status de webhook. Exportação e exclusão por conta (ADR-39, ADR-60) dessa
-  coluna e da carga ainda não têm caminho.
+- **`id_externo` em claro (B1, issue #67; M2 da revisão de segurança):** resolvido pela ADR-100,
+  item 2(a): classe `interna`, com a recusa do WAMID e da forma de telefone como a defesa (seção
+  "Privacidade"). A exportação e a exclusão por conta (ADR-39, ADR-60) da carga ainda não têm
+  caminho.
 - **Privilégios do papel da aplicação (B4):** `fizzit_app` tem UPDATE e DELETE em todas as tabelas
   `efeitos_*` (padrão do `core/conftest.py`), e poderia apagar histórico de operações e de uso ou a
   trava. Fecha com os GRANTs mínimos da issue #46.
@@ -137,3 +232,14 @@ ficam em claro: só ids opacos e códigos, nunca dado do cliente (docstring de `
   fica na camada acima, com o crachá (ADR-47), e precisa de teste quando o comando existir.
 - Políticas de cobrança, preparo e despacho (F2/F3, ADR-90) não estão aqui: o conferente do dono
   do agregado decide as precondições. Nenhum worker do `bootstrap/` liga o despachante ainda.
+
+## Limites aceitos do alerta durável
+
+- **Liberação sem token de reserva:** `confirmar_alertas` devolve os não tentados zerando
+  `entrega_ate` sem conferir a reserva original. Se a reserva de A venceu e B reservou de novo,
+  a linha pode ser entregue duas vezes; o coletor idempotente por `Alerta.id` absorve isso, na
+  mesma classe de risco da entrega pelo menos uma vez. Correção futura: filtrar o UPDATE por
+  `entrega_ate = <reserva original>`.
+- **Janela de silêncio e recaída:** a janela do `chave_indisponivel` (padrão 15 min) também cobre
+  recaída da mesma causa: se a chave volta e cai de novo dentro da janela, o segundo alerta só sai
+  quando a janela fecha. Com falha persistente, sai um alerta por janela.

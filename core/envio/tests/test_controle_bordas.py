@@ -197,3 +197,37 @@ def test_outra_conta_com_o_mesmo_conversa_id_nao_toca_o_controle(banco: Engine) 
             ),
         )
     assert recusa == envio.RespostaRecusada("humano_no_controle")
+
+
+def test_constante_do_agregado_igual_a_do_registro() -> None:
+    """O tipo que o `envio` registra é o único conversacional que `core.efeitos` aceita (A3)."""
+    efeitos = api("core.efeitos.api")
+    envio = api("core.envio.api")
+    efeitos.PedidoDeOperacao(
+        origem="conversas:turno:0001",
+        acao=envio.ACAO_RESPOSTA,
+        classe=efeitos.ClasseDoEfeito.CONVERSACIONAL,
+        agregado=efeitos.RefAgregado(tipo=envio.AGREGADO_CONVERSA, id=uuid4()),
+        revisao=0,
+        versao=0,
+        precondicoes={},
+        versao_controle=0,
+        destinatario=uuid4(),
+        carga=b"{}",
+    )
+
+
+@pytest.mark.banco
+def test_composto_roteia_conversacional_pela_classe(banco: Engine) -> None:
+    """Achado A3 do #69: mesmo que uma conversacional de outro agregado chegasse à admissão (o
+    registro já a recusa), o composto a manda ao conferente do controle, que a bloqueia."""
+    from core.base.api import transacao
+    from core.envio.tests.apoio import ConferenteComposto
+
+    composto = ConferenteComposto()
+    with transacao(banco, A) as tx:
+        assert composto.conferir(tx, _conferencia("conversa", "conversacional", 0)) is None
+        assert composto.conferir(tx, _conferencia("rascunho", "conversacional", 0)) == (
+            "controle_mudou"
+        )
+        assert composto.conferir(tx, _conferencia("rascunho", "transacional", None)) is None

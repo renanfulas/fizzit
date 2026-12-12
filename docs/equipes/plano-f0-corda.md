@@ -492,6 +492,12 @@ de passagem.
 
 Critério de qualidade: trocar o fake por uma implementação quebrada faz a suíte falhar.
 
+Incremento após PR #76: consumir os casos e AmostrasDoProvedor de
+contracts.fakes.interpretacao pelo verificar_contrato do kit Codex. Não duplicar monitor de
+pureza, relógio ou limites do contrato. Usar um formato sintético independente no teste e
+demonstrar que efeitos proibidos, campo alterado, exceção com cadeia e lentidão reprovam.
+Os testes comprovam a integração do kit; não implementam nem liberam X0.4 ou o bootstrap.
+
 Se faltar algo: antes do contrato em main, use um contrato de exemplo dentro dos testes do kit.
 ```
 

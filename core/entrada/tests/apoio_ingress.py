@@ -8,9 +8,13 @@ antes e depois da implementação.
 - `AutenticadorDoIngress`: segredo fixo por namespace (uma instalação do Chatwoot por empresa,
   ADR-96, condição 3), com o `Vigia` (cópia do da C0.4d) opcional: a autenticação acontece sem
   conexão, transação nem trava abertas (ADR-89).
-- `InterpretadorFalso`: lê o corpo JSON fictício e devolve `MensagemRecebida`. Faz o papel do
-  conector, que no `bootstrap/` interpreta o payload do provedor; conta as chamadas.
-- `montar`: `Entrada` (C0.4c) com `entregar=Envelopes(...).entregar` (C0.6).
+- `InterpretadorFalso`: lê o corpo JSON fictício e devolve `MensagemRecebida` do contrato
+  `contracts.interpretacao` (v1). Faz o papel do conector, que no `bootstrap/` interpreta o
+  payload do provedor; conta as chamadas. É **cru** de propósito (sem `blindar`): o core aplica
+  `blindar` por conta própria, e os testes provam isso. O fake publicado
+  (`contracts.fakes.interpretacao.InterpretadorFalso`) roda em `test_interpretador_do_contrato.py`.
+- `montar`: `Entrada` (C0.4c) com `entregar=Envelopes(...).entregar` (C0.6) e, por padrão, os
+  limites da quarentena de interpretação de cada conta (`limites_da_conta`, ADR-100).
 - `receber`: o papel da rota HTTP do `bootstrap/`: `preparar` sem transação, `gravar` numa
   transação curta da conta do `Preparado`, e o código HTTP só depois do commit.
 
@@ -34,6 +38,7 @@ from sqlalchemy import Engine, text
 
 from contracts.canal import CanalRef
 from contracts.fakes.rotas import DiretorioFalso
+from contracts.interpretacao import MensagemRecebida
 from contracts.rotas import ContaDesconhecida, OrigemAutenticada, RotaResolvida
 from core.entrada.api import (
     Entrada,
@@ -42,7 +47,7 @@ from core.entrada.api import (
     Recusada,
     RequisicaoDeEntrada,
 )
-from core.entrada.tests.apoio import CifraFalsa
+from core.entrada.tests.apoio import ChavesSobDemanda, CifraFalsa
 
 A, B = "empresa-aaaa", "empresa-bbbb"
 CELULA = "celula-0001"
@@ -332,11 +337,11 @@ class InterpretadorFalso:
         self._trava = threading.Lock()
         self.chamadas = 0
 
-    def interpretar(self, origem: OrigemAutenticada, corpo: bytes) -> Any:
+    def interpretar(self, origem: OrigemAutenticada, corpo: bytes) -> MensagemRecebida:
         with self._trava:
             self.chamadas += 1
         dados = json.loads(corpo)
-        return api().MensagemRecebida(
+        return MensagemRecebida(
             conversa=dados["conversa"],
             remetente=dados["remetente"],
             id_mensagem=dados["id_mensagem"],
@@ -413,6 +418,22 @@ def limites(**ajustes: Any) -> LimitesDaEntrada:
     return LimitesDaEntrada(**valores)
 
 
+def limites_da_conta(**ajustes: Any) -> Any:
+    """`LimitesDaQuarentenaDaConta` folgados (ADR-100); o teste ajusta o que quer exercitar."""
+    valores: dict[str, Any] = {
+        "backlog_por_conta": 1000,
+        "backlog_por_namespace": 1000,
+        "taxa_por_conta": 1000,
+        "taxa_por_namespace": 1000,
+        "retencao": timedelta(days=30),
+    }
+    valores.update(ajustes)
+    return api().LimitesDaQuarentenaDaConta(**valores)
+
+
+_PADRAO: Any = object()
+
+
 @dataclass
 class Ingress:
     entrada: Entrada
@@ -424,13 +445,22 @@ class Ingress:
 
 
 def montar(
-    chaves: Mapping[str, Any],
+    chaves: Mapping[str, Any] | ChavesSobDemanda,
     *,
     relogio: Relogio | None = None,
     vigia: Any | None = None,
+    versoes: Any | None = None,
+    cronometro: Callable[[], float] | None = None,
+    quarentena_da_conta: Any = _PADRAO,
     **ajustes: Any,
 ) -> Ingress:
-    """Um processo novo do ingress: nada em memória sobrevive de uma montagem para outra."""
+    """Um processo novo do ingress: nada em memória sobrevive de uma montagem para outra.
+
+    `quarentena_da_conta`: o `limites_da_conta` da `Entrada`; por padrão, `limites_da_conta()`
+    para toda conta; `None` monta sem ele (a mensagem venenosa não tem onde ficar)."""
+    if quarentena_da_conta is _PADRAO:
+        padrao = limites_da_conta()
+        quarentena_da_conta = lambda _conta: padrao  # noqa: E731
     modulo = api()
     diretorio = DiretorioFalso(
         vinculos=[
@@ -442,15 +472,24 @@ def montar(
     relogio = relogio if relogio is not None else Relogio()
     autenticador = AutenticadorDoIngress(vigia)
     interpretador = InterpretadorFalso()
-    envelopes = modulo.Envelopes(chaves=lambda conta: chaves[conta], interpretador=interpretador)
+    # Um `ChavesSobDemanda` pronto é reusado (dois processos com o mesmo cofre, inclusive a chave
+    # da pseudo-conta da quarentena); um dicionário ganha a pseudo-conta sob demanda.
+    fonte = chaves if isinstance(chaves, ChavesSobDemanda) else ChavesSobDemanda(chaves)
+    envelopes = modulo.Envelopes(
+        chaves=fonte, interpretador=interpretador, versoes_do_indice=versoes
+    )
     entrada = Entrada(
         celula=CELULA,
         diretorio=SoResolver(diretorio),
         autenticador=autenticador,
         cifra=CifraFalsa(),
+        chaves=fonte,
         limites=limites(**ajustes),
         relogio=relogio,
         entregar=envelopes.entregar,
+        versoes_do_indice=versoes,
+        limites_da_conta=quarentena_da_conta,
+        **({} if cronometro is None else {"cronometro": cronometro}),
     )
     return Ingress(entrada, envelopes, diretorio, autenticador, interpretador, relogio)
 
