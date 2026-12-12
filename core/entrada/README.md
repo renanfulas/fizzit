@@ -147,7 +147,18 @@ deduplicação é `UNIQUE (tenant_id, namespace, id_evento_indice)` e nada do id
 
 - `Entrada(..., chaves=..., versoes_do_indice=VersoesDoIndice((1,)))`: `chaves(conta)` sem I/O,
   inclusive a da pseudo-conta `quarentena-<celula>`; o `bootstrap/` passa as mesmas versões às
-  `Envelopes`.
+  `Envelopes`. A fonte é chamada por `gravar` concorrentes com a transação aberta, então é só
+  consulta em memória, segura entre threads, do que o `bootstrap/` já carregou: nada de cofre nem
+  rede dentro dela (ADR-89). Criar chave é passo de provisionamento, fora da transação, e só para a
+  pseudo-conta `quarentena-<celula>` ao subir a célula (ADR-97); para conta real, chave ausente é
+  `ChaveDaContaAusente`, com falha e alerta, nunca criação: o cofre não distingue conta nova de
+  conta excluída, e recriar a chave reabriria a gravação de dado pessoal de quem pediu exclusão
+  (ADR-11). Nesse provisionamento, processos que sobem juntos disputam o compare-and-set do cofre:
+  quem perde (`ChaveJaExiste` de `criar_chave_da_conta`) relê a vencedora com `chave_da_conta`,
+  sem sobrescrever, para que todos usem a mesma chave e o índice cego deduplique (ADR-95). O
+  `ChavesSobDemanda` dos testes junta os dois passos na chamada, para não exigir preparo em cada
+  teste, e trata a corrida assim; a regressão
+  `test_primeira_chave_da_conta_criada_em_corrida_relida_por_quem_perde` a força.
 - **Versões vivas (ADR-98):** a deduplicação consulta o índice de **todas** as versões de
   `VersoesDoIndice` (a primeira é a de escrita), sob trava consultiva derivada do índice da menor
   versão viva, para que dois processos em versões diferentes não admitam o mesmo evento. Rotação

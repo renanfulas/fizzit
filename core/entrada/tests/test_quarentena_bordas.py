@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError
 
 from contracts.canal import CanalRef
 from contracts.fakes.rotas import DiretorioFalso, origem_ficticia
-from core.base.api import criar_engine, transacao
+from core.base.api import chave_do_indice, cifrar, criar_engine, decifrar, transacao
 from core.entrada.api import (
     Admitida,
     ContaDaTransacaoDivergente,
@@ -22,7 +22,7 @@ from core.entrada.api import (
     Recusada,
     ResultadoDaEntrada,
 )
-from core.entrada.tests.apoio import INICIO, Cena, cena, requisicao
+from core.entrada.tests.apoio import INICIO, Cena, ChavesSobDemanda, cena, requisicao
 
 pytestmark = pytest.mark.banco
 
@@ -250,6 +250,75 @@ def test_gravar_concorrente_nao_passa_do_backlog(
         saidas = _em_paralelo(dois_engines, [lambda e, p=p: gravar(e, p) for p in passos])
         assert sorted(type(s).__name__ for s in saidas) == ["EmQuarentena", "Recusada"], saidas
         assert _contar(engine_admin, "entrada_quarentena") == 1
+
+
+class _CofreQueSoltaJuntos(ChavesSobDemanda):
+    """As duas primeiras leituras de cada conta esperam uma pela outra depois de ler: as duas
+    threads veem a conta sem chave antes de qualquer gravação, e as duas tentam gravar a chave no
+    cofre (a corrida do CI, que lá dependia do escalonamento das threads)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.largada = threading.Barrier(2)
+        self.leituras: dict[str, int] = {}
+        self.perdeu: list[str] = []
+        self.devolvidas: list[Any] = []
+        self._contagem = threading.Lock()
+
+    def __call__(self, conta: str) -> Any:
+        chave = super().__call__(conta)
+        with self._contagem:
+            self.devolvidas.append(chave)
+        return chave
+
+    def ler(self, conta: str) -> bytes | None:
+        with self._contagem:
+            self.leituras[conta] = self.leituras.get(conta, 0) + 1
+            primeiras = self.leituras[conta] <= 2
+        lida = super().ler(conta)
+        if primeiras:
+            # Espera depois de ler: nenhuma das duas grava antes de a outra ter lido.
+            self.largada.wait(timeout=10)
+        return lida
+
+    def gravar_se_ausente(self, conta: str, embrulhada: bytes) -> bool:
+        gravou = super().gravar_se_ausente(conta, embrulhada)
+        if not gravou:
+            self.perdeu.append(conta)
+        return gravou
+
+
+def test_primeira_chave_da_conta_criada_em_corrida_relida_por_quem_perde(
+    dois_engines: list[Engine], engine_admin: Engine
+) -> None:
+    """Regressão do CI do PR #82: dois `gravar` concorrentes pedem a chave da pseudo-conta da
+    quarentena pela primeira vez; quem perde a criação relê a vencedora em vez de levantar
+    `ChaveJaExiste`, e as duas gravações usam a mesma chave (o índice cego deduplica entre elas)."""
+    cofre = _CofreQueSoltaJuntos()
+    atual = cena(chaves=cofre, backlog_por_origem=5, backlog_por_celula=1)
+    passos = [
+        atual.entrada.preparar(requisicao(f"corrida-{i}", conexao=f"inbox-000{i}"))
+        for i in range(2)
+    ]
+
+    def gravar(engine: Engine, passo: Any) -> Any:
+        with transacao(engine, passo.conta) as tx:
+            return atual.entrada.gravar(tx, passo)
+
+    saidas = _em_paralelo(dois_engines, [lambda e, p=p: gravar(e, p) for p in passos])
+    assert sorted(type(s).__name__ for s in saidas) == ["EmQuarentena", "Recusada"], saidas
+    # As duas foram para a pseudo-conta da quarentena, e a corrida aconteceu de fato: uma
+    # criação perdeu no compare-and-set do cofre e mesmo assim gravou com a chave vencedora.
+    quarentena = "quarentena-celula-0001"
+    assert {getattr(p, "conta", None) for p in passos} == {quarentena}
+    assert cofre.perdeu == [quarentena]
+    # As duas gravações receberam a mesma chave: o que uma cifra a outra abre, e o índice cego de
+    # um mesmo id coincide (a deduplicação entre processos depende disso, ADR-95).
+    primeira, segunda = cofre.devolvidas
+    assert primeira is segunda
+    assert decifrar(segunda, cifrar(primeira, b"prova", associado=b"a"), associado=b"a") == b"prova"
+    assert chave_do_indice(primeira) == chave_do_indice(segunda)
+    assert _contar(engine_admin, "entrada_quarentena") == 1
 
 
 def test_alerta_com_corpo_hostil_nao_carrega_payload(banco: Engine) -> None:
