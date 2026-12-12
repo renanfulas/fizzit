@@ -210,68 +210,24 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 - O issue de sincronia #16 e os issues de tarefa mantêm o status e os aceites vigentes; antes de
   executar, conferir os corpos atuais, o estado canônico e os gates operacionais.
 
-#### Estado das tarefas Claude · 2026-12-10
+#### Estado das tarefas Claude · 2026-12-12
 
-- **C0.16 concluída:** o PR #27 publicou o contrato de privacidade e fechou o issue #22; o PR #31 adotou a tabela IIN na ADR-95 e separou a implementação em C0.17. O risco documentado de cartão colado ao CVV/validade permanece fora do aceite entregue.
-- **C0.4d implementada na branch `claude/f0-c04d-outbox`, aguardando revisão de segurança e merge:**
-  `core/efeitos` com operações e outbox por classe, deduplicação por origem, sequência e uma
-  tentativa em voo por destinatário, reconciliação por leitura antes de reenviar, escalada no prazo,
-  alertas e trava por conta (detalhe em `core/efeitos/README.md`). Nenhum worker no `bootstrap/`
-  liga o despachante ainda (C0.6 e C0.9); políticas de cobrança, preparo e despacho seguem na F2/F3.
-- **C0.6 implementada na branch `claude/f0-c06-ingress`, aguardando revisão de segurança e merge:**
-  os 12 aceites passam contra Postgres real. Envelope da conta e captura de mídia na transação da
-  admissão, com texto redigido e remetente, WAMID e texto só cifrados (`core/entrada`); worker do
-  turno com reivindicação por prazo e geração (`core/conversas`); controle bot/humano com versão
-  na resposta do bot e na admissão da outbox (`core/envio`). Nada ligado no `bootstrap/`: os
-  issues #46, #54 e #63 seguem abertos. Pendências: publicar `InterpretadorDeEvento` em
-  `contracts/` (hoje provisório em `core.entrada.api`), downloader de mídia, aguardando humano
-  (ADR-66) e índice cego do id da mensagem (finalidade nova no contrato de privacidade).
-- **Gate da entrada (#54 e A1–A4 do #69) na branch `claude/f0-gate-entrada`, aguardando revisão
-  de segurança e merge:** id do evento cifrado e por índice cego nas quatro tabelas da entrada,
-  com deduplicação em todas as versões vivas do índice; mensagem venenosa recusada com 422 e alerta
-  agregado, contida pela cota da origem; exceção do interpretador sem corpo na cadeia e alerta de
-  entrega lenta; envelope ilegível sai da fila com alerta, teto de tentativas do turno, alerta de
-  conversa sem resposta e varredura que exclui conversas ocupadas; operação conversacional só com
-  agregado `conversa`. Nada ligado no `bootstrap/`. Pendências: ADR do destino da mensagem
-  venenosa (escolha e alternativa em `core/entrada/README.md`), finalidade `ID_EVENTO` em
-  `contracts.privacidade`, #46, #63 e o gate do conector (X0.4).
-- **Core usa o contrato do interpretador (C0.6, pendência do PR #76) na branch
-  `claude/f0-core-usa-contrato-interpretador`, aguardando revisão de segurança e merge:** a cópia
-  provisória de `MensagemRecebida`, `MensagemInvalida` e `InterpretadorDeEvento` saiu de
-  `core/entrada`; a `api` reexporta `contracts.interpretacao` v1. O core aplica `blindar` ao
-  interpretador recebido (exceção crua vira `MensagemInvalida` sem cadeia; `MemoryError` passa sem
-  o corpo) e mede a chamada contra `TEMPO_LIMITE_DO_INTERPRETADOR`, com o alerta
-  `interpretacao_lenta`. Nada ligado no `bootstrap/`; ao ligar, `tamanho_maximo` da rota em até
-  `TAMANHO_DE_REFERENCIA`. Seguem pendentes a finalidade `ID_EVENTO` e o issue #78.
-- **Gate de ligação da entrada e da outbox (#67, #78 e #81) na branch `claude/f0-gate-67-78-81`,
-  revisão de segurança aprovada com ressalvas, corrigidas na branch:** (#67) `id_externo` da
-  outbox recusa WAMID real no envio, na reconciliação, no `Desfecho`, no `Reconciliado` e na
-  leitura de `situacao`, sem citar o valor; envio ou leitura com WAMID fica `aceita` sem o id, com
-  o alerta `id_externo_fora_do_contrato`, sem reenvio (M1). O #67 só fecha depois da ADR do
-  integrador sobre a classe da coluna `efeitos_operacao.id_externo` (`pessoal` em claro;
-  recomendação: reclassificar como `interna`, `core/efeitos/README.md`). (#78) o recibo do
-  reprocesso leva o id do item da quarentena e `apagar_da_quarentena` só apaga o item dele; na
-  colisão o recibo sai sem o id e a cópia fica (B2). (#81) a duração da interpretação que
-  falha chega à `Entrada` por `evento.medida` e gera `interpretacao_lenta`. Nada ligado no
-  `bootstrap/`; ao ligar, trava do `tamanho_maximo` e nenhum log de `BaseException` da entrega
-  (`core/entrada/README.md`).
-- **Issue #63 integrada na `main` (PR #72):** alertas do despachante gravados em `core.efeitos_alerta` na transação da transição e
-  entregues depois do commit (reserva curta, coletor sem transação, confirmação curta, reentrega
-  com o mesmo id). A `api` de `core/efeitos` serve a outros módulos; ligar o `alertar` do
-  `Turnos` e os alertas da entrada a ela fica com a tarefa de ligação no `bootstrap/`.
-- **ADR-100 implementada na branch `claude/f0-adr100-impl`, escolhas (1)(a) e (2)(a), aguardando
-  revisão de segurança e merge:** (1) a mensagem que a interpretação recusa vira item da
-  quarentena na própria conta (`motivo` `interpretacao`, chave e índice cego da conta, backlog,
-  taxa e retenção da conta fora do orçamento da célula, alerta durável `interpretacao` e
-  `descarte` por `registrar_alerta`), com 200 só depois do commit da cópia e 429 ou 503 quando ela
-  não persiste; migration `202612111010_claude_entrada_quarentena_da_conta.sql` (coluna `motivo` e
-  `CHECK` que amarra a conta ao motivo). (2) `core.efeitos_operacao.id_externo` passa a `interna`
-  (`202612111000_claude_efeitos_id_externo_interna.sql`) e o id com forma de telefone segue o
-  caminho do id fora do contrato, sem reenvio. Fecha o #67 e o A1 do #69. Nada ligado no
-  `bootstrap/`; ao ligar: `limites_da_conta` da configuração de cada conta, job de
-  `descartar_vencidas_da_conta`, entrega dos alertas do módulo `entrada`, leitura auditada (#46) e
-  o pedido à equipe Codex de exigir no kit do conector (X0.4) id externo opaco curto, sem WAMID e
-  sem forma de telefone.
+- **C0.16 concluída; C0.17 registrada:** PR #27 publicou o contrato de privacidade; PR #31 adotou
+  a tabela IIN na ADR-95. PR #89 registrou C0.17 como concluída. O risco documentado de cartão
+  colado ao CVV/validade permanece fora do aceite entregue.
+- **C0.4d integrada:** PRs #62, #66 e #72 entregaram a outbox, o registro canônico e os alertas
+  duráveis. A linha de status é concluída, com ressalvas de segurança acompanhadas em #64; nenhum
+  worker do despachante foi ligado no `bootstrap/`.
+- **C0.6 integrada e registrada como concluída:** PR #71 entregou ingress, worker por conversa e
+  controle bot/humano; PR #76 publicou e conectou o contrato do interpretador; PR #84 fechou partes
+  do gate da entrada/outbox; PR #87 implementou as escolhas da ADR-100; PR #89 atualizou o estado
+  canônico. Nada está ligado no `bootstrap/`.
+- **Gates ainda abertos antes de ligar a entrada:** #46, #64, #69, #70 e #88. X0.4 continua
+  condicionada a R3; C0.9 depende também de P0.2 e dos gates operacionais. Consulte os issues para
+  os critérios ainda pendentes; os PRs integrados não liberam por si só a ligação no `bootstrap/`.
+- **ADR-100:** PR #87 está integrado; as escolhas (1)(a) e (2)(a) autorizam a quarentena do corpo
+  recusado na conta e a classificação `interna` de `id_externo`. Os follow-ups B1/B4 e a política
+  de PAN continuam em #88. A rota segue desligada.
 
 ### Prompts de partida
 
