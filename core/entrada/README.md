@@ -414,7 +414,21 @@ for mantido.
 - `drenar_alertas` ligado a um destino de alerta (o motivo `quarentena` é cliente sem resposta,
   critério 6).
 - Ponto de entrada do `bootstrap/` sem variáveis locais com corpo ou credencial no traceback.
-- GRANTs mínimos do papel da aplicação nas tabelas `core.entrada_*`.
+- GRANTs mínimos do papel da aplicação nas tabelas `core.entrada_*` (B5 do #46: tirar `UPDATE`
+  e `DELETE` das trilhas `core.entrada_evento` e `core.entrada_quarentena_descarte`).
+- **Contador do backlog em tabela (#46, B6, parte que ficou):** a trava já é por célula (feito),
+  mas `contar_backlog` ainda faz `count` limitado (`LIMIT` do backlog) a cada gravação, na
+  quarentena da célula e na da conta. Um contador em tabela precisa ser mantido na gravação, no
+  apagamento do reprocesso e no descarte, sob a mesma trava, com RLS e classe de dado: desenho
+  novo, não feito aqui.
+- Pendências do #88 que ficam: **B5** (com a retenção longa da conta, o corpo venenoso fica sem
+  redação de cartão, cifrado com a chave da conta; registrar na ADR-100 ou no #46), **I1** (forma
+  de telefone com mais de 512 caracteres cai em "longo demais"), **I2** (`hashtext` na trava da
+  quarentena da conta; a da célula já não o usa) e **I3** (sem rotina de exclusão e exportação de
+  conta para conferir ADR-39 e ADR-60).
+- #70, A5 a A8: deduplicação também pelo WAMID, `conversa` com forma de telefone com separadores,
+  ordem da fila pelo relógio do ingress e retenção de `core.entrada_envelope` e
+  `core.entrada_captura`.
 - Issue #54 feito no core (id do evento cifrado e por índice cego); falta o teste do conector
   provando que o WAMID não vai a log nem a trace (ADR-98, gate do #46).
 - C0.6: alerta durável (issue #63) para cliente sem resposta; `InterpretadorDeEvento` (publicado

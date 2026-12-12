@@ -272,6 +272,18 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   `descartar_vencidas_da_conta`, entrega dos alertas do módulo `entrada`, leitura auditada (#46) e
   o pedido à equipe Codex de exigir no kit do conector (X0.4) id externo opaco curto, sem WAMID e
   sem forma de telefone.
+- **Gate de ligação da entrada (#88 B1 a B4, #46 item 10 e B6) na branch
+  `claude/f0-gate-88-46`, aguardando revisão de segurança e merge:** (B1) o reprocesso de item
+  `sem_rota` que a interpretação recusa grava a cópia na quarentena da conta, com chave, limites e
+  alerta durável da conta, e só então libera apagar o item da célula; se a cópia não persiste, a
+  recusa volta e o item fica. (B4) colisão na quarentena da conta segue 200 sem gravar o corpo
+  novo, com alerta durável `colisao`. (B2) o teste da devolução da taxa usa taxa 1. (B3)
+  deduplicação antes dos limites da conta. (#46, item 10) `resumo` do corpo passa de SHA-256 sem
+  chave a HMAC com a chave da conta do escopo; migration
+  `202612121000_claude_entrada_resumo_com_chave.sql` falha fechada com linha antiga. (#46, B6)
+  trava da quarentena por célula. Nada ligado no `bootstrap/`. Seguem pendentes: contador do
+  backlog em tabela (B6), GRANTs mínimos (B5 do #46), job de descarte, leitura auditada do
+  operador, teto HTTP, cota compartilhada entre processos, #88 B5 e I1 a I3 e #70 A5 a A8.
 
 ### Prompts de partida
 
