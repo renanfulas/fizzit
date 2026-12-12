@@ -18,6 +18,7 @@ evento em claro. O `tenant_id` gravado é sempre a conta da transação (lida po
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
@@ -29,9 +30,12 @@ from sqlalchemy.types import Text
 
 from core.entrada.infra.id_evento import IdDoEvento
 
-# Trava consultiva da quarentena da célula, por transação: serializa as gravações para que dois
-# `gravar` concorrentes não passem juntos do limite de backlog.
-_TRAVA_DA_QUARENTENA = 0x656E74726164_01
+# Trava consultiva da quarentena de uma célula, por transação: serializa as gravações da mesma
+# célula para que dois `gravar` concorrentes não passem juntos do limite de backlog. Chave de dois
+# inteiros, a classe fixa e um inteiro derivado da pseudo-conta da célula (issue #46, B6): uma
+# célula não espera a outra. O inteiro sai de um SHA-256 calculado aqui, não do `hashtext` do
+# banco, que não é API estável entre versões maiores do Postgres (issue #88, I2).
+_CLASSE_DA_TRAVA_DA_CELULA = 0x656E7463
 
 # Trava consultiva da quarentena de interpretação de uma conta (ADR-100), por transação: chave de
 # dois inteiros, a classe fixa e o `hashtext` da conta, para que uma conta não espere a outra.
@@ -101,8 +105,18 @@ def registrar_evento(
     return repetido if repetido is not None else resumo
 
 
-def travar_quarentena(tx: Connection) -> None:
-    tx.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _TRAVA_DA_QUARENTENA})
+def chave_da_trava_da_celula(conta: str) -> int:
+    """Inteiro de 32 bits com sinal da trava da quarentena da pseudo-conta `conta`."""
+    resumo = hashlib.sha256(b"entrada/trava-da-quarentena\x1f" + conta.encode()).digest()
+    return int.from_bytes(resumo[:4], "big", signed=True)
+
+
+def travar_quarentena(tx: Connection, conta: str) -> None:
+    """Serializa as gravações da quarentena da célula da pseudo-conta `conta` (só dela)."""
+    tx.execute(
+        text("SELECT pg_advisory_xact_lock(:k, :c)"),
+        {"k": _CLASSE_DA_TRAVA_DA_CELULA, "c": chave_da_trava_da_celula(conta)},
+    )
 
 
 def travar_quarentena_da_conta(tx: Connection, conta: str) -> None:

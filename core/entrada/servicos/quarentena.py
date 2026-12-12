@@ -140,7 +140,7 @@ class Quarentena:
         chave = self._chave(tx)
         origem = preparado.origem
         ids = indices(chave, origem.namespace, preparado.id_evento, self._versoes)
-        repositorio.travar_quarentena(tx)
+        repositorio.travar_quarentena(tx, conta)
         # Resumo com a chave da pseudo-conta: a linha mora nela (issue #46, item 10).
         resumo = resumo_do_corpo(chave, preparado.corpo)
         anterior = repositorio.resumo_na_quarentena(tx, conta, origem.namespace, ids.vivos)

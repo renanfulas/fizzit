@@ -30,7 +30,9 @@ worker do turno está em [`core/conversas`](../conversas/README.md).
      autenticado)` em `core.entrada_evento` (deduplicação durável, nunca pelo id da Meta lido do
      corpo, ADR-96) e chama `entregar(tx, EventoAdmitido)`; repetido dá `Duplicada` sem
      `entregar`, e repetido com conteúdo diferente dá também o alerta `colisao`;
-   - conta desconhecida: trava consultiva da quarentena, deduplicação, backlog por origem e por
+   - conta desconhecida: trava consultiva da quarentena **da célula** (chave de dois inteiros, a
+     classe fixa e um inteiro derivado da pseudo-conta por SHA-256 na aplicação, sem `hashtext`;
+     uma célula não espera a outra, issue #46 B6), deduplicação, backlog por origem e por
      célula (`Recusada("backlog_origem" | "backlog_celula")`, devolvendo a cota), e grava o corpo
      cifrado pela `CifraDaQuarentena` com `expira_em = recebido_em + retencao`.
    - rota conhecida e interpretador que recusa o corpo: o registro do evento é desfeito e a
