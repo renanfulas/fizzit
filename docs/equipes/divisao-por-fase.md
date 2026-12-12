@@ -192,7 +192,7 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   nos campos de replay; rejeita fixtures contaminadas; e falha fechado nos limites de tamanho e
   profundidade. A issue #25 permanece aberta para acompanhar o risco de WAMID em campos de replay (ADR-98; migração de `id_evento` no #54, gate do #46) e
   os limites documentados.
-- **X0.4 decidida, execução bloqueada:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; o PR #40 já alinhou a seção 7 em `main`. Antes do código, Codex precisa concluir R3 no issue #16; contexto não verifica R3. Depois, o conector ainda tem de provar reconciliação segura após timeout; a API não deduplica `source_id` e ausência imediata em GET não autoriza reenvio.
+- **X0.4 decidida, execução bloqueada:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; o PR #40 já alinhou a seção 7 em `main`. R3 é dependência explícita do cartão e o semáforo só libera quando há registro canônico de conclusão; confira o issue #16 para validar as evidências do aceite. Depois, o conector ainda tem de provar reconciliação segura após timeout; a API não deduplica `source_id` e ausência imediata em GET não autoriza reenvio.
 
 #### Passagem Codex para fechar a F0 · 2026-12-11
 
