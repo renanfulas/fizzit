@@ -23,13 +23,15 @@ registro do evento e o envelope são desfeitos por ponto de salvamento (ADR-99),
 agregado `interpretacao` (sem corpo nem id, nem o `resumo_para_log` do erro) e a cota da origem
 fica consumida. Na borda, a mensagem vira item da quarentena **na própria conta**
 (`servicos/quarentena_da_conta.py`): `EmQuarentena(motivo="interpretacao")`, com ACK depois do
-commit, ou `Recusada` (429 ou 503) se a cópia não persiste. No reprocesso de um item, o resultado
-é `Recusada("interpretacao")` e a cópia fica. Outra exceção (`MemoryError`, erro de banco) sobe ao
-ponto de entrada. Interpretador lento (A4): sai o alerta `interpretacao_lenta` quando a
-duração da interpretação passa de `TEMPO_LIMITE_DO_INTERPRETADOR` (devolvida pelo `entregar` ou,
-quando a interpretação falha, anotada por ele em `evento.medida`, issue #81) ou quando a entrega
-inteira (com o banco) passa de `LimitesDaEntrada.teto_da_interpretacao`; no máximo um alerta por
-evento.
+commit, ou `Recusada` (429 ou 503) se a cópia não persiste. No reprocesso de um item `sem_rota`
+(rota que passou a existir), o mesmo: a cópia vai para a conta e o recibo leva o id do item da
+célula, que só então pode ser apagado (issue #88, B1). No reprocesso de um item `interpretacao`,
+o resultado é `Recusada("interpretacao")` e a cópia fica. Outra exceção (`MemoryError`, erro de
+banco) sobe ao ponto de entrada. Interpretador lento (A4): sai o alerta `interpretacao_lenta`
+quando a duração da interpretação passa de `TEMPO_LIMITE_DO_INTERPRETADOR` (devolvida pelo
+`entregar` ou, quando a interpretação falha, anotada por ele em `evento.medida`, issue #81) ou
+quando a entrega inteira (com o banco) passa de `LimitesDaEntrada.teto_da_interpretacao`; no
+máximo um alerta por evento.
 """
 
 from __future__ import annotations
@@ -372,11 +374,15 @@ class Entrada:
             # A cota da origem não é devolvida: a repetição da mensagem venenosa conta contra ela.
             # O alerta agregado sai sempre, em memória (fora da transação, que pode ser desfeita).
             recusada = self._recusar("interpretacao", origem)
-            if preparado.quarentena_id is not None:
-                # Reprocesso de um item: a cópia que está na quarentena fica (#78); nada mais.
+            if preparado.motivo_da_quarentena == "interpretacao":
+                # Reprocesso de um item que já está na quarentena da conta: a cópia fica (#78);
+                # nada mais.
                 return recusada
-            # Borda: a cópia vai para a quarentena da própria conta (ADR-100); só `EmQuarentena`
-            # ou `Duplicada` dão ACK, e a recusa da cópia é 429 ou 503.
+            # Borda, ou reprocesso de um item `sem_rota` cuja rota passou a existir (issue #88,
+            # B1): a cópia vai para a quarentena da própria conta (ADR-100), com a chave e os
+            # limites da conta. Só `EmQuarentena` ou `Duplicada` dão ACK; no reprocesso, eles
+            # levam o `quarentena_id` do item da célula, que só então pode ser apagado. Se a cópia
+            # não persiste, a recusa é 429 ou 503 e o item da célula fica.
             return self._da_conta.guardar(tx, conta, chave, preparado, ids, resumo)
         return Admitida(quarentena_id=preparado.quarentena_id)
 
@@ -412,15 +418,24 @@ class Entrada:
 
         `resultado` é o que `gravar` devolveu no reprocesso **deste** item. Só `Admitida` ou
         `Duplicada` (a cópia já está durável na conta) cujo `quarentena_id` é o `item.id` liberam o
-        apagamento. Qualquer outro resultado levanta `ReprocessoNaoConfirmado` e a cópia fica,
-        porque ela seria a única: `Recusada("interpretacao")` de uma mensagem venenosa (revisão de
-        segurança do gate, M1), recibo montado à mão, recibo da borda (`quarentena_id` vazio) ou
-        recibo do reprocesso de outro item, num laço de lote com defeito (issue #78).
+        apagamento; no item `sem_rota`, também `EmQuarentena(motivo="interpretacao")` com esse
+        `quarentena_id`: a interpretação recusou a mensagem e a cópia já está durável na
+        quarentena da conta (issue #88, B1). Qualquer outro resultado levanta
+        `ReprocessoNaoConfirmado` e a cópia fica, porque ela seria a única:
+        `Recusada("interpretacao")` de uma mensagem venenosa (revisão de segurança do gate, M1),
+        recibo montado à mão, recibo da borda (`quarentena_id` vazio) ou recibo do reprocesso de
+        outro item, num laço de lote com defeito (issue #78).
         """
-        if type(resultado) not in (Admitida, Duplicada):
+        tipo = type(resultado)
+        if tipo not in (Admitida, Duplicada, EmQuarentena):
             raise ReprocessoNaoConfirmado("o reprocesso não admitiu o item; a cópia fica")
         if type(item) is not ItemDaQuarentena:
             raise TypeError("item precisa sair de listar_quarentena")
+        if tipo is EmQuarentena and (
+            item.motivo != "sem_rota" or getattr(resultado, "motivo", None) != "interpretacao"
+        ):
+            # Só o item da célula sai por uma cópia gravada na quarentena da conta (#88, B1).
+            raise ReprocessoNaoConfirmado("o reprocesso não admitiu o item; a cópia fica")
         quarentena_id = getattr(resultado, "quarentena_id", None)
         if quarentena_id is None or quarentena_id != item.id:
             raise ReprocessoNaoConfirmado("o resultado é de outro reprocesso; a cópia fica")

@@ -175,7 +175,9 @@ class QuarentenaDaConta:
         repositorio.travar_quarentena_da_conta(tx, conta)
         anterior = repositorio.resumo_na_quarentena(tx, conta, origem.namespace, ids.vivos)
         if anterior is not None:
-            return repetido(self._alertas, anterior, resumo, origem)
+            return repetido(
+                self._alertas, anterior, resumo, origem, quarentena_id=preparado.quarentena_id
+            )
         por_namespace = limites.backlog_por_namespace
         if repositorio.contar_backlog(tx, conta, por_namespace, origem.namespace) >= por_namespace:
             return self._recusar("backlog_namespace", origem)
@@ -221,7 +223,7 @@ class QuarentenaDaConta:
             motivo=MotivoDoAlertaDuravel.INTERPRETACAO.value,
             referencia=ident,
         )
-        return EmQuarentena(motivo="interpretacao")
+        return EmQuarentena(motivo="interpretacao", quarentena_id=preparado.quarentena_id)
 
     # -- operador e jobs --------------------------------------------------------------------
 
@@ -309,6 +311,7 @@ class QuarentenaDaConta:
             janela=None,
             expira_em=item.expira_em,
             quarentena_id=item.id,
+            motivo_da_quarentena="interpretacao",
         )
 
     def apagar(self, tx: Connection, item: ItemDaQuarentena) -> bool:

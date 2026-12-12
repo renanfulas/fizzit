@@ -250,6 +250,7 @@ class Quarentena:
             janela=None,
             expira_em=item.expira_em,
             quarentena_id=item.id,
+            motivo_da_quarentena="sem_rota",
         )
 
     def apagar(self, tx: Connection, item: ItemDaQuarentena) -> bool:

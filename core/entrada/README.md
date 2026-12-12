@@ -51,7 +51,8 @@ envelope nem da deduplicação fica, e a repetição do provedor é admitida de 
 
 `codigo_http`: `Admitida`, `Duplicada` e `EmQuarentena` (inclusive `motivo="interpretacao"`) dão
 200; `Recusada` nunca dá 200: `tamanho` 413, `invalida` 400, `nao_autenticada` 401,
-`interpretacao` 422 (só no reprocesso de um item que segue venenoso: a cópia fica),
+`interpretacao` 422 (só no reprocesso de um item `interpretacao` que segue venenoso: a cópia
+fica),
 `taxa_origem` e `backlog_origem` 429 (a origem tenta de novo), `taxa_celula` e `backlog_celula`
 503 (sobrecarga do serviço) e, quando a cópia da mensagem venenosa não persiste na quarentena da
 conta (ADR-100), `taxa_namespace`, `taxa_conta` e `backlog_namespace` 429, `backlog_conta` e
@@ -198,8 +199,16 @@ Daí em diante (ADR-100, item 1(a), escolha de quem orienta o projeto):
   ausentes, erro do banco), nada fica, nem o alerta durável, que seria desfeito com a cópia: a
   resposta é `Recusada` com 429 ou 503, nunca 200, e sai o alerta agregado `interpretacao` mais o
   do motivo da recusa (`backlog_conta` quando o backlog está cheio, por exemplo), sem corpo nem id.
-- **No reprocesso** de um item (`preparado.quarentena_id` presente), a falha dá
+- **No reprocesso de um item `interpretacao`** (já na quarentena da conta), a falha dá
   `Recusada("interpretacao")` e nada mais é gravado: a cópia que está na quarentena fica (#78).
+- **No reprocesso de um item `sem_rota`** cuja rota passou a existir (issue #88, B1), a falha faz
+  o mesmo que na borda: a cópia vai para a quarentena **da conta** (mesmo serviço
+  `QuarentenaDaConta`, chave, limites, retenção e alerta durável da conta) e o resultado é
+  `EmQuarentena(motivo="interpretacao")` com o `quarentena_id` do item da célula, que só então
+  pode ser apagado (`apagar_da_quarentena`). Repetir o reprocesso dá `Duplicada` com o mesmo
+  `quarentena_id`, sem cópia nova. Se a cópia na conta não persiste (limites ausentes, backlog ou
+  taxa da conta, erro do banco), o resultado é a `Recusada` do motivo e o item da célula fica.
+  Antes, o item ficava na pseudo-conta com o prazo curto e o descarte apagava a única cópia.
 
 Testes: `tests/test_quarentena_da_conta.py`; os testes da borda que esperavam
 `Recusada("interpretacao")` com 422 (`test_envelope_bordas.py`, `test_gate_entrada.py`,
@@ -279,12 +288,15 @@ origem.
   `apagar_da_quarentena(tx, item, resultado=<o que gravar devolveu>)` em outra transação. Queda
   entre as duas etapas não duplica: o reprocesso seguinte dá `Duplicada`.
 - **Protocolo do apagamento (M1 da revisão do gate; issue #78):** só `Admitida` ou `Duplicada`
-  do reprocesso **deste** item liberam o apagamento. `preparar_reprocesso` põe o id do item no
-  `Preparado` (`quarentena_id`) e `gravar` o devolve no recibo (`Admitida.quarentena_id` ou
-  `Duplicada.quarentena_id`, fora da comparação e do `repr`); `apagar_da_quarentena` confere
+  do reprocesso **deste** item liberam o apagamento; no item `sem_rota`, também
+  `EmQuarentena(motivo="interpretacao")` deste item, a cópia gravada na quarentena da conta quando
+  a interpretação recusa a mensagem (issue #88, B1). `preparar_reprocesso` põe o id do item no
+  `Preparado` (`quarentena_id` e `motivo_da_quarentena`) e `gravar` o devolve no recibo
+  (`Admitida.quarentena_id`, `Duplicada.quarentena_id` ou `EmQuarentena.quarentena_id`, fora da
+  comparação e do `repr`); `apagar_da_quarentena` confere
   `resultado.quarentena_id == item.id`. Qualquer outro resultado levanta
-  `ReprocessoNaoConfirmado` e a cópia fica, porque ela é a única: `Recusada("interpretacao")` de
-  uma mensagem venenosa, `Recusada` de backlog, recibo montado à mão (`Admitida()` sem id ou com
+  `ReprocessoNaoConfirmado` e a cópia fica, porque ela é a única: `Recusada` de uma mensagem
+  venenosa cuja cópia não persistiu na conta, `Recusada` de backlog, recibo montado à mão (`Admitida()` sem id ou com
   id de outro tipo), recibo da borda (sem `quarentena_id`), recibo do reprocesso de outro item
   (laço de lote com defeito) ou colisão: o mesmo id de evento já admitido na conta com outro
   conteúdo dá `Duplicada` **sem** `quarentena_id` e o alerta `colisao`, e a cópia divergente

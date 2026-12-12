@@ -370,8 +370,13 @@ def test_entrega_lenta_gera_alerta_sem_mudar_o_resultado(
 def test_reprocesso_venenoso_nao_apaga_a_unica_copia_da_quarentena(
     banco_ingress: Engine, engine_admin: Engine, chaves: dict[str, Any]
 ) -> None:
-    """M1 da revisão do gate: o reprocesso de uma mensagem venenosa dá `Recusada`; apagar a cópia
-    com esse resultado é recusado e ela fica na quarentena. Com `Admitida`, o apagamento vale."""
+    """M1 da revisão do gate: apagar a cópia da célula com uma `Recusada` (ou outro recibo que não
+    confirma) é recusado e ela fica na quarentena. Com `Admitida`, o apagamento vale.
+
+    Desde o #88 (B1), o reprocesso da mensagem venenosa da célula não dá mais `Recusada`: a cópia
+    vai para a quarentena da conta e só o recibo dela (`EmQuarentena(motivo="interpretacao")`
+    com o id do item) libera apagar a da célula. Cenário completo em
+    `test_reprocesso_da_celula_venenoso.py`."""
     from core.base.api import transacao
     from core.entrada.api import ReprocessoNaoConfirmado
     from core.entrada.tests.apoio_ingress import CANAL_A
@@ -406,13 +411,9 @@ def test_reprocesso_venenoso_nao_apaga_a_unica_copia_da_quarentena(
             resultados[item.id_evento] = (item, entrada.gravar(tx, passo))
     item_v, resultado_v = resultados["evento-q-veneno"]
     item_b, resultado_b = resultados["evento-q-bom"]
-    assert resultado_v == Recusada("interpretacao") and isinstance(resultado_b, Admitida)
-    with (
-        pytest.raises(ReprocessoNaoConfirmado),
-        transacao(banco_ingress, entrada.conta_da_quarentena) as tx,
-    ):
-        entrada.apagar_da_quarentena(tx, item_v, resultado=resultado_v)
-    for invalido in (None, "Admitida", Recusada("tamanho")):
+    assert resultado_v == EmQuarentena(motivo="interpretacao") and isinstance(resultado_b, Admitida)
+    assert resultado_v.quarentena_id == item_v.id
+    for invalido in (None, "Admitida", Recusada("tamanho"), Recusada("interpretacao")):
         with (
             pytest.raises(ReprocessoNaoConfirmado),
             transacao(banco_ingress, entrada.conta_da_quarentena) as tx,
@@ -420,7 +421,11 @@ def test_reprocesso_venenoso_nao_apaga_a_unica_copia_da_quarentena(
             entrada.apagar_da_quarentena(tx, item_v, resultado=invalido)
     with transacao(banco_ingress, entrada.conta_da_quarentena) as tx:
         assert entrada.apagar_da_quarentena(tx, item_b, resultado=resultado_b) is True
-    assert contar(engine_admin, "entrada_quarentena") == 1  # só a venenosa ficou
+    # A venenosa segue na célula e já tem a cópia na conta.
+    assert contar(engine_admin, "entrada_quarentena") == 2
+    with transacao(banco_ingress, entrada.conta_da_quarentena) as tx:
+        assert entrada.apagar_da_quarentena(tx, item_v, resultado=resultado_v) is True
+    assert contar(engine_admin, "entrada_quarentena") == 1  # só a cópia da conta ficou
 
 
 def test_registro_de_descarte_sem_id_do_evento_no_repr() -> None:

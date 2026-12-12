@@ -31,11 +31,11 @@ MotivoDeRecusa = Literal[
 ]
 """Por que a entrada não foi aceita; nada foi persistido e não há ACK.
 
-`interpretacao`: o interpretador do conector falhou no **reprocesso** de um item da quarentena; a
-cópia fica e nada mais é gravado. Na borda, a mensagem que a interpretação recusa vira item de
-quarentena na própria conta (`EmQuarentena(motivo="interpretacao")`, ADR-100); só quando a cópia
-não persiste ela é recusada, por um dos motivos abaixo, sempre com o alerta agregado
-`interpretacao`:
+`interpretacao`: o interpretador do conector falhou no **reprocesso** de um item `interpretacao`
+(já na quarentena da conta); a cópia fica e nada mais é gravado. Na borda e no reprocesso de um
+item `sem_rota` (issue #88, B1), a mensagem que a interpretação recusa vira item de quarentena na
+própria conta (`EmQuarentena(motivo="interpretacao")`, ADR-100); só quando a cópia não persiste
+ela é recusada, por um dos motivos abaixo, sempre com o alerta agregado `interpretacao`:
 
 - `taxa_namespace` e `taxa_conta`: a taxa de itens de interpretação do namespace ou da conta, na
   janela da entrada, se esgotou (429);
@@ -357,8 +357,10 @@ class Preparado:
     backlog recusar); `None` no reprocesso, que não passa pela taxa da borda. `expira_em` é o prazo
     do item da quarentena no reprocesso (`gravar` confere de novo); `None` na borda.
     `quarentena_id` é o id do item da quarentena que este reprocesso leva (issue #78): `gravar` o
-    devolve no `Admitida` ou `Duplicada`, e `apagar_da_quarentena` só apaga esse item; `None` na
-    borda.
+    devolve no `Admitida` ou `Duplicada` (ou, no item `sem_rota` que a interpretação recusa, no
+    `EmQuarentena(motivo="interpretacao")` da cópia gravada na conta, issue #88 B1), e
+    `apagar_da_quarentena` só apaga esse item; `None` na borda. `motivo_da_quarentena` é o `motivo`
+    desse item (`sem_rota` ou `interpretacao`), presente se e só se `quarentena_id` está.
     """
 
     conta: str
@@ -370,10 +372,15 @@ class Preparado:
     janela: int | None
     expira_em: datetime | None = None
     quarentena_id: uuid.UUID | None = None
+    motivo_da_quarentena: MotivoDaQuarentena | None = None
 
     def __post_init__(self) -> None:
         if self.quarentena_id is not None and type(self.quarentena_id) is not uuid.UUID:
             raise ValueError("quarentena_id precisa ser UUID ou None")
+        if (self.quarentena_id is None) != (self.motivo_da_quarentena is None):
+            raise ValueError("quarentena_id e motivo_da_quarentena vêm juntos")
+        if self.motivo_da_quarentena not in (None, "sem_rota", "interpretacao"):
+            raise ValueError("motivo_da_quarentena fora do catálogo")
         if self.rota is not None:
             if self.conta != self.rota.tenant_id:
                 raise ValueError("a conta do preparado não é a da rota")
@@ -427,9 +434,15 @@ class EmQuarentena:
     `motivo` `sem_rota`: conta desconhecida, na pseudo-conta da célula. `interpretacao`: a
     interpretação recusou a mensagem com rota, e a cópia ficou na quarentena da própria conta
     (ADR-100).
+
+    `quarentena_id`: no reprocesso de um item `sem_rota` cuja rota passou a existir mas que a
+    interpretação recusa, a cópia vai para a quarentena da conta e este recibo leva o id do item
+    da célula, que só então pode ser apagado (issue #88, B1). `None` na borda. Fora da comparação
+    e do `repr`, como em `Admitida`.
     """
 
     motivo: MotivoDaQuarentena = "sem_rota"
+    quarentena_id: uuid.UUID | None = field(default=None, compare=False, repr=False)
     ack: ClassVar[bool] = True
 
 
