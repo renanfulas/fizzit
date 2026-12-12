@@ -560,6 +560,11 @@ Regras obrigatórias:
 - Derive um marcador opaco, namespaced e sem PII da chave de idempotência; consulte e percorra todas
   as páginas antes de enviar ou reconciliar. Uma correspondência recompõe o recibo; várias falham
   fechado.
+- Separe o marcador `source_id` do `Recibo.id_externo`: conforme ADR-100, o id externo do recibo
+  deve ser curto e opaco, sem forma de WAMID nem de telefone. Cubra isso no teste do conector; se o
+  contrato não permitir cumprir a regra, pare e peça suporte à equipe Claude.
+- O controle bot/humano e a validade atual da operação são responsabilidade do core/outbox;
+  consuma o contrato publicado e não replique essa lógica no conector.
 - Ausência numa leitura imediata não prova que um POST atrasado não será aplicado. Reenvie só com
   garantia documentada de visibilidade/read-after-write ou janela de reconciliação comprovada. Sem
   prova, preserve resultado desconhecido e não reenvie.
@@ -572,8 +577,8 @@ Formato de saída: conector, testes sem rede contra `casos_de_contrato()`, READM
 documentação regenerada e bloco de passagem com os limites ainda não verificados.
 
 Critério de qualidade: repetição da mesma chave e envio não cria nova mensagem; reutilizar uma chave
-com envio diferente é recusado; timeout nunca gera retry cego; recibo não confunde envio com sinal
-do inbox.
+com envio diferente é recusado; timeout nunca gera retry cego; `Recibo.id_externo` é curto e opaco,
+sem forma de WAMID nem de telefone; recibo não confunde envio com sinal do inbox.
 
 Se faltar algo: se idempotência ou reconciliação não puder ser provada, pare antes do envio repetido,
 documente o limite e abra pedido de contrato. Não declare o conector pronto.
