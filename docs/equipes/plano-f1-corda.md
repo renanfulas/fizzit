@@ -24,7 +24,7 @@ QUANDO USAR:
 STATUS:
 - preparação detalhada a pedido da pessoa que orienta; implementação condicionada aos gates abaixo
 - referências de tarefas propostas neste plano ainda não são cartões executáveis
-- PR #82 atualizado sobre `main@f6a82a1`, head `e067b4b` em 2026-12-11; gates operacionais devem ser revalidados antes de cada execução
+- snapshot de 2026-12-11: PR #82 no head `e067b4b`, sobre `main@f6a82a1`; gates operacionais devem ser revalidados antes de cada execução
 -->
 
 # C.O.R.D.A. · F1 — copiloto
@@ -48,7 +48,7 @@ que o integrador deve reconciliar antes de liberar execução. A divisão por fa
 canônico também contêm diferenças históricas; este plano não repete a lista de pendências nem
 declara conclusão operacional.
 
-Este branch está atualizado sobre `main@f6a82a1` no head `e067b4b`. Preparar e revisar o plano pode avançar enquanto
+O snapshot registrado neste plano foi atualizado sobre `main@f6a82a1` no head `e067b4b`. Preparar e revisar o plano pode avançar enquanto
 a F0 fecha. Registrar o plano e produzir cartões não libera código F1, a ligação no `bootstrap/` nem
 observação: cada consumidor continua bloqueado até seus próprios gates, contratos e pacote de contexto
 estarem liberados.
