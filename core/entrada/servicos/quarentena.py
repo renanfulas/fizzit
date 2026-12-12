@@ -36,7 +36,6 @@ from core.entrada.dominio.envelope import (
     desempacotar,
     empacotar,
     origem_conferida,
-    resumo_do_corpo,
 )
 from core.entrada.dominio.modelos import (
     CifraDaQuarentena,
@@ -53,6 +52,7 @@ from core.entrada.dominio.modelos import (
 )
 from core.entrada.infra import repositorio
 from core.entrada.infra.id_evento import cifrar_id, decifrar_id, indices
+from core.entrada.infra.resumo import resumo_do_corpo
 
 LOTE_DE_DESCARTE = 1000
 """Itens vencidos apagados por chamada de `descartar_vencidas`."""
@@ -141,7 +141,8 @@ class Quarentena:
         origem = preparado.origem
         ids = indices(chave, origem.namespace, preparado.id_evento, self._versoes)
         repositorio.travar_quarentena(tx)
-        resumo = resumo_do_corpo(preparado.corpo)
+        # Resumo com a chave da pseudo-conta: a linha mora nela (issue #46, item 10).
+        resumo = resumo_do_corpo(chave, preparado.corpo)
         anterior = repositorio.resumo_na_quarentena(tx, conta, origem.namespace, ids.vivos)
         if anterior is not None:
             return repetido(self._alertas, anterior, resumo, origem)

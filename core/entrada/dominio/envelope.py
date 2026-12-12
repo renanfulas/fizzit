@@ -6,11 +6,13 @@ regex; a regex só roda sobre no máximo 256 caracteres ASCII, sem retrocesso.
 O conteúdo cifrado leva, além do corpo como recebido, a origem e o id do evento: ao decifrar, a
 quarentena confere que o cifrado é da linha em que estava (um cifrado copiado para outra linha não
 é reprocessado como se fosse dela).
+
+O resumo do corpo (alerta `colisao`) não mora aqui: é HMAC com a chave da conta, calculado em
+`infra/resumo.py` (issue #46, item 10). Hash sem chave do corpo não volta a este módulo.
 """
 
 from __future__ import annotations
 
-import hashlib
 import re
 
 from pydantic import ValidationError
@@ -40,11 +42,6 @@ def origem_conferida(origem: object) -> OrigemAutenticada | None:
         return OrigemAutenticada.model_validate(origem.model_dump())
     except ValidationError:
         return None
-
-
-def resumo_do_corpo(corpo: bytes) -> bytes:
-    """SHA-256 do corpo como recebido: nota o mesmo `(namespace, id_evento)` com outro conteúdo."""
-    return hashlib.sha256(corpo).digest()
 
 
 def campos_excedem_tamanho(namespace: str, conexao: str, id_evento: str) -> bool:

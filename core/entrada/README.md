@@ -241,7 +241,7 @@ O `Autenticador` é injetado pelo `bootstrap/` (um por namespace). Ele garante:
 - o id do evento é único no namespace (o id da mensagem por instalação do Chatwoot, por exemplo;
   nunca o id original da Meta, ADR-96). Como defesa em profundidade o id já fica só cifrado, e a
   deduplicação é pelo índice cego dele, `(namespace, id_evento_indice)`, em todas as versões vivas
-  (ADR-98, #54; ver "Id do evento cifrado e índice cego"). O mesmo evento com conteúdo diferente (comparado pelo `resumo`, SHA-256 do corpo como recebido) não entra, recebe
+  (ADR-98, #54; ver "Id do evento cifrado e índice cego"). O mesmo evento com conteúdo diferente (comparado pelo `resumo`, HMAC do corpo como recebido com a chave da conta, ver "Tabelas") não entra, recebe
   ACK e gera o alerta agregado `colisao`. Provedor que muda bytes do corpo no retry também gera
   `colisao`: o alerta é para investigar, o evento repetido nunca é admitido duas vezes.
 
@@ -377,8 +377,21 @@ o reprocesso pelo operador com o protocolo do #78 (`quarentena_id`, intacto).
 Todas com chave `(tenant_id, id)` UUIDv7, RLS forçada com a política de `core/base` e classe em cada
 coluna. `namespace`, `conexao` e `id_evento_indice` usam `COLLATE "C"` (teste de catálogo): a igualdade já
 seria exata com qualquer colação determinística, que é o caso da colação do banco; o `"C"` fixa
-também a ordem byte a byte nos índices, sem depender da colação do banco. `resumo` é o SHA-256 do
-corpo, sem chave: classe `pessoal`, porque texto curto pode ser confirmado por tentativa.
+também a ordem byte a byte nos índices, sem depender da colação do banco.
+
+**`resumo` com chave (issue #46, item 10):** HMAC-SHA256 do corpo como recebido
+(`infra/resumo.py`), com chave derivada da chave da conta do escopo da linha: a da conta da rota
+em `core.entrada_evento` e no item `interpretacao`, a da pseudo-conta `quarentena-<celula>` no item
+`sem_rota`. Derivação: HMAC de `chave_do_indice(chave, versao=1)` com o rótulo
+`fizzit/entrada/resumo-do-corpo/v1`, separado das mensagens do índice cego; a versão é fixa e não
+acompanha a rotação de `VersoesDoIndice` (senão a repetição de evento antigo daria falsa colisão).
+Classe `pessoal` (pseudônimo do conteúdo). Antes era o SHA-256 sem chave, que deixava confirmar
+um corpo curto por tentativa offline. A migration `202612121000_claude_entrada_resumo_com_chave.sql`
+falha fechada se `core.entrada_evento` ou `core.entrada_quarentena` tiver linha (o SQL não tem a
+chave para recalcular; a deduplicação não depende do resumo); instalação com dado precisaria
+recalcular pela aplicação antes. Falta uma derivação com finalidade própria em `core/base` (hoje
+reaproveita a chave de índice com rótulo separado): pendência, sem mudança de valor se o rótulo
+for mantido.
 
 ## Antes de ligar a entrada no `bootstrap/` (issue #46, ADR-97)
 

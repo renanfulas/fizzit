@@ -57,7 +57,6 @@ from core.entrada.dominio.envelope import (
     campos_excedem_tamanho,
     campos_validos,
     origem_conferida,
-    resumo_do_corpo,
 )
 from core.entrada.dominio.modelos import (
     MAXIMO_CREDENCIAL,
@@ -84,6 +83,7 @@ from core.entrada.dominio.modelos import (
 )
 from core.entrada.infra import repositorio
 from core.entrada.infra.id_evento import cifrar_id, indices
+from core.entrada.infra.resumo import resumo_do_corpo
 from core.entrada.servicos.quarentena import (
     LOTE_DE_DESCARTE,
     Quarentena,
@@ -311,7 +311,7 @@ class Entrada:
         chave = self._chaves(conta)
         exigir_chave_da_transacao(tx, chave)
         origem = preparado.origem
-        resumo = resumo_do_corpo(preparado.corpo)
+        resumo = resumo_do_corpo(chave, preparado.corpo)
         ids = indices(chave, origem.namespace, preparado.id_evento, self._versoes)
         ident = novo_id()
         medida = MedidaDaInterpretacao()
