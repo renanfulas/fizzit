@@ -406,7 +406,10 @@ def test_erro_do_banco_na_copia_desfaz_so_a_copia_e_recusa_503(
         return True
 
     monkeypatch.setattr(repositorio, "inserir_na_quarentena", quebrar)
-    ingress = montar(chaves)
+    # Taxa 1 por conta e por namespace (issue #88, B2): sem a devolução, a segunda tentativa daria
+    # `taxa_namespace` em vez da cópia.
+    uma = limites_da_conta(taxa_por_conta=1, taxa_por_namespace=1)
+    ingress = montar(chaves, quarentena_da_conta=lambda _conta: uma)
     resposta = receber(banco_ingress, ingress, requisicao("evento-veneno-0030", _veneno(30)))
     assert resposta.resultado == api.Recusada("quarentena_indisponivel")
     assert resposta.status == 503
@@ -420,6 +423,41 @@ def test_erro_do_banco_na_copia_desfaz_so_a_copia_e_recusa_503(
     monkeypatch.setattr(repositorio, "inserir_na_quarentena", original)
     de_novo = receber(banco_ingress, ingress, requisicao("evento-veneno-0030", _veneno(30)))
     assert de_novo.resultado == api.EmQuarentena(motivo="interpretacao")
+    # E a taxa de 1 vale: a cópia seguinte, na mesma janela, é recusada.
+    outra = receber(banco_ingress, ingress, requisicao("evento-veneno-0031", _veneno(31)))
+    assert outra.resultado == api.Recusada("taxa_namespace")
+
+
+@pytest.mark.banco
+@pytest.mark.parametrize("configuracao", ["ausente", "falha", "backlog_cheio"])
+def test_repeticao_de_item_guardado_tem_ack_mesmo_sem_limites_da_conta(
+    banco_ingress: Engine, engine_admin: Engine, chaves: dict[str, Any], configuracao: str
+) -> None:
+    """Issue #88, B3: a deduplicação vem antes dos limites da conta. Se a configuração some (ou o
+    backlog enche) depois de o item estar guardado, a repetição do provedor recebe `Duplicada`
+    com 200, não 503; um evento novo segue recusado."""
+
+    def falha(_conta: str) -> Any:
+        raise RuntimeError(MARCADOR)
+
+    req = requisicao("evento-veneno-0060", _veneno(60))
+    primeiro = receber(banco_ingress, montar(chaves), req)
+    assert primeiro.resultado == api.EmQuarentena(motivo="interpretacao")
+    fonte = {
+        "ausente": None,
+        "falha": falha,
+        "backlog_cheio": lambda _conta: limites_da_conta(backlog_por_conta=1),
+    }[configuracao]
+    # Outro processo, com a configuração da conta já sem os limites.
+    ingress = montar(chaves, quarentena_da_conta=fonte)
+    repetido = receber(banco_ingress, ingress, req)
+    assert repetido.resultado == api.Duplicada() and repetido.status == 200
+    assert contar(engine_admin, "entrada_quarentena") == 1
+    assert len(_duraveis(banco_ingress, A)) == 1
+    novo = receber(banco_ingress, ingress, requisicao("evento-veneno-0061", _veneno(61)))
+    esperado = "backlog_conta" if configuracao == "backlog_cheio" else "quarentena_indisponivel"
+    assert novo.resultado == api.Recusada(cast(Any, esperado)) and novo.status == 503
+    assert contar(engine_admin, "entrada_quarentena") == 1
 
 
 # ---------------------------------------------------------------------------------------------

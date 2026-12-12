@@ -343,10 +343,12 @@ o reprocesso pelo operador com o protocolo do #78 (`quarentena_id`, intacto).
   `backlog_por_namespace`, `taxa_por_conta`, `taxa_por_namespace` (por `LimitesDaEntrada.janela`,
   em memória por processo, `dominio/cotas.py`: `CotasDaConta`) e `retencao`. Sem ele, ou se ele
   falha ou devolve outro tipo, a cópia não persiste: `Recusada("quarentena_indisponivel")` (503).
-  Deduplicação antes dos limites: a repetição de um item já guardado tem ACK mesmo com o backlog
-  cheio. A gravação roda sob trava consultiva da conta (`pg_advisory_xact_lock(classe,
+  Deduplicação antes dos limites, inclusive antes de ler a configuração: a repetição de um item
+  já guardado tem ACK (`Duplicada`, 200) mesmo com o backlog cheio e mesmo se os limites da conta
+  sumiram ou falham depois de o item estar guardado (issue #88, B3). A gravação roda sob trava consultiva da conta (`pg_advisory_xact_lock(classe,
   hashtext(conta))`), sem esperar pelas outras contas, e num ponto de salvamento: erro do banco
-  desfaz só a cópia e devolve a taxa consumida.
+  desfaz só a cópia e devolve a taxa consumida (o teste monta taxa 1 por conta e por namespace e
+  falha sem a devolução, issue #88, B2).
 - **Retenção da conta (ADR-49, ADR-39):** `expira_em = recebido_em + retencao` da conta, fixado na
   gravação; precisa cobrir o tempo de corrigir o conector. O prazo curto de
   `LimitesDaEntrada.retencao` (ADR-57, ADR-97) segue só para a entrada sem conta.

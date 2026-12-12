@@ -145,17 +145,16 @@ class QuarentenaDaConta:
 
         Chamada pela `Entrada` na transação da conta da rota, depois que o registro do evento foi
         desfeito. Repetição do mesmo evento dá `Duplicada` (ACK sem item novo; conteúdo outro dá
-        `colisao`). A cópia roda num ponto de salvamento (ADR-99): erro do banco desfaz só ela e
-        vira `Recusada("quarentena_indisponivel")`, sem cadeia nem eco.
+        `colisao`), conferida **antes** dos limites da conta: sem eles, ou com o backlog cheio, a
+        repetição ainda tem ACK (issue #88, B3). A cópia roda num ponto de salvamento (ADR-99):
+        erro do banco desfaz só ela e vira `Recusada("quarentena_indisponivel")`, sem cadeia nem
+        eco.
         """
         origem = preparado.origem
-        limites = self._limites(conta)
-        if limites is None:
-            return self._recusar("quarentena_indisponivel", origem)
         consumida: list[int] = []
         try:
             with ponto_de_salvamento(tx):
-                return self._gravar(tx, conta, chave, preparado, ids, resumo, limites, consumida)
+                return self._gravar(tx, conta, chave, preparado, ids, resumo, consumida)
         except SQLAlchemyError:
             pass
         # Fora do `except`: a exceção do banco não fica no contexto de nada que sai daqui.
@@ -202,14 +201,18 @@ class QuarentenaDaConta:
         preparado: Preparado,
         ids: IdDoEvento,
         resumo: bytes,
-        limites: LimitesDaQuarentenaDaConta,
         consumida: list[int],
     ) -> Duplicada | EmQuarentena | Recusada:
         origem = preparado.origem
         repositorio.travar_quarentena_da_conta(tx, conta)
         anterior = repositorio.item_na_quarentena(tx, conta, origem.namespace, ids.vivos)
         if anterior is not None:
+            # Deduplicação antes dos limites (issue #88, B3): a repetição de um item já guardado
+            # tem ACK mesmo se a configuração da conta sumiu ou o backlog encheu.
             return self._repetido(tx, anterior, resumo, preparado)
+        limites = self._limites(conta)
+        if limites is None:
+            return self._recusar("quarentena_indisponivel", origem)
         por_namespace = limites.backlog_por_namespace
         if repositorio.contar_backlog(tx, conta, por_namespace, origem.namespace) >= por_namespace:
             return self._recusar("backlog_namespace", origem)
