@@ -17,6 +17,8 @@ conteúdo, reprocesso pelo operador com o protocolo do #78).
   sai em memória, fora da transação.
 - No vencimento, `descartar_vencidas` apaga o item, deixa o registro sem conteúdo e grava o
   alerta durável `descarte`.
+- Repetição do mesmo evento com outro conteúdo (colisão): 200 (`Duplicada`), o corpo novo não é
+  gravado e o alerta durável `colisao` referencia o item guardado (issue #88, B4).
 
 Nada aqui abre, confirma ou desfaz transação, nem loga. A `Entrada` (`servicos/admissao.py`) monta
 este serviço e delega; quem chama de fora usa só `core.entrada.api`.
@@ -26,6 +28,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
+from uuid import UUID
 
 from sqlalchemy import Connection
 from sqlalchemy.exc import SQLAlchemyError
@@ -142,23 +145,53 @@ class QuarentenaDaConta:
 
         Chamada pela `Entrada` na transação da conta da rota, depois que o registro do evento foi
         desfeito. Repetição do mesmo evento dá `Duplicada` (ACK sem item novo; conteúdo outro dá
-        `colisao`). A cópia roda num ponto de salvamento (ADR-99): erro do banco desfaz só ela e
-        vira `Recusada("quarentena_indisponivel")`, sem cadeia nem eco.
+        `colisao`), conferida **antes** dos limites da conta: sem eles, ou com o backlog cheio, a
+        repetição ainda tem ACK (issue #88, B3). A cópia roda num ponto de salvamento (ADR-99):
+        erro do banco desfaz só ela e vira `Recusada("quarentena_indisponivel")`, sem cadeia nem
+        eco.
         """
         origem = preparado.origem
-        limites = self._limites(conta)
-        if limites is None:
-            return self._recusar("quarentena_indisponivel", origem)
         consumida: list[int] = []
         try:
             with ponto_de_salvamento(tx):
-                return self._gravar(tx, conta, chave, preparado, ids, resumo, limites, consumida)
+                return self._gravar(tx, conta, chave, preparado, ids, resumo, consumida)
         except SQLAlchemyError:
             pass
         # Fora do `except`: a exceção do banco não fica no contexto de nada que sai daqui.
         for indice in consumida:
             self._cotas.devolver(conta, origem.namespace, indice)
         return self._recusar("quarentena_indisponivel", origem)
+
+    def _repetido(
+        self,
+        tx: Connection,
+        anterior: tuple[UUID, bytes],
+        resumo: bytes,
+        preparado: Preparado,
+    ) -> Duplicada:
+        """Repetição de um evento já guardado na quarentena da conta: ACK sem item novo.
+
+        Conteúdo outro (colisão, issue #88 B4): o corpo novo **não** é gravado (o item guardado
+        segue como referência e a premissa de id único por namespace falhou), sai o alerta
+        agregado `colisao` e, na mesma transação, o alerta durável `colisao` com referência ao id
+        do item guardado, sem corpo nem id do evento. O recibo sai sem `quarentena_id`: no
+        reprocesso, a cópia da célula divergente não pode ser apagada (B2 da revisão do gate).
+        """
+        item_id, resumo_anterior = anterior
+        if resumo_anterior != resumo:
+            registrar_alerta(
+                tx,
+                modulo=MODULO_DO_ALERTA,
+                motivo=MotivoDoAlertaDuravel.COLISAO.value,
+                referencia=item_id,
+            )
+        return repetido(
+            self._alertas,
+            resumo_anterior,
+            resumo,
+            preparado.origem,
+            quarentena_id=preparado.quarentena_id,
+        )
 
     def _gravar(
         self,
@@ -168,14 +201,18 @@ class QuarentenaDaConta:
         preparado: Preparado,
         ids: IdDoEvento,
         resumo: bytes,
-        limites: LimitesDaQuarentenaDaConta,
         consumida: list[int],
     ) -> Duplicada | EmQuarentena | Recusada:
         origem = preparado.origem
         repositorio.travar_quarentena_da_conta(tx, conta)
-        anterior = repositorio.resumo_na_quarentena(tx, conta, origem.namespace, ids.vivos)
+        anterior = repositorio.item_na_quarentena(tx, conta, origem.namespace, ids.vivos)
         if anterior is not None:
-            return repetido(self._alertas, anterior, resumo, origem)
+            # Deduplicação antes dos limites (issue #88, B3): a repetição de um item já guardado
+            # tem ACK mesmo se a configuração da conta sumiu ou o backlog encheu.
+            return self._repetido(tx, anterior, resumo, preparado)
+        limites = self._limites(conta)
+        if limites is None:
+            return self._recusar("quarentena_indisponivel", origem)
         por_namespace = limites.backlog_por_namespace
         if repositorio.contar_backlog(tx, conta, por_namespace, origem.namespace) >= por_namespace:
             return self._recusar("backlog_namespace", origem)
@@ -221,7 +258,7 @@ class QuarentenaDaConta:
             motivo=MotivoDoAlertaDuravel.INTERPRETACAO.value,
             referencia=ident,
         )
-        return EmQuarentena(motivo="interpretacao")
+        return EmQuarentena(motivo="interpretacao", quarentena_id=preparado.quarentena_id)
 
     # -- operador e jobs --------------------------------------------------------------------
 
@@ -309,6 +346,7 @@ class QuarentenaDaConta:
             janela=None,
             expira_em=item.expira_em,
             quarentena_id=item.id,
+            motivo_da_quarentena="interpretacao",
         )
 
     def apagar(self, tx: Connection, item: ItemDaQuarentena) -> bool:

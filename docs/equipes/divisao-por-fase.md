@@ -227,6 +227,12 @@ gates abaixo.
   #80 (o core usa o contrato do interpretador), #84 (#78, #81 e a parte de código da #67) e #87
   (implementação da ADR-100). A coluna `id_externo` é `interna` e o corpo recusado vai para a
   quarentena da conta.
+- **Gate da entrada, bloco 2 (#88 B1 a B4 e #46 itens 10 e B6):** item `sem_rota` que a interpretação recusa
+  passa para a quarentena da conta antes de a cópia da célula poder ser apagada; alerta de colisão
+  durável; devolução de cota provada com taxa 1; limites da conta lidos depois da deduplicação; resumo do
+  corpo com HMAC por escopo (a migration falha fechada se houver linha: esvaziar as duas tabelas em
+  ambiente de desenvolvimento); trava da quarentena da célula por célula. Pendentes: contador de
+  backlog em tabela, GRANTs mínimos (#46 B5) e deduplicar o alerta `colisao` por referência.
 - **ADR-100 aceita** (PRs #85 e #86): (1)(a) quarentena do corpo recusado na conta, (2)(a) classe
   `interna` de `id_externo` com a barreira de forma de telefone.
 - **Gates ainda abertos antes de ligar a entrada:** #46 (GRANTs mínimos, job agendado de descarte,

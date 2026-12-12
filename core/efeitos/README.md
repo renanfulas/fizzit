@@ -199,7 +199,9 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
   operação escala no prazo e nunca é reenviada sozinha.
 - **Alertas de outros módulos (issue #63, pendência da tarefa de ligação):** o `alertar` de
   `core.conversas.Turnos` (C0.6, M3) ainda roda dentro da transação com a linha travada, e os
-  alertas agregados da entrada ficam em memória (`drenar_alertas`). Antes de ligar esses workers,
+  alertas agregados da entrada ficam em memória (`drenar_alertas`). Já duráveis na entrada, módulo
+  `entrada`: os da quarentena da conta (`interpretacao`, `descarte` e, desde o #88 B4, `colisao`,
+  sempre com referência ao id do item, sem corpo nem id do evento); ver `core/entrada/README.md`. Antes de ligar esses workers,
   a tarefa do `bootstrap/` precisa gravá-los por `registrar_alerta` na transação da transição e
   entregá-los no mesmo passo de entrega (ou fila em memória esvaziada depois do commit), sem
   rede com transação aberta. Este módulo não edita `conversas` nem `entrada`.

@@ -30,7 +30,9 @@ worker do turno está em [`core/conversas`](../conversas/README.md).
      autenticado)` em `core.entrada_evento` (deduplicação durável, nunca pelo id da Meta lido do
      corpo, ADR-96) e chama `entregar(tx, EventoAdmitido)`; repetido dá `Duplicada` sem
      `entregar`, e repetido com conteúdo diferente dá também o alerta `colisao`;
-   - conta desconhecida: trava consultiva da quarentena, deduplicação, backlog por origem e por
+   - conta desconhecida: trava consultiva da quarentena **da célula** (chave de dois inteiros, a
+     classe fixa e um inteiro derivado da pseudo-conta por SHA-256 na aplicação, sem `hashtext`;
+     uma célula não espera a outra, issue #46 B6), deduplicação, backlog por origem e por
      célula (`Recusada("backlog_origem" | "backlog_celula")`, devolvendo a cota), e grava o corpo
      cifrado pela `CifraDaQuarentena` com `expira_em = recebido_em + retencao`.
    - rota conhecida e interpretador que recusa o corpo: o registro do evento é desfeito e a
@@ -51,7 +53,8 @@ envelope nem da deduplicação fica, e a repetição do provedor é admitida de 
 
 `codigo_http`: `Admitida`, `Duplicada` e `EmQuarentena` (inclusive `motivo="interpretacao"`) dão
 200; `Recusada` nunca dá 200: `tamanho` 413, `invalida` 400, `nao_autenticada` 401,
-`interpretacao` 422 (só no reprocesso de um item que segue venenoso: a cópia fica),
+`interpretacao` 422 (só no reprocesso de um item `interpretacao` que segue venenoso: a cópia
+fica),
 `taxa_origem` e `backlog_origem` 429 (a origem tenta de novo), `taxa_celula` e `backlog_celula`
 503 (sobrecarga do serviço) e, quando a cópia da mensagem venenosa não persiste na quarentena da
 conta (ADR-100), `taxa_namespace`, `taxa_conta` e `backlog_namespace` 429, `backlog_conta` e
@@ -198,8 +201,16 @@ Daí em diante (ADR-100, item 1(a), escolha de quem orienta o projeto):
   ausentes, erro do banco), nada fica, nem o alerta durável, que seria desfeito com a cópia: a
   resposta é `Recusada` com 429 ou 503, nunca 200, e sai o alerta agregado `interpretacao` mais o
   do motivo da recusa (`backlog_conta` quando o backlog está cheio, por exemplo), sem corpo nem id.
-- **No reprocesso** de um item (`preparado.quarentena_id` presente), a falha dá
+- **No reprocesso de um item `interpretacao`** (já na quarentena da conta), a falha dá
   `Recusada("interpretacao")` e nada mais é gravado: a cópia que está na quarentena fica (#78).
+- **No reprocesso de um item `sem_rota`** cuja rota passou a existir (issue #88, B1), a falha faz
+  o mesmo que na borda: a cópia vai para a quarentena **da conta** (mesmo serviço
+  `QuarentenaDaConta`, chave, limites, retenção e alerta durável da conta) e o resultado é
+  `EmQuarentena(motivo="interpretacao")` com o `quarentena_id` do item da célula, que só então
+  pode ser apagado (`apagar_da_quarentena`). Repetir o reprocesso dá `Duplicada` com o mesmo
+  `quarentena_id`, sem cópia nova. Se a cópia na conta não persiste (limites ausentes, backlog ou
+  taxa da conta, erro do banco), o resultado é a `Recusada` do motivo e o item da célula fica.
+  Antes, o item ficava na pseudo-conta com o prazo curto e o descarte apagava a única cópia.
 
 Testes: `tests/test_quarentena_da_conta.py`; os testes da borda que esperavam
 `Recusada("interpretacao")` com 422 (`test_envelope_bordas.py`, `test_gate_entrada.py`,
@@ -232,7 +243,7 @@ O `Autenticador` é injetado pelo `bootstrap/` (um por namespace). Ele garante:
 - o id do evento é único no namespace (o id da mensagem por instalação do Chatwoot, por exemplo;
   nunca o id original da Meta, ADR-96). Como defesa em profundidade o id já fica só cifrado, e a
   deduplicação é pelo índice cego dele, `(namespace, id_evento_indice)`, em todas as versões vivas
-  (ADR-98, #54; ver "Id do evento cifrado e índice cego"). O mesmo evento com conteúdo diferente (comparado pelo `resumo`, SHA-256 do corpo como recebido) não entra, recebe
+  (ADR-98, #54; ver "Id do evento cifrado e índice cego"). O mesmo evento com conteúdo diferente (comparado pelo `resumo`, HMAC do corpo como recebido com a chave da conta, ver "Tabelas") não entra, recebe
   ACK e gera o alerta agregado `colisao`. Provedor que muda bytes do corpo no retry também gera
   `colisao`: o alerta é para investigar, o evento repetido nunca é admitido duas vezes.
 
@@ -252,8 +263,19 @@ persistido ou não; `taxa_namespace`, `taxa_conta`, `backlog_namespace`, `backlo
 
 Alertas **duráveis** (só da quarentena da conta, ADR-100): `core.efeitos.api.registrar_alerta`
 na transação da conta, módulo `entrada` (`MODULO_DO_ALERTA`), motivo do catálogo
-`MotivoDoAlertaDuravel` (`interpretacao` ao gravar o item, `descarte` ao descartá-lo), referência
-ao id do item, sem corpo nem id do evento. Desfeita a transação, o alerta some com o item; a
+`MotivoDoAlertaDuravel` (`interpretacao` ao gravar o item, `descarte` ao descartá-lo, `colisao`
+quando o mesmo evento chega com outro corpo, issue #88 B4), referência ao id do item, sem corpo
+nem id do evento.
+
+**Colisão na quarentena da conta (decisão do #88, B4):** a resposta segue `Duplicada` (200) e o
+corpo novo **continua não gravado**: o item guardado é a referência, a premissa de id único por
+namespace falhou e guardar o segundo corpo exigiria outra linha para o mesmo índice (a
+deduplicação é `UNIQUE (tenant_id, namespace, id_evento_indice)`). O que muda é o alerta: além do
+agregado `colisao`, sai o durável `colisao` na mesma transação, com referência ao id do item
+guardado. Cada repetição com corpo diferente grava um alerta (o volume é contido pela taxa da
+origem, que a repetição consome). A colisão contra `core.entrada_evento` (evento já admitido) e
+na quarentena da célula segue só com o alerta agregado, até a ligação dos alertas da entrada ao
+destino durável (#63). Desfeita a transação, o alerta some com o item; a
 entrega (reservar, entregar sem transação, confirmar, filtrando por `modulo="entrada"`) é a do
 `core/efeitos/README.md` e fica para a ligação no `bootstrap/`. O dicionário de alertas guarda até 1024 chaves; o excedente agrega sem
 origem.
@@ -279,12 +301,15 @@ origem.
   `apagar_da_quarentena(tx, item, resultado=<o que gravar devolveu>)` em outra transação. Queda
   entre as duas etapas não duplica: o reprocesso seguinte dá `Duplicada`.
 - **Protocolo do apagamento (M1 da revisão do gate; issue #78):** só `Admitida` ou `Duplicada`
-  do reprocesso **deste** item liberam o apagamento. `preparar_reprocesso` põe o id do item no
-  `Preparado` (`quarentena_id`) e `gravar` o devolve no recibo (`Admitida.quarentena_id` ou
-  `Duplicada.quarentena_id`, fora da comparação e do `repr`); `apagar_da_quarentena` confere
+  do reprocesso **deste** item liberam o apagamento; no item `sem_rota`, também
+  `EmQuarentena(motivo="interpretacao")` deste item, a cópia gravada na quarentena da conta quando
+  a interpretação recusa a mensagem (issue #88, B1). `preparar_reprocesso` põe o id do item no
+  `Preparado` (`quarentena_id` e `motivo_da_quarentena`) e `gravar` o devolve no recibo
+  (`Admitida.quarentena_id`, `Duplicada.quarentena_id` ou `EmQuarentena.quarentena_id`, fora da
+  comparação e do `repr`); `apagar_da_quarentena` confere
   `resultado.quarentena_id == item.id`. Qualquer outro resultado levanta
-  `ReprocessoNaoConfirmado` e a cópia fica, porque ela é a única: `Recusada("interpretacao")` de
-  uma mensagem venenosa, `Recusada` de backlog, recibo montado à mão (`Admitida()` sem id ou com
+  `ReprocessoNaoConfirmado` e a cópia fica, porque ela é a única: `Recusada` de uma mensagem
+  venenosa cuja cópia não persistiu na conta, `Recusada` de backlog, recibo montado à mão (`Admitida()` sem id ou com
   id de outro tipo), recibo da borda (sem `quarentena_id`), recibo do reprocesso de outro item
   (laço de lote com defeito) ou colisão: o mesmo id de evento já admitido na conta com outro
   conteúdo dá `Duplicada` **sem** `quarentena_id` e o alerta `colisao`, e a cópia divergente
@@ -320,10 +345,12 @@ o reprocesso pelo operador com o protocolo do #78 (`quarentena_id`, intacto).
   `backlog_por_namespace`, `taxa_por_conta`, `taxa_por_namespace` (por `LimitesDaEntrada.janela`,
   em memória por processo, `dominio/cotas.py`: `CotasDaConta`) e `retencao`. Sem ele, ou se ele
   falha ou devolve outro tipo, a cópia não persiste: `Recusada("quarentena_indisponivel")` (503).
-  Deduplicação antes dos limites: a repetição de um item já guardado tem ACK mesmo com o backlog
-  cheio. A gravação roda sob trava consultiva da conta (`pg_advisory_xact_lock(classe,
+  Deduplicação antes dos limites, inclusive antes de ler a configuração: a repetição de um item
+  já guardado tem ACK (`Duplicada`, 200) mesmo com o backlog cheio e mesmo se os limites da conta
+  sumiram ou falham depois de o item estar guardado (issue #88, B3). A gravação roda sob trava consultiva da conta (`pg_advisory_xact_lock(classe,
   hashtext(conta))`), sem esperar pelas outras contas, e num ponto de salvamento: erro do banco
-  desfaz só a cópia e devolve a taxa consumida.
+  desfaz só a cópia e devolve a taxa consumida (o teste monta taxa 1 por conta e por namespace e
+  falha sem a devolução, issue #88, B2).
 - **Retenção da conta (ADR-49, ADR-39):** `expira_em = recebido_em + retencao` da conta, fixado na
   gravação; precisa cobrir o tempo de corrigir o conector. O prazo curto de
   `LimitesDaEntrada.retencao` (ADR-57, ADR-97) segue só para a entrada sem conta.
@@ -352,8 +379,21 @@ o reprocesso pelo operador com o protocolo do #78 (`quarentena_id`, intacto).
 Todas com chave `(tenant_id, id)` UUIDv7, RLS forçada com a política de `core/base` e classe em cada
 coluna. `namespace`, `conexao` e `id_evento_indice` usam `COLLATE "C"` (teste de catálogo): a igualdade já
 seria exata com qualquer colação determinística, que é o caso da colação do banco; o `"C"` fixa
-também a ordem byte a byte nos índices, sem depender da colação do banco. `resumo` é o SHA-256 do
-corpo, sem chave: classe `pessoal`, porque texto curto pode ser confirmado por tentativa.
+também a ordem byte a byte nos índices, sem depender da colação do banco.
+
+**`resumo` com chave (issue #46, item 10):** HMAC-SHA256 do corpo como recebido
+(`infra/resumo.py`), com chave derivada da chave da conta do escopo da linha: a da conta da rota
+em `core.entrada_evento` e no item `interpretacao`, a da pseudo-conta `quarentena-<celula>` no item
+`sem_rota`. Derivação: HMAC de `chave_do_indice(chave, versao=1)` com o rótulo
+`fizzit/entrada/resumo-do-corpo/v1`, separado das mensagens do índice cego; a versão é fixa e não
+acompanha a rotação de `VersoesDoIndice` (senão a repetição de evento antigo daria falsa colisão).
+Classe `pessoal` (pseudônimo do conteúdo). Antes era o SHA-256 sem chave, que deixava confirmar
+um corpo curto por tentativa offline. A migration `202612121000_claude_entrada_resumo_com_chave.sql`
+falha fechada se `core.entrada_evento` ou `core.entrada_quarentena` tiver linha (o SQL não tem a
+chave para recalcular; a deduplicação não depende do resumo); instalação com dado precisaria
+recalcular pela aplicação antes. Falta uma derivação com finalidade própria em `core/base` (hoje
+reaproveita a chave de índice com rótulo separado): pendência, sem mudança de valor se o rótulo
+for mantido.
 
 ## Antes de ligar a entrada no `bootstrap/` (issue #46, ADR-97)
 
@@ -374,7 +414,21 @@ corpo, sem chave: classe `pessoal`, porque texto curto pode ser confirmado por t
 - `drenar_alertas` ligado a um destino de alerta (o motivo `quarentena` é cliente sem resposta,
   critério 6).
 - Ponto de entrada do `bootstrap/` sem variáveis locais com corpo ou credencial no traceback.
-- GRANTs mínimos do papel da aplicação nas tabelas `core.entrada_*`.
+- GRANTs mínimos do papel da aplicação nas tabelas `core.entrada_*` (B5 do #46: tirar `UPDATE`
+  e `DELETE` das trilhas `core.entrada_evento` e `core.entrada_quarentena_descarte`).
+- **Contador do backlog em tabela (#46, B6, parte que ficou):** a trava já é por célula (feito),
+  mas `contar_backlog` ainda faz `count` limitado (`LIMIT` do backlog) a cada gravação, na
+  quarentena da célula e na da conta. Um contador em tabela precisa ser mantido na gravação, no
+  apagamento do reprocesso e no descarte, sob a mesma trava, com RLS e classe de dado: desenho
+  novo, não feito aqui.
+- Pendências do #88 que ficam: **B5** (com a retenção longa da conta, o corpo venenoso fica sem
+  redação de cartão, cifrado com a chave da conta; registrar na ADR-100 ou no #46), **I1** (forma
+  de telefone com mais de 512 caracteres cai em "longo demais"), **I2** (`hashtext` na trava da
+  quarentena da conta; a da célula já não o usa) e **I3** (sem rotina de exclusão e exportação de
+  conta para conferir ADR-39 e ADR-60).
+- #70, A5 a A8: deduplicação também pelo WAMID, `conversa` com forma de telefone com separadores,
+  ordem da fila pelo relógio do ingress e retenção de `core.entrada_envelope` e
+  `core.entrada_captura`.
 - Issue #54 feito no core (id do evento cifrado e por índice cego); falta o teste do conector
   provando que o WAMID não vai a log nem a trace (ADR-98, gate do #46).
 - C0.6: alerta durável (issue #63) para cliente sem resposta; `InterpretadorDeEvento` (publicado

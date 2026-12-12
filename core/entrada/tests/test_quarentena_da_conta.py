@@ -165,6 +165,45 @@ def test_repetir_nao_duplica_item_nem_alerta_duravel(
 
 
 @pytest.mark.banco
+def test_colisao_na_quarentena_da_conta_da_200_e_alerta_duravel_sem_gravar_o_corpo_novo(
+    banco_ingress: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    """Issue #88, B4: mesmo id do evento com outro corpo. O ACK (200) e a política do corpo novo
+    (não é gravado) não mudam; o alerta `colisao` passa a ser durável, com referência ao item
+    guardado, sem corpo nem id do evento."""
+    from core.entrada.infra.cifra import decifrar_conteudo_da_conta
+
+    ingress = montar(chaves)
+    primeiro = receber(banco_ingress, ingress, requisicao("evento-veneno-0050", _veneno(50)))
+    assert primeiro.resultado == api.EmQuarentena(motivo="interpretacao")
+    [item] = _itens(banco_ingress, ingress, A, ORIGEM_A)
+    _alertas(ingress)
+
+    colisao = receber(banco_ingress, ingress, requisicao("evento-veneno-0050", _veneno(51)))
+    assert colisao.resultado == api.Duplicada() and colisao.status == 200
+    assert colisao.resultado.quarentena_id is None
+    assert contar(engine_admin, "entrada_quarentena") == 1
+    [guardado] = _itens(banco_ingress, ingress, A, ORIGEM_A)
+    conteudo = decifrar_conteudo_da_conta(chaves[A], guardado.conteudo_cifrado, linha=item.id)
+    assert _veneno(50) in conteudo and _veneno(51) not in conteudo
+    duraveis = _duraveis(banco_ingress, A)
+    assert [(a.modulo, a.motivo, a.referencia) for a in duraveis] == [
+        ("entrada", "interpretacao", item.id),
+        ("entrada", "colisao", item.id),
+    ]
+    assert all(a.acao is None and a.classe is None for a in duraveis)
+    assert _alertas(ingress) == {("interpretacao", ORIGEM_A): 1, ("colisao", ORIGEM_A): 1}
+    for texto in [*linhas(engine_admin, "entrada_"), *linhas(engine_admin, "efeitos_alerta")]:
+        assert MARCADOR not in texto and "evento-veneno" not in texto
+    # Repetir o corpo guardado não é colisão: nenhum alerta durável novo.
+    igual = receber(banco_ingress, ingress, requisicao("evento-veneno-0050", _veneno(50)))
+    assert igual.resultado == api.Duplicada()
+    assert len(_duraveis(banco_ingress, A)) == 2
+    # O alerta durável é da conta: outra conta não o vê.
+    assert _duraveis(banco_ingress, B) == []
+
+
+@pytest.mark.banco
 def test_item_nao_existe_para_outra_conta(
     banco_ingress: Engine, engine_admin: Engine, chaves: dict[str, Any]
 ) -> None:
@@ -367,7 +406,10 @@ def test_erro_do_banco_na_copia_desfaz_so_a_copia_e_recusa_503(
         return True
 
     monkeypatch.setattr(repositorio, "inserir_na_quarentena", quebrar)
-    ingress = montar(chaves)
+    # Taxa 1 por conta e por namespace (issue #88, B2): sem a devolução, a segunda tentativa daria
+    # `taxa_namespace` em vez da cópia.
+    uma = limites_da_conta(taxa_por_conta=1, taxa_por_namespace=1)
+    ingress = montar(chaves, quarentena_da_conta=lambda _conta: uma)
     resposta = receber(banco_ingress, ingress, requisicao("evento-veneno-0030", _veneno(30)))
     assert resposta.resultado == api.Recusada("quarentena_indisponivel")
     assert resposta.status == 503
@@ -381,6 +423,41 @@ def test_erro_do_banco_na_copia_desfaz_so_a_copia_e_recusa_503(
     monkeypatch.setattr(repositorio, "inserir_na_quarentena", original)
     de_novo = receber(banco_ingress, ingress, requisicao("evento-veneno-0030", _veneno(30)))
     assert de_novo.resultado == api.EmQuarentena(motivo="interpretacao")
+    # E a taxa de 1 vale: a cópia seguinte, na mesma janela, é recusada.
+    outra = receber(banco_ingress, ingress, requisicao("evento-veneno-0031", _veneno(31)))
+    assert outra.resultado == api.Recusada("taxa_namespace")
+
+
+@pytest.mark.banco
+@pytest.mark.parametrize("configuracao", ["ausente", "falha", "backlog_cheio"])
+def test_repeticao_de_item_guardado_tem_ack_mesmo_sem_limites_da_conta(
+    banco_ingress: Engine, engine_admin: Engine, chaves: dict[str, Any], configuracao: str
+) -> None:
+    """Issue #88, B3: a deduplicação vem antes dos limites da conta. Se a configuração some (ou o
+    backlog enche) depois de o item estar guardado, a repetição do provedor recebe `Duplicada`
+    com 200, não 503; um evento novo segue recusado."""
+
+    def falha(_conta: str) -> Any:
+        raise RuntimeError(MARCADOR)
+
+    req = requisicao("evento-veneno-0060", _veneno(60))
+    primeiro = receber(banco_ingress, montar(chaves), req)
+    assert primeiro.resultado == api.EmQuarentena(motivo="interpretacao")
+    fonte = {
+        "ausente": None,
+        "falha": falha,
+        "backlog_cheio": lambda _conta: limites_da_conta(backlog_por_conta=1),
+    }[configuracao]
+    # Outro processo, com a configuração da conta já sem os limites.
+    ingress = montar(chaves, quarentena_da_conta=fonte)
+    repetido = receber(banco_ingress, ingress, req)
+    assert repetido.resultado == api.Duplicada() and repetido.status == 200
+    assert contar(engine_admin, "entrada_quarentena") == 1
+    assert len(_duraveis(banco_ingress, A)) == 1
+    novo = receber(banco_ingress, ingress, requisicao("evento-veneno-0061", _veneno(61)))
+    esperado = "backlog_conta" if configuracao == "backlog_cheio" else "quarentena_indisponivel"
+    assert novo.resultado == api.Recusada(cast(Any, esperado)) and novo.status == 503
+    assert contar(engine_admin, "entrada_quarentena") == 1
 
 
 # ---------------------------------------------------------------------------------------------

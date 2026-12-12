@@ -118,8 +118,9 @@ nunca responde preço nem disponibilidade; o `agente` só lê.
   a log (A1 e A4 do #69). Na borda, a mensagem que ele recusa vira item da quarentena **na própria
   conta** (`motivo` `interpretacao`, chave e índice cego da conta, backlog, taxa e retenção da conta
   fora do orçamento da célula, alerta durável por `registrar_alerta`) com 200 só depois do commit;
-  se a cópia não persiste, 429 ou 503, nunca 200 (ADR-100); no reprocesso, `Recusada
-  ("interpretacao")` e a cópia fica. Quarentena sem conta: corpo só pela
+  se a cópia não persiste, 429 ou 503, nunca 200 (ADR-100); no reprocesso de item `sem_rota`, o
+  mesmo, e a cópia da célula só sai depois da cópia na conta (#88); no de item `interpretacao`,
+  `Recusada("interpretacao")` e a cópia fica. Quarentena sem conta: corpo só pela
   `CifraDaQuarentena`, backlog por origem e por célula, `expira_em`, descarte sem conteúdo; item
   vencido não lista nem reprocessa; a cópia só sai depois que a admissão do reprocesso confirmou. A
   `Entrada` recebe só a porta de consulta das rotas (objeto que também cadastra vínculos levanta
