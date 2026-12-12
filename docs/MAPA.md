@@ -51,8 +51,10 @@ concluídos. Neste trabalho, o spike X0.1 e o ambiente local X0.2 do Chatwoot fo
 repetição de mensagem duplicou e a ADR-96 agora escolhe Chatwoot como transporte, sem espelhamento
 paralelo pela Meta. O escopo de X0.4 está decidido; o PR #40 já alinhou a seção 7 em `main`, mas a
 execução segue bloqueada até o gate R3 ser concluído no issue #16. O cartão e o prompt Codex
-registram esses gates e a reconciliação segura após timeout. A inbox WhatsApp/Meta aguarda acesso de
-teste. C0.1b segue em revisão no PR #18.
+registram esses gates e a reconciliação segura após timeout. A conclusão original de X0.3 é
+registrada separadamente de X0.3b. A divisão por fase registra R3 como gate, mas a inclusão de
+R3/P0.2 nas dependências dos cartões X0.4/X0.6 continua como follow-up documental do integrador.
+A inbox WhatsApp/Meta aguarda acesso de teste. C0.1b segue em revisão no PR #18.
 
 O core tem os 17 módulos da ADR-78 e a primeira fatia já inclui persistência de organização e
 observabilidade. A ordem das camadas está no contrato do `import-linter` e `tests/test_core_modulos.py`
@@ -84,7 +86,7 @@ os comandos do produto continuam como aceites futuros, sem implementação de pr
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 2 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 9 | `AGENTS.md` |
+| `connectors/` | codex | 10 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |
 | `learning/` | codex | 0 | `AGENTS.md` |
 <!-- gerado:fim modulos -->

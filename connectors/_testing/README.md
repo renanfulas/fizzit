@@ -3,6 +3,39 @@
 `connectors._testing` só deve ser importado por testes de conectores e packs. Produção não usa o
 kit.
 
+## Casos do interpretador de eventos
+
+O executor `verificar_contrato` também aceita diretamente os casos publicados por
+`contracts.fakes.interpretacao`, sem adapter de tipos nem um segundo monitor de pureza:
+
+```python
+from connectors._testing import verificar_contrato
+from contracts.fakes.interpretacao import (
+    InterpretadorFalso,
+    amostras_ficticias,
+    casos_de_contrato,
+)
+
+verificar_contrato(InterpretadorFalso, casos_de_contrato(amostras_ficticias()))
+```
+
+O teste do conector fornece sua própria `AmostrasDoProvedor`: pares de corpo sintético e
+`MensagemRecebida` esperada, eventos que devolvem `None`, inválidos com o marcador e corpos
+válidos próximos do limite do contrato. As mensagens esperadas são um oráculo escrito pelo
+teste; não são calculadas com o mesmo parser que está sendo verificado. Cada caso recebe uma
+implementação nova da factory. Os tipos, monitor e limites continuam definidos em `contracts/`.
+
+`tests/test_interpretacao.py` demonstra esse consumo com o fake publicado e outro formato
+inteiramente fictício. Também comprova a reprovação, pelo executor compartilhado, de campo
+alterado, erro encadeado, tentativa de efeito e tempo persistentemente acima do teto. Os efeitos
+são simulados por eventos de auditoria, sem abrir arquivo, socket ou subprocesso; o teste de
+lentidão usa relógio determinístico, sem espera real.
+
+Essa suíte demonstra a integração do kit e as amostras exercitadas. Ela não comprova pureza
+absoluta, não interrompe parser travado nem libera X0.4, R3, o `bootstrap/` ou a sandbox. As
+brechas e a política de medição do monitor estão documentadas em
+`contracts/fakes/interpretacao.py`; o conector real ainda precisa fornecer e passar suas amostras.
+
 ## Fixtures HTTP sem rede
 
 CasseteHTTP.registrar(...) captura a resposta recebida em sandbox e sanitiza credenciais, chaves de

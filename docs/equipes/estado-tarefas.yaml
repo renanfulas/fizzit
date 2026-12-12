@@ -96,6 +96,12 @@ tarefas:
     evidencias:
       - "PR #19 integrado (merge f71c276): redação de PAN no cassete e correção de sig"
       - "docs/equipes/divisao-por-fase.md: X0.3a integrada no PR #19"
+  X0.3:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #7 integrado em 826dfc2: kit de testes de contrato sem rede contra TransporteFalso e implementação inválida"
+      - "connectors/_testing/tests/test_channel_contract.py: executor aplica os mesmos casos ao fake e reprova implementação que ignora a janela; evolução X0.3b permanece bloqueada por #74 e R3 não está concluída"
   X0.5:
     estado: concluida
     equipe: codex

@@ -65,9 +65,15 @@ Um conector de canal (`connectors/whatsapp/`, `connectors/site/`, `connectors/in
 - Link para dados pessoais exige sessão autenticada e crachá revalidado antes de consumir token
   e exibir conteúdo (ADR-92). Preview/GET não consome; consumo é ação autenticada. Tokens e URLs
   assinadas são redigidos em logs, traces e métricas; não há promessa de impedir cópia no aparelho.
-- Espelho de atendimento usa `HumanInbox` se a ADR-01 for aceita; transporte externo continua
-  usando `ChannelTransport`. X0.4 espera contrato, exemplo e fake da opção decidida, publicados pela
-  equipe Claude. Não enviar resposta ao consumidor duas vezes, uma pelo espelho e outra pelo canal.
+- A ADR-96 recusou a ADR-01: Chatwoot é o transporte por `ChannelTransport`, sem espelho paralelo
+  nem `HumanInbox`. X0.4 espera R3 e as demais dependências do cartão; o kit original X0.3 concluído
+  não encerra a evolução X0.3b nem o gate R3.
+- Interpretador de canal usa `InterpretadorDeEvento`/`MensagemRecebida` publicados em `contracts/`.
+  Seu teste consome `casos_de_contrato` e `AmostrasDoProvedor` de `contracts.fakes.interpretacao`
+  pelo executor `connectors/_testing/`, sem duplicar monitor/limites. As amostras do conector são
+  sintéticas, com oráculo independente. O monitor detecta os efeitos observáveis documentados e
+  mede tempo após o retorno; não interrompe loop nem prova ausência de todo I/O. Verificar os
+  limites no contrato antes de interpretar o resultado. X0.4 e a ligação do core têm gates próprios.
 - Remoção de membro no inbox (ADR-56) é operação durável, confirmada no destino e reconciliada após falha;
   revogação do core não prova revogação no provedor. A janela de propagação tem limite, métrica e
   alerta. Garantia de corte imediato exige acesso remoto atravessando barreira de autorização própria.
