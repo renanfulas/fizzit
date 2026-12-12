@@ -67,6 +67,17 @@ tarefas:
     equipe: claude
     evidencias:
       - "PR #36 integrado em 49a900b7: contrato de rotas v1 (contracts/rotas.py, 62955e8)"
+  C0.6:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #71 integrado em b970fc7: ingress durável, worker por conversa e controle bot/humano; os 12 testes de aceite do cartão passam contra Postgres real, com aprovação do revisor-seguranca"
+      - "PRs #80 (core usa o contrato do interpretador), #84 (gate #78 e #81, parte de código da #67) e #87 (ADR-100: quarentena do corpo recusado na conta, id_externo interna) integrados; nada ligado no bootstrap/: a ligação da rota e dos workers é a C0.9 e depende das pendências da issue #88 (B1 e B4 no mínimo), #46 e #70"
+  C0.17:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #31 integrado em ee7a3588: tabela IIN de comprimento por bandeira na redação de cartão (contracts/privacidade.py), adotada na ADR-95"
   X0.1:
     estado: concluida
     equipe: codex
