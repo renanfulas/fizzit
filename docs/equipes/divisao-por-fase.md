@@ -243,6 +243,19 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   entregues depois do commit (reserva curta, coletor sem transação, confirmação curta, reentrega
   com o mesmo id). A `api` de `core/efeitos` serve a outros módulos; ligar o `alertar` do
   `Turnos` e os alertas da entrada a ela fica com a tarefa de ligação no `bootstrap/`.
+- **ADR-100 implementada na branch `claude/f0-adr100-impl`, escolhas (1)(a) e (2)(a), aguardando
+  revisão de segurança e merge:** (1) a mensagem que a interpretação recusa vira item da
+  quarentena na própria conta (`motivo` `interpretacao`, chave e índice cego da conta, backlog,
+  taxa e retenção da conta fora do orçamento da célula, alerta durável `interpretacao` e
+  `descarte` por `registrar_alerta`), com 200 só depois do commit da cópia e 429 ou 503 quando ela
+  não persiste; migration `202612111010_claude_entrada_quarentena_da_conta.sql` (coluna `motivo` e
+  `CHECK` que amarra a conta ao motivo). (2) `core.efeitos_operacao.id_externo` passa a `interna`
+  (`202612111000_claude_efeitos_id_externo_interna.sql`) e o id com forma de telefone segue o
+  caminho do id fora do contrato, sem reenvio. Fecha o #67 e o A1 do #69. Nada ligado no
+  `bootstrap/`; ao ligar: `limites_da_conta` da configuração de cada conta, job de
+  `descartar_vencidas_da_conta`, entrega dos alertas do módulo `entrada`, leitura auditada (#46) e
+  o pedido à equipe Codex de exigir no kit do conector (X0.4) id externo opaco curto, sem WAMID e
+  sem forma de telefone.
 
 ### Prompts de partida
 

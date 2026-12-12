@@ -114,13 +114,17 @@ nunca responde preço nem disponibilidade; o `agente` só lê.
   (ADR-98, issue #54). `Recusada` tem `ack=False` e nada persiste: nunca 200 para entrada não
   persistida; o interpretador do conector é a porta `contracts.interpretacao` (v1), chamada sempre
   por `blindar` (o core não confia no conector) e medida contra `TEMPO_LIMITE_DO_INTERPRETADOR`;
-  falha dele é `Recusada("interpretacao")` com alerta, sem cadeia de exceção com o corpo, e do erro
-  só `resumo_para_log` pode ir a log (A1 e A4 do #69). Quarentena: corpo só pela
+  falha dele dá alerta, sem cadeia de exceção com o corpo, e do erro só `resumo_para_log` pode ir
+  a log (A1 e A4 do #69). Na borda, a mensagem que ele recusa vira item da quarentena **na própria
+  conta** (`motivo` `interpretacao`, chave e índice cego da conta, backlog, taxa e retenção da conta
+  fora do orçamento da célula, alerta durável por `registrar_alerta`) com 200 só depois do commit;
+  se a cópia não persiste, 429 ou 503, nunca 200 (ADR-100); no reprocesso, `Recusada
+  ("interpretacao")` e a cópia fica. Quarentena sem conta: corpo só pela
   `CifraDaQuarentena`, backlog por origem e por célula, `expira_em`, descarte sem conteúdo; item
   vencido não lista nem reprocessa; a cópia só sai depois que a admissão do reprocesso confirmou. A
   `Entrada` recebe só a porta de consulta das rotas (objeto que também cadastra vínculos levanta
   `TypeError`). Nada loga: alertas só por `drenar_alertas()`, agregados, sem corpo, credencial nem id
-  de evento.
+  de evento, e os duráveis da quarentena da conta por `core.efeitos.api.registrar_alerta`.
 - Mídia: envelope e tarefa de captura na mesma transação curta, sem download; captura prioritária
   com prazo, cotas, idempotência e cifra por conta; o turno espera até o limite e tem alternativa. Comprovante
   do cliente nunca muda estado de pagamento (ADR-14, ADR-55).
