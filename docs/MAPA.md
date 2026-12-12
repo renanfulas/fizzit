@@ -88,7 +88,7 @@ do registro no gerador pelo integrador. Os
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 35 | `AGENTS.md` |
-| `core/` | claude | 116 | `AGENTS.md` |
+| `core/` | claude | 120 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 2 | — |
 | `cli/` | claude | 1 | — |
@@ -142,6 +142,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612101430_claude_entrada_envelope_falhas.sql`
 - `migrations/core/202612111000_claude_efeitos_id_externo_interna.sql`
 - `migrations/core/202612111010_claude_entrada_quarentena_da_conta.sql`
+- `migrations/core/202612121000_claude_entrada_resumo_com_chave.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões
