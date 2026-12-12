@@ -85,9 +85,9 @@ de verificação e avance apenas na preparação que não dependa dele.
 5. Todo PR da equipe Claude que mude `contracts/` passa pelo `revisor_cruzado`.
 6. Cada entrega atualiza os docs no mesmo PR (seção "Documentação viva" do `AGENTS.md`):
    `docs/MAPA.md` e o guia regenerados, `README.md` do conector ou do pack, `CHANGELOG.md` do pack,
-   e `check_docs.py` verde. Desde a R2, a ADR-87 está cumprida: o CI roda a suíte inteira e os
-   workflows de docs e de donos de pasta estão ativos. Rode `pytest` normalmente antes do PR; não
-   é necessário definir `FIZZIT_RODAR_ADIADOS`.
+   e `check_docs.py` verde. Desde a R2, a ADR-87 está cumprida e a lista de testes adiados está
+   vazia: o CI roda a suíte inteira, com os workflows de docs e de donos de pasta ativos. Rode
+   `pytest` normalmente antes do PR; testes com marcador `banco` precisam de Postgres real.
 7. Cada entrega termina com o bloco de passagem do `AGENTS.md` e um registro no issue de sincronia.
    Ao fim de cada onda, junte as linhas "Ajuste de prompt sugerido" e proponha a mudança no prompt
    ou no guia num PR pequeno.
