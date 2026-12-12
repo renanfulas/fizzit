@@ -64,7 +64,7 @@ from core.efeitos.dominio.modelos import (
     Tentativa,
     TipoDeDesfecho,
     codigo_seguro,
-    contem_wamid,
+    id_externo_fora_do_contrato,
     id_externo_valido,
 )
 from core.efeitos.infra import alertas as alertas_duraveis
@@ -563,11 +563,13 @@ class Despachante:
             )
         except Exception:  # noqa: BLE001 - qualquer outra falha é resultado desconhecido
             return Desfecho(tipo=TipoDeDesfecho.DESCONHECIDO)
-        fora_do_contrato = contem_wamid(id_externo)
+        fora_do_contrato = id_externo_fora_do_contrato(id_externo)
         valido = None if fora_do_contrato else id_externo_valido(id_externo)
-        del id_externo  # recusado (WAMID real, issue #67), o valor não fica no quadro
+        # Recusado (WAMID real, issue #67, ou forma de telefone, ADR-100): o valor sai do quadro.
+        del id_externo
         if fora_do_contrato:
-            # O transporte confirmou o envio, mas devolveu um WAMID (ADR-98): o efeito saiu e
+            # O transporte confirmou o envio, mas devolveu um WAMID (ADR-98) ou um id com forma de
+            # telefone (ADR-100; inclusive o falso positivo do id numérico longo): o efeito saiu e
             # não se repete. Tratar como desconhecido abriria reenvio se a leitura dissesse
             # `NAO_EFETIVADO` depois da carência (critério 4). Fica `aceita` sem o id, com alerta.
             return Desfecho(tipo=TipoDeDesfecho.ACEITO, id_fora_do_contrato=True)
@@ -586,7 +588,8 @@ class Despachante:
             return Desfecho(tipo=TipoDeDesfecho.INDETERMINADO)
         if lido.situacao is Reconciliacao.EFETIVADO:
             # Efetivado vale mesmo sem id utilizável: o efeito saiu e não se repete. Um WAMID
-            # real lido aqui é descartado (issue #67): `aceita` fica sem `id_externo`.
+            # real (issue #67) ou forma de telefone (ADR-100) lido aqui é descartado: `aceita`
+            # fica sem `id_externo`.
             return Desfecho(
                 tipo=TipoDeDesfecho.EFETIVADO,
                 id_externo=id_externo_valido(lido.id_externo),
@@ -668,7 +671,7 @@ class Despachante:
     def _alertar_id_fora(
         self, desfecho: Desfecho, conta: str, linha: Any, alertas: list[Alerta]
     ) -> None:
-        # Só o fato, nunca o valor: o id com WAMID já foi descartado no `Desfecho` (issue #67).
+        # Só o fato, nunca o valor: o id fora do contrato já foi descartado no `Desfecho`.
         if desfecho.id_fora_do_contrato is True:
             alertas.append(self._alerta(MotivoDoAlerta.ID_EXTERNO_FORA_DO_CONTRATO, conta, linha))
 

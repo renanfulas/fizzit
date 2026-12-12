@@ -90,7 +90,8 @@ _CODIGOS_DE_RECUSA: dict[MotivoDeRecusa, int] = {
     "tamanho": 413,
     "invalida": 400,
     "nao_autenticada": 401,
-    # Mensagem venenosa: o interpretador do conector não leu o corpo autenticado (A1).
+    # O interpretador falhou no reprocesso de um item da quarentena (a cópia fica). Na borda, a
+    # mensagem venenosa vira item na quarentena da conta e recebe 200 (ADR-100).
     "interpretacao": 422,
     # Excesso da origem: a origem tenta de novo mais tarde.
     "taxa_origem": 429,
@@ -98,6 +99,12 @@ _CODIGOS_DE_RECUSA: dict[MotivoDeRecusa, int] = {
     # Excesso da célula: sobrecarga do serviço.
     "taxa_celula": 503,
     "backlog_celula": 503,
+    # A cópia da mensagem venenosa não persistiu na quarentena da conta (ADR-100): nunca 200.
+    "taxa_namespace": 429,
+    "taxa_conta": 429,
+    "backlog_namespace": 429,
+    "backlog_conta": 503,
+    "quarentena_indisponivel": 503,
 }
 
 

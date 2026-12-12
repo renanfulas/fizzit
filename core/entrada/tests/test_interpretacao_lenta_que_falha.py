@@ -1,8 +1,8 @@
 """Interpretação lenta que falha também alerta `interpretacao_lenta` (issue #81, A4 do #69).
 
 A `MensagemInvalida` do contrato não leva a duração. As `Envelopes` medem a chamada num `finally`
-e anotam a duração em `evento.medida`, que a `Entrada` lê depois de converter o erro em
-`Recusada("interpretacao")`. Um corpo hostil que faz o conector gastar entre
+e anotam a duração em `evento.medida`, que a `Entrada` lê depois de tratar o erro (na borda, a
+mensagem vai para a quarentena da conta, ADR-100). Um corpo hostil que faz o conector gastar entre
 `TEMPO_LIMITE_DO_INTERPRETADOR` (100 ms) e o teto da entrega (500 ms) e depois falhar gera os dois
 alertas, sem corpo, sem `resumo_para_log` e sem id; a exceção segue exata, sem cadeia.
 
@@ -81,8 +81,8 @@ def test_lenta_e_falha_alerta_interpretacao_e_lentidao(
     lenta = contrato.TEMPO_LIMITE_DO_INTERPRETADOR.total_seconds() * 3  # 300 ms, abaixo do teto
     ingress = _montar(chaves, lenta)
     resposta = receber(banco_ingress, ingress, requisicao("evento-lenta-0001", MARCADOR.encode()))
-    assert resposta.resultado == api.Recusada("interpretacao")
-    assert resposta.status == 422
+    assert resposta.resultado == api.EmQuarentena(motivo="interpretacao")
+    assert resposta.status == 200
     alertas = ingress.entrada.drenar_alertas()
     assert {(a.motivo, a.origem): a.quantidade for a in alertas} == {
         ("interpretacao", ORIGEM_A): 1,
@@ -102,7 +102,7 @@ def test_rapida_e_falha_so_alerta_interpretacao(
     rapida = contrato.TEMPO_LIMITE_DO_INTERPRETADOR.total_seconds()  # no limite não é lenta
     ingress = _montar(chaves, rapida)
     resposta = receber(banco_ingress, ingress, requisicao("evento-rapida-0001", MARCADOR.encode()))
-    assert resposta.resultado == api.Recusada("interpretacao")
+    assert resposta.resultado == api.EmQuarentena(motivo="interpretacao")
     assert _alertas(ingress) == {("interpretacao", ORIGEM_A): 1}
 
 

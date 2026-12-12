@@ -88,8 +88,9 @@ class MotivoDoAlerta(StrEnum):
     RECUSAS_ESGOTADAS = "recusas_esgotadas"
     CHAVE_INDISPONIVEL = "chave_indisponivel"  # da conta, sem operação
     CONFERENTE_INDISPONIVEL = "conferente_indisponivel"
-    # O transporte devolveu id com WAMID real (issue #67, ADR-98): o efeito saiu e a operação fica
-    # `aceita` sem `id_externo`; o alerta não traz o valor.
+    # O transporte devolveu id com WAMID real (issue #67, ADR-98) ou com forma de telefone
+    # (ADR-100): o efeito saiu e a operação fica `aceita` sem `id_externo`; o alerta não traz o
+    # valor.
     ID_EXTERNO_FORA_DO_CONTRATO = "id_externo_fora_do_contrato"
     # Linha gravada com motivo fora deste catálogo (motivo renomeado num deploy, linha antiga):
     # entregue assim, sem derrubar a entrega das outras.
@@ -281,16 +282,18 @@ class Efeito:
 
 @dataclass(frozen=True)
 class Reconciliado:
-    """Leitura do provedor. `id_externo` fora do contrato (inclusive WAMID real, issue #67) vira
-    `None` já na construção: o valor não fica no objeto. `id_fora_do_contrato` marca que veio um
-    WAMID (calculado, não recebido)."""
+    """Leitura do provedor. `id_externo` fora do contrato (WAMID real, issue #67, ou forma de
+    telefone, ADR-100) vira `None` já na construção: o valor não fica no objeto.
+    `id_fora_do_contrato` marca que veio um desses (calculado, não recebido)."""
 
     situacao: Reconciliacao
     id_externo: str | None = field(default=None, repr=False)
     id_fora_do_contrato: bool = field(default=False, init=False)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "id_fora_do_contrato", contem_wamid(self.id_externo))
+        object.__setattr__(
+            self, "id_fora_do_contrato", id_externo_fora_do_contrato(self.id_externo)
+        )
         object.__setattr__(self, "id_externo", id_externo_valido(self.id_externo))
 
 
@@ -364,9 +367,10 @@ class Tentativa:
 class Desfecho:
     """Resultado da rede, reduzido a tipo e código curto; nunca a mensagem do provedor.
 
-    `id_externo` fora do contrato (inclusive WAMID real, issue #67) vira `None` na construção.
-    `id_fora_do_contrato` diz que o provedor devolveu um WAMID: o efeito saiu, o id não se guarda
-    e sai o alerta `id_externo_fora_do_contrato`. Também é ligado se `id_externo` trouxer WAMID.
+    `id_externo` fora do contrato (WAMID real, issue #67, ou forma de telefone, ADR-100) vira
+    `None` na construção. `id_fora_do_contrato` diz que o provedor devolveu um desses: o efeito
+    saiu, o id não se guarda e sai o alerta `id_externo_fora_do_contrato`. Também é ligado se
+    `id_externo` trouxer um deles.
     """
 
     tipo: TipoDeDesfecho
@@ -376,7 +380,7 @@ class Desfecho:
     id_fora_do_contrato: bool = False
 
     def __post_init__(self) -> None:
-        if contem_wamid(self.id_externo):
+        if id_externo_fora_do_contrato(self.id_externo):
             object.__setattr__(self, "id_fora_do_contrato", True)
         object.__setattr__(self, "id_fora_do_contrato", self.id_fora_do_contrato is True)
         object.__setattr__(self, "id_externo", id_externo_valido(self.id_externo))
@@ -457,16 +461,50 @@ def contem_wamid(valor: object) -> bool:
     return type(valor) is str and tem_forma_de_wamid(valor)
 
 
+FORMA_DE_TELEFONE = re.compile(r"\s*\+?\d{10,15}\s*")
+"""Forma de telefone que `id_externo` recusa (ADR-100, item 2): o texto **inteiro**, com espaço
+nas pontas tolerado, é um `+` opcional e de 10 a 15 dígitos (`^\\+?\\d{10,15}$` da decisão,
+aplicado por `fullmatch`; `\\d` também aceita dígito Unicode, o que só recusa mais). Falso
+positivo conhecido: id numérico do transporte com 10 dígitos ou mais (o id de mensagem do
+Chatwoot passa disso acima de 999.999.999) perde a correlação de status e sai com o alerta
+`id_externo_fora_do_contrato`.
+Risco que sobra: telefone com separador ou embutido em outro formato (base64 sem `wamid.`) não
+casa; o contrato do transporte e o kit do conector (X0.4) exigem id opaco curto sem forma de
+telefone."""
+
+
+def tem_forma_de_telefone(valor: str) -> bool:
+    """O texto inteiro tem forma de telefone? Só a resposta; o valor nunca vai a exceção nem log."""
+    return FORMA_DE_TELEFONE.fullmatch(valor) is not None
+
+
+def id_externo_fora_do_contrato(valor: object) -> bool:
+    """`valor` é texto que o contrato do id externo recusa por poder trazer dado pessoal?
+
+    Verdadeiro para texto com WAMID real (issue #67, ADR-98) ou com forma de telefone (ADR-100,
+    item 2), de qualquer tamanho. O despachante trata os dois do mesmo jeito: o efeito saiu,
+    a operação fica `aceita` sem `id_externo` e sai o alerta `id_externo_fora_do_contrato`, nunca
+    resultado desconhecido nem reenvio. Só a resposta; o valor não é citado.
+    """
+    if type(valor) is not str:
+        return False
+    if len(valor) <= MAXIMO_ID_EXTERNO and tem_forma_de_telefone(valor):
+        return True
+    return tem_forma_de_wamid(valor)
+
+
 def id_externo_valido(valor: object) -> str | None:
     """O id externo utilizável, ou `None`.
 
-    `None` para o que não é texto de 1 a `MAXIMO_ID_EXTERNO` caracteres e para o que contém um
-    WAMID real (issue #67): o recibo do transporte carrega o id dele (o do Chatwoot, ADR-96),
-    nunca o WAMID, que embute o telefone (ADR-98, item 5). Recusado, o valor não é guardado,
-    devolvido, logado nem citado em exceção; quem chama trata como id ausente.
+    `None` para o que não é texto de 1 a `MAXIMO_ID_EXTERNO` caracteres e para o que está fora do
+    contrato (`id_externo_fora_do_contrato`: WAMID real, issue #67, ou forma de telefone,
+    ADR-100): o recibo do transporte carrega o id opaco dele (o do Chatwoot, ADR-96), nunca o
+    WAMID, que embute o telefone (ADR-98, item 5), nem um telefone. Por isso a coluna
+    `core.efeitos_operacao.id_externo` tem classe `interna` (ADR-100). Recusado, o valor não é
+    guardado, devolvido, logado nem citado em exceção; quem chama trata como id ausente.
     """
     if type(valor) is not str or not 1 <= len(valor) <= MAXIMO_ID_EXTERNO:
         return None
-    if tem_forma_de_wamid(valor):
+    if id_externo_fora_do_contrato(valor):
         return None
     return valor

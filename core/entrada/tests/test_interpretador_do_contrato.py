@@ -3,8 +3,9 @@
 - A `api` reexporta a porta, a mensagem, o erro e as constantes do contrato, sem cópia própria.
 - O core aplica `blindar` ao interpretador recebido, sem confiar que o conector o fez: um
   interpretador **cru** que levanta `ValidationError` do Pydantic ou `RuntimeError` com o corpo
-  vira `MensagemInvalida` do contrato sem cadeia, e a borda responde `Recusada("interpretacao")`
-  (422), nada gravado, alerta agregado sem corpo. `MemoryError` passa, sem o corpo.
+  vira `MensagemInvalida` do contrato sem cadeia; na borda, nenhum evento nem envelope, a cópia
+  fica cifrada na quarentena da conta com 200 depois do commit (ADR-100) e sai o alerta agregado
+  sem corpo. `MemoryError` passa, sem o corpo.
 - A chamada ao interpretador é medida contra `TEMPO_LIMITE_DO_INTERPRETADOR` e, acima dele, sai o
   alerta `interpretacao_lenta`, mesmo com a entrega inteira abaixo do teto da `Entrada`.
 - O fake publicado (`contracts.fakes.interpretacao.InterpretadorFalso`) passa pela borda inteira.
@@ -174,12 +175,15 @@ def test_core_blinda_interpretador_cru_sem_cadeia_com_o_corpo(
     assert resumo in ("MensagemInvalida:corpo", "MensagemInvalida:-")
     assert "CRU" not in resumo
 
-    # Pela borda: 422, nada gravado e o alerta agregado sem corpo nem id.
+    # Pela borda: nenhum evento nem envelope; a cópia cifrada na quarentena da conta (ADR-100)
+    # e o alerta agregado sem corpo nem id.
     resposta = receber(banco_ingress, ingress, requisicao("evento-cru-0001", MARCADOR.encode()))
-    assert resposta.resultado == api.Recusada("interpretacao")
-    assert resposta.status == 422
+    assert resposta.resultado == api.EmQuarentena(motivo="interpretacao")
+    assert resposta.status == 200
     assert contar(engine_admin, "entrada_evento") == 0
     assert contar(engine_admin, "entrada_envelope") == 0
+    assert contar(engine_admin, "entrada_quarentena") == 1
+    assert all("CRU-0001" not in linha for linha in linhas(engine_admin, "entrada_"))
     alertas = _alertas(ingress)
     assert alertas == {("interpretacao", ORIGEM_A): 1}
     assert "CRU" not in repr(alertas) and "evento-cru" not in repr(alertas)
@@ -297,7 +301,7 @@ def test_fake_do_contrato_pela_borda(
         api.Admitida,
     )
     recusa = receber(banco_ingress, ingress, requisicao("evento-fake-3", invalido))
-    assert recusa.resultado == api.Recusada("interpretacao") and recusa.status == 422
+    assert recusa.resultado == api.EmQuarentena(motivo="interpretacao") and recusa.status == 200
     assert fake.chamadas == 3
     [envelope] = pendentes(banco_ingress, chaves, A)
     assert envelope.texto == "Cliente Teste"

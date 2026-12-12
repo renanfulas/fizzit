@@ -280,12 +280,14 @@ def test_nenhuma_excecao_da_cadeia_carrega_o_corpo(
 
 
 @pytest.mark.banco
-def test_corpo_venenoso_repetido_alerta_e_nao_fica_em_loop_silencioso(
+def test_corpo_venenoso_repetido_fica_uma_vez_na_quarentena_da_conta_e_alerta(
     banco_ingress: Engine, engine_admin: Engine, chaves: dict[str, Any]
 ) -> None:
-    """Achado A1 do #69: cada repetição da mensagem venenosa recebe erro sem 200, nada fica
-    gravado e sai o alerta `interpretacao`; a cota da origem contém as repetições (429), e
-    outra origem segue admitindo. Depois da janela, mensagem boa da mesma origem entra."""
+    """Achado A1 do #69 e ADR-100: a mensagem venenosa vira um item da quarentena da própria
+    conta e recebe 200 só depois do commit da cópia; cada repetição reinterpreta, sai o alerta
+    `interpretacao` e dá `Duplicada`, sem item novo, evento nem envelope. A cota da origem
+    contém as repetições (429), e outra origem segue admitindo. Depois da janela, mensagem boa
+    da mesma origem entra."""
     ingress = montar(chaves, taxa_por_origem=3)
     venenoso = _Venenoso("runtime")
     bom = InterpretadorFalso()
@@ -299,14 +301,19 @@ def test_corpo_venenoso_repetido_alerta_e_nao_fica_em_loop_silencioso(
     _com_interpretador(ingress, chaves, _PorOrigem())
     veneno = requisicao("evento-veneno-0001", b"MARCADOR-VENENO-0001")
     respostas = [receber(banco_ingress, ingress, veneno) for _ in range(5)]
-    assert [r.resultado for r in respostas] == [Recusada("interpretacao")] * 3 + [
-        Recusada("taxa_origem")
-    ] * 2
-    assert all(r.status != 200 for r in respostas)
-    assert [r.status for r in respostas] == [422, 422, 422, 429, 429]
+    assert [r.resultado for r in respostas] == [
+        EmQuarentena(motivo="interpretacao"),
+        Duplicada(),
+        Duplicada(),
+        Recusada("taxa_origem"),
+        Recusada("taxa_origem"),
+    ]
+    assert [r.status for r in respostas] == [200, 200, 200, 429, 429]
     assert venenoso.chamadas == 3, "a cota da origem não conteve a repetição"
     assert contar(engine_admin, "entrada_evento") == 0
     assert contar(engine_admin, "entrada_envelope") == 0
+    assert contar(engine_admin, "entrada_quarentena") == 1
+    assert all("VENENO" not in linha for linha in linhas(engine_admin, "entrada_"))
 
     alertas = _alertas(ingress)
     assert alertas[("interpretacao", ORIGEM_A)] == 3

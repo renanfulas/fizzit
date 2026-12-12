@@ -2,7 +2,8 @@
 
 Camada 5 do core (ADR-78): admissão de webhooks antes da conta, com limites, autenticação da
 origem, deduplicação, roteamento pela cópia local dos vínculos e quarentena cifrada (ADR-57,
-ADR-59, ADR-71, ADR-97). Regras gerais em [`core/AGENTS.md`](../AGENTS.md); cifra e sessão em
+ADR-59, ADR-71, ADR-97), inclusive a quarentena na própria conta da mensagem que a interpretação
+recusa (ADR-100). Regras gerais em [`core/AGENTS.md`](../AGENTS.md); cifra e sessão em
 [`core/base/README.md`](../base/README.md). A C0.6 acrescenta o envelope da conta, a fila do turno,
 a tarefa de captura de mídia e o código HTTP da resposta (seção "Envelope e fila do turno"); o
 worker do turno está em [`core/conversas`](../conversas/README.md).
@@ -32,6 +33,10 @@ worker do turno está em [`core/conversas`](../conversas/README.md).
    - conta desconhecida: trava consultiva da quarentena, deduplicação, backlog por origem e por
      célula (`Recusada("backlog_origem" | "backlog_celula")`, devolvendo a cota), e grava o corpo
      cifrado pela `CifraDaQuarentena` com `expira_em = recebido_em + retencao`.
+   - rota conhecida e interpretador que recusa o corpo: o registro do evento é desfeito e a
+     mensagem vira item da quarentena **na própria conta** (`EmQuarentena(motivo=
+     "interpretacao")`, ver "Mensagem venenosa e interpretador lento" e "Quarentena de
+     interpretação na conta").
 3. Só `Admitida`, `Duplicada` e `EmQuarentena` têm `ack=True`; o `bootstrap/` responde 200 só
    depois do commit. `Recusada` tem `ack=False`: nada persistiu e a resposta é o erro do contrato,
    nunca 200 (ADR-71).
@@ -44,10 +49,13 @@ O `bootstrap/` monta `Envelopes(chaves=..., interpretador=...)` e passa `envelop
 `Preparado` e **só depois do commit** responde `codigo_http(resultado)`. Se o commit falhar, nada do
 envelope nem da deduplicação fica, e a repetição do provedor é admitida de novo.
 
-`codigo_http`: `Admitida`, `Duplicada` e `EmQuarentena` dão 200; `Recusada` nunca dá 200:
-`tamanho` 413, `invalida` 400, `nao_autenticada` 401, `interpretacao` 422 (mensagem venenosa),
+`codigo_http`: `Admitida`, `Duplicada` e `EmQuarentena` (inclusive `motivo="interpretacao"`) dão
+200; `Recusada` nunca dá 200: `tamanho` 413, `invalida` 400, `nao_autenticada` 401,
+`interpretacao` 422 (só no reprocesso de um item que segue venenoso: a cópia fica),
 `taxa_origem` e `backlog_origem` 429 (a origem tenta de novo), `taxa_celula` e `backlog_celula`
-503 (sobrecarga do serviço). Outro objeto levanta `TypeError`.
+503 (sobrecarga do serviço) e, quando a cópia da mensagem venenosa não persiste na quarentena da
+conta (ADR-100), `taxa_namespace`, `taxa_conta` e `backlog_namespace` 429, `backlog_conta` e
+`quarentena_indisponivel` 503. Outro objeto levanta `TypeError`.
 
 `entregar(tx, evento)`, chamado pela `Entrada` depois da deduplicação:
 
@@ -159,24 +167,33 @@ deduplicação é `UNIQUE (tenant_id, namespace, id_evento_indice)` e nada do id
   alertas são agregados sem id. O teste de que o **conector** não leva o WAMID a log nem a trace
   segue no gate do #46.
 
-## Mensagem venenosa e interpretador lento (achados A1 e A4 do #69)
+## Mensagem venenosa e interpretador lento (achados A1 e A4 do #69; ADR-100)
 
 Na `Entrada._admitir`, o registro do evento e o `entregar` rodam num ponto de salvamento
 (`core.base.api.ponto_de_salvamento`, ADR-99). Se o interpretador falha (`MensagemInvalida`
-genérica, ver acima), só o bloco é desfeito e o resultado é `Recusada("interpretacao")`: nada
-persiste, o provedor recebe 422 (nunca 200) e sai o alerta agregado `interpretacao` por origem,
-sem corpo nem id. A cota da origem consumida **não** é devolvida: cada repetição do provedor conta
-contra ela, então a mensagem venenosa não vira loop silencioso (alerta a cada tentativa) e acaba
-recusada por `taxa_origem` na janela; a origem volta a admitir na janela seguinte.
+genérica, ver acima), só o bloco é desfeito: nenhum evento nem envelope fica, e sai o alerta
+agregado `interpretacao` por origem, sem corpo nem id, sempre em memória (fora da transação, que
+pode ser desfeita). A cota da origem consumida **não** é devolvida: cada repetição do provedor
+reinterpreta o corpo e conta contra ela até o 200, então a repetição se contém em `taxa_origem`.
 
-**Escolha e alternativa (decisão a registrar em ADR pelo integrador):** escolhida a opção mais
-simples que respeita a ADR-71 (entrada inválida é rejeitada, sem 200 fictício, com alerta
-agregado). Custo: a mensagem venenosa não tem destino durável (se o provedor desiste de repetir,
-ela se perde, com alerta), e uma enxurrada dela consome a cota da origem e atrasa as mensagens
-boas da mesma origem (que recebem 429 e são repetidas). Alternativa não implementada: gravar o
-corpo como envelope **ilegível** cifrado com a chave da conta, responder 200 e alertar, com
-reprocesso pelo operador depois de corrigir o conector; pede tabela ou estado novo, retenção e
-leitura auditada, e é decisão de produto (o que o operador faz com a mensagem).
+Daí em diante (ADR-100, item 1(a), escolha de quem orienta o projeto):
+
+- **Na borda**, a mensagem vira item da quarentena na própria conta (seção "Quarentena de
+  interpretação na conta"): `EmQuarentena(motivo="interpretacao")`, e o `bootstrap/` responde 200
+  **só depois do commit** da cópia (ADR-02, ADR-71: entrada autenticada, dentro dos limites e não
+  interpretável não é "entrada inválida"; persiste e recebe ACK). Repetição do mesmo evento dá
+  `Duplicada` (200), sem item novo.
+- **Se a cópia não persiste** (taxa ou backlog da conta ou do namespace, limites da conta
+  ausentes, erro do banco), nada fica, nem o alerta durável, que seria desfeito com a cópia: a
+  resposta é `Recusada` com 429 ou 503, nunca 200, e sai o alerta agregado `interpretacao` mais o
+  do motivo da recusa (`backlog_conta` quando o backlog está cheio, por exemplo), sem corpo nem id.
+- **No reprocesso** de um item (`preparado.quarentena_id` presente), a falha dá
+  `Recusada("interpretacao")` e nada mais é gravado: a cópia que está na quarentena fica (#78).
+
+Testes: `tests/test_quarentena_da_conta.py`; os testes da borda que esperavam
+`Recusada("interpretacao")` com 422 (`test_envelope_bordas.py`, `test_gate_entrada.py`,
+`test_interpretacao_lenta_que_falha.py`, `test_interpretador_do_contrato.py`) passaram a esperar
+`EmQuarentena(motivo="interpretacao")` com 200, sem evento nem envelope e com a cópia cifrada.
 
 Interpretador lento: as `Envelopes` medem só a chamada ao interpretador (`time.perf_counter`) num
 `try`/`finally` e `entregar` devolve a duração; acima de `TEMPO_LIMITE_DO_INTERPRETADOR` (100 ms, do
@@ -217,8 +234,17 @@ nos anteriores à autenticação. O motivo `quarentena` sinaliza cliente sem res
 `descarte`, item vencido; `colisao`, mesmo `(namespace, id_evento)` com conteúdo diferente;
 `conteudo_divergente`, cifrado da quarentena que não abre (`CifraIlegivel`) ou não é da linha
 (`ConteudoDivergente`) no reprocesso, ou id do evento da quarentena que não abre na listagem e
-no descarte; `interpretacao`, mensagem venenosa (cliente sem resposta, critério 6);
-`interpretacao_lenta`, entrega acima do teto. O dicionário de alertas guarda até 1024 chaves; o excedente agrega sem
+no descarte; `interpretacao`, mensagem venenosa (cliente sem resposta, critério 6), tenha a cópia
+persistido ou não; `taxa_namespace`, `taxa_conta`, `backlog_namespace`, `backlog_conta` e
+`quarentena_indisponivel`, a cópia da mensagem venenosa que não persistiu (ADR-100);
+`interpretacao_lenta`, entrega acima do teto.
+
+Alertas **duráveis** (só da quarentena da conta, ADR-100): `core.efeitos.api.registrar_alerta`
+na transação da conta, módulo `entrada` (`MODULO_DO_ALERTA`), motivo do catálogo
+`MotivoDoAlertaDuravel` (`interpretacao` ao gravar o item, `descarte` ao descartá-lo), referência
+ao id do item, sem corpo nem id do evento. Desfeita a transação, o alerta some com o item; a
+entrega (reservar, entregar sem transação, confirmar, filtrando por `modulo="entrada"`) é a do
+`core/efeitos/README.md` e fica para a ligação no `bootstrap/`. O dicionário de alertas guarda até 1024 chaves; o excedente agrega sem
 origem.
 
 ## Quarentena (ADR-57, ADR-97)
@@ -265,13 +291,50 @@ origem.
   conta_da_quarentena(celula))`); chave de outra conta levanta `ChaveDeOutraConta`. O corpo
   decifrado segue para `entregar`, que recifra com a chave da conta (C0.6).
 
+## Quarentena de interpretação na conta (ADR-100, item 1(a))
+
+Código em `servicos/quarentena_da_conta.py` (`QuarentenaDaConta`), montada e chamada pela
+`Entrada`. O item `interpretacao` **não é** a quarentena da ADR-57 (já tem conta): só reaproveita
+a tabela `core.entrada_quarentena`, a deduplicação, o backlog, o prazo, o descarte sem conteúdo e
+o reprocesso pelo operador com o protocolo do #78 (`quarentena_id`, intacto).
+
+- **Na conta, com a chave da conta:** `tenant_id` da conta da rota, `motivo` `interpretacao`,
+  corpo empacotado com origem e id do evento e cifrado com a chave da conta (dado associado com
+  tabela, linha e campo, `infra/cifra.py`: `cifrar_conteudo_da_conta`), id do evento cifrado e
+  índice cego com a chave de índice da conta (ADR-11, ADR-98). A chave da pseudo-conta segue
+  restrita à entrada sem conta (ADR-57); a exclusão, a exportação e o apagamento da chave da conta
+  (ADR-39, ADR-60) cobrem o item. A RLS da conta vale: o item não existe para outra conta.
+- **Limites da conta, fora do orçamento da célula (ADR-06, ADR-71):** a `Entrada` recebe
+  `limites_da_conta(conta) -> LimitesDaQuarentenaDaConta` (sem I/O), com `backlog_por_conta`,
+  `backlog_por_namespace`, `taxa_por_conta`, `taxa_por_namespace` (por `LimitesDaEntrada.janela`,
+  em memória por processo, `dominio/cotas.py`: `CotasDaConta`) e `retencao`. Sem ele, ou se ele
+  falha ou devolve outro tipo, a cópia não persiste: `Recusada("quarentena_indisponivel")` (503).
+  Deduplicação antes dos limites: a repetição de um item já guardado tem ACK mesmo com o backlog
+  cheio. A gravação roda sob trava consultiva da conta (`pg_advisory_xact_lock(classe,
+  hashtext(conta))`), sem esperar pelas outras contas, e num ponto de salvamento: erro do banco
+  desfaz só a cópia e devolve a taxa consumida.
+- **Retenção da conta (ADR-49, ADR-39):** `expira_em = recebido_em + retencao` da conta, fixado na
+  gravação; precisa cobrir o tempo de corrigir o conector. O prazo curto de
+  `LimitesDaEntrada.retencao` (ADR-57, ADR-97) segue só para a entrada sem conta.
+- **Operador e jobs:** `listar_quarentena_da_conta(tx, origem, *, limite=1000)` na transação da
+  conta (a pseudo-conta levanta `ContaDaTransacaoDivergente`), só itens no prazo;
+  `preparar_reprocesso(item)` decifra com a chave da conta e devolve `None` se o item venceu ou se
+  a rota da origem já não leva à conta do item; `gravar` na transação da conta; e
+  `apagar_da_quarentena(tx, item, resultado=...)` na transação da conta do item, com a mesma
+  conferência do `quarentena_id`. `descartar_vencidas_da_conta(tx, *, lote=1000)`, na transação de
+  cada conta, apaga os vencidos, grava `core.entrada_quarentena_descarte` com `motivo`
+  `interpretacao`, sem conteúdo, e o alerta durável `descarte` por item. A leitura do conteúdo
+  continua só do operador, e a leitura auditada é pendência do #46.
+- **Nada em claro:** mensagem de erro, `repr` e alerta sem eco do corpo; WAMID e telefone nunca
+  crus em log, trace, erro ou `repr` (ADR-95, ADR-98).
+
 ## Tabelas (`migrations/core/202612091100_claude_entrada_quarentena.sql` e C0.6)
 
 | Tabela | Colunas | Observação |
 | --- | --- | --- |
 | `core.entrada_evento` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `resumo` (`pessoal`), `recebido_em`, `admitido_em` | Único por `(tenant_id, namespace, id_evento_indice)`; conta real, nunca `quarentena-` |
-| `core.entrada_quarentena` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `conteudo_cifrado` (`pessoal`), `resumo` (`pessoal`), `recebido_em`, `expira_em` | Só `quarentena-*`; único por `(tenant_id, namespace, id_evento_indice)` |
-| `core.entrada_quarentena_descarte` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `recebido_em`, `descartado_em` | Sem conteúdo; único por `(tenant_id, namespace, id_evento_indice, recebido_em)` |
+| `core.entrada_quarentena` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `conteudo_cifrado` (`pessoal`), `resumo` (`pessoal`), `recebido_em`, `expira_em`, `motivo` (`interna`) | `quarentena-*` só com `motivo` `sem_rota`, conta real só com `interpretacao` (`202612111010_claude_entrada_quarentena_da_conta.sql`, ADR-100); único por `(tenant_id, namespace, id_evento_indice)` |
+| `core.entrada_quarentena_descarte` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `recebido_em`, `descartado_em`, `motivo` (`interna`) | Sem conteúdo; a mesma amarração conta e motivo; único por `(tenant_id, namespace, id_evento_indice, recebido_em)` |
 | `core.entrada_envelope` | `tenant_id`, `id`, `namespace`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `canal_id`, `conversa`, `remetente_cifrado` (`pessoal`), `id_mensagem_cifrado` (`pessoal`), `texto_cifrado` (`pessoal`), `midias`, `recebido_em`, `atrasado`, `admitido_em`, `consumido_em`, `ilegivel_em` | C0.6 (`202612101200_claude_entrada_envelope.sql`, `202612101410_claude_entrada_envelope_ilegivel.sql`); único por `(tenant_id, namespace, id_evento_indice)` |
 | `core.entrada_captura` | `tenant_id`, `id`, `envelope_id`, `posicao`, `midia`, `estado`, `criada_em` | C0.6; uma por mídia do envelope, `estado` só `pendente` até o downloader (ADR-55) |
 
@@ -283,8 +346,13 @@ corpo, sem chave: classe `pessoal`, porque texto curto pode ser confirmado por t
 
 ## Antes de ligar a entrada no `bootstrap/` (issue #46, ADR-97)
 
-- Cota e backlog por namespace, com orçamento separado da célula (hoje as cotas são por origem e
-  por célula, em memória por processo: com vários processos, o limite efetivo é por processo).
+- Cota e backlog por namespace, com orçamento separado da célula, na entrada sem conta (hoje as
+  cotas são por origem e por célula, em memória por processo: com vários processos, o limite
+  efetivo é por processo). A quarentena de interpretação na conta já tem backlog e taxa por conta
+  e por namespace (ADR-100); a taxa dela também é por processo.
+- `limites_da_conta` montado a partir da configuração de cada conta (ADR-100); sem ele, toda
+  mensagem venenosa recebe 503. Job de retenção que chama `descartar_vencidas_da_conta` na
+  transação de cada conta, e a entrega dos alertas duráveis do módulo `entrada`.
 - Descarte agendado (`descartar_vencidas` em job periódico); a leitura já ignora item vencido.
 - Retenção ADR-49 de `core.entrada_evento` e de `core.entrada_quarentena_descarte`, que hoje
   crescem sem limpeza.
@@ -303,8 +371,9 @@ corpo, sem chave: classe `pessoal`, porque texto curto pode ser confirmado por t
   kit `verificar_interpretador`; `tamanho_maximo` da rota em até `TAMANHO_DE_REFERENCIA`;
   downloader de mídia (captura prioritária com prazo, ADR-55).
 - Pendência M2 / A1 e A4 do #69: feitas no core (ver "Mensagem venenosa e interpretador
-  lento"); falta registrar em ADR a escolha do destino da mensagem venenosa, ligar os alertas
-  ao destino durável (#63) e rodar o kit de pureza e tempo do contrato contra o conector (X0.4).
+  lento"); o destino da mensagem venenosa é a ADR-100 (item na quarentena da conta, com alerta
+  durável). Falta ligar os alertas agregados ao destino durável (#63) e rodar o kit de pureza e
+  tempo do contrato contra o conector (X0.4).
 
 ### O que a ligação no `bootstrap/` garante, cada item com teste (issue #81; base do cartão)
 
@@ -327,9 +396,8 @@ registro de descarte sem id), M3 (ilegível só depois de falhas seguidas, `devo
 (teste da leitura que levanta), B2 (equivalência do índice com o contrato) e B5 (este README).
 Ficam registrados, sem código nesta branch:
 
-- **A1: destino durável da mensagem venenosa depende de ADR do integrador.** Hoje ela é recusada
-  com 422 e alerta, sem cópia durável (ver "Mensagem venenosa e interpretador lento"); a
-  alternativa (envelope ilegível com 200 e reprocesso pelo operador) é decisão de produto.
+- **A1: destino durável da mensagem venenosa:** resolvido pela ADR-100, item 1(a) (ver "Quarentena
+  de interpretação na conta").
 - **B3: a rotação do índice cego é disciplina operacional, não trava do código.** O passo
   intermediário `(1, 2)` em **todos** os processos antes de `(2, 1)` é obrigatório; pular direto
   para `(2,)`, ou tirar a `1` da lista com linha `v1` viva, readmite reentregas antigas
@@ -353,6 +421,7 @@ Ficam registrados, sem código nesta branch:
 ## Nota de gatilho
 
 `servicos/` está dividido em `admissao.py` (autenticar, limitar, rotear, deduplicar, admitir; a
-fachada `Entrada`) e `quarentena.py` (guardar, listar, preparar reprocesso, apagar, descartar),
+fachada `Entrada`), `quarentena.py` (guardar, listar, preparar reprocesso, apagar, descartar, na
+pseudo-conta) e `quarentena_da_conta.py` (o mesmo para o item `interpretacao` na conta, ADR-100),
 dentro do módulo `entrada`. Dividir a quarentena em módulo próprio quando ela ganhar retenção e
 leitura pelo operador, ou quando um arquivo de serviço passar de ~500 linhas, o que vier primeiro.

@@ -13,7 +13,8 @@ antes e depois da implementação.
   payload do provedor; conta as chamadas. É **cru** de propósito (sem `blindar`): o core aplica
   `blindar` por conta própria, e os testes provam isso. O fake publicado
   (`contracts.fakes.interpretacao.InterpretadorFalso`) roda em `test_interpretador_do_contrato.py`.
-- `montar`: `Entrada` (C0.4c) com `entregar=Envelopes(...).entregar` (C0.6).
+- `montar`: `Entrada` (C0.4c) com `entregar=Envelopes(...).entregar` (C0.6) e, por padrão, os
+  limites da quarentena de interpretação de cada conta (`limites_da_conta`, ADR-100).
 - `receber`: o papel da rota HTTP do `bootstrap/`: `preparar` sem transação, `gravar` numa
   transação curta da conta do `Preparado`, e o código HTTP só depois do commit.
 
@@ -417,6 +418,22 @@ def limites(**ajustes: Any) -> LimitesDaEntrada:
     return LimitesDaEntrada(**valores)
 
 
+def limites_da_conta(**ajustes: Any) -> Any:
+    """`LimitesDaQuarentenaDaConta` folgados (ADR-100); o teste ajusta o que quer exercitar."""
+    valores: dict[str, Any] = {
+        "backlog_por_conta": 1000,
+        "backlog_por_namespace": 1000,
+        "taxa_por_conta": 1000,
+        "taxa_por_namespace": 1000,
+        "retencao": timedelta(days=30),
+    }
+    valores.update(ajustes)
+    return api().LimitesDaQuarentenaDaConta(**valores)
+
+
+_PADRAO: Any = object()
+
+
 @dataclass
 class Ingress:
     entrada: Entrada
@@ -434,9 +451,16 @@ def montar(
     vigia: Any | None = None,
     versoes: Any | None = None,
     cronometro: Callable[[], float] | None = None,
+    quarentena_da_conta: Any = _PADRAO,
     **ajustes: Any,
 ) -> Ingress:
-    """Um processo novo do ingress: nada em memória sobrevive de uma montagem para outra."""
+    """Um processo novo do ingress: nada em memória sobrevive de uma montagem para outra.
+
+    `quarentena_da_conta`: o `limites_da_conta` da `Entrada`; por padrão, `limites_da_conta()`
+    para toda conta; `None` monta sem ele (a mensagem venenosa não tem onde ficar)."""
+    if quarentena_da_conta is _PADRAO:
+        padrao = limites_da_conta()
+        quarentena_da_conta = lambda _conta: padrao  # noqa: E731
     modulo = api()
     diretorio = DiretorioFalso(
         vinculos=[
@@ -464,6 +488,7 @@ def montar(
         relogio=relogio,
         entregar=envelopes.entregar,
         versoes_do_indice=versoes,
+        limites_da_conta=quarentena_da_conta,
         **({} if cronometro is None else {"cronometro": cronometro}),
     )
     return Ingress(entrada, envelopes, diretorio, autenticador, interpretador, relogio)
