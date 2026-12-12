@@ -5,7 +5,7 @@ equipe: codex
 agente: dev_conectores
 modelo: padrao
 risco: alto
-depende_de: [X0.1, C0.2, X0.3]
+depende_de: [X0.1, C0.2, X0.3, R3]
 prompt: "`dev_conectores` · X0.4 (Chatwoot como transporte)"
 anexos: ["#### Condições da ADR-96 para X0.4"]
 pode_editar:
@@ -37,7 +37,7 @@ comandos:
   - python scripts/check_docs.py --write (commitar MAPA; se o guia Claude mudar, não o inclua e abra solicitação para Claude)
   - python scripts/check_docs.py
 pare_se:
-  - Gate operacional R3 ainda não foi marcado concluído no issue de sincronia #16; confirme X0.1 a X0.3 e X0.5 em main e prompts de testes atualizados
+  - R3 ainda não tem status canônico concluído com evidência; confirme também no issue #16 que X0.1 a X0.3 e X0.5 estão em main e os prompts não citam testes adiados
   - O cartão X0.4 e o alinhamento do guia arquitetural estão publicados em main (PR #40); se a seção 7 voltar a contradizer ADR-96, pare e peça correção à equipe dona antes da execução
   - check_docs.py --write altera docs/arquitetura/README.md; como o guia é de Claude, pare e abra solicitação para Claude regenerar/ajustar o arquivo
   - O contrato ChannelTransport ou o fake não permitem idempotência persistente sem mudança de contracts/ (abra pedido para Claude)
