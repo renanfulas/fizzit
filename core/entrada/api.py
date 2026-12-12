@@ -20,6 +20,13 @@ recebem a transação da etapa. `codigo_http(resultado)` dá a resposta ao prove
 `MensagemInvalida` e as constantes do tempo-limite vêm do contrato `contracts.interpretacao` (v1) e
 são reexportadas aqui; o core aplica `blindar` ao interpretador recebido, sem confiar que o
 conector o fez. Detalhes em `core/entrada/README.md`.
+
+Mensagem que a interpretação recusa (ADR-100, item 1(a)): vira item da quarentena **na própria
+conta** (`EmQuarentena(motivo="interpretacao")`, ACK depois do commit), cifrado com a chave da
+conta, com backlog, taxa e retenção da conta (`LimitesDaQuarentenaDaConta`, dados pelo
+`limites_da_conta` da `Entrada`) e alerta durável (`MODULO_DO_ALERTA`, `MotivoDoAlertaDuravel`).
+O operador lista com `Entrada.listar_quarentena_da_conta`, reprocessa pelo mesmo protocolo do #78
+e o job de retenção chama `Entrada.descartar_vencidas_da_conta` na transação de cada conta.
 """
 
 from __future__ import annotations
@@ -43,6 +50,7 @@ from core.entrada.dominio.mensagem import (
 )
 from core.entrada.dominio.modelos import (
     MAXIMO_CREDENCIAL,
+    MODULO_DO_ALERTA,
     Admitida,
     AlertaAgregado,
     Autenticador,
@@ -53,9 +61,12 @@ from core.entrada.dominio.modelos import (
     EventoAutenticado,
     ItemDaQuarentena,
     LimitesDaEntrada,
+    LimitesDaQuarentenaDaConta,
     MedidaDaInterpretacao,
+    MotivoDaQuarentena,
     MotivoDeAlerta,
     MotivoDeRecusa,
+    MotivoDoAlertaDuravel,
     Preparado,
     QuarentenaVencida,
     Recusada,
@@ -67,10 +78,12 @@ from core.entrada.dominio.modelos import (
 )
 from core.entrada.infra.cifra import CifraDaQuarentenaPorChave
 from core.entrada.servicos.admissao import (
+    LIMITE_DE_LISTAGEM,
     LOTE_DE_DESCARTE,
     ContaDaTransacaoDivergente,
     Entrada,
     Entregar,
+    LimitesPorConta,
 )
 from core.entrada.servicos.envelopes import (
     FALHAS_DE_LEITURA_PADRAO,
@@ -92,9 +105,11 @@ from core.entrada.servicos.envelopes import (
 __all__ = [
     "FALHAS_DE_LEITURA_PADRAO",
     "LIMITE_DE_CAPTURAS",
+    "LIMITE_DE_LISTAGEM",
     "LOTE_DE_DESCARTE",
     "MAXIMO_CREDENCIAL",
     "MAXIMO_EXCLUIDAS",
+    "MODULO_DO_ALERTA",
     "PREFIXO_DA_QUARENTENA",
     "TAMANHO_DE_REFERENCIA",
     "TEMPO_LIMITE_DO_INTERPRETADOR",
@@ -119,11 +134,15 @@ __all__ = [
     "ItemDaQuarentena",
     "LeituraDaFila",
     "LimitesDaEntrada",
+    "LimitesDaQuarentenaDaConta",
+    "LimitesPorConta",
     "MensagemInvalida",
     "MedidaDaInterpretacao",
     "MensagemRecebida",
+    "MotivoDaQuarentena",
     "MotivoDeAlerta",
     "MotivoDeRecusa",
+    "MotivoDoAlertaDuravel",
     "Preparado",
     "QuarentenaVencida",
     "ReprocessoNaoConfirmado",

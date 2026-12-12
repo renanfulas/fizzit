@@ -17,12 +17,15 @@ precisa sai em alertas agregados (`drenar_alertas`), sem corpo, credencial nem i
 Id do evento (issue #54, ADR-98): gravado cifrado com a chave da conta e deduplicado pelo índice
 cego em todas as versões vivas (`VersoesDoIndice`).
 
-Mensagem venenosa (achado A1 do #69): se o `entregar` levanta `MensagemInvalida` (do contrato
-`contracts.interpretacao`: o interpretador do conector falhou), o registro do evento e o envelope
-são desfeitos por ponto de salvamento (ADR-99), o resultado é `Recusada("interpretacao")` (nunca
-200), a cota da origem fica consumida e sai o alerta agregado `interpretacao`, sem corpo nem id
-(nem o `resumo_para_log` do erro: o alerta só conta). Outra exceção (`MemoryError`, erro de banco)
-sobe ao ponto de entrada. Interpretador lento (A4): sai o alerta `interpretacao_lenta` quando a
+Mensagem venenosa (achado A1 do #69; ADR-100, item 1(a)): se o `entregar` levanta
+`MensagemInvalida` (do contrato `contracts.interpretacao`: o interpretador do conector falhou), o
+registro do evento e o envelope são desfeitos por ponto de salvamento (ADR-99), sai o alerta
+agregado `interpretacao` (sem corpo nem id, nem o `resumo_para_log` do erro) e a cota da origem
+fica consumida. Na borda, a mensagem vira item da quarentena **na própria conta**
+(`servicos/quarentena_da_conta.py`): `EmQuarentena(motivo="interpretacao")`, com ACK depois do
+commit, ou `Recusada` (429 ou 503) se a cópia não persiste. No reprocesso de um item, o resultado
+é `Recusada("interpretacao")` e a cópia fica. Outra exceção (`MemoryError`, erro de banco) sobe ao
+ponto de entrada. Interpretador lento (A4): sai o alerta `interpretacao_lenta` quando a
 duração da interpretação passa de `TEMPO_LIMITE_DO_INTERPRETADOR` (devolvida pelo `entregar` ou,
 quando a interpretação falha, anotada por ele em `evento.medida`, issue #81) ou quando a entrega
 inteira (com o banco) passa de `LimitesDaEntrada.teto_da_interpretacao`; no máximo um alerta por
@@ -47,7 +50,7 @@ from core.base.api import (
     ponto_de_salvamento,
 )
 from core.entrada.dominio.conta import conta_da_quarentena, conta_reservada
-from core.entrada.dominio.cotas import Alertas, Cotas
+from core.entrada.dominio.cotas import Alertas, Cotas, CotasDaConta
 from core.entrada.dominio.envelope import (
     campos_excedem_tamanho,
     campos_validos,
@@ -85,8 +88,20 @@ from core.entrada.servicos.quarentena import (
     exigir_conta,
     repetido,
 )
+from core.entrada.servicos.quarentena_da_conta import (
+    LIMITE_DE_LISTAGEM,
+    LimitesPorConta,
+    QuarentenaDaConta,
+)
 
-__all__ = ["LOTE_DE_DESCARTE", "ContaDaTransacaoDivergente", "Entrada", "Entregar"]
+__all__ = [
+    "LIMITE_DE_LISTAGEM",
+    "LOTE_DE_DESCARTE",
+    "ContaDaTransacaoDivergente",
+    "Entrada",
+    "Entregar",
+    "LimitesPorConta",
+]
 
 Entregar = Callable[[Connection, EventoAdmitido], timedelta | None]
 """O passo seguinte da admissão normal (o envelope da C0.6), na transação da conta da rota.
@@ -123,6 +138,11 @@ class Entrada:
     `versoes_do_indice` lista as versões vivas do índice (a primeira é a de escrita); o
     `bootstrap/` passa a mesma às `Envelopes`. `cronometro` é relógio monotônico em segundos
     (padrão `time.perf_counter`), só para medir a entrega (A4).
+
+    `limites_da_conta(conta)` devolve, sem I/O, os `LimitesDaQuarentenaDaConta` da conta: backlog,
+    taxa e retenção da quarentena de interpretação (ADR-100). Sem ele (ou se ele falha ou devolve
+    outro tipo), a mensagem venenosa não tem onde ficar: `Recusada("quarentena_indisponivel")`
+    (503), nunca 200.
     """
 
     def __init__(
@@ -138,6 +158,7 @@ class Entrada:
         entregar: Entregar,
         versoes_do_indice: VersoesDoIndice | None = None,
         cronometro: Callable[[], float] = time.perf_counter,
+        limites_da_conta: LimitesPorConta | None = None,
     ) -> None:
         if hasattr(diretorio, _COMANDO_DO_CADASTRO):
             raise TypeError("a entrada recebe só a porta de consulta das rotas, sem cadastro")
@@ -147,6 +168,8 @@ class Entrada:
             raise TypeError("limites precisa ser LimitesDaEntrada")
         if not callable(chaves):
             raise TypeError("chaves precisa ser chamável")
+        if limites_da_conta is not None and not callable(limites_da_conta):
+            raise TypeError("limites_da_conta precisa ser chamável ou None")
         versoes = VersoesDoIndice() if versoes_do_indice is None else versoes_do_indice
         if type(versoes) is not VersoesDoIndice:
             raise TypeError("versoes_do_indice precisa ser VersoesDoIndice")
@@ -175,6 +198,14 @@ class Entrada:
             agora=self._agora,
             rota=self._rota,
             devolver_cota=self._cotas.devolver,
+            alertas=self._alertas,
+        )
+        self._da_conta = QuarentenaDaConta(
+            chaves=chaves,
+            limites_da_conta=limites_da_conta,
+            cotas=CotasDaConta(janela=limites.janela),
+            agora=self._agora,
+            rota=self._rota,
             alertas=self._alertas,
         )
 
@@ -272,7 +303,7 @@ class Entrada:
 
     def _admitir(
         self, tx: Connection, conta: str, preparado: Preparado, rota: RotaResolvida
-    ) -> Admitida | Duplicada | Recusada:
+    ) -> Admitida | Duplicada | EmQuarentena | Recusada:
         if conta != rota.tenant_id:
             raise ContaDaTransacaoDivergente("a conta do preparado não é a da rota")
         chave = self._chaves(conta)
@@ -339,7 +370,14 @@ class Entrada:
                 self._alertas.anotar("interpretacao_lenta", origem)
         if invalida:
             # A cota da origem não é devolvida: a repetição da mensagem venenosa conta contra ela.
-            return self._recusar("interpretacao", origem)
+            # O alerta agregado sai sempre, em memória (fora da transação, que pode ser desfeita).
+            recusada = self._recusar("interpretacao", origem)
+            if preparado.quarentena_id is not None:
+                # Reprocesso de um item: a cópia que está na quarentena fica (#78); nada mais.
+                return recusada
+            # Borda: a cópia vai para a quarentena da própria conta (ADR-100); só `EmQuarentena`
+            # ou `Duplicada` dão ACK, e a recusa da cópia é 429 ou 503.
+            return self._da_conta.guardar(tx, conta, chave, preparado, ids, resumo)
         return Admitida(quarentena_id=preparado.quarentena_id)
 
     # -- quarentena (operador e jobs): delega a `servicos/quarentena.py` -------------------
@@ -350,9 +388,21 @@ class Entrada:
         """Itens da origem ainda no prazo, do mais antigo ao mais novo (até o backlog da origem)."""
         return self._quarentena.listar(tx, origem)
 
+    def listar_quarentena_da_conta(
+        self, tx: Connection, origem: OrigemAutenticada, *, limite: int = LIMITE_DE_LISTAGEM
+    ) -> list[ItemDaQuarentena]:
+        """Itens `interpretacao` da origem na conta da transação, ainda no prazo, do mais antigo
+        ao mais novo (ADR-100). Só o operador lê; a leitura auditada é pendência do #46."""
+        return self._da_conta.listar(tx, origem, limite)
+
     def preparar_reprocesso(self, item: ItemDaQuarentena) -> Preparado | None:
-        """Decifra e resolve a rota do item; `None` se a conta segue desconhecida ou se o item
-        passou do prazo. O `Preparado` volta por `gravar`, sem passar pela taxa da borda."""
+        """Decifra e resolve a rota do item; `None` se a conta segue desconhecida (ou, no item
+        `interpretacao`, se a rota já não leva à conta dele) ou se o item passou do prazo. O
+        `Preparado` volta por `gravar`, sem passar pela taxa da borda."""
+        if type(item) is not ItemDaQuarentena:
+            raise TypeError("item precisa sair de listar_quarentena")
+        if item.motivo == "interpretacao":
+            return self._da_conta.preparar_reprocesso(item)
         return self._quarentena.preparar_reprocesso(item)
 
     def apagar_da_quarentena(
@@ -374,6 +424,8 @@ class Entrada:
         quarentena_id = getattr(resultado, "quarentena_id", None)
         if quarentena_id is None or quarentena_id != item.id:
             raise ReprocessoNaoConfirmado("o resultado é de outro reprocesso; a cópia fica")
+        if item.motivo == "interpretacao":
+            return self._da_conta.apagar(tx, item)
         return self._quarentena.apagar(tx, item)
 
     def descartar_vencidas(
@@ -381,6 +433,13 @@ class Entrada:
     ) -> list[RegistroDeDescarte]:
         """Apaga o que passou da retenção (`expira_em <= agora`) e registra sem conteúdo."""
         return self._quarentena.descartar_vencidas(tx, lote)
+
+    def descartar_vencidas_da_conta(
+        self, tx: Connection, *, lote: int = LOTE_DE_DESCARTE
+    ) -> list[RegistroDeDescarte]:
+        """Apaga os itens `interpretacao` vencidos da conta da transação (retenção da conta,
+        ADR-100), registra sem conteúdo e grava o alerta durável `descarte` de cada um."""
+        return self._da_conta.descartar_vencidas(tx, lote)
 
     def drenar_alertas(self) -> list[AlertaAgregado]:
         """Alertas agregados da admissão e da quarentena desde a drenagem anterior, um por

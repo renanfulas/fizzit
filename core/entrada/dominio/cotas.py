@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import threading
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 from contracts.rotas import OrigemAutenticada
 from core.entrada.dominio.modelos import MOTIVOS_DE_CELULA, AlertaAgregado, MotivoDeAlerta
@@ -95,3 +96,69 @@ class Alertas:
             AlertaAgregado(motivo=motivo, celula=self._celula, origem=origem, quantidade=n)
             for (motivo, origem), n in contagem.items()
         ]
+
+
+class CotasDaConta:
+    """Taxa de itens da quarentena de interpretação por conta e por namespace (ADR-100).
+
+    Separada das cotas da borda (origem e célula): uma conta que recebe muita mensagem venenosa
+    esgota a própria taxa, não a das outras. Os limites vêm da conta
+    (`LimitesDaQuarentenaDaConta`); a janela é a da entrada. Em memória por processo, como as
+    outras cotas. A memória é limitada pela cota da célula: só evento que passou por ela chega
+    aqui, então numa janela há no máximo `taxa_por_celula` chaves.
+    """
+
+    def __init__(self, *, janela: timedelta) -> None:
+        self._janela = janela
+        self._trava = threading.Lock()
+        self._atual: int | None = None
+        self._contas: dict[str, int] = {}
+        self._namespaces: dict[tuple[str, str], int] = {}
+
+    def _virar(self, indice: int) -> None:
+        if indice != self._atual:
+            self._atual = indice
+            self._contas = {}
+            self._namespaces = {}
+
+    def consumir(
+        self,
+        conta: str,
+        namespace: str,
+        agora: datetime,
+        *,
+        por_conta: int,
+        por_namespace: int,
+    ) -> tuple[Literal["taxa_namespace", "taxa_conta"] | None, int]:
+        """Consome uma unidade das duas cotas, ou nenhuma.
+
+        Devolve `(motivo, janela)`: `"taxa_namespace"`, `"taxa_conta"` ou `None` (aceito).
+        """
+        indice = indice_da_janela(agora, self._janela)
+        chave = (conta, namespace)
+        with self._trava:
+            self._virar(indice)
+            if self._namespaces.get(chave, 0) >= por_namespace:
+                return "taxa_namespace", indice
+            if self._contas.get(conta, 0) >= por_conta:
+                return "taxa_conta", indice
+            self._namespaces[chave] = self._namespaces.get(chave, 0) + 1
+            self._contas[conta] = self._contas.get(conta, 0) + 1
+            return None, indice
+
+    def devolver(self, conta: str, namespace: str, indice: int) -> None:
+        """Devolve a unidade consumida, se a janela ainda é a mesma (a cópia não persistiu)."""
+        chave = (conta, namespace)
+        with self._trava:
+            if indice != self._atual:
+                return
+            _descontar(self._namespaces, chave)
+            _descontar(self._contas, conta)
+
+
+def _descontar[K](tabela: dict[K, int], alvo: K) -> None:
+    usados = tabela.get(alvo, 0)
+    if usados > 1:
+        tabela[alvo] = usados - 1
+    elif usados == 1:
+        del tabela[alvo]

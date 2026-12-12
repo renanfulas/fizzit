@@ -229,6 +229,12 @@ def test_excesso_de_tamanho_ou_taxa_antes_do_tenant_recebe_erro_sem_200(
         "backlog_celula": 503,
         # Mensagem venenosa (A1 do #69): recusa sem 200, a repetição conta contra a origem.
         "interpretacao": 422,
+        # ADR-100: a cópia da mensagem venenosa não persistiu na quarentena da conta.
+        "taxa_namespace": 429,
+        "taxa_conta": 429,
+        "backlog_namespace": 429,
+        "backlog_conta": 503,
+        "quarentena_indisponivel": 503,
     }
 
 

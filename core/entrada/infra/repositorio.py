@@ -5,9 +5,10 @@ Tabelas (`migrations/core/202612091100_claude_entrada_quarentena.sql` e
 
 - `core.entrada_evento`: deduplicação durável da admissão na conta, por `(tenant_id, namespace,
   id_evento_indice)`; nenhum conteúdo.
-- `core.entrada_quarentena`: só na pseudo-conta da quarentena; o conteúdo só em
-  `conteudo_cifrado`.
-- `core.entrada_quarentena_descarte`: registro sem conteúdo do que venceu.
+- `core.entrada_quarentena`: na pseudo-conta da quarentena (`motivo` `sem_rota`) ou, para a
+  mensagem que a interpretação recusou, na própria conta (`motivo` `interpretacao`, ADR-100,
+  `202612111010_claude_entrada_quarentena_da_conta.sql`); o conteúdo só em `conteudo_cifrado`.
+- `core.entrada_quarentena_descarte`: registro sem conteúdo do que venceu, com o mesmo `motivo`.
 
 O id do evento só entra cifrado (`id_evento_cifrado`) e pelo índice cego (`id_evento_indice`),
 calculados na aplicação (`infra/id_evento.py`, ADR-98). Nenhum parâmetro leva corpo nem id do
@@ -31,6 +32,10 @@ from core.entrada.infra.id_evento import IdDoEvento
 # Trava consultiva da quarentena da célula, por transação: serializa as gravações para que dois
 # `gravar` concorrentes não passem juntos do limite de backlog.
 _TRAVA_DA_QUARENTENA = 0x656E74726164_01
+
+# Trava consultiva da quarentena de interpretação de uma conta (ADR-100), por transação: chave de
+# dois inteiros, a classe fixa e o `hashtext` da conta, para que uma conta não espere a outra.
+_CLASSE_DA_TRAVA_DA_CONTA = 0x656E7472
 
 
 def _resumo_por_indices(
@@ -100,6 +105,14 @@ def travar_quarentena(tx: Connection) -> None:
     tx.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _TRAVA_DA_QUARENTENA})
 
 
+def travar_quarentena_da_conta(tx: Connection, conta: str) -> None:
+    """Serializa as gravações da quarentena de interpretação da conta (backlog e deduplicação)."""
+    tx.execute(
+        text("SELECT pg_advisory_xact_lock(:k, hashtext(:t))"),
+        {"k": _CLASSE_DA_TRAVA_DA_CONTA, "t": conta},
+    )
+
+
 def resumo_na_quarentena(
     tx: Connection, conta: str, namespace: str, indices: Sequence[str]
 ) -> bytes | None:
@@ -110,12 +123,16 @@ def resumo_na_quarentena(
 def contar_backlog(
     tx: Connection, conta: str, ate: int, namespace: str | None = None, conexao: str | None = None
 ) -> int:
-    """Itens na quarentena (da origem, se dada), contando no máximo `ate`."""
+    """Itens na quarentena da conta (do namespace e da conexão, se dados), contando no máximo
+    `ate`."""
     filtro = ""
     parametros: dict[str, Any] = {"t": conta, "ate": ate}
-    if namespace is not None and conexao is not None:
-        filtro = " AND namespace = :n AND conexao = :c"
-        parametros.update(n=namespace, c=conexao)
+    if namespace is not None:
+        filtro += " AND namespace = :n"
+        parametros["n"] = namespace
+    if conexao is not None:
+        filtro += " AND conexao = :c"
+        parametros["c"] = conexao
     return int(
         tx.execute(
             text(
@@ -139,13 +156,14 @@ def inserir_na_quarentena(
     resumo: bytes,
     recebido_em: datetime,
     expira_em: datetime,
+    motivo: str = "sem_rota",
 ) -> bool:
     """Grava o item cifrado; `False` se o evento (índice de escrita) já estava lá."""
     valor = tx.execute(
         text(
             "INSERT INTO core.entrada_quarentena (tenant_id, id, namespace, conexao, "
             "id_evento_cifrado, id_evento_indice, conteudo_cifrado, resumo, recebido_em, "
-            "expira_em) VALUES (:t, :i, :n, :c, :e, :ix, :x, :h, :r, :v) "
+            "expira_em, motivo) VALUES (:t, :i, :n, :c, :e, :ix, :x, :h, :r, :v, :m) "
             "ON CONFLICT (tenant_id, namespace, id_evento_indice) DO NOTHING RETURNING id"
         ),
         {
@@ -159,13 +177,20 @@ def inserir_na_quarentena(
             "h": resumo,
             "r": recebido_em,
             "v": expira_em,
+            "m": motivo,
         },
     ).scalar_one_or_none()
     return valor is not None
 
 
 def listar_da_origem(
-    tx: Connection, conta: str, namespace: str, conexao: str, agora: datetime, limite: int
+    tx: Connection,
+    conta: str,
+    namespace: str,
+    conexao: str,
+    agora: datetime,
+    limite: int,
+    motivo: str = "sem_rota",
 ) -> Sequence[RowMapping]:
     """Itens da origem ainda no prazo (`expira_em > agora`), mesmo sem o descarte ter rodado."""
     return (
@@ -173,10 +198,17 @@ def listar_da_origem(
             text(
                 "SELECT id, namespace, conexao, id_evento_cifrado, conteudo_cifrado, "
                 "recebido_em, expira_em FROM core.entrada_quarentena "
-                "WHERE tenant_id = :t AND namespace = :n AND conexao = :c "
+                "WHERE tenant_id = :t AND namespace = :n AND conexao = :c AND motivo = :m "
                 "AND expira_em > :agora ORDER BY recebido_em, id LIMIT :limite"
             ),
-            {"t": conta, "n": namespace, "c": conexao, "agora": agora, "limite": limite},
+            {
+                "t": conta,
+                "n": namespace,
+                "c": conexao,
+                "m": motivo,
+                "agora": agora,
+                "limite": limite,
+            },
         )
         .mappings()
         .all()
@@ -191,7 +223,9 @@ def apagar(tx: Connection, conta: str, ident: uuid.UUID) -> bool:
     return valor is not None
 
 
-def apagar_vencidas(tx: Connection, conta: str, agora: datetime, lote: int) -> Sequence[RowMapping]:
+def apagar_vencidas(
+    tx: Connection, conta: str, agora: datetime, lote: int, motivo: str = "sem_rota"
+) -> Sequence[RowMapping]:
     """Apaga até `lote` itens com `expira_em <= agora`; devolve id, origem, id do evento cifrado,
     índice e `recebido_em` de cada um (sem conteúdo)."""
     return (
@@ -200,14 +234,14 @@ def apagar_vencidas(tx: Connection, conta: str, agora: datetime, lote: int) -> S
                 # CTE: o lote é escolhido uma vez só (o `IN (subconsulta com LIMIT)` pode ser
                 # reavaliado pelo plano e apagar além do lote).
                 "WITH alvo AS (SELECT id FROM core.entrada_quarentena WHERE tenant_id = :t "
-                "AND expira_em <= :agora ORDER BY expira_em, id LIMIT :lote "
+                "AND motivo = :m AND expira_em <= :agora ORDER BY expira_em, id LIMIT :lote "
                 "FOR UPDATE SKIP LOCKED) "
                 "DELETE FROM core.entrada_quarentena q USING alvo "
                 "WHERE q.tenant_id = :t AND q.id = alvo.id "
                 "RETURNING q.id, q.namespace, q.conexao, q.id_evento_cifrado, "
                 "q.id_evento_indice, q.recebido_em"
             ),
-            {"t": conta, "agora": agora, "lote": lote},
+            {"t": conta, "agora": agora, "lote": lote, "m": motivo},
         )
         .mappings()
         .all()
@@ -224,13 +258,14 @@ def registrar_descarte(
     indice: str,
     recebido_em: datetime,
     descartado_em: datetime,
+    motivo: str = "sem_rota",
 ) -> bool:
     """Grava o registro sem conteúdo; `False` se o mesmo item já tinha registro."""
     valor = tx.execute(
         text(
             "INSERT INTO core.entrada_quarentena_descarte (tenant_id, id, namespace, conexao, "
-            "id_evento_cifrado, id_evento_indice, recebido_em, descartado_em) "
-            "VALUES (:t, :i, :n, :c, :e, :x, :r, :d) "
+            "id_evento_cifrado, id_evento_indice, recebido_em, descartado_em, motivo) "
+            "VALUES (:t, :i, :n, :c, :e, :x, :r, :d, :m) "
             "ON CONFLICT (tenant_id, namespace, id_evento_indice, recebido_em) DO NOTHING "
             "RETURNING id"
         ),
@@ -243,6 +278,7 @@ def registrar_descarte(
             "x": indice,
             "r": recebido_em,
             "d": descartado_em,
+            "m": motivo,
         },
     ).scalar_one_or_none()
     return valor is not None
