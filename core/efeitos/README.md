@@ -80,9 +80,9 @@ resolve as chaves antes e entrega um mapa em memória.
 | Desfecho | Novo estado | Alerta |
 | --- | --- | --- |
 | Envio aceito, ou leitura `EFETIVADO` | `aceita`, com `id_externo` | — |
-| Envio aceito com id que contém WAMID real (issue #67) | `aceita`, sem `id_externo` (o valor é descartado): o efeito saiu e não se repete, nem com leitura `NAO_EFETIVADO` depois | `id_externo_fora_do_contrato` |
+| Envio aceito com id fora do contrato: contém WAMID real (issue #67) ou tem forma de telefone (ADR-100) | `aceita`, sem `id_externo` (o valor é descartado): o efeito saiu e não se repete, nem com leitura `NAO_EFETIVADO` depois | `id_externo_fora_do_contrato` |
 | Envio aceito com id vazio ou acima de 512 caracteres | `desconhecida`, como o tempo esgotado: lê antes de repetir | `resultado_desconhecido` |
-| Leitura `EFETIVADO` com WAMID real | `aceita`, sem `id_externo` (o valor é descartado) | `id_externo_fora_do_contrato` |
+| Leitura `EFETIVADO` com id fora do contrato (WAMID real ou forma de telefone) | `aceita`, sem `id_externo` (o valor é descartado) | `id_externo_fora_do_contrato` |
 | Recusa definitiva | `falhou`, com motivo | `recusado` |
 | Recusa transitória | `pendente`, mesma chave, depois de `espera`; segura a fila | — |
 | Tentativa sem efeito número `maximo_de_recusas` (padrão 10), ou depois de `prazo_de_recusas` desde a primeira; contam a recusa transitória e a leitura `NAO_EFETIVADO` que devolveria a operação a pendente | `escalada`, motivo `recusas_esgotadas`; a fila segue | `recusas_esgotadas` |
@@ -144,19 +144,47 @@ nenhum envio dela é admitido. Outras contas não são afetadas.
 
 A carga é dado pessoal: só cifrada no banco, fora do `repr` de pedido, efeito e tentativa, e nunca
 em alerta, span, log ou mensagem de erro. `id_externo` é o id que o transporte deu ao efeito (o do
-Chatwoot, ADR-96) e **nunca** um WAMID, que embute o telefone (ADR-98, item 5; issue #67):
-`id_externo_valido` recusa qualquer texto que contenha `wamid.` seguido de 24 ou mais caracteres
-base64 ou base64url, sem diferenciar maiúsculas (`WAMID_REAL`, a mesma regra da barreira de
-`tests/test_sem_dados_sensiveis.py`, sem exigir fronteira antes). A recusa vale no envio, na
-reconciliação, na construção de `Desfecho` e `Reconciliado`, na gravação e na leitura de
-`situacao` (linha antiga não devolve o valor); o valor recusado não é guardado nem citado em
-exceção, alerta ou span. No envio e na leitura `EFETIVADO`, id com WAMID real deixa a operação
-`aceita` sem `id_externo`, com o alerta `id_externo_fora_do_contrato` (só o fato, nunca o valor):
-o efeito saiu, e tratá-lo como desconhecido abriria um reenvio se a leitura respondesse
-`NAO_EFETIVADO` depois da carência (critério 4; M1 da revisão de segurança). Id sintético com
-menos de 24 caracteres depois de `wamid.` e id do Chatwoot continuam válidos. A recusa fica no
-código e não num `CHECK` da coluna de propósito: o erro de violação do Postgres traz a linha
-inteira no `DETAIL`, e o WAMID iria parar na mensagem de erro.
+Chatwoot, ADR-96), opaco, e **nunca** um WAMID, que embute o telefone (ADR-98, item 5; issue #67),
+nem um telefone (ADR-100, item 2). `id_externo_fora_do_contrato` (e, por ele, `id_externo_valido`)
+recusa:
+
+- texto que contenha `wamid.` seguido de 24 ou mais caracteres base64 ou base64url, sem
+  diferenciar maiúsculas (`WAMID_REAL`, a mesma regra da barreira de
+  `tests/test_sem_dados_sensiveis.py`, sem exigir fronteira antes);
+- texto que, inteiro (espaço nas pontas tolerado), tenha forma de telefone: `+` opcional e de 10
+  a 15 dígitos (`FORMA_DE_TELEFONE`, o `^\+?\d{10,15}$` da ADR-100, por `fullmatch`; dígito
+  Unicode também conta). **Falso positivo conhecido:** id numérico do transporte com 10 dígitos ou
+  mais (o id de mensagem do Chatwoot passa disso acima de 999.999.999) cai no mesmo caminho e
+  perde só a correlação de status, com o alerta.
+
+A recusa vale no envio, na reconciliação, na construção de `Desfecho` e `Reconciliado`, na
+gravação e na leitura de `situacao` (linha antiga não devolve o valor); o valor recusado não é
+guardado nem citado em exceção, alerta ou span. No envio e na leitura `EFETIVADO`, id fora do
+contrato deixa a operação `aceita` sem `id_externo`, com o alerta `id_externo_fora_do_contrato` (só
+o fato, nunca o valor): o efeito saiu, e tratá-lo como desconhecido abriria um reenvio se a leitura
+respondesse `NAO_EFETIVADO` depois da carência (critério 4; M1 da revisão de segurança;
+`test_telefone_no_id_externo.py` e `test_wamid_no_id_externo.py`). Id sintético com menos de 24
+caracteres depois de `wamid.`, id do Chatwoot até 9 dígitos e id com letras continuam válidos. A
+recusa fica no código e não num `CHECK` da coluna de propósito: o erro de violação do Postgres
+traz a linha inteira no `DETAIL`, e o valor iria parar na mensagem de erro.
+
+**Classe da coluna `id_externo`: `interna` (ADR-100, item 2(a); fecha o #67).** A migration
+`202612111000_claude_efeitos_id_externo_interna.sql` troca o comentário (antes `pessoal`) e corrige
+o cabeçalho de `202612101000_claude_efeitos_outbox.sql`. Apoio: a recusa acima (um id recusado não
+chega à coluna) e `Recibo.id_externo` (`contracts/canal.py`), já `INTERNA`.
+
+- **Escopo:** vale para ids de provedores cujo contrato declare id opaco não pessoal (hoje o
+  Chatwoot no modo transporte). Provedor novo cujo id seja pessoal ou financeiro (ADR-37) reabre a
+  classe antes de usar a outbox; se ela voltar a `pessoal`, a coluna passa a cifrada com a chave da
+  conta e a busca por ela exige índice cego (ADR-95). Sem busca por ela hoje, não há índice cego.
+- **Exportação e exclusão:** como `interna`, a coluna não entra na exportação do titular (ADR-60)
+  e sai com a exclusão da conta (ADR-39), junto da linha da operação.
+- **Risco que sobra:** um id em outro formato com telefone embutido (dígitos com separador, como
+  `55-11-...`, ou base64 sem o prefixo `wamid.`) não é detectado e depende do contrato do
+  transporte e do kit do conector.
+- **Pedido à equipe Codex:** o kit de contrato do conector (X0.4, `connectors/_testing/`) deve
+  exigir que o `Recibo.id_externo` seja id opaco curto, sem WAMID e sem forma de telefone. Este
+  módulo não edita `connectors/`.
 
 O módulo não loga; alertas só pelo `alertar` injetado, depois do commit, com id, motivo, conta, id
 da operação, ação e classe (os três últimos vazios no alerta da conta). `origem` e os textos de
@@ -193,20 +221,10 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
   `chave_indisponivel` até um operador agir.
 - **Prazo em voo depende do provedor (A2):** o despachante não chama a rede depois do prazo, mas
   só o tempo-limite do provedor impede que uma chamada já iniciada termine depois dele.
-- **`id_externo` em claro (B1, issue #67; M2 da revisão de segurança):** a coluna
-  `efeitos_operacao.id_externo` guarda o id inteiro, em `text`, sem índice nem busca, fora de
-  `repr`, alerta, span e mensagem de erro. Desde o #67 o WAMID real é recusado antes de gravar
-  (seção "Privacidade"), então a coluna só recebe o id do transporte.
-  **Decisão da classe pendente (integrador; o #67 só fecha depois dela):** a coluna segue com o
-  comentário `classe:pessoal`, que hoje não bate com o texto em claro. Opções, sem migration
-  nesta branch: (a) reclassificar como `classe:interna` por uma ADR nova em `docs/decisoes.md`,
-  apoiada na ADR-98 (item 5: o recibo carrega o id do Chatwoot) e no `contracts/canal.py`
-  (`Recibo.id_externo` já é `INTERNA`), com a migration que troca o comentário; ou (b) cifrar com
-  a chave da conta, o que exige a chave em `concluir` e em `situacao` (hoje só a admissão a
-  recebe). A recomendação é (a), com a recusa do WAMID como a defesa. Um id de outro formato com
-  telefone embutido (só dígitos, por exemplo) não é detectado pela regra e depende do contrato do
-  transporte. Exportação e exclusão por conta (ADR-39, ADR-60) dessa coluna e da carga ainda não
-  têm caminho.
+- **`id_externo` em claro (B1, issue #67; M2 da revisão de segurança):** resolvido pela ADR-100,
+  item 2(a): classe `interna`, com a recusa do WAMID e da forma de telefone como a defesa (seção
+  "Privacidade"). A exportação e a exclusão por conta (ADR-39, ADR-60) da carga ainda não têm
+  caminho.
 - **Privilégios do papel da aplicação (B4):** `fizzit_app` tem UPDATE e DELETE em todas as tabelas
   `efeitos_*` (padrão do `core/conftest.py`), e poderia apagar histórico de operações e de uso ou a
   trava. Fecha com os GRANTs mínimos da issue #46.
