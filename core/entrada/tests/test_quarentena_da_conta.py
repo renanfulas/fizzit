@@ -165,6 +165,45 @@ def test_repetir_nao_duplica_item_nem_alerta_duravel(
 
 
 @pytest.mark.banco
+def test_colisao_na_quarentena_da_conta_da_200_e_alerta_duravel_sem_gravar_o_corpo_novo(
+    banco_ingress: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    """Issue #88, B4: mesmo id do evento com outro corpo. O ACK (200) e a política do corpo novo
+    (não é gravado) não mudam; o alerta `colisao` passa a ser durável, com referência ao item
+    guardado, sem corpo nem id do evento."""
+    from core.entrada.infra.cifra import decifrar_conteudo_da_conta
+
+    ingress = montar(chaves)
+    primeiro = receber(banco_ingress, ingress, requisicao("evento-veneno-0050", _veneno(50)))
+    assert primeiro.resultado == api.EmQuarentena(motivo="interpretacao")
+    [item] = _itens(banco_ingress, ingress, A, ORIGEM_A)
+    _alertas(ingress)
+
+    colisao = receber(banco_ingress, ingress, requisicao("evento-veneno-0050", _veneno(51)))
+    assert colisao.resultado == api.Duplicada() and colisao.status == 200
+    assert colisao.resultado.quarentena_id is None
+    assert contar(engine_admin, "entrada_quarentena") == 1
+    [guardado] = _itens(banco_ingress, ingress, A, ORIGEM_A)
+    conteudo = decifrar_conteudo_da_conta(chaves[A], guardado.conteudo_cifrado, linha=item.id)
+    assert _veneno(50) in conteudo and _veneno(51) not in conteudo
+    duraveis = _duraveis(banco_ingress, A)
+    assert [(a.modulo, a.motivo, a.referencia) for a in duraveis] == [
+        ("entrada", "interpretacao", item.id),
+        ("entrada", "colisao", item.id),
+    ]
+    assert all(a.acao is None and a.classe is None for a in duraveis)
+    assert _alertas(ingress) == {("interpretacao", ORIGEM_A): 1, ("colisao", ORIGEM_A): 1}
+    for texto in [*linhas(engine_admin, "entrada_"), *linhas(engine_admin, "efeitos_alerta")]:
+        assert MARCADOR not in texto and "evento-veneno" not in texto
+    # Repetir o corpo guardado não é colisão: nenhum alerta durável novo.
+    igual = receber(banco_ingress, ingress, requisicao("evento-veneno-0050", _veneno(50)))
+    assert igual.resultado == api.Duplicada()
+    assert len(_duraveis(banco_ingress, A)) == 2
+    # O alerta durável é da conta: outra conta não o vê.
+    assert _duraveis(banco_ingress, B) == []
+
+
+@pytest.mark.banco
 def test_item_nao_existe_para_outra_conta(
     banco_ingress: Engine, engine_admin: Engine, chaves: dict[str, Any]
 ) -> None:

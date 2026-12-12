@@ -120,6 +120,20 @@ def resumo_na_quarentena(
     return _resumo_por_indices(tx, "entrada_quarentena", conta, namespace, indices)
 
 
+def item_na_quarentena(
+    tx: Connection, conta: str, namespace: str, indices: Sequence[str]
+) -> tuple[uuid.UUID, bytes] | None:
+    """`(id, resumo)` do item do evento na quarentena (qualquer versão viva do índice) ou `None`."""
+    linha = tx.execute(
+        text(
+            "SELECT id, resumo FROM core.entrada_quarentena WHERE tenant_id = :t "
+            "AND namespace = :n AND id_evento_indice = ANY(:x) LIMIT 1"
+        ).bindparams(bindparam("x", type_=ARRAY(Text))),
+        {"t": conta, "n": namespace, "x": list(indices)},
+    ).one_or_none()
+    return None if linha is None else (linha.id, bytes(linha.resumo))
+
+
 def contar_backlog(
     tx: Connection, conta: str, ate: int, namespace: str | None = None, conexao: str | None = None
 ) -> int:

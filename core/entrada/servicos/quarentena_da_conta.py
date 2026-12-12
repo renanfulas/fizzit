@@ -17,6 +17,8 @@ conteúdo, reprocesso pelo operador com o protocolo do #78).
   sai em memória, fora da transação.
 - No vencimento, `descartar_vencidas` apaga o item, deixa o registro sem conteúdo e grava o
   alerta durável `descarte`.
+- Repetição do mesmo evento com outro conteúdo (colisão): 200 (`Duplicada`), o corpo novo não é
+  gravado e o alerta durável `colisao` referencia o item guardado (issue #88, B4).
 
 Nada aqui abre, confirma ou desfaz transação, nem loga. A `Entrada` (`servicos/admissao.py`) monta
 este serviço e delega; quem chama de fora usa só `core.entrada.api`.
@@ -26,6 +28,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
+from uuid import UUID
 
 from sqlalchemy import Connection
 from sqlalchemy.exc import SQLAlchemyError
@@ -160,6 +163,37 @@ class QuarentenaDaConta:
             self._cotas.devolver(conta, origem.namespace, indice)
         return self._recusar("quarentena_indisponivel", origem)
 
+    def _repetido(
+        self,
+        tx: Connection,
+        anterior: tuple[UUID, bytes],
+        resumo: bytes,
+        preparado: Preparado,
+    ) -> Duplicada:
+        """Repetição de um evento já guardado na quarentena da conta: ACK sem item novo.
+
+        Conteúdo outro (colisão, issue #88 B4): o corpo novo **não** é gravado (o item guardado
+        segue como referência e a premissa de id único por namespace falhou), sai o alerta
+        agregado `colisao` e, na mesma transação, o alerta durável `colisao` com referência ao id
+        do item guardado, sem corpo nem id do evento. O recibo sai sem `quarentena_id`: no
+        reprocesso, a cópia da célula divergente não pode ser apagada (B2 da revisão do gate).
+        """
+        item_id, resumo_anterior = anterior
+        if resumo_anterior != resumo:
+            registrar_alerta(
+                tx,
+                modulo=MODULO_DO_ALERTA,
+                motivo=MotivoDoAlertaDuravel.COLISAO.value,
+                referencia=item_id,
+            )
+        return repetido(
+            self._alertas,
+            resumo_anterior,
+            resumo,
+            preparado.origem,
+            quarentena_id=preparado.quarentena_id,
+        )
+
     def _gravar(
         self,
         tx: Connection,
@@ -173,11 +207,9 @@ class QuarentenaDaConta:
     ) -> Duplicada | EmQuarentena | Recusada:
         origem = preparado.origem
         repositorio.travar_quarentena_da_conta(tx, conta)
-        anterior = repositorio.resumo_na_quarentena(tx, conta, origem.namespace, ids.vivos)
+        anterior = repositorio.item_na_quarentena(tx, conta, origem.namespace, ids.vivos)
         if anterior is not None:
-            return repetido(
-                self._alertas, anterior, resumo, origem, quarentena_id=preparado.quarentena_id
-            )
+            return self._repetido(tx, anterior, resumo, preparado)
         por_namespace = limites.backlog_por_namespace
         if repositorio.contar_backlog(tx, conta, por_namespace, origem.namespace) >= por_namespace:
             return self._recusar("backlog_namespace", origem)

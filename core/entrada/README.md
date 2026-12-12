@@ -261,8 +261,19 @@ persistido ou não; `taxa_namespace`, `taxa_conta`, `backlog_namespace`, `backlo
 
 Alertas **duráveis** (só da quarentena da conta, ADR-100): `core.efeitos.api.registrar_alerta`
 na transação da conta, módulo `entrada` (`MODULO_DO_ALERTA`), motivo do catálogo
-`MotivoDoAlertaDuravel` (`interpretacao` ao gravar o item, `descarte` ao descartá-lo), referência
-ao id do item, sem corpo nem id do evento. Desfeita a transação, o alerta some com o item; a
+`MotivoDoAlertaDuravel` (`interpretacao` ao gravar o item, `descarte` ao descartá-lo, `colisao`
+quando o mesmo evento chega com outro corpo, issue #88 B4), referência ao id do item, sem corpo
+nem id do evento.
+
+**Colisão na quarentena da conta (decisão do #88, B4):** a resposta segue `Duplicada` (200) e o
+corpo novo **continua não gravado**: o item guardado é a referência, a premissa de id único por
+namespace falhou e guardar o segundo corpo exigiria outra linha para o mesmo índice (a
+deduplicação é `UNIQUE (tenant_id, namespace, id_evento_indice)`). O que muda é o alerta: além do
+agregado `colisao`, sai o durável `colisao` na mesma transação, com referência ao id do item
+guardado. Cada repetição com corpo diferente grava um alerta (o volume é contido pela taxa da
+origem, que a repetição consome). A colisão contra `core.entrada_evento` (evento já admitido) e
+na quarentena da célula segue só com o alerta agregado, até a ligação dos alertas da entrada ao
+destino durável (#63). Desfeita a transação, o alerta some com o item; a
 entrega (reservar, entregar sem transação, confirmar, filtrando por `modulo="entrada"`) é a do
 `core/efeitos/README.md` e fica para a ligação no `bootstrap/`. O dicionário de alertas guarda até 1024 chaves; o excedente agrega sem
 origem.

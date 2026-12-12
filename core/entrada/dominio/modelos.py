@@ -127,10 +127,13 @@ class MotivoDoAlertaDuravel(StrEnum):
 
     `interpretacao`: item de quarentena gravado na conta (cliente sem resposta, critério 6).
     `descarte`: item da quarentena da conta apagado no vencimento, sem conteúdo.
+    `colisao`: o mesmo evento chegou de novo com outro conteúdo e o item guardado na quarentena da
+    conta é o de referência; o corpo novo **não** é gravado (issue #88, B4).
     """
 
     INTERPRETACAO = "interpretacao"
     DESCARTE = "descarte"
+    COLISAO = "colisao"
 
 
 MOTIVOS_DE_CELULA: frozenset[str] = frozenset(
