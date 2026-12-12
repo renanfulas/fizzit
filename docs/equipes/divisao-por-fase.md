@@ -205,31 +205,40 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   `depende_de` dos cartões X0.4/X0.6 ainda não inclui R3; o integrador precisa alinhar esses cartões
   e as dependências aplicáveis de P0.2 antes da execução.
 - **X0.4:** espera R3; nenhum código do conector foi iniciado nesta passagem. O contrato do
-  interpretador já foi publicado no PR #76, mas o core ainda precisa migrar seu consumo. O aceite
-  também precisa exigir `Recibo.id_externo` curto e opaco, sem forma de WAMID ou telefone (ADR-100),
-  separado do `source_id` usado como marcador de idempotência.
+  interpretador já foi publicado no PR #76, mas o core ainda precisa migrar seu consumo.
 - **X0.6:** espera a aprovação P0.2 e R3; acesso/resultado não são presumidos.
 - O issue de sincronia #16 e os issues de tarefa mantêm o status e os aceites vigentes; antes de
   executar, conferir os corpos atuais, o estado canônico e os gates operacionais.
 
 #### Estado das tarefas Claude · 2026-12-12
 
-- **C0.16 concluída; C0.17 registrada:** PR #27 publicou o contrato de privacidade; PR #31 adotou
-  a tabela IIN na ADR-95. PR #89 registrou C0.17 como concluída. O risco documentado de cartão
-  colado ao CVV/validade permanece fora do aceite entregue.
-- **C0.4d integrada:** PRs #62, #66 e #72 entregaram a outbox, o registro canônico e os alertas
-  duráveis. A linha de status é concluída, com ressalvas de segurança acompanhadas em #64; nenhum
-  worker do despachante foi ligado no `bootstrap/`.
-- **C0.6 integrada e registrada como concluída:** PR #71 entregou ingress, worker por conversa e
-  controle bot/humano; PR #76 publicou e conectou o contrato do interpretador; PR #84 fechou partes
-  do gate da entrada/outbox; PR #87 implementou as escolhas da ADR-100; PR #89 atualizou o estado
-  canônico. Nada está ligado no `bootstrap/`.
-- **Gates ainda abertos antes de ligar a entrada:** #46, #64, #69, #70 e #88. X0.4 continua
-  condicionada a R3; C0.9 depende também de P0.2 e dos gates operacionais. Consulte os issues para
-  os critérios ainda pendentes; os PRs integrados não liberam por si só a ligação no `bootstrap/`.
-- **ADR-100:** PR #87 está integrado; as escolhas (1)(a) e (2)(a) autorizam a quarentena do corpo
-  recusado na conta e a classificação `interna` de `id_externo`. Os follow-ups B1/B4 e a política
-  de PAN continuam em #88. A rota segue desligada.
+Tudo abaixo está integrado na `main`. **Nada está ligado no `bootstrap/`** e a primeira conversa ponta a
+ponta (C0.9) ainda não existe: ela depende da X0.4 (conector do Chatwoot, equipe Codex), da P0.2 e dos
+gates abaixo.
+
+- **C0.16 e C0.17 concluídas:** PR #27 (contrato de privacidade) e PR #31 (tabela IIN na ADR-95); PR #89
+  registrou C0.6 e C0.17. O risco de cartão colado a CVV/validade fica fora do aceite entregue.
+- **C0.4d concluída:** PRs #62 (outbox, operações por classe, despacho), #66 (ADR-99 e registro) e #72
+  (alerta durável do despachante, `core.efeitos_alerta`). Ressalvas de segurança em #64 (teste
+  estrutural contra `begin_nested` fora de `core/base`). Políticas de cobrança, preparo e despacho
+  seguem na F2/F3.
+- **C0.6 concluída (aceite do cartão):** PR #71 (ingress durável, worker por conversa, controle
+  bot/humano), #76 (contrato `InterpretadorDeEvento`), #77 (gate da entrada: #54 e A1–A4 do #69),
+  #80 (o core usa o contrato do interpretador), #84 (#78, #81 e a parte de código da #67) e #87
+  (implementação da ADR-100). A coluna `id_externo` é `interna` e o corpo recusado vai para a
+  quarentena da conta.
+- **ADR-100 aceita** (PRs #85 e #86): (1)(a) quarentena do corpo recusado na conta, (2)(a) classe
+  `interna` de `id_externo` com a barreira de forma de telefone.
+- **Gates ainda abertos antes de ligar a entrada:** #46 (GRANTs mínimos, job agendado de descarte,
+  leitura auditada do operador, teto HTTP, cota compartilhada entre processos), #64, #69 (A5 a A8
+  estão na #70), #70 e #88 (B1 e B4 no mínimo). Ao ligar, o `bootstrap/` precisa de
+  `limites_da_conta` por conta, job de `descartar_vencidas_da_conta`, entrega dos alertas duráveis do
+  módulo `entrada` e do `Turnos`, `tamanho_maximo` em até `TAMANHO_DE_REFERENCIA` (256 KiB), nenhum log
+  de `args` nem de traceback de `BaseException` da entrega e o kit do conector (X0.4) exigindo id
+  externo opaco curto, sem WAMID e sem forma de telefone (`core/entrada/README.md`).
+- **Pendências de contrato e produto:** finalidade `ID_EVENTO` em `contracts.privacidade`, downloader de
+  mídia, aguardando humano (ADR-66) e o aval de quem orienta para 100 ms e 256 KiB do contrato do
+  interpretador.
 
 ### Prompts de partida
 
