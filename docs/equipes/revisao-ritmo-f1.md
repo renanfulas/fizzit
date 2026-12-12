@@ -1,7 +1,7 @@
 # Revisão do ritmo para preparar a F1
 
-Base consultada em 2026-12-11: `origin/main@2f7b32d`, plano F1 em `0a15c2f` e corpo vigente do
-issue de sincronia #16. Este documento registra a análise e as melhorias aplicadas ao roteiro Codex;
+Snapshot histórico consultado em 2026-12-11: `origin/main@2f7b32d`, plano F1 em `0a15c2f` e corpo vigente do
+issue de sincronia #16. Referência atual do PR #82: `main@f6a82a1`, head `3c5d1cd`. Este documento registra a análise e as melhorias aplicadas ao roteiro Codex;
 o status vigente continua no issue de sincronia e no registro canônico de tarefas. A ordem técnica
 e os aceites ficam no [plano F1](plano-f1-corda.md), sob as ADRs e o guia de arquitetura.
 
