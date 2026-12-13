@@ -192,7 +192,7 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   nos campos de replay; rejeita fixtures contaminadas; e falha fechado nos limites de tamanho e
   profundidade. A issue #25 permanece aberta para acompanhar o risco de WAMID em campos de replay (ADR-98; migração de `id_evento` no #54, gate do #46) e
   os limites documentados.
-- **X0.4 decidida, execução bloqueada:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; o PR #40 já alinhou a seção 7 em `main`. Antes do código, Codex precisa concluir R3 no issue #16; contexto não verifica R3. Depois, o conector ainda tem de provar reconciliação segura após timeout; a API não deduplica `source_id` e ausência imediata em GET não autoriza reenvio.
+- **X0.4 decidida, execução bloqueada:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; o PR #40 já alinhou a seção 7 em `main`. R3 é dependência explícita do cartão e o semáforo só libera quando há registro canônico de conclusão; confira o issue #16 para validar as evidências do aceite. Depois, o conector ainda tem de provar reconciliação segura após timeout; a API não deduplica `source_id` e ausência imediata em GET não autoriza reenvio.
 
 #### Passagem Codex para fechar a F0 · 2026-12-11
 
@@ -201,12 +201,12 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   PR #76, com amostras sintéticas de outro formato e implementações negativas. Isso valida o kit,
   sem implementar Chatwoot nem aprovar os gates da entrada.
 - **X0.3b/R3:** permanecem pendentes do scanner #74, da revalidação Codex e do registro do marco
-  pelo integrador. X0.3 original não substitui esse aceite. Embora a divisão registre R3 como gate,
-  `depende_de` dos cartões X0.4/X0.6 ainda não inclui R3; o integrador precisa alinhar esses cartões
-  e as dependências aplicáveis de P0.2 antes da execução.
+  pelo integrador. X0.3 original não substitui esse aceite. R3 agora é dependência explícita dos
+  cartões X0.4/X0.6; sem registro canônico de conclusão com evidência, o semáforo mantém ambos
+  bloqueados.
 - **X0.4:** espera R3; nenhum código do conector foi iniciado nesta passagem. O contrato do
   interpretador já foi publicado no PR #76, mas o core ainda precisa migrar seu consumo.
-- **X0.6:** espera a aprovação P0.2 e R3; acesso/resultado não são presumidos.
+- **X0.6:** espera P0.2 e R3; ambos são dependências do cartão, e acesso/resultado não são presumidos.
 - O issue de sincronia #16 e os issues de tarefa mantêm o status e os aceites vigentes; antes de
   executar, conferir os corpos atuais, o estado canônico e os gates operacionais.
 

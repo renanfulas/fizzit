@@ -36,9 +36,10 @@ cego. A consulta por `source_id` e a deduplicação por `echo_id` não foram exp
 As perguntas 1–5 e 4b continuam não verificadas sem sandbox da Meta; a pergunta 6a foi parcial e não
 comprova isolamento abrangente. A ADR-96 limita o piloto a uma instalação Chatwoot por empresa e exige
 ensaios antes de produção. O cartão X0.4 e o alinhamento da seção 7 do guia arquitetural já estão em
-`main` (PR #40). Isso não libera a implementação: o gate operacional R3 continua pendente no issue
-#16. Até sua conclusão, X0.4 permanece bloqueada; depois, gere e valide o pacote integral de contexto
-com `scripts/contexto.py X0.4` e respeite qualquer bloqueio de decisão que ele apresentar.
+`main` (PR #40). R3 é dependência explícita do cartão; enquanto não houver registro canônico de
+conclusão, `python scripts/contexto.py --situacao X0.4` mantém o bloqueio. Depois do registro, confira
+no issue #16 as evidências de R3 e gere o pacote integral com `scripts/contexto.py X0.4`; respeite
+qualquer outro bloqueio de decisão ou gate operacional que ele ou o cartão apresentem.
 
 ## X0.2 · Ambiente de desenvolvimento
 

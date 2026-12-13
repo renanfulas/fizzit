@@ -550,8 +550,10 @@ empresa até o isolamento de objetos ser comprovado.
 
 Regras obrigatórias:
 - Antes de executar, confirme que a seção 7 do guia de arquitetura não mantém X0.4 como ponto em
-  aberto e que o gate operacional R3 foi marcado concluído no issue #16. O gerador de contexto não
-  verifica esse gate; valide-o diretamente no registro de sincronia.
+  aberto e que `python scripts/contexto.py --situacao X0.4` não aponta R3 como bloqueio. R3 é
+  dependência do cartão; sua conclusão precisa estar no estado canônico com evidência. Confira o
+  issue #16 para validar o conteúdo dessa evidência; o semáforo verifica o registro, não julga sua
+  suficiência.
 - O guia `docs/arquitetura/README.md` pertence a Claude: regenere com `check_docs.py --write`, não
   edite nem inclua esse arquivo no PR Codex. Se a geração o alterar, pare e solicite a Claude um
   commit do trecho gerado; mantenha `docs/MAPA.md` atualizado no PR Codex.

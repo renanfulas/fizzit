@@ -49,11 +49,11 @@ a entrada do número do piloto antes do Gate Plataforma e congelou ADRs novas at
 (ADR-72 a ADR-77). O levantamento de canais X0.5, a decisão C0.13 e os contratos C0.2/C0.10 estão
 concluídos. Neste trabalho, o spike X0.1 e o ambiente local X0.2 do Chatwoot foram ensaiados; a
 repetição de mensagem duplicou e a ADR-96 agora escolhe Chatwoot como transporte, sem espelhamento
-paralelo pela Meta. O escopo de X0.4 está decidido; o PR #40 já alinhou a seção 7 em `main`, mas a
-execução segue bloqueada até o gate R3 ser concluído no issue #16. O cartão e o prompt Codex
-registram esses gates e a reconciliação segura após timeout. A conclusão original de X0.3 é
-registrada separadamente de X0.3b. A divisão por fase registra R3 como gate, mas a inclusão de
-R3/P0.2 nas dependências dos cartões X0.4/X0.6 continua como follow-up documental do integrador.
+paralelo pela Meta. O escopo de X0.4 está decidido; o PR #40 já alinhou a seção 7 em `main`. Os
+cartões X0.4 e X0.6 declaram R3 como dependência e o semáforo bloqueia enquanto o integrador não
+registrar sua conclusão com evidência; X0.6 também depende de P0.2. O prompt Codex reforça a consulta
+ao issue #16 e a reconciliação segura após timeout. A conclusão original de X0.3 é registrada
+separadamente de X0.3b.
 A inbox WhatsApp/Meta aguarda acesso de teste. C0.1b segue em revisão no PR #18.
 
 O core tem os 17 módulos da ADR-78 e a primeira fatia já inclui persistência de organização e
