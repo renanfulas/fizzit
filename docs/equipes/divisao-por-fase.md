@@ -190,7 +190,7 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 - **X0.3a concluída; implementação de X0.3b integrada nos PRs #19/#57, mas aceite final pendente:** o cassete redige PAN, credenciais, PII e telefones internacionais
   conforme a política vigente da ADR-95; preserva apenas escalares `str`, `int` sem `bool` ou `None`
   nos campos de replay; rejeita fixtures contaminadas; e falha fechado nos limites de tamanho e
-  profundidade. A issue #25 permanece aberta pelos P1 do scanner na #74 e pelos gates operacionais ainda aplicáveis, em especial #46; a migração de `id_evento` da #54 foi concluída.
+  profundidade. A issue #25 permanece aberta pelo gate de correção e revalidação do scanner #74. O #46 é um gate operacional separado para ligar a entrada; os follow-ups da entrada em #88 e #94 não são pré-requisitos de X0.3b. A migração de `id_evento` da #54 foi concluída.
 - **X0.4 decidida, execução bloqueada:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; o PR #40 já alinhou a seção 7 em `main`. R3 é dependência explícita do cartão e o semáforo só libera quando há registro canônico de conclusão; confira o issue #16 para validar as evidências do aceite. Depois, o conector ainda tem de provar reconciliação segura após timeout; a API não deduplica `source_id` e ausência imediata em GET não autoriza reenvio.
 
 #### Passagem Codex para fechar a F0 · 2026-12-11
