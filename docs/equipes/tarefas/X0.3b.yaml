@@ -144,6 +144,7 @@ aceite:
   - Chaves e valores de negócio explicitamente preservados permanecem byte a byte iguais quando limpos; telefones só são redigidos em formatos aprovados pelos casos positivo e negativo.
   - O ciclo registrar, salvar, abrir e reproduzir permanece offline, de consumo único e isolado por contexto; não mantém PAN/PII em texto livre nem credenciais, e preserva apenas valores estruturados sintéticos.
   - Segmentos dinâmicos e segredos curtos de caminho são redigidos; rotas públicas da allowlist e versões `v<dígitos>` permanecem. IDs distintos no mesmo segmento geram a mesma URL sanitizada e podem colidir em replay.
+  - "Antes de concluir X0.3b/R3, os dois P1 da issue #74 estão corrigidos em `main`, cobertos por regressões e revalidados pela Codex; o estado permanece pendente enquanto essa evidência faltar."
 comandos:
   - pytest connectors/_testing/tests/test_cassette.py -q
   - pytest tests/test_sem_dados_sensiveis.py -q
@@ -155,6 +156,7 @@ comandos:
   - python scripts/check_docs.py
 pare_se:
   - Um caso exigir mudança em contracts/, core/ ou em outro domínio fora da propriedade Codex; abra pedido ao dono e preserve o limite do kit.
+  - "Ao avaliar a conclusão de X0.3b/R3, a issue #74 ainda estiver aberta ou os dois P1 do scanner não tiverem sido corrigidos em `main` e revalidados pela Codex; o scanner em `tests/` pertence à Claude."
   - "Um novo slug estático aparecer em cassettes: antes de usá-lo, confirme que é rota pública e acrescente-o à allowlist com teste; segmentos fora dela são tratados como dinâmicos."
   - A equipe pedir ampliar a cobertura além dos exemplos GB com DDI 44, DDD 20 e blocos locais 7946/0000 e BR com DDD 20, nono dígito 9 e blocos 1234/5678; obtenha tabela de numeração aprovada e critérios antes de classificar outros números sem `+`.
   - Cobrir Base64 arbitrário exigir decodificação genérica com falsos positivos ou retenção temporária do conteúdo bruto; limite-se ao formato de wamid e documente a fronteira.
