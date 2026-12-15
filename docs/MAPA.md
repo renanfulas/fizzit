@@ -45,13 +45,14 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **O que ainda não existe:** nada está ligado no `bootstrap/`, e a primeira conversa ponta a ponta
-(C0.9) depende do conector do Chatwoot (X0.4). O caminho crítico é: correção do scanner (#74),
-revalidação Codex e registro do marco R3; depois X0.4, C0.9 e os evals de integridade (E3).
+(C0.9) depende do conector do Chatwoot (X0.4). As ondas 1 e 2 estão fechadas (R3 concluída em
+2026-12-15, depois da correção do scanner no #74 e da revalidação Codex da X0.3b), então o caminho
+crítico agora é a X0.4, depois a C0.9 e os evals de integridade (E3).
 Antes de ligar a entrada no `bootstrap/` fecham os gates técnicos #46, #64, #69, #70, #88 e #94
 (seção "Antes de ligar a entrada no `bootstrap/`" de
 [`../core/entrada/README.md`](../core/entrada/README.md)). Os ensaios com a Meta, a X0.6 e
-a C0.15 esperam a sandbox (P0.2). Estão liberadas no semáforo a C0.7b, a C0.11, a C0.12 e as
-decisões da D3, que destravam a C0.8.
+a C0.15 esperam a sandbox (P0.2). Estão liberadas no semáforo a X0.4, a C0.7b, a C0.11, a C0.12
+e as decisões da D3, que destravam a C0.8.
 
 **Onde está o resto:**
 
