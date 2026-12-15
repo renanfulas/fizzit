@@ -22,7 +22,7 @@ CONHECIDOS = {"C0.4a", "C0.13", "C0.6", "C0.17", "R1", "X0.1", "X0.3b", "D3"}
     "titulo",
     [
         "Cria o schema com RLS (C0.4a)",
-        "C0.13: define a camada de dados",
+        "Define a camada de dados (C0.13)",
         "Integra a onda 1 (C0.13, C0.4a, R1)",
         "Conclui o spike (X0.1).",
         "Explicita gate de conclusão de X0.3b (X0.3b)",
@@ -42,8 +42,12 @@ def test_titulo_com_id_conhecido_passa(titulo: str) -> None:
         ("Implementa a ADR-100 (#67, A1 do #69)", "precisa citar o ID"),
         ("Cria o schema (C0.4)", "não é tarefa conhecida"),  # C0.4 não casa com C0.4a
         ("Cria o schema (C0.4ab)", "não é tarefa conhecida"),
-        ("Corrige [P2] de prioridade", "não é tarefa conhecida"),
-        ("Fecha itens sem-tarefa-x", "precisa citar o ID"),  # isenção só como palavra inteira
+        ("Corrige a prioridade (P2)", "não é tarefa conhecida"),
+        ("Corrige [C0.4a] fora de parênteses", "entre parênteses"),
+        ("Fecha itens (sem-tarefa-x)", "precisa citar o ID"),  # isenção só como palavra inteira
+        ("C0.13: define a camada de dados", "entre parênteses"),  # ID fora de parênteses
+        ("Registra a conclusão de C0.6", "entre parênteses"),
+        ("Saneamento sem-tarefa", "entre parênteses"),
     ],
 )
 def test_titulo_sem_id_conhecido_reprova(titulo: str, trecho: str) -> None:

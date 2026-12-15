@@ -1,8 +1,9 @@
 """Exige que o título do PR cite o ID da tarefa que ele entrega.
 
-O ID no título (ou na branch) é o que `contexto.py --situacao --github` usa para achar os PRs de
-uma tarefa. PR de integração lista todos os IDs que traz. PR sem tarefa (manutenção, saneamento,
-docs) escreve `(sem-tarefa)` no título ou leva o rótulo `sem-tarefa`.
+O ID entre parênteses no título (ou na branch) é o que `contexto.py --situacao --github` usa para
+achar os PRs de uma tarefa: "Cria o schema com RLS (C0.4a)". PR de integração lista todos os IDs que
+traz, "(C0.6, C0.17)". PR sem tarefa (manutenção, saneamento, docs) escreve `(sem-tarefa)` no título
+ou leva o rótulo `sem-tarefa`. ID ou marca fora de parênteses não contam.
 
 Uso (no CI): PR_TITLE="..." PR_LABELS="a,b" python scripts/check_pr_titulo.py
 """
@@ -21,6 +22,7 @@ EQUIPES = RAIZ / "docs" / "equipes"
 ID = re.compile(r"(?<![A-Za-z0-9.])([CXRPDE]\d+(?:\.\d+[a-z]?)?)(?![A-Za-z0-9])")
 ISENCAO = "sem-tarefa"
 ISENCAO_NO_TITULO = re.compile(rf"(?<![A-Za-z0-9-]){ISENCAO}(?![A-Za-z0-9-])", re.IGNORECASE)
+PARENTESES = re.compile(r"\(([^()]*)\)")
 
 
 def ids_conhecidos() -> set[str]:
@@ -41,15 +43,22 @@ def ids_conhecidos() -> set[str]:
 
 def verificar_titulo(titulo: str, rotulos: set[str], conhecidos: set[str]) -> str | None:
     """Devolve a mensagem de erro, ou None se o título está de acordo."""
-    if ISENCAO in rotulos or ISENCAO_NO_TITULO.search(titulo):
+    grupos = PARENTESES.findall(titulo)
+    if ISENCAO in rotulos or any(ISENCAO_NO_TITULO.search(g) for g in grupos):
         return None
-    citados = set(ID.findall(titulo))
+    citados = {i for g in grupos for i in ID.findall(g)}
     if citados & conhecidos:
         return None
     if citados:
         return (
             f"o título cita {', '.join(sorted(citados))}, que não é tarefa conhecida "
             "(cartão, estado-tarefas.yaml ou tabela de plano em docs/equipes/)"
+        )
+    soltos = set(ID.findall(titulo)) & conhecidos
+    if soltos or ISENCAO_NO_TITULO.search(titulo):
+        return (
+            "o ID da tarefa (ou `sem-tarefa`) vai entre parênteses, por exemplo "
+            f"'... ({', '.join(sorted(soltos)) or ISENCAO})'"
         )
     return (
         "o título do PR precisa citar o ID da tarefa, por exemplo "
