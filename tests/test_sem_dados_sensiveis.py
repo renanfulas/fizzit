@@ -45,16 +45,26 @@ DOMINIOS_DE_EXEMPLO = ("example.com", "example.org", "example.net", "exemplo.com
 # - NANP 555-0100 a 555-0199, a única faixa da central 555 reservada para ficção pelo plano de
 #   numeração norte-americano; o resto da 555 é atribuível e continua acusado;
 # - 7946 0xxx de Londres, faixa reservada para dramas pela Ofcom;
-# - lista exata de valores usados nos fixtures, sem faixa: o BR 5511999990000 é a convenção do
-#   projeto (`contracts/examples/interpretacao.py`), o NANP 415 555-2671 é o exemplo publicado na
+# - lista exata de valores usados nos fixtures, sem faixa e só em pasta de fixture
+#   (`PASTAS_DE_FIXTURE`): o BR 5511999990000 é a convenção do projeto
+#   (`contracts/examples/interpretacao.py`), o NANP 415 555-2671 é o exemplo publicado na
 #   documentação de provedores e usado pelos testes do cassete (`connectors/_testing/`), e os de
-#   Portugal, Alemanha e França são sequências de exemplo dos mesmos testes.
+#   Portugal, Alemanha e França são sequências de exemplo dos mesmos testes. Fora dessas pastas
+#   (código de produção, docs) esses números são acusados, porque podem estar atribuídos.
+TELEFONE_RESERVADO = re.compile(r"1\d{3}55501\d{2}|4420794600\d{2}")
 TELEFONES_DE_FIXTURE = frozenset(
     {"5511999990000", "14155552671", "351912345678", "4930123456", "33612345678"}
 )
-TELEFONE_FICTICIO = re.compile(
-    r"1\d{3}55501\d{2}|4420794600\d{2}|" + "|".join(sorted(TELEFONES_DE_FIXTURE))
-)
+PASTAS_DE_FIXTURE = re.compile(r"(^|/)(tests|examples|fakes|_testing)/")
+
+
+def telefone_ficticio(digitos: str, relativo: str) -> bool:
+    """Faixa reservada vale em qualquer arquivo; a lista exata, só em pasta de fixture (#74)."""
+    if TELEFONE_RESERVADO.fullmatch(digitos):
+        return True
+    return digitos in TELEFONES_DE_FIXTURE and bool(PASTAS_DE_FIXTURE.search(relativo))
+
+
 NOMES_DE_TELEFONE = ("wa_id/telefone BR compacto", "telefone internacional")
 
 PADROES: dict[str, re.Pattern[str]] = {
@@ -92,16 +102,36 @@ PADROES: dict[str, re.Pattern[str]] = {
 
 _WAMID = re.compile(r"(?<![A-Za-z0-9_])wamid\.([A-Za-z0-9+/_=-]{8,})")
 _DIGITOS_DE_TELEFONE = re.compile(r"(?<!\d)\d{10,15}(?!\d)")
-_ESCAPE_JSON = re.compile(r"\\u([0-9a-fA-F]{4})|\\/")
+_ESCAPE_JSON = re.compile(r'\\(u[0-9a-fA-F]{4}|["\\/bfnrt])')
+_ESCAPES_CURTOS = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+NIVEIS_DE_ESCAPE = 3
 
 
 def desescapar_json(linha: str) -> str:
-    """Desfaz os escapes `\\uXXXX` e `\\/` que o `json.loads` reconstruiria (#74).
+    """Desfaz um nível de escape JSON como o `json.loads`: `\\uXXXX`, `\\/`, `\\\\`, `\\"` e `\\t`.
 
     Sem isso, um WAMID ou telefone escrito com escapes num JSON válido passa pelo texto bruto sem
-    casar com os padrões. Só os escapes que mudam caractere são desfeitos; o resto fica igual.
+    casar com os padrões (#74). Uma passada só, linear: `\\\\u0041` vira `\\u0041`, não `A`.
     """
-    return _ESCAPE_JSON.sub(lambda m: chr(int(m.group(1), 16)) if m.group(1) else "/", linha)
+
+    def um(m: re.Match[str]) -> str:
+        codigo = m.group(1)
+        if codigo[0] == "u":
+            return chr(int(codigo[1:], 16))
+        return _ESCAPES_CURTOS.get(codigo, codigo)
+
+    return _ESCAPE_JSON.sub(um, linha)
+
+
+def variantes_da_linha(linha: str) -> list[str]:
+    """A linha bruta e até `NIVEIS_DE_ESCAPE` níveis desescapados (corpo JSON dentro de string)."""
+    variantes = [linha]
+    for _ in range(NIVEIS_DE_ESCAPE):
+        seguinte = desescapar_json(variantes[-1])
+        if seguinte == variantes[-1]:
+            break
+        variantes.append(seguinte)
+    return variantes
 
 
 def wamids_com_telefone(linha: str) -> int:
@@ -191,12 +221,14 @@ def achados(raiz: Path = RAIZ) -> list[str]:
             f"{relativo}:{numero}: cartão (Luhn)" for numero, _ in cartoes_no_texto(texto)
         )
         for numero, linha in enumerate(texto.splitlines(), start=1):
-            # A linha com escape JSON é lida também desescapada; vale a contagem maior por padrão,
-            # para o mesmo achado não sair duas vezes.
-            variantes = dict.fromkeys((linha, desescapar_json(linha)))
+            # A linha com escape JSON é lida também desescapada, nível a nível; vale a contagem
+            # maior por padrão, para o mesmo achado não sair duas vezes. Por isso a contagem é um
+            # limite inferior: dois achados que só aparecem em variantes diferentes contam como um.
+            # A linha reprova do mesmo jeito; o diagnóstico é que pode subcontar.
+            variantes = variantes_da_linha(linha)
             contagem: dict[str, int] = {}
             for variante in variantes:
-                for nome, quantos in achados_da_linha(variante).items():
+                for nome, quantos in achados_da_linha(variante, relativo).items():
                     contagem[nome] = max(contagem.get(nome, 0), quantos)
             for nome, quantos in contagem.items():
                 resultado.extend([f"{relativo}:{numero}: {nome}"] * quantos)
@@ -206,7 +238,7 @@ def achados(raiz: Path = RAIZ) -> list[str]:
     return resultado
 
 
-def achados_da_linha(linha: str) -> dict[str, int]:
+def achados_da_linha(linha: str, relativo: str) -> dict[str, int]:
     """Quantos achados cada padrão tem na linha, na ordem dos padrões."""
     contagem: dict[str, int] = {}
     for nome, padrao in PADROES.items():
@@ -216,8 +248,8 @@ def achados_da_linha(linha: str) -> dict[str, int]:
                 and achado.group(0).lower().rsplit("@", 1)[1] in DOMINIOS_DE_EXEMPLO
             ):
                 continue
-            if nome in NOMES_DE_TELEFONE and TELEFONE_FICTICIO.fullmatch(
-                re.sub(r"\D", "", achado.group(0))
+            if nome in NOMES_DE_TELEFONE and telefone_ficticio(
+                re.sub(r"\D", "", achado.group(0)), relativo
             ):
                 continue
             contagem[nome] = contagem.get(nome, 0) + 1
@@ -464,6 +496,10 @@ def test_linha_de_200_mil_caracteres_nao_trava_o_scanner(tmp_path: Path) -> None
         "AIza" + "a" * n,
         "wamid." + "A" * n,
         "wamid." * (n // 6),
+        "\\u0031" * (n // 6),
+        "wamid." + "\\u0041" * (n // 6),
+        "\\\\" * (n // 2),
+        "\\\\u002b" * (n // 7),
         "APP_USR-" * (n // 8),
         "s" + "k_live_" + "a" * n,
         "+" + "1 " * (n // 2),
@@ -509,35 +545,64 @@ def test_wamid_colado_a_underscore_e_barrado(tmp_path: Path) -> None:
 # --- Issue #74: exceção de telefone fictício e WAMID com escape JSON -----------------------------
 
 
+INTERNACIONAL, BR_COMPACTO = "telefone internacional", "wa_id/telefone BR compacto"
+
+
 @pytest.mark.parametrize(
-    "telefone",
+    ("telefone", "nome"),
     [
-        "+1-" + "212-555-" + "1212",  # central 555 fora da faixa de ficção 0100..0199
-        "+1" + "212555" + "1212",
-        "+1 (415) 555-" + "2672",  # vizinho do exemplo de fixture não herda a exceção
-        "+55" + "21" + "99999" + "0000",  # 99999-0000 só vale no DDD da convenção
+        ("+1-" + "212-555-" + "1212", INTERNACIONAL),  # central 555 fora da faixa 0100..0199
+        ("+1" + "212555" + "1212", INTERNACIONAL),
+        ("+1 (415) 555-" + "2672", INTERNACIONAL),  # vizinho do exemplo não herda a exceção
+        ("+55" + "21" + "99999" + "0000", BR_COMPACTO),  # 99999-0000 só no DDD da convenção
     ],
 )
-def test_telefone_fora_da_base_ficticia_e_acusado(tmp_path: Path, telefone: str) -> None:
+def test_telefone_fora_da_base_ficticia_e_acusado(tmp_path: Path, telefone: str, nome: str) -> None:
     preparar_repo(tmp_path)
-    (tmp_path / "exemplo.txt").write_text(f"contato {telefone}\n", encoding="utf-8")
-    assert len(achados(tmp_path)) == 1
+    pasta = tmp_path / "tests"
+    pasta.mkdir()
+    (pasta / "exemplo.txt").write_text(f"contato {telefone}\n", encoding="utf-8")
+    assert achados(tmp_path) == [f"tests/exemplo.txt:1: {nome}"]
 
 
 @pytest.mark.parametrize(
     "telefone",
-    [
-        "+1 212 555 " + "0100",
-        "+1-212-555-" + "0199",
-        "+1 (415) 555-" + "2671",
-        "+55" + "11" + "99999" + "0000",
-        "+44 20 7946 " + "0012",
-    ],
+    ["+1 212 555 " + "0100", "+1-212-555-" + "0199", "+44 20 7946 " + "0012"],
 )
-def test_telefone_da_base_ficticia_e_permitido(tmp_path: Path, telefone: str) -> None:
+@pytest.mark.parametrize("arquivo", ["docs/exemplo.md", "core/x/modulo.py"])
+def test_faixa_reservada_vale_em_qualquer_pasta(
+    tmp_path: Path, telefone: str, arquivo: str
+) -> None:
     preparar_repo(tmp_path)
-    (tmp_path / "exemplo.txt").write_text(f"contato {telefone}\n", encoding="utf-8")
+    destino = tmp_path / arquivo
+    destino.parent.mkdir(parents=True)
+    destino.write_text(f"contato {telefone}\n", encoding="utf-8")
     assert achados(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    "telefone",
+    ["+1 (415) 555-" + "2671", "+55" + "11" + "99999" + "0000", "+33 6 " + "12 34 56 78"],
+)
+@pytest.mark.parametrize(
+    ("arquivo", "permitido"),
+    [
+        ("connectors/_testing/tests/test_x.py", True),
+        ("contracts/examples/x.py", True),
+        ("contracts/fakes/x.py", True),
+        ("tests/test_x.py", True),
+        ("docs/exemplo.md", False),
+        ("core/x/modulo.py", False),
+    ],
+)
+def test_lista_exata_de_fixture_so_vale_em_pasta_de_fixture(
+    tmp_path: Path, telefone: str, arquivo: str, permitido: bool
+) -> None:
+    preparar_repo(tmp_path)
+    destino = tmp_path / arquivo
+    destino.parent.mkdir(parents=True)
+    destino.write_text(f"contato {telefone}\n", encoding="utf-8")
+    assert (achados(tmp_path) == []) is permitido
 
 
 def _escapar(texto: str, indices: range | None = None) -> str:
@@ -581,6 +646,43 @@ def test_wamid_com_barra_escapada_e_barrado(tmp_path: Path) -> None:
         "cassete.json:1: WAMID com telefone",
         "cassete.json:1: WAMID real",
     ]
+
+
+def _embutido(linha_interna: str) -> str:
+    """Corpo HTTP guardado como string dentro do JSON do cassete: escape em dois níveis."""
+    return json.dumps({"corpo": linha_interna})
+
+
+def test_wamid_escapado_em_corpo_embutido_e_barrado(tmp_path: Path) -> None:
+    interno = '{"id": "' + _escapar(WAMID_COM_TELEFONE, range(8, 20)) + '"}'
+    linha = _embutido(interno)
+    assert json.loads(json.loads(linha)["corpo"])["id"] == WAMID_COM_TELEFONE
+    preparar_repo(tmp_path)
+    (tmp_path / "cassete.json").write_text(linha + "\n", encoding="utf-8")
+    assert sorted(achados(tmp_path)) == [
+        "cassete.json:1: WAMID com telefone",
+        "cassete.json:1: WAMID real",
+    ]
+
+
+def test_wamid_com_barra_escapada_em_corpo_embutido_e_barrado(tmp_path: Path) -> None:
+    com_barra = wamid(b"\xff" + WA_ID.encode() + b"\xff\xff" + b"\x00" * 6)
+    linha = _embutido('{"id": "' + com_barra.replace("/", "\\/") + '"}')
+    assert json.loads(json.loads(linha)["corpo"])["id"] == com_barra
+    preparar_repo(tmp_path)
+    (tmp_path / "cassete.json").write_text(linha + "\n", encoding="utf-8")
+    assert sorted(achados(tmp_path)) == [
+        "cassete.json:1: WAMID com telefone",
+        "cassete.json:1: WAMID real",
+    ]
+
+
+def test_escape_curto_json_e_desfeito(tmp_path: Path) -> None:
+    linha = '{"tel": "+55 ' + DDD + " " + NONO + MIOLO[:4] + "\\t" + MIOLO[4:] + '"}'
+    assert "\t" in json.loads(linha)["tel"]
+    preparar_repo(tmp_path)
+    (tmp_path / "cassete.json").write_text(linha + "\n", encoding="utf-8")
+    assert achados(tmp_path) == ["cassete.json:1: telefone BR"]
 
 
 def test_telefone_com_escape_json_e_barrado(tmp_path: Path) -> None:

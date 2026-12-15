@@ -136,6 +136,10 @@ parceiro ou pessoa:
   Uber, iFood, Google) podem ser citados.
 - Nenhum telefone, e-mail, CPF, CNPJ, endereço, token, link privado ou caminho de máquina pessoal.
 - Catálogos, conversas, fixtures e casos de eval usam dados fictícios ou anonimizados.
+- Telefone de exemplo: NANP 555-0100 a 555-0199 ou Londres 020 7946 00xx (faixas reservadas para
+  ficção) em qualquer arquivo; o padrão do projeto (DDD 11, celular 99999 e final 0000) e os poucos números da lista
+  `TELEFONES_DE_FIXTURE` do scanner só em pasta de teste, exemplo ou fake. WAMID só sintético
+  (`wamid.ficticio-0001`), inclusive escrito com escapes JSON.
 - Dados e configuração de cliente vivem só na instalação de quem opera (banco, cofre e, se quiser,
   um repositório privado de tenant), nunca neste repositório.
 - `tests/test_sem_dados_sensiveis.py` barra esses padrões no CI. Cada pessoa pode manter uma lista
