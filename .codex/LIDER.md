@@ -97,6 +97,9 @@ de verificação e avance apenas na preparação que não dependa dele.
 - Use o [plano F1](../docs/equipes/plano-f1-corda.md) e a
   [revisão do ritmo](../docs/equipes/revisao-ritmo-f1.md) na preparação da fase. As referências de
   tarefa propostas no plano ainda precisam virar cartões reconhecidos pelo gerador.
+- Para uma avaliação futura da F2 sem abrir cartões nem liberar execução, use o
+  [prompt de planejamento F2](PROMPT_PLANEJAMENTO_F2.md); confirme os gates no estado atual antes
+  de usá-lo.
 - Libere o consumidor assim que o contrato específico dele estiver publicado e os gates da fase
   estiverem satisfeitos. Reserve um agente para revisão enquanto houver PR pronto; quem aguarda
   dependência pode preparar casos fictícios e exemplos de consumo no escopo autorizado.
