@@ -62,6 +62,8 @@ def telefone_ficticio(digitos: str, relativo: str) -> bool:
     """Faixa reservada vale em qualquer arquivo; a lista exata, só em pasta de fixture (#74)."""
     if TELEFONE_RESERVADO.fullmatch(digitos):
         return True
+    if relativo.startswith("docs/"):
+        return False  # doc nunca é fixture, mesmo numa subpasta chamada tests/ ou examples/
     return digitos in TELEFONES_DE_FIXTURE and bool(PASTAS_DE_FIXTURE.search(relativo))
 
 
@@ -124,7 +126,11 @@ def desescapar_json(linha: str) -> str:
 
 
 def variantes_da_linha(linha: str) -> list[str]:
-    """A linha bruta e até `NIVEIS_DE_ESCAPE` níveis desescapados (corpo JSON dentro de string)."""
+    """A linha bruta e até `NIVEIS_DE_ESCAPE` níveis desescapados (corpo JSON dentro de string).
+
+    O limite é proposital: desescapar até a linha parar de mudar seria quadrático com cadeias como
+    `\\u005cu005c...`. Um corpo embrulhado em mais níveis que o limite não é examinado.
+    """
     variantes = [linha]
     for _ in range(NIVEIS_DE_ESCAPE):
         seguinte = desescapar_json(variantes[-1])
@@ -592,6 +598,7 @@ def test_faixa_reservada_vale_em_qualquer_pasta(
         ("contracts/fakes/x.py", True),
         ("tests/test_x.py", True),
         ("docs/exemplo.md", False),
+        ("docs/tests/exemplo.md", False),
         ("core/x/modulo.py", False),
     ],
 )
@@ -602,7 +609,8 @@ def test_lista_exata_de_fixture_so_vale_em_pasta_de_fixture(
     destino = tmp_path / arquivo
     destino.parent.mkdir(parents=True)
     destino.write_text(f"contato {telefone}\n", encoding="utf-8")
-    assert (achados(tmp_path) == []) is permitido
+    nome = BR_COMPACTO if telefone.startswith("+55") else INTERNACIONAL
+    assert achados(tmp_path) == ([] if permitido else [f"{arquivo}:1: {nome}"])
 
 
 def _escapar(texto: str, indices: range | None = None) -> str:
