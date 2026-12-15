@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -541,8 +542,10 @@ def verificar() -> list[str]:
 def indicios_github(cartao: Cartao) -> list[str]:
     """Retorna PRs potencialmente relacionados; nunca determina conclusão da tarefa."""
     try:
+        # Sem `FIZZIT_GITHUB_REPO` (`dono/repo`), o `gh` usa o remote do checkout em `RAIZ`.
+        repo = os.environ.get("FIZZIT_GITHUB_REPO", "").strip()
         processo = subprocess.run(
-            ["gh", "-R", "renanfulas/fizzit", "pr", "list", "--state", "all",
+            ["gh", *(["-R", repo] if repo else []), "pr", "list", "--state", "all",
              "--limit", "300", "--json", "number,title,state,headRefName,url"],
             cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", timeout=15, check=True,
         )

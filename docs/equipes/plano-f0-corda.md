@@ -527,7 +527,7 @@ Se faltar algo: pare e descreva a evidência; não introduza redator compartilha
 ### `testador_contratos` · X0.3b · Fechar achados de segurança do cassete HTTP
 
 ```text
-Missão: fechar os achados restantes da revisão de segurança da issue [#25](https://github.com/renanfulas/fizzit/issues/25), sem sair de `connectors/_testing/` nem duplicar o PAN e `sig` já tratados por X0.3a/PR #19. Redigir PII por chave compacta, composta ou plural e e-mail/telefone em toda string; preservar somente as exceções explícitas de replay do cartão, conforme ADR-95, usando nelas apenas dados sintéticos.
+Missão: fechar os achados restantes da revisão de segurança da issue #25, sem sair de `connectors/_testing/` nem duplicar o PAN e `sig` já tratados por X0.3a/PR #19. Redigir PII por chave compacta, composta ou plural e e-mail/telefone em toda string; preservar somente as exceções explícitas de replay do cartão, conforme ADR-95, usando nelas apenas dados sintéticos.
 
 Risco alto: primeiro acrescente à branch os testes de aceite nomeados no cartão `X0.3b`; eles devem falhar contra a implementação inicial e fixar os casos positivos, negativos, de replay e de desempenho antes de alterar o saneador. Execute em etapas P0, P1 e P2 do cartão, mantendo a suíte offline e compatível com fixtures limpas v1/v2.
 

@@ -385,11 +385,13 @@ def test_situacao_cli_nao_declara_conclusao_por_pr_merged(
     assert "tarefa concluída" not in saida.lower()
 
 
-def test_consulta_github_fixa_repo_e_diretorio(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("repo", ["", "dono-exemplo/fizzit"])
+def test_consulta_github_usa_o_checkout_ou_o_repo_configurado(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repo: str
 ) -> None:
     cartao = contexto.Cartao(cartao_minimo(), tmp_path / "T0.1.yaml")
     monkeypatch.setattr(contexto, "RAIZ", tmp_path)
+    monkeypatch.setenv("FIZZIT_GITHUB_REPO", repo)
     chamada: dict[str, Any] = {}
 
     def run(*args: Any, **kwargs: Any) -> Any:
@@ -400,7 +402,9 @@ def test_consulta_github_fixa_repo_e_diretorio(
 
     monkeypatch.setattr("contexto.subprocess.run", run)
     assert contexto.indicios_github(cartao)[0].startswith("PR #4")
-    assert "renanfulas/fizzit" in chamada["args"][0]
+    comando = chamada["args"][0]
+    # Sem repositório fixo no código: o `gh` lê o remote do checkout, ou usa o configurado.
+    assert (comando[1:3] == ["-R", repo]) if repo else ("-R" not in comando)
     assert chamada["kwargs"]["cwd"] == tmp_path
 
 
