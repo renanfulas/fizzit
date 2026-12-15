@@ -209,43 +209,36 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 - O issue de sincronia #16 e os issues de tarefa mantêm o status e os aceites vigentes; antes de
   executar, conferir os corpos atuais, o estado canônico e os gates operacionais.
 
-#### Estado das tarefas Claude · 2026-12-12
+#### Estado das tarefas Claude · 2026-12-15
 
-Tudo abaixo está integrado na `main`. **Nada está ligado no `bootstrap/`** e a primeira conversa ponta a
-ponta (C0.9) ainda não existe: ela depende da X0.4 (conector do Chatwoot, equipe Codex), da P0.2 e dos
-gates abaixo.
+Tudo abaixo está integrado na `main` e registrado em [`estado-tarefas.yaml`](estado-tarefas.yaml).
+**Nada está ligado no `bootstrap/`** e a primeira conversa ponta a ponta (C0.9) ainda não existe:
+ela depende da X0.4 (conector do Chatwoot, equipe Codex), da P0.2 e dos gates abaixo.
 
-- **C0.16 e C0.17 concluídas:** PR #27 (contrato de privacidade) e PR #31 (tabela IIN na ADR-95); PR #89
-  registrou C0.6 e C0.17. O risco de cartão colado a CVV/validade fica fora do aceite entregue.
-- **C0.4d concluída:** PRs #62 (outbox, operações por classe, despacho), #66 (ADR-99 e registro) e #72
-  (alerta durável do despachante, `core.efeitos_alerta`). Ressalvas de segurança em #64 (teste
-  estrutural contra `begin_nested` fora de `core/base`). Políticas de cobrança, preparo e despacho
-  seguem na F2/F3.
-- **C0.6 concluída (aceite do cartão):** PR #71 (ingress durável, worker por conversa, controle
-  bot/humano), #76 (contrato `InterpretadorDeEvento`), #77 (gate da entrada: #54 e A1–A4 do #69),
-  #80 (o core usa o contrato do interpretador), #84 (#78, #81 e a parte de código da #67) e #87
-  (implementação da ADR-100). A coluna `id_externo` é `interna` e o corpo recusado vai para a
-  quarentena da conta.
-- **Gate da entrada, bloco 2 — integrado no PR #93 (`70d9d35`) (#88 B1 a B4 e #46 itens 10 e B6):** item `sem_rota` que a interpretação recusa
-  passa para a quarentena da conta antes de a cópia da célula poder ser apagada; alerta de colisão
-  durável; devolução de cota provada com taxa 1; limites da conta lidos depois da deduplicação; resumo do
-  corpo com HMAC por escopo (a migration falha fechada se houver linha: esvaziar as duas tabelas em
-  ambiente de desenvolvimento); trava da quarentena da célula por célula. Esses itens estão resolvidos;
-  o PR #93 não fecha as issues completas. O follow-up #94 acompanha deduplicação do alerta `colisao`,
-  fonte de limites sem I/O sob trava, documentação de ambiente/migration/HMAC e lacunas de teste.
-- **ADR-100 aceita** (PRs #85 e #86): (1)(a) quarentena do corpo recusado na conta, (2)(a) classe
-  `interna` de `id_externo` com a barreira de forma de telefone.
-- **Gates ainda abertos antes de ligar a entrada C0.6:** #46 (itens 1–9 e B5), #64, #69 (A2/A3),
-  #70 (A5/A8 e versão de controle), #88 (B5/I1/I3) e #94. Ao ligar, o `bootstrap/` precisa de
-  `limites_da_conta` por conta, job de `descartar_vencidas_da_conta`, entrega dos alertas duráveis do
-  módulo `entrada` e do `Turnos`, `tamanho_maximo` em até `TAMANHO_DE_REFERENCIA` (256 KiB), nenhum log
-  de `args` nem de traceback de `BaseException` da entrega e o kit do conector (X0.4) exigindo id
-  externo opaco curto, sem WAMID e sem forma de telefone (`core/entrada/README.md`).
-- **Gates externos de C0.9:** X0.4 ainda aguarda R3; os ensaios de sandbox dependem de P0.2. Esses
-  gates de integração e validação externa não substituem os gates técnicos da C0.6 acima.
+- **Concluídas:** C0.1a (inventário, `8fe58d7`), C0.1b (PR #18), R1 (`3370775`), R2 (`2d8e208`,
+  ADR-87 cumprida), C0.2, C0.10, C0.13, C0.16, C0.17 (PRs #27 e #31), C0.18, C0.4a a C0.4d
+  (C0.4d: PRs #62, #66 e #72) e C0.6 (PRs #71, #76, #77, #80, #84, #87 e #93; ADR-100 aceita nos
+  PRs #85 e #86). C0.14 dispensada pela ADR-96.
+- **Ressalvas que seguem abertas** sem reabrir as tarefas: #13 (observabilidade), #20 (saneamento),
+  #30 (sinal de mais de largura completa), #38 (cifra por conta) e o risco de cartão colado a
+  CVV/validade, fora do aceite da C0.16.
+- **R3 (fecha as ondas 1 e 2):** aguarda a correção dos dois P1 do scanner (#74), a revalidação
+  Codex da X0.3b e o registro canônico do integrador. A X0.4 e a X0.6 dependem dela.
+- **Gates antes de ligar a entrada da C0.6:** #46 (itens 1 a 9 e B5), #64, #69 (A2/A3), #70 (A5/A8 e
+  versão de controle), #88 (B5/I1/I3) e #94. Ao ligar, o `bootstrap/` precisa de
+  `limites_da_conta` por conta, job de `descartar_vencidas_da_conta`, entrega dos alertas duráveis
+  do módulo `entrada` e do `Turnos`, `tamanho_maximo` em até `TAMANHO_DE_REFERENCIA` (256 KiB),
+  nenhum log de `args` nem de traceback de `BaseException` da entrega e o kit do conector (X0.4)
+  exigindo id externo opaco curto, sem WAMID e sem forma de telefone (`core/entrada/README.md`).
+- **Liberadas no semáforo:** C0.7b (correlação de ponta a ponta), C0.11 (autorização por crachás),
+  C0.12 (gerador de dados fictícios) e D3 (decisões de quem orienta: provedor e orçamento do
+  Postgres, bandeiras 7 a 9 e CVV, amostragem na cauda, formato do id de conta). C0.8 espera D3 e
+  C0.7b; C0.15 espera P0.2; E3 espera C0.9.
 - **Pendências de contrato e produto:** finalidade `ID_EVENTO` em `contracts.privacidade`, downloader de
   mídia, aguardando humano (ADR-66) e o aval de quem orienta para 100 ms e 256 KiB do contrato do
   interpretador.
+- **Processo:** desde o PR #103, o título do PR cita o ID da tarefa ou `(sem-tarefa)`, conferido pelo
+  workflow `pr-titulo`.
 
 ### Prompts de partida
 

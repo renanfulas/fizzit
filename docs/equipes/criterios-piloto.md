@@ -2,7 +2,8 @@
 
 Este documento transforma o planejamento da ADR-70 em aceites verificáveis. As metas abaixo são
 **alvos iniciais de engenharia para os ensaios**, não resultados medidos, SLA ou promessa ao cliente.
-O core e os conectores ainda serão implementados. Campo pendente não significa aprovação.
+O core já tem entrada, outbox e isolamento implementados, mas nenhum fluxo do piloto está ligado
+nem ensaiado, e os conectores ainda serão implementados. Campo pendente não significa aprovação.
 
 O integrador registra o perfil do piloto e o orçamento na C0.13, antes de provisionar. Confirma ou
 ajusta as metas com justificativa versionada antes do tráfego real, preservando os critérios de

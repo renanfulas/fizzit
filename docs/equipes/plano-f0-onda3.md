@@ -41,8 +41,11 @@ Estado ao fim das ondas 1 e 2, em `main` com o CI verde e a suíte completa pass
   e as duas peças puras do projeto base já nos módulos (`conhecimento` e `conversas`).
 - **Contratos:** dinheiro, conta, classificação, canal e mídia, privacidade. `ChannelTransport` v1 e
   o fake `TransporteFalso` passam na suíte de contrato do kit X0.3.
-- **O que falta fechar das ondas 1 e 2 (Codex):** os PRs do cassete (X0.3, endurecimento) e do
-  spike (X0.1 e X0.2), e a atualização dos prompts que ainda citam os testes adiados.
+- **Entregas Codex das ondas 1 e 2:** X0.1, X0.2, X0.3, X0.3a e X0.5 estão integradas, e a
+  implementação da X0.3b também (PRs #19 e #57). Os prompts não citam mais testes adiados: desde a
+  R2 a suíte roda inteira.
+- **O que falta para fechar as ondas 1 e 2 (R3):** os dois P1 do scanner corrigidos na `main`
+  (#74), regressões e revalidação Codex da X0.3b, e o registro canônico de R3 pelo integrador.
 - **Pendências externas:** aprovação do número de teste e da sandbox da Meta (P0.2); provedor do
   Postgres gerenciado, custo e tempo de restauração medido (C0.13).
 - **Pendências de decisão:** bandeiras de primeiro dígito 7 a 9 e cartão colado ao CVV (ADR-95);

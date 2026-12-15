@@ -134,15 +134,18 @@ planilha e passa por um período de copiloto antes de o bot responder sozinho.
 | F5 · Aprendizado | Upsell que aprende, previsão de recompra | Planejado |
 | F6 · Clínicas | Agendamento, lembrete, regras de dado de saúde | Planejado |
 
-O que roda hoje no CI: lint, tipos e as proteções contra vazamento. A varredura de dados sensíveis
-procura padrões conhecidos e termos da lista local; não substitui revisão das fixtures. A guarda de
-higiene barra `.env` real, caches, logs, backups, bancos locais, fixtures brutas e conflitos de merge,
-inclusive quando forçados no Git. As verificações de fronteira, módulos, documentação, donos de
-pasta e pacote bloqueiam desde a R2 (ADR-87 cumprida): `pytest` sem variável roda a suíte inteira, e os
-workflows de docs e de donos de pasta rodam em todo PR.
-O core tem apenas o esqueleto dos módulos; regras do produto, contratos e migrations ainda serão
-implementados nas tarefas da fase. Os novos aceites de preparo, comandos e links autenticados
-descrevem o comportamento exigido e ainda precisam dos testes de integração correspondentes.
+O que já existe: os contratos de canal, domínio, privacidade e rotas; no core, as contas isoladas
+por RLS forçada, a cifra por conta, a entrada durável com quarentena, o worker por conversa, o
+controle bot/humano, a outbox com reconciliação e a observabilidade mínima. Nada disso está ligado
+ainda: a primeira conversa ponta a ponta espera o conector do Chatwoot. O estado detalhado está no
+[mapa](docs/MAPA.md).
+
+O CI bloqueia todo PR que falhe em lint, tipos, fronteiras de importação, módulos e camadas do core,
+docs vivos, donos de pasta, pacote, título do PR e nas proteções contra vazamento. A varredura de
+dados sensíveis procura padrões conhecidos e termos da lista local; não substitui revisão das
+fixtures. A guarda de higiene barra `.env` real, caches, logs, backups, bancos locais, fixtures
+brutas e conflitos de merge, inclusive quando forçados no Git. Os aceites de preparo, comandos e
+links autenticados descrevem o comportamento exigido na F2 e ainda não têm implementação.
 
 O calendário é uma hipótese reestimada após a fundação. A liberação do piloto depende das
 [metas de carga, recuperação, custo e qualidade](docs/equipes/criterios-piloto.md); as metas
@@ -162,9 +165,10 @@ quiser entrar, cada uma dona das próprias pastas. Para começar:
 4. Siga o [protocolo](docs/equipes/protocolo.md): contrato antes de código, um cenário por PR,
    revisão cruzada.
 
-Documentação viva: todo PR que muda código atualiza os docs no mesmo PR. Antes de abrir o PR, rode
-`python scripts/check_docs.py --write` e depois `python scripts/check_docs.py`. O bloqueio automático
-no CI volta no fim da onda 2 da F0.
+Documentação viva: todo PR que muda código atualiza os docs no mesmo PR, e o CI reprova quem não
+atualiza. Antes de abrir o PR, rode `python scripts/check_docs.py --write` e depois
+`python scripts/check_docs.py`. O título do PR cita o ID da tarefa, por exemplo `(C0.4a)`, ou
+`(sem-tarefa)`.
 
 Pack de segmento ou conector novo também pode viver fora deste repositório: publicado como pacote
 Python, ele é descoberto como plugin e precisa passar nas mesmas suítes de contrato.
@@ -190,4 +194,5 @@ lint-imports
 
 ## Licença
 
-[MIT](LICENSE).
+[MIT](LICENSE) por enquanto. A licença definitiva (MIT ou AGPL-3.0 com termo de contribuição) é
+decidida antes de o repositório ir a público ([ADR-30](docs/decisoes.md), ainda proposta).
