@@ -187,10 +187,10 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   continuam sem validação em sandbox.
 - **X0.1 concluída:** ensaios e limites estão em [`../spikes/chatwoot.md`](../spikes/chatwoot.md). A repetição com `source_id` duplicou mensagens (7d = não); a ADR-96 publicada em `main` escolhe Chatwoot como transporte, sem espelhamento pela Meta. O ensaio 6a segue parcial.
 - **X0.2 entregue sem inbox externa:** `deploy/chatwoot/start.ps1` subiu instalação limpa com um comando. A inbox de WhatsApp/Meta depende de conta e número de teste ainda não disponíveis.
-- **X0.3a concluída; implementação de X0.3b integrada nos PRs #19/#57, mas aceite final pendente:** o cassete redige PAN, credenciais, PII e telefones internacionais
+- **X0.3a e X0.3b concluídas:** o cassete redige PAN, credenciais, PII e telefones internacionais
   conforme a política vigente da ADR-95; preserva apenas escalares `str`, `int` sem `bool` ou `None`
   nos campos de replay; rejeita fixtures contaminadas; e falha fechado nos limites de tamanho e
-  profundidade. A issue #25 permanece aberta pelo gate de correção e revalidação do scanner #74. O #46 é um gate operacional separado para ligar a entrada; os follow-ups da entrada em #88 e #94 não são pré-requisitos de X0.3b. A migração de `id_evento` da #54 foi concluída.
+  profundidade. O PR #105 corrigiu os dois P1 do scanner M7 (#74), e a Codex revalidou X0.3b na `main` com a suíte completa; a issue #25 foi fechada. O registro canônico de R3 pelo integrador ainda está pendente. #46, #88 e #94 são gates/follow-ups operacionais da entrada C0.6, separados do aceite do cassete; a migração de `id_evento` da #54 foi concluída.
 - **X0.4 decidida, execução bloqueada:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; o PR #40 já alinhou a seção 7 em `main`. R3 é dependência explícita do cartão e o semáforo só libera quando há registro canônico de conclusão; confira o issue #16 para validar as evidências do aceite. Depois, o conector ainda tem de provar reconciliação segura após timeout; a API não deduplica `source_id` e ausência imediata em GET não autoriza reenvio.
 
 #### Passagem Codex para fechar a F0 · 2026-12-11
@@ -199,10 +199,10 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   O incremento atual integra ao executor Codex a suíte de `InterpretadorDeEvento` publicada pelo
   PR #76, com amostras sintéticas de outro formato e implementações negativas. Isso valida o kit,
   sem implementar Chatwoot nem aprovar os gates da entrada.
-- **X0.3b/R3:** permanecem pendentes do scanner #74, da revalidação Codex e do registro do marco
-  pelo integrador. X0.3 original não substitui esse aceite. R3 agora é dependência explícita dos
-  cartões X0.4/X0.6; sem registro canônico de conclusão com evidência, o semáforo mantém ambos
-  bloqueados.
+- **X0.3b:** revalidada pela Codex após a correção da #74 no PR #105; issue #25 concluída.
+  **R3:** aguarda apenas o registro canônico do integrador com as evidências. X0.3 original não
+  substitui esse aceite; R3 é dependência explícita dos cartões X0.4/X0.6 e o semáforo mantém ambos
+  bloqueados até sua conclusão canônica.
 - **X0.4:** espera R3; nenhum código do conector foi iniciado nesta passagem. O contrato do
   interpretador já foi publicado no PR #76, mas o core ainda precisa migrar seu consumo.
 - **X0.6:** espera P0.2 e R3; ambos são dependências do cartão, e acesso/resultado não são presumidos.
