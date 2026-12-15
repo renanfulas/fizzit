@@ -171,3 +171,4 @@ Desde a R2 (ADR-87 cumprida), todas as verificações abaixo rodam sempre: a lis
 | Docs acompanham o código | `scripts/check_docs.py` e `tests/test_docs.py` | Ativa |
 | Guia de arquitetura com seções, decisões, diagramas e módulos válidos | `tests/test_arquitetura.py` | Ativa |
 | Cartões de tarefa válidos e pacotes de contexto dentro do orçamento | `scripts/contexto.py --verificar` e `tests/test_contexto.py` | Ativa |
+| Título do PR cita a tarefa ou declara `sem-tarefa` | `scripts/check_pr_titulo.py` (workflow `pr-titulo`) e `tests/test_pr_titulo.py` | Ativa |
