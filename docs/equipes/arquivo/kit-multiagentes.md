@@ -1,5 +1,7 @@
 # Kit multi-agentes — equipe Claude + equipe Codex
 
+> **Arquivado em 2026-12-15.** Registro histórico: não é fonte de regra, plano nem estado. O que vale hoje está nos docs mestres ([`MAPA`](../../MAPA.md), [`decisoes`](../../decisoes.md), [`arquitetura`](../../arquitetura/README.md)).
+
 Estrutura para duas equipes de agentes trabalharem em paralelo no repositório do Fizzit sem
 pisar uma na outra. O kit já está aplicado na raiz deste repositório.
 

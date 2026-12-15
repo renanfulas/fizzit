@@ -1,5 +1,7 @@
 # Correção da revisão de arquitetura · equipe Codex
 
+> **Arquivado em 2026-12-15.** Registro histórico: não é fonte de regra, plano nem estado. O que vale hoje está nos docs mestres ([`MAPA`](../../MAPA.md), [`decisoes`](../../decisoes.md), [`arquitetura`](../../arquitetura/README.md)).
+
 ## Autorização e estado
 
 A orientação do projeto autorizou nesta conversa: "corrija tudo isso" e "Pode corrigir tudo que os
@@ -37,8 +39,8 @@ das respectivas fases; documentação aprovada não significa garantia operacion
 | `.env` real versionado ignorado | Inventário Git e rejeição pelo caminho, sem imprimir conteúdo | Arquivo forçado no índice é rejeitado; arquivo local ignorado permanece privado |
 | C0.4 grande demais e sem ordem clara | Fatias de dados com dependências e aceite próprios | Entregas pequenas, camada de dados decidida antes das migrations |
 
-As regras detalhadas ficam em [`../decisoes.md`](../decisoes.md),
-[`divisao-por-fase.md`](divisao-por-fase.md), [`../../core/AGENTS.md`](../../core/AGENTS.md)
+As regras detalhadas ficam em [`../decisoes.md`](../../decisoes.md),
+[`divisao-por-fase.md`](../divisao-por-fase.md), [`../../core/AGENTS.md`](../../../core/AGENTS.md)
 e nas instruções de conectores, packs e aprendizado. As proteções existentes têm regressões em
 `tests/`; ainda não há teste ponta a ponta do produto.
 
@@ -96,8 +98,8 @@ o aceite da loja antes de emitir Pix. Isso não publica configuração de conta 
 | Crescimento e aprendizado por calendário | Expansão por demanda/capacidade, um provedor de entrega primeiro e gate de dados antes de ML |
 | Quarentena sem cota de conta | Autenticação, limites por origem/célula, tamanho, deduplicação e rejeição explícita antes de persistir |
 
-Fontes atualizadas: [`../decisoes.md`](../decisoes.md), [`../plano.md`](../plano.md),
-[`divisao-por-fase.md`](divisao-por-fase.md), [`criterios-piloto.md`](criterios-piloto.md) e instruções
+Fontes atualizadas: [`../decisoes.md`](../../decisoes.md), [`../plano.md`](../../plano.md),
+[`divisao-por-fase.md`](../divisao-por-fase.md), [`criterios-piloto.md`](../criterios-piloto.md) e instruções
 do core e das áreas Codex. O core, os contratos e as migrations continuam nas respectivas tarefas;
 as regras novas incluem aceites de implementação futura, sem testes que finjam executar o produto.
 

@@ -25,62 +25,51 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 
 ## Fase atual
 
-**F0 · Fundação.** O repositório tem a estrutura, as regras das duas equipes e as verificações de
-fronteira, de dados sensíveis e de documentação. A primeira fatia do core já inclui organização,
-persistência com RLS e observabilidade; os contratos `ChannelTransport` e de domínio (C0.2 e C0.10)
-e a decisão de dados (C0.13) foram concluídos. A fatia C0.1b do projeto base está em revisão no PR
-#18. O estado das ondas está em [`equipes/divisao-por-fase.md`](equipes/divisao-por-fase.md).
+**F0 · Fundação, onda 3** (estado de 2026-12-15). A fonte do estado de cada tarefa é o registro
+[`equipes/estado-tarefas.yaml`](equipes/estado-tarefas.yaml), lido por
+`python scripts/contexto.py --situacao <ID>`; o quadro da fase está em
+[`equipes/divisao-por-fase.md`](equipes/divisao-por-fase.md) e a sincronia entre as equipes no issue #16.
 
-A revisão de arquitetura corrigiu o desenho de efeitos externos, reserva/pagamento, roteamento,
-restauração, concorrência, captura de mídia e revogação remota. As verificações executáveis cobrem
-coleta de testes, independência entre plugins e arquivos de ambiente versionados. Implementar e
-ensaiar os fluxos do produto continua pendente nas tarefas da fase. O registro e as evidências da
-correção estão em [`equipes/correcao-arquitetura-codex.md`](equipes/correcao-arquitetura-codex.md).
-A checagem adicional de arquivos, conteúdo público e pacote Python está em
-[`equipes/higiene-repositorio-codex.md`](equipes/higiene-repositorio-codex.md).
+**Integrado na `main`:**
 
-A correção do plano separa construção e observação do copiloto, define aceite antes do Pix no piloto
-e exige precondições por operação, snapshot comercial e limites antes do tenant. As metas propostas,
-os campos de medição ainda pendentes e os gates de avanço ficam em
-[`equipes/criterios-piloto.md`](equipes/criterios-piloto.md). Metas documentadas não são medições feitas.
+- Contratos: canal (`ChannelTransport` v1, C0.2), domínio base (C0.10), privacidade com índice cego
+  e redação de cartão por bandeira (C0.16, C0.17), rotas (C0.18), interpretador de eventos e
+  reconciliação de envio por leitura.
+- Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
+  credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
+  `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
+  entrada durável, worker por conversa e controle bot/humano (C0.6, com a ADR-100), observabilidade
+  mínima com OpenTelemetry (C0.7a) e a fatia do projeto base, divisor de texto e saneamento (C0.1b).
+- Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato com cassete HTTP (X0.3,
+  X0.3a; a implementação da X0.3b também está integrada) e levantamento de canais (X0.5).
+- CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
-A sexta revisão separou o número do Fizzit (canal da equipe) do número da marca (consumidor), definiu
-a entrada do número do piloto antes do Gate Plataforma e congelou ADRs novas até o fim da F0
-(ADR-72 a ADR-77). O levantamento de canais X0.5, a decisão C0.13 e os contratos C0.2/C0.10 estão
-concluídos. Neste trabalho, o spike X0.1 e o ambiente local X0.2 do Chatwoot foram ensaiados; a
-repetição de mensagem duplicou e a ADR-96 agora escolhe Chatwoot como transporte, sem espelhamento
-paralelo pela Meta. O escopo de X0.4 está decidido; o PR #40 já alinhou a seção 7 em `main`. Os
-cartões X0.4 e X0.6 declaram R3 como dependência e o semáforo bloqueia enquanto o integrador não
-registrar sua conclusão com evidência; X0.6 também depende de P0.2. O prompt Codex reforça a consulta
-ao issue #16 e a reconciliação segura após timeout. A conclusão original de X0.3 é registrada
-separadamente de X0.3b.
-A inbox WhatsApp/Meta aguarda acesso de teste. C0.1b segue em revisão no PR #18.
+**O que ainda não existe:** nada está ligado no `bootstrap/`, e a primeira conversa ponta a ponta
+(C0.9) depende do conector do Chatwoot (X0.4). O caminho crítico é: correção do scanner (#74),
+revalidação Codex e registro do marco R3; depois X0.4, C0.9 e os evals de integridade (E3).
+Antes de ligar a entrada no `bootstrap/` fecham os gates técnicos #46, #64, #69, #70, #88 e #94
+(seção "Antes de ligar a entrada no `bootstrap/`" de
+[`../core/entrada/README.md`](../core/entrada/README.md)). Os ensaios com a Meta, a X0.6 e
+a C0.15 esperam a sandbox (P0.2). Estão liberadas no semáforo a C0.7b, a C0.11, a C0.12 e as
+decisões da D3, que destravam a C0.8.
 
-O core tem os 17 módulos da ADR-78 e a primeira fatia já inclui persistência de organização e
-observabilidade. A ordem das camadas está no contrato do `import-linter` e `tests/test_core_modulos.py`
-barra pasta não declarada, importação fora da `api`, domínio com dependência de infraestrutura e
-tabela sem dono. A C0.6 (em revisão) acrescenta o envelope durável em `core/entrada`, o worker do
-turno em `core/conversas` e o controle bot/humano em `core/envio`, ainda sem ligação no
-`bootstrap/`.
+**Onde está o resto:**
 
-O guia de arquitetura ([`arquitetura/README.md`](arquitetura/README.md)) reúne o system design e os
-pontos em aberto. A revisão de 2026-12-08 virou as ADR-79 a ADR-84 (ordem de envio, camadas,
-`controle/`, transação, Postgres no CI e número em espera), e a ADR-85 fixou OpenTelemetry e
-Langfuse. O plano dos primeiros passos, com os prompts das duas equipes, está em
-[`equipes/plano-f0-corda.md`](equipes/plano-f0-corda.md); a onda 3 (primeira conversa ponta a
-ponta) está em [`equipes/plano-f0-onda3.md`](equipes/plano-f0-onda3.md).
+- System design, regras que não se quebram e pontos em aberto: [`arquitetura/README.md`](arquitetura/README.md).
+- Metas, campos de medição pendentes e gates do piloto:
+  [`equipes/criterios-piloto.md`](equipes/criterios-piloto.md). Meta documentada não é medição feita.
+- Prompts e ordem das ondas da F0 (entrada do gerador de contexto):
+  [`equipes/plano-f0-corda.md`](equipes/plano-f0-corda.md) e
+  [`equipes/plano-f0-onda3.md`](equipes/plano-f0-onda3.md).
+- Preparação da F1, que depende do gate da F0: [`equipes/plano-f1-corda.md`](equipes/plano-f1-corda.md),
+  com o [procedimento de passagem](equipes/pedidos-claude-fechamento-f0.md) e a
+  [revisão do ritmo](equipes/revisao-ritmo-f1.md).
+- Registros históricos (correção de arquitetura e higiene anteriores ao primeiro commit, kit de
+  partida): [`equipes/arquivo/`](equipes/arquivo/README.md).
 
-As seis correções selecionadas pelo usuário estão nas ADR-88 a ADR-93: portas de consulta do
-agente, transações curtas em torno do modelo, início do preparo autenticado/idempotente com estado
-e versão atuais, resolução de conta no canal compartilhado, links autenticados e contexto
-obrigatório com decisões das dependências. O gerador de contexto e o lint têm regressões próprias;
-os comandos do produto continuam como aceites futuros, sem implementação de preparo declarada.
-
-A preparação detalhada da F1, com recortes de cartões, prompts e dependências, está em
-[`equipes/plano-f1-corda.md`](equipes/plano-f1-corda.md). O plano depende do gate F0 e
-do registro no gerador pelo integrador. Os
-[pedidos para Claude](equipes/pedidos-claude-fechamento-f0.md) e a
-[revisão do ritmo](equipes/revisao-ritmo-f1.md) acompanham esta preparação.
+O core tem os 17 módulos da ADR-78. A ordem das camadas está no contrato do `import-linter`, e
+`tests/test_core_modulos.py` barra pasta não declarada, importação fora da `api`, domínio com
+dependência de infraestrutura e tabela sem dono. O que cada módulo já faz está no README dele.
 
 ## Pastas de código
 

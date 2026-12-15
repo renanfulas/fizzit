@@ -11,7 +11,7 @@ duplica tarefas nem registra o estado atual do projeto.
 
 ## Fontes de autoridade
 
-- O issue de sincronia F0 [#16](https://github.com/renanfulas/fizzit/issues/16) é o índice de
+- O issue de sincronia F0 #16 é o índice de
   status e gates entre equipes.
 - O corpo atual de cada issue de tarefa define seu escopo e aceite. Comentários antigos e resumos
   em outros documentos não substituem esse corpo.

@@ -45,6 +45,9 @@ acrescentá-lo à lista. Os dados e a configuração de clientes reais vivem só
 
 ## Como o integrador trabalha
 
+0. Ao retomar trabalho, rode `git fetch` e compare a branch com `origin/main` antes de continuar um
+   rascunho: o que já entrou na `main` por outro PR não se refaz. Para o estado das tarefas, use
+   `python scripts/contexto.py --situacao <ID>` e o `docs/equipes/estado-tarefas.yaml`.
 1. No início da fase, leia `docs/equipes/divisao-por-fase.md` e abra os issues das tarefas da
    equipe Claude (modelo em `.github/ISSUE_TEMPLATE/tarefa.md`).
 2. Contratos primeiro: peça ao `arquiteto-contratos` os contratos que a equipe Codex vai consumir

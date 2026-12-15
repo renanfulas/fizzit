@@ -117,7 +117,11 @@ def entradas_de_outra_equipe(equipe: str, antes: str, depois: str) -> list[str]:
 
 def estado_nas_duas_pontas(base: str) -> tuple[str, str]:
     antes = subprocess.run(
-        ["git", "show", f"{base}:{ESTADO_TAREFAS}"], capture_output=True, text=True, check=False
+        ["git", "show", f"{base}:{ESTADO_TAREFAS}"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",  # sem isso, no Windows toda entrada com acento parece alterada
+        check=False,
     )
     depois = Path(ESTADO_TAREFAS).read_text(encoding="utf-8")
     return (antes.stdout if antes.returncode == 0 else ""), depois
