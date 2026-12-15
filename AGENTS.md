@@ -190,8 +190,9 @@ parceiro ou pessoa:
 - Mensagens em português, verbo na 3ª pessoa do presente, um passo com sentido por commit
   ("Valida linha da planilha antes de publicar o catálogo"). Sem "wip" ou "fix" solto.
 - O título do PR cita o ID da tarefa entre parênteses ("Cria o schema com RLS (C0.4a)"); PR de
-  integração lista todos os IDs que traz; PR sem tarefa escreve `(sem-tarefa)` no título ou leva
-  o rótulo `sem-tarefa`. O workflow `pr-titulo` (`scripts/check_pr_titulo.py`) reprova o resto;
+  integração lista todos os IDs que traz, "(C0.6, C0.17)"; PR sem tarefa escreve `(sem-tarefa)` no
+  título ou leva o rótulo `sem-tarefa`. ID solto fora de parênteses não conta. O workflow
+  `pr-titulo` (`scripts/check_pr_titulo.py`) reprova o resto;
   é esse ID que `python scripts/contexto.py --situacao <ID> --github` usa para achar os PRs.
 - `main` sempre roda. Ninguém faz merge sem CI verde, revisão cruzada e aprovação humana.
 
