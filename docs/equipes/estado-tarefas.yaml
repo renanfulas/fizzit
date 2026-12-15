@@ -108,3 +108,25 @@ tarefas:
     evidencias:
       - "docs/equipes/divisao-por-fase.md: estado da onda 1 Codex registra X0.5 como concluído"
       - "docs/spikes/canais.md: matriz cobre WhatsApp, API genérica, site e Instagram; grupos, coexistência e onboarding antes/depois de Tech Provider, com limites não verificados identificados"
+  C0.1a:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "commit 8fe58d7 na main (PR #14): docs/arquitetura/inventario-projeto-base.md com módulo de origem, módulo do core e trazer agora, depois ou nunca"
+  C0.1b:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #18 integrado em 49882ff (2026-12-08): divisor de texto e saneamento de dado pessoal trazidos do projeto base dentro dos módulos (20acff4)"
+      - "commit cff4cec na main: achados da revisão de segurança fechados; pendências da onda 3 no issue #20"
+  R1:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "commit 3370775 na main (PR #14): lint-imports roda no CI (.github/workflows/ci.yml) e tests/test_core_modulos.py saiu da lista de adiados"
+  R2:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "commit 2d8e208 na main (PR #14): TESTES_ADIADOS vazia em tests/conftest.py, ADR-87 marcada como cumprida e workflows de docs e de donos de pasta rodando em PR"
+      - "a C0.1b, dependência do cartão, entrou depois no PR #18 com a suíte inteira ativa e verde no CI"
