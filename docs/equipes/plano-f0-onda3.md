@@ -44,8 +44,9 @@ Estado ao fim das ondas 1 e 2, em `main` com o CI verde e a suíte completa pass
 - **Entregas Codex das ondas 1 e 2:** X0.1, X0.2, X0.3, X0.3a e X0.5 estão integradas, e a
   implementação da X0.3b também (PRs #19 e #57). Os prompts não citam mais testes adiados: desde a
   R2 a suíte roda inteira.
-- **O que falta para fechar as ondas 1 e 2 (R3):** os dois P1 do scanner corrigidos na `main`
-  (#74), regressões e revalidação Codex da X0.3b, e o registro canônico de R3 pelo integrador.
+- **Ondas 1 e 2 fechadas (R3, 2026-12-15):** os dois P1 do scanner foram corrigidos na `main`
+  com regressões (PR #105, #74), a Codex revalidou a X0.3b em `main@422c648` (PR #100) e o
+  integrador registrou o marco no estado canônico.
 - **Pendências externas:** aprovação do número de teste e da sandbox da Meta (P0.2); provedor do
   Postgres gerenciado, custo e tempo de restauração medido (C0.13).
 - **Pendências de decisão:** bandeiras de primeiro dígito 7 a 9 e cartão colado ao CVV (ADR-95);
@@ -141,7 +142,7 @@ que orienta o projeto e dos prazos externos.
 
 | ID | Tarefa | Quem | Depende de | Tam. | Aceite |
 | --- | --- | --- | --- | --- | --- |
-| R3 | Fechar as ondas 1 e 2: mesclar o cassete (X0.3) e o spike (X0.1, X0.2); atualizar os prompts que citam testes adiados | Codex, integrador revisa | revisão cruzada e de segurança | P | `main` com X0.1 a X0.3 e X0.5 entregues; pendências do X0.3b/#74 revalidadas; prompts de testes adiados atualizados; evidência de R3 registrada no #16 e no estado canônico, sem exigir fechar o índice F0 inteiro |
+| R3 | Fechar as ondas 1 e 2: mesclar o cassete (X0.3) e o spike (X0.1, X0.2); atualizar os prompts que citam testes adiados | Codex, integrador revisa | revisão cruzada e de segurança | P | `main` com X0.1 a X0.3 e X0.5 entregues; pendências do X0.3b/#74 revalidadas; prompts de testes adiados atualizados; evidência de R3 registrada no #16 e no estado canônico, sem exigir fechar o índice F0 inteiro **Concluída em 2026-12-15** (PR #105 e revalidação Codex no PR #100). |
 | D3 | Decisões da pessoa que orienta o projeto: provedor e orçamento do Postgres, bandeiras 7 a 9 e CVV (ADR-95), dono da amostragem na cauda e formato do id de conta, camada do saneamento | Pessoa que orienta; integrador registra | — | P | Cada decisão vira ADR ou issue fechado; C0.13 deixa de ter pendência de provedor |
 | X0.6 | Ensaiar as perguntas 1 a 5 e 4b do spike com a sandbox da Meta e o Chatwoot de desenvolvimento | `dev_conectores` (Codex) | P0.2 aprovado, R3 | M | `docs/spikes/chatwoot.md` com sim, não ou não verificado e evidência; qualquer "não" reabre a ADR-96 e para as tarefas que dependem |
 | X0.4 | `ChannelTransport` v1 sobre o Chatwoot, sem espelhamento paralelo | `dev_conectores` (Codex) | ADR-96, C0.2, R3 | G | Testes de contrato sem rede contra fake e conector; `Recibo.id_externo` curto e opaco, sem forma de WAMID ou telefone (ADR-100); timeout vira resultado desconhecido e reconcilia antes de reenviar; deduplicação por origem; status mapeado para `DeliveryStatus` |

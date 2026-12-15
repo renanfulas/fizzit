@@ -130,3 +130,11 @@ tarefas:
     evidencias:
       - "commit 2d8e208 na main (PR #14): TESTES_ADIADOS vazia em tests/conftest.py, ADR-87 marcada como cumprida e workflows de docs e de donos de pasta rodando em PR"
       - "a C0.1b, dependência do cartão, entrou depois no PR #18 com a suíte inteira ativa e verde no CI"
+  R3:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "main@422c648: X0.1, X0.2, X0.3, X0.3a e X0.5 com registro canônico concluido; nenhum prompt de docs/equipes, .codex ou .claude manda usar FIZZIT_RODAR_ADIADOS"
+      - "PR #105 integrado em 349d492: os dois P1 do scanner (#74) corrigidos, com regressões e aprovação do revisor-seguranca presa ao commit c2c15da; issue #74 fechada"
+      - "PR #100 (Codex, head 94d20c2): X0.3b revalidada em main@422c648 (scanner 120 passed, cassete 27 passed, suíte 2794 passed, 242 skipped); issue #25 fechada em 2026-12-15"
+      - "conferência do integrador em main@422c648: tests/test_sem_dados_sensiveis.py, test_cassette.py e test_channel_contract.py → 149 passed"

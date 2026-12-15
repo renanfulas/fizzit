@@ -222,15 +222,17 @@ ela depende da X0.4 (conector do Chatwoot, equipe Codex), da P0.2 e dos gates ab
 - **Ressalvas que seguem abertas** sem reabrir as tarefas: #13 (observabilidade), #20 (saneamento),
   #30 (sinal de mais de largura completa), #38 (cifra por conta) e o risco de cartão colado a
   CVV/validade, fora do aceite da C0.16.
-- **R3 (fecha as ondas 1 e 2):** aguarda a correção dos dois P1 do scanner (#74), a revalidação
-  Codex da X0.3b e o registro canônico do integrador. A X0.4 e a X0.6 dependem dela.
+- **R3 (fecha as ondas 1 e 2) concluída em 2026-12-15:** os dois P1 do scanner foram corrigidos
+  no PR #105 (#74), a Codex revalidou a X0.3b em `main@422c648` (PR #100, #25 fechada) e o
+  integrador registrou o marco em `estado-tarefas.yaml`. A X0.4 fica liberada; a X0.6 ainda espera
+  a P0.2.
 - **Gates antes de ligar a entrada da C0.6:** #46 (itens 1 a 9 e B5), #64, #69 (A2/A3), #70 (A5/A8 e
   versão de controle), #88 (B5/I1/I3) e #94. Ao ligar, o `bootstrap/` precisa de
   `limites_da_conta` por conta, job de `descartar_vencidas_da_conta`, entrega dos alertas duráveis
   do módulo `entrada` e do `Turnos`, `tamanho_maximo` em até `TAMANHO_DE_REFERENCIA` (256 KiB),
   nenhum log de `args` nem de traceback de `BaseException` da entrega e o kit do conector (X0.4)
   exigindo id externo opaco curto, sem WAMID e sem forma de telefone (`core/entrada/README.md`).
-- **Liberadas no semáforo:** C0.7b (correlação de ponta a ponta), C0.11 (autorização por crachás),
+- **Liberadas no semáforo:** X0.4 (conector do Chatwoot, equipe Codex), C0.7b (correlação de ponta a ponta), C0.11 (autorização por crachás),
   C0.12 (gerador de dados fictícios) e D3 (decisões de quem orienta: provedor e orçamento do
   Postgres, bandeiras 7 a 9 e CVV, amostragem na cauda, formato do id de conta). C0.8 espera D3 e
   C0.7b; C0.15 espera P0.2; E3 espera C0.9.
