@@ -59,7 +59,7 @@ O gate de saída da F0 é isolamento e restauração testados, mais uma conversa
 ## Correção da revisão de arquitetura
 
 O usuário autorizou corrigir todos os achados, inclusive os dos subagentes. O escopo e a passagem
-estão em `docs/equipes/correcao-arquitetura-codex.md`; autorização excepcional limitada a essa
+estão em `docs/equipes/arquivo/correcao-arquitetura-codex.md`; autorização excepcional limitada a essa
 correção, sem mudar os donos de pasta nem dispensar revisão antes do merge.
 
 - Estado operacional e deduplicação sem partição temporal. Histórico particionado inclui tempo
@@ -84,7 +84,7 @@ correção, sem mudar os donos de pasta nem dispensar revisão antes do merge.
 ## Correções do plano técnico de 2026-12-08
 
 O usuário pediu aplicar todas as correções da discussão. O registro está em
-`docs/equipes/correcao-arquitetura-codex.md`; critérios canônicos em
+`docs/equipes/arquivo/correcao-arquitetura-codex.md`; critérios canônicos em
 `docs/equipes/criterios-piloto.md`. As ADR-67 a ADR-71 descrevem o desenho, ainda sem implementação do core.
 
 - Padrão do piloto: cliente confirma revisão, reserva limitada, loja aceita a mesma revisão e só
@@ -113,7 +113,7 @@ O usuário pediu aplicar todas as correções da discussão. O registro está em
 ## Higiene e qualidade publicável
 
 A solicitação adicional de testes de higiene está registrada em
-`docs/equipes/higiene-repositorio-codex.md`. O inventário candidato não continha lixo inequívoco,
+`docs/equipes/arquivo/higiene-repositorio-codex.md`. O inventário candidato não continha lixo inequívoco,
 mas havia brechas nos controles: `.gitignore` sem algumas classes de artefato, testes futuros dentro
 do wheel, prefixos de pacotes amplos e nomes de segmento com acento escapando da neutralidade.
 
