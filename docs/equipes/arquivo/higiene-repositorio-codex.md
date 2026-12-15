@@ -1,5 +1,7 @@
 # Higiene e qualidade do repositório · equipe Codex
 
+> **Arquivado em 2026-12-15.** Registro histórico: não é fonte de regra, plano nem estado. O que vale hoje está nos docs mestres ([`MAPA`](../../MAPA.md), [`decisoes`](../../decisoes.md), [`arquitetura`](../../arquitetura/README.md)).
+
 ## Escopo e resultado
 
 Checagem adicional solicitada após a correção de arquitetura: testar se arquivos ou conteúdo
