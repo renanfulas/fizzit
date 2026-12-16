@@ -98,9 +98,14 @@ class ChaveDeIdempotenciaReutilizada(ErroDeCanal):
 class RecusadoPeloProvedor(ErroDeCanal):
     """O provedor recusou o envio. Nada foi entregue.
 
+    Só vale quando a resposta prova que o provedor não aceitou o envio: erro 4xx de validação,
+    429 (limite de taxa) ou 503 de admissão (o provedor diz que não admitiu a requisição). 5xx
+    genérico, 502, 504, conexão caída depois de enviar o corpo e resposta ilegível não provam
+    nada: são ``ResultadoDesconhecido``.
+
     ``codigo`` é o código do provedor, sem dado pessoal. ``definitivo`` diz se repetir o mesmo
-    envio pode dar certo (``False``: limite de taxa, indisponibilidade) ou não (``True``: número
-    inválido, template recusado, conteúdo acima do limite do provedor).
+    envio pode dar certo (``False``: 429, 503 de admissão) ou não (``True``: número inválido,
+    template recusado, conteúdo acima do limite do provedor e demais 4xx de validação).
     """
 
     def __init__(self, codigo: str, *, definitivo: bool) -> None:
@@ -111,6 +116,9 @@ class RecusadoPeloProvedor(ErroDeCanal):
 
 class ResultadoDesconhecido(ErroDeCanal):
     """Tempo esgotado ou resposta perdida: a mensagem pode ter saído ou não.
+
+    Inclui 5xx genérico, 502, 504, tempo-limite total vencido, conexão caída depois de enviar o
+    corpo e resposta ilegível: tudo o que não prova que o provedor recusou.
 
     O transporte não promete deduplicar no provedor depois deste erro: repetir com a mesma chave
     pode gerar mensagem duplicada. Por isso quem chama não repete: segura a fila do destinatário
@@ -461,6 +469,16 @@ class Envio(BaseModel):
       (``ReconciliadorDeEnvio``, ``contracts/reconciliacao.py``). Ver ``ChannelTransport.enviar``.
     - ``ultima_entrada_em``: quando chegou a última mensagem do contato neste canal, com fuso;
       ``None`` se ele nunca escreveu. O transporte usa para aplicar a política de envio.
+
+    O que quem chama garante ao montar o ``Envio`` (a outbox, ligada pelo ``bootstrap/``):
+
+    - O ``Envio`` inteiro (destinatário com o canal, conteúdo e ``ultima_entrada_em``) é fixado
+      no registro da operação; cada tentativa o reconstrói só a partir da carga registrada e da
+      chave, nunca de estado atual (assim a repetição é o mesmo envio).
+    - A ``ConsultaDeReconciliacao`` de um envio usa o mesmo canal e o mesmo destinatário do envio
+      original, com a mesma chave.
+    - Template enviado porque a janela fechou depois do registro é operação nova, com chave nova;
+      nunca a mesma chave com outro conteúdo.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -495,6 +513,13 @@ class ChannelTransport(Protocol):
            que responda ``nao_efetivado`` (nada saiu).
         c. Depois de ``ResultadoDesconhecido``, quem chama reconcilia por leitura e não repete.
         d. A durabilidade da associação entre chave e envio, entre reinícios, é de quem chama.
+        e. Tradução dos erros para a outbox: ``ResultadoDesconhecido`` e qualquer exceção que não
+           seja ``ErroDeCanal`` viram efeito de resultado desconhecido; ``RecusadoPeloProvedor``
+           vira recusa com o mesmo ``definitivo``; ``CanalDivergente``,
+           ``ConteudoNaoSuportado``, ``ForaDaJanela`` e ``ChaveDeIdempotenciaReutilizada`` viram
+           recusa definitiva.
+        f. O prazo da tentativa em voo (``em_voo``) é maior que o tempo-limite total do item 6
+           mais a margem de relógio.
 
         O que o transporte garante, na ordem em que confere:
         1. Destinatário de outro canal ou conta: ``CanalDivergente``.
@@ -503,17 +528,30 @@ class ChannelTransport(Protocol):
            com envio diferente: ``ChaveDeIdempotenciaReutilizada``, e nada sai.
         3. Conteúdo fora das capacidades: ``ConteudoNaoSuportado``. Política de envio que não
            admite o conteúdo agora: ``ForaDaJanela``. Nos dois casos nada sai.
-        4. Recusa do provedor: ``RecusadoPeloProvedor``; tempo esgotado ou resposta perdida:
-           ``ResultadoDesconhecido``. Nos dois casos a chave não fica associada a recibo, e o
-           transporte não tenta de novo por conta própria: nenhum retry interno.
+        4. ``RecusadoPeloProvedor`` só quando a resposta prova que o provedor não aceitou (4xx de
+           validação, 429, 503 de admissão), com ``definitivo`` conforme o caso. 5xx genérico,
+           502, 504, conexão caída depois de enviar o corpo e resposta ilegível são
+           ``ResultadoDesconhecido``. Nos dois casos a chave não fica memorizada: uma nova chamada
+           com a mesma chave e o mesmo envio, depois de ``RecusadoPeloProvedor`` ou
+           ``ResultadoDesconhecido``, é tentada normalmente, sem recusa e sem devolver nada sem
+           tentar. Nenhum retry interno, inclusive da biblioteca HTTP, e nenhum redirecionamento
+           de POST seguido.
         5. Se o conector oferece o ``ReconciliadorDeEnvio`` do mesmo canal, a mensagem leva o
-           marcador que a leitura usa para achá-la no provedor, derivado só de
-           ``chave_idempotencia``: nunca telefone, ``wa_id``, texto nem hash do texto.
+           marcador que a leitura usa para achá-la no provedor. O marcador é derivado só de
+           ``chave_idempotencia``, injetivo por chave dentro do canal, sem truncar e não só de
+           dígitos (ADR-100); nunca telefone, ``wa_id``, texto nem hash do texto, e fica fora do
+           texto que o cliente vê. Se o provedor sobrescreve o campo do marcador (por exemplo,
+           troca o ``source_id`` pelo id da Meta), a leitura responde ``indeterminado``, e o valor
+           lido é dado pessoal (ADR-98): nunca vai a log, trace nem ``id_externo``.
+        6. Cada chamada termina dentro de um tempo-limite total configurado (conexão, envio e
+           leitura somados); vencido o limite, ``ResultadoDesconhecido``.
 
-        O transporte não precisa e não deve manter estado durável de chaves: depois de reiniciar,
-        ele não lembra a chave e por isso não recusa a repetição que quem chama faz depois de
-        ``nao_efetivado``. Um segundo registro no conector seria outra fonte de verdade, capaz de
-        divergir da outbox.
+        Memória do transporte: a chave só é memorizada depois do sucesso, com o recibo. Memorizar
+        ou reservar a chave antes do POST é proibido, porque recusaria a nova tentativa legítima
+        do item 4. A memória vale dentro do processo, pode ser limitada (LRU ou TTL) e guarda só
+        uma impressão do envio (por exemplo, HMAC com segredo do processo), nunca o ``Envio`` com
+        dado pessoal. Esquecer é seguro: a associação durável é da outbox, e o transporte não
+        precisa e não deve manter estado durável de chaves.
         A mensagem do erro nunca inclui destinatário nem conteúdo.
         """
         ...

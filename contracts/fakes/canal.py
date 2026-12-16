@@ -15,6 +15,9 @@ de conector rodam a mesma lista contra o fake e contra o conector real.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import secrets
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -105,7 +108,9 @@ class TransporteFalso:
     """``ChannelTransport`` v1 em memória.
 
     Uma instância é um processo do transporte: recibo e recusa de chave valem só dentro dela, e
-    nada sobrevive a uma instância nova. Nenhum retry interno.
+    nada sobrevive a uma instância nova. Nenhum retry interno. A chave só é memorizada depois
+    do sucesso, junto de uma impressão do envio (HMAC com segredo da instância), nunca do
+    ``Envio`` com dado pessoal; depois de falha, a mesma chave com o mesmo envio é tentada de novo.
 
     - ``relogio`` dá o instante atual com fuso (padrão: um instante fixo, para testes estáveis).
     - ``enviadas`` lista o que chegou ao "provedor", inclusive duplicatas depois de
@@ -115,7 +120,8 @@ class TransporteFalso:
     descricao: DescricaoDoCanal = field(default_factory=descricao_ficticia)
     relogio: Callable[[], datetime] = lambda: INSTANTE_PADRAO
     enviadas: list[MensagemEnviada] = field(default_factory=list)
-    _recibos: dict[str, tuple[Envio, Recibo]] = field(default_factory=dict)
+    _recibos: dict[str, tuple[str, Recibo]] = field(default_factory=dict)
+    _segredo: bytes = field(default_factory=lambda: secrets.token_bytes(32), repr=False)
     _por_id_externo: dict[str, str] = field(default_factory=dict)
     _falhas: list[_FalhaProgramada] = field(default_factory=list)
 
@@ -127,8 +133,8 @@ class TransporteFalso:
             raise CanalDivergente("destinatário de outro canal ou conta")
         anterior = self._recibos.get(envio.chave_idempotencia)
         if anterior is not None:
-            envio_anterior, recibo = anterior
-            if envio_anterior != envio:
+            impressao_anterior, recibo = anterior
+            if not hmac.compare_digest(impressao_anterior, self._impressao(envio)):
                 raise ChaveDeIdempotenciaReutilizada("chave já usada com outro envio")
             return recibo
         agora = self.relogio()
@@ -147,7 +153,7 @@ class TransporteFalso:
             atualizado_em=agora.astimezone(UTC),
         )
         self.enviadas.append(MensagemEnviada(envio, id_externo, confirmada=True))
-        self._recibos[envio.chave_idempotencia] = (envio, recibo)
+        self._recibos[envio.chave_idempotencia] = (self._impressao(envio), recibo)
         self._por_id_externo[id_externo] = envio.chave_idempotencia
         return recibo
 
@@ -173,10 +179,19 @@ class TransporteFalso:
         Levanta ``KeyError`` se o id externo não é de um recibo deste transporte.
         """
         chave = self._por_id_externo[id_externo]
-        envio, recibo = self._recibos[chave]
+        impressao, recibo = self._recibos[chave]
         novo = recibo.avancar(status, em, codigo_erro)
-        self._recibos[chave] = (envio, novo)
+        self._recibos[chave] = (impressao, novo)
         return novo
+
+    def _impressao(self, envio: Envio) -> str:
+        """HMAC-SHA256 do envio inteiro, com o instante em UTC: envios iguais dão a mesma."""
+        ultima = envio.ultima_entrada_em
+        normal = envio.model_copy(
+            update={"ultima_entrada_em": None if ultima is None else ultima.astimezone(UTC)}
+        )
+        corpo = normal.model_dump_json().encode("utf-8")
+        return hmac.new(self._segredo, corpo, hashlib.sha256).hexdigest()
 
     def _novo_id_externo(self) -> str:
         ordem = len(self.enviadas) + 1
@@ -212,6 +227,7 @@ def _tentar(acao: Callable[[], Any]) -> Any:
 def casos_de_contrato(
     id_no_canal: str = "contato-ficticio-0001",
     relogio: Callable[[], datetime] = lambda: datetime.now(UTC),
+    provocar_resultado_desconhecido: Callable[[Any], None] | None = None,
 ) -> list[CasoDeContrato]:
     """Verificações do ``ChannelTransport`` v1 que valem para qualquer implementação.
 
@@ -223,6 +239,13 @@ def casos_de_contrato(
     Os casos de chave (repetição e reutilização) valem dentro de uma instância, ou seja, de um
     processo: rodam as duas chamadas na mesma ``impl``. Nenhum caso exige lembrar a chave depois
     de reiniciar, porque o contrato não pede estado durável de chaves no transporte.
+
+    ``provocar_resultado_desconhecido``, se dado, arma a implementação para que a próxima tentativa
+    que passar das conferências termine em ``ResultadoDesconhecido`` sem a mensagem sair (no
+    conector, o cassete com tempo esgotado) e acrescenta o caso "repete o envio depois de
+    resultado desconhecido"; o conector real precisa passá-lo. O caso reprova quem reserva a
+    chave antes de tentar: depois da falha, a mesma chave com o mesmo envio é tentada de novo e
+    devolve recibo; só então a chave fica memorizada.
     """
 
     def para(impl: ChannelTransport) -> IdentidadeNoCanal:
@@ -347,7 +370,7 @@ def casos_de_contrato(
         _exigir(isinstance(primeira, DescricaoDoCanal), "descrever não devolveu DescricaoDoCanal")
         _exigir(primeira == segunda, "descrever mudou entre chamadas")
 
-    return [
+    casos = [
         CasoDeContrato("descreve o canal sem efeito", descricao, verificar_descricao),
         CasoDeContrato("envia texto conforme a janela", texto_na_janela, verificar_texto),
         CasoDeContrato("repetição devolve o mesmo recibo", repeticao, verificar_repeticao),
@@ -363,6 +386,42 @@ def casos_de_contrato(
         CasoDeContrato("texto proativo segue a política", proativo, _verificar_fora_da_janela),
         CasoDeContrato("recusa destinatário de outro canal", outro_canal, verificar_canal),
     ]
+
+    if provocar_resultado_desconhecido is not None:
+        armar = provocar_resultado_desconhecido
+
+        def depois_do_desconhecido(impl: ChannelTransport) -> tuple[Any, Any, Any]:
+            e = envio(impl, Texto(corpo="Mensagem depois do desconhecido."), "caso-desconhecido-1")
+            armar(impl)
+            primeiro = _tentar(lambda: impl.enviar(e))
+            segundo = _tentar(lambda: impl.enviar(e))
+            terceiro = _tentar(lambda: impl.enviar(e))
+            return primeiro, segundo, terceiro
+
+        def verificar_depois_do_desconhecido(resultado: tuple[Any, Any, Any]) -> None:
+            primeiro, segundo, terceiro = resultado
+            if isinstance(primeiro, ForaDaJanela):
+                _exigir(isinstance(segundo, ForaDaJanela), "repetição mudou o resultado")
+                return
+            _exigir(
+                isinstance(primeiro, ResultadoDesconhecido),
+                f"esperava ResultadoDesconhecido, veio {primeiro!r}",
+            )
+            _exigir(
+                isinstance(segundo, Recibo),
+                f"mesma chave e mesmo envio depois do desconhecido não foi tentado: {segundo!r}",
+            )
+            _exigir(segundo.chave_idempotencia == "caso-desconhecido-1", "recibo com outra chave")
+            _exigir(terceiro == segundo, "depois do sucesso a chave não ficou memorizada")
+
+        casos.append(
+            CasoDeContrato(
+                "repete o envio depois de resultado desconhecido",
+                depois_do_desconhecido,
+                verificar_depois_do_desconhecido,
+            )
+        )
+    return casos
 
 
 def _verificar_fora_da_janela(resultado: tuple[ModoDeEnvio, Any]) -> None:

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -66,8 +66,21 @@ def test_fake_passa_nos_casos_de_contrato(nome: str) -> None:
     descricao = descricao_ficticia(capacidades=capacidades)
     verificar(
         lambda: TransporteFalso(descricao=descricao, relogio=relogio),
-        casos_de_contrato(relogio=relogio),
+        casos_de_contrato(relogio=relogio, provocar_resultado_desconhecido=_armar_desconhecido),
     )
+
+
+def _armar_desconhecido(impl: TransporteFalso) -> None:
+    impl.programar_falha(ResultadoDesconhecido("tempo esgotado"))
+
+
+def test_caso_do_desconhecido_so_entra_com_o_gancho() -> None:
+    nome = "repete o envio depois de resultado desconhecido"
+    assert nome not in {c.nome for c in casos_de_contrato(relogio=relogio)}
+    com_gancho = casos_de_contrato(
+        relogio=relogio, provocar_resultado_desconhecido=_armar_desconhecido
+    )
+    assert nome in {c.nome for c in com_gancho}
 
 
 @dataclass
@@ -87,18 +100,74 @@ class TransporteSemIdempotencia(TransporteFalso):
         return super().enviar(envio)
 
 
+@dataclass
+class TransporteQueReservaAntes(TransporteFalso):
+    """Implementação quebrada: reserva a chave antes do POST e recusa a nova tentativa."""
+
+    _reservadas: set[str] | None = None
+
+    def enviar(self, envio: Envio) -> Recibo:
+        reservadas = self._reservadas = self._reservadas or set()
+        chave = envio.chave_idempotencia
+        if chave in reservadas and chave not in self._recibos:
+            raise ChaveDeIdempotenciaReutilizada("chave reservada")
+        reservadas.add(chave)
+        return super().enviar(envio)
+
+
+@dataclass
+class TransporteQueRepeteSozinho(TransporteFalso):
+    """Implementação quebrada: depois do desconhecido devolve o erro guardado, sem tentar."""
+
+    _desconhecidas: set[str] | None = None
+
+    def enviar(self, envio: Envio) -> Recibo:
+        desconhecidas = self._desconhecidas = self._desconhecidas or set()
+        if envio.chave_idempotencia in desconhecidas:
+            raise ResultadoDesconhecido("ainda desconhecido")
+        try:
+            return super().enviar(envio)
+        except ResultadoDesconhecido:
+            desconhecidas.add(envio.chave_idempotencia)
+            raise
+
+
 @pytest.mark.parametrize(
     ("quebrado", "caso"),
     [
         (TransporteQueIgnoraJanela, "texto fora da janela"),
         (TransporteSemIdempotencia, "repetição devolve o mesmo recibo"),
+        (TransporteQueReservaAntes, "repete o envio depois de resultado desconhecido"),
+        (TransporteQueRepeteSozinho, "repete o envio depois de resultado desconhecido"),
     ],
 )
 def test_casos_reprovam_implementacao_quebrada(
     quebrado: Callable[..., TransporteFalso], caso: str
 ) -> None:
+    casos = casos_de_contrato(relogio=relogio, provocar_resultado_desconhecido=_armar_desconhecido)
     with pytest.raises(AssertionError, match=caso):
-        verificar(lambda: quebrado(relogio=relogio), casos_de_contrato(relogio=relogio))
+        verificar(lambda: quebrado(relogio=relogio), casos)
+
+
+def test_fake_guarda_impressao_e_nao_o_envio() -> None:
+    fake = TransporteFalso()
+    envio = Envio.model_validate(exemplos.ENVIO_TEXTO)
+    fake.enviar(envio)
+    guardados = repr(fake._recibos)
+    assert envio.destinatario.id_no_canal not in guardados
+    assert all(isinstance(impressao, str) for impressao, _ in fake._recibos.values())
+
+
+def test_mesmo_instante_em_outro_fuso_e_o_mesmo_envio() -> None:
+    fake = TransporteFalso()
+    envio = Envio.model_validate(exemplos.ENVIO_TEXTO)
+    assert envio.ultima_entrada_em is not None
+    outro_fuso = envio.model_copy(
+        update={
+            "ultima_entrada_em": envio.ultima_entrada_em.astimezone(timezone(timedelta(hours=-3)))
+        }
+    )
+    assert fake.enviar(envio) == fake.enviar(outro_fuso)
 
 
 def test_fake_cumpre_o_protocolo() -> None:
