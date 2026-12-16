@@ -187,11 +187,11 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   continuam sem validação em sandbox.
 - **X0.1 concluída:** ensaios e limites estão em [`../spikes/chatwoot.md`](../spikes/chatwoot.md). A repetição com `source_id` duplicou mensagens (7d = não); a ADR-96 publicada em `main` escolhe Chatwoot como transporte, sem espelhamento pela Meta. O ensaio 6a segue parcial.
 - **X0.2 entregue sem inbox externa:** `deploy/chatwoot/start.ps1` subiu instalação limpa com um comando. A inbox de WhatsApp/Meta depende de conta e número de teste ainda não disponíveis.
-- **X0.3a concluída; implementação de X0.3b integrada nos PRs #19/#57, mas aceite final pendente:** o cassete redige PAN, credenciais, PII e telefones internacionais
+- **X0.3a e X0.3b concluídas:** o cassete redige PAN, credenciais, PII e telefones internacionais
   conforme a política vigente da ADR-95; preserva apenas escalares `str`, `int` sem `bool` ou `None`
   nos campos de replay; rejeita fixtures contaminadas; e falha fechado nos limites de tamanho e
-  profundidade. A issue #25 permanece aberta pelos P1 do scanner na #74 e pelos gates operacionais ainda aplicáveis, em especial #46; a migração de `id_evento` da #54 foi concluída.
-- **X0.4 decidida, execução bloqueada:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; o PR #40 já alinhou a seção 7 em `main`. R3 é dependência explícita do cartão e o semáforo só libera quando há registro canônico de conclusão; confira o issue #16 para validar as evidências do aceite. Depois, o conector ainda tem de provar reconciliação segura após timeout; a API não deduplica `source_id` e ausência imediata em GET não autoriza reenvio.
+  profundidade. O PR #105 corrigiu os dois P1 do scanner M7 (#74), e a Codex revalidou X0.3b na `main`; a issue #25 foi fechada. O PR #111 registrou R3 em `estado-tarefas.yaml`. #46, #88 e #94 são gates/follow-ups operacionais da entrada C0.6, separados do aceite do cassete; a migração de `id_evento` da #54 foi concluída.
+- **X0.4 decidida; execução bloqueada por contrato:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; o PR #40 já alinhou a seção 7 em `main`. R3 foi concluída pelo PR #111, então o semáforo libera X0.4. A execução está parada pelo pedido de contrato #112: o `ChannelTransport` não oferece registro durável para detectar reutilização da mesma chave com outro envio após reinício; o Chatwoot não deduplica `source_id`. A ausência imediata em GET não autoriza reenvio. O conector só retoma quando o contrato prover a garantia exigida pelo cartão.
 
 #### Passagem Codex para fechar a F0 · 2026-12-11
 
@@ -199,13 +199,14 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   O incremento atual integra ao executor Codex a suíte de `InterpretadorDeEvento` publicada pelo
   PR #76, com amostras sintéticas de outro formato e implementações negativas. Isso valida o kit,
   sem implementar Chatwoot nem aprovar os gates da entrada.
-- **X0.3b/R3:** permanecem pendentes do scanner #74, da revalidação Codex e do registro do marco
-  pelo integrador. X0.3 original não substitui esse aceite. R3 agora é dependência explícita dos
-  cartões X0.4/X0.6; sem registro canônico de conclusão com evidência, o semáforo mantém ambos
-  bloqueados.
-- **X0.4:** espera R3; nenhum código do conector foi iniciado nesta passagem. O contrato do
-  interpretador já foi publicado no PR #76, mas o core ainda precisa migrar seu consumo.
-- **X0.6:** espera P0.2 e R3; ambos são dependências do cartão, e acesso/resultado não são presumidos.
+- **X0.3b e R3:** concluídas. A Codex revalidou X0.3b após a correção da #74 no PR #105; a issue
+  #25 foi fechada. O integrador registrou R3 pelo PR #111 em `main@6342f05`.
+- **X0.4:** o gate R3 foi satisfeito e o semáforo a libera, mas a execução está bloqueada pelo
+  pedido de contrato #112. O cartão exige rejeitar reutilização da chave com outro envio mesmo
+  após reinício; a porta atual não fornece store durável, e Chatwoot não deduplica `source_id`.
+  Nenhum código do conector foi iniciado. O contrato do interpretador já foi publicado no PR #76,
+  mas o core ainda precisa migrar seu consumo.
+- **X0.6:** aguarda P0.2; R3 já foi concluída. Acesso e resultado não são presumidos.
 - O issue de sincronia #16 e os issues de tarefa mantêm o status e os aceites vigentes; antes de
   executar, conferir os corpos atuais, o estado canônico e os gates operacionais.
 
