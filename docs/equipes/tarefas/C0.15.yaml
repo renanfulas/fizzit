@@ -19,7 +19,7 @@ pode_editar:
   - .env.example
   - docs/arquitetura/
   - docs/decisoes.md
-adrs: [ADR-45, ADR-72, ADR-74, ADR-96]
+adrs: [ADR-45, ADR-72, ADR-74, ADR-96, ADR-107]
 guia: ["Mandar mensagem à equipe da loja", "Ler rota de canal ou dado do plano de controle"]
 aceite:
   - Mensagem de teste entra e sai pelo número da marca piloto, vinculado à empresa dona no diretório
@@ -33,6 +33,8 @@ comandos:
   - python scripts/check_docs.py --write && python scripts/check_docs.py
 pare_se:
   - P0.2 não publicou a ADR da aprovação e do número (o pacote sai bloqueado)
+  - A coexistência da ADR-107 ainda não tem Tech Provider aprovado nem parceiro da Meta registrado
+  - A X0.6 respondeu "não" à pergunta do eco de mensagem enviada pelo app (ADR-107, condição 3)
   - Pergunta 1 a 5 ou 4b do spike com "não" no ensaio X0.6 (reabre a ADR-96)
   - A tarefa pedir gravar número, token ou identificador real no repositório
   - C0.4b ou C0.4c não estão em main

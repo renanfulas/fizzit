@@ -125,7 +125,7 @@ flowchart TB
 - Observabilidade: o código usa só a API do OpenTelemetry; o `bootstrap/` liga SDK, exportador OTLP e
   amostragem e um `ProcessadorSaneador` que reaplica a lista de permissão antes de exportar; o endpoint
   exige https fora de localhost. A amostragem do SDK é por razão: guardar sempre erros e turnos com
-  efeito exige tail sampling no coletor (ADR-85, ainda sem dono). O contexto do trace viaja gravado no envelope, na fila e na outbox, e é o id de
+  efeito exige tail sampling no coletor; no piloto a amostragem é 100% e o coletor entra antes de escalar (ADR-104). O contexto do trace viaja gravado no envelope, na fila e na outbox, e é o id de
   correlação. Spans do agente e do modelo vão para o Langfuse, com conteúdo mascarado só quando a
   conta permite (ADR-06, ADR-85).
   Regras de código do core para a observabilidade (detalhe movido de `core/AGENTS.md`; teste
@@ -159,7 +159,8 @@ flowchart TB
     `schema_url` nem atributos) e o resource só com `service.name` validado. O resource é montado
     explícito, nunca por `Resource.create`, que leria `OTEL_RESOURCE_ATTRIBUTES` e detectores do
     ambiente. A amostragem na origem é só por razão; guardar sempre erros e turnos com efeito
-    (ADR-85) exige tail sampling no coletor. Langfuse segue desligado (ADR-94).
+    (ADR-85) exige tail sampling no coletor; no piloto a amostragem é 100% (ADR-104). Langfuse segue
+    desligado (ADR-94).
 
 ### 2.3 Mensagem de entrada até a resposta
 
@@ -408,7 +409,6 @@ corrigido antes de a situação ser considerada liberada.
 | --- | --- | --- |
 | Licença | ADR-30 proposta | Tornar o repositório público |
 | Hospedagem do Langfuse | Adiada e desligada (ADR-94); decidir com custo, região e retenção antes de enviar conteúdo (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
-| Provedor do Postgres gerenciado | Requisitos na ADR-94 (PITR, Postgres 16); provedor, custo e restore medido são da pessoa que orienta | Primeiro provisionamento e ensaio de restore (C0.8) |
 | Catálogo de tools do agente | Regras fixadas na ADR-86; quais tools existem e o formato de cada uma ficam para a F1a | Agente do copiloto (F1a) |
 
 ## 8. Como manter este guia

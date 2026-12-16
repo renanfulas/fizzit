@@ -232,10 +232,15 @@ ela depende da X0.4 (conector do Chatwoot, equipe Codex), da P0.2 e dos gates ab
   do módulo `entrada` e do `Turnos`, `tamanho_maximo` em até `TAMANHO_DE_REFERENCIA` (256 KiB),
   nenhum log de `args` nem de traceback de `BaseException` da entrega e o kit do conector (X0.4)
   exigindo id externo opaco curto, sem WAMID e sem forma de telefone (`core/entrada/README.md`).
-- **Liberadas no semáforo:** X0.4 (conector do Chatwoot, equipe Codex), C0.7b (correlação de ponta a ponta), C0.11 (autorização por crachás),
-  C0.12 (gerador de dados fictícios) e D3 (decisões de quem orienta: provedor e orçamento do
-  Postgres, bandeiras 7 a 9 e CVV, amostragem na cauda, formato do id de conta). C0.8 espera D3 e
-  C0.7b; C0.15 espera P0.2; E3 espera C0.9.
+- **D3 concluída em 2026-12-15 (ADR-101 a ADR-106):** Postgres em Docker local até o primeiro dado
+  real e Cloud SQL em São Paulo com PITR antes dele; bandeiras 7 a 9 fora; cartão colado ao CVV
+  detectado, com mensagem fixa de segurança; amostragem de 100% no piloto; id de conta `conta-` +
+  16 aleatórios + verificador; saneador em `core/base`. Cada uma tem issue de implementação.
+- **P0.2:** a escolha do número está na ADR-107 (coexistência, que depende da aprovação de Tech
+  Provider e do ensaio do eco na X0.6); falta o número de teste e a sandbox da Meta aprovados.
+- **Liberadas no semáforo:** X0.4 (conector do Chatwoot, equipe Codex), C0.7b (correlação de ponta a
+  ponta), C0.11 (autorização por crachás) e C0.12 (gerador de dados fictícios). C0.8 espera C0.7b e
+  a instância gerenciada da ADR-101; C0.15 espera P0.2 e a aprovação de Tech Provider; E3 espera C0.9.
 - **Pendências de contrato e produto:** finalidade `ID_EVENTO` em `contracts.privacidade`, downloader de
   mídia, aguardando humano (ADR-66) e o aval de quem orienta para 100 ms e 256 KiB do contrato do
   interpretador.

@@ -9,7 +9,7 @@ risco: normal
 depende_de: []
 produz_decisoes: true
 # Preencher com as ADRs aceitas ao registrar as decisões; lista vazia bloqueia os consumidores (C0.8).
-decisoes_produzidas: []
+decisoes_produzidas: [ADR-101, ADR-102, ADR-103, ADR-104, ADR-105, ADR-106]
 prompt: "Integrador · decisões e prazos externos da onda 3 (D3, P0.2)"
 anexos: ["### Regras comuns da onda 3"]
 pode_editar:
