@@ -204,12 +204,12 @@ class TransporteFalso:
 # Casos de contrato (mesmo formato do kit X0.3)
 # ---------------------------------------------------------------------------------------------
 
-CASO_DEPOIS_DO_DESCONHECIDO = "repete o envio depois de resultado desconhecido"
 CASO_DEPOIS_DA_RECUSA = "repete o envio depois de recusa transitória"
 
 
 class CasosDeNovaTentativaNaoExercitados(UserWarning):
-    """``casos_de_contrato`` sem os ganchos de nova tentativa: os dois casos não rodaram."""
+    """``casos_de_contrato`` sem ``provocar_recusa_transitoria``: o caso de nova tentativa não
+    rodou."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,7 +236,6 @@ def _tentar(acao: Callable[[], Any]) -> Any:
 def casos_de_contrato(
     id_no_canal: str = "contato-ficticio-0001",
     relogio: Callable[[], datetime] = lambda: datetime.now(UTC),
-    provocar_resultado_desconhecido: Callable[[Any], None] | None = None,
     provocar_recusa_transitoria: Callable[[Any], None] | None = None,
 ) -> list[CasoDeContrato]:
     """Verificações do ``ChannelTransport`` v1 que valem para qualquer implementação.
@@ -246,26 +245,28 @@ def casos_de_contrato(
     e o fake usado com ele deve receber o mesmo relógio. Os casos se adaptam às capacidades que
     a implementação declara: o que ela não declara precisa ser recusado.
 
-    Os casos de chave (repetição, reutilização e nova tentativa) valem dentro de uma instância,
-    ou seja, de um processo: rodam as chamadas na mesma ``impl``. Nenhum caso exige lembrar a
-    chave depois de reiniciar, porque o contrato não pede estado durável de chaves no transporte.
+    Os casos de chave (repetição, reutilização e nova tentativa depois de recusa) valem dentro
+    de uma instância, ou seja, de um processo: rodam as chamadas na mesma ``impl``. Nenhum caso
+    exige lembrar a chave depois de reiniciar, porque o contrato não pede estado durável de chaves
+    no transporte.
     Eles enviam texto; se o canal recusar com ``ForaDaJanela`` no modo ``so_template`` e declarar
     templates, enviam template com outra chave. Canal que não admite nem um nem outro reprova
     com "caso de chave não exercitado", em vez de passar sem testar.
 
-    Ganchos de nova tentativa, que armam a implementação para que a próxima tentativa que passar
-    das conferências falhe sem a mensagem sair (no conector, o cassete correspondente):
+    ``provocar_recusa_transitoria`` arma a implementação para que a próxima tentativa que passar
+    das conferências termine em ``RecusadoPeloProvedor(definitivo=False)`` sem a mensagem sair
+    (no conector, o cassete com 429 ou 503 que o provedor documenta como não admitido) e
+    acrescenta o caso ``CASO_DEPOIS_DA_RECUSA``. O caso reprova quem reserva a chave antes do
+    POST ou devolve a recusa guardada sem tentar: a mesma chave com o mesmo envio é tentada de
+    novo e devolve recibo, e só então a chave fica memorizada. O gancho é obrigatório para
+    conector real; sem ele, a função emite o aviso ``CasosDeNovaTentativaNaoExercitados``. Numa
+    versão seguinte, depois que o kit ``connectors/_testing`` o passar, vira parâmetro
+    obrigatório.
 
-    - ``provocar_resultado_desconhecido``: falha com ``ResultadoDesconhecido`` (tempo esgotado) e
-      acrescenta o caso "repete o envio depois de resultado desconhecido".
-    - ``provocar_recusa_transitoria``: falha com ``RecusadoPeloProvedor(definitivo=False)`` (429
-      ou 503 de admissão) e acrescenta o caso "repete o envio depois de recusa transitória".
-
-    Os dois casos reprovam quem reserva a chave antes do POST ou devolve a falha sem tentar: a
-    mesma chave com o mesmo envio é tentada de novo e devolve recibo, e só então a chave fica
-    memorizada. Os ganchos são obrigatórios para conector real; sem eles, a função emite o aviso
-    ``CasosDeNovaTentativaNaoExercitados``. Numa versão seguinte, depois que o kit
-    ``connectors/_testing`` os passar, viram parâmetros obrigatórios.
+    Não há caso de nova tentativa depois de ``ResultadoDesconhecido``: quem chama só repete
+    depois de provar ``nao_efetivado`` por leitura (``ChannelTransport.enviar``, item c), e isso
+    é testado no nível da outbox (``core/efeitos/tests/test_recuperacao.py``). Chamar ``enviar``
+    de novo logo depois do desconhecido ensinaria uma duplicata num provedor que não deduplica.
     """
 
     def para(impl: ChannelTransport) -> IdentidadeNoCanal:
@@ -360,11 +361,11 @@ def casos_de_contrato(
             f"esperava ChaveDeIdempotenciaReutilizada, veio {outro!r}",
         )
 
-    def nova_tentativa(
-        armar: Callable[[Any], None], chave: str
+    def depois_da_recusa(
+        armar: Callable[[Any], None],
     ) -> Callable[[ChannelTransport], tuple[Any, ...]]:
         def executar_caso(impl: ChannelTransport) -> tuple[Any, ...]:
-            armar(impl)  # uma vez só: a falha armada espera a primeira tentativa que sair
+            armar(impl)  # uma vez só: a recusa armada espera a primeira tentativa que sair
 
             def executar(fazer: Callable[[int], Envio]) -> tuple[Any, ...]:
                 e = fazer(1)
@@ -374,29 +375,23 @@ def casos_de_contrato(
                     _tentar(lambda: impl.enviar(e)),
                 )
 
-            return com_alternativa(impl, chave, executar)
+            return com_alternativa(impl, "caso-recusa-1", executar)
 
         return executar_caso
 
-    def verificar_nova_tentativa(
-        falha_esperada: type[ErroDeCanal],
-    ) -> Callable[[tuple[Any, ...]], None]:
-        def verificar(resultado: tuple[Any, ...]) -> None:
-            primeiro, segundo, terceiro = resultado
-            exigir_exercitado(primeiro)
-            _exigir(
-                isinstance(primeiro, falha_esperada),
-                f"esperava {falha_esperada.__name__}, veio {primeiro!r}",
-            )
-            if isinstance(primeiro, RecusadoPeloProvedor):
-                _exigir(not primeiro.definitivo, "recusa armada como transitória veio definitiva")
-            _exigir(
-                isinstance(segundo, Recibo),
-                f"mesma chave e mesmo envio depois da falha não foi tentado: {segundo!r}",
-            )
-            _exigir(terceiro == segundo, "depois do sucesso a chave não ficou memorizada")
-
-        return verificar
+    def verificar_depois_da_recusa(resultado: tuple[Any, ...]) -> None:
+        primeiro, segundo, terceiro = resultado
+        exigir_exercitado(primeiro)
+        _exigir(
+            isinstance(primeiro, RecusadoPeloProvedor),
+            f"esperava RecusadoPeloProvedor, veio {primeiro!r}",
+        )
+        _exigir(not primeiro.definitivo, "recusa armada como transitória veio definitiva")
+        _exigir(
+            isinstance(segundo, Recibo),
+            f"mesma chave e mesmo envio depois da recusa não foi tentado: {segundo!r}",
+        )
+        _exigir(terceiro == segundo, "depois do sucesso a chave não ficou memorizada")
 
     def escolha_acima(impl: ChannelTransport) -> Any:
         limite = impl.descrever().capacidades.max_opcoes
@@ -481,35 +476,18 @@ def casos_de_contrato(
         CasoDeContrato("recusa destinatário de outro canal", outro_canal, verificar_canal),
     ]
 
-    if provocar_resultado_desconhecido is not None:
-        casos.append(
-            CasoDeContrato(
-                CASO_DEPOIS_DO_DESCONHECIDO,
-                nova_tentativa(provocar_resultado_desconhecido, "caso-desconhecido-1"),
-                verificar_nova_tentativa(ResultadoDesconhecido),
-            )
-        )
     if provocar_recusa_transitoria is not None:
         casos.append(
             CasoDeContrato(
                 CASO_DEPOIS_DA_RECUSA,
-                nova_tentativa(provocar_recusa_transitoria, "caso-recusa-1"),
-                verificar_nova_tentativa(RecusadoPeloProvedor),
+                depois_da_recusa(provocar_recusa_transitoria),
+                verificar_depois_da_recusa,
             )
         )
-    faltando = [
-        nome
-        for nome, gancho in (
-            ("provocar_resultado_desconhecido", provocar_resultado_desconhecido),
-            ("provocar_recusa_transitoria", provocar_recusa_transitoria),
-        )
-        if gancho is None
-    ]
-    if faltando:
+    else:
         warnings.warn(
-            "casos de nova tentativa não exercitados: falta "
-            + " e ".join(faltando)
-            + "; um conector real precisa passar os dois ganchos",
+            "caso de nova tentativa não exercitado: falta provocar_recusa_transitoria; "
+            "um conector real precisa passar o gancho",
             CasosDeNovaTentativaNaoExercitados,
             stacklevel=2,
         )

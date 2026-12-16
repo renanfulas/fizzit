@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 import warnings
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -27,7 +28,6 @@ from contracts.canal import (
 from contracts.examples import canal as exemplos
 from contracts.fakes.canal import (
     CASO_DEPOIS_DA_RECUSA,
-    CASO_DEPOIS_DO_DESCONHECIDO,
     INSTANTE_PADRAO,
     CasoDeContrato,
     CasosDeNovaTentativaNaoExercitados,
@@ -70,15 +70,8 @@ CAPACIDADES = {
 CASOS_DE_CHAVE = {
     "repetição devolve o mesmo recibo",
     "recusa chave reutilizada com outro envio",
-    CASO_DEPOIS_DO_DESCONHECIDO,
     CASO_DEPOIS_DA_RECUSA,
 }
-
-CASOS_DE_NOVA = {CASO_DEPOIS_DO_DESCONHECIDO, CASO_DEPOIS_DA_RECUSA}
-
-
-def _armar_desconhecido(impl: TransporteFalso) -> None:
-    impl.programar_falha(ResultadoDesconhecido("tempo esgotado"))
 
 
 def _armar_recusa(impl: TransporteFalso) -> None:
@@ -88,7 +81,6 @@ def _armar_recusa(impl: TransporteFalso) -> None:
 def casos_completos() -> list[CasoDeContrato]:
     return casos_de_contrato(
         relogio=relogio,
-        provocar_resultado_desconhecido=_armar_desconhecido,
         provocar_recusa_transitoria=_armar_recusa,
     )
 
@@ -129,26 +121,17 @@ def test_canal_que_nao_envia_reprova_os_casos_de_chave() -> None:
     assert reprovados == CASOS_DE_CHAVE
 
 
-@pytest.mark.parametrize(
-    ("ganchos", "faltando"),
-    [
-        ({}, "provocar_resultado_desconhecido e provocar_recusa_transitoria"),
-        ({"provocar_resultado_desconhecido": _armar_desconhecido}, "provocar_recusa_transitoria"),
-        ({"provocar_recusa_transitoria": _armar_recusa}, "provocar_resultado_desconhecido"),
-    ],
-)
-def test_sem_ganchos_avisa_e_nao_acrescenta_os_casos(
-    ganchos: dict[str, Callable[[TransporteFalso], None]], faltando: str
-) -> None:
-    with pytest.warns(CasosDeNovaTentativaNaoExercitados, match=faltando):
-        casos = casos_de_contrato(
-            relogio=relogio,
-            provocar_resultado_desconhecido=ganchos.get("provocar_resultado_desconhecido"),
-            provocar_recusa_transitoria=ganchos.get("provocar_recusa_transitoria"),
-        )
-    nomes = {c.nome for c in casos}
-    assert (CASO_DEPOIS_DO_DESCONHECIDO in nomes) == ("provocar_resultado_desconhecido" in ganchos)
-    assert (CASO_DEPOIS_DA_RECUSA in nomes) == ("provocar_recusa_transitoria" in ganchos)
+def test_sem_gancho_avisa_e_nao_acrescenta_o_caso() -> None:
+    with pytest.warns(CasosDeNovaTentativaNaoExercitados, match="provocar_recusa_transitoria"):
+        casos = casos_de_contrato(relogio=relogio)
+    assert CASO_DEPOIS_DA_RECUSA not in {c.nome for c in casos}
+
+
+def test_nenhum_caso_repete_depois_de_resultado_desconhecido() -> None:
+    """Repetir logo depois do desconhecido contradiz o item c de ``enviar``: quem repete é a
+    outbox, depois de leitura ``nao_efetivado`` (testado em ``core/efeitos``)."""
+    assert "provocar_resultado_desconhecido" not in inspect.signature(casos_de_contrato).parameters
+    assert not [c.nome for c in casos_completos() if "desconhecido" in c.nome]
 
 
 @dataclass
@@ -184,19 +167,19 @@ class TransporteQueReservaAntes(TransporteFalso):
 
 
 @dataclass
-class TransporteQueRepeteSozinho(TransporteFalso):
-    """Implementação quebrada: depois do desconhecido devolve o erro guardado, sem tentar."""
+class TransporteQueRepeteARecusa(TransporteFalso):
+    """Implementação quebrada: depois da recusa devolve a recusa guardada, sem tentar."""
 
-    _desconhecidas: set[str] | None = None
+    _recusas: dict[str, RecusadoPeloProvedor] | None = None
 
     def enviar(self, envio: Envio) -> Recibo:
-        desconhecidas = self._desconhecidas = self._desconhecidas or set()
-        if envio.chave_idempotencia in desconhecidas:
-            raise ResultadoDesconhecido("ainda desconhecido")
+        recusas = self._recusas = self._recusas or {}
+        if envio.chave_idempotencia in recusas:
+            raise recusas[envio.chave_idempotencia]
         try:
             return super().enviar(envio)
-        except ResultadoDesconhecido:
-            desconhecidas.add(envio.chave_idempotencia)
+        except RecusadoPeloProvedor as erro:
+            recusas[envio.chave_idempotencia] = erro
             raise
 
 
@@ -205,15 +188,14 @@ class TransporteQueRepeteSozinho(TransporteFalso):
     [
         (TransporteQueIgnoraJanela, "texto fora da janela"),
         (TransporteSemIdempotencia, "repetição devolve o mesmo recibo"),
-        (TransporteQueReservaAntes, CASO_DEPOIS_DO_DESCONHECIDO),
         (TransporteQueReservaAntes, CASO_DEPOIS_DA_RECUSA),
-        (TransporteQueRepeteSozinho, CASO_DEPOIS_DO_DESCONHECIDO),
+        (TransporteQueRepeteARecusa, CASO_DEPOIS_DA_RECUSA),
     ],
 )
 def test_casos_reprovam_implementacao_quebrada(
     quebrado: Callable[..., TransporteFalso], caso: str
 ) -> None:
-    casos = [c for c in casos_completos() if c.nome == caso or c.nome not in CASOS_DE_NOVA]
+    casos = casos_completos()
     with pytest.raises(AssertionError, match=caso):
         verificar(lambda: quebrado(relogio=relogio), casos)
 

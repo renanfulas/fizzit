@@ -98,14 +98,20 @@ class ChaveDeIdempotenciaReutilizada(ErroDeCanal):
 class RecusadoPeloProvedor(ErroDeCanal):
     """O provedor recusou o envio. Nada foi entregue.
 
-    Só vale quando a resposta prova que o provedor não aceitou o envio: erro 4xx de validação,
-    429 (limite de taxa) ou 503 de admissão (o provedor diz que não admitiu a requisição). 5xx
-    genérico, 502, 504, conexão caída depois de enviar o corpo e resposta ilegível não provam
-    nada: são ``ResultadoDesconhecido``.
+    Só vale quando a resposta prova que o pedido não foi aceito:
+
+    - erro 4xx que o provedor documenta como pedido não processado (validação, autenticação,
+      autorização, recurso inexistente);
+    - 429 ou 503 só quando o provedor documenta que a requisição não foi admitida.
+
+    Status sem essa prova é ``ResultadoDesconhecido``, inclusive 4xx genérico, 503 genérico,
+    outros 5xx, 502 e 504, assim como conexão caída depois de enviar o corpo e resposta ilegível.
+    Cada conector registra no próprio README a tabela de status do provedor, com a fonte.
 
     ``codigo`` é o código do provedor, sem dado pessoal. ``definitivo`` diz se repetir o mesmo
-    envio pode dar certo (``False``: 429, 503 de admissão) ou não (``True``: número inválido,
-    template recusado, conteúdo acima do limite do provedor e demais 4xx de validação).
+    envio pode dar certo (``False``: 429 ou 503 não admitido) ou não (``True``: validação, como
+    número inválido, template recusado ou conteúdo acima do limite; autenticação, autorização e
+    recurso inexistente, que pedem ação do operador).
     """
 
     def __init__(self, codigo: str, *, definitivo: bool) -> None:
@@ -117,8 +123,9 @@ class RecusadoPeloProvedor(ErroDeCanal):
 class ResultadoDesconhecido(ErroDeCanal):
     """Tempo esgotado ou resposta perdida: a mensagem pode ter saído ou não.
 
-    Inclui 5xx genérico, 502, 504, tempo-limite total vencido, conexão caída depois de enviar o
-    corpo e resposta ilegível: tudo o que não prova que o provedor recusou.
+    Inclui todo status sem prova documentada de que o pedido não foi aceito (4xx genérico, 503
+    genérico, outros 5xx, 502, 504), tempo-limite total vencido, conexão caída depois de enviar o
+    corpo e resposta ilegível. Ver ``RecusadoPeloProvedor``.
 
     O transporte não promete deduplicar no provedor depois deste erro: repetir com a mesma chave
     pode gerar mensagem duplicada. Por isso quem chama não repete: segura a fila do destinatário
@@ -528,14 +535,22 @@ class ChannelTransport(Protocol):
            com envio diferente: ``ChaveDeIdempotenciaReutilizada``, e nada sai.
         3. Conteúdo fora das capacidades: ``ConteudoNaoSuportado``. Política de envio que não
            admite o conteúdo agora: ``ForaDaJanela``. Nos dois casos nada sai.
-        4. ``RecusadoPeloProvedor`` só quando a resposta prova que o provedor não aceitou (4xx de
-           validação, 429, 503 de admissão), com ``definitivo`` conforme o caso. 5xx genérico,
-           502, 504, conexão caída depois de enviar o corpo e resposta ilegível são
-           ``ResultadoDesconhecido``. Nos dois casos a chave não fica memorizada: uma nova chamada
-           com a mesma chave e o mesmo envio, depois de ``RecusadoPeloProvedor`` ou
-           ``ResultadoDesconhecido``, é tentada normalmente, sem recusa e sem devolver nada sem
-           tentar. Nenhum retry interno, inclusive da biblioteca HTTP, e nenhum redirecionamento
-           de POST seguido.
+        4. ``RecusadoPeloProvedor`` só quando a resposta prova que o pedido não foi aceito: 4xx
+           que o provedor documenta como pedido não processado (validação, autenticação,
+           autorização, recurso inexistente) e 429 ou 503 que o provedor documenta como não
+           admitidos, com ``definitivo`` conforme o caso. Todo status sem essa prova (inclusive
+           4xx genérico e 503 genérico), 5xx, 502, 504, conexão caída depois de enviar o corpo e
+           resposta ilegível são ``ResultadoDesconhecido``; a tabela de status do provedor, com
+           a fonte, fica no README do conector. Nos dois casos a chave não fica memorizada.
+           Depois de ``RecusadoPeloProvedor``, uma nova chamada com a mesma chave e o mesmo envio
+           é tentada normalmente, sem recusa e sem devolver nada sem tentar. Depois de
+           ``ResultadoDesconhecido``, a nova chamada só acontece quando quem chama provou
+           ``nao_efetivado`` por leitura (item c), e o transporte a trata do mesmo jeito,
+           sem recusa. O caso de contrato só exercita a recusa (``CASO_DEPOIS_DA_RECUSA`` em
+           ``contracts/fakes/canal.py``): a repetição depois do desconhecido depende da leitura
+           e é testada no nível da outbox (``core/efeitos/tests/test_recuperacao.py``). Nenhum
+           retry interno, inclusive da biblioteca HTTP, e nenhum redirecionamento de POST
+           seguido.
         5. Se o conector oferece o ``ReconciliadorDeEnvio`` do mesmo canal, a mensagem leva o
            marcador que a leitura usa para achá-la no provedor. O marcador é derivado só de
            ``chave_idempotencia``, injetivo por chave dentro do canal, sem truncar e não só de
