@@ -4,6 +4,10 @@
 idempotência, capacidades e política de envio, nesta ordem, e só então "envia". Falhas do provedor
 são programadas com ``programar_falha``; avisos de status, com ``simular_status``.
 
+Como o contrato pede, o fake guarda as chaves só em memória, numa instância (um processo): uma
+instância nova não lembra chave nenhuma. A associação durável entre chave e envio é da outbox do
+core; o fake não a imita.
+
 ``casos_de_contrato`` devolve as verificações que valem para qualquer implementação. Cada caso tem
 ``nome``, ``executar`` e ``verificar``, no formato do kit ``connectors/_testing`` (X0.3); os testes
 de conector rodam a mesma lista contra o fake e contra o conector real.
@@ -99,6 +103,9 @@ class _FalhaProgramada:
 @dataclass
 class TransporteFalso:
     """``ChannelTransport`` v1 em memória.
+
+    Uma instância é um processo do transporte: recibo e recusa de chave valem só dentro dela, e
+    nada sobrevive a uma instância nova. Nenhum retry interno.
 
     - ``relogio`` dá o instante atual com fuso (padrão: um instante fixo, para testes estáveis).
     - ``enviadas`` lista o que chegou ao "provedor", inclusive duplicatas depois de
@@ -212,6 +219,10 @@ def casos_de_contrato(
     cassete). ``relogio`` precisa andar junto com o da implementação; o padrão é o relógio real,
     e o fake usado com ele deve receber o mesmo relógio. Os casos se adaptam às capacidades que
     a implementação declara: o que ela não declara precisa ser recusado.
+
+    Os casos de chave (repetição e reutilização) valem dentro de uma instância, ou seja, de um
+    processo: rodam as duas chamadas na mesma ``impl``. Nenhum caso exige lembrar a chave depois
+    de reiniciar, porque o contrato não pede estado durável de chaves no transporte.
     """
 
     def para(impl: ChannelTransport) -> IdentidadeNoCanal:

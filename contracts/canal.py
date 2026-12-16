@@ -13,8 +13,9 @@ Regras do v1:
   O core não usa capacidade não verificada; o conector a declara quando ela for ensaiada.
 - A identidade do contato é escopada ao canal configurado da conta (``CanalRef``); identidades de
   canais diferentes nunca são unidas por este contrato.
-- O transporte só entrega. Ordem por destinatário, repetição e alternativa em falha crítica são
-  da outbox e do core (ADR-32, ADR-50, ADR-68, ADR-79).
+- O transporte só entrega. Ordem por destinatário, repetição, associação durável entre chave e
+  envio e alternativa em falha crítica são da outbox e do core (ADR-32, ADR-50, ADR-68, ADR-79);
+  a divisão da idempotência está em ``ChannelTransport.enviar``.
 - Recebimento de mensagens e de avisos de status (webhook) não faz parte deste contrato; o recibo
   só sabe avançar o status de forma monotônica quando o core aplica um aviso já conferido.
 """
@@ -91,7 +92,7 @@ class ForaDaJanela(ErroDeCanal):
 
 
 class ChaveDeIdempotenciaReutilizada(ErroDeCanal):
-    """A chave já foi usada com outro envio. Nada foi enviado."""
+    """A chave já foi usada com outro envio neste processo do transporte. Nada foi enviado."""
 
 
 class RecusadoPeloProvedor(ErroDeCanal):
@@ -112,8 +113,9 @@ class ResultadoDesconhecido(ErroDeCanal):
     """Tempo esgotado ou resposta perdida: a mensagem pode ter saído ou não.
 
     O transporte não promete deduplicar no provedor depois deste erro: repetir com a mesma chave
-    pode gerar mensagem duplicada. Quem chama segura a fila do destinatário até reconciliar
-    (ADR-68, ADR-79).
+    pode gerar mensagem duplicada. Por isso quem chama não repete: segura a fila do destinatário
+    e reconcilia por leitura (``ReconciliadorDeEnvio``); só volta a enviar com a mesma chave se a
+    leitura responder ``nao_efetivado`` (ADR-50, ADR-68, ADR-79).
     """
 
 
@@ -452,7 +454,11 @@ class DescricaoDoCanal(BaseModel):
 class Envio(BaseModel):
     """Pedido de envio de uma mensagem a um contato num canal. Versão: v1.
 
-    - ``chave_idempotencia``: estável entre repetições do mesmo envio (vem da outbox).
+    - ``chave_idempotencia``: vem da outbox e fica associada a este envio para sempre; nunca é
+      reusada para outro destinatário nem outro conteúdo. É a outbox que guarda essa associação de
+      forma durável (ADR-50, ADR-68). O transporte só confere a chave dentro do próprio processo e
+      deriva dela, sem dado pessoal, o marcador que põe na mensagem para a reconciliação
+      (``ReconciliadorDeEnvio``, ``contracts/reconciliacao.py``). Ver ``ChannelTransport.enviar``.
     - ``ultima_entrada_em``: quando chegou a última mensagem do contato neste canal, com fuso;
       ``None`` se ele nunca escreveu. O transporte usa para aplicar a política de envio.
     """
@@ -480,15 +486,34 @@ class ChannelTransport(Protocol):
     def enviar(self, envio: Envio) -> Recibo:
         """Entrega a mensagem ao provedor e devolve o recibo com status ``enviada``.
 
-        Garantias, na ordem em que são conferidas:
+        A idempotência se divide entre quem chama e o transporte.
+
+        O que quem chama garante (a outbox do core, ADR-50, ADR-68, ADR-79):
+        a. A chave fica associada a um único envio para sempre; nunca é reusada para outro.
+        b. A mesma chave só volta ao ``enviar`` com o mesmo envio, e só depois de
+           ``RecusadoPeloProvedor`` não definitivo ou de uma leitura do ``ReconciliadorDeEnvio``
+           que responda ``nao_efetivado`` (nada saiu).
+        c. Depois de ``ResultadoDesconhecido``, quem chama reconcilia por leitura e não repete.
+        d. A durabilidade da associação entre chave e envio, entre reinícios, é de quem chama.
+
+        O que o transporte garante, na ordem em que confere:
         1. Destinatário de outro canal ou conta: ``CanalDivergente``.
-        2. Chave já usada com o mesmo envio e recibo devolvido: devolve o mesmo recibo (com o
-           status mais recente conhecido), sem enviar de novo. Chave usada com envio diferente:
-           ``ChaveDeIdempotenciaReutilizada``.
+        2. Dentro do mesmo processo, chave já usada com o mesmo envio e recibo devolvido: devolve
+           o mesmo recibo (com o status mais recente conhecido), sem enviar de novo. Chave usada
+           com envio diferente: ``ChaveDeIdempotenciaReutilizada``, e nada sai.
         3. Conteúdo fora das capacidades: ``ConteudoNaoSuportado``. Política de envio que não
            admite o conteúdo agora: ``ForaDaJanela``. Nos dois casos nada sai.
-        4. Recusa do provedor: ``RecusadoPeloProvedor``; tempo esgotado: ``ResultadoDesconhecido``
-           (a chave não fica registrada e repetir pode duplicar).
+        4. Recusa do provedor: ``RecusadoPeloProvedor``; tempo esgotado ou resposta perdida:
+           ``ResultadoDesconhecido``. Nos dois casos a chave não fica associada a recibo, e o
+           transporte não tenta de novo por conta própria: nenhum retry interno.
+        5. Se o conector oferece o ``ReconciliadorDeEnvio`` do mesmo canal, a mensagem leva o
+           marcador que a leitura usa para achá-la no provedor, derivado só de
+           ``chave_idempotencia``: nunca telefone, ``wa_id``, texto nem hash do texto.
+
+        O transporte não precisa e não deve manter estado durável de chaves: depois de reiniciar,
+        ele não lembra a chave e por isso não recusa a repetição que quem chama faz depois de
+        ``nao_efetivado``. Um segundo registro no conector seria outra fonte de verdade, capaz de
+        divergir da outbox.
         A mensagem do erro nunca inclui destinatário nem conteúdo.
         """
         ...
