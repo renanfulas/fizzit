@@ -51,8 +51,10 @@ crítico agora é a X0.4, depois a C0.9 e os evals de integridade (E3).
 Antes de ligar a entrada no `bootstrap/` fecham os gates técnicos #46, #64, #69, #70, #88 e #94
 (seção "Antes de ligar a entrada no `bootstrap/`" de
 [`../core/entrada/README.md`](../core/entrada/README.md)). Os ensaios com a Meta, a X0.6 e
-a C0.15 esperam a sandbox (P0.2). Estão liberadas no semáforo a X0.4, a C0.7b, a C0.11, a C0.12
-e as decisões da D3, que destravam a C0.8.
+a C0.15 esperam a sandbox (P0.2); a C0.15 também espera a aprovação de Tech Provider, porque o número
+da loja piloto entra por coexistência (ADR-107). As decisões da D3 estão nas ADR-101 a ADR-106.
+Estão liberadas no semáforo a X0.4, a C0.7b, a C0.11 e a C0.12; a C0.8 espera a C0.7b e a instância
+gerenciada da ADR-101.
 
 **Onde está o resto:**
 
@@ -138,7 +140,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 100 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-100.
+- Total: 107 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-107.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

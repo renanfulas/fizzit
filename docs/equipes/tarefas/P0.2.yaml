@@ -12,7 +12,7 @@ produz_decisoes: true
 # Preencher com a ADR aceita que registra a aprovação e a escolha do número da marca piloto
 # (manter no app junto com a API, migrar ou número novo; ADR-72), sem número real.
 # Lista vazia bloqueia a C0.15.
-decisoes_produzidas: []
+decisoes_produzidas: [ADR-107]
 prompt: "Integrador · decisões e prazos externos da onda 3 (D3, P0.2)"
 anexos: ["### Regras comuns da onda 3"]
 pode_editar:

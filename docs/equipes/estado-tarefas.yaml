@@ -138,3 +138,9 @@ tarefas:
       - "PR #105 integrado em 349d492: os dois P1 do scanner (#74) corrigidos, com regressões e aprovação do revisor-seguranca presa ao commit c2c15da; issue #74 fechada"
       - "PR #100 (Codex, head 94d20c2): X0.3b revalidada em main@422c648 (scanner 120 passed, cassete 27 passed, suíte 2794 passed, 242 skipped); issue #25 fechada em 2026-12-15"
       - "conferência do integrador em main@422c648: tests/test_sem_dados_sensiveis.py, test_cassette.py e test_channel_contract.py → 149 passed"
+  D3:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "docs/decisoes.md: ADR-101 a ADR-106 aceitas em 2026-12-15 pela pessoa que orienta o projeto (Postgres do piloto, bandeiras 7 a 9, cartão colado ao CVV com aviso, amostragem 100%, formato do id de conta, camada do saneador)"
+      - "docs/equipes/tarefas/D3.yaml: decisoes_produzidas preenchido; python scripts/contexto.py C0.8 gera o pacote com as decisões"

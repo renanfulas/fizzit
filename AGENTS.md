@@ -93,7 +93,7 @@ Texto completo na ADR (`docs/decisoes.md`); resumo no `core/AGENTS.md` e no guia
 | --- | --- |
 | Entrada, webhooks, limites antes da conta e quarentena | ADR-02, ADR-55, ADR-57, ADR-71, ADR-97 |
 | Canais, capacidades e identidade por canal | ADR-07 |
-| Números de WhatsApp e canal da equipe | ADR-72, ADR-74, ADR-84 |
+| Números de WhatsApp e canal da equipe | ADR-72, ADR-74, ADR-84, ADR-107 |
 | Comandos do operador com resolução segura de conta | ADR-91 |
 | Entrega de mensagem, templates e ordem por destinatário | ADR-32, ADR-62, ADR-79 |
 | Início do preparo, idempotência e estado atual do pedido | ADR-90 |
@@ -105,7 +105,7 @@ Texto completo na ADR (`docs/decisoes.md`); resumo no `core/AGENTS.md` e no guia
 | Modelo, tools, portas de consulta e modo sem LLM | ADR-04, ADR-27, ADR-34, ADR-86, ADR-88, ADR-89 |
 | Compromissos com o consumidor | ADR-24 |
 | Organização da conta | ADR-19 |
-| Tenancy, chaves e armazenamento | ADR-18, ADR-41, ADR-49 |
+| Tenancy, chaves, id de conta e armazenamento | ADR-18, ADR-41, ADR-49, ADR-105 |
 | RLS, camada de dados e cadastros | ADR-42, ADR-43, ADR-44 |
 | Módulos, camadas e transação do core | ADR-78, ADR-80, ADR-82, ADR-88, ADR-89 |
 | Plano de controle e roteamento | ADR-52, ADR-59, ADR-81 |
@@ -116,14 +116,14 @@ Texto completo na ADR (`docs/decisoes.md`); resumo no `core/AGENTS.md` e no guia
 | Credenciais no escopo dono | ADR-45 |
 | Mídia | ADR-14, ADR-55 |
 | Registro de uso e eventos de saída | ADR-15, ADR-16 |
-| Isolamento operacional e observabilidade | ADR-06, ADR-85 |
-| Pacote de conta, exclusão, backup e restore | ADR-38, ADR-39, ADR-53, ADR-60, ADR-65, ADR-75 |
+| Isolamento operacional e observabilidade | ADR-06, ADR-85, ADR-104 |
+| Pacote de conta, exclusão, backup, restore e Postgres do piloto | ADR-38, ADR-39, ADR-53, ADR-60, ADR-65, ADR-75, ADR-101 |
 | Packs, versões e plugins | ADR-03, ADR-17, ADR-23, ADR-33 |
 | Aprendizado e gate de dados | ADR-05, ADR-70 |
 | Testes, CI e verificações adiadas | ADR-29, ADR-83, ADR-87 |
 | Escopo, avanço e congelamento de decisões | ADR-36, ADR-61, ADR-70, ADR-77 |
 | Contexto obrigatório, manifesto de decisões e orçamento | ADR-93 |
-| Índice cego, cartão, WAMID e PII (LGPD) | ADR-11, ADR-37, ADR-95, ADR-98 |
+| Índice cego, cartão, WAMID, saneador e PII (LGPD) | ADR-11, ADR-37, ADR-95, ADR-98, ADR-102, ADR-103, ADR-106 |
 | Dono do canal e transporte | ADR-01 (recusada), ADR-96 |
 
 ## Repositório aberto

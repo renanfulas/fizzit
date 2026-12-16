@@ -19,7 +19,7 @@ pode_editar:
   - docs/equipes/criterios-piloto.md
   - docs/arquitetura/
 modulos: [efeitos]
-adrs: [ADR-50, ADR-60, ADR-96]
+adrs: [ADR-50, ADR-60, ADR-96, ADR-101]
 guia: ["Escrever teste que precisa de banco"]
 aceite:
   - RPO e RTO medidos num ensaio e comparados às metas de criterios-piloto.md; meta não medida fica pendente
@@ -34,5 +34,6 @@ comandos:
 pare_se:
   - D3 não publicou a ADR do provedor do Postgres (o pacote sai bloqueado)
   - O serviço escolhido não oferecer PITR
+  - A instância gerenciada da ADR-101 ainda não foi provisionada (o ensaio não roda no Docker local)
   - O ensaio exigir restore por conta no Chatwoot (ADR-96, condição 3)
   - A tarefa pedir ensaio de pagamento (F2) ou recorte de conta (Plataforma)
