@@ -19,6 +19,7 @@ import hashlib
 import hmac
 import secrets
 import uuid
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -43,6 +44,7 @@ from contracts.canal import (
     Opcao,
     PoliticaDeEnvio,
     Recibo,
+    RecusadoPeloProvedor,
     ResultadoDesconhecido,
     Template,
     Texto,
@@ -202,6 +204,13 @@ class TransporteFalso:
 # Casos de contrato (mesmo formato do kit X0.3)
 # ---------------------------------------------------------------------------------------------
 
+CASO_DEPOIS_DO_DESCONHECIDO = "repete o envio depois de resultado desconhecido"
+CASO_DEPOIS_DA_RECUSA = "repete o envio depois de recusa transitória"
+
+
+class CasosDeNovaTentativaNaoExercitados(UserWarning):
+    """``casos_de_contrato`` sem os ganchos de nova tentativa: os dois casos não rodaram."""
+
 
 @dataclass(frozen=True, slots=True)
 class CasoDeContrato:
@@ -228,6 +237,7 @@ def casos_de_contrato(
     id_no_canal: str = "contato-ficticio-0001",
     relogio: Callable[[], datetime] = lambda: datetime.now(UTC),
     provocar_resultado_desconhecido: Callable[[Any], None] | None = None,
+    provocar_recusa_transitoria: Callable[[Any], None] | None = None,
 ) -> list[CasoDeContrato]:
     """Verificações do ``ChannelTransport`` v1 que valem para qualquer implementação.
 
@@ -236,16 +246,26 @@ def casos_de_contrato(
     e o fake usado com ele deve receber o mesmo relógio. Os casos se adaptam às capacidades que
     a implementação declara: o que ela não declara precisa ser recusado.
 
-    Os casos de chave (repetição e reutilização) valem dentro de uma instância, ou seja, de um
-    processo: rodam as duas chamadas na mesma ``impl``. Nenhum caso exige lembrar a chave depois
-    de reiniciar, porque o contrato não pede estado durável de chaves no transporte.
+    Os casos de chave (repetição, reutilização e nova tentativa) valem dentro de uma instância,
+    ou seja, de um processo: rodam as chamadas na mesma ``impl``. Nenhum caso exige lembrar a
+    chave depois de reiniciar, porque o contrato não pede estado durável de chaves no transporte.
+    Eles enviam texto; se o canal recusar com ``ForaDaJanela`` no modo ``so_template`` e declarar
+    templates, enviam template com outra chave. Canal que não admite nem um nem outro reprova
+    com "caso de chave não exercitado", em vez de passar sem testar.
 
-    ``provocar_resultado_desconhecido``, se dado, arma a implementação para que a próxima tentativa
-    que passar das conferências termine em ``ResultadoDesconhecido`` sem a mensagem sair (no
-    conector, o cassete com tempo esgotado) e acrescenta o caso "repete o envio depois de
-    resultado desconhecido"; o conector real precisa passá-lo. O caso reprova quem reserva a
-    chave antes de tentar: depois da falha, a mesma chave com o mesmo envio é tentada de novo e
-    devolve recibo; só então a chave fica memorizada.
+    Ganchos de nova tentativa, que armam a implementação para que a próxima tentativa que passar
+    das conferências falhe sem a mensagem sair (no conector, o cassete correspondente):
+
+    - ``provocar_resultado_desconhecido``: falha com ``ResultadoDesconhecido`` (tempo esgotado) e
+      acrescenta o caso "repete o envio depois de resultado desconhecido".
+    - ``provocar_recusa_transitoria``: falha com ``RecusadoPeloProvedor(definitivo=False)`` (429
+      ou 503 de admissão) e acrescenta o caso "repete o envio depois de recusa transitória".
+
+    Os dois casos reprovam quem reserva a chave antes do POST ou devolve a falha sem tentar: a
+    mesma chave com o mesmo envio é tentada de novo e devolve recibo, e só então a chave fica
+    memorizada. Os ganchos são obrigatórios para conector real; sem eles, a função emite o aviso
+    ``CasosDeNovaTentativaNaoExercitados``. Numa versão seguinte, depois que o kit
+    ``connectors/_testing`` os passar, viram parâmetros obrigatórios.
     """
 
     def para(impl: ChannelTransport) -> IdentidadeNoCanal:
@@ -279,30 +299,104 @@ def casos_de_contrato(
         else:
             _exigir(isinstance(saida, ForaDaJanela), f"esperava ForaDaJanela, veio {saida!r}")
 
-    def repeticao(impl: ChannelTransport) -> tuple[Any, Any]:
-        e = envio(impl, Texto(corpo="Mensagem repetida."), "caso-repeticao-1")
-        return _tentar(lambda: impl.enviar(e)), _tentar(lambda: impl.enviar(e))
+    def conteudo_de_chave(tipo: str, indice: int) -> Texto | Template:
+        if tipo == "texto":
+            return Texto(corpo=f"Mensagem {indice} do caso de chave.")
+        return Template(nome="aviso_ficticio", idioma="pt_BR", parametros=(f"valor {indice}",))
 
-    def verificar_repeticao(resultado: tuple[Any, Any]) -> None:
+    def com_alternativa(
+        impl: ChannelTransport,
+        chave: str,
+        executar: Callable[[Callable[[int], Envio]], tuple[Any, ...]],
+    ) -> tuple[Any, ...]:
+        """Roda ``executar`` com texto; se o canal recusar por ``ForaDaJanela`` e só admitir
+        template agora, roda de novo com template e chave própria (nada saiu na primeira)."""
+
+        def fabrica(tipo: str, k: str) -> Callable[[int], Envio]:
+            return lambda indice: envio(impl, conteudo_de_chave(tipo, indice), k)
+
+        resultado = executar(fabrica("texto", chave))
+        primeiro = resultado[0]
+        if (
+            isinstance(primeiro, ForaDaJanela)
+            and primeiro.modo is ModoDeEnvio.SO_TEMPLATE
+            and impl.descrever().capacidades.templates
+        ):
+            resultado = executar(fabrica("template", f"{chave}-t"))
+        return resultado
+
+    def exigir_exercitado(primeiro: Any) -> None:
+        _exigir(
+            not isinstance(primeiro, ForaDaJanela),
+            "caso de chave não exercitado: o canal não admite texto nem template agora",
+        )
+
+    def repeticao(impl: ChannelTransport) -> tuple[Any, ...]:
+        def executar(fazer: Callable[[int], Envio]) -> tuple[Any, ...]:
+            e = fazer(1)
+            return _tentar(lambda: impl.enviar(e)), _tentar(lambda: impl.enviar(e))
+
+        return com_alternativa(impl, "caso-repeticao-1", executar)
+
+    def verificar_repeticao(resultado: tuple[Any, ...]) -> None:
         primeiro, segundo = resultado
-        if isinstance(primeiro, ForaDaJanela):
-            _exigir(isinstance(segundo, ForaDaJanela), "repetição mudou o resultado")
-            return
+        exigir_exercitado(primeiro)
         _exigir(isinstance(primeiro, Recibo), f"esperava recibo, veio {primeiro!r}")
         _exigir(segundo == primeiro, "repetição com a mesma chave devolveu outro recibo")
 
-    def chave_reutilizada(impl: ChannelTransport) -> tuple[Any, Any]:
-        primeiro = _tentar(lambda: impl.enviar(envio(impl, Texto(corpo="Um."), "caso-chave-1")))
-        outro = _tentar(lambda: impl.enviar(envio(impl, Texto(corpo="Dois."), "caso-chave-1")))
-        return primeiro, outro
+    def chave_reutilizada(impl: ChannelTransport) -> tuple[Any, ...]:
+        def executar(fazer: Callable[[int], Envio]) -> tuple[Any, ...]:
+            um, dois = fazer(1), fazer(2)
+            return _tentar(lambda: impl.enviar(um)), _tentar(lambda: impl.enviar(dois))
 
-    def verificar_chave(resultado: tuple[Any, Any]) -> None:
+        return com_alternativa(impl, "caso-chave-1", executar)
+
+    def verificar_chave(resultado: tuple[Any, ...]) -> None:
         primeiro, outro = resultado
-        if isinstance(primeiro, Recibo):
+        exigir_exercitado(primeiro)
+        _exigir(isinstance(primeiro, Recibo), f"esperava recibo, veio {primeiro!r}")
+        _exigir(
+            isinstance(outro, ChaveDeIdempotenciaReutilizada),
+            f"esperava ChaveDeIdempotenciaReutilizada, veio {outro!r}",
+        )
+
+    def nova_tentativa(
+        armar: Callable[[Any], None], chave: str
+    ) -> Callable[[ChannelTransport], tuple[Any, ...]]:
+        def executar_caso(impl: ChannelTransport) -> tuple[Any, ...]:
+            armar(impl)  # uma vez só: a falha armada espera a primeira tentativa que sair
+
+            def executar(fazer: Callable[[int], Envio]) -> tuple[Any, ...]:
+                e = fazer(1)
+                return (
+                    _tentar(lambda: impl.enviar(e)),
+                    _tentar(lambda: impl.enviar(e)),
+                    _tentar(lambda: impl.enviar(e)),
+                )
+
+            return com_alternativa(impl, chave, executar)
+
+        return executar_caso
+
+    def verificar_nova_tentativa(
+        falha_esperada: type[ErroDeCanal],
+    ) -> Callable[[tuple[Any, ...]], None]:
+        def verificar(resultado: tuple[Any, ...]) -> None:
+            primeiro, segundo, terceiro = resultado
+            exigir_exercitado(primeiro)
             _exigir(
-                isinstance(outro, ChaveDeIdempotenciaReutilizada),
-                f"esperava ChaveDeIdempotenciaReutilizada, veio {outro!r}",
+                isinstance(primeiro, falha_esperada),
+                f"esperava {falha_esperada.__name__}, veio {primeiro!r}",
             )
+            if isinstance(primeiro, RecusadoPeloProvedor):
+                _exigir(not primeiro.definitivo, "recusa armada como transitória veio definitiva")
+            _exigir(
+                isinstance(segundo, Recibo),
+                f"mesma chave e mesmo envio depois da falha não foi tentado: {segundo!r}",
+            )
+            _exigir(terceiro == segundo, "depois do sucesso a chave não ficou memorizada")
+
+        return verificar
 
     def escolha_acima(impl: ChannelTransport) -> Any:
         limite = impl.descrever().capacidades.max_opcoes
@@ -388,38 +482,36 @@ def casos_de_contrato(
     ]
 
     if provocar_resultado_desconhecido is not None:
-        armar = provocar_resultado_desconhecido
-
-        def depois_do_desconhecido(impl: ChannelTransport) -> tuple[Any, Any, Any]:
-            e = envio(impl, Texto(corpo="Mensagem depois do desconhecido."), "caso-desconhecido-1")
-            armar(impl)
-            primeiro = _tentar(lambda: impl.enviar(e))
-            segundo = _tentar(lambda: impl.enviar(e))
-            terceiro = _tentar(lambda: impl.enviar(e))
-            return primeiro, segundo, terceiro
-
-        def verificar_depois_do_desconhecido(resultado: tuple[Any, Any, Any]) -> None:
-            primeiro, segundo, terceiro = resultado
-            if isinstance(primeiro, ForaDaJanela):
-                _exigir(isinstance(segundo, ForaDaJanela), "repetição mudou o resultado")
-                return
-            _exigir(
-                isinstance(primeiro, ResultadoDesconhecido),
-                f"esperava ResultadoDesconhecido, veio {primeiro!r}",
-            )
-            _exigir(
-                isinstance(segundo, Recibo),
-                f"mesma chave e mesmo envio depois do desconhecido não foi tentado: {segundo!r}",
-            )
-            _exigir(segundo.chave_idempotencia == "caso-desconhecido-1", "recibo com outra chave")
-            _exigir(terceiro == segundo, "depois do sucesso a chave não ficou memorizada")
-
         casos.append(
             CasoDeContrato(
-                "repete o envio depois de resultado desconhecido",
-                depois_do_desconhecido,
-                verificar_depois_do_desconhecido,
+                CASO_DEPOIS_DO_DESCONHECIDO,
+                nova_tentativa(provocar_resultado_desconhecido, "caso-desconhecido-1"),
+                verificar_nova_tentativa(ResultadoDesconhecido),
             )
+        )
+    if provocar_recusa_transitoria is not None:
+        casos.append(
+            CasoDeContrato(
+                CASO_DEPOIS_DA_RECUSA,
+                nova_tentativa(provocar_recusa_transitoria, "caso-recusa-1"),
+                verificar_nova_tentativa(RecusadoPeloProvedor),
+            )
+        )
+    faltando = [
+        nome
+        for nome, gancho in (
+            ("provocar_resultado_desconhecido", provocar_resultado_desconhecido),
+            ("provocar_recusa_transitoria", provocar_recusa_transitoria),
+        )
+        if gancho is None
+    ]
+    if faltando:
+        warnings.warn(
+            "casos de nova tentativa não exercitados: falta "
+            + " e ".join(faltando)
+            + "; um conector real precisa passar os dois ganchos",
+            CasosDeNovaTentativaNaoExercitados,
+            stacklevel=2,
         )
     return casos
 

@@ -513,11 +513,11 @@ class ChannelTransport(Protocol):
            que responda ``nao_efetivado`` (nada saiu).
         c. Depois de ``ResultadoDesconhecido``, quem chama reconcilia por leitura e não repete.
         d. A durabilidade da associação entre chave e envio, entre reinícios, é de quem chama.
-        e. Tradução dos erros para a outbox: ``ResultadoDesconhecido`` e qualquer exceção que não
-           seja ``ErroDeCanal`` viram efeito de resultado desconhecido; ``RecusadoPeloProvedor``
-           vira recusa com o mesmo ``definitivo``; ``CanalDivergente``,
-           ``ConteudoNaoSuportado``, ``ForaDaJanela`` e ``ChaveDeIdempotenciaReutilizada`` viram
-           recusa definitiva.
+        e. Tradução dos erros para a outbox: ``RecusadoPeloProvedor`` vira recusa com o mesmo
+           ``definitivo``; ``CanalDivergente``, ``ConteudoNaoSuportado``, ``ForaDaJanela`` e
+           ``ChaveDeIdempotenciaReutilizada`` viram recusa definitiva; ``ResultadoDesconhecido``
+           e qualquer outra exceção, inclusive ``ErroDeCanal`` fora desta lista, viram resultado
+           desconhecido.
         f. O prazo da tentativa em voo (``em_voo``) é maior que o tempo-limite total do item 6
            mais a margem de relógio.
 

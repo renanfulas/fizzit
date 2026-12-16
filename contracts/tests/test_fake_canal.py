@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -25,8 +26,11 @@ from contracts.canal import (
 )
 from contracts.examples import canal as exemplos
 from contracts.fakes.canal import (
+    CASO_DEPOIS_DA_RECUSA,
+    CASO_DEPOIS_DO_DESCONHECIDO,
     INSTANTE_PADRAO,
     CasoDeContrato,
+    CasosDeNovaTentativaNaoExercitados,
     TransporteFalso,
     casos_de_contrato,
     descricao_ficticia,
@@ -55,32 +59,96 @@ CAPACIDADES = {
     "whatsapp": exemplos.CAPACIDADES_WHATSAPP,
     "api_generica": exemplos.CAPACIDADES_API_GENERICA,
     "instagram": exemplos.CAPACIDADES_INSTAGRAM,
-    "site": exemplos.CAPACIDADES_SITE,
+    # Canal sem janela que só admite template: os casos de chave usam template.
+    "so_template": {
+        "identidade": "telefone",
+        "templates": True,
+        "politica": {"fora_da_janela": "so_template", "envio_proativo": "so_template"},
+    },
 }
 
+CASOS_DE_CHAVE = {
+    "repetição devolve o mesmo recibo",
+    "recusa chave reutilizada com outro envio",
+    CASO_DEPOIS_DO_DESCONHECIDO,
+    CASO_DEPOIS_DA_RECUSA,
+}
 
-@pytest.mark.parametrize("nome", list(CAPACIDADES))
-def test_fake_passa_nos_casos_de_contrato(nome: str) -> None:
-    payload = CAPACIDADES[nome]
-    capacidades = None if payload is None else CapacidadesDoCanal.model_validate(payload)
-    descricao = descricao_ficticia(capacidades=capacidades)
-    verificar(
-        lambda: TransporteFalso(descricao=descricao, relogio=relogio),
-        casos_de_contrato(relogio=relogio, provocar_resultado_desconhecido=_armar_desconhecido),
-    )
+CASOS_DE_NOVA = {CASO_DEPOIS_DO_DESCONHECIDO, CASO_DEPOIS_DA_RECUSA}
 
 
 def _armar_desconhecido(impl: TransporteFalso) -> None:
     impl.programar_falha(ResultadoDesconhecido("tempo esgotado"))
 
 
-def test_caso_do_desconhecido_so_entra_com_o_gancho() -> None:
-    nome = "repete o envio depois de resultado desconhecido"
-    assert nome not in {c.nome for c in casos_de_contrato(relogio=relogio)}
-    com_gancho = casos_de_contrato(
-        relogio=relogio, provocar_resultado_desconhecido=_armar_desconhecido
+def _armar_recusa(impl: TransporteFalso) -> None:
+    impl.programar_falha(RecusadoPeloProvedor("429", definitivo=False))
+
+
+def casos_completos() -> list[CasoDeContrato]:
+    return casos_de_contrato(
+        relogio=relogio,
+        provocar_resultado_desconhecido=_armar_desconhecido,
+        provocar_recusa_transitoria=_armar_recusa,
     )
-    assert nome in {c.nome for c in com_gancho}
+
+
+def _fabrica(payload: dict[str, Any] | None) -> Callable[[], TransporteFalso]:
+    capacidades = None if payload is None else CapacidadesDoCanal.model_validate(payload)
+    descricao = descricao_ficticia(capacidades=capacidades)
+    return lambda: TransporteFalso(descricao=descricao, relogio=relogio)
+
+
+@pytest.mark.parametrize("nome", list(CAPACIDADES))
+def test_fake_passa_nos_casos_de_contrato(nome: str) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        casos = casos_completos()
+    verificar(_fabrica(CAPACIDADES[nome]), casos)
+
+
+def test_casos_de_chave_usam_template_quando_o_canal_so_admite_template() -> None:
+    fabrica = _fabrica(CAPACIDADES["so_template"])
+    for caso in casos_completos():
+        if caso.nome in CASOS_DE_CHAVE:
+            resultado = caso.executar(fabrica())
+            caso.verificar(resultado)
+            recibos = [r for r in resultado if isinstance(r, Recibo)]
+            assert recibos and all(r.chave_idempotencia.endswith("-t") for r in recibos)
+
+
+def test_canal_que_nao_envia_reprova_os_casos_de_chave() -> None:
+    fabrica = _fabrica(exemplos.CAPACIDADES_SITE)
+    reprovados = set()
+    for caso in casos_completos():
+        try:
+            caso.verificar(caso.executar(fabrica()))
+        except AssertionError as erro:
+            assert "caso de chave não exercitado" in str(erro)
+            reprovados.add(caso.nome)
+    assert reprovados == CASOS_DE_CHAVE
+
+
+@pytest.mark.parametrize(
+    ("ganchos", "faltando"),
+    [
+        ({}, "provocar_resultado_desconhecido e provocar_recusa_transitoria"),
+        ({"provocar_resultado_desconhecido": _armar_desconhecido}, "provocar_recusa_transitoria"),
+        ({"provocar_recusa_transitoria": _armar_recusa}, "provocar_resultado_desconhecido"),
+    ],
+)
+def test_sem_ganchos_avisa_e_nao_acrescenta_os_casos(
+    ganchos: dict[str, Callable[[TransporteFalso], None]], faltando: str
+) -> None:
+    with pytest.warns(CasosDeNovaTentativaNaoExercitados, match=faltando):
+        casos = casos_de_contrato(
+            relogio=relogio,
+            provocar_resultado_desconhecido=ganchos.get("provocar_resultado_desconhecido"),
+            provocar_recusa_transitoria=ganchos.get("provocar_recusa_transitoria"),
+        )
+    nomes = {c.nome for c in casos}
+    assert (CASO_DEPOIS_DO_DESCONHECIDO in nomes) == ("provocar_resultado_desconhecido" in ganchos)
+    assert (CASO_DEPOIS_DA_RECUSA in nomes) == ("provocar_recusa_transitoria" in ganchos)
 
 
 @dataclass
@@ -137,14 +205,15 @@ class TransporteQueRepeteSozinho(TransporteFalso):
     [
         (TransporteQueIgnoraJanela, "texto fora da janela"),
         (TransporteSemIdempotencia, "repetição devolve o mesmo recibo"),
-        (TransporteQueReservaAntes, "repete o envio depois de resultado desconhecido"),
-        (TransporteQueRepeteSozinho, "repete o envio depois de resultado desconhecido"),
+        (TransporteQueReservaAntes, CASO_DEPOIS_DO_DESCONHECIDO),
+        (TransporteQueReservaAntes, CASO_DEPOIS_DA_RECUSA),
+        (TransporteQueRepeteSozinho, CASO_DEPOIS_DO_DESCONHECIDO),
     ],
 )
 def test_casos_reprovam_implementacao_quebrada(
     quebrado: Callable[..., TransporteFalso], caso: str
 ) -> None:
-    casos = casos_de_contrato(relogio=relogio, provocar_resultado_desconhecido=_armar_desconhecido)
+    casos = [c for c in casos_completos() if c.nome == caso or c.nome not in CASOS_DE_NOVA]
     with pytest.raises(AssertionError, match=caso):
         verificar(lambda: quebrado(relogio=relogio), casos)
 
