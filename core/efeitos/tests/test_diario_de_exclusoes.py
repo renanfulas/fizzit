@@ -95,16 +95,25 @@ def test_o_diario_guarda_so_o_pseudonimo_nunca_o_dado_apagado(chaves: dict[str, 
     }
 
 
-def test_exclusao_da_conta_inteira_guarda_so_o_id_da_conta(chaves: dict[str, Any]) -> None:
+def test_exclusao_da_conta_inteira_e_recusada_ate_a_issue_134(chaves: dict[str, Any]) -> None:
+    # A entrada seria selada com a chave da própria conta, que a exclusão da conta apaga (ADR-11):
+    # depois disso ela não abriria. Até haver selo de instalação (issue #134), o diário recusa.
     diario = DiarioEmMemoria()
-    entrada = api.registrar_exclusao(diario, chaves[A], tipo=api.TIPO_CONTA_INTEIRA, em=EM)
-    assert (entrada.conta, entrada.tipo, entrada.referencia) == (A, "conta", None)
     referencia = api.pseudonimizar(chaves[A], "contato", IDENTIFICADOR)
-    for identificador, ref in ((IDENTIFICADOR, None), (None, referencia)):
-        with pytest.raises(ValueError):
+    for identificador, ref in ((None, None), (IDENTIFICADOR, None), (None, referencia)):
+        with pytest.raises(api.ExclusaoDeContaInteiraRecusada, match="#134"):
             api.registrar_exclusao(
-                diario, chaves[A], tipo="conta", em=EM, identificador=identificador, referencia=ref
+                diario,
+                chaves[A],
+                tipo=api.TIPO_CONTA_INTEIRA,
+                em=EM,
+                identificador=identificador,
+                referencia=ref,
             )
+    assert (diario.cabeca(A), diario.acrescentos) == (0, 0)  # nada chegou ao armazenamento
+    # O modelo ainda descreve a entrada (só o id da conta), para quando a #134 decidir o selo.
+    modelo = EntradaDeExclusao(uuid4(), A, "conta", None, EM)
+    assert (modelo.conta, modelo.tipo, modelo.referencia) == (A, "conta", None)
     # Os outros tipos exigem identificador ou referência, só um dos dois.
     with pytest.raises(ValueError):
         api.registrar_exclusao(diario, chaves[A], tipo="contato", em=EM)
@@ -117,7 +126,7 @@ def test_exclusao_da_conta_inteira_guarda_so_o_id_da_conta(chaves: dict[str, Any
             identificador=IDENTIFICADOR,
             referencia=api.pseudonimizar(chaves[A], "contato", OUTRO),
         )
-    assert diario.cabeca(A) == 1
+    assert diario.cabeca(A) == 0
 
 
 def test_entrada_recusa_forma_invalida() -> None:
@@ -167,7 +176,7 @@ def test_so_de_acrescimo_e_idempotente_pelo_id(chaves: dict[str, Any]) -> None:
     assert _guardadas(diario) == guardado
 
     api.registrar_exclusao(diario, chaves[A], tipo="contato", identificador=OUTRO, em=EM)
-    api.registrar_exclusao(diario, chaves[B], tipo="conta", em=EM)
+    api.registrar_exclusao(diario, chaves[B], tipo="contato", identificador=OUTRO, em=EM)
     assert (diario.cabeca(A), diario.cabeca(B)) == (2, 1)
     assert [e.posicao for e in diario.ler(A, depois_de=0, limite=10)] == [1, 2]
     assert [e.posicao for e in diario.ler(A, depois_de=1, limite=10)] == [2]

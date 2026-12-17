@@ -284,14 +284,20 @@ def travar_efeitos(tx: Connection, motivo: str) -> None:
 
 def liberar_efeitos(tx: Connection) -> None:
     """Solta a trava da conta, salvo a da restauração (`RestauracaoEmCurso`): ela só sai por
-    `concluir_restauracao`, depois de reconciliar e de reaplicar o diário de exclusões."""
-    motivo = tx.execute(text("SELECT motivo FROM core.efeitos_trava")).scalar()
-    if motivo == MOTIVO_DA_RESTAURACAO:
-        raise RestauracaoEmCurso("a trava é de uma restauração: use concluir_restauracao")
-    tx.execute(
-        text("DELETE FROM core.efeitos_trava WHERE tenant_id = :c"),
-        {"c": conta_da_transacao(tx)},
-    )
+    `concluir_restauracao`, depois de reconciliar e de reaplicar o diário de exclusões.
+
+    Um único `DELETE` condicional (nunca ler e depois apagar): em `READ COMMITTED`, uma restauração
+    iniciada por outra conexão entre a leitura e a exclusão teria a trava apagada por quem só quis
+    soltar uma trava comum.
+    """
+    solta = tx.execute(
+        text("DELETE FROM core.efeitos_trava WHERE tenant_id = :c AND motivo <> :m RETURNING 1"),
+        {"c": conta_da_transacao(tx), "m": MOTIVO_DA_RESTAURACAO},
+    ).first()
+    if solta is None:
+        motivo = tx.execute(text("SELECT motivo FROM core.efeitos_trava")).scalar()
+        if motivo == MOTIVO_DA_RESTAURACAO:
+            raise RestauracaoEmCurso("a trava é de uma restauração: use concluir_restauracao")
 
 
 def efeitos_travados(tx: Connection) -> bool:

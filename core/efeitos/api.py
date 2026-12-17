@@ -28,7 +28,8 @@ entregues depois do commit: `reservar_alertas(tx)`, `entregar_alertas(alertas)` 
 Restauração da conta depois de um restore do banco (ADR-53, ADR-60), chamada pelo `bootstrap/` antes
 de subir qualquer worker: `iniciar_restauracao(tx, agora=, limites=)` trava os efeitos e põe todo
 item da outbox ainda não terminado em resultado desconhecido (nunca reenviado sozinho: a leitura
-`NAO_EFETIVADO` escala para uma pessoa); `situacao_da_restauracao(tx)`; e
+`NAO_EFETIVADO` escala para uma pessoa; conta com trava de outro motivo levanta
+`TravaDeOutroMotivo` e uma pessoa a solta antes); `situacao_da_restauracao(tx)`; e
 `concluir_restauracao(tx, recibo)`, que só solta a trava com nada a reconciliar e com o recibo de
 `reaplicar_exclusoes(diario, chave, aplicar)` (fora de transação). O diário de exclusões fica fora
 do banco restaurável (porta `DiarioDeExclusoes`, só de acréscimo): `registrar_exclusao`,
@@ -82,6 +83,7 @@ from core.efeitos.dominio.restauracao import (
     DiarioIndisponivel,
     EntradaDeExclusao,
     EntradaSelada,
+    ExclusaoDeContaInteiraRecusada,
     ExclusoesNaoReaplicadas,
     ExclusoesReaplicadas,
     ReconciliacaoPendente,
@@ -90,6 +92,7 @@ from core.efeitos.dominio.restauracao import (
     RestauracaoNaoIniciada,
     SituacaoDaRestauracao,
     TipoSemAplicador,
+    TravaDeOutroMotivo,
 )
 from core.efeitos.infra.alertas import (
     confirmar_alertas,
@@ -145,6 +148,7 @@ __all__ = [
     "EntradaDeExclusao",
     "EntradaSelada",
     "EntregaDeAlertas",
+    "ExclusaoDeContaInteiraRecusada",
     "EstadoDaOperacao",
     "ExclusoesNaoReaplicadas",
     "ExclusoesReaplicadas",
@@ -170,6 +174,7 @@ __all__ = [
     "Tentativa",
     "TipoDeDesfecho",
     "TipoSemAplicador",
+    "TravaDeOutroMotivo",
     "Uso",
     "concluir_restauracao",
     "confirmar_alertas",

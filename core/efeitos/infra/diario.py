@@ -6,15 +6,15 @@ isso é um registro que **não volta no restore**: o diário mora em armazenamen
 conta (ADR-65), atrás da porta `DiarioDeExclusoes`, e é reaplicado antes de liberar a conta.
 
 O que o diário guarda por exclusão (`EntradaDeExclusao`): conta, tipo, referência e data. A
-referência é um HMAC com a chave de índice da conta (`pseudonimizar`); a exclusão da conta inteira
-guarda só o id da conta. Nunca o dado apagado. Cada entrada sai cifrada com a chave da conta, com
-conta e id no dado associado, então uma entrada copiada para outro diário, outra conta ou outro id
-não abre.
+referência é um HMAC com a chave de índice da conta (`pseudonimizar`). Nunca o dado apagado. Cada
+entrada sai cifrada com a chave da conta, com conta e id no dado associado, então uma entrada
+copiada para outro diário, outra conta ou outro id não abre.
 
-**Limite conhecido:** a entrada da conta inteira (`tipo == "conta"`) também é selada com a chave
-da própria conta, e a exclusão da conta apaga essa chave (ADR-11): depois disso a entrada não abre.
-Para o diário provar uma exclusão de conta num cofre restaurado, esse registro precisa de um selo
-com chave de instalação, decisão que fica com a tarefa de exclusão de conta (issue #134).
+**Exclusão da conta inteira fica recusada** (`registrar_exclusao(tipo="conta")` levanta
+`ExclusaoDeContaInteiraRecusada`) até a issue #134: a ADR-60 pede só o id da conta, mas a entrada
+seria selada com a chave da própria conta, e a exclusão da conta apaga essa chave (ADR-11), então
+ela não abriria mais. Para o diário provar uma exclusão de conta num cofre restaurado, esse registro
+precisa de um selo com chave de instalação, decisão da tarefa de exclusão de conta.
 
 Este módulo **não importa banco**: o diário não pode depender do que o restore devolve. Rede (o
 armazenamento do diário) nunca fica dentro de transação (ADR-89): `registrar_exclusao` e
@@ -47,6 +47,7 @@ from core.efeitos.dominio.restauracao import (
     DiarioIndisponivel,
     EntradaDeExclusao,
     EntradaSelada,
+    ExclusaoDeContaInteiraRecusada,
     ExclusoesReaplicadas,
     _recibo,
 )
@@ -162,16 +163,17 @@ def registrar_exclusao(
 
     O fluxo da exclusão grava a intenção na outbox, na mesma transação que apaga o dado, e a
     publicação no diário é o efeito dela (ADR-60: a exclusão só é dada como concluída depois de
-    publicada). Para `tipo == "conta"` (conta inteira) não há identificador nem referência. Para
-    os outros, passe o `identificador` (vira HMAC aqui) **ou** a `referencia` já pseudonimizada.
-    Repetir o mesmo `id` não duplica a entrada.
+    publicada). Passe o `identificador` (vira HMAC aqui) **ou** a `referencia` já pseudonimizada.
+    Repetir o mesmo `id` não duplica a entrada. `tipo="conta"` (conta inteira) é recusado com
+    `ExclusaoDeContaInteiraRecusada` até a issue #134.
     """
     if tipo == TIPO_CONTA_INTEIRA:
-        if identificador is not None or referencia is not None:
-            raise ValueError("a exclusão da conta inteira não leva identificador")
-    elif (identificador is None) == (referencia is None):
+        raise ExclusaoDeContaInteiraRecusada(
+            "a exclusão da conta inteira não entra no diário até a issue #134"
+        )
+    if (identificador is None) == (referencia is None):
         raise ValueError("informe o identificador ou a referência, só um dos dois")
-    elif identificador is not None:
+    if identificador is not None:
         referencia = pseudonimizar(chave, tipo, identificador)
     entrada = EntradaDeExclusao(
         id=id if id is not None else novo_id(),

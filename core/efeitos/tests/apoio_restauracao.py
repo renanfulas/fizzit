@@ -15,11 +15,11 @@ Dados fictícios: contas `empresa-aaaa` e `empresa-bbbb`, "Cliente Teste" e iden
 from __future__ import annotations
 
 import threading
-from collections.abc import Sequence
-from typing import Any
+from collections.abc import Callable, Sequence
+from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 from core.efeitos.api import DiarioIndisponivel, EntradaSelada, LimitesDoDespacho
 from core.efeitos.tests.apoio import EM_VOO, ESPERA, LOTE, PRAZO
@@ -79,6 +79,32 @@ def como_administrador(admin: Engine, sql: str, **parametros: Any) -> None:
     """Muda o banco acima da RLS (arranjo do teste, que o papel da aplicação não faria)."""
     with admin.connect() as con:
         con.execute(text(sql), parametros)
+
+
+class Intercalada:
+    """Envolve a transação de uma conexão e roda `gancho` (a ação de **outra** conexão) logo
+    depois da primeira instrução que contém `trecho`: reproduz, de forma determinística, a
+    corrida de duas conexões em `READ COMMITTED` entre duas instruções de uma função da `api`.
+    O gancho roda uma vez; o resto é da transação envolvida."""
+
+    def __init__(self, tx: Connection, trecho: str, gancho: Callable[[], None]) -> None:
+        self._tx = tx
+        self._trecho = trecho
+        self._gancho = gancho
+        self._feito = False
+
+    def execute(self, comando: Any, *args: Any, **kwargs: Any) -> Any:
+        resultado = self._tx.execute(comando, *args, **kwargs)
+        if not self._feito and self._trecho in str(comando):
+            self._feito = True
+            self._gancho()
+        return resultado
+
+    def __getattr__(self, nome: str) -> Any:
+        return getattr(self._tx, nome)
+
+    def como_transacao(self) -> Connection:
+        return cast(Connection, self)
 
 
 class DiarioEmMemoria:

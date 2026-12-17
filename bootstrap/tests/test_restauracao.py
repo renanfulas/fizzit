@@ -318,3 +318,28 @@ def test_liberar_exige_conta_em_restauracao_e_nada_a_reconciliar(
     c.provedor.efeitos[f"fz-{item.operacao_id.hex}"].append("externo-0001")
     ciclo(c.despachante, banco, A)
     assert restauracao.liberar(banco, A, recibo=recibo).escaladas == 0
+
+
+def test_iniciar_recusa_conta_com_incidente_e_repetir_depois_de_soltar_e_seguro(
+    banco: Engine, chaves: dict[str, Any]
+) -> None:
+    c = cena(chaves)
+    registrar(banco, chaves[A], A, destinatario=uuid4())
+    registrar(banco, chaves[B], B, destinatario=uuid4())
+    with transacao(banco, B) as tx:
+        api.travar_efeitos(tx, "incidente")
+
+    with pytest.raises(api.TravaDeOutroMotivo) as erro:
+        restauracao.iniciar(banco, [A, B], relogio=c.relogio, limites=limites())
+
+    # A conta que veio antes ficou suspensa; a do incidente não foi tocada nem herdada.
+    assert (erro.value.conta, erro.value.motivo) == (B, "incidente")
+    assert restauracao.situacao(banco, A).em_curso is True
+    assert restauracao.situacao(banco, B) == api.SituacaoDaRestauracao(False, 0, 0)
+    assert _travada(banco, B) is True
+
+    # Uma pessoa solta a trava do incidente, de forma explícita; repetir é seguro.
+    with transacao(banco, B) as tx:
+        api.liberar_efeitos(tx)
+    assert restauracao.iniciar(banco, [A, B], relogio=c.relogio, limites=limites()) == {A: 0, B: 1}
+    assert restauracao.situacao(banco, B).em_curso is True

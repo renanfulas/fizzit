@@ -30,7 +30,9 @@ MOTIVO_NAO_EFETIVADO_NA_RESTAURACAO = "restauracao_nao_efetivada"
 MOTIVOS_DA_RESTAURACAO = (MOTIVO_DA_RESTAURACAO, MOTIVO_NAO_EFETIVADO_NA_RESTAURACAO)
 
 TIPO_CONTA_INTEIRA = "conta"
-"""Tipo da exclusão da conta inteira: o diário guarda só o id da conta, sem referência (ADR-60)."""
+"""Tipo da exclusão da conta inteira: só o id da conta, sem referência (ADR-60). A entrada existe no
+modelo, mas `registrar_exclusao` a recusa até a issue #134 (o selo usaria a chave que a exclusão
+apaga)."""
 
 CONTA = re.compile(r"[a-z0-9-]{1,64}")
 TIPO = re.compile(r"[a-z_]{1,64}")
@@ -43,6 +45,24 @@ class RestauracaoEmCurso(Exception):
 
 class RestauracaoNaoIniciada(Exception):
     """A conta não está em restauração (não há trava com o motivo da restauração)."""
+
+
+class TravaDeOutroMotivo(Exception):
+    """A conta já tem uma trava de efeitos que não é da restauração (por exemplo, um incidente).
+
+    `iniciar_restauracao` não a herda nem a substitui em silêncio: uma pessoa precisa soltá-la de
+    forma explícita (`liberar_efeitos`), depois de confirmar que o motivo dela acabou, e repetir o
+    início. `conta` e `motivo` são códigos opacos (o motivo é `[a-z_]`); `motivo` é `None` se a
+    trava mudou durante o início.
+    """
+
+    def __init__(self, conta: str, motivo: str | None) -> None:
+        super().__init__(
+            "a conta tem trava de efeitos de outro motivo: solte-a explicitamente "
+            "(liberar_efeitos) antes de iniciar a restauração"
+        )
+        self.conta = conta
+        self.motivo = motivo
 
 
 class ReconciliacaoPendente(Exception):
@@ -70,6 +90,12 @@ class DiarioIlegivel(Exception):
     ou lacuna na sequência de posições. A mensagem nunca traz o cifrado."""
 
 
+class ExclusaoDeContaInteiraRecusada(ValueError):
+    """O diário ainda não registra a exclusão da conta inteira (`tipo == "conta"`): a entrada seria
+    selada com a chave que essa exclusão apaga (ADR-11) e não abriria mais. Decisão do selo de
+    instalação e fluxo de exclusão de conta: issue #134."""
+
+
 class TipoSemAplicador(Exception):
     """O diário tem exclusão de um tipo que ninguém sabe reaplicar: não se pula em silêncio."""
 
@@ -83,7 +109,8 @@ class EntradaDeExclusao:
     """O que o diário guarda de uma exclusão: conta, tipo, referência pseudonimizada e data.
 
     Nunca o dado apagado. `referencia` é um HMAC com a chave de índice da conta (`v<versão>:<64
-    hex>`, ver `pseudonimizar`); na exclusão da conta inteira (`tipo == "conta"`) não há
+    hex>`, ver `pseudonimizar`); na exclusão da conta inteira (`tipo == "conta"`, ainda recusada no
+    registro, issue #134) não há
     referência, só o id da conta. `id` é a chave de idempotência da publicação: o mesmo id
     acrescentado duas vezes ocupa uma posição só.
     """

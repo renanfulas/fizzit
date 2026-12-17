@@ -38,6 +38,7 @@ from core.efeitos.dominio.restauracao import (
     RestauracaoConcluida,
     RestauracaoNaoIniciada,
     SituacaoDaRestauracao,
+    TravaDeOutroMotivo,
 )
 from core.observabilidade.api import iniciar_span
 
@@ -104,8 +105,10 @@ def iniciar_restauracao(tx: Connection, *, agora: datetime, limites: LimitesDoDe
     antigo ainda pode chegar ao provedor, e `NAO_EFETIVADO` lido antes dela não vale.
 
     Idempotente: com a restauração já iniciada, não muda nada e devolve 0 (o que foi marcado fica
-    marcado, e a operação registrada depois, durante a trava, segue `pendente`). Uma trava de outro
-    motivo é substituída pela da restauração, mais estrita: só `concluir_restauracao` a solta.
+    marcado, e a operação registrada depois, durante a trava, segue `pendente`). Conta que já tem
+    trava de **outro** motivo (um incidente, por exemplo) levanta `TravaDeOutroMotivo` sem mudar
+    nada: a restauração não herda nem substitui a trava; uma pessoa a solta (`liberar_efeitos`) e
+    repete o início. Assim `concluir_restauracao` nunca solta, por tabela, o que não é dela.
     """
     conta = conta_da_transacao(tx)
     agora = _agora_utc(agora)
@@ -120,17 +123,23 @@ def iniciar_restauracao(tx: Connection, *, agora: datetime, limites: LimitesDoDe
             text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
             {"k": f"fizzit:efeitos:restauracao:{conta}"},
         )
-        if _motivo_da_trava(tx) == MOTIVO_DA_RESTAURACAO:
+        atual = _motivo_da_trava(tx)
+        if atual == MOTIVO_DA_RESTAURACAO:
             span.definir_atributo("fizzit.itens", 0)
             return 0
-        tx.execute(
+        if atual is not None:
+            raise TravaDeOutroMotivo(conta, atual)
+        # Sem sobrescrever: se outra conexão travou a conta entre a leitura e a gravação, a
+        # trava dela vale e a restauração recusa, em vez de trocar o motivo em silêncio.
+        criada = tx.execute(
             text(
                 f"INSERT INTO {_TRAVA} (tenant_id, motivo) VALUES (:c, :m) "
-                "ON CONFLICT (tenant_id) DO UPDATE SET motivo = excluded.motivo, "
-                "travada_em = now()"
+                "ON CONFLICT (tenant_id) DO NOTHING RETURNING 1"
             ),
             {"c": conta, "m": MOTIVO_DA_RESTAURACAO},
-        )
+        ).first()
+        if criada is None:
+            raise TravaDeOutroMotivo(conta, _motivo_da_trava(tx))
         carencia = max(limites.carencia or limites.espera, limites.em_voo)
         marcadas = tx.execute(
             text(
@@ -185,7 +194,13 @@ def concluir_restauracao(tx: Connection, reaplicadas: ExclusoesReaplicadas) -> R
         if pendentes:
             raise ReconciliacaoPendente(pendentes)
         escaladas = _escaladas(tx)
-        tx.execute(text(f"DELETE FROM {_TRAVA} WHERE tenant_id = :c"), {"c": conta})
+        # Só a trava da restauração: `DELETE` condicional, nunca a de outro motivo.
+        solta = tx.execute(
+            text(f"DELETE FROM {_TRAVA} WHERE tenant_id = :c AND motivo = :m RETURNING 1"),
+            {"c": conta, "m": MOTIVO_DA_RESTAURACAO},
+        ).first()
+        if solta is None:
+            raise RestauracaoNaoIniciada("a trava da conta não é da restauração")
         return RestauracaoConcluida(
             conta=conta, escaladas=escaladas, exclusoes_reaplicadas=reaplicadas.total
         )

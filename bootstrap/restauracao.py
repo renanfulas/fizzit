@@ -52,7 +52,9 @@ def iniciar(
 
     Uma transação por conta. Se falhar no meio, as contas já iniciadas seguem suspensas e as
     outras não: repetir a chamada é seguro (conta já iniciada devolve 0) e **nenhum worker sobe
-    até a chamada voltar sem erro para todas as contas**.
+    até a chamada voltar sem erro para todas as contas**. Conta com trava de outro motivo (um
+    incidente) levanta `TravaDeOutroMotivo`, com a conta e o motivo: uma pessoa solta a trava de
+    forma explícita (`liberar_efeitos`) e repete a chamada.
     """
     iniciadas: dict[str, int] = {}
     for conta in dict.fromkeys(contas):

@@ -144,7 +144,10 @@ alertas do `modulo`; ids que não são `UUID` levantam `ValueError`) e
 `efeitos_travados(tx)`. Travada, a conta registra normalmente e a reconciliação por leitura segue;
 nenhum envio dela é admitido. Outras contas não são afetadas. O motivo `restauracao` é reservado:
 `travar_efeitos` o recusa (`ValueError`) e `liberar_efeitos` não solta a trava dele
-(`RestauracaoEmCurso`); ver a seção seguinte.
+(`RestauracaoEmCurso`); ver a seção seguinte. `liberar_efeitos` é um único `DELETE` condicional
+(`motivo <> 'restauracao'`), nunca ler e depois apagar: em `READ COMMITTED`, uma restauração
+iniciada por outra conexão entre as duas instruções teria a trava dela apagada (teste com duas
+conexões em `test_restauracao.py`).
 
 ## Restauração depois de um restore (C0.8, parcial; ADR-53, ADR-60, ADR-75)
 
@@ -158,7 +161,11 @@ antes de qualquer worker, o `bootstrap/` (`bootstrap/restauracao.py`) chama, por
    recomeçado em `agora` (o do banco restaurado é do passado) e carência de `max(carencia, em_voo)`
    antes de a leitura `NAO_EFETIVADO` valer. `aceita`, `falhou`, `bloqueada` e `escalada` ficam como
    estão. Idempotente: com a restauração já iniciada devolve 0 e não marca o que nasceu depois.
-   Trava de outro motivo é trocada pela da restauração, mais estrita.
+   Conta que já tem trava de **outro** motivo (um incidente, por exemplo) levanta
+   `TravaDeOutroMotivo`, sem mudar nada: a restauração não herda nem substitui essa trava, e uma
+   pessoa a solta de forma explícita (`liberar_efeitos`) antes de repetir o início. A gravação da
+   trava é `INSERT ... ON CONFLICT DO NOTHING`, então uma trava posta por outra conexão no meio do
+   início também recusa.
 2. O despachante **só lê** enquanto a conta está travada. A conclusão tardia de uma tentativa do
    processo antigo é ignorada (o id de tentativa foi limpo). `EFETIVADO` fecha o item como `aceita`
    (o efeito não se repete); `NAO_EFETIVADO` depois da carência escala com `motivo =
@@ -171,14 +178,17 @@ antes de qualquer worker, o `bootstrap/` (`bootstrap/restauracao.py`) chama, por
 4. `concluir_restauracao(tx, recibo)`: solta a trava se, e só se, a conta está em restauração
    (`RestauracaoNaoIniciada`), há o recibo do diário **desta** conta (`ExclusoesNaoReaplicadas`) e
    nada resta a reconciliar (`ReconciliacaoPendente`). Item `escalada` não bloqueia: não é elegível a
-   envio e já gerou alerta.
+   envio e já gerou alerta. O `DELETE` da trava é condicional (`motivo = 'restauracao'`): nunca solta
+   uma trava de outro motivo, e depois de concluir não sobra trava nenhuma.
 
 **Diário de exclusões** (`infra/diario.py`, ADR-60): fora do banco restaurável, só de acréscimo,
 pseudonimizado e cifrado. A porta `DiarioDeExclusoes` tem só `acrescentar` (idempotente por id, nunca
 substitui), `ler` e `cabeca`; o adaptador real (objetos em outra conta, ADR-65) depende da instância
 da ADR-101. Cada entrada (`EntradaDeExclusao`: id, conta, tipo, referência, data) guarda um HMAC
-(`pseudonimizar`, com a chave de índice da conta) e nunca o dado apagado; a exclusão da conta inteira
-guarda só o id da conta. Sai cifrada com a chave da conta, com conta e id no dado associado.
+(`pseudonimizar`, com a chave de índice da conta) e nunca o dado apagado. Sai cifrada com a chave da
+conta, com conta e id no dado associado. **A exclusão da conta inteira (`tipo="conta"`) está
+recusada**: `registrar_exclusao` levanta `ExclusaoDeContaInteiraRecusada` até a issue #134, porque a
+entrada seria selada com a chave da própria conta, que a exclusão apaga (ADR-11), e não abriria mais.
 `reaplicar_exclusoes(diario, chave, aplicar)` lê do começo à cabeça **fora de transação**, abre cada
 entrada (`DiarioIlegivel` se não abre ou se falta uma posição; `DiarioIndisponivel` se o
 armazenamento falha ou é incoerente) e entrega a `aplicar`; só devolve o recibo
@@ -187,11 +197,28 @@ diário não importa banco. Cada módulo dono do dado implementa `AplicadorDeExc
 transação curta que recebe); tipo sem aplicador não é pulado (`TipoSemAplicador`).
 
 **Fora desta tarefa por depender da instância (ADR-101)**: medição de RPO e RTO, ensaio de PITR e
-adaptador real do diário. Limites que o código já registra: o marcador do item é a coluna `motivo`
-(sem coluna própria nem `CHECK`, porque a tarefa não altera migration); a janela entre o restore e
-`iniciar_restauracao` é coberta só pela ordem do runbook (`deploy/restauracao/`); a publicação do
-diário pela outbox na transação da exclusão fica com a tarefa de exclusão de conta (issue #134), e a
-entrada da conta inteira, selada com a chave que a exclusão apaga, precisa de selo de instalação.
+adaptador real do diário.
+
+**Pendências da restauração (C0.8), a abrir como issues; nada disto foi implementado:**
+
+- **Marcador do item sem coluna própria nem `CHECK`**: o item em dúvida pela restauração é
+  reconhecido pela coluna `motivo`, porque a tarefa não altera migration. A regra "nunca volta a
+  `pendente`" vive só no código do despachante. Promover a coluna dedicada, com a regra também no
+  banco, quando houver migration autorizada.
+- **Janela entre o restore e `iniciar_restauracao`**: coberta só pela ordem do runbook (workers
+  parados, credenciais de saída bloqueadas). Um marcador externo de "geração do banco", conferido
+  pelo despachante antes de enviar, fecharia a janela.
+- **Item escalado sem caminho de decisão**: não há comando, com autorização e auditoria, para uma
+  pessoa reenviar ou descartar o item que a restauração escalou; hoje seria uma operação nova pelo
+  domínio ou SQL.
+- **Recibo do diário vale por conta, não por restauração**: não detecta recibo velho reaproveitado
+  numa restauração seguinte, nem exclusão acrescentada ao diário depois do recibo; é prova em
+  memória, não durável.
+- **Exclusão da conta inteira** (issue #134): o diário recusa `tipo="conta"`; o selo precisa de
+  chave de instalação, legível sem a chave da conta.
+- **Adaptadores e publicação**: diário real (objetos em outra conta), cofre e worker do despachante
+  no `bootstrap/`; publicação do diário pela outbox na transação da exclusão (ADR-60); reespelhamento
+  do inbox (ADR-75) e reconciliador de mídia.
 
 ## Privacidade
 

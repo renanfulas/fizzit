@@ -50,6 +50,7 @@ from core.efeitos.tests.apoio import (
 )
 from core.efeitos.tests.apoio_restauracao import (
     DiarioEmMemoria,
+    Intercalada,
     como_administrador,
     fotografar,
     limites,
@@ -328,23 +329,131 @@ def test_a_trava_da_restauracao_so_sai_por_concluir_restauracao(
     assert _estado(banco, A, nova)[0] == EstadoDaOperacao.PENDENTE
 
 
-def test_trava_de_incidente_e_substituida_pela_da_restauracao(
-    banco: Engine, chaves: dict[str, Any]
+def _trava_de(engine_admin: Engine, motivo: str) -> int:
+    return contar(
+        engine_admin, "SELECT count(*) FROM core.efeitos_trava WHERE motivo = :m", m=motivo
+    )
+
+
+def test_iniciar_recusa_conta_com_trava_de_outro_motivo_e_nada_muda(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
 ) -> None:
     c = cena(chaves)
-    registrar(banco, chaves[A], A)
+    item = registrar(banco, chaves[A], A, destinatario=uuid4())
     with transacao(banco, A) as tx:
         api.travar_efeitos(tx, "incidente")
-    assert _iniciar(banco, A, c.relogio()) == 1
-    # Com a trava de incidente trocada pela da restauração, soltar sem concluir não é possível.
-    with pytest.raises(api.RestauracaoEmCurso), transacao(banco, A) as tx:
-        api.liberar_efeitos(tx)
-    # E a trava comum segue podendo ser solta como antes.
-    with transacao(banco, B) as tx:
+
+    with pytest.raises(api.TravaDeOutroMotivo) as erro, transacao(banco, A) as tx:
+        api.iniciar_restauracao(tx, agora=c.relogio(), limites=limites())
+
+    # A restauração não herda nem troca a trava: pede que uma pessoa a solte, e nada foi marcado.
+    assert (erro.value.conta, erro.value.motivo) == (A, "incidente")
+    assert "liberar_efeitos" in str(erro.value)
+    assert _trava_de(engine_admin, "incidente") == 1
+    assert _trava_de(engine_admin, "restauracao") == 0
+    assert _estado(banco, A, item) == (EstadoDaOperacao.PENDENTE, None)
+    with transacao(banco, A, somente_leitura=True) as tx:
+        assert api.situacao_da_restauracao(tx) == api.SituacaoDaRestauracao(False, 0, 0)
+    # A trava de incidente segue como era: só `liberar_efeitos` a solta.
+    ciclos(c.despachante, banco, c.relogio, A, voltas=2)
+    assert c.provedor.executadas() == []
+
+
+def test_depois_de_soltar_o_incidente_a_restauracao_conclui_sem_deixar_trava(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    c = cena(chaves)
+    item = registrar(banco, chaves[A], A, destinatario=uuid4())
+    with transacao(banco, A) as tx:
         api.travar_efeitos(tx, "incidente")
-    with transacao(banco, B) as tx:
+    with pytest.raises(api.TravaDeOutroMotivo), transacao(banco, A) as tx:
+        api.iniciar_restauracao(tx, agora=c.relogio(), limites=limites())
+
+    # Uma pessoa solta a trava do incidente, de forma explícita, e repete o início.
+    with transacao(banco, A) as tx:
         api.liberar_efeitos(tx)
-    assert _travada(banco, B) is False
+    assert _trava_de(engine_admin, "incidente") == 0
+    assert _iniciar(banco, A, c.relogio()) == 1
+    assert _trava_de(engine_admin, "restauracao") == 1
+
+    c.provedor.efeitos[f"fz-{item.operacao_id.hex}"].append("externo-0001")
+    ciclos(c.despachante, banco, c.relogio, A, voltas=3)
+    recibo = _recibo(chaves, A)
+    assert _concluir(banco, A, recibo).conta == A
+
+    # Estado depois de concluir: nenhuma trava, de nenhum motivo, e nada sobrou da restauração.
+    assert contar(engine_admin, "SELECT count(*) FROM core.efeitos_trava") == 0
+    assert _travada(banco, A) is False
+    with transacao(banco, A, somente_leitura=True) as tx:
+        assert api.situacao_da_restauracao(tx) == api.SituacaoDaRestauracao(False, 0, 0)
+
+    # E concluir não solta, por tabela, o que não é dele: uma trava nova, de incidente, fica.
+    with transacao(banco, A) as tx:
+        api.travar_efeitos(tx, "incidente")
+    with pytest.raises(api.RestauracaoNaoIniciada):
+        _concluir(banco, A, recibo)
+    assert _trava_de(engine_admin, "incidente") == 1
+    assert _travada(banco, A) is True
+    with transacao(banco, A) as tx:
+        api.liberar_efeitos(tx)  # a trava comum continua se soltando como antes
+    assert _travada(banco, A) is False
+
+
+def test_concluir_nunca_solta_trava_que_nao_e_da_restauracao(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    with transacao(banco, A) as tx:
+        api.travar_efeitos(tx, "incidente")
+    with pytest.raises(api.RestauracaoNaoIniciada):
+        _concluir(banco, A, _recibo(chaves, A))
+    assert _trava_de(engine_admin, "incidente") == 1
+
+
+def test_liberar_efeitos_nao_apaga_a_trava_de_uma_restauracao_iniciada_no_meio(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any], novo_engine: Any
+) -> None:
+    # Corrida de duas conexões em READ COMMITTED: `liberar_efeitos` não vê trava, e outra conexão
+    # inicia e confirma a restauração antes de ela apagar. Ler e depois apagar levaria a trava da
+    # restauração junto; o `DELETE` condicional não.
+    outra = novo_engine()
+    c = cena(chaves)
+    registrar(banco, chaves[A], A)
+
+    def iniciar_em_outra_conexao() -> None:
+        with transacao(outra, A) as tx_outra:
+            assert api.iniciar_restauracao(tx_outra, agora=c.relogio(), limites=limites()) == 1
+
+    with pytest.raises(api.RestauracaoEmCurso), transacao(banco, A) as tx:
+        api.liberar_efeitos(
+            Intercalada(tx, "efeitos_trava", iniciar_em_outra_conexao).como_transacao()
+        )
+
+    assert _trava_de(engine_admin, "restauracao") == 1
+    with transacao(banco, A, somente_leitura=True) as tx:
+        assert api.situacao_da_restauracao(tx) == api.SituacaoDaRestauracao(True, 1, 0)
+
+
+def test_iniciar_recusa_se_outra_conexao_travar_a_conta_no_meio(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any], novo_engine: Any
+) -> None:
+    outra = novo_engine()
+    c = cena(chaves)
+    item = registrar(banco, chaves[A], A, destinatario=uuid4())
+
+    def travar_em_outra_conexao() -> None:
+        with transacao(outra, A) as tx_outra:
+            api.travar_efeitos(tx_outra, "incidente")
+
+    with pytest.raises(api.TravaDeOutroMotivo) as erro, transacao(banco, A) as tx:
+        interceptada = Intercalada(
+            tx, "SELECT motivo FROM core.efeitos_trava", travar_em_outra_conexao
+        )
+        api.iniciar_restauracao(interceptada.como_transacao(), agora=c.relogio(), limites=limites())
+
+    assert erro.value.motivo == "incidente"
+    assert _trava_de(engine_admin, "incidente") == 1
+    assert _trava_de(engine_admin, "restauracao") == 0
+    assert _estado(banco, A, item) == (EstadoDaOperacao.PENDENTE, None)  # nada foi marcado
 
 
 def test_conclusao_exige_restauracao_reconciliacao_e_recibo_da_conta(
