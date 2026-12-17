@@ -1,0 +1,42 @@
+id: X0.3c
+titulo: "Executa os casos do reconciliador no kit de contratos"
+onda: 3
+equipe: codex
+agente: testador_contratos
+modelo: padrao
+risco: normal
+depende_de: [C0.2, X0.3]
+requer_decisoes_de: []
+prompt: "`testador_contratos` · X0.3c · Casos do reconciliador no kit"
+pode_editar:
+  - connectors/_testing/
+  - docs/equipes/tarefas/X0.3c.yaml
+  - docs/equipes/plano-f0-corda.md
+  - docs/equipes/divisao-por-fase.md
+  - docs/equipes/estado-tarefas.yaml
+  - docs/MAPA.md
+adrs: [ADR-50, ADR-68, ADR-79, ADR-87, ADR-93, ADR-96]
+guia: []
+aceite:
+  - O teste compartilhado executa `casos_de_contrato` do `ReconciliadorDeEnvio` contra `TransporteReconciliavelFalso`, sem rede
+  - O executor passa `provocar_falha_de_leitura` e exige o caso `falha de leitura vira indeterminado`
+  - Falha, exceção ou recusa na leitura nunca autoriza reenvio e resulta em `indeterminado`, conforme o contrato publicado
+  - README do kit explica como consumidores passam o cassete/gancho de falha de leitura
+  - >-
+    Nenhum arquivo de `contracts/`, `core/` ou `bootstrap/` é alterado. O caso futuro de reenvio
+    depois de `nao_efetivado` permanece na issue #121.
+comandos:
+  - pytest connectors/_testing -q
+  - pytest -q
+  - pytest tests/test_sem_dados_sensiveis.py -q
+  - ruff check connectors/_testing
+  - mypy --strict connectors/_testing
+  - lint-imports
+  - python scripts/check_docs.py --write
+  - python scripts/check_docs.py
+pare_se:
+  - >-
+    A assinatura/caso publicado de `contracts/fakes/reconciliacao.py` não fornece
+    `provocar_falha_de_leitura`; abrir pedido ao dono de contracts.
+  - A tarefa exigir alteração fora dos caminhos Codex listados
+  - O pacote do `scripts/contexto.py` não for gerado completo ou a tarefa não estiver liberada
