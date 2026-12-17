@@ -165,7 +165,9 @@ class Envelopes:
         if mensagem is None:
             return duracao
         with iniciar_span(
-            "entrada.envelope", {"fizzit.modulo": "entrada", "fizzit.etapa": "entrada"}
+            "entrada.envelope",
+            {"fizzit.modulo": "entrada", "fizzit.etapa": "entrada"},
+            raiz=True,
         ) as span:
             self._gravar(tx, chave, evento, mensagem, span)
         return duracao

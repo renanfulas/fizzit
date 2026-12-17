@@ -391,6 +391,9 @@ class Desfecho:
     codigo: str | None = None
     definitivo: bool = False
     id_fora_do_contrato: bool = False
+    # O despachante desistiu de esperar a chamada, que pode seguir na rede até o prazo da tentativa:
+    # a carência da leitura conta desse prazo (só o `Despachante` liga).
+    chamada_em_curso: bool = False
 
     def __post_init__(self) -> None:
         if id_externo_fora_do_contrato(self.id_externo):

@@ -224,11 +224,17 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
 - **Chave sem outra carga para conferir (A3):** com uma única operação na conta e cifrado que não
   abre, não dá para separar chave errada de linha corrompida: a volta para com
   `chave_indisponivel` até um operador agir.
+- **Prazo em voo depende do provedor (A2):** o despachante não chama a rede depois do prazo, mas
+  só o tempo-limite de rede do próprio provedor impede que uma chamada já iniciada termine depois
+  dele. Vale também para a chamada abandonada pelo tempo-limite do despachante (abaixo).
 - **Tempo-limite de toda chamada ao provedor (C0.7b, ADR-06):** `executar` e `reconciliar` rodam
   com `min(LimitesDoDespacho.tempo_limite, em_voo / 2)` (padrão 20 s). Estourou: envio vira
   `DESCONHECIDO` e leitura `INDETERMINADO`, sem nova tentativa no turno (reconcilia com a mesma
-  chave, ADR-68). A chamada roda numa thread própria e o que ela devolver depois é descartado; o
-  tempo-limite de rede do próprio provedor continua necessário para a thread não ficar presa.
+  chave, ADR-68). A chamada roda numa thread de um pool com teto (`VAGAS_NO_PROVEDOR` = 32 por
+  `Despachante`); o que ela devolver depois é descartado, mas ela pode seguir na rede até o prazo
+  em voo, então, só nesse caso (`Desfecho.chamada_em_curso`), a carência conta de `max(agora, prazo da tentativa)`. Sem vaga
+  livre (threads presas), nada é chamado e o resultado é desconhecido. Pendência: o teto não mata
+  a thread presa; o tempo-limite de rede do provedor continua necessário.
 - **`id_externo` em claro (B1, issue #67; M2 da revisão de segurança):** resolvido pela ADR-100,
   item 2(a): classe `interna`, com a recusa do WAMID e da forma de telefone como a defesa (seção
   "Privacidade"). A exportação e a exclusão por conta (ADR-39, ADR-60) da carga ainda não têm

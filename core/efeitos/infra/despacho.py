@@ -30,8 +30,10 @@ Garantias:
 from __future__ import annotations
 
 import contextvars
+import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturoTimeout
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
@@ -88,7 +90,9 @@ class ProvedorDeEfeito(Protocol):
         Levanta `EfeitoDesconhecido` no tempo esgotado, `EfeitoRecusado` quando nada saiu. O
         tempo-limite de rede tem de terminar antes de `efeito.prazo` com folga (na prática, menor
         que `LimitesDoDespacho.em_voo` menos a margem do relógio entre processos); passado o
-        prazo, outro despachante pode reconciliar e reenviar.
+        prazo, outro despachante pode reconciliar e reenviar. Chamada abandonada pelo tempo-limite
+        do despachante pode seguir na rede até esse prazo; por isso a carência da leitura conta
+        do prazo da tentativa.
         """
         ...
 
@@ -126,6 +130,15 @@ _ELEGIVEL = (
     "tentativa_id IS NULL AND (proxima_em IS NULL OR proxima_em <= :agora) "
     "AND (estado = 'desconhecida' OR (estado = 'pendente' AND NOT :travada))"
 )
+
+
+VAGAS_NO_PROVEDOR = 32
+"""Teto de chamadas simultâneas ao provedor por `Despachante`, inclusive as abandonadas pelo
+tempo-limite que ainda não terminaram."""
+
+
+class _Abandonada(TimeoutError):
+    """O despachante desistiu da chamada, que segue numa thread."""
 
 
 class _Abortar(Exception):
@@ -175,6 +188,11 @@ class Despachante:
         self._relogio = relogio
         self._limites = limites
         self.alertas_nao_entregues = 0
+        # Pool compartilhado com teto de threads: chamada abandonada segura a vaga até terminar.
+        self._pool = ThreadPoolExecutor(
+            max_workers=VAGAS_NO_PROVEDOR, thread_name_prefix="efeitos-provedor"
+        )
+        self._vagas = threading.BoundedSemaphore(VAGAS_NO_PROVEDOR)
 
     # -- relógio e alertas --------------------------------------------------------------------
 
@@ -568,12 +586,22 @@ class Despachante:
         tempo-limite é descartado.
         """
         limite = min(self._limites.tempo_limite, self._limites.em_voo / 2).total_seconds()
-        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="efeitos-provedor")
+        if not self._vagas.acquire(blocking=False):
+            # Threads demais presas em chamadas abandonadas: nada é chamado, o que é seguro
+            # (resultado desconhecido, reconciliar antes de repetir).
+            raise TimeoutError("sem vaga para chamar o provedor")  # nada foi chamado
         try:
-            futuro = executor.submit(contextvars.copy_context().run, chamada, efeito)
+            futuro = self._pool.submit(contextvars.copy_context().run, chamada, efeito)
+        except BaseException:
+            self._vagas.release()
+            raise
+        futuro.add_done_callback(lambda _: self._vagas.release())
+        try:
             return futuro.result(timeout=limite)
-        finally:
-            executor.shutdown(wait=False)
+        except FuturoTimeout:
+            if futuro.done():  # o TimeoutError é do próprio provedor, que já terminou
+                raise
+            raise _Abandonada from None
 
     def _enviar(self, efeito: Efeito) -> Desfecho:
         try:
@@ -584,6 +612,8 @@ class Despachante:
                 codigo=codigo_seguro(recusa.codigo, "recusado"),
                 definitivo=recusa.definitivo is True,
             )
+        except _Abandonada:
+            return Desfecho(tipo=TipoDeDesfecho.DESCONHECIDO, chamada_em_curso=True)
         except Exception:  # noqa: BLE001 - qualquer outra falha é resultado desconhecido
             return Desfecho(tipo=TipoDeDesfecho.DESCONHECIDO)
         fora_do_contrato = id_externo_fora_do_contrato(id_externo)
@@ -669,7 +699,13 @@ class Despachante:
                     EstadoDaOperacao.DESCONHECIDA,
                     proxima_em=espera,
                     prazo=prazo,
-                    carencia_ate=agora + (self._limites.carencia or self._limites.espera),
+                    # A chamada abandonada pelo tempo-limite pode seguir na rede até o prazo em voo
+                    # da tentativa: a carência conta dele, nunca de antes (senão a leitura roda com
+                    # o envio ainda a caminho e o reenvio duplica).
+                    carencia_ate=(
+                        max(agora, tentativa.prazo) if desfecho.chamada_em_curso is True else agora
+                    )
+                    + (self._limites.carencia or self._limites.espera),
                 )
                 alertas.append(self._alerta(MotivoDoAlerta.RESULTADO_DESCONHECIDO, conta, linha))
         elif tipo is TipoDeDesfecho.EFETIVADO:

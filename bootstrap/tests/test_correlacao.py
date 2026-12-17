@@ -250,15 +250,84 @@ def test_contexto_fora_do_formato_nao_e_retomado(valor: Any, provedor: TracerPro
         assert obs.contexto_atual() is None
 
 
-def test_banco_recusa_traceparent_fora_do_formato(banco: Engine, engine_admin: Engine) -> None:
-    for tabela in ("entrada_envelope", "efeitos_operacao"):
-        with engine_admin.connect() as con:
-            tipo = con.execute(
-                text(
-                    "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-                    "WHERE conrelid = CAST(:t AS regclass) AND contype = 'c' "
-                    "AND pg_get_constraintdef(oid) LIKE '%traceparent%'"
-                ),
-                {"t": f"core.{tabela}"},
-            ).scalar_one()
-        assert "[0-9a-f]{32}" in tipo
+def test_traceparent_externo_anexado_ao_contexto_nunca_vira_pai_da_entrada(
+    banco: Engine,
+    engine_admin: Engine,
+    provedor: TracerProvider,
+    exportador: InMemorySpanExporter,
+) -> None:
+    from opentelemetry import context as otel_context
+    from opentelemetry import trace
+    from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags
+
+    remoto = SpanContext(
+        trace_id=int(TRACE_FORJADO, 16),
+        span_id=int(SPAN_FORJADO, 16),
+        is_remote=True,
+        trace_flags=TraceFlags(1),
+    )
+    chaves = chaves_ficticias()
+    token = otel_context.attach(trace.set_span_in_context(NonRecordingSpan(remoto)))
+    try:
+        with obs.usar_provedor(provedor):
+            _entregar(banco, chaves, Relogio())
+    finally:
+        otel_context.detach(token)
+    (span,) = [s for s in exportador.get_finished_spans() if s.name == "entrada.envelope"]
+    assert span.parent is None
+    assert format(span.context.trace_id, "032x") != TRACE_FORJADO
+    (gravado,) = _traceparents(engine_admin, "entrada_envelope")
+    assert gravado is not None and TRACE_FORJADO not in gravado
+
+
+_VALIDO = f"00-{'1' * 32}-{'2' * 16}-01"
+_RUINS = {
+    "maiusculo": f"00-{'A' * 32}-{'2' * 16}-01",
+    "trace_zerado": f"00-{'0' * 32}-{'2' * 16}-01",
+    "span_zerado": f"00-{'1' * 32}-{'0' * 16}-01",
+    "comprido": _VALIDO + "-extra-" + "a" * 40,
+    "versao": f"01-{'1' * 32}-{'2' * 16}-01",
+}
+
+
+def _violacao(engine: Engine, sql: str, parametros: dict[str, Any]) -> bool:
+    from psycopg.errors import CheckViolation
+    from sqlalchemy.exc import IntegrityError
+
+    try:
+        with engine.begin() as con:
+            con.execute(text(sql), parametros)
+    except IntegrityError as erro:
+        return isinstance(erro.orig, CheckViolation)
+    return False
+
+
+@pytest.mark.parametrize("tabela", ["entrada_envelope", "efeitos_operacao"])
+def test_banco_recusa_traceparent_fora_do_formato_em_insert_e_update(
+    banco: Engine, engine_admin: Engine, tabela: str
+) -> None:
+    chaves = chaves_ficticias()
+    relogio = Relogio()
+    _entregar(banco, chaves, relogio)
+    with transacao(banco, A) as tx:
+        efeitos.registrar_operacao(tx, chaves[A], pedido(marcador="MARCADOR-0001"))
+    for nome, ruim in _RUINS.items():
+        assert _violacao(
+            engine_admin,
+            f"UPDATE core.{tabela} SET traceparent = :v",
+            {"v": ruim},
+        ), nome
+    # INSERT: copia uma linha existente com o valor ruim (a chave única não importa, o CHECK vem
+    # antes), então basta a violação ser de CHECK.
+    for nome, ruim in _RUINS.items():
+        assert _violacao(
+            engine_admin,
+            f"INSERT INTO core.{tabela} SELECT (jsonb_populate_record(NULL::core.{tabela}, "
+            "to_jsonb(t) || jsonb_build_object('traceparent', CAST(:v AS text)))).* "
+            f"FROM core.{tabela} t LIMIT 1",
+            {"v": ruim},
+        ), nome
+    assert (
+        _violacao(engine_admin, f"UPDATE core.{tabela} SET traceparent = :v", {"v": _VALIDO})
+        is False
+    )

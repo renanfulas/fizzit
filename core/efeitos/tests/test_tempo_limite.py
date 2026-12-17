@@ -151,3 +151,81 @@ def test_tempo_limite_invalido_e_recusado(valor: Any) -> None:
             lote=10,
             tempo_limite=valor,
         )
+
+
+# -- envio abandonado pelo tempo-limite não duplica (revisão de segurança, critério 4) ----------
+
+
+class _Pendurado:
+    """O primeiro envio fica preso na rede e só chega ao provedor depois; o provedor não
+    deduplica pela chave (como o Chatwoot no modo transporte, ADR-96)."""
+
+    def __init__(self) -> None:
+        self.saidas: dict[str, list[str]] = {}
+        self.liberar = threading.Event()
+        self._primeiro = True
+        self._trava = threading.Lock()
+
+    def executar(self, efeito: Efeito) -> str:
+        with self._trava:
+            primeiro, self._primeiro = self._primeiro, False
+        if primeiro:
+            self.liberar.wait(10)
+        with self._trava:
+            self.saidas.setdefault(efeito.chave_idempotencia, []).append("saiu")
+        return "id-externo-0001"
+
+    def reconciliar(self, efeito: Efeito) -> Reconciliado:
+        with self._trava:
+            saiu = bool(self.saidas.get(efeito.chave_idempotencia))
+        if saiu:
+            return Reconciliado(situacao=Reconciliacao.EFETIVADO, id_externo="id-externo-0001")
+        return Reconciliado(situacao=Reconciliacao.NAO_EFETIVADO)
+
+
+@pytest.mark.banco
+def test_envio_abandonado_pelo_tempo_limite_nao_reenvia_antes_do_prazo_em_voo(
+    banco: Any, chaves: dict[str, Any]
+) -> None:
+    from core.efeitos.tests.apoio import (
+        EM_VOO,
+        ESPERA,
+        LOTE,
+        PRAZO,
+        ConferenteFalso,
+        Relogio,
+        ciclo,
+        registrar,
+    )
+
+    provedor = _Pendurado()
+    relogio = Relogio()
+    despachante = Despachante(
+        provedor=provedor,
+        conferente=ConferenteFalso(),
+        chaves=lambda conta: chaves[conta],
+        alertar=lambda alerta: None,
+        relogio=relogio,
+        limites=LimitesDoDespacho(
+            em_voo=EM_VOO,
+            espera=ESPERA,
+            prazo_de_reconciliacao=PRAZO,
+            lote=LOTE,
+            silencio_da_conta=None,
+            tempo_limite=timedelta(milliseconds=200),
+        ),
+    )
+    try:
+        registrar(banco, chaves[A], A, destinatario=uuid4())
+        ciclo(despachante, banco, A)  # estoura: desconhecida, a thread segue na rede
+        relogio.avancar(ESPERA)  # ainda dentro do prazo em voo (60 s)
+        ciclo(despachante, banco, A)
+        ciclo(despachante, banco, A)
+        provedor.liberar.set()
+        time.sleep(0.5)
+        assert [len(v) for v in provedor.saidas.values()] == [1]  # uma saída, sem reenvio
+        relogio.avancar(EM_VOO)  # passado o prazo em voo e a carência: a leitura enxerga o envio
+        ciclo(despachante, banco, A)
+        assert [len(v) for v in provedor.saidas.values()] == [1]
+    finally:
+        provedor.liberar.set()

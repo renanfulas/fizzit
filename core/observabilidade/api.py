@@ -340,11 +340,14 @@ def iniciar_span(
     atributos: Mapping[str, object] | None = None,
     *,
     provedor: TracerProvider | None = None,
+    raiz: bool = False,
 ) -> Iterator[SpanSeguro]:
     """Abre um span filho do span atual (ou raiz) e o encerra ao sair do bloco.
 
     `nome` segue `^[a-z0-9_.]+$` (até 64 caracteres, sem sequência longa de dígitos); fora disso,
-    `ValueError` antes de abrir o span. `provedor` substitui o provedor global (testes). Em exceção,
+    `ValueError` antes de abrir o span. `provedor` substitui o provedor global (testes).
+    `raiz=True` abre o span num contexto vazio, sem pai (nem o span corrente nem um contexto remoto
+    anexado): é como a entrada nasce o trace. Em exceção,
     marca o span com erro e o tipo da exceção, sem a mensagem, e a repropaga; `GeneratorExit` e
     `CancelledError` não marcam erro.
     """
@@ -353,7 +356,10 @@ def iniciar_span(
     escolhido = provedor if provedor is not None else _PROVEDOR_INJETADO.get()
     tracer = trace.get_tracer(NOME_DO_INSTRUMENTO, tracer_provider=escolhido)
     with tracer.start_as_current_span(
-        nome, record_exception=False, set_status_on_exception=False
+        nome,
+        context=otel_context.Context() if raiz else None,
+        record_exception=False,
+        set_status_on_exception=False,
     ) as span:
         seguro = SpanSeguro(span)
         if atributos:
