@@ -104,6 +104,12 @@ não reordene: a ordem é o que impede um efeito repetido.
    `desconhecida` com motivo `restauracao`; `aceita`, `falhou`, `bloqueada` e `escalada` ficam como
    estavam. É seguro repetir. **Só passe ao próximo passo com o retorno completo para todas as
    contas**: conta que ficou de fora enviaria da outbox restaurada.
+
+   Conta que já tem trava de efeitos de **outro motivo** (um incidente, por exemplo) faz o início
+   levantar `TravaDeOutroMotivo`, com a conta e o motivo, sem mudar nada: a restauração não herda
+   nem troca essa trava. Quem tem o papel confirma que o motivo dela acabou, solta-a de forma
+   explícita (`liberar_efeitos`) e repete o início; as contas já iniciadas seguem suspensas, e
+   repetir é seguro. Depois da liberação final, não sobra trava nenhuma na conta.
 7. **Reconciliar.** Suba o worker do despachante (e só ele) com as credenciais de **leitura** do
    provedor; a trava segura todo envio e a leitura segue. Acompanhe por conta:
 
@@ -171,11 +177,16 @@ não reordene: a ordem é o que impede um efeito repetido.
 - **Janela entre o restore e o passo 6**: a defesa é a ordem (workers parados e credenciais de saída
   bloqueadas). Um marcador externo de "geração do banco", lido pelo despachante antes de enviar,
   fecharia a janela; não existe ainda.
-- **Exclusão de conta inteira**: o diário sela cada entrada com a chave da própria conta, e a
-  exclusão da conta inteira apaga essa chave (ADR-11); depois disso a entrada não abre. O registro
-  de conta inteira precisa de um selo com chave de instalação, legível sem a chave da conta (ADR-60
-  pede só o id da conta). Decisão e tarefa de exclusão de conta (issue #134); até lá, o cofre nunca
-  volta no tempo e a conta sem chave não é liberada.
+- **Exclusão de conta inteira recusada até a issue #134**: o diário sela cada entrada com a chave da
+  própria conta, e a exclusão da conta inteira apaga essa chave (ADR-11); depois disso a entrada não
+  abre. Por isso `registrar_exclusao(tipo="conta")` levanta `ExclusaoDeContaInteiraRecusada` e nada
+  chega ao diário. O registro de conta inteira precisa de um selo com chave de instalação, legível
+  sem a chave da conta (ADR-60 pede só o id da conta); até lá, o cofre nunca volta no tempo e a
+  conta sem chave não é liberada.
+- **Item escalado sem caminho de decisão**: não há comando, com autorização e auditoria, para
+  reenviar ou descartar o item que a restauração escalou.
+- **Recibo do diário**: vale por conta, não por restauração, e é prova em memória; não detecta
+  recibo velho reaproveitado nem exclusão acrescentada depois dele.
 - **Adaptadores**: diário real em objetos de outra conta, cofre e worker do despachante no
   `bootstrap/`; publicação do diário pela outbox (ADR-60: a exclusão só é dada como concluída
   depois de publicada) fica com a tarefa de exclusão de conta (issue #134).
