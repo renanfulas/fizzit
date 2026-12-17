@@ -61,8 +61,10 @@ mudanças; não edita.
 - O conector roda os casos de reconciliação com `conversa`, `provocar_duplicata`,
   `provocar_marcador_sobrescrito`, `provocar_nova_conversa` e `conversas_de_outra_inbox`, e os de
   canal com `conversa`, `outra_conversa` e `conversas_alheias` (uma inexistente e uma de outro
-  contato). É regra do kit: com `conversa` e sem `provocar_nova_conversa` e
-  `conversas_de_outra_inbox` (reconciliação) ou sem `outra_conversa` e `conversas_alheias`
-  (canal), `casos_de_contrato` levanta `ValueError`.
-- Recusa da conversa antes do POST: `conversa-inexistente` (benigna) e
-  `conversa-de-outro-contato` (erro de montagem, alerta próprio), as duas definitivas.
+  contato). É regra do kit: com `conversa`, faltar qualquer um dos outros cinco
+  (reconciliação) ou `outra_conversa` e `conversas_alheias` (canal) levanta `ValueError`. No
+  canal, `provocar_recusa_transitoria` segue com aviso, não erro.
+- Recusa da conversa antes do POST, as duas definitivas e só com a credencial da conta:
+  `conversa-inexistente` (inclui a invisível à conta) e `conversa-de-outro-contato` (visível,
+  de outro contato ou inbox; alerta próprio). Cache: negativa pode; positiva só por minutos,
+  esvaziado ao reiniciar e depois de restore do Chatwoot.
