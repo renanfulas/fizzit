@@ -433,7 +433,8 @@ def test_envio_revalida_model_copy_e_model_construct() -> None:
     )
     with pytest.raises(ValidationError):
         envio.model_copy(update={"conversa": alheia})
-    dados = {nome: getattr(envio, nome) for nome in Envio.model_fields} | {"conversa": alheia}
+    dados: dict[str, Any] = {nome: getattr(envio, nome) for nome in Envio.model_fields}
+    dados["conversa"] = alheia
     with pytest.raises(ValidationError):
         Envio.model_construct(**dados)
 
