@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import inspect
+import warnings
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -25,8 +27,10 @@ from contracts.canal import (
 )
 from contracts.examples import canal as exemplos
 from contracts.fakes.canal import (
+    CASO_DEPOIS_DA_RECUSA,
     INSTANTE_PADRAO,
     CasoDeContrato,
+    CasosDeNovaTentativaNaoExercitados,
     TransporteFalso,
     casos_de_contrato,
     descricao_ficticia,
@@ -55,19 +59,79 @@ CAPACIDADES = {
     "whatsapp": exemplos.CAPACIDADES_WHATSAPP,
     "api_generica": exemplos.CAPACIDADES_API_GENERICA,
     "instagram": exemplos.CAPACIDADES_INSTAGRAM,
-    "site": exemplos.CAPACIDADES_SITE,
+    # Canal sem janela que só admite template: os casos de chave usam template.
+    "so_template": {
+        "identidade": "telefone",
+        "templates": True,
+        "politica": {"fora_da_janela": "so_template", "envio_proativo": "so_template"},
+    },
 }
+
+CASOS_DE_CHAVE = {
+    "repetição devolve o mesmo recibo",
+    "recusa chave reutilizada com outro envio",
+    CASO_DEPOIS_DA_RECUSA,
+}
+
+
+def _armar_recusa(impl: TransporteFalso) -> None:
+    impl.programar_falha(RecusadoPeloProvedor("429", definitivo=False))
+
+
+def casos_completos() -> list[CasoDeContrato]:
+    return casos_de_contrato(
+        relogio=relogio,
+        provocar_recusa_transitoria=_armar_recusa,
+    )
+
+
+def _fabrica(payload: dict[str, Any] | None) -> Callable[[], TransporteFalso]:
+    capacidades = None if payload is None else CapacidadesDoCanal.model_validate(payload)
+    descricao = descricao_ficticia(capacidades=capacidades)
+    return lambda: TransporteFalso(descricao=descricao, relogio=relogio)
 
 
 @pytest.mark.parametrize("nome", list(CAPACIDADES))
 def test_fake_passa_nos_casos_de_contrato(nome: str) -> None:
-    payload = CAPACIDADES[nome]
-    capacidades = None if payload is None else CapacidadesDoCanal.model_validate(payload)
-    descricao = descricao_ficticia(capacidades=capacidades)
-    verificar(
-        lambda: TransporteFalso(descricao=descricao, relogio=relogio),
-        casos_de_contrato(relogio=relogio),
-    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        casos = casos_completos()
+    verificar(_fabrica(CAPACIDADES[nome]), casos)
+
+
+def test_casos_de_chave_usam_template_quando_o_canal_so_admite_template() -> None:
+    fabrica = _fabrica(CAPACIDADES["so_template"])
+    for caso in casos_completos():
+        if caso.nome in CASOS_DE_CHAVE:
+            resultado = caso.executar(fabrica())
+            caso.verificar(resultado)
+            recibos = [r for r in resultado if isinstance(r, Recibo)]
+            assert recibos and all(r.chave_idempotencia.endswith("-t") for r in recibos)
+
+
+def test_canal_que_nao_envia_reprova_os_casos_de_chave() -> None:
+    fabrica = _fabrica(exemplos.CAPACIDADES_SITE)
+    reprovados = set()
+    for caso in casos_completos():
+        try:
+            caso.verificar(caso.executar(fabrica()))
+        except AssertionError as erro:
+            assert "caso de chave não exercitado" in str(erro)
+            reprovados.add(caso.nome)
+    assert reprovados == CASOS_DE_CHAVE
+
+
+def test_sem_gancho_avisa_e_nao_acrescenta_o_caso() -> None:
+    with pytest.warns(CasosDeNovaTentativaNaoExercitados, match="provocar_recusa_transitoria"):
+        casos = casos_de_contrato(relogio=relogio)
+    assert CASO_DEPOIS_DA_RECUSA not in {c.nome for c in casos}
+
+
+def test_nenhum_caso_repete_depois_de_resultado_desconhecido() -> None:
+    """Repetir logo depois do desconhecido contradiz o item c de ``enviar``: quem repete é a
+    outbox, depois de leitura ``nao_efetivado`` (testado em ``core/efeitos``)."""
+    assert "provocar_resultado_desconhecido" not in inspect.signature(casos_de_contrato).parameters
+    assert not [c.nome for c in casos_completos() if "desconhecido" in c.nome]
 
 
 @dataclass
@@ -87,18 +151,74 @@ class TransporteSemIdempotencia(TransporteFalso):
         return super().enviar(envio)
 
 
+@dataclass
+class TransporteQueReservaAntes(TransporteFalso):
+    """Implementação quebrada: reserva a chave antes do POST e recusa a nova tentativa."""
+
+    _reservadas: set[str] | None = None
+
+    def enviar(self, envio: Envio) -> Recibo:
+        reservadas = self._reservadas = self._reservadas or set()
+        chave = envio.chave_idempotencia
+        if chave in reservadas and chave not in self._recibos:
+            raise ChaveDeIdempotenciaReutilizada("chave reservada")
+        reservadas.add(chave)
+        return super().enviar(envio)
+
+
+@dataclass
+class TransporteQueRepeteARecusa(TransporteFalso):
+    """Implementação quebrada: depois da recusa devolve a recusa guardada, sem tentar."""
+
+    _recusas: dict[str, RecusadoPeloProvedor] | None = None
+
+    def enviar(self, envio: Envio) -> Recibo:
+        recusas = self._recusas = self._recusas or {}
+        if envio.chave_idempotencia in recusas:
+            raise recusas[envio.chave_idempotencia]
+        try:
+            return super().enviar(envio)
+        except RecusadoPeloProvedor as erro:
+            recusas[envio.chave_idempotencia] = erro
+            raise
+
+
 @pytest.mark.parametrize(
     ("quebrado", "caso"),
     [
         (TransporteQueIgnoraJanela, "texto fora da janela"),
         (TransporteSemIdempotencia, "repetição devolve o mesmo recibo"),
+        (TransporteQueReservaAntes, CASO_DEPOIS_DA_RECUSA),
+        (TransporteQueRepeteARecusa, CASO_DEPOIS_DA_RECUSA),
     ],
 )
 def test_casos_reprovam_implementacao_quebrada(
     quebrado: Callable[..., TransporteFalso], caso: str
 ) -> None:
+    casos = casos_completos()
     with pytest.raises(AssertionError, match=caso):
-        verificar(lambda: quebrado(relogio=relogio), casos_de_contrato(relogio=relogio))
+        verificar(lambda: quebrado(relogio=relogio), casos)
+
+
+def test_fake_guarda_impressao_e_nao_o_envio() -> None:
+    fake = TransporteFalso()
+    envio = Envio.model_validate(exemplos.ENVIO_TEXTO)
+    fake.enviar(envio)
+    guardados = repr(fake._recibos)
+    assert envio.destinatario.id_no_canal not in guardados
+    assert all(isinstance(impressao, str) for impressao, _ in fake._recibos.values())
+
+
+def test_mesmo_instante_em_outro_fuso_e_o_mesmo_envio() -> None:
+    fake = TransporteFalso()
+    envio = Envio.model_validate(exemplos.ENVIO_TEXTO)
+    assert envio.ultima_entrada_em is not None
+    outro_fuso = envio.model_copy(
+        update={
+            "ultima_entrada_em": envio.ultima_entrada_em.astimezone(timezone(timedelta(hours=-3)))
+        }
+    )
+    assert fake.enviar(envio) == fake.enviar(outro_fuso)
 
 
 def test_fake_cumpre_o_protocolo() -> None:

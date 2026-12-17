@@ -13,8 +13,9 @@ Regras do v1:
   O core não usa capacidade não verificada; o conector a declara quando ela for ensaiada.
 - A identidade do contato é escopada ao canal configurado da conta (``CanalRef``); identidades de
   canais diferentes nunca são unidas por este contrato.
-- O transporte só entrega. Ordem por destinatário, repetição e alternativa em falha crítica são
-  da outbox e do core (ADR-32, ADR-50, ADR-68, ADR-79).
+- O transporte só entrega. Ordem por destinatário, repetição, associação durável entre chave e
+  envio e alternativa em falha crítica são da outbox e do core (ADR-32, ADR-50, ADR-68, ADR-79);
+  a divisão da idempotência está em ``ChannelTransport.enviar``.
 - Recebimento de mensagens e de avisos de status (webhook) não faz parte deste contrato; o recibo
   só sabe avançar o status de forma monotônica quando o core aplica um aviso já conferido.
 """
@@ -91,15 +92,26 @@ class ForaDaJanela(ErroDeCanal):
 
 
 class ChaveDeIdempotenciaReutilizada(ErroDeCanal):
-    """A chave já foi usada com outro envio. Nada foi enviado."""
+    """A chave já foi usada com outro envio neste processo do transporte. Nada foi enviado."""
 
 
 class RecusadoPeloProvedor(ErroDeCanal):
     """O provedor recusou o envio. Nada foi entregue.
 
+    Só vale quando a resposta prova que o pedido não foi aceito:
+
+    - erro 4xx que o provedor documenta como pedido não processado (validação, autenticação,
+      autorização, recurso inexistente);
+    - 429 ou 503 só quando o provedor documenta que a requisição não foi admitida.
+
+    Status sem essa prova é ``ResultadoDesconhecido``, inclusive 4xx genérico, 503 genérico,
+    outros 5xx, 502 e 504, assim como conexão caída depois de enviar o corpo e resposta ilegível.
+    Cada conector registra no próprio README a tabela de status do provedor, com a fonte.
+
     ``codigo`` é o código do provedor, sem dado pessoal. ``definitivo`` diz se repetir o mesmo
-    envio pode dar certo (``False``: limite de taxa, indisponibilidade) ou não (``True``: número
-    inválido, template recusado, conteúdo acima do limite do provedor).
+    envio pode dar certo (``False``: 429 ou 503 não admitido) ou não (``True``: validação, como
+    número inválido, template recusado ou conteúdo acima do limite; autenticação, autorização e
+    recurso inexistente, que pedem ação do operador).
     """
 
     def __init__(self, codigo: str, *, definitivo: bool) -> None:
@@ -111,9 +123,14 @@ class RecusadoPeloProvedor(ErroDeCanal):
 class ResultadoDesconhecido(ErroDeCanal):
     """Tempo esgotado ou resposta perdida: a mensagem pode ter saído ou não.
 
+    Inclui todo status sem prova documentada de que o pedido não foi aceito (4xx genérico, 503
+    genérico, outros 5xx, 502, 504), tempo-limite total vencido, conexão caída depois de enviar o
+    corpo e resposta ilegível. Ver ``RecusadoPeloProvedor``.
+
     O transporte não promete deduplicar no provedor depois deste erro: repetir com a mesma chave
-    pode gerar mensagem duplicada. Quem chama segura a fila do destinatário até reconciliar
-    (ADR-68, ADR-79).
+    pode gerar mensagem duplicada. Por isso quem chama não repete: segura a fila do destinatário
+    e reconcilia por leitura (``ReconciliadorDeEnvio``); só volta a enviar com a mesma chave se a
+    leitura responder ``nao_efetivado`` (ADR-50, ADR-68, ADR-79).
     """
 
 
@@ -452,9 +469,23 @@ class DescricaoDoCanal(BaseModel):
 class Envio(BaseModel):
     """Pedido de envio de uma mensagem a um contato num canal. Versão: v1.
 
-    - ``chave_idempotencia``: estável entre repetições do mesmo envio (vem da outbox).
+    - ``chave_idempotencia``: vem da outbox e fica associada a este envio para sempre; nunca é
+      reusada para outro destinatário nem outro conteúdo. É a outbox que guarda essa associação de
+      forma durável (ADR-50, ADR-68). O transporte só confere a chave dentro do próprio processo e
+      deriva dela, sem dado pessoal, o marcador que põe na mensagem para a reconciliação
+      (``ReconciliadorDeEnvio``, ``contracts/reconciliacao.py``). Ver ``ChannelTransport.enviar``.
     - ``ultima_entrada_em``: quando chegou a última mensagem do contato neste canal, com fuso;
       ``None`` se ele nunca escreveu. O transporte usa para aplicar a política de envio.
+
+    O que quem chama garante ao montar o ``Envio`` (a outbox, ligada pelo ``bootstrap/``):
+
+    - O ``Envio`` inteiro (destinatário com o canal, conteúdo e ``ultima_entrada_em``) é fixado
+      no registro da operação; cada tentativa o reconstrói só a partir da carga registrada e da
+      chave, nunca de estado atual (assim a repetição é o mesmo envio).
+    - A ``ConsultaDeReconciliacao`` de um envio usa o mesmo canal e o mesmo destinatário do envio
+      original, com a mesma chave.
+    - Template enviado porque a janela fechou depois do registro é operação nova, com chave nova;
+      nunca a mesma chave com outro conteúdo.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -480,15 +511,62 @@ class ChannelTransport(Protocol):
     def enviar(self, envio: Envio) -> Recibo:
         """Entrega a mensagem ao provedor e devolve o recibo com status ``enviada``.
 
-        Garantias, na ordem em que são conferidas:
+        A idempotência se divide entre quem chama e o transporte.
+
+        O que quem chama garante (a outbox do core, ADR-50, ADR-68, ADR-79):
+        a. A chave fica associada a um único envio para sempre; nunca é reusada para outro.
+        b. A mesma chave só volta ao ``enviar`` com o mesmo envio, e só depois de
+           ``RecusadoPeloProvedor`` não definitivo ou de uma leitura do ``ReconciliadorDeEnvio``
+           que responda ``nao_efetivado`` (nada saiu).
+        c. Depois de ``ResultadoDesconhecido``, quem chama reconcilia por leitura e não repete.
+        d. A durabilidade da associação entre chave e envio, entre reinícios, é de quem chama.
+        e. Tradução dos erros para a outbox: ``RecusadoPeloProvedor`` vira recusa com o mesmo
+           ``definitivo``; ``CanalDivergente``, ``ConteudoNaoSuportado``, ``ForaDaJanela`` e
+           ``ChaveDeIdempotenciaReutilizada`` viram recusa definitiva; ``ResultadoDesconhecido``
+           e qualquer outra exceção, inclusive ``ErroDeCanal`` fora desta lista, viram resultado
+           desconhecido.
+        f. O prazo da tentativa em voo (``em_voo``) é maior que o tempo-limite total do item 6
+           mais a margem de relógio.
+
+        O que o transporte garante, na ordem em que confere:
         1. Destinatário de outro canal ou conta: ``CanalDivergente``.
-        2. Chave já usada com o mesmo envio e recibo devolvido: devolve o mesmo recibo (com o
-           status mais recente conhecido), sem enviar de novo. Chave usada com envio diferente:
-           ``ChaveDeIdempotenciaReutilizada``.
+        2. Dentro do mesmo processo, chave já usada com o mesmo envio e recibo devolvido: devolve
+           o mesmo recibo (com o status mais recente conhecido), sem enviar de novo. Chave usada
+           com envio diferente: ``ChaveDeIdempotenciaReutilizada``, e nada sai.
         3. Conteúdo fora das capacidades: ``ConteudoNaoSuportado``. Política de envio que não
            admite o conteúdo agora: ``ForaDaJanela``. Nos dois casos nada sai.
-        4. Recusa do provedor: ``RecusadoPeloProvedor``; tempo esgotado: ``ResultadoDesconhecido``
-           (a chave não fica registrada e repetir pode duplicar).
+        4. ``RecusadoPeloProvedor`` só quando a resposta prova que o pedido não foi aceito: 4xx
+           que o provedor documenta como pedido não processado (validação, autenticação,
+           autorização, recurso inexistente) e 429 ou 503 que o provedor documenta como não
+           admitidos, com ``definitivo`` conforme o caso. Todo status sem essa prova (inclusive
+           4xx genérico e 503 genérico), 5xx, 502, 504, conexão caída depois de enviar o corpo e
+           resposta ilegível são ``ResultadoDesconhecido``; a tabela de status do provedor, com
+           a fonte, fica no README do conector. Nos dois casos a chave não fica memorizada.
+           Depois de ``RecusadoPeloProvedor``, uma nova chamada com a mesma chave e o mesmo envio
+           é tentada normalmente, sem recusa e sem devolver nada sem tentar. Depois de
+           ``ResultadoDesconhecido``, a nova chamada só acontece quando quem chama provou
+           ``nao_efetivado`` por leitura (item c), e o transporte a trata do mesmo jeito,
+           sem recusa. O caso de contrato só exercita a recusa (``CASO_DEPOIS_DA_RECUSA`` em
+           ``contracts/fakes/canal.py``): a repetição depois do desconhecido depende da leitura
+           e é testada no nível da outbox (``core/efeitos/tests/test_recuperacao.py``). Nenhum
+           retry interno, inclusive da biblioteca HTTP, e nenhum redirecionamento de POST
+           seguido.
+        5. Se o conector oferece o ``ReconciliadorDeEnvio`` do mesmo canal, a mensagem leva o
+           marcador que a leitura usa para achá-la no provedor. O marcador é derivado só de
+           ``chave_idempotencia``, injetivo por chave dentro do canal, sem truncar e não só de
+           dígitos (ADR-100); nunca telefone, ``wa_id``, texto nem hash do texto, e fica fora do
+           texto que o cliente vê. Se o provedor sobrescreve o campo do marcador (por exemplo,
+           troca o ``source_id`` pelo id da Meta), a leitura responde ``indeterminado``, e o valor
+           lido é dado pessoal (ADR-98): nunca vai a log, trace nem ``id_externo``.
+        6. Cada chamada termina dentro de um tempo-limite total configurado (conexão, envio e
+           leitura somados); vencido o limite, ``ResultadoDesconhecido``.
+
+        Memória do transporte: a chave só é memorizada depois do sucesso, com o recibo. Memorizar
+        ou reservar a chave antes do POST é proibido, porque recusaria a nova tentativa legítima
+        do item 4. A memória vale dentro do processo, pode ser limitada (LRU ou TTL) e guarda só
+        uma impressão do envio (por exemplo, HMAC com segredo do processo), nunca o ``Envio`` com
+        dado pessoal. Esquecer é seguro: a associação durável é da outbox, e o transporte não
+        precisa e não deve manter estado durável de chaves.
         A mensagem do erro nunca inclui destinatário nem conteúdo.
         """
         ...
