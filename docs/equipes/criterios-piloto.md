@@ -24,10 +24,18 @@ falha e resultado desconhecido são contabilizados separadamente e nunca removid
 | Idade máxima de trabalho interativo pronto | Até 30 s durante o ensaio | Maior idade observada; agendamentos futuros e mídia ainda não pronta são categorias distintas, não exclusões silenciosas | Não medido |
 | Resposta de texto | p95 de até 15 s | Da entrada até aceite do envio pelo provedor, incluindo fila, agrupamento, modelo, kernel e outbox; entrega/leitura são medidas à parte | Não medido |
 | Mídia | Prazo de captura/transcrição e alternativa definidos antes de habilitar o tipo | Medir captura e transcrição separadas; arquivo expirado, download travado e quota esgotada têm estado, prazo e alternativa explícitos | Prazo pendente |
-| RPO de recuperação | Até 5 min de perda no cenário de restore | Comparar último estado durável recuperável com o ponto do incidente; incluir bancos e diário externo; reconciliar efeitos externos mesmo se estiverem fora desse intervalo | Não medido |
-| RTO de recuperação | Até 60 min no cenário ensaiado | Da declaração do incidente até operação segura após restore, chaves/mídia, exclusões e reconciliação aplicáveis; subir o processo sozinho não encerra o relógio | Não medido |
+| RPO de recuperação | Até 5 min de perda no cenário de restore | Comparar último estado durável recuperável com o ponto do incidente; incluir bancos e diário externo; reconciliar efeitos externos mesmo se estiverem fora desse intervalo | Pendente: não medido, aguarda a instância da ADR-101 |
+| RTO de recuperação | Até 60 min no cenário ensaiado | Da declaração do incidente até operação segura após restore, chaves/mídia, exclusões e reconciliação aplicáveis; subir o processo sozinho não encerra o relógio | Pendente: não medido, aguarda a instância da ADR-101 |
 | Carga de uma loja | 2 vezes o pico estimado ou observado, por 30 min | Perfil declara mensagens/minuto, conversas simultâneas, rajadas, mídia e reentregas; cumprir metas anteriores, isolamento e recuperação sem fila crescente | Perfil pendente |
 | Integridade | Zero violações dos seis critérios bloqueadores | Injetar duplicidade, concorrência, crash, atraso e cancelamento; falhas deixam resposta ou exceção alertada e recuperável | Não ensaiado |
+
+**Recuperação (C0.8, parcial).** O RPO e o RTO acima estão **pendentes: não medidos**, e assim
+ficam até o ensaio de restore na instância gerenciada da ADR-101, que ainda não foi provisionada
+(depende de conta, crédito e orçamento da pessoa que orienta o projeto). Um ensaio em Docker local
+não substitui essa medição e não aprova nada. O que já existe é o comportamento do código depois de
+um restore, provado por testes que simulam o estado pós-restore (efeitos suspensos, outbox
+desconhecida até reconciliar e diário de exclusões reaplicado antes de liberar) e o runbook em
+[`deploy/restauracao/`](../../deploy/restauracao/README.md); nenhum dos dois mede tempo nem perda.
 
 As hipóteses do ensaio de RPO/RTO declaram dependências disponíveis e indisponíveis. Uma queda do
 provedor externo não autoriza presumir um pagamento, reenviar efeito desconhecido ou liberar conta
@@ -180,3 +188,7 @@ Estado inicial: **nenhuma meta foi medida nesta alteração de documentação**.
 na instalação o cenário, versão, resultados, responsáveis, pendências e decisão de cada gate. A
 equipe publica apenas o resumo anonimizado no issue de sincronia correspondente, depois de executado.
 Os comandos de documentação verificam links e referências; não demonstram desempenho ou recuperação.
+
+C0.8 (parcial, 2026-12): código, testes e runbook de restauração entregues; **ensaio de restore,
+RPO e RTO não executados**, à espera da instância da ADR-101. Estado: RPO "pendente: não medido";
+RTO "pendente: não medido". O gate de recuperação segue aberto.

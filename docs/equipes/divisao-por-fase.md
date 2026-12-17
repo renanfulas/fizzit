@@ -240,8 +240,8 @@ ela depende da X0.4 (conector do Chatwoot, equipe Codex), da P0.2 e dos gates ab
 - **P0.2:** a escolha do número está na ADR-107 (coexistência, que depende da aprovação de Tech
   Provider e do ensaio do eco na X0.6); falta o número de teste e a sandbox da Meta aprovados.
 - **Liberadas no semáforo:** X0.4 (conector do Chatwoot, equipe Codex), C0.7b (correlação de ponta a
-  ponta), C0.11 (autorização por crachás) e C0.12 (gerador de dados fictícios). C0.8 espera C0.7b e
-  a instância gerenciada da ADR-101; C0.15 espera P0.2 e a aprovação de Tech Provider; E3 espera C0.9.
+  ponta), C0.11 (autorização por crachás) e C0.12 (gerador de dados fictícios). C0.8 está **parcial** (código, testes e runbook do restore
+  entregues; RPO, RTO e ensaio de PITR esperam a instância gerenciada da ADR-101); C0.15 espera P0.2 e a aprovação de Tech Provider; E3 espera C0.9.
 - **Pendências de contrato e produto:** finalidade `ID_EVENTO` em `contracts.privacidade`, downloader de
   mídia, aguardando humano (ADR-66) e o aval de quem orienta para 100 ms e 256 KiB do contrato do
   interpretador.

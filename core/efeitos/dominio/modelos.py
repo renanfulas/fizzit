@@ -92,6 +92,9 @@ class MotivoDoAlerta(StrEnum):
     # (ADR-100): o efeito saiu e a operação fica `aceita` sem `id_externo`; o alerta não traz o
     # valor.
     ID_EXTERNO_FORA_DO_CONTRATO = "id_externo_fora_do_contrato"
+    # Item que a restauração pôs em resultado desconhecido: a leitura disse que nada saiu, e ele
+    # escala para uma pessoa decidir, sem reenvio automático (ADR-60). Só o fato, sem a carga.
+    RESTAURACAO_NAO_EFETIVADA = "restauracao_nao_efetivada"
     # Linha gravada com motivo fora deste catálogo (motivo renomeado num deploy, linha antiga):
     # entregue assim, sem derrubar a entrega das outras.
     MOTIVO_DESCONHECIDO = "motivo_desconhecido"

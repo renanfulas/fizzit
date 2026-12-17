@@ -71,6 +71,10 @@ from core.efeitos.dominio.modelos import (
     id_externo_fora_do_contrato,
     id_externo_valido,
 )
+from core.efeitos.dominio.restauracao import (
+    MOTIVO_DA_RESTAURACAO,
+    MOTIVO_NAO_EFETIVADO_NA_RESTAURACAO,
+)
 from core.efeitos.infra import alertas as alertas_duraveis
 from core.efeitos.infra.repositorio import (
     TABELA,
@@ -661,7 +665,7 @@ class Despachante:
         linha = tx.execute(
             text(
                 "SELECT id, acao, classe, tentativa_modo, prazo_de_reconciliacao, recusas, "
-                f"primeira_recusa_em, carencia_ate FROM {TABELA} "
+                f"primeira_recusa_em, carencia_ate, motivo FROM {TABELA} "
                 "WHERE id = :i AND tentativa_id = :t FOR UPDATE"
             ),
             {"i": tentativa.operacao_id, "t": tentativa.tentativa_id},
@@ -679,7 +683,14 @@ class Despachante:
                 if tentativa.modo is ModoDaTentativa.ENVIAR
                 else EstadoDaOperacao.DESCONHECIDA
             )
-            self._gravar(tx, linha, estado, proxima_em=agora, prazo=linha.prazo_de_reconciliacao)
+            self._gravar(
+                tx,
+                linha,
+                estado,
+                proxima_em=agora,
+                prazo=linha.prazo_de_reconciliacao,
+                motivo=_motivo_da_restauracao(linha),
+            )
         elif tentativa.modo is ModoDaTentativa.ENVIAR:
             if tipo is TipoDeDesfecho.ACEITO:
                 self._gravar(tx, linha, EstadoDaOperacao.ACEITA, id_externo=desfecho.id_externo)
@@ -714,9 +725,15 @@ class Despachante:
         elif tipo is TipoDeDesfecho.NAO_EFETIVADO and (
             linha.carencia_ate is None or agora >= linha.carencia_ate
         ):
-            # Nada saiu: reenvia com a mesma chave, contando no mesmo teto da recusa transitória
-            # (o ciclo tempo esgotado, leitura NAO_EFETIVADO, reenvio não pode repetir sem fim).
-            self._tentar_de_novo(tx, conta, linha, agora, agora, alertas)
+            if linha.motivo == MOTIVO_DA_RESTAURACAO:
+                # Item que a restauração pôs em dúvida: a leitura diz que nada saiu, mas o banco
+                # voltou no tempo e o contexto pode ter mudado (cancelamento, handoff). Quem
+                # decide é uma pessoa; nada volta a `pendente` sozinho (ADR-60).
+                self._escalar_restauracao(tx, conta, linha, agora, alertas)
+            else:
+                # Nada saiu: reenvia com a mesma chave, contando no mesmo teto da recusa transitória
+                # (o ciclo tempo esgotado, leitura NAO_EFETIVADO, reenvio não pode repetir sem fim).
+                self._tentar_de_novo(tx, conta, linha, agora, agora, alertas)
         else:
             self._gravar(
                 tx,
@@ -724,6 +741,7 @@ class Despachante:
                 EstadoDaOperacao.DESCONHECIDA,
                 proxima_em=espera,
                 prazo=linha.prazo_de_reconciliacao,
+                motivo=_motivo_da_restauracao(linha),
             )
         self._gravar_alertas(tx, alertas, agora)
 
@@ -733,6 +751,19 @@ class Despachante:
         # Só o fato, nunca o valor: o id fora do contrato já foi descartado no `Desfecho`.
         if desfecho.id_fora_do_contrato is True:
             alertas.append(self._alerta(MotivoDoAlerta.ID_EXTERNO_FORA_DO_CONTRATO, conta, linha))
+
+    def _escalar_restauracao(
+        self, tx: Connection, conta: str, linha: Any, agora: datetime, alertas: list[Alerta]
+    ) -> None:
+        self._gravar(
+            tx,
+            linha,
+            EstadoDaOperacao.ESCALADA,
+            motivo=MOTIVO_NAO_EFETIVADO_NA_RESTAURACAO,
+            proxima_em=None,
+            prazo=agora,
+        )
+        alertas.append(self._alerta(MotivoDoAlerta.RESTAURACAO_NAO_EFETIVADA, conta, linha))
 
     def _tentar_de_novo(
         self,
@@ -797,6 +828,12 @@ class Despachante:
                 "i": linha.id,
             },
         )
+
+
+def _motivo_da_restauracao(linha: Any) -> str | None:
+    """O item em dúvida pela restauração mantém o motivo enquanto a leitura não o resolve: é ele
+    que impede o caminho de volta a `pendente`."""
+    return MOTIVO_DA_RESTAURACAO if linha.motivo == MOTIVO_DA_RESTAURACAO else None
 
 
 def _id_do_alerta(alerta: Alerta) -> UUID:

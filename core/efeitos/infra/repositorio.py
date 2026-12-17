@@ -38,6 +38,7 @@ from core.efeitos.dominio.modelos import (
     assinatura_das_precondicoes,
     id_externo_valido,
 )
+from core.efeitos.dominio.restauracao import MOTIVO_DA_RESTAURACAO, RestauracaoEmCurso
 from core.observabilidade.api import contexto_atual, id_correlacao_atual, iniciar_span
 
 TABELA = "core.efeitos_operacao"
@@ -263,9 +264,15 @@ def total_de_uso(tx: Connection, medida: str) -> int:
 
 
 def travar_efeitos(tx: Connection, motivo: str) -> None:
-    """Trava os envios da conta da transação; idempotente (mantém o primeiro motivo)."""
+    """Trava os envios da conta da transação; idempotente (mantém o primeiro motivo).
+
+    O motivo `restauracao` é reservado: a trava dele nasce só em `iniciar_restauracao`, que também
+    marca os itens da outbox, e sai só em `concluir_restauracao`.
+    """
     if type(motivo) is not str or not CODIGO.fullmatch(motivo):
         raise ValueError("motivo fora do formato [a-z_]")
+    if motivo == MOTIVO_DA_RESTAURACAO:
+        raise ValueError("motivo reservado à restauração: use iniciar_restauracao")
     tx.execute(
         text(
             "INSERT INTO core.efeitos_trava (tenant_id, motivo) VALUES (:c, :m) "
@@ -276,10 +283,21 @@ def travar_efeitos(tx: Connection, motivo: str) -> None:
 
 
 def liberar_efeitos(tx: Connection) -> None:
-    tx.execute(
-        text("DELETE FROM core.efeitos_trava WHERE tenant_id = :c"),
-        {"c": conta_da_transacao(tx)},
-    )
+    """Solta a trava da conta, salvo a da restauração (`RestauracaoEmCurso`): ela só sai por
+    `concluir_restauracao`, depois de reconciliar e de reaplicar o diário de exclusões.
+
+    Um único `DELETE` condicional (nunca ler e depois apagar): em `READ COMMITTED`, uma restauração
+    iniciada por outra conexão entre a leitura e a exclusão teria a trava apagada por quem só quis
+    soltar uma trava comum.
+    """
+    solta = tx.execute(
+        text("DELETE FROM core.efeitos_trava WHERE tenant_id = :c AND motivo <> :m RETURNING 1"),
+        {"c": conta_da_transacao(tx), "m": MOTIVO_DA_RESTAURACAO},
+    ).first()
+    if solta is None:
+        motivo = tx.execute(text("SELECT motivo FROM core.efeitos_trava")).scalar()
+        if motivo == MOTIVO_DA_RESTAURACAO:
+            raise RestauracaoEmCurso("a trava é de uma restauração: use concluir_restauracao")
 
 
 def efeitos_travados(tx: Connection) -> bool:
