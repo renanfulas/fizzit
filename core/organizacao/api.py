@@ -39,9 +39,11 @@ __all__ = [
     "criar_local_estoque",
     "criar_loja",
     "criar_marca",
+    "empresa_da_loja",
     "fuso_da_loja",
     "guardar_credencial",
     "ligar_local_estoque_a_loja",
+    "lojas_da_conta",
     "ligar_marca_a_loja",
     "locais_estoque_da_loja",
     "marcas_da_loja",
@@ -84,6 +86,16 @@ def ligar_local_estoque_a_loja(
 def fuso_da_loja(tx: Connection, loja_id: uuid.UUID) -> str | None:
     """Fuso IANA da loja, ou `None` se a loja não existe na conta."""
     return repositorio.ler_fuso_da_loja(tx, loja_id)
+
+
+def empresa_da_loja(tx: Connection, loja_id: uuid.UUID) -> uuid.UUID | None:
+    """Id da empresa da loja, ou `None` se a loja não existe na conta da transação."""
+    return repositorio.ler_empresa_da_loja(tx, loja_id)
+
+
+def lojas_da_conta(tx: Connection) -> list[tuple[uuid.UUID, uuid.UUID]]:
+    """Pares (loja, empresa) da conta da transação, em ordem de id."""
+    return repositorio.ler_lojas_da_conta(tx)
 
 
 def marcas_da_loja(tx: Connection, loja_id: uuid.UUID) -> list[uuid.UUID]:

@@ -102,3 +102,15 @@ def ler_locais_da_loja(tx: Connection, loja_id: uuid.UUID) -> list[uuid.UUID]:
         {"l": loja_id},
     )
     return [uuid.UUID(str(r[0])) for r in linhas]
+
+
+def ler_empresa_da_loja(tx: Connection, loja_id: uuid.UUID) -> uuid.UUID | None:
+    valor = tx.execute(
+        text("SELECT empresa_id FROM core.organizacao_loja WHERE id = :l"), {"l": loja_id}
+    ).scalar_one_or_none()
+    return None if valor is None else uuid.UUID(str(valor))
+
+
+def ler_lojas_da_conta(tx: Connection) -> list[tuple[uuid.UUID, uuid.UUID]]:
+    linhas = tx.execute(text("SELECT id, empresa_id FROM core.organizacao_loja ORDER BY id"))
+    return [(uuid.UUID(str(a)), uuid.UUID(str(b))) for a, b in linhas]
