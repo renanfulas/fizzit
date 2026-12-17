@@ -37,11 +37,11 @@ comandos:
   - python scripts/check_docs.py --write (commitar MAPA; se o guia Claude mudar, não o inclua e abra solicitação para Claude)
   - python scripts/check_docs.py
 pare_se:
-  - R3 ainda não tem status canônico concluído com evidência; confirme também no issue #16 que X0.1 a X0.3 e X0.5 estão em main e os prompts não citam testes adiados
+  - O semáforo de `python scripts/contexto.py --situacao X0.4` não está LIBERADA
   - O cartão X0.4 e o alinhamento do guia arquitetural estão publicados em main (PR #40); se a seção 7 voltar a contradizer ADR-96, pare e peça correção à equipe dona antes da execução
   - check_docs.py --write altera docs/arquitetura/README.md; como o guia é de Claude, pare e abra solicitação para Claude regenerar/ajustar o arquivo
-  - O contrato ChannelTransport ou o fake não permitem idempotência persistente sem mudança de contracts/ (abra pedido para Claude)
-  - A API ou a implantação não provam busca paginada completa e visibilidade do marcador após resultado desconhecido; não faça retry cego
+  - A issue #125 ainda está aberta ou o contrato publicado não permite localizar a conversa Chatwoot para a reconciliação sem telefone, wa_id ou conteúdo; pare até a decisão do dono de contracts e a adaptação do bootstrap
+  - A leitura não percorre todas as páginas da conversa, é truncada, ambígua, falha ou não comprova a mensagem desta tentativa; responda `indeterminado` e nunca faça retry cego nem trate ausência do marcador como `nao_efetivado`
   - A outbox não serializa as chamadas ao Chatwoot para o mesmo destinatário (ADR-79); não dependa apenas de lock em memória
   - Uma regra depende de evento ou capacidade não verificada na sandbox; documente a lacuna e não marque como implementada
   - O pacote gerado por scripts/contexto.py não foi gerado integralmente ou sinaliza decisão obrigatória ausente

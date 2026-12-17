@@ -56,6 +56,12 @@ da loja piloto entra por coexistência (ADR-107). As decisões da D3 estão nas 
 Estão liberadas no semáforo a X0.4, a C0.7b, a C0.11 e a C0.12; a C0.8 espera a C0.7b e a instância
 gerenciada da ADR-101.
 
+**X0.4:** o semáforo está LIBERADA, mas a execução está parada até a decisão do contrato #125 sobre
+como localizar a conversa Chatwoot na reconciliação após timeout sem telefone, `wa_id` ou conteúdo.
+O pedido #112 foi resolvido pelo PR #120: a outbox fornece a idempotência durável. Até a #125 e a
+adaptação necessária no `bootstrap/`, ausência do marcador permanece `indeterminado` e não autoriza
+reenvio.
+
 **Onde está o resto:**
 
 - System design, regras que não se quebram e pontos em aberto: [`arquitetura/README.md`](arquitetura/README.md).
