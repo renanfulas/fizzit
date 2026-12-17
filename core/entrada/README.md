@@ -177,7 +177,10 @@ deduplicação é `UNIQUE (tenant_id, namespace, id_evento_indice)` e nada do id
   ligadas a rota no `bootstrap/` e estão vazias; se houver linha, o `ADD COLUMN ... NOT NULL`
   falha e a migração inteira é desfeita, sem perder deduplicação. Instalação com dado precisaria
   de migração em duas fases com reindexação pela aplicação.
-- Log e trace: `core/entrada` não loga nem instrumenta (teste `test_entrada_nao_loga_nem_instrumenta`);
+- Log e trace: `core/entrada` não loga; desde a C0.7b abre o span `entrada.envelope` só por
+  `core.observabilidade.api` e grava o `traceparent` desse span em `core.entrada_envelope`
+  (coluna `traceparent`, classe `interna`; nunca lido de cabeçalho nem do corpo do cliente). O
+  worker de `conversas` o retoma (teste `test_entrada_nao_loga_e_so_instrumenta_pela_api_da_observabilidade`);
   alertas são agregados sem id. O teste de que o **conector** não leva o WAMID a log nem a trace
   segue no gate do #46.
 

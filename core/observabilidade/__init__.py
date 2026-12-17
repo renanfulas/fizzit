@@ -2,7 +2,8 @@
 
 Spans sobre a API do OpenTelemetry, entregues só como `SpanSeguro`, com atributo por lista de
 permissão e id de correlação (`api.iniciar_span`, `api.definir_atributo`,
-`api.id_correlacao_atual`). O SDK, o exportador OTLP, o saneador de spans e a amostragem ficam em
+`api.id_correlacao_atual`, `api.contexto_atual`, `api.retomar_contexto`). O SDK, o exportador
+OTLP, o saneador de spans e a amostragem ficam em
 `bootstrap/observabilidade.py` e só ligam com endpoint configurado.
 
 Amostragem: na origem é só `ParentBased(TraceIdRatioBased(OTEL_TRACES_SAMPLER_ARG))`, e

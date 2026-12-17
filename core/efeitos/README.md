@@ -30,7 +30,10 @@ uso. Se quem chama desfaz a transação, tudo some junto, inclusive o número de
 - Sequência por `(conta, destinatario)`: a linha de `core.efeitos_sequencia` fica travada até o fim
   da transação do registro, então números do mesmo destinatário saem em ordem de confirmação, sem
   buraco nem repetição.
-- O id de correlação do span atual vai para a coluna `correlacao` (ADR-85).
+- O id de correlação do span atual vai para a coluna `correlacao`, e o `traceparent` dele para a
+  coluna `traceparent` (ADR-85, C0.7b); o registro abre o span `efeitos.registrar`. O despachante
+  retoma esse contexto em `executar` (`Tentativa.traceparent`), então o envio cai no mesmo trace
+  da entrada, da fila e do turno.
 
 ## Despacho (worker do `bootstrap/`, ADR-89)
 
@@ -222,7 +225,16 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
   abre, não dá para separar chave errada de linha corrompida: a volta para com
   `chave_indisponivel` até um operador agir.
 - **Prazo em voo depende do provedor (A2):** o despachante não chama a rede depois do prazo, mas
-  só o tempo-limite do provedor impede que uma chamada já iniciada termine depois dele.
+  só o tempo-limite de rede do próprio provedor impede que uma chamada já iniciada termine depois
+  dele. Vale também para a chamada abandonada pelo tempo-limite do despachante (abaixo).
+- **Tempo-limite de toda chamada ao provedor (C0.7b, ADR-06):** `executar` e `reconciliar` rodam
+  com `min(LimitesDoDespacho.tempo_limite, em_voo / 2)` (padrão 20 s). Estourou: envio vira
+  `DESCONHECIDO` e leitura `INDETERMINADO`, sem nova tentativa no turno (reconcilia com a mesma
+  chave, ADR-68). A chamada roda numa thread de um pool com teto (`VAGAS_NO_PROVEDOR` = 32 por
+  `Despachante`); o que ela devolver depois é descartado, mas ela pode seguir na rede até o prazo
+  em voo, então, só nesse caso (`Desfecho.chamada_em_curso`), a carência conta de `max(agora, prazo da tentativa)`. Sem vaga
+  livre (threads presas), nada é chamado e o resultado é desconhecido. Pendência: o teto não mata
+  a thread presa; o tempo-limite de rede do provedor continua necessário.
 - **`id_externo` em claro (B1, issue #67; M2 da revisão de segurança):** resolvido pela ADR-100,
   item 2(a): classe `interna`, com a recusa do WAMID e da forma de telefone como a defesa (seção
   "Privacidade"). A exportação e a exclusão por conta (ADR-39, ADR-60) da carga ainda não têm

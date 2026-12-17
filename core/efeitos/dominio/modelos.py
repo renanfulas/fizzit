@@ -327,6 +327,10 @@ class LimitesDoDespacho:
     # com o mesmo motivo só é gravado depois dela. `None` grava de novo assim que o anterior é
     # entregue.
     silencio_da_conta: timedelta | None = timedelta(minutes=15)
+    # Tempo-limite de toda chamada ao provedor (ADR-06): estourou, é resultado desconhecido (envio)
+    # ou indeterminado (leitura), nunca nova tentativa no turno. Vale no máximo metade de
+    # `em_voo`, para a chamada terminar antes do prazo da tentativa.
+    tempo_limite: timedelta = timedelta(seconds=20)
 
     def __post_init__(self) -> None:
         if self.silencio_da_conta is not None and (
@@ -338,7 +342,14 @@ class LimitesDoDespacho:
             object.__setattr__(self, "prazo_de_recusas", self.prazo_de_reconciliacao)
         if self.carencia is None:
             object.__setattr__(self, "carencia", self.espera)
-        for nome in ("em_voo", "espera", "prazo_de_reconciliacao", "prazo_de_recusas", "carencia"):
+        for nome in (
+            "em_voo",
+            "espera",
+            "prazo_de_reconciliacao",
+            "prazo_de_recusas",
+            "carencia",
+            "tempo_limite",
+        ):
             valor = getattr(self, nome)
             if not isinstance(valor, timedelta) or valor <= timedelta(0):
                 raise ValueError(f"{nome} precisa ser intervalo positivo")
@@ -361,6 +372,8 @@ class Tentativa:
     chave_idempotencia: str = field(repr=False)
     prazo: datetime = field(repr=False)
     carga: bytes = field(repr=False)
+    # Contexto do trace gravado com a operação; o despachante o retoma (ADR-85).
+    traceparent: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -378,6 +391,9 @@ class Desfecho:
     codigo: str | None = None
     definitivo: bool = False
     id_fora_do_contrato: bool = False
+    # O despachante desistiu de esperar a chamada, que pode seguir na rede até o prazo da tentativa:
+    # a carência da leitura conta desse prazo (só o `Despachante` liga).
+    chamada_em_curso: bool = False
 
     def __post_init__(self) -> None:
         if id_externo_fora_do_contrato(self.id_externo):

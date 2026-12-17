@@ -38,7 +38,7 @@ from core.efeitos.dominio.modelos import (
     assinatura_das_precondicoes,
     id_externo_valido,
 )
-from core.observabilidade.api import id_correlacao_atual
+from core.observabilidade.api import contexto_atual, id_correlacao_atual, iniciar_span
 
 TABELA = "core.efeitos_operacao"
 
@@ -137,6 +137,16 @@ def registrar_operacao(
     conta = exigir_chave_da_transacao(tx, chave)
     if not isinstance(pedido, PedidoDeOperacao):
         raise PedidoInvalido("pedido precisa ser PedidoDeOperacao")
+    with iniciar_span(
+        "efeitos.registrar",
+        {"fizzit.modulo": "efeitos", "fizzit.etapa": "outbox", "fizzit.tenant": conta},
+    ):
+        return _registrar(tx, chave, conta, pedido)
+
+
+def _registrar(
+    tx: Connection, chave: ChaveDaConta, conta: str, pedido: PedidoDeOperacao
+) -> OperacaoRegistrada:
     # Revalida: um pedido montado por `object.__setattr__` não passa sem conferência.
     PedidoDeOperacao.__post_init__(pedido)
     _trava_da_origem(tx, conta, pedido.origem)
@@ -171,9 +181,9 @@ def registrar_operacao(
         text(
             f"INSERT INTO {TABELA} (tenant_id, id, origem, acao, classe, agregado_tipo, "
             "agregado_id, revisao, versao, precondicoes, versao_controle, destinatario, "
-            "sequencia, chave_idempotencia, carga_cifrada, correlacao, estado) VALUES "
+            "sequencia, chave_idempotencia, carga_cifrada, correlacao, traceparent, estado) VALUES "
             "(:c, :id, :origem, :acao, :classe, :atipo, :aid, :rev, :ver, "
-            "CAST(:pre AS jsonb), :vc, :dest, :seq, :chave, :carga, :corr, 'pendente')"
+            "CAST(:pre AS jsonb), :vc, :dest, :seq, :chave, :carga, :corr, :tp, 'pendente')"
         ),
         {
             "c": conta,
@@ -192,6 +202,7 @@ def registrar_operacao(
             "chave": chave_de_idempotencia(operacao_id),
             "carga": cifrar(chave, pedido.carga, associado=associado_da_carga(operacao_id)),
             "corr": correlacao,
+            "tp": contexto_atual(),
         },
     )
     for posicao, item in enumerate(pedido.uso):
