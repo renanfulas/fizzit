@@ -151,3 +151,21 @@ tarefas:
     evidencias:
       - "docs/decisoes.md: ADR-101 a ADR-106 aceitas em 2026-12-15 pela pessoa que orienta o projeto (Postgres do piloto, bandeiras 7 a 9, cartão colado ao CVV com aviso, amostragem 100%, formato do id de conta, camada do saneador)"
       - "docs/equipes/tarefas/D3.yaml: decisoes_produzidas preenchido; python scripts/contexto.py C0.8 gera o pacote com as decisões"
+  C0.7b:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #129 integrado em baec093: id de correlação (traceparent) no envelope e na outbox, tempo-limite em chamada de conector e pool com teto; duas passadas do revisor-seguranca presas ao commit 6373f7e"
+      - "pendências abertas: issues #132 e #133 (envio duplicado se o provedor descumprir o contrato; cota de vagas por conta e caminho sem vaga)"
+  C0.11:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #130 integrado em 9bf3c53: autorização mínima por crachás (matriz, herança, revogação, auditoria imutável); três passadas do revisor-seguranca, aprovação presa ao commit 6732478"
+      - "pendências abertas: issue #134 (B2 a B6, B8, B9 e exclusão de conta, ADR-39 e ADR-60); a matriz de níveis do bot, do gerente e do atendente segue como proposta a confirmar pela pessoa que orienta o projeto"
+  C0.12:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #131 integrado em cb8a0dc: comando fizzit demo gera conta fictícia determinística e idempotente com RLS ativa"
+      - "aceite reduzido: conversas e o uso do gerador pelos testes do core ficaram fora; acompanhamento na issue #135"
