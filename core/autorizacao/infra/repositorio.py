@@ -55,6 +55,31 @@ def revogar_cracha(tx: Connection, cracha_id: uuid.UUID) -> bool:
     )
 
 
+def e_titular_vigente(tx: Connection, cracha_id: uuid.UUID) -> bool:
+    return (
+        tx.execute(
+            text(
+                "SELECT 1 FROM core.autorizacao_cracha WHERE tenant_id = :t AND id = :i "
+                "AND papel = 'titular' AND revogado_em IS NULL"
+            ),
+            {"t": conta_da_transacao(tx), "i": cracha_id},
+        ).first()
+        is not None
+    )
+
+
+def titulares_vigentes(tx: Connection) -> int:
+    """Conta os titulares vigentes travando as linhas: duas revogações se serializam."""
+    linhas = tx.execute(
+        text(
+            "SELECT id FROM core.autorizacao_cracha WHERE tenant_id = :t "
+            "AND papel = 'titular' AND revogado_em IS NULL FOR UPDATE"
+        ),
+        {"t": conta_da_transacao(tx)},
+    ).all()
+    return len(linhas)
+
+
 def crachas_vigentes(tx: Connection, pessoa_id: uuid.UUID) -> list[Cracha]:
     linhas = tx.execute(
         text(

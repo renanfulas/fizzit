@@ -18,6 +18,7 @@ from core.organizacao import api as org
 pytestmark = pytest.mark.banco
 
 A, B = "empresa-aaaa", "empresa-bbbb"
+C = "empresa-cccc"  # conta só deste teste: o último titular não se mistura com os outros
 
 
 @dataclass
@@ -154,14 +155,14 @@ def test_banco_recusa_papel_de_agencia_titular_de_loja_e_bot_fora_de_loja(
 def test_cracha_da_agencia_e_derivado_nunca_gravado(engine_app: Engine) -> None:
     m = _mundo(engine_app)
     agencia = uuid.uuid4()
-    relacoes = [RelacaoDaAgencia(Papel.GERENTE, Escopo.loja(m.loja1))]
+    relacoes = [RelacaoDaAgencia(agencia, Papel.GERENTE, Escopo.loja(m.loja1))]
     with transacao(engine_app, A) as tx:
         assert not api.pode(tx, agencia, Acao.LER_PEDIDOS, Escopo.loja(m.loja1))
         assert api.pode(tx, agencia, Acao.LER_PEDIDOS, Escopo.loja(m.loja1), relacoes=relacoes)
         assert api.escopos_visiveis(tx, agencia, Acao.LER_PEDIDOS, relacoes=relacoes) == {m.loja1}
         assert api.participa_do_canal_da_equipe(tx, agencia, m.loja1, relacoes=relacoes)
         assert not api.participa_do_canal_da_equipe(tx, agencia, m.loja2, relacoes=relacoes)
-        revogada = [RelacaoDaAgencia(Papel.GERENTE, Escopo.loja(m.loja1), revogada=True)]
+        revogada = [RelacaoDaAgencia(agencia, Papel.GERENTE, Escopo.loja(m.loja1), revogada=True)]
         assert not api.pode(tx, agencia, Acao.LER_PEDIDOS, Escopo.loja(m.loja1), relacoes=revogada)
         gravados = tx.execute(
             text("SELECT count(*) FROM core.autorizacao_cracha WHERE pessoa_id = :p"),
@@ -224,10 +225,14 @@ def test_auditoria_de_acesso_sensivel_sem_o_dado(engine_app: Engine) -> None:
     objeto = uuid.uuid4()
     loja = Escopo.loja(m.loja1)
     with transacao(engine_app, A) as tx:
-        assert api.acessar(tx, atendente, Acao.LER_CONVERSAS, loja, objeto_id=objeto)
-        assert not api.acessar(tx, atendente, Acao.LER_FINANCEIRO, loja, nivel=Nivel.AGREGADO)
-        assert not api.acessar(tx, atendente, Acao.EXPORTAR, loja)
-        assert api.acessar(tx, atendente, Acao.LER_CATALOGO, loja)  # não sensível: sem registro
+        assert api.acessar(tx, atendente, Acao.LER_CONVERSAS, loja, objeto_id=objeto).permitido
+        assert not api.acessar(
+            tx, atendente, Acao.LER_FINANCEIRO, loja, nivel=Nivel.AGREGADO
+        ).permitido
+        assert not api.acessar(tx, atendente, Acao.EXPORTAR, loja).permitido
+        assert api.acessar(
+            tx, atendente, Acao.LER_CATALOGO, loja
+        ).permitido  # não sensível: sem registro
         linhas = tx.execute(
             text(
                 "SELECT acao, objeto_id, permitido FROM core.autorizacao_auditoria "
@@ -269,3 +274,65 @@ def test_auditoria_de_uma_conta_nao_aparece_na_outra(engine_app: Engine) -> None
             {"p": m.titular},
         ).scalar_one()
     assert n == 0
+
+
+def test_contexto_do_bot_ignora_cracha_que_nao_e_de_bot(engine_app: Engine) -> None:
+    m = _mundo(engine_app)
+    candidatos = {
+        Acao.LER_PEDIDOS: [
+            Campo("numero", ClasseDeDado.INTERNA, 12),
+            Campo("telefone", ClasseDeDado.PESSOAL, "cru"),
+        ]
+    }
+    so_gerente = _com_cracha(engine_app, m, Papel.GERENTE, Escopo.conta())
+    bot_e_gerente = _com_cracha(engine_app, m, Papel.GERENTE, Escopo.empresa(m.empresa1))
+    with transacao(engine_app, A) as tx:
+        api.conceder_cracha(tx, m.titular, bot_e_gerente, Papel.BOT, Escopo.loja(m.loja1))
+    with transacao(engine_app, A, somente_leitura=True) as tx:
+        assert api.contexto_do_bot(tx, so_gerente, m.loja1, candidatos) == {}
+        assert api.contexto_do_bot(tx, m.titular, m.loja1, candidatos) == {}
+        assert api.contexto_do_bot(tx, bot_e_gerente, m.loja1, candidatos) == {
+            Acao.LER_PEDIDOS: {"numero": 12}
+        }
+
+
+def test_decisao_nao_vira_booleano() -> None:
+    with pytest.raises(TypeError):
+        bool(api.Decisao(True))
+
+
+def test_relacao_de_outra_pessoa_nao_vale_no_banco(engine_app: Engine) -> None:
+    m = _mundo(engine_app)
+    outra, eu = uuid.uuid4(), uuid.uuid4()
+    relacoes = [RelacaoDaAgencia(outra, Papel.GERENTE, Escopo.loja(m.loja1))]
+    with transacao(engine_app, A) as tx:
+        assert not api.pode(tx, eu, Acao.LER_PEDIDOS, Escopo.loja(m.loja1), relacoes=relacoes)
+
+
+def test_conceder_e_revogar_gravam_auditoria_e_o_ultimo_titular_fica(engine_app: Engine) -> None:
+    m = _mundo(engine_app, C)
+    pessoa = uuid.uuid4()
+    with transacao(engine_app, C) as tx:
+        cracha = api.conceder_cracha(tx, m.titular, pessoa, Papel.ATENDENTE, Escopo.loja(m.loja1))
+        assert api.revogar_cracha(tx, m.titular, cracha)
+        titular = tx.execute(
+            text(
+                "SELECT id FROM core.autorizacao_cracha WHERE pessoa_id = :p AND papel = 'titular'"
+            ),
+            {"p": m.titular},
+        ).scalar_one()
+        with pytest.raises(api.UltimoTitular):
+            api.revogar_cracha(tx, m.titular, titular)
+        objetos = (
+            tx.execute(
+                text(
+                    "SELECT objeto_id FROM core.autorizacao_auditoria "
+                    "WHERE pessoa_id = :p AND acao = 'gerir_crachas'"
+                ),
+                {"p": m.titular},
+            )
+            .scalars()
+            .all()
+        )
+        assert objetos == [cracha, cracha]
+        assert api.pode(tx, m.titular, Acao.GERIR_CRACHAS, Escopo.conta())

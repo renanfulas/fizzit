@@ -108,17 +108,18 @@ def test_escopo_invalido() -> None:
 
 def test_derivados_da_agencia_vigencia_e_titular() -> None:
     agora = datetime(2027, 1, 1, tzinfo=UTC)
+    pessoa = uuid.uuid4()
     loja = Escopo.loja(uuid.uuid4())
     relacoes = [
-        RelacaoDaAgencia(Papel.GERENTE, loja),
-        RelacaoDaAgencia(Papel.ATENDENTE, loja, revogada=True),
-        RelacaoDaAgencia(Papel.ATENDENTE, loja, vigente_ate=agora - timedelta(seconds=1)),
-        RelacaoDaAgencia(Papel.TITULAR, Escopo.conta()),
+        RelacaoDaAgencia(pessoa, Papel.GERENTE, loja),
+        RelacaoDaAgencia(pessoa, Papel.ATENDENTE, loja, revogada=True),
+        RelacaoDaAgencia(pessoa, Papel.ATENDENTE, loja, vigente_ate=agora - timedelta(seconds=1)),
+        RelacaoDaAgencia(pessoa, Papel.TITULAR, Escopo.conta()),
     ]
-    derivados = crachas_da_agencia(relacoes, agora)
+    derivados = crachas_da_agencia(relacoes, agora, pessoa)
     assert [c.papel for c in derivados] == [Papel.GERENTE]
     with pytest.raises(ValueError):
-        crachas_da_agencia(relacoes, datetime(2027, 1, 1))
+        crachas_da_agencia(relacoes, datetime(2027, 1, 1), pessoa)
 
 
 @pytest.mark.parametrize(
@@ -159,3 +160,14 @@ def test_template_a_partir_de_modelo_pydantic() -> None:
     validar_modelo_da_equipe(Bom)
     with pytest.raises(TemplateDaEquipeReprovado, match="endereco"):
         validar_modelo_da_equipe(Ruim)
+
+
+def test_relacao_de_outra_pessoa_e_ignorada_e_valida_papel_e_escopo() -> None:
+    agora = datetime(2027, 1, 1, tzinfo=UTC)
+    loja = Escopo.loja(uuid.uuid4())
+    outra = RelacaoDaAgencia(uuid.uuid4(), Papel.GERENTE, loja)
+    assert crachas_da_agencia([outra], agora, uuid.uuid4()) == []
+    with pytest.raises(EscopoInvalido):
+        RelacaoDaAgencia(uuid.uuid4(), Papel.BOT, Escopo.conta())
+    with pytest.raises(EscopoInvalido):
+        RelacaoDaAgencia(uuid.uuid4(), Papel.TITULAR, loja)

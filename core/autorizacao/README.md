@@ -34,15 +34,15 @@ Toda função recebe a transação aberta pelo ponto de entrada e nunca confirma
 | --- | --- |
 | `pode(tx, pessoa, acao, alvo, *, nivel, relacoes)` | Decisão pura, só lê. `nivel` é o mínimo pedido. |
 | `escopos_visiveis(tx, pessoa, acao, *, nivel, relacoes)` | Ids das lojas da conta em que a pessoa pode. |
-| `acessar(tx, pessoa, acao, alvo, *, objeto_id, nivel, relacoes)` | Decide como `pode` e grava auditoria do acesso sensível (conversas, financeiro, exportação, pedido completo), inclusive a recusa. Devolve `bool`: levantar desfaria a auditoria. Precisa de transação de escrita. |
-| `contexto_do_bot(tx, bot, loja, candidatos)` | Filtra os campos candidatos do modelo pelo crachá do bot: área sem nível some, `AGREGADO` não leva campo, `SEM_PESSOAIS` tira classe pessoal e sensível. |
-| `conceder_cracha`, `revogar_cracha`, `criar_titular_da_conta` | Só quem gere crachás concede ou revoga; titular não se concede. A remoção em destino remoto (ADR-56) é da Plataforma. |
+| `acessar(tx, pessoa, acao, alvo, *, objeto_id, nivel, relacoes)` | Decide como `pode` e grava auditoria do acesso sensível (conversas, financeiro, exportação, pedido completo), inclusive a recusa. Devolve `Decisao` (use `.permitido`; não vira booleano, para a recusa não passar em silêncio): levantar desfaria a auditoria. Na recusa, o ponto de entrada confirma a transação antes de responder 403, senão a auditoria da recusa se perde. Precisa de transação de escrita. |
+| `contexto_do_bot(tx, bot, loja, candidatos)` | Só crachás de papel `bot` que cobrem a loja contam; sem eles o contexto sai vazio. Filtra os campos candidatos do modelo pelo crachá do bot: área sem nível some, `AGREGADO` não leva campo, `SEM_PESSOAIS` tira classe pessoal e sensível. |
+| `conceder_cracha`, `revogar_cracha`, `criar_titular_da_conta` | Só quem gere crachás concede ou revoga; titular não se concede. Ambas gravam auditoria (`gerir_crachas`, `objeto_id` = id do crachá); revogar o último titular vigente levanta `UltimoTitular`. A remoção em destino remoto (ADR-56) é da Plataforma. |
 | `participa_do_canal_da_equipe(tx, pessoa, loja, *, relacoes)` | Derivada dos crachás; bot não participa. |
 | `validar_template_da_equipe`, `validar_modelo_da_equipe` | Reprovam campo pessoal, sensível ou sem classe no template do canal da equipe (ADR-74). |
 
 ## Derivados, nunca gravados (ADR-47)
 
-Crachá da agência vem como `RelacaoDaAgencia` (vigente, do plano de controle) e é calculado na
+Crachá da agência vem como `RelacaoDaAgencia` (com `pessoa_id`; relação de outra pessoa é ignorada; bot só em loja e titular só na conta, como o CHECK; vigente, do plano de controle) e é calculado na
 consulta; revogada ou vencida não gera crachá, e titular nunca é derivado. A tabela não tem papel
 `agencia` (CHECK) nem coluna de participação no canal.
 
@@ -58,3 +58,8 @@ Todas as colunas são classe `interna`; RLS forçada com a política por conta.
 ## Limites desta tarefa
 
 Sem API de agência, heranças administrativas completas nem revogação remota (Plataforma).
+
+## Pendências registradas (revisão de segurança, sem implementar)
+
+B2 a B6 e a observação das ADR-39 e ADR-60 (exportação e exclusão da conta) ficam como pendências
+do revisor-seguranca, sem código nesta tarefa; o detalhe está no bloco de passagem do PR.

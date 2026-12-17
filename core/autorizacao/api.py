@@ -48,6 +48,7 @@ __all__ = [
     "Acao",
     "Campo",
     "Cracha",
+    "Decisao",
     "Escopo",
     "EscopoInvalido",
     "Nivel",
@@ -55,6 +56,7 @@ __all__ = [
     "RelacaoDaAgencia",
     "TemplateDaEquipeReprovado",
     "TipoDeEscopo",
+    "UltimoTitular",
     "acessar",
     "conceder_cracha",
     "contexto_do_bot",
@@ -82,14 +84,23 @@ def _crachas(
     tx: Connection, pessoa_id: uuid.UUID, relacoes: Iterable[RelacaoDaAgencia]
 ) -> list[Cracha]:
     return repositorio.crachas_vigentes(tx, pessoa_id) + crachas_da_agencia(
-        relacoes, datetime.now(UTC)
+        relacoes, datetime.now(UTC), pessoa_id
     )
 
 
 def _nivel(
-    crachas: Sequence[Cracha], acao: Acao, alvo: Escopo, hierarquia: Hierarquia | None
+    crachas: Sequence[Cracha],
+    acao: Acao,
+    alvo: Escopo,
+    hierarquia: Hierarquia | None,
+    *,
+    so_papel: Papel | None = None,
 ) -> Nivel:
-    niveis = [nivel_do_papel(c.papel, acao) for c in crachas if cobre(c.escopo, alvo, hierarquia)]
+    niveis = [
+        nivel_do_papel(c.papel, acao)
+        for c in crachas
+        if (so_papel is None or c.papel is so_papel) and cobre(c.escopo, alvo, hierarquia)
+    ]
     return max(niveis, default=Nivel.NENHUM)
 
 
@@ -153,6 +164,16 @@ def escopos_visiveis(
     return frozenset(visiveis)
 
 
+@dataclass(frozen=True)
+class Decisao:
+    """Resultado de `acessar`. Não é booleano: use `.permitido`, para não ignorar a recusa."""
+
+    permitido: bool
+
+    def __bool__(self) -> bool:
+        raise TypeError("use .permitido: o resultado de acessar não é booleano")
+
+
 def acessar(
     tx: Connection,
     pessoa_id: uuid.UUID,
@@ -162,12 +183,14 @@ def acessar(
     objeto_id: uuid.UUID | None = None,
     nivel: Nivel = Nivel.COMPLETO,
     relacoes: Iterable[RelacaoDaAgencia] = (),
-) -> bool:
+) -> Decisao:
     """Decide como `pode` e, se o acesso é sensível, grava a auditoria na mesma transação.
 
     A auditoria guarda quem, o quê, onde, o id do objeto e o resultado, nunca o dado, e registra
-    também a recusa. Devolve o resultado em vez de levantar: levantar desfaria a auditoria junto
-    com a transação. Precisa de transação de escrita.
+    também a recusa. Devolve `Decisao` em vez de levantar: levantar desfaria a auditoria junto
+    com a transação. Na recusa, o ponto de entrada deve confirmar a transação (para a auditoria
+    da recusa ficar) antes de responder 403; ignorar o retorno é erro, e `Decisao` não vira
+    booleano. Precisa de transação de escrita.
     """
     acao = Acao(acao)
     pedido = Nivel(nivel)
@@ -175,7 +198,7 @@ def acessar(
     permitido = pedido is not Nivel.NENHUM and concedido >= pedido
     if exige_auditoria(acao, pedido):
         repositorio.inserir_auditoria(tx, pessoa_id, acao.value, alvo, objeto_id, permitido)
-    return permitido
+    return Decisao(permitido)
 
 
 def participa_do_canal_da_equipe(
@@ -217,7 +240,13 @@ def conceder_cracha(
         raise PermissionError("titular não é delegável")
     if not pode(tx, concedente_id, Acao.GERIR_CRACHAS, escopo):
         raise PermissionError("sem crachá para conceder neste escopo")
-    return repositorio.inserir_cracha(tx, pessoa_id, papel, escopo)
+    novo = repositorio.inserir_cracha(tx, pessoa_id, papel, escopo)
+    repositorio.inserir_auditoria(tx, concedente_id, Acao.GERIR_CRACHAS.value, escopo, novo, True)
+    return novo
+
+
+class UltimoTitular(PermissionError):
+    """A revogação deixaria a conta sem titular vigente."""
 
 
 def revogar_cracha(tx: Connection, concedente_id: uuid.UUID, cracha_id: uuid.UUID) -> bool:
@@ -227,7 +256,14 @@ def revogar_cracha(tx: Connection, concedente_id: uuid.UUID, cracha_id: uuid.UUI
     """
     if not pode(tx, concedente_id, Acao.GERIR_CRACHAS, Escopo.conta()):
         raise PermissionError("só o titular revoga crachás")
-    return repositorio.revogar_cracha(tx, cracha_id)
+    if repositorio.e_titular_vigente(tx, cracha_id) and repositorio.titulares_vigentes(tx) <= 1:
+        raise UltimoTitular("a conta não pode ficar sem titular")
+    revogado = repositorio.revogar_cracha(tx, cracha_id)
+    if revogado:
+        repositorio.inserir_auditoria(
+            tx, concedente_id, Acao.GERIR_CRACHAS.value, Escopo.conta(), cracha_id, True
+        )
+    return revogado
 
 
 @dataclass(frozen=True)
@@ -252,9 +288,14 @@ def contexto_do_bot(
     que o modelo não pode ver nunca chega a ele.
     """
     alvo = Escopo.loja(loja_id)
+    hierarquia = _hierarquia(tx, alvo)
     saida: dict[Acao, dict[str, object]] = {}
+    if hierarquia is None:
+        return saida
+    crachas = repositorio.crachas_vigentes(tx, bot_id)
     for acao, campos in candidatos.items():
-        nivel = nivel_concedido(tx, bot_id, Acao(acao), alvo)
+        # Só crachá de bot conta: gerente ou titular da mesma identidade não amplia o modelo.
+        nivel = _nivel(crachas, Acao(acao), alvo, hierarquia, so_papel=Papel.BOT)
         if nivel is Nivel.NENHUM:
             continue
         if nivel is Nivel.AGREGADO:
