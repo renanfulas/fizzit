@@ -52,6 +52,12 @@ mudanças; não edita.
 - No Chatwoot a leitura é pela conversa (`ConversaNoCanal`), nunca por busca global, telefone,
   `wa_id` ou conteúdo. A conversa vem de `MensagemRecebida.conversa`, vai no `Envio` e a consulta
   usa a do envio registrado; sem ela a resposta é `indeterminado`.
-- Falha, truncamento, marcador repetido ou sobrescrito: `indeterminado`. `nao_efetivado` só com
-  leitura completa, e a outbox só o aceita depois da carência. O conector roda
-  `casos_de_contrato` com `conversa`, `provocar_duplicata` e `provocar_marcador_sobrescrito`.
+- Conversa de outro canal ou conta: `ValidationError` na construção. Conversa de outra inbox ou
+  inexistente, falha, truncamento, marcador repetido ou sobrescrito: `indeterminado`. Conversa
+  errada da mesma inbox o conector não detecta: é garantia de quem monta a consulta.
+  `nao_efetivado` só com leitura completa, e a outbox só o aceita depois da carência.
+- O transporte confere, antes do POST, que a conversa é do contato e da inbox do canal
+  (`RecusadoPeloProvedor` definitivo; falha na conferência, não definitivo).
+- O conector roda os casos de reconciliação com `conversa`, `provocar_duplicata`,
+  `provocar_marcador_sobrescrito`, `provocar_nova_conversa` e `conversas_de_outra_inbox`, e os de
+  canal com `conversa`, `outra_conversa` e `conversas_alheias`.
