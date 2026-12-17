@@ -46,3 +46,12 @@ mudanças; não edita.
   `zoneinfo` (lê a base de fusos) e `codecs`/`bytes.decode` com codificação não embutida
   (importa `encodings.<nome>`) leem disco na primeira chamada; carregue no import do conector.
 - Do erro do interpretador, loga-se só `resumo_para_log(erro)` (tipo e campo), nunca `str(erro)`.
+
+## Reconciliação de envio (`contracts.reconciliacao`, ADR-96, ADR-108)
+
+- No Chatwoot a leitura é pela conversa (`ConversaNoCanal`), nunca por busca global, telefone,
+  `wa_id` ou conteúdo. A conversa vem de `MensagemRecebida.conversa`, vai no `Envio` e a consulta
+  usa a do envio registrado; sem ela a resposta é `indeterminado`.
+- Falha, truncamento, marcador repetido ou sobrescrito: `indeterminado`. `nao_efetivado` só com
+  leitura completa, e a outbox só o aceita depois da carência. O conector roda
+  `casos_de_contrato` com `conversa`, `provocar_duplicata` e `provocar_marcador_sobrescrito`.
