@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from contracts import interpretacao
 from contracts.canal import (
@@ -20,8 +20,10 @@ from contracts.canal import (
     Escolha,
     ForaDaJanela,
     IdDaConversa,
+    IdentidadeNoCanal,
     ModoDeEnvio,
     NomeDeTemplate,
+    Opcao,
     PoliticaDeEnvio,
     Recibo,
     Template,
@@ -318,3 +320,53 @@ def test_conversa_de_outro_canal_no_envio_e_recusada() -> None:
                 | {"canal": exemplos.CANAL | {"tenant_id": "empresa-bbbb"}}
             }
         )
+
+
+TELEFONE_FICTICIO = "+15555550142"  # NANP 555-0100 a 555-0199, faixa reservada para ficção
+
+
+@pytest.mark.parametrize(
+    ("modelo", "dados"),
+    [
+        (Envio, exemplos.ENVIO_TEXTO | {"conversa": exemplos.CONVERSA | {"id": TELEFONE_FICTICIO}}),
+        (
+            Envio,
+            exemplos.ENVIO_TEXTO
+            | {"conversa": exemplos.CONVERSA | {"telefone": TELEFONE_FICTICIO}},
+        ),
+        (Envio, exemplos.ENVIO_TEXTO | {"telefone": TELEFONE_FICTICIO}),
+        (
+            Envio,
+            exemplos.ENVIO_TEXTO
+            | {"conteudo": {"tipo": "texto", "corpo": "x", "extra": TELEFONE_FICTICIO}},
+        ),
+        (IdentidadeNoCanal, exemplos.CONTATO | {"extra": TELEFONE_FICTICIO}),
+        (ConversaNoCanal, exemplos.CONVERSA | {"id": TELEFONE_FICTICIO}),
+        (Recibo, exemplos.RECIBO | {"status": TELEFONE_FICTICIO}),
+        (Opcao, {"id": "a", "rotulo": "A", "extra": TELEFONE_FICTICIO}),
+        (PoliticaDeEnvio, {"janela_segundos": TELEFONE_FICTICIO}),
+        (CapacidadesDoCanal, exemplos.CAPACIDADES_WHATSAPP | {"max_botoes": TELEFONE_FICTICIO}),
+        (DescricaoDoCanal, exemplos.DESCRICAO | {"extra": TELEFONE_FICTICIO}),
+    ],
+    ids=[
+        "envio_conversa_telefone",
+        "envio_conversa_extra",
+        "envio_extra",
+        "envio_conteudo",
+        "identidade",
+        "conversa",
+        "recibo",
+        "opcao",
+        "politica",
+        "capacidades",
+        "descricao",
+    ],
+)
+def test_erro_de_validacao_do_canal_nao_repete_a_entrada(
+    modelo: type[BaseModel], dados: dict[str, Any]
+) -> None:
+    """R4 da revisão: ``hide_input_in_errors`` em todos os modelos do canal."""
+    with pytest.raises(ValidationError) as erro:
+        modelo.model_validate(dados)
+    texto = str(erro.value) + repr(erro.value)
+    assert "5555550142" not in texto

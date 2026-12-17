@@ -32,6 +32,7 @@ from contracts.canal import (
     ChannelTransport,
     ChaveDeIdempotenciaReutilizada,
     ConteudoNaoSuportado,
+    ConversaNoCanal,
     DeliveryStatus,
     DescricaoDoCanal,
     Envio,
@@ -55,6 +56,26 @@ from contracts.midia import MidiaRef, TipoDeMidia
 
 _ESPACO_DOS_IDS = uuid.UUID("5d2c8f0a-7b1e-4c3d-9a6f-2e4b6c8d0f1a")
 INSTANTE_PADRAO = datetime(2027, 1, 4, 12, 0, tzinfo=UTC)
+
+CONTATO_FICTICIO = "contato-ficticio-0001"
+CONVERSA_FICTICIA = "conversa-0001"
+"""Conversa do contato fictício que o fake conhece de saída (ADR-108)."""
+OUTRA_CONVERSA_FICTICIA = "conversa-0002"
+"""Segunda conversa do mesmo contato fictício, para os casos de impressão com conversa."""
+CONVERSA_DE_OUTRO_CONTATO = "conversa-0003"
+"""Conversa da mesma inbox, de outro contato: o envio para o contato fictício nela é recusado."""
+CONVERSA_DE_OUTRA_INBOX = "conversa-alheia-0001"
+"""Conversa que o fake não conhece (outra inbox ou inexistente)."""
+CONVERSAS_ALHEIAS = (CONVERSA_DE_OUTRO_CONTATO, CONVERSA_DE_OUTRA_INBOX)
+
+
+def conversas_ficticias() -> dict[str, str]:
+    """Conversas que o "provedor" do fake conhece, com o contato de cada uma."""
+    return {
+        CONVERSA_FICTICIA: CONTATO_FICTICIO,
+        OUTRA_CONVERSA_FICTICIA: CONTATO_FICTICIO,
+        CONVERSA_DE_OUTRO_CONTATO: "contato-ficticio-0002",
+    }
 
 
 def capacidades_completas() -> CapacidadesDoCanal:
@@ -117,9 +138,14 @@ class TransporteFalso:
     - ``relogio`` dá o instante atual com fuso (padrão: um instante fixo, para testes estáveis).
     - ``enviadas`` lista o que chegou ao "provedor", inclusive duplicatas depois de
       ``ResultadoDesconhecido`` com ``saiu_mesmo_assim=True``.
+    - ``conversas`` são as conversas da inbox deste canal no "provedor", com o contato de cada
+      uma (padrão: ``conversas_ficticias()``). Envio com ``conversa`` fora delas, ou de outro
+      contato, é ``RecusadoPeloProvedor(definitivo=True)`` sem sair (item 7 do contrato).
+      ``nova_conversa`` abre outra, mais recente, para um contato.
     """
 
     descricao: DescricaoDoCanal = field(default_factory=descricao_ficticia)
+    conversas: dict[str, str] = field(default_factory=conversas_ficticias)
     relogio: Callable[[], datetime] = lambda: INSTANTE_PADRAO
     enviadas: list[MensagemEnviada] = field(default_factory=list)
     _recibos: dict[str, tuple[str, Recibo]] = field(default_factory=dict)
@@ -133,6 +159,8 @@ class TransporteFalso:
     def enviar(self, envio: Envio) -> Recibo:
         if envio.destinatario.canal != self.descricao.canal:
             raise CanalDivergente("destinatário de outro canal ou conta")
+        if envio.conversa is not None and envio.conversa.canal != self.descricao.canal:
+            raise CanalDivergente("conversa de outro canal ou conta")
         anterior = self._recibos.get(envio.chave_idempotencia)
         if anterior is not None:
             impressao_anterior, recibo = anterior
@@ -141,6 +169,7 @@ class TransporteFalso:
             return recibo
         agora = self.relogio()
         self.descricao.capacidades.conferir_envio(envio, agora)
+        self._conferir_conversa(envio)
         id_externo = self._novo_id_externo()
         if self._falhas:
             falha = self._falhas.pop(0)
@@ -158,6 +187,24 @@ class TransporteFalso:
         self._recibos[envio.chave_idempotencia] = (self._impressao(envio), recibo)
         self._por_id_externo[id_externo] = envio.chave_idempotencia
         return recibo
+
+    def nova_conversa(self, id_no_canal: str = CONTATO_FICTICIO) -> str:
+        """Abre no "provedor" uma conversa nova, a mais recente, do contato. Devolve o id."""
+        id_conversa = f"conversa-nova-{len(self.conversas) + 1:04d}"
+        self.conversas[id_conversa] = id_no_canal
+        return id_conversa
+
+    def conversa_atual(self, id_no_canal: str) -> str | None:
+        """A conversa mais recente do contato, ou ``None`` (só para imitar conector errado)."""
+        do_contato = [c for c, contato in self.conversas.items() if contato == id_no_canal]
+        return do_contato[-1] if do_contato else None
+
+    def _conferir_conversa(self, envio: Envio) -> None:
+        conversa = envio.conversa
+        if conversa is None:
+            return
+        if self.conversas.get(conversa.id) != envio.destinatario.id_no_canal:
+            raise RecusadoPeloProvedor("conversa-alheia", definitivo=True)
 
     def programar_falha(self, erro: ErroDeCanal, *, saiu_mesmo_assim: bool = False) -> None:
         """O próximo envio que passar das conferências falha com ``erro``.
@@ -205,6 +252,8 @@ class TransporteFalso:
 # ---------------------------------------------------------------------------------------------
 
 CASO_DEPOIS_DA_RECUSA = "repete o envio depois de recusa transitória"
+CASO_CHAVE_EM_OUTRA_CONVERSA = "mesma chave em outra conversa é reutilização"
+CASO_CONVERSA_ALHEIA = "recusa conversa que não é do contato"
 
 
 class CasosDeNovaTentativaNaoExercitados(UserWarning):
@@ -237,8 +286,21 @@ def casos_de_contrato(
     id_no_canal: str = "contato-ficticio-0001",
     relogio: Callable[[], datetime] = lambda: datetime.now(UTC),
     provocar_recusa_transitoria: Callable[[Any], None] | None = None,
+    *,
+    conversa: str | None = None,
+    outra_conversa: str | None = None,
+    conversas_alheias: tuple[str, ...] = (),
 ) -> list[CasoDeContrato]:
     """Verificações do ``ChannelTransport`` v1 que valem para qualquer implementação.
+
+    Conversa do provedor (ADR-108, item 7 de ``enviar``), para o transporte que envia numa
+    conversa (Chatwoot), que precisa passar os três; sem eles a lista é a de antes:
+
+    - ``conversa`` e ``outra_conversa``: duas conversas do contato ``id_no_canal`` na inbox do
+      canal. Entra "mesma chave em outra conversa é reutilização": a conversa entra na impressão.
+    - ``conversas_alheias``: conversas que existem, mas não são do contato nesta inbox (de outro
+      contato, de outra inbox) ou não existem. Entra "recusa conversa que não é do contato":
+      ``RecusadoPeloProvedor`` definitivo antes do POST.
 
     ``id_no_canal`` é o contato fictício que a implementação aceita (no conector real, o do
     cassete). ``relogio`` precisa andar junto com o da implementação; o padrão é o relógio real,
@@ -451,6 +513,65 @@ def casos_de_contrato(
     def verificar_canal(saida: Any) -> None:
         _exigir(isinstance(saida, CanalDivergente), f"esperava CanalDivergente, veio {saida!r}")
 
+    def na_conversa(impl: ChannelTransport, e: Envio, id_conversa: str | None) -> Envio:
+        canal = impl.descrever().canal
+        alvo = None if id_conversa is None else ConversaNoCanal(canal=canal, id=id_conversa)
+        return e.model_copy(update={"conversa": alvo})
+
+    def chave_em_outra_conversa(
+        primeira: str, segunda: str
+    ) -> Callable[[ChannelTransport], tuple[Any, ...]]:
+        def executar_caso(impl: ChannelTransport) -> tuple[Any, ...]:
+            def executar(fazer: Callable[[int], Envio]) -> tuple[Any, ...]:
+                e = fazer(1)
+                um = na_conversa(impl, e, primeira)
+                dois = na_conversa(impl, e, segunda)
+                sem = na_conversa(impl, e, None)
+                return (
+                    _tentar(lambda: impl.enviar(um)),
+                    _tentar(lambda: impl.enviar(dois)),
+                    _tentar(lambda: impl.enviar(sem)),
+                    _tentar(lambda: impl.enviar(um)),
+                )
+
+            return com_alternativa(impl, "caso-conversa-1", executar)
+
+        return executar_caso
+
+    def verificar_chave_em_outra_conversa(resultado: tuple[Any, ...]) -> None:
+        primeiro, outra, sem, repetido = resultado
+        exigir_exercitado(primeiro)
+        _exigir(isinstance(primeiro, Recibo), f"esperava recibo, veio {primeiro!r}")
+        for saida in (outra, sem):
+            _exigir(
+                isinstance(saida, ChaveDeIdempotenciaReutilizada),
+                f"mesma chave em outra conversa: esperava ChaveDeIdempotenciaReutilizada, "
+                f"veio {saida!r}",
+            )
+        _exigir(repetido == primeiro, "repetição na mesma conversa devolveu outro recibo")
+
+    def conversa_alheia(alheias: tuple[str, ...]) -> Callable[[ChannelTransport], list[Any]]:
+        def executar_caso(impl: ChannelTransport) -> list[Any]:
+            saidas: list[Any] = []
+            for indice, alheia in enumerate(alheias, start=1):
+
+                def executar(fazer: Callable[[int], Envio], alvo: str = alheia) -> tuple[Any, ...]:
+                    e = na_conversa(impl, fazer(1), alvo)
+                    return (_tentar(lambda: impl.enviar(e)),)
+
+                saidas.append(com_alternativa(impl, f"caso-alheia-{indice}", executar)[0])
+            return saidas
+
+        return executar_caso
+
+    def verificar_conversa_alheia(saidas: list[Any]) -> None:
+        for saida in saidas:
+            exigir_exercitado(saida)
+            _exigir(
+                isinstance(saida, RecusadoPeloProvedor) and saida.definitivo,
+                f"conversa que não é do contato: esperava recusa definitiva, veio {saida!r}",
+            )
+
     def descricao(impl: ChannelTransport) -> tuple[DescricaoDoCanal, DescricaoDoCanal]:
         return impl.descrever(), impl.descrever()
 
@@ -475,6 +596,23 @@ def casos_de_contrato(
         CasoDeContrato("texto proativo segue a política", proativo, _verificar_fora_da_janela),
         CasoDeContrato("recusa destinatário de outro canal", outro_canal, verificar_canal),
     ]
+
+    if conversa is not None and outra_conversa is not None:
+        casos.append(
+            CasoDeContrato(
+                CASO_CHAVE_EM_OUTRA_CONVERSA,
+                chave_em_outra_conversa(conversa, outra_conversa),
+                verificar_chave_em_outra_conversa,
+            )
+        )
+    if conversas_alheias:
+        casos.append(
+            CasoDeContrato(
+                CASO_CONVERSA_ALHEIA,
+                conversa_alheia(conversas_alheias),
+                verificar_conversa_alheia,
+            )
+        )
 
     if provocar_recusa_transitoria is not None:
         casos.append(
