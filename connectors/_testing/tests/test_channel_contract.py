@@ -7,8 +7,9 @@ from dataclasses import dataclass
 import pytest
 
 from connectors._testing import verificar_contrato
-from contracts.canal import Envio, Recibo
+from contracts.canal import Envio, Recibo, RecusadoPeloProvedor
 from contracts.fakes.canal import (
+    CASO_DEPOIS_DA_RECUSA,
     INSTANTE_PADRAO,
     CasoDeContrato,
     TransporteFalso,
@@ -17,7 +18,16 @@ from contracts.fakes.canal import (
 
 
 def _casos_do_canal() -> list[CasoDeContrato]:
-    return casos_de_contrato(relogio=lambda: INSTANTE_PADRAO)
+    return casos_de_contrato(
+        relogio=lambda: INSTANTE_PADRAO,
+        provocar_recusa_transitoria=lambda impl: impl.programar_falha(
+            RecusadoPeloProvedor("429", definitivo=False)
+        ),
+    )
+
+
+def test_casos_de_contrato_exercitam_recusa_transitoria() -> None:
+    assert any(caso.nome == CASO_DEPOIS_DA_RECUSA for caso in _casos_do_canal())
 
 
 def test_casos_de_contrato_passam_no_transporte_falso() -> None:

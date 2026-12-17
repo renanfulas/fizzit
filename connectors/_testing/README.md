@@ -159,7 +159,8 @@ O contrato de cada integração fornece seus `VerificacaoContrato` (operação +
 passa a mesma lista a `verificar_contrato(factory, casos)` para o fake e para cada implementação.
 Assim, a implementação quebrada falha pelo mesmo critério. O contrato ChannelTransport v1 já está
 publicado em contracts/canal.py; contracts/fakes/canal.py fornece TransporteFalso e
-casos_de_contrato(). O teste test_channel_contract.py aplica esses casos ao fake pelo kit e prova
-que uma implementação que ignora a janela de envio falha na mesma suíte. A pasta contracts não
+casos_de_contrato(). O teste test_channel_contract.py passa o gancho
+`provocar_recusa_transitoria` para exercitar `CASO_DEPOIS_DA_RECUSA` sem rede, além de provar que
+uma implementação que ignora a janela de envio falha na mesma suíte. A pasta contracts não
 importa o kit: conectores podem passar casos_de_contrato() ao mesmo verificador em seus próprios
 testes, usando uma factory da implementação e sem rede.
