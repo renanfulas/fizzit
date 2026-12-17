@@ -296,3 +296,19 @@ def test_canal_sem_janela_envia_proativo() -> None:
 
 def test_descricao_do_fake_bate_com_o_exemplo() -> None:
     assert descricao_ficticia() == DescricaoDoCanal.model_validate(exemplos.DESCRICAO)
+
+
+def test_mesma_chave_em_outra_conversa_e_reutilizacao() -> None:
+    """ADR-108: a conversa entra na impressão; a repetição é na mesma conversa (item 7)."""
+    fake = TransporteFalso()
+    envio = Envio.model_validate(exemplos.ENVIO_NA_CONVERSA)
+    recibo = fake.enviar(envio)
+    assert fake.enviar(envio) == recibo
+    outra = exemplos.CONVERSA | {"id": "4218"}
+    with pytest.raises(ChaveDeIdempotenciaReutilizada):
+        fake.enviar(Envio.model_validate(exemplos.ENVIO_NA_CONVERSA | {"conversa": outra}))
+    sem_conversa = {k: v for k, v in exemplos.ENVIO_NA_CONVERSA.items() if k != "conversa"}
+    with pytest.raises(ChaveDeIdempotenciaReutilizada):
+        fake.enviar(Envio.model_validate(sem_conversa))
+    assert len(fake.enviadas) == 1
+    assert fake.enviadas[0].envio.conversa == envio.conversa

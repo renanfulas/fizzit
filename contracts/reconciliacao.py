@@ -27,6 +27,13 @@ Regras do v1:
   da mensagem: hash de texto curto se reverte por dicionário e casar por conteúdo confundiria duas
   mensagens iguais legítimas ("ok"), devolvendo ``efetivado`` falso.
 - Log: os modelos usam ``hide_input_in_errors``; o ``ValidationError`` não repete o valor recebido.
+
+Conversa (ADR-108, issue #125): o Chatwoot só lista mensagens dentro de uma conversa, e a busca
+global por marcador não existe (a lista de conversas filtra ``source_id`` do contato, não da
+mensagem, e o ``q`` busca por conteúdo). Por isso a consulta leva, opcional e compatível com o v1,
+a ``conversa`` do envio (``ConversaNoCanal``): a mesma do ``Envio.conversa`` registrado, que veio
+de ``MensagemRecebida.conversa`` pelo core e pelo ``bootstrap/``. Sem ela, o conector que só lê
+por conversa responde ``indeterminado``, nunca ``nao_efetivado``.
 """
 
 from __future__ import annotations
@@ -37,7 +44,7 @@ from typing import Annotated, Protocol, Self, runtime_checkable
 
 from pydantic import AfterValidator, ConfigDict, model_validator
 
-from contracts.canal import CanalRef
+from contracts.canal import CanalRef, ConversaNoCanal
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import IdExterno, IdOpaco, TenantId
 from contracts.modelo import ModeloImutavel
@@ -110,6 +117,12 @@ class ConsultaDeReconciliacao(ModeloImutavel):
     - ``classe_do_efeito``: classe do item da outbox (ADR-58).
     - ``id_externo``: id que o provedor deu à mensagem, quando quem chama já o conhece (por
       exemplo de um aviso de status); ``None`` no caso comum do timeout.
+    - ``conversa``: a conversa do provedor em que o envio foi criado (ADR-108), exatamente a do
+      ``Envio.conversa`` registrado; ``None`` se o envio não tinha. Conversa de outro canal que
+      ``canal`` levanta ``ValidationError``. Opcional e compatível com o v1. Quem chama nunca a
+      troca pela conversa atual do contato nem a deduz do destinatário: ler outra conversa da
+      mesma inbox não acha a mensagem, e o conector não tem como perceber o erro (daria
+      ``nao_efetivado`` falso e duplicaria a mensagem).
 
     Imutável, sem campos extras, comparável por valor; ``model_copy`` e ``model_construct``
     revalidam.
@@ -123,11 +136,14 @@ class ConsultaDeReconciliacao(ModeloImutavel):
     destinatario: Annotated[IdDoDestinatario, classe(ClasseDeDado.INTERNA)]
     classe_do_efeito: Annotated[ClasseDoEfeito, classe(ClasseDeDado.INTERNA)]
     id_externo: Annotated[IdExterno | None, classe(ClasseDeDado.INTERNA)] = None
+    conversa: Annotated[ConversaNoCanal | None, classe(ClasseDeDado.INTERNA)] = None
 
     @model_validator(mode="after")
     def _canal_da_conta(self) -> Self:
         if self.canal.tenant_id != self.tenant_id:
             raise ValueError("canal pertence a outra conta")
+        if self.conversa is not None and self.conversa.canal != self.canal:
+            raise ValueError("conversa de outro canal")
         return self
 
 
@@ -195,11 +211,33 @@ class ReconciliadorDeEnvio(Protocol):
            ``nao_efetivado``.
         4. ``nao_efetivado`` só quando o mecanismo de consulta foi ensaiado (ADR-96, condição 1),
            a leitura foi completa e a tentativa original não pode mais produzir efeito no
-           provedor. Na dúvida, ``indeterminado``.
+           provedor. Na dúvida, ``indeterminado``. O tempo se divide assim (ADR-108): o conector
+           registra no README o atraso máximo com que o provedor ainda pode aplicar um pedido
+           já recebido (tempo-limite do servidor, fila interna), e a outbox só aceita
+           ``nao_efetivado`` depois da carência (``core/efeitos``), que o ``bootstrap/``
+           configura acima do tempo-limite total do transporte mais esse atraso e a margem de
+           relógio; antes dela, ``nao_efetivado`` vale como ``indeterminado``.
         5. Falha de leitura (tempo esgotado, erro do provedor, limite de taxa, credencial,
            resposta ilegível ou ambígua) devolve ``indeterminado``, nunca exceção que alguém
            possa tratar como ``nao_efetivado``.
         6. Nada da resposta lida do provedor (conteúdo, contato) sai do conector nem vai para
            log; a mensagem de erro nunca inclui destinatário nem conteúdo.
+        7. Provedor que só lista mensagens por conversa (o Chatwoot, ADR-108) lê só
+           ``consulta.conversa``, sem telefone, ``wa_id``, conteúdo nem busca global:
+           a. ``conversa`` ``None``: ``indeterminado``, sem ler nada.
+           b. Conversa que o provedor diz não existir, não ser da inbox deste canal ou não ser
+              acessível: ``indeterminado``.
+           c. Percorre todas as páginas, da mais recente até a primeira mensagem da conversa;
+              página que falha, cursor que não avança ou repete, lista que muda durante a
+              leitura sem fechar ou limite de páginas atingido é leitura truncada:
+              ``indeterminado``.
+           d. Exatamente uma mensagem com o marcador desta chave: ``efetivado`` com o id dela;
+              duas ou mais: ``indeterminado`` (duplicata, que quem chama alerta).
+           e. Mensagem de saída criada pela própria integração (mesmo remetente técnico) sem
+              marcador legível, por exemplo com o ``source_id`` sobrescrito pelo id da Meta
+              (ADR-98), torna a leitura ``indeterminado``: a mensagem desta tentativa pode ser
+              ela. O valor sobrescrito é dado pessoal e não sai do conector.
+           f. Só com a leitura completa (c), nenhuma mensagem com o marcador e nenhuma do caso
+              (e), ``nao_efetivado``, sujeito ainda ao item 4.
         """
         ...

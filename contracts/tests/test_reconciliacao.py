@@ -8,7 +8,7 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from contracts import canal, reconciliacao
-from contracts.canal import CanalRef, ChannelTransport
+from contracts.canal import CanalRef, ChannelTransport, ConversaNoCanal
 from contracts.classificacao import CHAVE_JSON_SCHEMA, ClasseDeDado, classe_do_campo
 from contracts.examples import reconciliacao as exemplos
 from contracts.reconciliacao import (
@@ -59,7 +59,42 @@ def test_consulta_nao_tem_campo_de_conteudo_nem_de_contato() -> None:
         "destinatario",
         "classe_do_efeito",
         "id_externo",
+        "conversa",
     }
+
+
+def test_conversa_tem_so_canal_e_id_internos() -> None:
+    """ADR-108: a referência da conversa não traz contato, telefone, ``wa_id`` nem conteúdo."""
+    assert set(ConversaNoCanal.model_fields) == {"canal", "id"}
+    for nome in ConversaNoCanal.model_fields:
+        assert classe_do_campo(ConversaNoCanal, nome) is ClasseDeDado.INTERNA
+    assert classe_do_campo(ConsultaDeReconciliacao, "conversa") is ClasseDeDado.INTERNA
+    propriedades = ConsultaDeReconciliacao.model_json_schema()["properties"]
+    assert propriedades["conversa"][CHAVE_JSON_SCHEMA] == "interna"
+
+
+def test_conversa_e_opcional_e_compativel_com_v1() -> None:
+    """Consulta do v1 sem conversa continua válida e igual; o campo novo vale ``None``."""
+    sem = ConsultaDeReconciliacao.model_validate(exemplos.CONSULTA_SEM_CONVERSA)
+    assert sem.conversa is None
+    com = ConsultaDeReconciliacao.model_validate(exemplos.CONSULTA_COM_CONVERSA)
+    assert com.conversa == ConversaNoCanal.model_validate(exemplos.CONVERSA)
+    assert com.conversa.canal == com.canal
+    assert com != sem
+
+
+def test_conversa_sobrevive_ao_registro_e_ao_reinicio() -> None:
+    """A outbox grava e relê a consulta (ou o envio) em JSON: a conversa volta igual."""
+    consulta = ConsultaDeReconciliacao.model_validate(exemplos.CONSULTA_COM_CONVERSA)
+    relida = ConsultaDeReconciliacao.model_validate_json(consulta.model_dump_json())
+    assert relida == consulta
+    assert relida.conversa is not None
+    assert relida.conversa.id == "4217"
+
+
+def test_resultado_de_duplicata_ou_marcador_sobrescrito_e_indeterminado() -> None:
+    resultado = ResultadoDaReconciliacao.model_validate(exemplos.DUPLICATA_OU_MARCADOR_SOBRESCRITO)
+    assert resultado.situacao is SituacaoDoEnvio.INDETERMINADO
 
 
 def test_classe_aparece_no_json_schema() -> None:
@@ -146,8 +181,17 @@ def test_destinatario_opaco_aceito(destinatario: str) -> None:
         (ConsultaDeReconciliacao, exemplos.CONSULTA | {"chave_idempotencia": "x y-segredo"}),
         (ConsultaDeReconciliacao, exemplos.CONSULTA | {"destinatario": "00000000000"}),
         (ResultadoDaReconciliacao, {"situacao": "talvez-segredo"}),
+        (
+            ConsultaDeReconciliacao,
+            exemplos.CONSULTA | {"conversa": exemplos.CONVERSA | {"id": "00000000000"}},
+        ),
+        (
+            ConsultaDeReconciliacao,
+            exemplos.CONSULTA
+            | {"conversa": exemplos.CONVERSA | {"canal": exemplos.CANAL | {"id": "segredo"}}},
+        ),
     ],
-    ids=["chave", "destinatario", "situacao"],
+    ids=["chave", "destinatario", "situacao", "conversa", "canal_da_conversa"],
 )
 def test_erro_de_validacao_nao_repete_a_entrada(
     modelo: type[BaseModel], valores: dict[str, Any]
@@ -168,6 +212,9 @@ def test_modelos_sao_imutaveis_e_revalidam() -> None:
         consulta.model_copy(update={"tenant_id": "empresa-bbbb"})
     with pytest.raises(ValidationError):
         consulta.model_copy(update={"destinatario": "0000000000000"})
+    alheia = ConversaNoCanal(canal=CanalRef(tenant_id="empresa-aaaa", id="canal-0002"), id="4217")
+    with pytest.raises(ValidationError):
+        consulta.model_copy(update={"conversa": alheia})
     resultado = ResultadoDaReconciliacao.indeterminado()
     with pytest.raises(ValidationError):
         resultado.model_copy(update={"situacao": SituacaoDoEnvio.EFETIVADO})

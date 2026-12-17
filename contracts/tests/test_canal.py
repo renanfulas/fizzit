@@ -6,17 +6,20 @@ from typing import Any
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
+from contracts import interpretacao
 from contracts.canal import (
     CanalRef,
     CapacidadesDoCanal,
     ChannelTransport,
     Conteudo,
     ConteudoNaoSuportado,
+    ConversaNoCanal,
     DeliveryStatus,
     DescricaoDoCanal,
     Envio,
     Escolha,
     ForaDaJanela,
+    IdDaConversa,
     ModoDeEnvio,
     NomeDeTemplate,
     PoliticaDeEnvio,
@@ -262,3 +265,56 @@ def test_nome_do_template_aceita_tudo_que_o_id_opaco_aceitava() -> None:
 def test_nome_de_template_recusa_caminho_e_url_absoluta(nome: str) -> None:
     with pytest.raises(ValidationError):
         TypeAdapter(NomeDeTemplate).validate_python(nome)
+
+
+# ---------------------------------------------------------------------------------------------
+# Conversa do provedor no envio (ADR-108, issue #125)
+# ---------------------------------------------------------------------------------------------
+
+
+def test_envio_na_conversa_e_valido_e_volta_igual_do_registro() -> None:
+    envio = Envio.model_validate(exemplos.ENVIO_NA_CONVERSA)
+    assert envio.conversa == ConversaNoCanal.model_validate(exemplos.CONVERSA)
+    assert Envio.model_validate_json(envio.model_dump_json()) == envio
+
+
+def test_envio_sem_conversa_continua_o_v1() -> None:
+    """Campo novo opcional: o envio do v1 continua válido e com ``conversa`` ``None``."""
+    assert Envio.model_validate(exemplos.ENVIO_TEXTO).conversa is None
+
+
+def test_conversa_do_envio_e_interna_e_nao_identifica_o_contato() -> None:
+    assert classe_do_campo(Envio, "conversa") is ClasseDeDado.INTERNA
+    assert campos_sem_classe(ConversaNoCanal) == []
+    assert all(
+        classe_do_campo(ConversaNoCanal, nome) is ClasseDeDado.INTERNA
+        for nome in ConversaNoCanal.model_fields
+    )
+
+
+@pytest.mark.parametrize("valor", ["0000000000", "+000000000000000", "00000000000"])
+def test_id_da_conversa_com_forma_de_telefone_e_recusado(valor: str) -> None:
+    with pytest.raises(ValidationError) as erro:
+        ConversaNoCanal.model_validate(exemplos.CONVERSA | {"id": valor})
+    assert valor not in str(erro.value)
+
+
+@pytest.mark.parametrize("valor", ["4217", "000000000", "conversa-0001", "0000000000000000"])
+def test_id_da_conversa_opaco_aceito(valor: str) -> None:
+    assert ConversaNoCanal.model_validate(exemplos.CONVERSA | {"id": valor}).id == valor
+
+
+def test_id_da_conversa_e_o_mesmo_tipo_da_interpretacao() -> None:
+    """``MensagemRecebida.conversa`` e ``ConversaNoCanal.id`` aceitam e recusam o mesmo valor."""
+    assert interpretacao.IdDaConversa is IdDaConversa
+
+
+def test_conversa_de_outro_canal_no_envio_e_recusada() -> None:
+    with pytest.raises(ValidationError):
+        Envio.model_validate(
+            exemplos.ENVIO_NA_CONVERSA
+            | {
+                "conversa": exemplos.CONVERSA
+                | {"canal": exemplos.CANAL | {"tenant_id": "empresa-bbbb"}}
+            }
+        )
