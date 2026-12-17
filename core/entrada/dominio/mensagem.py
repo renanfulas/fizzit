@@ -52,6 +52,7 @@ class Envelope:
     midias: tuple[str, ...]
     recebido_em: datetime
     atrasado: bool
+    traceparent: str | None = None
 
     def __repr__(self) -> str:
         return f"Envelope(id={self.id})"

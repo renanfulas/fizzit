@@ -24,7 +24,7 @@ from sqlalchemy.types import Text
 
 _COLUNAS = (
     "id, canal_id, conversa, remetente_cifrado, id_mensagem_cifrado, texto_cifrado, midias, "
-    "recebido_em, atrasado"
+    "recebido_em, atrasado, traceparent"
 )
 _PENDENTE = "consumido_em IS NULL AND ilegivel_em IS NULL"
 
@@ -45,6 +45,7 @@ class EnvelopeCifrado:
     midias: tuple[str, ...]
     recebido_em: datetime
     atrasado: bool
+    traceparent: str | None = None
 
     def __repr__(self) -> str:
         return "EnvelopeCifrado(<oculto>)"
@@ -56,8 +57,8 @@ def inserir(tx: Connection, conta: str, linha: EnvelopeCifrado) -> bool:
         text(
             "INSERT INTO core.entrada_envelope (tenant_id, id, namespace, id_evento_cifrado, "
             "id_evento_indice, canal_id, conversa, remetente_cifrado, id_mensagem_cifrado, "
-            "texto_cifrado, midias, recebido_em, atrasado) "
-            "VALUES (:t, :i, :n, :e, :ix, :c, :v, :r, :m, :x, :md, :rc, :a) "
+            "texto_cifrado, midias, recebido_em, atrasado, traceparent) "
+            "VALUES (:t, :i, :n, :e, :ix, :c, :v, :r, :m, :x, :md, :rc, :a, :tp) "
             "ON CONFLICT (tenant_id, namespace, id_evento_indice) DO NOTHING RETURNING id"
         ).bindparams(bindparam("md", type_=ARRAY(Text))),
         {
@@ -74,6 +75,7 @@ def inserir(tx: Connection, conta: str, linha: EnvelopeCifrado) -> bool:
             "md": list(linha.midias),
             "rc": linha.recebido_em,
             "a": linha.atrasado,
+            "tp": linha.traceparent,
         },
     ).scalar_one_or_none()
     return valor is not None

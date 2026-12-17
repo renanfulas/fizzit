@@ -144,6 +144,10 @@ Decisões desta tarefa:
   concluir zera. Na `tentativas`-ésima sem conclusão (turno que sempre cai na etapa 2), a conversa
   não vai mais ao worker: recua por `espera` com geração nova e alerta `tentativas_esgotadas` a
   cada recuo, até o operador chamar `rearmar`.
+- Trace (C0.7b): `reivindicar` retoma o `traceparent` do envelope mais antigo e abre
+  `conversas.fila`; `Reivindicacao.traceparent` leva o contexto à etapa 3, onde `concluir` abre
+  `conversas.turno`. Quem registra a outbox no turno usa `core.observabilidade.api.retomar_contexto`
+  com esse valor.
 - Cota de turnos por conta (ADR-06) e destino durável dos alertas (issue #63) entram com a ligação
   no `bootstrap/`.
 

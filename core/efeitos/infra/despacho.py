@@ -29,7 +29,9 @@ Garantias:
 
 from __future__ import annotations
 
+import contextvars
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
@@ -74,7 +76,7 @@ from core.efeitos.infra.repositorio import (
     efeitos_travados,
     precondicoes_da_linha,
 )
-from core.observabilidade.api import iniciar_span
+from core.observabilidade.api import iniciar_span, retomar_contexto
 
 
 class ProvedorDeEfeito(Protocol):
@@ -115,7 +117,7 @@ _ATIVOS = "('pendente', 'em_voo', 'desconhecida')"
 _LINHA = (
     "id, acao, classe, agregado_tipo, agregado_id, revisao, versao, precondicoes, "
     "versao_controle, destinatario, sequencia, chave_idempotencia, estado, tentativa_id, "
-    "em_voo_ate, proxima_em, carga_cifrada"
+    "em_voo_ate, proxima_em, carga_cifrada, traceparent"
 )
 
 # Pode sair agora: sem tentativa em voo, espera cumprida, e envio só se a conta não está travada
@@ -506,6 +508,7 @@ class Despachante:
                 chave_idempotencia=linha.chave_idempotencia,
                 prazo=agora + self._limites.em_voo,
                 carga=carga,
+                traceparent=linha.traceparent,
             ),
             False,
         )
@@ -547,14 +550,34 @@ class Despachante:
             "fizzit.efeito_id": str(tentativa.operacao_id),
             "fizzit.tenant": tentativa.conta,
         }
-        with iniciar_span("efeitos.executar", atributos) as span:
+        # O trace volta do que a outbox gravou, não de campo do cliente (ADR-85).
+        with (
+            retomar_contexto(tentativa.traceparent),
+            iniciar_span("efeitos.executar", atributos) as span,
+        ):
             desfecho = self._enviar(efeito) if enviar else self._ler(efeito)
             span.definir_atributo("fizzit.resultado", _RESULTADO_DO_SPAN[desfecho.tipo])
         return desfecho
 
+    def _com_tempo_limite[R](self, chamada: Callable[[Efeito], R], efeito: Efeito) -> R:
+        """Toda chamada ao provedor tem tempo-limite (ADR-06): `min(tempo_limite, em_voo / 2)`.
+
+        Estourou: `TimeoutError`, que `_enviar` trata como resultado desconhecido e `_ler` como
+        leitura indeterminada, sem nova tentativa no turno (reconciliar com a mesma chave, ADR-68).
+        A chamada roda numa thread própria, com o contexto do trace; o que ela devolver depois do
+        tempo-limite é descartado.
+        """
+        limite = min(self._limites.tempo_limite, self._limites.em_voo / 2).total_seconds()
+        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="efeitos-provedor")
+        try:
+            futuro = executor.submit(contextvars.copy_context().run, chamada, efeito)
+            return futuro.result(timeout=limite)
+        finally:
+            executor.shutdown(wait=False)
+
     def _enviar(self, efeito: Efeito) -> Desfecho:
         try:
-            id_externo = self._provedor.executar(efeito)
+            id_externo = self._com_tempo_limite(self._provedor.executar, efeito)
         except EfeitoRecusado as recusa:
             return Desfecho(
                 tipo=TipoDeDesfecho.RECUSADO,
@@ -581,7 +604,7 @@ class Despachante:
 
     def _ler(self, efeito: Efeito) -> Desfecho:
         try:
-            lido = self._provedor.reconciliar(efeito)
+            lido = self._com_tempo_limite(self._provedor.reconciliar, efeito)
         except Exception:  # noqa: BLE001 - leitura que falha é leitura indeterminada
             return Desfecho(tipo=TipoDeDesfecho.INDETERMINADO)
         if not isinstance(lido, Reconciliado):
