@@ -114,7 +114,6 @@ def test_derivados_da_agencia_vigencia_e_titular() -> None:
         RelacaoDaAgencia(pessoa, Papel.GERENTE, loja),
         RelacaoDaAgencia(pessoa, Papel.ATENDENTE, loja, revogada=True),
         RelacaoDaAgencia(pessoa, Papel.ATENDENTE, loja, vigente_ate=agora - timedelta(seconds=1)),
-        RelacaoDaAgencia(pessoa, Papel.TITULAR, Escopo.conta()),
     ]
     derivados = crachas_da_agencia(relacoes, agora, pessoa)
     assert [c.papel for c in derivados] == [Papel.GERENTE]
@@ -171,3 +170,21 @@ def test_relacao_de_outra_pessoa_e_ignorada_e_valida_papel_e_escopo() -> None:
         RelacaoDaAgencia(uuid.uuid4(), Papel.BOT, Escopo.conta())
     with pytest.raises(EscopoInvalido):
         RelacaoDaAgencia(uuid.uuid4(), Papel.TITULAR, loja)
+
+
+def test_relacao_normaliza_tipos_e_recusa_titular_e_bot_em_conta() -> None:
+    pessoa = uuid.uuid4()
+    loja = Escopo.loja(uuid.uuid4())
+    r = RelacaoDaAgencia(str(pessoa), "gerente", loja)  # type: ignore[arg-type]
+    assert r.papel is Papel.GERENTE and r.pessoa_id == pessoa
+    agora = datetime(2027, 1, 1, tzinfo=UTC)
+    assert [c.papel for c in crachas_da_agencia([r], agora, pessoa)] == [Papel.GERENTE]
+    for escopo in (Escopo.conta(), loja):
+        with pytest.raises(EscopoInvalido):
+            RelacaoDaAgencia(pessoa, "titular", escopo)  # type: ignore[arg-type]
+    with pytest.raises(EscopoInvalido):
+        RelacaoDaAgencia(pessoa, "bot", Escopo.conta())  # type: ignore[arg-type]
+    with pytest.raises(EscopoInvalido):
+        RelacaoDaAgencia(pessoa, Papel.GERENTE, "loja")  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        RelacaoDaAgencia(pessoa, "agencia", loja)  # type: ignore[arg-type]

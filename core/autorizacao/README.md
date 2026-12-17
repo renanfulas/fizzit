@@ -61,5 +61,5 @@ Sem API de agência, heranças administrativas completas nem revogação remota 
 
 ## Pendências registradas (revisão de segurança, sem implementar)
 
-B2 a B6 e a observação das ADR-39 e ADR-60 (exportação e exclusão da conta) ficam como pendências
+B2 a B6, B8 e B9 e a observação das ADR-39 e ADR-60 (exportação e exclusão da conta) ficam como pendências
 do revisor-seguranca, sem código nesta tarefa; o detalhe está no bloco de passagem do PR.

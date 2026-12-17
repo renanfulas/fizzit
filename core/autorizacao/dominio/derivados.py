@@ -33,10 +33,18 @@ class RelacaoDaAgencia:
     vigente_ate: datetime | None = None
 
     def __post_init__(self) -> None:
-        if self.papel is Papel.BOT and self.escopo.tipo is not TipoDeEscopo.LOJA:
+        papel = Papel(self.papel)  # aceita a string; valor fora da matriz levanta ValueError
+        if not isinstance(self.escopo, Escopo):
+            raise EscopoInvalido("escopo precisa ser um Escopo")
+        pessoa = (
+            self.pessoa_id if isinstance(self.pessoa_id, uuid.UUID) else uuid.UUID(self.pessoa_id)
+        )
+        if papel is Papel.TITULAR:
+            raise EscopoInvalido("titular não é delegável: a agência nunca o recebe")
+        if papel is Papel.BOT and self.escopo.tipo is not TipoDeEscopo.LOJA:
             raise EscopoInvalido("bot só vale numa loja")
-        if self.papel is Papel.TITULAR and self.escopo.tipo is not TipoDeEscopo.CONTA:
-            raise EscopoInvalido("titular só vale na conta")
+        object.__setattr__(self, "papel", papel)
+        object.__setattr__(self, "pessoa_id", pessoa)
 
 
 # Papéis que contam como equipe da loja; o bot não entra no canal da equipe.
@@ -57,7 +65,6 @@ def crachas_da_agencia(
         for r in relacoes
         if r.pessoa_id == pessoa_id
         and not r.revogada
-        and r.papel is not Papel.TITULAR
         and (r.vigente_ate is None or r.vigente_ate > agora)
     ]
 

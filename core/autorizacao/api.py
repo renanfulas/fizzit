@@ -256,7 +256,9 @@ def revogar_cracha(tx: Connection, concedente_id: uuid.UUID, cracha_id: uuid.UUI
     """
     if not pode(tx, concedente_id, Acao.GERIR_CRACHAS, Escopo.conta()):
         raise PermissionError("só o titular revoga crachás")
-    if repositorio.e_titular_vigente(tx, cracha_id) and repositorio.titulares_vigentes(tx) <= 1:
+    # Primeiro trava os titulares, depois confere o estado: revogação repetida não levanta.
+    titulares = repositorio.titulares_vigentes(tx)
+    if titulares <= 1 and repositorio.e_titular_vigente(tx, cracha_id):
         raise UltimoTitular("a conta não pode ficar sem titular")
     revogado = repositorio.revogar_cracha(tx, cracha_id)
     if revogado:

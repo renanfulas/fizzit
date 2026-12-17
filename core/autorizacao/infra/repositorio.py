@@ -73,7 +73,7 @@ def titulares_vigentes(tx: Connection) -> int:
     linhas = tx.execute(
         text(
             "SELECT id FROM core.autorizacao_cracha WHERE tenant_id = :t "
-            "AND papel = 'titular' AND revogado_em IS NULL FOR UPDATE"
+            "AND papel = 'titular' AND revogado_em IS NULL ORDER BY id FOR UPDATE"
         ),
         {"t": conta_da_transacao(tx)},
     ).all()

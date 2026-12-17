@@ -18,6 +18,7 @@ from core.organizacao import api as org
 pytestmark = pytest.mark.banco
 
 A, B = "empresa-aaaa", "empresa-bbbb"
+D = "empresa-dddd"  # conta do teste de revogação repetida
 C = "empresa-cccc"  # conta só deste teste: o último titular não se mistura com os outros
 
 
@@ -335,4 +336,18 @@ def test_conceder_e_revogar_gravam_auditoria_e_o_ultimo_titular_fica(engine_app:
             .all()
         )
         assert objetos == [cracha, cracha]
+        assert not api.revogar_cracha(tx, m.titular, cracha)  # repetida: idempotente
         assert api.pode(tx, m.titular, Acao.GERIR_CRACHAS, Escopo.conta())
+
+
+def test_revogacao_repetida_do_titular_e_idempotente(engine_app: Engine) -> None:
+    m = _mundo(engine_app, D)
+    outro = uuid.uuid4()
+    with transacao(engine_app, D) as tx:
+        api.criar_titular_da_conta(tx, outro)
+        antigo = tx.execute(
+            text("SELECT id FROM core.autorizacao_cracha WHERE pessoa_id = :p"), {"p": m.titular}
+        ).scalar_one()
+        assert api.revogar_cracha(tx, outro, antigo)
+        assert not api.revogar_cracha(tx, outro, antigo)  # já revogado: False, sem UltimoTitular
+        assert api.pode(tx, outro, Acao.GERIR_CRACHAS, Escopo.conta())
