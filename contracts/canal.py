@@ -162,7 +162,7 @@ class IdentidadeNoCanal(BaseModel):
     fora deste contrato.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     canal: Annotated[CanalRef, classe(ClasseDeDado.INTERNA)]
     id_no_canal: Annotated[IdExterno, classe(ClasseDeDado.PESSOAL)]
@@ -251,7 +251,7 @@ class Recibo(BaseModel):
     - Imutável; ``avancar`` devolve outro recibo.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     chave_idempotencia: Annotated[IdOpaco, classe(ClasseDeDado.INTERNA)]
     canal: Annotated[CanalRef, classe(ClasseDeDado.INTERNA)]
@@ -298,7 +298,7 @@ class Recibo(BaseModel):
 
 
 class _Conteudo(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
 
 class Texto(_Conteudo):
@@ -315,7 +315,7 @@ class Opcao(BaseModel):
     voltar intacto; o conector não o mostra ao contato.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     id: Annotated[IdOpaco, classe(ClasseDeDado.INTERNA)]
     rotulo: Annotated[TextoDaMensagem, classe(ClasseDeDado.PESSOAL)]
@@ -399,7 +399,7 @@ class PoliticaDeEnvio(BaseModel):
     ``livre``.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     janela_segundos: Annotated[
         Annotated[int, Field(strict=True, gt=0)] | None, classe(ClasseDeDado.INTERNA)
@@ -442,7 +442,7 @@ class CapacidadesDoCanal(BaseModel):
     - ``politica``: janela, fora da janela e envio proativo.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     identidade: Annotated[TipoDeIdentidade, classe(ClasseDeDado.INTERNA)]
     politica: Annotated[PoliticaDeEnvio, classe(ClasseDeDado.INTERNA)] = PoliticaDeEnvio()
@@ -497,7 +497,7 @@ class DescricaoDoCanal(BaseModel):
     conta do canal; conta diferente levanta ``ValidationError``.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     canal: Annotated[CanalRef, classe(ClasseDeDado.INTERNA)]
     dono: Annotated[MarcaRef | LojaRef, Field(discriminator="tipo"), classe(ClasseDeDado.INTERNA)]
@@ -515,7 +515,7 @@ class DescricaoDoCanal(BaseModel):
 # ---------------------------------------------------------------------------------------------
 
 
-class Envio(BaseModel):
+class Envio(ModeloImutavel):
     """Pedido de envio de uma mensagem a um contato num canal. Versão: v1.
 
     - ``chave_idempotencia``: vem da outbox e fica associada a este envio para sempre; nunca é
@@ -541,9 +541,13 @@ class Envio(BaseModel):
       ``conversa`` do envio original (``None`` se o envio não tinha), com a mesma chave.
     - Template enviado porque a janela fechou depois do registro é operação nova, com chave nova;
       nunca a mesma chave com outro conteúdo.
+
+    Imutável e sem extras (``ModeloImutavel``): ``model_copy(update=...)`` e ``model_construct``
+    validam como o construtor, inclusive a conversa do mesmo canal. O ``ValidationError`` não
+    repete o valor recebido (``hide_input_in_errors``), porque o envio tem dado pessoal.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     destinatario: Annotated[IdentidadeNoCanal, classe(ClasseDeDado.PESSOAL)]
     conteudo: Annotated[Conteudo, classe(ClasseDeDado.PESSOAL)]
@@ -624,9 +628,17 @@ class ChannelTransport(Protocol):
            leitura somados); vencido o limite, ``ResultadoDesconhecido``.
         7. Com ``envio.conversa``, a mensagem é criada nessa conversa e em nenhuma outra (sem
            abrir conversa nova nem escolher outra do contato), para que a reconciliação a ache
-           lendo só ela (ADR-108). Se o provedor não aceitar a conversa, vale o item 4. A
-           conversa entra na impressão do envio: a mesma chave com outra conversa é
-           ``ChaveDeIdempotenciaReutilizada``.
+           lendo só ela (ADR-108). Antes do POST, e sem nada sair:
+           a. ``conversa.canal`` diferente do canal do transporte: ``CanalDivergente`` (junto
+              do item 1).
+           b. Conversa que o provedor mostra não ser do contato ``destinatario.id_no_canal``
+              nem da inbox deste canal, ou que não existe: ``RecusadoPeloProvedor`` com
+              ``definitivo=True``. No Chatwoot o POST na conversa ignora o contato: sem essa
+              conferência, uma conversa trocada mandaria dado pessoal ao cliente errado.
+           c. Falha ao fazer essa conferência (tempo esgotado, erro do provedor):
+              ``RecusadoPeloProvedor`` com ``definitivo=False``, porque nada foi enviado.
+           A conversa entra na impressão do envio: a mesma chave com outra conversa, ou sem
+           conversa, é ``ChaveDeIdempotenciaReutilizada``.
 
         Memória do transporte: a chave só é memorizada depois do sucesso, com o recibo. Memorizar
         ou reservar a chave antes do POST é proibido, porque recusaria a nova tentativa legítima
