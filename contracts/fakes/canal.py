@@ -26,6 +26,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from contracts.canal import (
+    CODIGO_CONVERSA_DE_OUTRO_CONTATO,
+    CODIGO_CONVERSA_INEXISTENTE,
     CanalDivergente,
     CanalRef,
     CapacidadesDoCanal,
@@ -203,8 +205,11 @@ class TransporteFalso:
         conversa = envio.conversa
         if conversa is None:
             return
-        if self.conversas.get(conversa.id) != envio.destinatario.id_no_canal:
-            raise RecusadoPeloProvedor("conversa-alheia", definitivo=True)
+        contato = self.conversas.get(conversa.id)
+        if contato is None:
+            raise RecusadoPeloProvedor(CODIGO_CONVERSA_INEXISTENTE, definitivo=True)
+        if contato != envio.destinatario.id_no_canal:
+            raise RecusadoPeloProvedor(CODIGO_CONVERSA_DE_OUTRO_CONTATO, definitivo=True)
 
     def programar_falha(self, erro: ErroDeCanal, *, saiu_mesmo_assim: bool = False) -> None:
         """O próximo envio que passar das conferências falha com ``erro``.
@@ -294,13 +299,16 @@ def casos_de_contrato(
     """Verificações do ``ChannelTransport`` v1 que valem para qualquer implementação.
 
     Conversa do provedor (ADR-108, item 7 de ``enviar``), para o transporte que envia numa
-    conversa (Chatwoot), que precisa passar os três; sem eles a lista é a de antes:
+    conversa (Chatwoot). Sem ``conversa`` a lista é a de antes; com ela, os outros dois são
+    obrigatórios e a falta levanta ``ValueError`` (sem eles os casos que reprovam impressão sem
+    conversa e envio na conversa de outro contato não rodariam):
 
     - ``conversa`` e ``outra_conversa``: duas conversas do contato ``id_no_canal`` na inbox do
       canal. Entra "mesma chave em outra conversa é reutilização": a conversa entra na impressão.
-    - ``conversas_alheias``: conversas que existem, mas não são do contato nesta inbox (de outro
-      contato, de outra inbox) ou não existem. Entra "recusa conversa que não é do contato":
-      ``RecusadoPeloProvedor`` definitivo antes do POST.
+    - ``conversas_alheias``: ao menos uma conversa que não existe e uma que existe mas é de outro
+      contato ou de outra inbox. Entra "recusa conversa que não é do contato":
+      ``RecusadoPeloProvedor`` definitivo antes do POST, com ``CODIGO_CONVERSA_INEXISTENTE`` e
+      ``CODIGO_CONVERSA_DE_OUTRO_CONTATO`` (os dois precisam aparecer).
 
     ``id_no_canal`` é o contato fictício que a implementação aceita (no conector real, o do
     cassete). ``relogio`` precisa andar junto com o da implementação; o padrão é o relógio real,
@@ -330,6 +338,21 @@ def casos_de_contrato(
     é testado no nível da outbox (``core/efeitos/tests/test_recuperacao.py``). Chamar ``enviar``
     de novo logo depois do desconhecido ensinaria uma duplicata num provedor que não deduplica.
     """
+
+    if conversa is not None:
+        faltam = [
+            nome
+            for nome, valor in (
+                ("outra_conversa", outra_conversa),
+                ("conversas_alheias", conversas_alheias),
+            )
+            if not valor
+        ]
+        if faltam:
+            raise ValueError(
+                f"com conversa, faltam {', '.join(faltam)}: sem eles não rodam os casos que "
+                "reprovam a impressão sem a conversa e o envio na conversa de outro contato"
+            )
 
     def para(impl: ChannelTransport) -> IdentidadeNoCanal:
         return IdentidadeNoCanal(canal=impl.descrever().canal, id_no_canal=id_no_canal)
@@ -565,12 +588,20 @@ def casos_de_contrato(
         return executar_caso
 
     def verificar_conversa_alheia(saidas: list[Any]) -> None:
+        codigos = {CODIGO_CONVERSA_INEXISTENTE, CODIGO_CONVERSA_DE_OUTRO_CONTATO}
         for saida in saidas:
             exigir_exercitado(saida)
             _exigir(
                 isinstance(saida, RecusadoPeloProvedor) and saida.definitivo,
                 f"conversa que não é do contato: esperava recusa definitiva, veio {saida!r}",
             )
+            _exigir(saida.codigo in codigos, f"código fora do item 7b: {saida.codigo!r}")
+        vistos = {saida.codigo for saida in saidas}
+        _exigir(
+            vistos == codigos,
+            "conversas_alheias precisa ter uma inexistente e uma de outro contato ou inbox, "
+            f"com códigos distintos; vieram {sorted(vistos)}",
+        )
 
     def descricao(impl: ChannelTransport) -> tuple[DescricaoDoCanal, DescricaoDoCanal]:
         return impl.descrever(), impl.descrever()

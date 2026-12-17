@@ -125,6 +125,13 @@ class RecusadoPeloProvedor(ErroDeCanal):
         self.definitivo = definitivo
 
 
+CODIGO_CONVERSA_INEXISTENTE = "conversa-inexistente"
+"""``RecusadoPeloProvedor.codigo`` da conversa que o provedor diz não existir (ADR-108)."""
+
+CODIGO_CONVERSA_DE_OUTRO_CONTATO = "conversa-de-outro-contato"
+"""``RecusadoPeloProvedor.codigo`` da conversa de outro contato ou de outra inbox (ADR-108)."""
+
+
 class ResultadoDesconhecido(ErroDeCanal):
     """Tempo esgotado ou resposta perdida: a mensagem pode ter saído ou não.
 
@@ -631,12 +638,18 @@ class ChannelTransport(Protocol):
            lendo só ela (ADR-108). Antes do POST, e sem nada sair:
            a. ``conversa.canal`` diferente do canal do transporte: ``CanalDivergente`` (junto
               do item 1).
-           b. Conversa que o provedor mostra não ser do contato ``destinatario.id_no_canal``
-              nem da inbox deste canal, ou que não existe: ``RecusadoPeloProvedor`` com
-              ``definitivo=True``. No Chatwoot o POST na conversa ignora o contato: sem essa
-              conferência, uma conversa trocada mandaria dado pessoal ao cliente errado.
+           b. ``RecusadoPeloProvedor`` com ``definitivo=True`` e um de dois códigos:
+              ``CODIGO_CONVERSA_INEXISTENTE`` quando o provedor diz que a conversa não existe
+              (por exemplo, apagada pela equipe; benigno), e
+              ``CODIGO_CONVERSA_DE_OUTRO_CONTATO`` quando ela existe mas não é do contato
+              ``destinatario.id_no_canal`` ou não é da inbox deste canal (erro de montagem e
+              risco à LGPD: quem chama alerta à parte). No Chatwoot o POST na conversa ignora o
+              contato: sem essa conferência, uma conversa trocada mandaria dado pessoal ao
+              cliente errado.
            c. Falha ao fazer essa conferência (tempo esgotado, erro do provedor):
               ``RecusadoPeloProvedor`` com ``definitivo=False``, porque nada foi enviado.
+           O resultado da conferência pode ficar em cache só dentro do processo, para o par
+           (conversa, contato) do mesmo canal; nunca entre processos nem entre contas.
            A conversa entra na impressão do envio: a mesma chave com outra conversa, ou sem
            conversa, é ``ChaveDeIdempotenciaReutilizada``.
 

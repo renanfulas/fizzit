@@ -11,6 +11,8 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from contracts.canal import (
+    CODIGO_CONVERSA_DE_OUTRO_CONTATO,
+    CODIGO_CONVERSA_INEXISTENTE,
     CanalDivergente,
     CanalRef,
     CapacidadesDoCanal,
@@ -33,6 +35,8 @@ from contracts.fakes.canal import (
     CASO_CHAVE_EM_OUTRA_CONVERSA,
     CASO_CONVERSA_ALHEIA,
     CASO_DEPOIS_DA_RECUSA,
+    CONVERSA_DE_OUTRA_INBOX,
+    CONVERSA_DE_OUTRO_CONTATO,
     CONVERSA_FICTICIA,
     CONVERSAS_ALHEIAS,
     INSTANTE_PADRAO,
@@ -399,8 +403,17 @@ def test_casos_com_conversa_reprovam_transporte_quebrado(
         verificar(lambda: quebrado(relogio=relogio), casos_completos())
 
 
-@pytest.mark.parametrize("alheia", CONVERSAS_ALHEIAS)
-def test_conversa_de_outro_contato_ou_inbox_e_recusa_definitiva_sem_sair(alheia: str) -> None:
+@pytest.mark.parametrize(
+    ("alheia", "codigo"),
+    [
+        (CONVERSA_DE_OUTRO_CONTATO, CODIGO_CONVERSA_DE_OUTRO_CONTATO),
+        (CONVERSA_DE_OUTRA_INBOX, CODIGO_CONVERSA_INEXISTENTE),
+    ],
+)
+def test_conversa_de_outro_contato_ou_inbox_e_recusa_definitiva_sem_sair(
+    alheia: str, codigo: str
+) -> None:
+    """N3: inexistente e de outro contato têm códigos distintos, os dois definitivos."""
     fake = TransporteFalso()
     envio = Envio.model_validate(
         exemplos.ENVIO_TEXTO | {"conversa": exemplos.CONVERSA | {"id": alheia}}
@@ -408,6 +421,7 @@ def test_conversa_de_outro_contato_ou_inbox_e_recusa_definitiva_sem_sair(alheia:
     with pytest.raises(RecusadoPeloProvedor) as erro:
         fake.enviar(envio)
     assert erro.value.definitivo
+    assert erro.value.codigo == codigo
     assert fake.enviadas == []
 
 
@@ -435,3 +449,56 @@ def test_transporte_recusa_conversa_de_outro_canal_mesmo_fora_do_contrato() -> N
     with pytest.raises(CanalDivergente):
         fake.enviar(forjado)
     assert fake.enviadas == []
+
+
+@pytest.mark.parametrize(
+    ("argumentos", "faltam"),
+    [
+        ({}, ["outra_conversa", "conversas_alheias"]),
+        ({"outra_conversa": OUTRA_CONVERSA_FICTICIA}, ["conversas_alheias"]),
+        ({"conversas_alheias": CONVERSAS_ALHEIAS}, ["outra_conversa"]),
+        (
+            {"outra_conversa": OUTRA_CONVERSA_FICTICIA, "conversas_alheias": ()},
+            ["conversas_alheias"],
+        ),
+    ],
+    ids=["nenhum", "sem_alheias", "sem_outra", "alheias_vazias"],
+)
+def test_conversa_sem_os_companheiros_falha_fechado(
+    argumentos: dict[str, Any], faltam: list[str]
+) -> None:
+    """N1: com ``conversa``, faltar um argumento levanta ``ValueError`` nomeando o que falta."""
+    with pytest.raises(ValueError, match="faltam") as erro:
+        casos_de_contrato(
+            relogio=relogio,
+            provocar_recusa_transitoria=_armar_recusa,
+            conversa=CONVERSA_FICTICIA,
+            **argumentos,
+        )
+    for nome in faltam:
+        assert nome in str(erro.value)
+
+
+@dataclass
+class UmCodigoSo(TransporteFalso):
+    """N3: recusa toda conversa alheia com o mesmo código, sem separar a inexistente."""
+
+    def _conferir_conversa(self, envio: Envio) -> None:
+        try:
+            super()._conferir_conversa(envio)
+        except RecusadoPeloProvedor as erro:
+            raise RecusadoPeloProvedor(CODIGO_CONVERSA_DE_OUTRO_CONTATO, definitivo=True) from erro
+
+
+def test_caso_da_conversa_alheia_exige_os_dois_codigos() -> None:
+    with pytest.raises(AssertionError, match=CASO_CONVERSA_ALHEIA):
+        verificar(lambda: UmCodigoSo(relogio=relogio), casos_com_conversa())
+    so_uma = casos_de_contrato(
+        relogio=relogio,
+        provocar_recusa_transitoria=_armar_recusa,
+        conversa=CONVERSA_FICTICIA,
+        outra_conversa=OUTRA_CONVERSA_FICTICIA,
+        conversas_alheias=(CONVERSA_DE_OUTRO_CONTATO,),
+    )
+    with pytest.raises(AssertionError, match="uma inexistente e uma de outro contato"):
+        verificar(lambda: TransporteFalso(relogio=relogio), so_uma)
