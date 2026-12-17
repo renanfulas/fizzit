@@ -67,7 +67,8 @@ OUTRA_CONVERSA_FICTICIA = "conversa-0002"
 CONVERSA_DE_OUTRO_CONTATO = "conversa-0003"
 """Conversa da mesma inbox, de outro contato: o envio para o contato fictício nela é recusado."""
 CONVERSA_DE_OUTRA_INBOX = "conversa-alheia-0001"
-"""Conversa que o fake não conhece (outra inbox ou inexistente)."""
+"""Conversa invisível à credencial da conta do fake (inexistente, ou de outra conta): recusada
+como ``conversa-inexistente``, sem revelar que existe noutro lugar (ADR-45)."""
 CONVERSAS_ALHEIAS = (CONVERSA_DE_OUTRO_CONTATO, CONVERSA_DE_OUTRA_INBOX)
 
 
@@ -140,8 +141,9 @@ class TransporteFalso:
     - ``relogio`` dá o instante atual com fuso (padrão: um instante fixo, para testes estáveis).
     - ``enviadas`` lista o que chegou ao "provedor", inclusive duplicatas depois de
       ``ResultadoDesconhecido`` com ``saiu_mesmo_assim=True``.
-    - ``conversas`` são as conversas da inbox deste canal no "provedor", com o contato de cada
-      uma (padrão: ``conversas_ficticias()``). Envio com ``conversa`` fora delas, ou de outro
+    - ``conversas`` são as conversas visíveis à credencial da conta deste canal no "provedor",
+      com o contato de cada uma (padrão: ``conversas_ficticias()``); fora delas, a conversa é
+      ``conversa-inexistente``. Envio com ``conversa`` fora delas, ou de outro
       contato, é ``RecusadoPeloProvedor(definitivo=True)`` sem sair (item 7 do contrato).
       ``nova_conversa`` abre outra, mais recente, para um contato.
     """
@@ -305,8 +307,9 @@ def casos_de_contrato(
 
     - ``conversa`` e ``outra_conversa``: duas conversas do contato ``id_no_canal`` na inbox do
       canal. Entra "mesma chave em outra conversa é reutilização": a conversa entra na impressão.
-    - ``conversas_alheias``: ao menos uma conversa que não existe e uma que existe mas é de outro
-      contato ou de outra inbox. Entra "recusa conversa que não é do contato":
+    - ``conversas_alheias``: ao menos uma conversa invisível à credencial da conta (inexistente
+      ou de outra conta) e uma visível a ela, mas de outro contato ou de outra inbox. Entra
+      "recusa conversa que não é do contato":
       ``RecusadoPeloProvedor`` definitivo antes do POST, com ``CODIGO_CONVERSA_INEXISTENTE`` e
       ``CODIGO_CONVERSA_DE_OUTRO_CONTATO`` (os dois precisam aparecer).
 

@@ -645,11 +645,16 @@ class ChannelTransport(Protocol):
               ``destinatario.id_no_canal`` ou não é da inbox deste canal (erro de montagem e
               risco à LGPD: quem chama alerta à parte). No Chatwoot o POST na conversa ignora o
               contato: sem essa conferência, uma conversa trocada mandaria dado pessoal ao
-              cliente errado.
+              cliente errado. A conferência usa só a credencial da conta do canal (ADR-45):
+              conversa invisível a ela é ``CODIGO_CONVERSA_INEXISTENTE``, e
+              ``CODIGO_CONVERSA_DE_OUTRO_CONTATO`` vale só para conversa visível a essa conta,
+              de outro contato ou de outra inbox (o código não revela conversa de outra conta).
            c. Falha ao fazer essa conferência (tempo esgotado, erro do provedor):
               ``RecusadoPeloProvedor`` com ``definitivo=False``, porque nada foi enviado.
-           O resultado da conferência pode ficar em cache só dentro do processo, para o par
-           (conversa, contato) do mesmo canal; nunca entre processos nem entre contas.
+           Cache da conferência, só dentro do processo e por canal: a resposta negativa pode
+           ficar; a positiva (a conversa é do contato e da inbox) só com prazo curto, de
+           minutos. O cache se esvazia quando o conector reinicia e depois de um restore do
+           Chatwoot, porque o id de uma conversa pode voltar a valer para outro contato.
            A conversa entra na impressão do envio: a mesma chave com outra conversa, ou sem
            conversa, é ``ChaveDeIdempotenciaReutilizada``.
 
