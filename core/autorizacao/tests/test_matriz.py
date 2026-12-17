@@ -1,0 +1,161 @@
+"""Aceite da C0.11: matriz mínima, herança de escopo, derivados e template (sem banco)."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from contracts.classificacao import ClasseDeDado
+from core.autorizacao.dominio.derivados import RelacaoDaAgencia, crachas_da_agencia
+from core.autorizacao.dominio.escopo import Escopo, EscopoInvalido, Hierarquia, cobre
+from core.autorizacao.dominio.matriz import MATRIZ, Acao, Nivel, Papel, exige_auditoria
+from core.autorizacao.dominio.template import (
+    TemplateDaEquipeReprovado,
+    validar_template_da_equipe,
+)
+
+C, S, A, N = Nivel.COMPLETO, Nivel.SEM_PESSOAIS, Nivel.AGREGADO, Nivel.NENHUM
+
+# Uma linha por papel e ação: o que a matriz mínima promete (ADR-21).
+ESPERADO = [
+    (Papel.TITULAR, Acao.LER_CONVERSAS, C),
+    (Papel.TITULAR, Acao.LER_PEDIDOS, C),
+    (Papel.TITULAR, Acao.LER_ESTOQUE, C),
+    (Papel.TITULAR, Acao.LER_CATALOGO, C),
+    (Papel.TITULAR, Acao.LER_FINANCEIRO, C),
+    (Papel.TITULAR, Acao.LER_CONFIGURACAO, C),
+    (Papel.TITULAR, Acao.LER_RELATORIOS, C),
+    (Papel.TITULAR, Acao.EXPORTAR, C),
+    (Papel.TITULAR, Acao.GERIR_CRACHAS, C),
+    (Papel.GERENTE, Acao.LER_CONVERSAS, C),
+    (Papel.GERENTE, Acao.LER_PEDIDOS, C),
+    (Papel.GERENTE, Acao.LER_ESTOQUE, C),
+    (Papel.GERENTE, Acao.LER_CATALOGO, C),
+    (Papel.GERENTE, Acao.LER_FINANCEIRO, A),
+    (Papel.GERENTE, Acao.LER_CONFIGURACAO, N),
+    (Papel.GERENTE, Acao.LER_RELATORIOS, C),
+    (Papel.GERENTE, Acao.EXPORTAR, N),
+    (Papel.GERENTE, Acao.GERIR_CRACHAS, N),
+    (Papel.ATENDENTE, Acao.LER_CONVERSAS, C),
+    (Papel.ATENDENTE, Acao.LER_PEDIDOS, C),
+    (Papel.ATENDENTE, Acao.LER_ESTOQUE, A),
+    (Papel.ATENDENTE, Acao.LER_CATALOGO, C),
+    (Papel.ATENDENTE, Acao.LER_FINANCEIRO, N),
+    (Papel.ATENDENTE, Acao.LER_CONFIGURACAO, N),
+    (Papel.ATENDENTE, Acao.LER_RELATORIOS, N),
+    (Papel.ATENDENTE, Acao.EXPORTAR, N),
+    (Papel.ATENDENTE, Acao.GERIR_CRACHAS, N),
+    (Papel.BOT, Acao.LER_CONVERSAS, C),
+    (Papel.BOT, Acao.LER_PEDIDOS, S),
+    (Papel.BOT, Acao.LER_ESTOQUE, C),
+    (Papel.BOT, Acao.LER_CATALOGO, C),
+    (Papel.BOT, Acao.LER_FINANCEIRO, N),
+    (Papel.BOT, Acao.LER_CONFIGURACAO, N),
+    (Papel.BOT, Acao.LER_RELATORIOS, N),
+    (Papel.BOT, Acao.EXPORTAR, N),
+    (Papel.BOT, Acao.GERIR_CRACHAS, N),
+]
+
+
+@pytest.mark.parametrize(("papel", "acao", "nivel"), ESPERADO)
+def test_matriz_minima(papel: Papel, acao: Acao, nivel: Nivel) -> None:
+    assert MATRIZ[papel][acao] is nivel
+
+
+def test_matriz_cobre_todo_papel_e_toda_acao() -> None:
+    assert len(ESPERADO) == len(Papel) * len(Acao)
+    assert {(p, a) for p, a, _ in ESPERADO} == {(p, a) for p in Papel for a in Acao}
+
+
+def test_so_o_titular_exporta_e_gere_crachas() -> None:
+    for papel in Papel:
+        for acao in (Acao.EXPORTAR, Acao.GERIR_CRACHAS):
+            assert (MATRIZ[papel][acao] is not N) == (papel is Papel.TITULAR)
+
+
+def test_auditoria_de_dado_pessoal_financeiro_e_exportacao() -> None:
+    assert exige_auditoria(Acao.LER_CONVERSAS, C)
+    assert exige_auditoria(Acao.LER_FINANCEIRO, A)
+    assert exige_auditoria(Acao.EXPORTAR, C)
+    assert exige_auditoria(Acao.LER_PEDIDOS, C)
+    assert not exige_auditoria(Acao.LER_PEDIDOS, S)
+    assert not exige_auditoria(Acao.LER_CATALOGO, C)
+
+
+def test_heranca_do_escopo_para_baixo() -> None:
+    e1, e2, m1, m2, l1, l2 = (uuid.uuid4() for _ in range(6))
+    h = Hierarquia(empresa_id=e1, marcas=frozenset({m1}))
+    loja = Escopo.loja(l1)
+    assert cobre(Escopo.conta(), loja, h)
+    assert cobre(Escopo.empresa(e1), loja, h) and not cobre(Escopo.empresa(e2), loja, h)
+    assert cobre(Escopo.marca(m1), loja, h) and not cobre(Escopo.marca(m2), loja, h)
+    assert cobre(Escopo.loja(l1), loja, h) and not cobre(Escopo.loja(l2), loja, h)
+    # Para cima não herda: crachá de loja não cobre a empresa nem a conta.
+    assert not cobre(Escopo.loja(l1), Escopo.empresa(e1), h)
+    assert not cobre(Escopo.empresa(e1), Escopo.conta(), h)
+    # Sem hierarquia conhecida, só a conta cobre a loja.
+    assert not cobre(Escopo.empresa(e1), loja, None)
+
+
+def test_escopo_invalido() -> None:
+    with pytest.raises(EscopoInvalido):
+        Escopo(Escopo.conta().tipo, uuid.uuid4())
+    with pytest.raises(EscopoInvalido):
+        Escopo(Escopo.loja(uuid.uuid4()).tipo, None)
+
+
+def test_derivados_da_agencia_vigencia_e_titular() -> None:
+    agora = datetime(2027, 1, 1, tzinfo=UTC)
+    loja = Escopo.loja(uuid.uuid4())
+    relacoes = [
+        RelacaoDaAgencia(Papel.GERENTE, loja),
+        RelacaoDaAgencia(Papel.ATENDENTE, loja, revogada=True),
+        RelacaoDaAgencia(Papel.ATENDENTE, loja, vigente_ate=agora - timedelta(seconds=1)),
+        RelacaoDaAgencia(Papel.TITULAR, Escopo.conta()),
+    ]
+    derivados = crachas_da_agencia(relacoes, agora)
+    assert [c.papel for c in derivados] == [Papel.GERENTE]
+    with pytest.raises(ValueError):
+        crachas_da_agencia(relacoes, datetime(2027, 1, 1))
+
+
+@pytest.mark.parametrize(
+    "classe",
+    [ClasseDeDado.PESSOAL, ClasseDeDado.SENSIVEL, None],
+    ids=["pessoal", "sensivel", "sem"],
+)
+def test_template_da_equipe_com_campo_pessoal_reprova(classe: ClasseDeDado | None) -> None:
+    with pytest.raises(TemplateDaEquipeReprovado, match="telefone"):
+        validar_template_da_equipe({"numero_pedido": ClasseDeDado.INTERNA, "telefone": classe})
+
+
+def test_template_da_equipe_so_com_campos_permitidos_passa() -> None:
+    validar_template_da_equipe(
+        {
+            "numero_pedido": ClasseDeDado.INTERNA,
+            "loja": ClasseDeDado.PUBLICA,
+            "total": ClasseDeDado.FINANCEIRA_FISCAL,
+        }
+    )
+
+
+def test_template_a_partir_de_modelo_pydantic() -> None:
+    from typing import Annotated
+
+    from pydantic import BaseModel
+
+    from contracts.classificacao import classe
+    from core.autorizacao.api import validar_modelo_da_equipe
+
+    class Bom(BaseModel):
+        numero: Annotated[int, classe(ClasseDeDado.INTERNA)]
+
+    class Ruim(BaseModel):
+        numero: Annotated[int, classe(ClasseDeDado.INTERNA)]
+        endereco: Annotated[str, classe(ClasseDeDado.PESSOAL)]
+
+    validar_modelo_da_equipe(Bom)
+    with pytest.raises(TemplateDaEquipeReprovado, match="endereco"):
+        validar_modelo_da_equipe(Ruim)
