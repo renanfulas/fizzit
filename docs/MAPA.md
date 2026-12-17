@@ -53,8 +53,9 @@ Antes de ligar a entrada no `bootstrap/` fecham os gates técnicos #46, #64, #69
 [`../core/entrada/README.md`](../core/entrada/README.md)). Os ensaios com a Meta, a X0.6 e
 a C0.15 esperam a sandbox (P0.2); a C0.15 também espera a aprovação de Tech Provider, porque o número
 da loja piloto entra por coexistência (ADR-107). As decisões da D3 estão nas ADR-101 a ADR-106.
-Estão liberadas no semáforo a X0.4, a C0.7b, a C0.11 e a C0.12; a C0.8 espera a C0.7b e a instância
-gerenciada da ADR-101.
+A C0.7b, a C0.11 e a C0.12 estão concluídas e a X0.4 está liberada no semáforo; a C0.8 está parcial:
+código, testes e runbook do restore entregues, e RPO, RTO e ensaio de PITR esperam a instância gerenciada
+da ADR-101.
 
 **Onde está o resto:**
 
