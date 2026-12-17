@@ -60,4 +60,9 @@ mudanças; não edita.
   (`RecusadoPeloProvedor` definitivo; falha na conferência, não definitivo).
 - O conector roda os casos de reconciliação com `conversa`, `provocar_duplicata`,
   `provocar_marcador_sobrescrito`, `provocar_nova_conversa` e `conversas_de_outra_inbox`, e os de
-  canal com `conversa`, `outra_conversa` e `conversas_alheias`.
+  canal com `conversa`, `outra_conversa` e `conversas_alheias` (uma inexistente e uma de outro
+  contato). É regra do kit: com `conversa` e sem `provocar_nova_conversa` e
+  `conversas_de_outra_inbox` (reconciliação) ou sem `outra_conversa` e `conversas_alheias`
+  (canal), `casos_de_contrato` levanta `ValueError`.
+- Recusa da conversa antes do POST: `conversa-inexistente` (benigna) e
+  `conversa-de-outro-contato` (erro de montagem, alerta próprio), as duas definitivas.
