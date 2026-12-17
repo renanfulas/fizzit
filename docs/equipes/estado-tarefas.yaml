@@ -101,7 +101,14 @@ tarefas:
     equipe: codex
     evidencias:
       - "PR #7 integrado em 826dfc2: kit de testes de contrato sem rede contra TransporteFalso e implementação inválida"
-      - "connectors/_testing/tests/test_channel_contract.py: executor aplica os mesmos casos ao fake e reprova implementação que ignora a janela; evolução X0.3b permanece bloqueada por #74 e R3 não está concluída"
+      - "connectors/_testing/tests/test_channel_contract.py: executor aplica os mesmos casos ao fake e reprova implementação que ignora a janela"
+  X0.3b:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #105 integrado em 349d492: corrigiu os dois P1 do scanner da #74 com regressões; issue #74 fechada"
+      - "PR #100 integrado em fb9abe7: revalidação Codex em main@422c648, scanner 120 passed, cassete 27 passed e suíte completa 2794 passed/242 skipped; issue #25 fechada"
+      - "CI do PR #100 em 56ee614: qualidade e verificações de código, documentação, ownership e aprovação presa ao commit passaram"
   X0.5:
     estado: concluida
     equipe: codex
