@@ -1,9 +1,10 @@
 # core/efeitos
 
 Camada 7 do core (ADR-78): operações externas duráveis, outbox por classe, sequência por
-destinatário, registro de uso e trava de efeitos por conta (ADR-15, ADR-50, ADR-53, ADR-58, ADR-68,
-ADR-79). Regras gerais em [`core/AGENTS.md`](../AGENTS.md); sessão e cifra em
-[`core/base/README.md`](../base/README.md). Eventos de domínio pela outbox ainda não existem.
+destinatário, registro de uso, trava de efeitos por conta e restauração depois de um restore do
+banco (ADR-15, ADR-50, ADR-53, ADR-58, ADR-60, ADR-68, ADR-79). Regras gerais em
+[`core/AGENTS.md`](../AGENTS.md); sessão e cifra em [`core/base/README.md`](../base/README.md).
+Eventos de domínio pela outbox ainda não existem.
 
 Tabelas (migration `202612101000_claude_efeitos_outbox.sql`, RLS forçada e classe em cada coluna):
 `core.efeitos_operacao` (intenção, chave, sequência, estado, carga cifrada), `core.efeitos_sequencia`
@@ -141,7 +142,56 @@ alertas do `modulo`; ids que não são `UUID` levantam `ValueError`) e
 
 `travar_efeitos(tx, motivo)` (idempotente, mantém o primeiro motivo), `liberar_efeitos(tx)` e
 `efeitos_travados(tx)`. Travada, a conta registra normalmente e a reconciliação por leitura segue;
-nenhum envio dela é admitido. Outras contas não são afetadas.
+nenhum envio dela é admitido. Outras contas não são afetadas. O motivo `restauracao` é reservado:
+`travar_efeitos` o recusa (`ValueError`) e `liberar_efeitos` não solta a trava dele
+(`RestauracaoEmCurso`); ver a seção seguinte.
+
+## Restauração depois de um restore (C0.8, parcial; ADR-53, ADR-60, ADR-75)
+
+Restaurar o banco devolve a outbox a um ponto anterior ao que os provedores já viram: um item que o
+banco mostra `pendente` pode já ter saído. Reenviar às cegas repete o efeito (critério 4). Por isso,
+antes de qualquer worker, o `bootstrap/` (`bootstrap/restauracao.py`) chama, por conta:
+
+1. `iniciar_restauracao(tx, agora=, limites=)`: **na mesma transação**, trava os efeitos com o
+   motivo reservado `restauracao` e põe todo item `pendente`, `em_voo` ou `desconhecida` em
+   `desconhecida` com `motivo = 'restauracao'`, sem tentativa em voo, prazo de reconciliação
+   recomeçado em `agora` (o do banco restaurado é do passado) e carência de `max(carencia, em_voo)`
+   antes de a leitura `NAO_EFETIVADO` valer. `aceita`, `falhou`, `bloqueada` e `escalada` ficam como
+   estão. Idempotente: com a restauração já iniciada devolve 0 e não marca o que nasceu depois.
+   Trava de outro motivo é trocada pela da restauração, mais estrita.
+2. O despachante **só lê** enquanto a conta está travada. A conclusão tardia de uma tentativa do
+   processo antigo é ignorada (o id de tentativa foi limpo). `EFETIVADO` fecha o item como `aceita`
+   (o efeito não se repete); `NAO_EFETIVADO` depois da carência escala com `motivo =
+   'restauracao_nao_efetivada'` e alerta `restauracao_nao_efetivada`; `INDETERMINADO` segue até o
+   prazo e escala com `prazo_de_reconciliacao`. **Nenhum caminho devolve um item da restauração a
+   `pendente`**: o despachante preserva o motivo enquanto o item segue desconhecido e a leitura
+   `NAO_EFETIVADO` pula `_tentar_de_novo`. Uma pessoa decide sobre o escalado.
+3. `situacao_da_restauracao(tx)`: `em_curso`, `a_reconciliar` (itens ainda desconhecidos) e
+   `escaladas`.
+4. `concluir_restauracao(tx, recibo)`: solta a trava se, e só se, a conta está em restauração
+   (`RestauracaoNaoIniciada`), há o recibo do diário **desta** conta (`ExclusoesNaoReaplicadas`) e
+   nada resta a reconciliar (`ReconciliacaoPendente`). Item `escalada` não bloqueia: não é elegível a
+   envio e já gerou alerta.
+
+**Diário de exclusões** (`infra/diario.py`, ADR-60): fora do banco restaurável, só de acréscimo,
+pseudonimizado e cifrado. A porta `DiarioDeExclusoes` tem só `acrescentar` (idempotente por id, nunca
+substitui), `ler` e `cabeca`; o adaptador real (objetos em outra conta, ADR-65) depende da instância
+da ADR-101. Cada entrada (`EntradaDeExclusao`: id, conta, tipo, referência, data) guarda um HMAC
+(`pseudonimizar`, com a chave de índice da conta) e nunca o dado apagado; a exclusão da conta inteira
+guarda só o id da conta. Sai cifrada com a chave da conta, com conta e id no dado associado.
+`reaplicar_exclusoes(diario, chave, aplicar)` lê do começo à cabeça **fora de transação**, abre cada
+entrada (`DiarioIlegivel` se não abre ou se falta uma posição; `DiarioIndisponivel` se o
+armazenamento falha ou é incoerente) e entrega a `aplicar`; só devolve o recibo
+(`ExclusoesReaplicadas`, que o construtor não monta à mão) depois de chegar à cabeça. O módulo do
+diário não importa banco. Cada módulo dono do dado implementa `AplicadorDeExclusoes` (idempotente, na
+transação curta que recebe); tipo sem aplicador não é pulado (`TipoSemAplicador`).
+
+**Fora desta tarefa por depender da instância (ADR-101)**: medição de RPO e RTO, ensaio de PITR e
+adaptador real do diário. Limites que o código já registra: o marcador do item é a coluna `motivo`
+(sem coluna própria nem `CHECK`, porque a tarefa não altera migration); a janela entre o restore e
+`iniciar_restauracao` é coberta só pela ordem do runbook (`deploy/restauracao/`); a publicação do
+diário pela outbox na transação da exclusão fica com a tarefa de exclusão de conta (issue #134), e a
+entrada da conta inteira, selada com a chave que a exclusão apaga, precisa de selo de instalação.
 
 ## Privacidade
 

@@ -15,13 +15,25 @@ Registro, na transação de quem muda o estado:
   `PedidoInvalido` (na construção ou aqui).
 - `situacao(tx, operacao_id)`, `listar_pendencias(tx)` (`desconhecida`, `escalada`),
   `listar_falhas(tx)` (`falhou`, `bloqueada`), `total_de_uso(tx, medida)`.
-- `travar_efeitos(tx, motivo)`, `liberar_efeitos(tx)`, `efeitos_travados(tx)`.
+- `travar_efeitos(tx, motivo)`, `liberar_efeitos(tx)`, `efeitos_travados(tx)`. O motivo
+  `restauracao` é reservado: a trava dele só nasce em `iniciar_restauracao` e só sai em
+  `concluir_restauracao` (`liberar_efeitos` levanta `RestauracaoEmCurso`).
 
 Despacho, pelo worker do `bootstrap/`: `Despachante(...)` com `admitir(tx)`, `executar(tentativa)`
 sem transação e `concluir(tx, tentativa, desfecho)`. Portas: `ProvedorDeEfeito` e
 `ConferenteDePrecondicoes`. Os alertas do despacho são gravados na transação da transição e
 entregues depois do commit: `reservar_alertas(tx)`, `entregar_alertas(alertas)` sem transação e
 `confirmar_alertas(tx, entrega)`.
+
+Restauração da conta depois de um restore do banco (ADR-53, ADR-60), chamada pelo `bootstrap/` antes
+de subir qualquer worker: `iniciar_restauracao(tx, agora=, limites=)` trava os efeitos e põe todo
+item da outbox ainda não terminado em resultado desconhecido (nunca reenviado sozinho: a leitura
+`NAO_EFETIVADO` escala para uma pessoa); `situacao_da_restauracao(tx)`; e
+`concluir_restauracao(tx, recibo)`, que só solta a trava com nada a reconciliar e com o recibo de
+`reaplicar_exclusoes(diario, chave, aplicar)` (fora de transação). O diário de exclusões fica fora
+do banco restaurável (porta `DiarioDeExclusoes`, só de acréscimo): `registrar_exclusao`,
+`pseudonimizar`, `EntradaDeExclusao`. `AplicadorDeExclusoes` é a porta que cada módulo dono do
+dado implementa para reaplicar a exclusão.
 
 Alertas duráveis para qualquer módulo de camada acima (issue #63), no mesmo padrão:
 
@@ -62,6 +74,23 @@ from core.efeitos.dominio.modelos import (
     TipoDeDesfecho,
     Uso,
 )
+from core.efeitos.dominio.restauracao import (
+    MOTIVO_DA_RESTAURACAO,
+    MOTIVO_NAO_EFETIVADO_NA_RESTAURACAO,
+    TIPO_CONTA_INTEIRA,
+    DiarioIlegivel,
+    DiarioIndisponivel,
+    EntradaDeExclusao,
+    EntradaSelada,
+    ExclusoesNaoReaplicadas,
+    ExclusoesReaplicadas,
+    ReconciliacaoPendente,
+    RestauracaoConcluida,
+    RestauracaoEmCurso,
+    RestauracaoNaoIniciada,
+    SituacaoDaRestauracao,
+    TipoSemAplicador,
+)
 from core.efeitos.infra.alertas import (
     confirmar_alertas,
     entregar_alertas,
@@ -74,6 +103,12 @@ from core.efeitos.infra.despacho import (
     Despachante,
     ProvedorDeEfeito,
 )
+from core.efeitos.infra.diario import (
+    DiarioDeExclusoes,
+    pseudonimizar,
+    reaplicar_exclusoes,
+    registrar_exclusao,
+)
 from core.efeitos.infra.repositorio import (
     efeitos_travados,
     liberar_efeitos,
@@ -84,22 +119,38 @@ from core.efeitos.infra.repositorio import (
     total_de_uso,
     travar_efeitos,
 )
+from core.efeitos.infra.restauracao import (
+    AplicadorDeExclusoes,
+    concluir_restauracao,
+    iniciar_restauracao,
+    situacao_da_restauracao,
+)
 
 __all__ = [
     "Alerta",
     "AlertaGravado",
+    "AplicadorDeExclusoes",
     "ClasseDoEfeito",
     "Conferencia",
     "ConferenteDePrecondicoes",
     "ConflitoDeOrigem",
     "Desfecho",
     "Despachante",
+    "DiarioDeExclusoes",
+    "DiarioIlegivel",
+    "DiarioIndisponivel",
     "Efeito",
     "EfeitoDesconhecido",
     "EfeitoRecusado",
+    "EntradaDeExclusao",
+    "EntradaSelada",
     "EntregaDeAlertas",
     "EstadoDaOperacao",
+    "ExclusoesNaoReaplicadas",
+    "ExclusoesReaplicadas",
     "LimitesDoDespacho",
+    "MOTIVO_DA_RESTAURACAO",
+    "MOTIVO_NAO_EFETIVADO_NA_RESTAURACAO",
     "ModoDaTentativa",
     "MotivoDoAlerta",
     "OperacaoRegistrada",
@@ -107,23 +158,36 @@ __all__ = [
     "PedidoInvalido",
     "ProvedorDeEfeito",
     "Reconciliacao",
+    "ReconciliacaoPendente",
     "Reconciliado",
     "RefAgregado",
+    "RestauracaoConcluida",
+    "RestauracaoEmCurso",
+    "RestauracaoNaoIniciada",
     "SituacaoDaOperacao",
+    "SituacaoDaRestauracao",
+    "TIPO_CONTA_INTEIRA",
     "Tentativa",
     "TipoDeDesfecho",
+    "TipoSemAplicador",
     "Uso",
+    "concluir_restauracao",
     "confirmar_alertas",
     "efeitos_travados",
     "entregar_alertas",
+    "iniciar_restauracao",
     "liberar_efeitos",
     "listar_alertas_pendentes",
     "listar_falhas",
     "listar_pendencias",
+    "pseudonimizar",
+    "reaplicar_exclusoes",
     "registrar_alerta",
+    "registrar_exclusao",
     "registrar_operacao",
     "reservar_alertas",
     "situacao",
+    "situacao_da_restauracao",
     "total_de_uso",
     "travar_efeitos",
 ]
