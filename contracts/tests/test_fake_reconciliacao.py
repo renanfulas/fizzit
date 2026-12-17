@@ -26,6 +26,7 @@ from contracts.fakes.canal import (
 )
 from contracts.fakes.reconciliacao import (
     TransporteReconciliavelFalso,
+    _casos_de_contrato,
     casos_de_contrato,
     consulta_ficticia,
 )
@@ -474,8 +475,11 @@ def test_casos_por_conversa_reprovam_implementacao_errada(
 
 
 def test_le_conversa_atual_passava_nos_casos_sem_nova_conversa() -> None:
-    """Prova de R1: sem o gancho ``provocar_nova_conversa`` a lista não pega o erro."""
-    sem_gancho = casos_de_contrato(
+    """Prova de R1: sem o gancho ``provocar_nova_conversa`` a lista não pega o erro.
+
+    Por isso a porta pública recusa ``conversa`` sem os companheiros (N1); a prova usa o
+    construtor interno, que não confere os argumentos."""
+    sem_gancho = _casos_de_contrato(
         CONTATO,
         lambda: INSTANTE_PADRAO,
         _armar,
@@ -493,3 +497,33 @@ def test_conversa_de_outra_inbox_e_indeterminada_no_fake() -> None:
     fake.enviar(_envio_na_conversa(fake, "chave-0001"))
     lida = fake.reconciliar(_consulta(fake, "chave-0001", conversa=CONVERSA_DE_OUTRA_INBOX))
     assert lida == ResultadoDaReconciliacao.indeterminado()
+
+
+@pytest.mark.parametrize(
+    ("argumentos", "faltam"),
+    [
+        ({}, ["provocar_nova_conversa", "conversas_de_outra_inbox"]),
+        ({"provocar_nova_conversa": _nova_conversa}, ["conversas_de_outra_inbox"]),
+        ({"conversas_de_outra_inbox": (CONVERSA_DE_OUTRA_INBOX,)}, ["provocar_nova_conversa"]),
+        (
+            {"provocar_nova_conversa": _nova_conversa, "conversas_de_outra_inbox": ()},
+            ["conversas_de_outra_inbox"],
+        ),
+    ],
+    ids=["nenhum", "sem_outra_inbox", "sem_nova_conversa", "outra_inbox_vazia"],
+)
+def test_conversa_sem_os_companheiros_falha_fechado(
+    argumentos: dict[str, Any], faltam: list[str]
+) -> None:
+    """N1: com ``conversa``, faltar um gancho levanta ``ValueError`` nomeando o que falta."""
+    with pytest.raises(ValueError, match="faltam") as erro:
+        casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, _armar, conversa=CONVERSA, **argumentos)
+    for nome in faltam:
+        assert nome in str(erro.value)
+    assert "conversa errada" in str(erro.value) or "conversa atual" in str(erro.value)
+
+
+def test_sem_conversa_a_lista_e_a_de_antes() -> None:
+    assert [c.nome for c in casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, _armar)] == [
+        c.nome for c in _casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, _armar)
+    ]

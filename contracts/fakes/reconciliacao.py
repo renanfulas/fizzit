@@ -209,7 +209,10 @@ def casos_de_contrato(
     outro canal aceita.
 
     Leitura por conversa (ADR-108), para o conector cujo provedor só lista mensagens dentro de
-    uma conversa (Chatwoot), que precisa passar os três:
+    uma conversa (Chatwoot), que precisa passar todos os argumentos abaixo. Com ``conversa``,
+    ``provocar_nova_conversa`` e ``conversas_de_outra_inbox`` são obrigatórios e a falta levanta
+    ``ValueError``: sem eles não roda o caso que reprova a leitura da conversa errada. Sem
+    ``conversa`` a lista é a de antes:
 
     - ``conversa``: id fictício de uma conversa que a implementação aceita. Envios e consultas
       dos casos passam a levá-la, e entra o caso "sem a conversa a leitura é indeterminada".
@@ -227,6 +230,44 @@ def casos_de_contrato(
     Conversa errada da mesma inbox e do mesmo contato não é detectável pelo conector (a consulta
     não tem o contato): é garantia de quem monta a consulta, e nenhum caso a cobra do conector.
     """
+    if conversa is not None:
+        faltam = [
+            nome
+            for nome, valor in (
+                ("provocar_nova_conversa", provocar_nova_conversa),
+                ("conversas_de_outra_inbox", conversas_de_outra_inbox),
+            )
+            if not valor
+        ]
+        if faltam:
+            raise ValueError(
+                f"com conversa, faltam {', '.join(faltam)}: sem eles não rodam os casos que "
+                "reprovam a leitura da conversa atual do contato e a de outra inbox"
+            )
+    return _casos_de_contrato(
+        id_no_canal,
+        relogio,
+        provocar_falha_de_leitura,
+        conversa=conversa,
+        provocar_duplicata=provocar_duplicata,
+        provocar_marcador_sobrescrito=provocar_marcador_sobrescrito,
+        provocar_nova_conversa=provocar_nova_conversa,
+        conversas_de_outra_inbox=conversas_de_outra_inbox,
+    )
+
+
+def _casos_de_contrato(
+    id_no_canal: str = "contato-ficticio-0001",
+    relogio: Callable[[], datetime] = lambda: datetime.now(UTC),
+    provocar_falha_de_leitura: Callable[[Any], None] | None = None,
+    *,
+    conversa: str | None = None,
+    provocar_duplicata: Callable[[Any, Envio], None] | None = None,
+    provocar_marcador_sobrescrito: Callable[[Any, str], None] | None = None,
+    provocar_nova_conversa: Callable[[Any], str] | None = None,
+    conversas_de_outra_inbox: tuple[str, ...] = (),
+) -> list[CasoDeContrato]:
+    """Monta a lista sem conferir os argumentos; só os testes do kit a chamam direto."""
 
     def envio(impl: TransporteReconciliavel, chave: str) -> Envio:
         canal = impl.descrever().canal
