@@ -183,11 +183,14 @@ def test_reentrega_com_indice_v1_depois_da_troca_para_v2_recusada(
     assert isinstance(receber(banco_ingress, meio, novo).resultado, Duplicada)
 
 
-def test_entrada_nao_loga_nem_instrumenta() -> None:
-    """Trace e log: o código de `core/entrada` (fora dos testes) não importa `logging`,
-    `opentelemetry` nem `core.observabilidade`; o id do evento só pode sair por alerta agregado,
-    que não o leva (ADR-85, ADR-98). O teste de que o conector não loga o WAMID é do gate do #46."""
-    proibidos = ("logging", "opentelemetry", "core.observabilidade", "print")
+def test_entrada_nao_loga_e_so_instrumenta_pela_api_da_observabilidade() -> None:
+    """Trace e log: o código de `core/entrada` (fora dos testes) não importa `logging` nem
+    `opentelemetry` e não usa `print`; desde a C0.7b instrumenta só por
+    `core.observabilidade.api` (o envelope grava o contexto do trace, ADR-06, ADR-85). O id do
+    evento só pode sair por alerta agregado, que não o leva (ADR-98). O teste de que o conector
+    não loga o WAMID é do gate do #46."""
+    proibidos = ("logging", "opentelemetry", "print")
+    permitido = "core.observabilidade.api"
     achados: list[str] = []
     for caminho in MODULO.rglob("*.py"):
         if "tests" in caminho.parts:
@@ -203,6 +206,11 @@ def test_entrada_nao_loga_nem_instrumenta() -> None:
                 nomes = [no.func.id]
             achados += [
                 f"{caminho.name}: {n}" for n in nomes if any(n.startswith(p) for p in proibidos)
+            ]
+            achados += [
+                f"{caminho.name}: {n}"
+                for n in nomes
+                if n.startswith("core.observabilidade") and n != permitido
             ]
     assert achados == []
 

@@ -60,6 +60,12 @@ from core.entrada.dominio.modelos import (
 )
 from core.entrada.infra import envelopes as repositorio
 from core.entrada.infra.id_evento import cifrar_id, indices
+from core.observabilidade.api import (
+    SpanSeguro,
+    contexto_atual,
+    iniciar_span,
+    traceparent_valido,
+)
 
 __all__ = [
     "LIMITE_DE_CAPTURAS",
@@ -158,7 +164,26 @@ class Envelopes:
             evento.medida.registrar(duracao)
         if mensagem is None:
             return duracao
+        with iniciar_span(
+            "entrada.envelope",
+            {"fizzit.modulo": "entrada", "fizzit.etapa": "entrada"},
+            raiz=True,
+        ) as span:
+            self._gravar(tx, chave, evento, mensagem, span)
+        return duracao
+
+    def _gravar(
+        self,
+        tx: Connection,
+        chave: ChaveDaConta,
+        evento: EventoAdmitido,
+        mensagem: MensagemRecebida,
+        span: SpanSeguro,
+    ) -> None:
+        conta = conta_da_transacao(tx)
+        rota = evento.rota
         ident = novo_id()
+        span.definir_atributos({"fizzit.tenant": conta, "fizzit.envelope_id": str(ident)})
         texto = None if mensagem.texto is None else redigir_cartoes(mensagem.texto)
         linha = repositorio.EnvelopeCifrado(
             ident=ident,
@@ -183,12 +208,17 @@ class Envelopes:
             midias=mensagem.midias,
             recebido_em=evento.recebido_em,
             atrasado=evento.atrasado,
+            # O contexto vem do span do próprio servidor, nunca de cabeçalho nem do corpo.
+            traceparent=contexto_atual(),
         )
         if not repositorio.inserir(tx, conta, linha):
-            return duracao  # o evento já tinha envelope: nada de novo, nem captura
+            return  # o evento já tinha envelope: nada de novo, nem captura
         for posicao, midia in enumerate(mensagem.midias):
             repositorio.inserir_captura(tx, conta, novo_id(), ident, posicao, midia)
-        return duracao
+
+
+def _traceparent(valor: object) -> str | None:
+    return valor if isinstance(valor, str) and traceparent_valido(valor) else None
 
 
 def _envelope(chave: ChaveDaConta, conta: str, linha: Any) -> Envelope:
@@ -216,6 +246,7 @@ def _envelope(chave: ChaveDaConta, conta: str, linha: Any) -> Envelope:
         midias=tuple(str(m) for m in linha["midias"]),
         recebido_em=linha["recebido_em"],
         atrasado=bool(linha["atrasado"]),
+        traceparent=_traceparent(linha["traceparent"]),
     )
 
 

@@ -160,8 +160,8 @@ nunca responde preço nem disponibilidade; o `agente` só lê.
 
 - Estado, intenção e outbox na mesma transação, antes da chamada com efeito; rede sempre fora da
   transação. Cada operação registra agregado, revisão, versão e condições, rechecados atomicamente a
-  cada tentativa; cancelamento e admissão disputam a mesma versão. Timeout é resultado desconhecido:
-  reconciliar com a mesma chave, nunca recriar; sem consulta confiável, escalar antes de repetir
+  cada tentativa; cancelamento e admissão disputam a mesma versão. Timeout é resultado desconhecido
+  (`LimitesDoDespacho.tempo_limite` vale em toda chamada ao provedor): reconciliar com a mesma chave, nunca recriar; sem consulta confiável, escalar antes de repetir
   (ADR-50, ADR-68).
 - A outbox numera mensagens por destinatário; no máximo uma tentativa em voo por destinatário. Isso
   ordena admissão e envio, não a exibição; aviso antigo nunca autoriza preparo (ADR-79, ADR-90).
@@ -201,7 +201,9 @@ nunca responde preço nem disponibilidade; o `agente` só lê.
   cru, `record_exception`, `add_event` nem `update_name`). Atributo só por lista de permissão
   (`api.CHAVES_PERMITIDAS`, `api.VALORES_PERMITIDOS`: chave ou valor novo entra lá, com teste); sem
   dado pessoal, data nem texto livre, e o id de conta nunca é nome de pessoa. Contexto do trace
-  gravado no envelope, na fila e na outbox; prompt ao Langfuse só mascarado (ADR-85, ADR-94). Fora
+  (`contexto_atual`, `traceparent` W3C) gravado no envelope, na fila e na outbox e retomado no
+  worker e no despachante por `retomar_contexto`, nunca de campo do cliente; `usar_provedor`
+  injeta o provedor nos testes; prompt ao Langfuse só mascarado (ADR-85, ADR-94). Fora
   de `core/observabilidade/` o core não importa `opentelemetry`; nem lá se importa `.sdk` ou
   `.exporter` (`core/observabilidade/tests/test_fronteira_sdk.py`).
 - SDK e exportador OTLP só em `bootstrap/observabilidade.py`, ligados apenas com

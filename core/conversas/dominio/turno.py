@@ -71,6 +71,7 @@ class Reivindicacao:
     conversa: RefConversa
     geracao: int
     envelopes: tuple[Envelope, ...]
+    traceparent: str | None = None
 
     def __repr__(self) -> str:
         return (

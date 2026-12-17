@@ -27,6 +27,7 @@ renomear. Mensagem de exceção não vai ao span, só o tipo.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import math
 import re
 import uuid
@@ -35,13 +36,26 @@ from contextlib import contextmanager
 from datetime import date
 from enum import Enum
 
+from opentelemetry import context as otel_context
 from opentelemetry import trace
-from opentelemetry.trace import Span, Status, StatusCode, TracerProvider
+from opentelemetry.trace import (
+    NonRecordingSpan,
+    Span,
+    SpanContext,
+    Status,
+    StatusCode,
+    TraceFlags,
+    TracerProvider,
+)
 
 MASCARA = "[mascarado]"
 NOME_DO_INSTRUMENTO = "fizzit.core"
 
 AtributoValor = str | bool | int | float
+
+_PROVEDOR_INJETADO: contextvars.ContextVar[TracerProvider | None] = contextvars.ContextVar(
+    "fizzit_provedor_de_spans", default=None
+)
 
 
 class Formato(Enum):
@@ -307,24 +321,45 @@ _NAO_E_ERRO = (GeneratorExit, asyncio.CancelledError)
 
 
 @contextmanager
+def usar_provedor(provedor: TracerProvider) -> Iterator[None]:
+    """Injeta o provedor dos spans no contexto atual (testes), sem tocar no provedor global.
+
+    Vale para todo `iniciar_span` sem `provedor` explícito dentro do bloco, inclusive nas threads
+    que copiam o contexto. O provedor global do OpenTelemetry só aceita uma troca por processo.
+    """
+    token = _PROVEDOR_INJETADO.set(provedor)
+    try:
+        yield
+    finally:
+        _PROVEDOR_INJETADO.reset(token)
+
+
+@contextmanager
 def iniciar_span(
     nome: str,
     atributos: Mapping[str, object] | None = None,
     *,
     provedor: TracerProvider | None = None,
+    raiz: bool = False,
 ) -> Iterator[SpanSeguro]:
     """Abre um span filho do span atual (ou raiz) e o encerra ao sair do bloco.
 
     `nome` segue `^[a-z0-9_.]+$` (até 64 caracteres, sem sequência longa de dígitos); fora disso,
-    `ValueError` antes de abrir o span. `provedor` substitui o provedor global (testes). Em exceção,
+    `ValueError` antes de abrir o span. `provedor` substitui o provedor global (testes).
+    `raiz=True` abre o span num contexto vazio, sem pai (nem o span corrente nem um contexto remoto
+    anexado): é como a entrada nasce o trace. Em exceção,
     marca o span com erro e o tipo da exceção, sem a mensagem, e a repropaga; `GeneratorExit` e
     `CancelledError` não marcam erro.
     """
     if not nome_de_span_valido(nome):
         raise ValueError("nome de span inválido: use só [a-z0-9_.], sem dado do cliente")
-    tracer = trace.get_tracer(NOME_DO_INSTRUMENTO, tracer_provider=provedor)
+    escolhido = provedor if provedor is not None else _PROVEDOR_INJETADO.get()
+    tracer = trace.get_tracer(NOME_DO_INSTRUMENTO, tracer_provider=escolhido)
     with tracer.start_as_current_span(
-        nome, record_exception=False, set_status_on_exception=False
+        nome,
+        context=otel_context.Context() if raiz else None,
+        record_exception=False,
+        set_status_on_exception=False,
     ) as span:
         seguro = SpanSeguro(span)
         if atributos:
@@ -345,3 +380,58 @@ def id_correlacao_atual() -> str | None:
     if not contexto.is_valid:
         return None
     return format(contexto.trace_id, "032x")
+
+
+# Contexto do trace gravado no envelope, na fila e na outbox (ADR-85): o `traceparent` do W3C
+# (versão 00), só com minúsculas e sem identificador zerado. Nasce do span corrente do próprio
+# servidor; nunca se lê de cabeçalho nem de campo do cliente.
+FORMATO_DO_TRACEPARENT = r"^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$"
+_TRACEPARENT = re.compile(FORMATO_DO_TRACEPARENT)
+_ZEROS_TRACE = "0" * 32
+_ZEROS_SPAN = "0" * 16
+
+
+def contexto_atual() -> str | None:
+    """O `traceparent` do span atual, para gravar no envelope, na fila e na outbox.
+
+    `None` sem span gravando (SDK desligado ou fora de um span): nada a retomar depois.
+    """
+    contexto = trace.get_current_span().get_span_context()
+    if not contexto.is_valid:
+        return None
+    return (
+        f"00-{format(contexto.trace_id, '032x')}-{format(contexto.span_id, '016x')}-"
+        f"{format(int(contexto.trace_flags) & 0xFF, '02x')}"
+    )
+
+
+def traceparent_valido(valor: object) -> bool:
+    """`valor` é um `traceparent` no formato fechado, sem trace nem span zerados."""
+    if type(valor) is not str or _TRACEPARENT.fullmatch(valor) is None:
+        return False
+    return valor[3:35] != _ZEROS_TRACE and valor[36:52] != _ZEROS_SPAN
+
+
+@contextmanager
+def retomar_contexto(traceparent: str | None) -> Iterator[None]:
+    """Retoma o trace gravado: os spans abertos no bloco entram no mesmo trace.
+
+    Só aceita o que `contexto_atual` gravou. `None` ou valor fora do formato não faz nada (o
+    bloco roda com o contexto de agora): contexto ruim nunca derruba o turno nem o envio.
+    """
+    if not traceparent_valido(traceparent):
+        yield
+        return
+    assert traceparent is not None
+    partes = traceparent.split("-")
+    remoto = SpanContext(
+        trace_id=int(partes[1], 16),
+        span_id=int(partes[2], 16),
+        is_remote=True,
+        trace_flags=TraceFlags(int(partes[3], 16)),
+    )
+    token = otel_context.attach(trace.set_span_in_context(NonRecordingSpan(remoto)))
+    try:
+        yield
+    finally:
+        otel_context.detach(token)

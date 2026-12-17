@@ -51,6 +51,7 @@ from core.conversas.dominio.turno import (
 )
 from core.conversas.infra import repositorio
 from core.entrada import api as entrada
+from core.observabilidade.api import contexto_atual, iniciar_span, retomar_contexto
 
 __all__ = ["Turnos", "listar_turnos", "rearmar"]
 
@@ -151,16 +152,31 @@ class Turnos:
                     continue
             if not leitura.envelopes:
                 continue
-            geracao = repositorio.reivindicar(
-                tx, conta, conversa_id, agora + limites.reivindicacao, tentativa=True
-            )
-            return Reivindicacao(
-                conta=conta,
-                conversa_id=conversa_id,
-                conversa=ref,
-                geracao=geracao,
-                envelopes=leitura.envelopes,
-            )
+            # A fila retoma o trace gravado no envelope mais antigo (o da entrada), não um novo.
+            with (
+                retomar_contexto(leitura.envelopes[0].traceparent),
+                iniciar_span(
+                    "conversas.fila",
+                    {
+                        "fizzit.modulo": "conversas",
+                        "fizzit.etapa": "claim",
+                        "fizzit.tenant": conta,
+                        "fizzit.conversa_id": str(conversa_id),
+                        "fizzit.itens": len(leitura.envelopes),
+                    },
+                ),
+            ):
+                geracao = repositorio.reivindicar(
+                    tx, conta, conversa_id, agora + limites.reivindicacao, tentativa=True
+                )
+                return Reivindicacao(
+                    conta=conta,
+                    conversa_id=conversa_id,
+                    conversa=ref,
+                    geracao=geracao,
+                    envelopes=leitura.envelopes,
+                    traceparent=contexto_atual(),
+                )
         return None
 
     def concluir(self, tx: Connection, reivindicacao: Reivindicacao) -> TurnoRegistrado | None:
@@ -170,6 +186,23 @@ class Turnos:
         conta = conta_da_transacao(tx)
         if conta != reivindicacao.conta:
             return None
+        with (
+            retomar_contexto(reivindicacao.traceparent),
+            iniciar_span(
+                "conversas.turno",
+                {
+                    "fizzit.modulo": "conversas",
+                    "fizzit.etapa": "aplicacao",
+                    "fizzit.tenant": conta,
+                    "fizzit.conversa_id": str(reivindicacao.conversa_id),
+                },
+            ),
+        ):
+            return self._concluir(tx, conta, reivindicacao)
+
+    def _concluir(
+        self, tx: Connection, conta: str, reivindicacao: Reivindicacao
+    ) -> TurnoRegistrado | None:
         agora = self._agora()
         conversa_id = reivindicacao.conversa_id
         if not repositorio.travar_reivindicada(
