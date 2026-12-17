@@ -31,7 +31,7 @@ cifradas (ADR-37, ADR-95).
 ## Api (`core.organizacao.api`)
 
 `criar_empresa`, `criar_marca`, `criar_loja`, `criar_local_estoque`, `ligar_marca_a_loja`,
-`ligar_local_estoque_a_loja`, `fuso_da_loja`, `marcas_da_loja` e `locais_estoque_da_loja`. Toda
+`ligar_local_estoque_a_loja`, `fuso_da_loja`, `empresa_da_loja` (`None` fora da conta), `lojas_da_conta` (pares loja e empresa), `marcas_da_loja` e `locais_estoque_da_loja`. Toda
 função recebe a transação aberta pelo ponto de entrada (`core.base.api.transacao`) e nunca
 confirma nem desfaz (ADR-82). A conta é a da transação; não há parâmetro de conta. Fuso inválido
 levanta `FusoInvalido` antes do banco.

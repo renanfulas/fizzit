@@ -61,3 +61,20 @@ def test_relacao_nao_liga_linhas_de_outra_conta(engine_app: Engine) -> None:
         api.ligar_marca_a_loja(tx, loja_b, marca_a)
     with pytest.raises(IntegrityError), transacao(engine_app, B) as tx:
         api.ligar_local_estoque_a_loja(tx, uuid.uuid4(), loja_b)
+
+
+@pytest.mark.banco
+def test_empresa_da_loja_e_lojas_da_conta_respeitam_a_conta(engine_app: Engine) -> None:
+    from core.base.api import transacao
+    from core.organizacao import api
+
+    with transacao(engine_app, A) as tx:
+        empresa = api.criar_empresa(tx, "Empresa Teste")
+        loja = api.criar_loja(tx, empresa, "Loja Norte", "America/Sao_Paulo")
+    with transacao(engine_app, B, somente_leitura=True) as tx:
+        assert api.empresa_da_loja(tx, loja) is None
+        assert (loja, empresa) not in api.lojas_da_conta(tx)
+    with transacao(engine_app, A, somente_leitura=True) as tx:
+        assert api.empresa_da_loja(tx, loja) == empresa
+        assert api.empresa_da_loja(tx, uuid.uuid4()) is None
+        assert (loja, empresa) in api.lojas_da_conta(tx)
