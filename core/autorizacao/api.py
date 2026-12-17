@@ -72,7 +72,7 @@ __all__ = [
 def _hierarquia(tx: Connection, alvo: Escopo) -> Hierarquia | None:
     if alvo.tipo is not TipoDeEscopo.LOJA or alvo.id is None:
         return None
-    empresa_id = repositorio.empresa_da_loja(tx, alvo.id)
+    empresa_id = organizacao.empresa_da_loja(tx, alvo.id)
     if empresa_id is None:
         return None
     return Hierarquia(empresa_id, frozenset(organizacao.marcas_da_loja(tx, alvo.id)))
@@ -146,7 +146,7 @@ def escopos_visiveis(
         return frozenset()
     crachas = _crachas(tx, pessoa_id, relacoes)
     visiveis: set[uuid.UUID] = set()
-    for loja_id, empresa_id in repositorio.lojas_da_conta(tx):
+    for loja_id, empresa_id in organizacao.lojas_da_conta(tx):
         hierarquia = Hierarquia(empresa_id, frozenset(organizacao.marcas_da_loja(tx, loja_id)))
         if _nivel(crachas, acao, Escopo.loja(loja_id), hierarquia) >= pedido:
             visiveis.add(loja_id)

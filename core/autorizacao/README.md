@@ -57,6 +57,4 @@ Todas as colunas são classe `interna`; RLS forçada com a política por conta.
 
 ## Limites desta tarefa
 
-Sem API de agência, heranças administrativas completas nem revogação remota (Plataforma). A
-`api` de `organizacao` ainda não expõe empresa da loja nem a lista de lojas; o repositório lê só
-esses ids de `core.organizacao_loja` até haver essas funções.
+Sem API de agência, heranças administrativas completas nem revogação remota (Plataforma).

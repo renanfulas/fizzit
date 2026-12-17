@@ -1,8 +1,6 @@
 """SQL de `autorizacao`. Recebe a transação de quem chama; nunca confirma nem desfaz (ADR-82).
 
 A conta vem da sessão, nunca de parâmetro; a RLS confere de novo no banco (ADR-18, ADR-42).
-A hierarquia (empresa da loja, lojas da conta) é leitura das tabelas de `organizacao`, que ainda
-não expõe essas consultas na `api`; a leitura é só de ids.
 """
 
 from __future__ import annotations
@@ -72,23 +70,6 @@ def crachas_vigentes(tx: Connection, pessoa_id: uuid.UUID) -> list[Cracha]:
         escopo = Escopo(TipoDeEscopo(tipo), None if dono is None else uuid.UUID(str(dono)))
         achados.append(Cracha(Papel(papel), escopo))
     return achados
-
-
-def empresa_da_loja(tx: Connection, loja_id: uuid.UUID) -> uuid.UUID | None:
-    valor = tx.execute(
-        text("SELECT empresa_id FROM core.organizacao_loja WHERE tenant_id = :t AND id = :l"),
-        {"t": conta_da_transacao(tx), "l": loja_id},
-    ).scalar_one_or_none()
-    return None if valor is None else uuid.UUID(str(valor))
-
-
-def lojas_da_conta(tx: Connection) -> list[tuple[uuid.UUID, uuid.UUID]]:
-    """Pares (loja, empresa) da conta da transação."""
-    linhas = tx.execute(
-        text("SELECT id, empresa_id FROM core.organizacao_loja WHERE tenant_id = :t ORDER BY id"),
-        {"t": conta_da_transacao(tx)},
-    ).all()
-    return [(uuid.UUID(str(a)), uuid.UUID(str(b))) for a, b in linhas]
 
 
 def inserir_auditoria(
