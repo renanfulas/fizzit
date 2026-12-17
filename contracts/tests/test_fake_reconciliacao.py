@@ -7,11 +7,13 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from contracts.canal import (
     CanalDivergente,
     CanalRef,
     ChannelTransport,
+    ConversaNoCanal,
     Envio,
     IdentidadeNoCanal,
     ResultadoDesconhecido,
@@ -256,3 +258,171 @@ def test_casos_reprovam_implementacao_errada(
 ) -> None:
     with pytest.raises(AssertionError, match=f"contrato falhou em {caso}"):
         verificar(lambda: errada(leitura_confiavel=True), _casos())
+
+
+# ---------------------------------------------------------------------------------------------
+# Leitura por conversa (ADR-108, issue #125)
+# ---------------------------------------------------------------------------------------------
+
+CONVERSA = "conversa-0001"
+
+
+def _duplicar(impl: Any, envio: Envio) -> None:
+    impl.duplicar(envio)
+
+
+def _sobrescrever(impl: Any, id_externo: str) -> None:
+    impl.sobrescrever_marcador(id_externo)
+
+
+def _casos_por_conversa() -> list[CasoDeContrato]:
+    return casos_de_contrato(
+        CONTATO,
+        lambda: INSTANTE_PADRAO,
+        _armar,
+        conversa=CONVERSA,
+        provocar_duplicata=_duplicar,
+        provocar_marcador_sobrescrito=_sobrescrever,
+    )
+
+
+def _por_conversa() -> TransporteReconciliavelFalso:
+    return TransporteReconciliavelFalso(leitura_confiavel=True, leitura_por_conversa=True)
+
+
+def _envio_na_conversa(
+    impl: TransporteReconciliavelFalso, chave: str, conversa: str = CONVERSA
+) -> Envio:
+    canal = impl.descrever().canal
+    return _envio(impl, chave).model_copy(
+        update={"conversa": ConversaNoCanal(canal=canal, id=conversa)}
+    )
+
+
+@pytest.mark.parametrize("confiavel", [False, True], ids=["padrao", "leitura_confiavel"])
+def test_fake_por_conversa_passa_nos_casos_de_contrato(confiavel: bool) -> None:
+    verificar(
+        lambda: TransporteReconciliavelFalso(
+            leitura_confiavel=confiavel, leitura_por_conversa=True
+        ),
+        _casos_por_conversa(),
+    )
+
+
+def test_casos_por_conversa_acrescentam_as_regras_da_adr_108() -> None:
+    nomes = {caso.nome for caso in _casos_por_conversa()}
+    novos = {
+        "sem a conversa a leitura é indeterminada",
+        "marcador repetido é indeterminado",
+        "marcador sobrescrito nunca vira não efetivado",
+    }
+    assert novos <= nomes
+    assert not novos & {caso.nome for caso in _casos()}
+
+
+def test_sem_conversa_e_indeterminado_mesmo_com_leitura_confiavel() -> None:
+    fake = _por_conversa()
+    fake.programar_falha(ResultadoDesconhecido("tempo esgotado"))
+    with pytest.raises(ResultadoDesconhecido):
+        fake.enviar(_envio_na_conversa(fake, "chave-0001"))
+    sem = _consulta(fake, "chave-0001")
+    assert sem.conversa is None
+    assert fake.reconciliar(sem) == ResultadoDaReconciliacao.indeterminado()
+    com = _consulta(fake, "chave-0001", conversa=CONVERSA)
+    assert fake.reconciliar(com) == ResultadoDaReconciliacao.nao_efetivado()
+
+
+def test_timeout_que_saiu_e_achado_na_conversa() -> None:
+    fake = _por_conversa()
+    fake.programar_falha(ResultadoDesconhecido("tempo esgotado"), saiu_mesmo_assim=True)
+    with pytest.raises(ResultadoDesconhecido):
+        fake.enviar(_envio_na_conversa(fake, "chave-0001"))
+    lida = fake.reconciliar(_consulta(fake, "chave-0001", conversa=CONVERSA))
+    assert lida == ResultadoDaReconciliacao.efetivado(fake.enviadas[0].id_externo)
+
+
+def test_conversa_errada_nao_acha_a_mensagem() -> None:
+    """Por que quem chama garante a conversa do envio registrado: o provedor só mostra a conversa
+    lida, e o conector não tem como saber que a mensagem está em outra (``nao_efetivado`` falso).
+    O fake imita isso de propósito, para que um teste do ``bootstrap/`` que troque a conversa veja
+    a duplicata."""
+    fake = _por_conversa()
+    fake.enviar(_envio_na_conversa(fake, "chave-0001"))
+    errada = _consulta(fake, "chave-0001", conversa="conversa-0002")
+    assert fake.reconciliar(errada) == ResultadoDaReconciliacao.nao_efetivado()
+
+
+def test_duplicata_e_indeterminada_inclusive_com_id_externo() -> None:
+    fake = _por_conversa()
+    envio = _envio_na_conversa(fake, "chave-0001")
+    recibo = fake.enviar(envio)
+    fake.duplicar(envio)
+    assert len(fake.enviadas) == 2
+    for consulta in (
+        _consulta(fake, "chave-0001", conversa=CONVERSA),
+        _consulta(fake, "chave-0001", conversa=CONVERSA, id_externo=recibo.id_externo),
+    ):
+        assert fake.reconciliar(consulta) == ResultadoDaReconciliacao.indeterminado()
+
+
+def test_marcador_sobrescrito_torna_a_conversa_indeterminada() -> None:
+    fake = _por_conversa()
+    recibo = fake.enviar(_envio_na_conversa(fake, "chave-0001"))
+    fake.enviar(_envio_na_conversa(fake, "chave-0009", conversa="conversa-0002"))
+    fake.sobrescrever_marcador(recibo.id_externo)
+    for chave in ("chave-0001", "chave-0002"):
+        lida = fake.reconciliar(_consulta(fake, chave, conversa=CONVERSA))
+        assert lida == ResultadoDaReconciliacao.indeterminado()
+    # outra conversa, sem marcador sobrescrito, segue legível
+    outra = fake.reconciliar(_consulta(fake, "chave-0009", conversa="conversa-0002"))
+    assert outra.situacao is SituacaoDoEnvio.EFETIVADO
+
+
+def test_consulta_com_conversa_de_outro_canal_nem_se_constroi() -> None:
+    fake = _por_conversa()
+    canal = fake.descrever().canal
+    alheia = ConversaNoCanal(canal=CanalRef(tenant_id=canal.tenant_id, id="canal-0002"), id="4217")
+    with pytest.raises(ValidationError):
+        _consulta(fake, "chave-0001").model_copy(update={"conversa": alheia})
+
+
+@dataclass
+class _LeSemConversa(TransporteReconciliavelFalso):
+    """Responde como se a conversa fosse desnecessária: ``nao_efetivado`` sem ler nada."""
+
+    def reconciliar(self, consulta: ConsultaDeReconciliacao) -> ResultadoDaReconciliacao:
+        resultado = super().reconciliar(consulta)
+        if consulta.conversa is None:
+            return ResultadoDaReconciliacao.nao_efetivado()
+        return resultado
+
+
+@dataclass
+class _PrimeiraDuplicata(TransporteReconciliavelFalso):
+    def duplicar(self, envio: Envio) -> str:
+        return "ignorada"  # esconde a duplicata da leitura: devolve efetivado com a primeira
+
+
+@dataclass
+class _IgnoraSobrescrita(TransporteReconciliavelFalso):
+    def sobrescrever_marcador(self, id_externo: str) -> None:
+        """Lê a mensagem sobrescrita como "sem marcador desta chave": ``nao_efetivado`` falso."""
+
+
+@pytest.mark.parametrize(
+    ("errada", "caso"),
+    [
+        (_LeSemConversa, "sem a conversa a leitura é indeterminada"),
+        (_PrimeiraDuplicata, "marcador repetido é indeterminado"),
+        (_IgnoraSobrescrita, "marcador sobrescrito nunca vira não efetivado"),
+    ],
+    ids=lambda v: v.__name__ if isinstance(v, type) else v,
+)
+def test_casos_por_conversa_reprovam_implementacao_errada(
+    errada: type[TransporteReconciliavelFalso], caso: str
+) -> None:
+    with pytest.raises(AssertionError, match=f"contrato falhou em {caso}"):
+        verificar(
+            lambda: errada(leitura_confiavel=True, leitura_por_conversa=True),
+            _casos_por_conversa(),
+        )
