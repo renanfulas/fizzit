@@ -499,28 +499,57 @@ def test_conversa_de_outra_inbox_e_indeterminada_no_fake() -> None:
     assert lida == ResultadoDaReconciliacao.indeterminado()
 
 
+GANCHOS_DA_CONVERSA: dict[str, Any] = {
+    "provocar_falha_de_leitura": _armar,
+    "provocar_duplicata": _duplicar,
+    "provocar_marcador_sobrescrito": _sobrescrever,
+    "provocar_nova_conversa": _nova_conversa,
+    "conversas_de_outra_inbox": (CONVERSA_DE_OUTRA_INBOX,),
+}
+
+
 @pytest.mark.parametrize(
-    ("argumentos", "faltam"),
+    "ausentes",
     [
-        ({}, ["provocar_nova_conversa", "conversas_de_outra_inbox"]),
-        ({"provocar_nova_conversa": _nova_conversa}, ["conversas_de_outra_inbox"]),
-        ({"conversas_de_outra_inbox": (CONVERSA_DE_OUTRA_INBOX,)}, ["provocar_nova_conversa"]),
-        (
-            {"provocar_nova_conversa": _nova_conversa, "conversas_de_outra_inbox": ()},
-            ["conversas_de_outra_inbox"],
-        ),
+        *([nome] for nome in GANCHOS_DA_CONVERSA),
+        list(GANCHOS_DA_CONVERSA),
+        ["provocar_marcador_sobrescrito", "provocar_duplicata"],
     ],
-    ids=["nenhum", "sem_outra_inbox", "sem_nova_conversa", "outra_inbox_vazia"],
+    ids=[*GANCHOS_DA_CONVERSA, "nenhum", "sem_marcador_nem_duplicata"],
 )
-def test_conversa_sem_os_companheiros_falha_fechado(
-    argumentos: dict[str, Any], faltam: list[str]
-) -> None:
-    """N1: com ``conversa``, faltar um gancho levanta ``ValueError`` nomeando o que falta."""
+def test_conversa_sem_os_companheiros_falha_fechado(ausentes: list[str]) -> None:
+    """N1 e M1: com ``conversa``, faltar qualquer um dos cinco levanta ``ValueError`` que nomeia
+    os ausentes e o motivo; ``conversas_de_outra_inbox`` vazia conta como ausente."""
+    argumentos = {k: v for k, v in GANCHOS_DA_CONVERSA.items() if k not in ausentes}
+    if "conversas_de_outra_inbox" in ausentes:
+        argumentos["conversas_de_outra_inbox"] = ()
     with pytest.raises(ValueError, match="faltam") as erro:
-        casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, _armar, conversa=CONVERSA, **argumentos)
-    for nome in faltam:
-        assert nome in str(erro.value)
-    assert "conversa errada" in str(erro.value) or "conversa atual" in str(erro.value)
+        casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, conversa=CONVERSA, **argumentos)
+    for nome in GANCHOS_DA_CONVERSA:
+        assert (nome in str(erro.value)) == (nome in ausentes)
+    assert "nao_efetivado falso" in str(erro.value)
+
+
+@dataclass
+class _SobrescritaViraAusente(TransporteReconciliavelFalso):
+    """M1: lê a mensagem de marcador sobrescrito como "sem marcador" (``nao_efetivado`` falso)."""
+
+    def sobrescrever_marcador(self, id_externo: str) -> None:
+        self.enviadas[:] = [m for m in self.enviadas if m.id_externo != id_externo]
+
+
+def test_sobrescrita_lida_como_ausente_so_e_pega_com_o_gancho() -> None:
+    """Por que o gancho é obrigatório: sem ``provocar_marcador_sobrescrito`` a lista não pega."""
+    sem = {k: v for k, v in GANCHOS_DA_CONVERSA.items() if k != "provocar_marcador_sobrescrito"}
+    verificar(
+        lambda: _SobrescritaViraAusente(leitura_confiavel=True, leitura_por_conversa=True),
+        _casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, conversa=CONVERSA, **sem),
+    )
+    with pytest.raises(AssertionError, match="marcador sobrescrito nunca vira não efetivado"):
+        verificar(
+            lambda: _SobrescritaViraAusente(leitura_confiavel=True, leitura_por_conversa=True),
+            _casos_por_conversa(),
+        )
 
 
 def test_sem_conversa_a_lista_e_a_de_antes() -> None:

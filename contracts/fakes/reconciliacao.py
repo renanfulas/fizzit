@@ -209,9 +209,11 @@ def casos_de_contrato(
     outro canal aceita.
 
     Leitura por conversa (ADR-108), para o conector cujo provedor só lista mensagens dentro de
-    uma conversa (Chatwoot), que precisa passar todos os argumentos abaixo. Com ``conversa``,
-    ``provocar_nova_conversa`` e ``conversas_de_outra_inbox`` são obrigatórios e a falta levanta
-    ``ValueError``: sem eles não roda o caso que reprova a leitura da conversa errada. Sem
+    uma conversa (Chatwoot). Com ``conversa``, os outros cinco são obrigatórios
+    (``provocar_falha_de_leitura``, ``provocar_duplicata``, ``provocar_marcador_sobrescrito``,
+    ``provocar_nova_conversa`` e ``conversas_de_outra_inbox``) e a falta de qualquer um levanta
+    ``ValueError`` com os nomes: sem eles não rodam os casos que reprovam ``nao_efetivado``
+    falso (conversa errada, marcador sobrescrito, duplicata, falha de leitura). Sem
     ``conversa`` a lista é a de antes:
 
     - ``conversa``: id fictício de uma conversa que a implementação aceita. Envios e consultas
@@ -234,6 +236,9 @@ def casos_de_contrato(
         faltam = [
             nome
             for nome, valor in (
+                ("provocar_falha_de_leitura", provocar_falha_de_leitura),
+                ("provocar_duplicata", provocar_duplicata),
+                ("provocar_marcador_sobrescrito", provocar_marcador_sobrescrito),
                 ("provocar_nova_conversa", provocar_nova_conversa),
                 ("conversas_de_outra_inbox", conversas_de_outra_inbox),
             )
@@ -242,7 +247,8 @@ def casos_de_contrato(
         if faltam:
             raise ValueError(
                 f"com conversa, faltam {', '.join(faltam)}: sem eles não rodam os casos que "
-                "reprovam a leitura da conversa atual do contato e a de outra inbox"
+                "reprovam nao_efetivado falso (conversa atual do contato, outra inbox, marcador "
+                "sobrescrito, duplicata ou falha de leitura) e a outbox reenviaria"
             )
     return _casos_de_contrato(
         id_no_canal,
