@@ -156,7 +156,8 @@ def test_copia_e_construcao_revalidam() -> None:
     with pytest.raises(ValidationError):
         rota.model_copy(update={"geracao": 0})
     with pytest.raises(ValidationError):
-        RotaResolvida.model_construct(**(exemplos.ROTA | {"canal": exemplos.CANAL_DE_OUTRA_CONTA}))
+        outro_canal = exemplos.ROTA | {"canal": exemplos.CANAL_DE_OUTRA_CONTA}
+        RotaResolvida.model_construct(None, **outro_canal)
     origem = OrigemAutenticada.model_validate(exemplos.ORIGEM)
     with pytest.raises(ValidationError):
         origem.model_copy(update={"conexao": "inbox 0001"})

@@ -179,7 +179,7 @@ def test_imutavel_e_copia_validada() -> None:
         mensagem.model_copy(update={"conversa": "+5511999990000"})
     _sem_eco(erro.value, "+5511999990000")
     with pytest.raises(MensagemInvalida):
-        MensagemRecebida.model_construct(**(exemplos.MENSAGEM | {"midias": ["anexo-0001"]}))
+        MensagemRecebida.model_construct(None, **(exemplos.MENSAGEM | {"midias": ["anexo-0001"]}))
 
 
 def test_strict_do_chamador_nao_afrouxa() -> None:
