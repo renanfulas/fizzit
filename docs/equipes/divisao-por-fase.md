@@ -221,7 +221,7 @@ ela depende da X0.4 (conector do Chatwoot, equipe Codex), da P0.2 e dos gates ab
   (C0.4d: PRs #62, #66 e #72) e C0.6 (PRs #71, #76, #77, #80, #84, #87 e #93; ADR-100 aceita nos
   PRs #85 e #86). C0.14 dispensada pela ADR-96.
 - **Ressalvas que seguem abertas** sem reabrir as tarefas: #13 (observabilidade), #20 (saneamento),
-  #30 (sinal de mais de largura completa), #38 (cifra por conta) e o risco de cartão colado a
+  #38 (cifra por conta) e o risco de cartão colado a
   CVV/validade, fora do aceite da C0.16.
 - **R3 (fecha as ondas 1 e 2) concluída em 2026-12-15:** os dois P1 do scanner foram corrigidos
   no PR #105 (#74), a Codex revalidou a X0.3b em `main@422c648` (PR #100, #25 fechada) e o

@@ -880,6 +880,8 @@ def test_sinal_de_mais_de_compatibilidade_e_recusado_sem_eco(sinal: str, posicao
     assert valor not in repr(erro.value)
     assert sinal not in str(erro.value)
     assert erro.value.__cause__ is None
+    assert erro.value.__context__ is None
+    assert all(sinal not in str(parte) and valor not in str(parte) for parte in erro.value.args)
     with pytest.raises(IdentificadorInvalido):
         indice_cego(FinalidadeDoIndice.TELEFONE, valor, chave=b"k" * 32)
 
