@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import math
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Any, Protocol, cast
+from threading import Thread
+from typing import Any, Protocol
 from urllib.parse import urlsplit
+
+import aiohttp
 
 
 class RespostaHTTP(Protocol):
@@ -25,6 +30,15 @@ class AbrirURL(Protocol):
 class ErroChatwoot(Exception):
     status: int | None
     definitiva: bool = False
+
+
+@dataclass(slots=True)
+class _RespostaBuffer:
+    status: int
+    body: bytes
+
+    def read(self) -> bytes:
+        return self.body
 
 
 class ChatwootClient:
@@ -44,6 +58,8 @@ class ChatwootClient:
             raise ValueError("Chatwoot exige HTTPS fora de loopback")
         if not parsed.netloc or parsed.username or parsed.password or not token:
             raise ValueError("configuração inválida do cliente Chatwoot")
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("timeout Chatwoot inválido")
         self._base = base_url.rstrip("/")
         self._account = urllib.parse.quote(account_id, safe="")
         self._token = token
@@ -52,14 +68,57 @@ class ChatwootClient:
 
     @staticmethod
     def _abrir_url(request: urllib.request.Request, timeout: float) -> RespostaHTTP:
-        class SemRedirecionamento(urllib.request.HTTPRedirectHandler):
-            def redirect_request(
-                self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
-            ) -> None:
-                return None
+        async def enviar() -> _RespostaBuffer:
+            # O deadline cobre conexão, envio e leitura do corpo. O valor maior que `total`
+            # impede que aiohttp arredonde o vencimento para o segundo seguinte.
+            limite = aiohttp.ClientTimeout(total=timeout, ceil_threshold=timeout + 1)
+            async with (
+                aiohttp.TCPConnector(resolver=aiohttp.AsyncResolver()) as connector,
+                aiohttp.ClientSession(
+                    timeout=limite, connector=connector, trust_env=False
+                ) as session,
+                session.request(
+                    request.get_method(),
+                    request.full_url,
+                    data=request.data,
+                    headers=dict(request.header_items()),
+                    allow_redirects=False,
+                ) as response,
+            ):
+                if not 200 <= response.status < 300:
+                    return _RespostaBuffer(response.status, b"")
+                return _RespostaBuffer(response.status, await response.read())
 
-        opener = urllib.request.build_opener(SemRedirecionamento())
-        return cast(RespostaHTTP, opener.open(request, timeout=timeout))
+        def executar() -> _RespostaBuffer:
+            try:
+                return asyncio.run(enviar())
+            except Exception:
+                # Exceções do cliente podem carregar URL ou conteúdo pessoal. Só o status
+                # validado mais abaixo é propagado; falha de rede fica sem detalhes.
+                raise ErroChatwoot(None) from None
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return executar()
+
+        # A porta é síncrona. Se for chamada por um loop ativo, termine toda a operação
+        # numa thread própria antes de devolver controle; nunca deixe POST em segundo plano.
+        resultado: list[_RespostaBuffer] = []
+        falha: list[BaseException] = []
+
+        def na_thread() -> None:
+            try:
+                resultado.append(executar())
+            except BaseException as erro:
+                falha.append(erro)
+
+        thread = Thread(target=na_thread, name="chatwoot-http")
+        thread.start()
+        thread.join()
+        if falha:
+            raise falha[0]
+        return resultado[0]
 
     def _request(self, method: str, path: str, payload: dict[str, object] | None = None) -> Any:
         body = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
