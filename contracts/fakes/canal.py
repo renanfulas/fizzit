@@ -301,9 +301,12 @@ def casos_de_contrato(
     """Verificações do ``ChannelTransport`` v1 que valem para qualquer implementação.
 
     Conversa do provedor (ADR-108, item 7 de ``enviar``), para o transporte que envia numa
-    conversa (Chatwoot). Sem ``conversa`` a lista é a de antes; com ela, os outros dois são
-    obrigatórios e a falta levanta ``ValueError`` (sem eles os casos que reprovam impressão sem
-    conversa e envio na conversa de outro contato não rodariam):
+    conversa (Chatwoot). Sem ``conversa`` a lista é a de antes e nenhum envio leva conversa; com
+    ela, todo envio dos casos comuns vai nessa conversa, no canal do destinatário (no caso do
+    destinatário de outro canal, no canal alheio, como ``Envio`` exige), e os outros dois
+    argumentos são obrigatórios: a falta levanta ``ValueError`` (sem eles os casos que reprovam
+    impressão sem conversa e envio na conversa de outro contato não rodariam). Os dois casos de
+    conversa usam a conversa própria de cada envio, inclusive nenhuma:
 
     - ``conversa`` e ``outra_conversa``: duas conversas do contato ``id_no_canal`` na inbox do
       canal. Entra "mesma chave em outra conversa é reutilização": a conversa entra na impressão.
@@ -363,15 +366,23 @@ def casos_de_contrato(
     def recente() -> datetime:
         return relogio() - timedelta(minutes=1)
 
+    def conversa_padrao(canal: CanalRef) -> ConversaNoCanal | None:
+        """A conversa ``conversa`` no canal do destinatário, ou ``None`` sem o argumento."""
+        if conversa is None:
+            return None
+        return ConversaNoCanal(canal=canal, id=conversa)
+
     def envio(
         impl: ChannelTransport, conteudo: Any, chave: str, ultima: datetime | None = None
     ) -> Envio:
-        """Envio ao contato; sem ``ultima``, o contato escreveu há um minuto."""
+        """Envio ao contato, na conversa padrão; sem ``ultima``, o contato escreveu há um
+        minuto."""
         return Envio(
             destinatario=para(impl),
             conteudo=conteudo,
             chave_idempotencia=chave,
             ultima_entrada_em=ultima or recente(),
+            conversa=conversa_padrao(impl.descrever().canal),
         )
 
     def texto_na_janela(impl: ChannelTransport) -> tuple[ModoDeEnvio, Any]:
@@ -520,12 +531,15 @@ def casos_de_contrato(
             destinatario=para(impl),
             conteudo=Texto(corpo="Primeiro contato."),
             chave_idempotencia="caso-proativo-1",
+            conversa=conversa_padrao(impl.descrever().canal),
         )
         return impl.descrever().capacidades.politica.modo(None, relogio()), _tentar(
             lambda: impl.enviar(e)
         )
 
     def outro_canal(impl: ChannelTransport) -> Any:
+        # ``Envio`` exige a conversa no canal do destinatário: a conversa padrão vai no canal
+        # alheio, e o transporte recusa pelo destinatário antes de olhar a conversa.
         canal = impl.descrever().canal
         alheio = CanalRef(tenant_id=canal.tenant_id, id=f"{canal.id}-outro")
         e = Envio(
@@ -533,6 +547,7 @@ def casos_de_contrato(
             conteudo=Texto(corpo="Canal errado."),
             chave_idempotencia="caso-canal-1",
             ultima_entrada_em=recente(),
+            conversa=conversa_padrao(alheio),
         )
         return _tentar(lambda: impl.enviar(e))
 
