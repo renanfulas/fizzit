@@ -25,14 +25,15 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 
 ## Fase atual
 
-**F0 · Fundação, onda 3** (estado de 2026-12-15). A fonte do estado de cada tarefa é o registro
+**F0 · Fundação, onda 3** (estado de 2026-12-18). A fonte do estado de cada tarefa é o registro
 [`equipes/estado-tarefas.yaml`](equipes/estado-tarefas.yaml), lido por
 `python scripts/contexto.py --situacao <ID>`; o quadro da fase está em
 [`equipes/divisao-por-fase.md`](equipes/divisao-por-fase.md) e a sincronia entre as equipes no issue #16.
 
 **Integrado na `main`:**
 
-- Contratos: canal (`ChannelTransport` v1, C0.2), domínio base (C0.10), privacidade com índice cego
+- Contratos: canal (`ChannelTransport` v1, C0.2), referência da conversa para envio/reconciliação
+  (ADR-108, PR #139), domínio base (C0.10), privacidade com índice cego
   e redação de cartão por bandeira (C0.16, C0.17), rotas (C0.18), interpretador de eventos e
   reconciliação de envio por leitura.
 - Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
@@ -41,21 +42,23 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   entrada durável, worker por conversa e controle bot/humano (C0.6, com a ADR-100), observabilidade
   mínima com OpenTelemetry (C0.7a) e a fatia do projeto base, divisor de texto e saneamento (C0.1b).
 - Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato com cassete HTTP (X0.3,
-  X0.3a; a implementação da X0.3b também está integrada), levantamento de canais (X0.5) e follow-up de
-  segurança para repr de cabeçalhos Digest em andamento (X0.3g, #179).
+  X0.3a; a implementação da X0.3b também está integrada), levantamento de canais (X0.5),
+  follow-up de segurança do cassete (X0.3g, concluído no #180) e transporte Chatwoot em
+  revisão (X0.4, #146).
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **O que ainda não existe:** nada está ligado no `bootstrap/`, e a primeira conversa ponta a ponta
 (C0.9) depende do conector do Chatwoot (X0.4). As ondas 1 e 2 estão fechadas (R3 concluída em
 2026-12-15, depois da correção do scanner no #74 e da revalidação Codex da X0.3b), então o caminho
-crítico agora é a X0.4, depois a C0.9 e os evals de integridade (E3).
+crítico agora é concluir a X0.4, depois a C0.9 e os evals de integridade (E3).
 Antes de ligar a entrada no `bootstrap/` fecham os gates técnicos #46, #64, #69, #70, #88 e #94
 (seção "Antes de ligar a entrada no `bootstrap/`" de
 [`../core/entrada/README.md`](../core/entrada/README.md)). Os ensaios com a Meta, a X0.6 e
 a C0.15 esperam a sandbox (P0.2); a C0.15 também espera a aprovação de Tech Provider, porque o número
 da loja piloto entra por coexistência (ADR-107). As decisões da D3 estão nas ADR-101 a ADR-106.
-A C0.7b, a C0.11 e a C0.12 estão concluídas e a X0.4 está liberada no semáforo, com o contrato do
-#125 decidido na ADR-108 (a reconciliação lê pela conversa do envio); a C0.8 está parcial:
+A C0.7b, a C0.11 e a C0.12 estão concluídas. A X0.4 está liberada no semáforo e em revisão
+no PR #146, usando o contrato da ADR-108 (a reconciliação lê pela conversa do envio); a prova em sandbox
+de que o marcador sobrevive ao envio continua dependente da P0.2, e a decisão R5 segue na #143. A C0.8 está parcial:
 código, testes e runbook do restore entregues, e RPO, RTO e ensaio de PITR esperam a instância gerenciada
 da ADR-101.
 
@@ -87,7 +90,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 8 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 10 | `AGENTS.md` |
+| `connectors/` | codex | 15 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |
 | `learning/` | codex | 0 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
@@ -95,7 +98,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 ## Conectores e packs
 
 <!-- gerado:inicio plugins -->
-- Conectores: nenhum ainda
+- Conectores: `chatwoot`
 - Packs: nenhum ainda
 <!-- gerado:fim plugins -->
 

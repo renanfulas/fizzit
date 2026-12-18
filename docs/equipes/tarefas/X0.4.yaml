@@ -16,7 +16,7 @@ pode_editar:
 adrs: [ADR-06, ADR-07, ADR-32, ADR-50, ADR-68, ADR-79, ADR-96, ADR-98, ADR-100]
 guia: ["Integrar um canal novo"]
 aceite:
-  - connectors/chatwoot/tests/test_transport.py::test_passa_casos_de_contrato_sem_rede
+  - connectors/chatwoot/tests/test_transport.py::test_passa_casos_de_conversa_do_contrato_sem_rede
   - connectors/chatwoot/tests/test_transport.py::test_source_id_opaco_deriva_da_chave_sem_pii
   - connectors/chatwoot/tests/test_transport.py::test_recibo_id_externo_opaco_curto_sem_wamid_ou_telefone
   - connectors/chatwoot/tests/test_transport.py::test_repeticao_com_mesma_chave_recompõe_recibo_sem_novo_post
@@ -27,6 +27,7 @@ aceite:
   - connectors/chatwoot/tests/test_transport.py::test_envios_ao_mesmo_destinatario_sao_serializados
   - connectors/chatwoot/tests/test_transport.py::test_capacidades_nao_verificadas_ficam_sem_suporte
   - connectors/chatwoot/tests/test_transport.py::test_recibo_nao_confunde_envio_com_status_do_inbox
+  - Os casos do contrato reprovam envio em conversa alheia (`CASO_CONVERSA_ALHEIA`) e chave em outra conversa (`CASO_CHAVE_EM_OUTRA_CONVERSA`); reconciliação lê só a conversa da consulta.
   - Recibo.id_externo é curto e opaco, sem forma de WAMID nem de telefone (ADR-100); o source_id de idempotência não substitui esse aceite
   - README registra credenciais, instalação por empresa, sandbox, reconciliação, operação e testes
   - Nenhum transporte Meta paralelo, HumanInbox ou C0.14 é implementado

@@ -1,0 +1,74 @@
+"""Testes sintéticos de transporte Chatwoot fail-closed."""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+from email.message import Message
+
+import pytest
+
+from connectors.chatwoot.client import ChatwootClient, ErroChatwoot
+
+
+class Response:
+    def __init__(self, status: int, body: bytes) -> None:
+        self.status = status
+        self.body = body
+        self.closed = False
+
+    def read(self) -> bytes:
+        return self.body
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_cliente_exige_https_fora_de_loopback() -> None:
+    with pytest.raises(ValueError):
+        ChatwootClient("http://chatwoot.example", "1", "segredo")
+    ChatwootClient("http://localhost:3000", "1", "token")
+    ChatwootClient("https://chatwoot.example", "1", "token")
+
+
+def test_resposta_malformada_e_fechada_sem_devolver_corpo() -> None:
+    response = Response(200, b"not-json")
+    client = ChatwootClient("http://localhost", "1", "token", abrir=lambda *_: response)
+    with pytest.raises(ErroChatwoot):
+        client._request("GET", "/x")
+    assert response.closed
+
+
+def test_payload_nao_objeto_e_fechado_fail_closed() -> None:
+    response = Response(200, json.dumps([{"id": 1}]).encode())
+    client = ChatwootClient("http://localhost", "1", "token", abrir=lambda *_: response)
+    with pytest.raises(ErroChatwoot):
+        client._request("GET", "/x")
+    assert response.closed
+
+
+def test_resposta_objeto_e_fechada() -> None:
+    response = Response(200, b'{"id":1}')
+    client = ChatwootClient("http://localhost", "1", "token", abrir=lambda *_: response)
+    assert client._request("GET", "/x") == {"id": 1}
+    assert response.closed
+
+
+def test_http_error_fecha_resposta_e_nao_vaza_corpo() -> None:
+    class CloseableHTTPError(urllib.error.HTTPError):
+        closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+    error = CloseableHTTPError("https://chatwoot.example/x", 503, "secret body", Message(), None)
+
+    def abrir(request: urllib.request.Request, timeout: float) -> Response:
+        raise error
+
+    client = ChatwootClient("https://chatwoot.example", "1", "token", abrir=abrir)
+    with pytest.raises(ErroChatwoot) as captured:
+        client._request("GET", "/x")
+    assert error.closed
+    assert "secret body" not in str(captured.value)
