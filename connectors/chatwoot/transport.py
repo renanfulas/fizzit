@@ -7,7 +7,7 @@ import hmac
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any
 
 from contracts.canal import (
     CODIGO_CONVERSA_DE_OUTRO_CONTATO,
@@ -24,8 +24,6 @@ from contracts.canal import (
     ResultadoDesconhecido,
     Texto,
 )
-from contracts.fakes.canal import casos_de_contrato as casos_canal
-from contracts.fakes.reconciliacao import casos_de_contrato as casos_reconciliacao
 from contracts.reconciliacao import (
     ConsultaDeReconciliacao,
     ReconciliadorDeEnvio,
@@ -301,32 +299,3 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
             self._hmac_key, str(consulta.chave_idempotencia).encode(), hashlib.sha256
         ).hexdigest()
         return "fz-" + digest[:40]
-
-    def casos_de_contrato(self) -> list[Any]:
-        def duplicar_mensagem(impl: Any, envio: Envio) -> None:
-            conversa = envio.conversa
-            if conversa is None:
-                raise ValueError("caso de contrato exige Envio.conversa")
-            cast(Any, impl.client).duplicar_mensagem(conversa.id, impl._source_id(envio))
-
-        return casos_canal(
-            relogio=self._relogio,
-            conversa="conversa-ficticia-0001",
-            outra_conversa="conversa-ficticia-0002",
-            conversas_alheias=("conversa-alheia-0001", "conversa-ficticia-0003"),
-            provocar_recusa_transitoria=lambda impl: setattr(
-                impl.client, "post_error", ErroChatwoot(429)
-            ),
-        ) + casos_reconciliacao(
-            conversa="conversa-ficticia-0001",
-            relogio=self._relogio,
-            provocar_falha_de_leitura=lambda impl: cast(
-                Any, impl.client
-            ).programar_falha_de_leitura(),
-            provocar_duplicata=duplicar_mensagem,
-            provocar_marcador_sobrescrito=lambda impl, id_externo: cast(
-                Any, impl.client
-            ).sobrescrever_marcador(str(id_externo)),
-            provocar_nova_conversa=lambda impl: cast(Any, impl.client).abrir_conversa(),
-            conversas_de_outra_inbox=("conversa-alheia-0001",),
-        )

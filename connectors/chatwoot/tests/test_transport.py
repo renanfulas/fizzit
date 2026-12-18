@@ -22,6 +22,8 @@ from contracts.canal import (
 from contracts.examples.canal import DESCRICAO, ENVIO_TEXTO
 from contracts.examples.reconciliacao import CONSULTA, CONSULTA_COM_CONVERSA
 from contracts.fakes.canal import INSTANTE_PADRAO
+from contracts.fakes.canal import casos_de_contrato as casos_canal
+from contracts.fakes.reconciliacao import casos_de_contrato as casos_reconciliacao
 from contracts.reconciliacao import (
     ConsultaDeReconciliacao,
     ResultadoDaReconciliacao,
@@ -152,6 +154,38 @@ def envio() -> Envio:
             "conversa": {"canal": ENVIO_TEXTO["destinatario"]["canal"], "id": "4217"},
             "ultima_entrada_em": INSTANTE_PADRAO,
         }
+    )
+
+
+def casos_de_contrato_chatwoot() -> list[Any]:
+    def duplicar_mensagem(impl: TransporteChatwoot, message: Envio) -> None:
+        conversa = message.conversa
+        if conversa is None:
+            raise ValueError("caso de contrato exige Envio.conversa")
+        cast(ClientFake, impl.client).duplicar_mensagem(conversa.id, impl._source_id(message))
+
+    return casos_canal(
+        relogio=lambda: INSTANTE_PADRAO,
+        conversa="conversa-ficticia-0001",
+        outra_conversa="conversa-ficticia-0002",
+        conversas_alheias=("conversa-alheia-0001", "conversa-ficticia-0003"),
+        provocar_recusa_transitoria=lambda impl: setattr(
+            cast(TransporteChatwoot, impl).client, "post_error", ErroChatwoot(429)
+        ),
+    ) + casos_reconciliacao(
+        conversa="conversa-ficticia-0001",
+        relogio=lambda: INSTANTE_PADRAO,
+        provocar_falha_de_leitura=lambda impl: cast(
+            ClientFake, cast(TransporteChatwoot, impl).client
+        ).programar_falha_de_leitura(),
+        provocar_duplicata=duplicar_mensagem,
+        provocar_marcador_sobrescrito=lambda impl, message_id: cast(
+            ClientFake, cast(TransporteChatwoot, impl).client
+        ).sobrescrever_marcador(str(message_id)),
+        provocar_nova_conversa=lambda impl: cast(
+            ClientFake, cast(TransporteChatwoot, impl).client
+        ).abrir_conversa(),
+        conversas_de_outra_inbox=("conversa-alheia-0001",),
     )
 
 
@@ -437,6 +471,20 @@ def test_timeout_sem_visibilidade_comprovada_nao_reenvia() -> None:
     assert result == ResultadoDaReconciliacao.indeterminado()
 
 
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_redirect_no_post_fica_desconhecido_e_nao_e_repetido(status: int) -> None:
+    connector, client = transporte()
+    client.post_error = ErroChatwoot(status, definitiva=False)
+    message = envio()
+
+    with pytest.raises(ResultadoDesconhecido):
+        connector.enviar(message)
+    with pytest.raises(ResultadoDesconhecido):
+        connector.enviar(message)
+
+    assert len(client.posts) == 1
+
+
 def test_mensagem_unica_recompõe_recibo_depois_da_reconciliação() -> None:
     connector, client = transporte(marker=True)
     client.post_error = ErroChatwoot(None)
@@ -454,40 +502,11 @@ def test_mensagem_unica_recompõe_recibo_depois_da_reconciliação() -> None:
     assert len(client.posts) == 1
 
 
-def test_passa_casos_de_conversa_do_contrato_sem_rede() -> None:
+@pytest.mark.parametrize("marker", [False, True], ids=["sem-marcador", "com-marcador"])
+def test_passa_todos_os_casos_do_contrato_sem_rede(marker: bool) -> None:
     from connectors._testing.contract import verificar_contrato
 
-    connector, _ = transporte()
-    casos = connector.casos_de_contrato()
-
-    def factory() -> TransporteChatwoot:
-        return transporte()[0]
-
-    verificar_contrato(factory, casos)
-
-
-def test_casos_reconciliacao_com_conversa() -> None:
-    from connectors._testing.contract import verificar_contrato
-
-    connector, _ = transporte(marker=True)
-    casos = connector.casos_de_contrato()
-    nomes_reconciliacao = {
-        "chave nunca enviada não é efetivada",
-        "envio com recibo nunca é não efetivado",
-        "leitura é estável e sem efeito",
-        "recusa consulta de outro canal ou conta",
-        "consulta sem dado pessoal",
-        "falha de leitura vira indeterminado",
-        "sem a conversa a leitura é indeterminada",
-        "lê só a conversa da consulta",
-        "conversa de outra inbox é indeterminada",
-        "marcador repetido é indeterminado",
-        "marcador sobrescrito nunca vira não efetivado",
-    }
-    casos_reconciliacao = [caso for caso in casos if caso.nome in nomes_reconciliacao]
-    assert {caso.nome for caso in casos_reconciliacao} == nomes_reconciliacao
-
-    def factory() -> TransporteChatwoot:
-        return transporte(marker=True)[0]
-
-    verificar_contrato(factory, casos_reconciliacao)
+    verificar_contrato(
+        lambda: transporte(marker=marker)[0],
+        casos_de_contrato_chatwoot(),
+    )

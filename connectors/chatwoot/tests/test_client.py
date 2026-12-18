@@ -6,6 +6,9 @@ import json
 import urllib.error
 import urllib.request
 from email.message import Message
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+from typing import Any
 
 import pytest
 
@@ -92,3 +95,59 @@ def test_cursor_before_invalido_e_recusado(cursor: object) -> None:
     client = ChatwootClient("http://localhost", "1", "token", abrir=lambda *_: Response(200, b"{}"))
     with pytest.raises(ValueError):
         client.listar_mensagens("4217", before=cursor)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_redirect_http_nunca_e_seguido(status: int, method: str) -> None:
+    recebido: list[tuple[str, str | None]] = []
+
+    class Destino(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            recebido.append(("GET", self.headers.get("api_access_token")))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def do_POST(self) -> None:
+            recebido.append(("POST", self.headers.get("api_access_token")))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    class Origem(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self._redirect()
+
+        def do_POST(self) -> None:
+            self._redirect()
+
+        def _redirect(self) -> None:
+            self.send_response(status)
+            self.send_header("Location", destino_url)
+            self.end_headers()
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    destino = ThreadingHTTPServer(("127.0.0.1", 0), Destino)
+    destino_url = f"http://127.0.0.1:{destino.server_port}/exfiltra"
+    origem = ThreadingHTTPServer(("127.0.0.1", 0), Origem)
+    threads = [Thread(target=srv.serve_forever, daemon=True) for srv in (destino, origem)]
+    for thread in threads:
+        thread.start()
+    try:
+        client = ChatwootClient(f"http://127.0.0.1:{origem.server_port}", "1", "token-secreto")
+        with pytest.raises(ErroChatwoot) as error:
+            client._request(method, "/redirect", {"content": "x"} if method == "POST" else None)
+        assert error.value.status == status
+        assert recebido == []
+    finally:
+        for srv in (origem, destino):
+            srv.shutdown()
+            srv.server_close()
+        for thread in threads:
+            thread.join(timeout=2)
