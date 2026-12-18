@@ -39,8 +39,7 @@ comandos:
   - python scripts/check_docs.py --write (commitar MAPA; se o guia Claude mudar, não o inclua e abra solicitação para Claude)
   - python scripts/check_docs.py
 pare_se:
-  - Aguarde a #144 para executar todos os casos de ChannelTransport; não filtre casos.
-  - R3 ainda não tem status canônico concluído com evidência; confirme também no issue #16 que X0.1 a X0.3 e X0.5 estão em main e os prompts não citam testes adiados
+  - Confirme no issue #16 que R3 está concluída com evidência e que X0.1 a X0.3 e X0.5 estão em main; se não estiverem, pare. Confirme também que os prompts não citam testes adiados.
   - O cartão X0.4 e o alinhamento do guia arquitetural estão publicados em main (PR #40); se a seção 7 voltar a contradizer ADR-96, pare e peça correção à equipe dona antes da execução
   - check_docs.py --write altera docs/arquitetura/README.md; como o guia é de Claude, pare e abra solicitação para Claude regenerar/ajustar o arquivo
   - A API ou a implantação não provam busca paginada completa e visibilidade do marcador após resultado desconhecido; não faça retry cego
