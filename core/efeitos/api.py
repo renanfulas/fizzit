@@ -21,7 +21,9 @@ Registro, na transação de quem muda o estado:
 
 Despacho, pelo worker do `bootstrap/`: `Despachante(...)` com `admitir(tx)`, `executar(tentativa)`
 sem transação e `concluir(tx, tentativa, desfecho)`. Portas: `ProvedorDeEfeito` e
-`ConferenteDePrecondicoes`. Os alertas do despacho são gravados na transação da transição e
+`ConferenteDePrecondicoes`. Toda chamada ao provedor tem tempo-limite e vaga num pool com teto
+global e por conta; `envios_abandonados` conta os envios abandonados cuja chamada ainda vive
+(README, "Limites e pendências"). Os alertas do despacho são gravados na transação da transição e
 entregues depois do commit: `reservar_alertas(tx)`, `entregar_alertas(alertas)` sem transação e
 `confirmar_alertas(tx, entrega)`.
 
