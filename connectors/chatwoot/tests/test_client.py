@@ -37,7 +37,10 @@ class Response:
 def test_cliente_exige_https_fora_de_loopback() -> None:
     with pytest.raises(ValueError):
         ChatwootClient("http://chatwoot.example", "1", "segredo")
-    ChatwootClient("http://localhost:3000", "1", "token")
+    with pytest.raises(ValueError):
+        ChatwootClient("http://localhost:3000", "1", "token")
+    ChatwootClient("http://127.0.0.1:3000", "1", "token")
+    ChatwootClient("http://[::1]:3000", "1", "token")
     ChatwootClient("https://chatwoot.example", "1", "token")
 
 
@@ -49,7 +52,7 @@ def test_cliente_exige_prazo_total_finito_e_positivo(timeout: float) -> None:
 
 def test_resposta_malformada_e_fechada_sem_devolver_corpo() -> None:
     response = Response(200, b"not-json")
-    client = ChatwootClient("http://localhost", "1", "token", abrir=lambda *_: response)
+    client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=lambda *_: response)
     with pytest.raises(ErroChatwoot):
         client._request("GET", "/x")
     assert response.closed
@@ -57,14 +60,14 @@ def test_resposta_malformada_e_fechada_sem_devolver_corpo() -> None:
 
 def test_payload_nao_objeto_e_fechado_fail_closed() -> None:
     response = Response(200, json.dumps([{"id": 1}]).encode())
-    client = ChatwootClient("http://localhost", "1", "token", abrir=lambda *_: response)
+    client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=lambda *_: response)
     with pytest.raises(ErroChatwoot):
         client._request("GET", "/x")
 
 
 def test_resposta_maior_que_limite_e_fechada_sem_parsear_corpo() -> None:
     response = Response(200, b"{" + b" " * MAX_RESPOSTA_BYTES)
-    client = ChatwootClient("http://localhost", "1", "token", abrir=lambda *_: response)
+    client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=lambda *_: response)
     with pytest.raises(ErroChatwoot):
         client._request("POST", "/x")
     assert response.closed
@@ -72,7 +75,7 @@ def test_resposta_maior_que_limite_e_fechada_sem_parsear_corpo() -> None:
 
 def test_resposta_de_erro_nao_le_corpo() -> None:
     response = Response(503, b"x" * (MAX_RESPOSTA_BYTES + 1))
-    client = ChatwootClient("http://localhost", "1", "token", abrir=lambda *_: response)
+    client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=lambda *_: response)
     with pytest.raises(ErroChatwoot):
         client._request("GET", "/x")
     assert response.closed
@@ -81,7 +84,7 @@ def test_resposta_de_erro_nao_le_corpo() -> None:
 
 def test_resposta_objeto_e_fechada() -> None:
     response = Response(200, b'{"id":1}')
-    client = ChatwootClient("http://localhost", "1", "token", abrir=lambda *_: response)
+    client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=lambda *_: response)
     assert client._request("GET", "/x") == {"id": 1}
     assert response.closed
 
@@ -113,14 +116,14 @@ def test_paginacao_usa_id_inteiro_no_parametro_before() -> None:
         captured.append(request)
         return response
 
-    client = ChatwootClient("http://localhost", "1", "token", abrir=abrir)
+    client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=abrir)
     client.listar_mensagens("4217", before=17)
     assert captured[0].full_url.endswith("/messages?before=17")
 
 
 @pytest.mark.parametrize("cursor", [0, -1, True, "17"])
 def test_cursor_before_invalido_e_recusado(cursor: object) -> None:
-    client = ChatwootClient("http://localhost", "1", "token", abrir=lambda *_: Response(200, b"{}"))
+    client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=lambda *_: Response(200, b"{}"))
     with pytest.raises(ValueError):
         client.listar_mensagens("4217", before=cursor)  # type: ignore[arg-type]
 
@@ -149,7 +152,7 @@ def test_dns_localhost_nao_usa_executor_nem_proxy_de_ambiente(
     monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
     try:
-        client = ChatwootClient(f"http://localhost:{servidor.server_port}", "1", "token")
+        client = ChatwootClient(f"http://127.0.0.1:{servidor.server_port}", "1", "token")
         assert client._request("GET", "/local") == {}
     finally:
         servidor.shutdown()
