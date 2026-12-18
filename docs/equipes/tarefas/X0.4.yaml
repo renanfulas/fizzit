@@ -16,7 +16,8 @@ pode_editar:
 adrs: [ADR-06, ADR-07, ADR-32, ADR-50, ADR-68, ADR-79, ADR-96, ADR-98, ADR-100]
 guia: ["Integrar um canal novo"]
 aceite:
-  - connectors/chatwoot/tests/test_transport.py::test_passa_casos_de_conversa_do_contrato_sem_rede
+  - connectors/chatwoot/tests/test_transport.py::test_casos_reconciliacao_com_conversa
+  - connectors/chatwoot/tests/test_lista_que_muda_entre_leituras_fica_indeterminada
   - connectors/chatwoot/tests/test_transport.py::test_source_id_opaco_deriva_da_chave_sem_pii
   - connectors/chatwoot/tests/test_transport.py::test_recibo_id_externo_opaco_curto_sem_wamid_ou_telefone
   - connectors/chatwoot/tests/test_transport.py::test_repeticao_com_mesma_chave_recompõe_recibo_sem_novo_post
@@ -38,10 +39,10 @@ comandos:
   - python scripts/check_docs.py --write (commitar MAPA; se o guia Claude mudar, não o inclua e abra solicitação para Claude)
   - python scripts/check_docs.py
 pare_se:
+  - Aguarde a #144 para executar todos os casos de ChannelTransport; não filtre casos.
   - R3 ainda não tem status canônico concluído com evidência; confirme também no issue #16 que X0.1 a X0.3 e X0.5 estão em main e os prompts não citam testes adiados
   - O cartão X0.4 e o alinhamento do guia arquitetural estão publicados em main (PR #40); se a seção 7 voltar a contradizer ADR-96, pare e peça correção à equipe dona antes da execução
   - check_docs.py --write altera docs/arquitetura/README.md; como o guia é de Claude, pare e abra solicitação para Claude regenerar/ajustar o arquivo
-  - O contrato ChannelTransport ou o fake não permitem idempotência persistente sem mudança de contracts/ (abra pedido para Claude)
   - A API ou a implantação não provam busca paginada completa e visibilidade do marcador após resultado desconhecido; não faça retry cego
   - A outbox não serializa as chamadas ao Chatwoot para o mesmo destinatário (ADR-79); não dependa apenas de lock em memória
   - Uma regra depende de evento ou capacidade não verificada na sandbox; documente a lacuna e não marque como implementada

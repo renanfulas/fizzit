@@ -115,10 +115,12 @@ class ChatwootClient:
         return data if isinstance(data, dict) else {}
 
     def listar_mensagens(
-        self, conversation_id: str, *, before: str | None = None
+        self, conversation_id: str, *, before: int | None = None
     ) -> dict[str, Any]:
+        if before is not None and (type(before) is not int or before <= 0):
+            raise ValueError("cursor Chatwoot deve ser um ID inteiro positivo")
         cid = urllib.parse.quote(conversation_id, safe="")
-        query = "" if before is None else "?before=" + urllib.parse.quote(before, safe="")
+        query = "" if before is None else f"?before={before}"
         data = self._request(
             "GET", f"/api/v1/accounts/{self._account}/conversations/{cid}/messages{query}"
         )
