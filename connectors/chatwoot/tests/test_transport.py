@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -57,11 +58,16 @@ class ClientFake:
         self.mensagens: dict[str, list[dict[str, Any]]] = {}
         self.proximo_id = 17
         self.post_error: Exception | None = None
+        self.conversa_error: Exception | None = None
         self.active_posts = 0
         self.max_active_posts = 0
         self.post_guard = threading.Lock()
 
     def obter_conversa(self, conversation_id: str) -> dict[str, Any]:
+        if self.conversa_error is not None:
+            error = self.conversa_error
+            self.conversa_error = None
+            raise error
         if conversation_id == "conversa-alheia-0001":
             raise ErroChatwoot(404, definitiva=True)
         return self.conversas[conversation_id]
@@ -170,7 +176,7 @@ def casos_de_contrato_chatwoot() -> list[Any]:
         outra_conversa="conversa-ficticia-0002",
         conversas_alheias=("conversa-alheia-0001", "conversa-ficticia-0003"),
         provocar_recusa_transitoria=lambda impl: setattr(
-            cast(TransporteChatwoot, impl).client, "post_error", ErroChatwoot(429)
+            cast(TransporteChatwoot, impl).client, "conversa_error", ErroChatwoot(503)
         ),
     ) + casos_reconciliacao(
         conversa="conversa-ficticia-0001",
@@ -220,7 +226,8 @@ def test_source_id_opaco_deriva_da_chave_sem_pii() -> None:
     connector, _ = transporte()
     source_id = connector._source_id(envio())
     assert source_id.startswith("fz-")
-    assert len(source_id) == 43
+    assert len(source_id) == 46
+    assert len(base64.urlsafe_b64decode(source_id[3:] + "==")) == 32
     assert "contato-ficticio" not in source_id
     assert "outbox-0001" not in source_id
 
@@ -460,8 +467,7 @@ def test_timeout_sem_visibilidade_comprovada_nao_reenvia() -> None:
     message = envio()
     with pytest.raises(ResultadoDesconhecido):
         connector.enviar(message)
-    with pytest.raises(ResultadoDesconhecido):
-        connector.enviar(message)
+    # O chamador não faz uma segunda chamada sem prova de nao_efetivado.
     assert len(client.posts) == 1
     query_data = CONSULTA | {
         "chave_idempotencia": message.chave_idempotencia,
@@ -472,33 +478,54 @@ def test_timeout_sem_visibilidade_comprovada_nao_reenvia() -> None:
 
 
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
-def test_redirect_no_post_fica_desconhecido_e_nao_e_repetido(status: int) -> None:
+def test_redirect_no_post_fica_desconhecido_e_sem_retry_interno(status: int) -> None:
     connector, client = transporte()
     client.post_error = ErroChatwoot(status, definitiva=False)
     message = envio()
 
     with pytest.raises(ResultadoDesconhecido):
         connector.enviar(message)
-    with pytest.raises(ResultadoDesconhecido):
-        connector.enviar(message)
-
     assert len(client.posts) == 1
 
 
-def test_mensagem_unica_recompõe_recibo_depois_da_reconciliação() -> None:
-    connector, client = transporte(marker=True)
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 422, 429, 503])
+def test_status_sem_prova_de_nao_admissao_fica_desconhecido(status: int) -> None:
+    connector, client = transporte()
+    client.post_error = ErroChatwoot(status, definitiva=status in {400, 401, 403, 404, 422})
+    with pytest.raises(ResultadoDesconhecido):
+        connector.enviar(envio())
+    assert len(client.posts) == 1
+
+
+def test_resultado_desconhecido_nao_memoriza_chave_de_tentativa_autorizada() -> None:
+    connector, client = transporte()
     client.post_error = ErroChatwoot(None)
     message = envio()
     with pytest.raises(ResultadoDesconhecido):
         connector.enviar(message)
+    assert client.mensagens == {}  # o fake provou que a tentativa não foi efetivada
+
+    recibo = connector.enviar(message)
+    assert recibo.id_externo == "17"
+    assert len(client.posts) == 2
+
+
+def test_reconciliacao_efetivada_nao_registra_chave_no_transporte() -> None:
+    connector, client = transporte(marker=True)
+    message = envio()
+    client.mensagens["4217"] = [{"id": 17, "source_id": connector._source_id(message)}]
+    client.proximo_id = 18
     query_data = CONSULTA | {
         "chave_idempotencia": message.chave_idempotencia,
         "conversa": CONSULTA_COM_CONVERSA["conversa"],
     }
-    client.mensagens["4217"] = [{"id": 17, "source_id": client.posts[0][2]}]
     result = connector.reconciliar(ConsultaDeReconciliacao.model_validate(query_data))
     assert result.situacao is SituacaoDoEnvio.EFETIVADO
-    assert connector.enviar(message).id_externo == result.id_externo
+
+    altered = message.model_copy(
+        update={"conteudo": message.conteudo.model_copy(update={"corpo": "Outro texto."})}
+    )
+    assert connector.enviar(altered).id_externo == "18"
     assert len(client.posts) == 1
 
 
