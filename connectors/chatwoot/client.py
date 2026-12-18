@@ -1,0 +1,210 @@
+"""Cliente síncrono da API Inbox do Chatwoot, sem logs de payload/identificadores."""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import json
+import math
+import urllib.error
+import urllib.parse
+import urllib.request
+from contextlib import suppress
+from dataclasses import dataclass
+from threading import Thread
+from typing import Any, Protocol
+from urllib.parse import urlsplit
+
+import aiohttp
+
+MAX_RESPOSTA_BYTES = 1_048_576
+
+
+class RespostaHTTP(Protocol):
+    status: int
+
+    def read(self) -> bytes: ...
+
+
+class AbrirURL(Protocol):
+    def __call__(self, request: urllib.request.Request, timeout: float) -> RespostaHTTP: ...
+
+
+@dataclass(frozen=True, slots=True)
+class ErroChatwoot(Exception):
+    status: int | None
+    definitiva: bool = False
+
+
+@dataclass(slots=True)
+class _RespostaBuffer:
+    status: int
+    body: bytes
+
+    def read(self) -> bytes:
+        return self.body
+
+
+class ChatwootClient:
+    def __init__(
+        self,
+        base_url: str,
+        account_id: str,
+        token: str,
+        *,
+        timeout: float = 5.0,
+        abrir: AbrirURL | None = None,
+    ) -> None:
+        parsed = urlsplit(base_url)
+        loopback_literal = False
+        if parsed.hostname is not None:
+            with suppress(ValueError):
+                loopback_literal = ipaddress.ip_address(parsed.hostname).is_loopback
+        if parsed.scheme != "https" and not (
+            parsed.scheme == "http" and loopback_literal
+        ):
+            raise ValueError("Chatwoot exige HTTPS fora de loopback")
+        if not parsed.netloc or parsed.username or parsed.password or not token:
+            raise ValueError("configuração inválida do cliente Chatwoot")
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("timeout Chatwoot inválido")
+        self._base = base_url.rstrip("/")
+        self._account = urllib.parse.quote(account_id, safe="")
+        self._token = token
+        self._timeout = timeout
+        self._abrir = abrir or self._abrir_url
+
+    @staticmethod
+    def _abrir_url(request: urllib.request.Request, timeout: float) -> RespostaHTTP:
+        async def enviar() -> _RespostaBuffer:
+            # O deadline cobre conexão, envio e leitura do corpo. O valor maior que `total`
+            # impede que aiohttp arredonde o vencimento para o segundo seguinte.
+            limite = aiohttp.ClientTimeout(total=timeout, ceil_threshold=timeout + 1)
+            async with (
+                aiohttp.TCPConnector(resolver=aiohttp.AsyncResolver()) as connector,
+                aiohttp.ClientSession(
+                    timeout=limite, connector=connector, trust_env=False
+                ) as session,
+                session.request(
+                    request.get_method(),
+                    request.full_url,
+                    data=request.data,
+                    headers=dict(request.header_items()),
+                    allow_redirects=False,
+                ) as response,
+            ):
+                if not 200 <= response.status < 300:
+                    return _RespostaBuffer(response.status, b"")
+                partes: list[bytes] = []
+                tamanho = 0
+                async for parte in response.content.iter_chunked(64 * 1024):
+                    tamanho += len(parte)
+                    if tamanho > MAX_RESPOSTA_BYTES:
+                        raise ErroChatwoot(response.status)
+                    partes.append(parte)
+                return _RespostaBuffer(response.status, b"".join(partes))
+
+        def executar() -> _RespostaBuffer:
+            try:
+                return asyncio.run(enviar())
+            except Exception:
+                # Exceções do cliente podem carregar URL ou conteúdo pessoal. Só o status
+                # validado mais abaixo é propagado; falha de rede fica sem detalhes.
+                raise ErroChatwoot(None) from None
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return executar()
+
+        # A porta é síncrona. Se for chamada por um loop ativo, termine toda a operação
+        # numa thread própria antes de devolver controle; nunca deixe POST em segundo plano.
+        resultado: list[_RespostaBuffer] = []
+        falha: list[BaseException] = []
+
+        def na_thread() -> None:
+            try:
+                resultado.append(executar())
+            except BaseException as erro:
+                falha.append(erro)
+
+        thread = Thread(target=na_thread, name="chatwoot-http")
+        thread.start()
+        thread.join()
+        if falha:
+            raise falha[0]
+        return resultado[0]
+
+    def _request(self, method: str, path: str, payload: dict[str, object] | None = None) -> Any:
+        body = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
+        request = urllib.request.Request(
+            f"{self._base}{path}",
+            data=body,
+            method=method,
+            headers={
+                "api_access_token": self._token,
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+            },
+        )
+        try:
+            response = self._abrir(request, self._timeout)
+            try:
+                status = response.status
+                raw = response.read() if 200 <= status < 300 else b""
+            finally:
+                close = getattr(response, "close", None)
+                if callable(close):
+                    close()
+        except urllib.error.HTTPError as error:
+            status = error.code
+            try:
+                error.close()
+            finally:
+                if status in {400, 401, 403, 404, 422}:
+                    raise ErroChatwoot(status, definitiva=True) from None
+                raise ErroChatwoot(status) from None
+        except (TimeoutError, OSError, urllib.error.URLError):
+            raise ErroChatwoot(None) from None
+        if status < 200 or status >= 300:
+            raise ErroChatwoot(status, definitiva=status in {400, 401, 403, 404, 422})
+        if len(raw) > MAX_RESPOSTA_BYTES:
+            raise ErroChatwoot(status) from None
+        try:
+            parsed_body = json.loads(raw) if raw else {}
+        except (ValueError, UnicodeDecodeError):
+            raise ErroChatwoot(status) from None
+        if not isinstance(parsed_body, dict):
+            raise ErroChatwoot(status) from None
+        return parsed_body
+
+    def obter_conversa(self, conversation_id: str) -> dict[str, Any]:
+        cid = urllib.parse.quote(conversation_id, safe="")
+        data = self._request("GET", f"/api/v1/accounts/{self._account}/conversations/{cid}")
+        return data if isinstance(data, dict) else {}
+
+    def criar_mensagem(self, conversation_id: str, content: str, source_id: str) -> dict[str, Any]:
+        cid = urllib.parse.quote(conversation_id, safe="")
+        data = self._request(
+            "POST",
+            f"/api/v1/accounts/{self._account}/conversations/{cid}/messages",
+            {
+                "content": content,
+                "message_type": "outgoing",
+                "private": False,
+                "source_id": source_id,
+            },
+        )
+        return data if isinstance(data, dict) else {}
+
+    def listar_mensagens(
+        self, conversation_id: str, *, before: int | None = None
+    ) -> dict[str, Any]:
+        if before is not None and (type(before) is not int or before <= 0):
+            raise ValueError("cursor Chatwoot deve ser um ID inteiro positivo")
+        cid = urllib.parse.quote(conversation_id, safe="")
+        query = "" if before is None else f"?before={before}"
+        data = self._request(
+            "GET", f"/api/v1/accounts/{self._account}/conversations/{cid}/messages{query}"
+        )
+        return data if isinstance(data, dict) else {}
