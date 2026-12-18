@@ -619,9 +619,10 @@ class ChannelTransport(Protocol):
            é tentada normalmente, sem recusa e sem devolver nada sem tentar. Depois de
            ``ResultadoDesconhecido``, a nova chamada só acontece quando quem chama provou
            ``nao_efetivado`` por leitura (item c), e o transporte a trata do mesmo jeito,
-           sem recusa. O caso de contrato só exercita a recusa (``CASO_DEPOIS_DA_RECUSA`` em
-           ``contracts/fakes/canal.py``): a repetição depois do desconhecido depende da leitura
-           e é testada no nível da outbox (``core/efeitos/tests/test_recuperacao.py``). Nenhum
+           sem recusa. Casos de contrato: a recusa em ``CASO_DEPOIS_DA_RECUSA``
+           (``contracts/fakes/canal.py``); a repetição depois do desconhecido, que lê antes de
+           repetir, em ``CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO``
+           (``contracts/fakes/reconciliacao.py``), para quem oferece as duas portas. Nenhum
            retry interno, inclusive da biblioteca HTTP, e nenhum redirecionamento de POST
            seguido.
         5. Se o conector oferece o ``ReconciliadorDeEnvio`` do mesmo canal, a mensagem leva o
