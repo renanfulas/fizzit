@@ -57,6 +57,7 @@ class ClientFake:
         }
         self.mensagens: dict[str, list[dict[str, Any]]] = {}
         self.proximo_id = 17
+        self.id_resposta: Any | None = None
         self.post_error: Exception | None = None
         self.conversa_error: Exception | None = None
         self.active_posts = 0
@@ -84,7 +85,7 @@ class ClientFake:
             error = self.post_error
             self.post_error = None
             raise error
-        message_id = self.proximo_id
+        message_id = self.proximo_id if self.id_resposta is None else self.id_resposta
         self.proximo_id += 1
         self.mensagens.setdefault(conversation_id, []).append(
             {"id": message_id, "source_id": source_id}
@@ -210,6 +211,37 @@ def test_envia_apenas_na_conversa_registrada_e_repeticao_nao_faz_post() -> None:
     assert first.status.value == "enviada"
 
 
+def test_recibo_id_externo_opaco_curto_sem_wamid_ou_telefone() -> None:
+    connector, _ = transporte()
+    recibo = connector.enviar(envio())
+    assert recibo.id_externo == "17"
+    assert recibo.id_externo.isascii()
+    assert recibo.id_externo.isdigit()
+    assert len(recibo.id_externo) <= 8
+
+
+@pytest.mark.parametrize(
+    "external_id",
+    ["wamid.ficticio-0001", "02079460011", True, "", "123456789"],
+    ids=["wamid", "telefone-ficticio", "booleano", "vazio", "nove-digitos"],
+)
+def test_id_externo_invalido_falha_fechado_sem_memorizar(
+    external_id: Any,
+) -> None:
+    connector, client = transporte()
+    client.id_resposta = external_id
+    message = envio()
+
+    with pytest.raises(ResultadoDesconhecido):
+        connector.enviar(message)
+
+    assert message.chave_idempotencia not in connector._recibos
+    client.id_resposta = 18
+    recibo = connector.enviar(message)
+    assert recibo.id_externo == "18"
+    assert len(client.posts) == 2
+
+
 def test_reutilizacao_da_chave_com_outro_envio_e_recusada() -> None:
     connector, client = transporte()
     message = envio()
@@ -328,6 +360,28 @@ def test_reconciliacao_percorre_todas_as_paginas() -> None:
         ("4217", None),
         ("4217", 21),
     ]
+
+
+def test_mensagem_unica_recompoe_recibo_e_multiplas_falham_fechado() -> None:
+    connector, client = transporte(marker=True)
+    consulta = ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA)
+    source_id = connector._source_id_from_key(consulta)
+    client.mensagens["4217"] = [{"id": 17, "source_id": source_id}]
+
+    recibo = connector.reconciliar(consulta)
+    assert recibo.situacao is SituacaoDoEnvio.EFETIVADO
+    assert recibo.id_externo == "17"
+
+    client.mensagens["4217"].append({"id": 18, "source_id": source_id})
+    assert connector.reconciliar(consulta) == ResultadoDaReconciliacao.indeterminado()
+
+
+def test_recibo_nao_confunde_envio_com_status_do_inbox() -> None:
+    connector, client = transporte()
+    recibo = connector.enviar(envio())
+    assert recibo.status.value == "enviada"
+    assert client.conversa["inbox_id"] == "inbox-01"
+    assert len(client.posts) == 1
 
 
 def test_reconciliacao_lista_vazia_fica_indeterminada() -> None:
