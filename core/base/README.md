@@ -117,7 +117,7 @@ e a ADR-106 não manda ligá-lo antes de haver um ponto assim.
 Ordem: normalização, segredo/URL/IP v4 (`dominio/saneamento_estruturado.py`, passadas lineares sem
 retrocesso), as regras numéricas e de e-mail, o IP v6 e, por último, o cartão do contrato só nos
 trechos com tamanho de cartão. O IP v6 vem depois das regras numéricas porque `...0000::` é um IPv6
-válido e, antes delas, cortaria um telefone (`(11) 99999-0000::`) deixando sete dígitos crus (revisão
+válido e, antes delas, cortaria um telefone (um número seguido de `::`) deixando sete dígitos crus (revisão
 de segurança do #115). Como uma marca numérica pode expor um IP, a rodada se repete enquanto o texto
 mudar (até quatro): o resultado é idempotente e a contagem soma as rodadas.
 
