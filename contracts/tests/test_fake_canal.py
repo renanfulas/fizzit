@@ -503,3 +503,85 @@ def test_caso_da_conversa_alheia_exige_os_dois_codigos() -> None:
     )
     with pytest.raises(AssertionError, match="uma inexistente e uma de outro contato"):
         verificar(lambda: TransporteFalso(relogio=relogio), so_uma)
+
+
+# ---------------------------------------------------------------------------------------------
+# Conversa padrão nos casos comuns (#144): transporte que exige ``Envio.conversa`` (Chatwoot)
+# ---------------------------------------------------------------------------------------------
+
+PREFIXOS_DOS_CASOS_DE_CONVERSA = ("caso-conversa-", "caso-alheia-")
+
+
+@dataclass
+class ExigeConversa(TransporteFalso):
+    """Como o transporte Chatwoot (ADR-108): sem ``Envio.conversa`` recusa definitivo, depois de
+    conferir a chave (``enviar`` do fake confere a chave antes de ``_conferir_conversa``)."""
+
+    def _conferir_conversa(self, envio: Envio) -> None:
+        if envio.conversa is None:
+            raise RecusadoPeloProvedor(CODIGO_CONVERSA_INEXISTENTE, definitivo=True)
+        super()._conferir_conversa(envio)
+
+
+@dataclass
+class EspiaConversa(TransporteFalso):
+    """Registra a chave e a conversa de cada ``Envio`` que chega a ``enviar``."""
+
+    registro: list[tuple[str, ConversaNoCanal | None]] | None = None
+
+    def enviar(self, envio: Envio) -> Recibo:
+        assert self.registro is not None
+        self.registro.append((envio.chave_idempotencia, envio.conversa))
+        return super().enviar(envio)
+
+
+def _espiar(
+    payload: dict[str, Any] | None, casos: list[CasoDeContrato]
+) -> tuple[DescricaoDoCanal, list[tuple[str, ConversaNoCanal | None]]]:
+    capacidades = None if payload is None else CapacidadesDoCanal.model_validate(payload)
+    descricao = descricao_ficticia(capacidades=capacidades)
+    registro: list[tuple[str, ConversaNoCanal | None]] = []
+    verificar(lambda: EspiaConversa(descricao=descricao, relogio=relogio, registro=registro), casos)
+    return descricao, registro
+
+
+@pytest.mark.parametrize("nome", list(CAPACIDADES))
+def test_transporte_que_exige_conversa_passa_na_lista_completa(nome: str) -> None:
+    casos = casos_com_conversa()
+    assert {CASO_CHAVE_EM_OUTRA_CONVERSA, CASO_CONVERSA_ALHEIA} <= {c.nome for c in casos}
+    capacidades = (
+        None if CAPACIDADES[nome] is None else CapacidadesDoCanal.model_validate(CAPACIDADES[nome])
+    )
+    descricao = descricao_ficticia(capacidades=capacidades)
+    verificar(lambda: ExigeConversa(descricao=descricao, relogio=relogio), casos)
+
+
+def test_sem_conversa_o_transporte_que_exige_reprova_no_primeiro_caso_comum() -> None:
+    """Contraprova: sem ``conversa`` nenhum envio dos casos comuns leva conversa (como antes)."""
+    with pytest.raises(AssertionError, match="envia texto conforme a janela") as erro:
+        verificar(lambda: ExigeConversa(relogio=relogio), casos_completos())
+    assert CODIGO_CONVERSA_INEXISTENTE in str(erro.value)
+
+
+@pytest.mark.parametrize("nome", list(CAPACIDADES))
+def test_com_conversa_todo_envio_dos_casos_comuns_leva_a_conversa(nome: str) -> None:
+    descricao, registro = _espiar(CAPACIDADES[nome], casos_com_conversa())
+    padrao = ConversaNoCanal(canal=descricao.canal, id=CONVERSA_FICTICIA)
+    comuns = [(c, v) for c, v in registro if not c.startswith(PREFIXOS_DOS_CASOS_DE_CONVERSA)]
+    assert {c for c, _ in comuns} >= {"caso-texto-1", "caso-proativo-1", "caso-canal-1"}
+    assert [c for c, v in comuns if c != "caso-canal-1" and v != padrao] == []
+    # Destinatário de outro canal: ``Envio`` exige a conversa no canal dele, com o mesmo id.
+    alheio = CanalRef(tenant_id=descricao.canal.tenant_id, id=f"{descricao.canal.id}-outro")
+    assert dict(comuns)["caso-canal-1"] == ConversaNoCanal(canal=alheio, id=CONVERSA_FICTICIA)
+    # Os casos de conversa trazem a conversa própria; o "sem" vai sem conversa de propósito.
+    da_chave = {None if v is None else v.id for c, v in registro if c.startswith("caso-conversa-")}
+    assert da_chave == {CONVERSA_FICTICIA, OUTRA_CONVERSA_FICTICIA, None}
+    alheias = {None if v is None else v.id for c, v in registro if c.startswith("caso-alheia-")}
+    assert alheias == set(CONVERSAS_ALHEIAS)
+
+
+@pytest.mark.parametrize("nome", list(CAPACIDADES))
+def test_sem_conversa_nenhum_envio_dos_casos_comuns_leva_conversa(nome: str) -> None:
+    _, registro = _espiar(CAPACIDADES[nome], casos_completos())
+    assert registro
+    assert [c for c, v in registro if v is not None] == []
