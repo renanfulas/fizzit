@@ -20,8 +20,6 @@ from pathlib import Path
 import pytest
 
 from core.base.api import TipoDado, sanear_texto
-from core.base.dominio.saneamento import _normalizar, _rodada
-from core.base.dominio.saneamento_estruturado import mascarar_estruturado
 from core.base.tests import saneador_v1_congelado as anterior
 
 SEMENTE = 20261218
@@ -76,18 +74,76 @@ def _entradas_do_diferencial(gerador: random.Random, quantas: int) -> list[str]:
     return textos
 
 
-def test_nada_que_o_saneador_anterior_mascarava_deixa_de_ser_mascarado() -> None:
-    """Sobre o mesmo texto, as regras numéricas e de e-mail novas escondem tudo o que as antigas.
+def _cpf_gerado(g: random.Random) -> str:
+    base = [g.randint(0, 9) for _ in range(9)]
+    for tamanho in (10, 11):
+        resto = sum(d * p for d, p in zip(base, range(tamanho, 1, -1), strict=False)) % 11
+        base.append(0 if resto < 2 else 11 - resto)
+    s = "".join(map(str, base))
+    return g.choice([s, f"{s[:3]}.{s[3:6]}.{s[6:9]}-{s[9:]}"])
 
-    A etapa de segredo, URL e IP roda antes e muda o texto (um token que corta um número ao meio
-    já não deixa oito dígitos juntos), então o antigo recebe o que ela devolve. Só o cartão do
-    contrato pode esconder a mais.
+
+def _telefone_gerado(g: random.Random) -> str:
+    def d(n: int) -> str:
+        return "".join(g.choice("0123456789") for _ in range(n))
+
+    return g.choice(
+        [
+            f"({d(2)}) 9{d(4)}-{d(4)}",
+            f"+55 {d(2)} 9{d(4)}-{d(4)}",
+            f"{d(2)}9{d(8)}",
+            f"9{d(4)}-{d(4)}",
+            "+44 20 7946 " + f"00{d(2)}",
+            f"{d(2)} 9{d(4)} {d(4)}",
+            f"55{d(2)}9{d(8)}",
+        ]
+    )
+
+
+def _email_gerado(g: random.Random) -> str:
+    local = g.choice(["cliente", "a.b", "x_1", "o'hara"])
+    return local + "".join(g.choice("0123456789") for _ in range(g.randint(0, 3))) + "@example.com"
+
+
+CONTEXTOS_DO_DIFERENCIAL = [
+    "token=", "senha: ", "password=", "Bearer ", "Authorization: Token ", "http://h.example.com/",
+    "https://h.example.com/p?", "?x=", "#", "www.", "www.x.com/", ":", "::", ":a:b:", ".", "@",
+    "=", "/", "[", "]", "192.0.2.1", "1.2.3.4", "::1", "fe80::", "a", "ff", "x", "1", "12", " ",
+    "-", "_", '"', "'", "\\", "\u3164", "sk-", "eyJ", "AIza", "ghp_", ",", ";", "&",
+]  # fmt: skip
+
+
+def test_nada_que_o_saneador_anterior_mascarava_deixa_de_ser_mascarado() -> None:
+    """Dado pessoal plantado entre gatilhos de regra nova não vaza mais que no saneador anterior.
+
+    O saneador antigo recebe o texto ORIGINAL, não o que a etapa de segredo, URL e IP devolve, para
+    um número cortado ao meio por regra nova aparecer como vazamento. Vazamento: seis dígitos
+    seguidos do dado plantado visíveis no novo e escondidos no antigo, ou a parte local do e-mail.
     """
-    for texto in _entradas_do_diferencial(random.Random(SEMENTE + 1), 40_000):
-        base = mascarar_estruturado(_normalizar(texto)).texto
-        antigo = _visivel(anterior.sanear_texto(base).texto)
-        novo = _visivel(_rodada(_normalizar(texto))[0])
-        assert _subsequencia(novo, antigo), (repr(texto), novo, antigo)
+    gerador = random.Random(SEMENTE + 1)
+    modelos = [_cpf_gerado, _telefone_gerado, _email_gerado]
+    for _ in range(30_000):
+        partes: list[str] = []
+        plantados: list[str] = []
+        for _ in range(gerador.randint(1, 8)):
+            if gerador.random() < 0.35:
+                valor = gerador.choice(modelos)(gerador)
+                plantados.append(valor)
+                partes.append(valor)
+            else:
+                partes.append(gerador.choice(CONTEXTOS_DO_DIFERENCIAL))
+        texto = "".join(partes)
+        novo = MARCAS.sub("", sanear_texto(texto).texto)
+        antigo = MARCAS.sub("", anterior.sanear_texto(texto).texto)
+        digitos_novos = "".join(c for c in novo if c.isdigit())
+        digitos_antigos = "".join(c for c in antigo if c.isdigit())
+        for valor in plantados:
+            digitos = "".join(c for c in valor if c.isdigit())
+            for k in range(len(digitos) - 5):
+                janela = digitos[k : k + 6]
+                assert janela not in digitos_novos or janela in digitos_antigos, (texto, novo)
+            if "@" in valor and valor.split("@")[0] in novo:
+                assert valor.split("@")[0] in antigo, (texto, novo, antigo)
 
 
 def test_sem_gatilho_novo_o_resultado_e_identico_ao_do_saneador_anterior() -> None:

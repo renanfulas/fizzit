@@ -9,6 +9,8 @@ texto (repetição sempre limitada ou possessiva, sem retrocesso), sobre o texto
    JWT, `Bearer <token>` e valor de par `chave=valor` ou `chave: valor` cuja chave é senha, segredo,
    token, chave de API ou credencial; no par, só o valor vira `[segredo]` e a chave fica.
 3. IP v6: trecho de dígitos hexadecimais, `:` e `.` com ao menos dois `:`, aceito por `ipaddress`.
+   Esta passada (`mascarar_ipv6`) roda depois das regras numéricas, não aqui: `...0000::` é IPv6
+   válido e cortaria um telefone antes de elas o esconderem.
 4. IP v4: quatro octetos de 0 a 255 (zero à esquerda aceito).
 
 Limites de propósito, para não mascarar mais que o necessário:
@@ -88,11 +90,10 @@ def _limpar_urls(texto: str) -> tuple[str, int]:
         final = resto[len(nucleo) :]
         novo = nucleo
         if prefixo == "://":
-            fim_autoridade = len(novo)
-            for separador in "/?#":
-                posicao = novo.find(separador)
-                if posicao != -1:
-                    fim_autoridade = min(fim_autoridade, posicao)
+            # A senha pode ter `#` ou `?` crus (`app:Abc#123@host`): o `@` da credencial vem antes
+            # da primeira `/`, e é só ela que fecha a autoridade.
+            barra = novo.find("/")
+            fim_autoridade = len(novo) if barra == -1 else barra
             arroba = novo.rfind("@", 0, fim_autoridade)
             if arroba != -1:
                 novo = novo[arroba + 1 :]
@@ -112,7 +113,7 @@ def _limpar_urls(texto: str) -> tuple[str, int]:
 
 _PALAVRAS = (
     r"senha|password|passwd|pwd|secret|segredo|token|api[_\-]?key|access[_\-]?key|private[_\-]?key"
-    r"|authorization|credencial|credential"
+    r"|credencial|credential"
 )
 _CHAVE_PRIVADA = (
     r"(?P<chave_privada>-----BEGIN (?:[A-Z]{2,12} ){0,2}PRIVATE KEY-----"
@@ -129,19 +130,49 @@ _FORNECEDOR = (
     r"|APP_USR-[A-Za-z0-9\-]{10,}+"
     r"|(?<![A-Za-z0-9_\-])AIza[A-Za-z0-9_\-]{35}"
     r"|(?<![A-Za-z0-9_])[spr]k_(?:live|test)_[A-Za-z0-9]{10,}+"
-    r"|eyJ[A-Za-z0-9_\-]{5,}+\.[A-Za-z0-9_\-]{5,}+\.[A-Za-z0-9_\-]{5,}+"
+    r"|(?<![A-Za-z0-9_\-])eyJ[A-Za-z0-9_\-]{5,}+\.[A-Za-z0-9_\-]{5,}+\.[A-Za-z0-9_\-]{5,}+"
     r")"
 )
 _PORTADOR = r"(?<![A-Za-z0-9])(?ai:bearer)[ \t]++(?P<portador>[A-Za-z0-9\-._~+/]{16,}+=*+)"
+_ESQUEMAS = r"(?ai:bearer|basic|digest)"
+# Valor já mascarado, com ou sem esquema e aspas (escapadas ou não): a segunda passada não o refaz.
+_JA_MASCARADO = rf"(?!(?:{_ESQUEMAS}[ \t]++)?\\*+[\"']?\[segredo\](?![\w\-]))"
+
+
+# Valor entre aspas: abre com `\*"` (as barras são as de um JSON dentro de string, uma ou mais
+# vezes escapado) e fecha na mesma aspa precedida das mesmas barras e de nenhuma a mais; aspa com
+# barra a mais é parte do valor (`senha="ab\"cd"`). Os nomes dos grupos levam `sufixo` para a
+# regra poder aparecer duas vezes na mesma expressão.
+def _valor_entre_aspas(sufixo: str) -> str:
+    barras, aspa, valor = f"barras{sufixo}", f"aspa{sufixo}", f"valor_aspas{sufixo}"
+    return (
+        rf"(?P<{barras}>\\*+)(?P<{aspa}>[\"'])"
+        rf"(?P<{valor}>(?:(?!(?<!\\)(?P={barras})(?P={aspa}))[^\r\n])*+)"
+    )
+
+
+_SEPARADOR_DE_PAR = r"\\*+[\"']?[ \t]{0,3}+[:=][ \t]{0,3}+"
+_VALOR_SEM_ASPAS = r"[^\s&;,\"'<>]++"
 _CHAVE_E_VALOR = (
-    rf"(?ai:{_PALAVRAS})(?:[_\-][\w\-]{{0,16}}+)?\\?[\"']?[ \t]{{0,3}}+[:=][ \t]{{0,3}}+"
-    r"(?:(?ai:bearer|basic|digest)[ \t]++)?"
-    r"(?!(?:(?ai:bearer|basic|digest)[ \t]++)?\\?[\"']?\[segredo\](?![\w\-]))"
-    r"(?:\\?(?P<aspa>[\"'])(?P<valor_aspas>(?:(?!\\?(?P=aspa))[^\r\n])*+)"
-    r"|(?P<valor>[^\s&;,\"'<>]++))"
+    rf"(?ai:{_PALAVRAS})(?:[_\-][\w\-]{{0,16}}+)?{_SEPARADOR_DE_PAR}"
+    rf"(?:{_ESQUEMAS}[ \t]++)?{_JA_MASCARADO}"
+    rf"(?:{_valor_entre_aspas('')}|(?P<valor>{_VALOR_SEM_ASPAS}))"
 )
-_SEGREDO = re.compile("|".join([_CHAVE_PRIVADA, _FORNECEDOR, _PORTADOR, _CHAVE_E_VALOR]))
-_GRUPOS_DO_VALOR = ("chave_privada", "fornecedor", "portador", "valor_aspas", "valor")
+# `Authorization` leva esquema qualquer (`Token`, `Bot`, `ApiKey`): fora `Bearer`, `Basic` e
+# `Digest`, o esquema e a credencial saem juntos, até o fim do valor do cabeçalho (duas palavras).
+_AUTORIZACAO = (
+    rf"(?ai:authorization)(?:[_\-][\w\-]{{0,16}}+)?{_SEPARADOR_DE_PAR}{_JA_MASCARADO}"
+    rf"(?:{_valor_entre_aspas('_a')}"
+    rf"|{_ESQUEMAS}[ \t]++(?P<valor_esquema>{_VALOR_SEM_ASPAS})"
+    rf"|(?P<valor_generico>{_VALOR_SEM_ASPAS}(?:[ \t]++{_VALOR_SEM_ASPAS})?))"
+)
+_SEGREDO = re.compile(
+    "|".join([_CHAVE_PRIVADA, _FORNECEDOR, _PORTADOR, _AUTORIZACAO, _CHAVE_E_VALOR])
+)
+_GRUPOS_DO_VALOR = (
+    "chave_privada", "fornecedor", "portador", "valor_aspas_a", "valor_esquema", "valor_generico",
+    "valor_aspas", "valor",
+)  # fmt: skip
 
 
 def _mascarar_segredos(texto: str) -> tuple[str, int]:
@@ -217,16 +248,53 @@ def _vizinho(texto: str, posicao: int) -> str:
     return texto[posicao] if 0 <= posicao < len(texto) else " "
 
 
+_PREFIXO_IPV6 = re.compile(r"[0-9A-Fa-f:]{2,}+$")
+
+
+def _parte_de_ipv6(texto: str, inicio: int, ipv4: str) -> bool:
+    """O IP v4 que começa em `inicio` fecha um IP v6 com IPv4 embutido (`::ffff:192.0.2.1`)."""
+    if inicio == 0 or texto[inicio - 1] != ":":
+        return False
+    prefixo = _PREFIXO_IPV6.search(texto[max(0, inicio - _TAMANHO_MAXIMO_IPV6) : inicio])
+    if prefixo is None:
+        return False
+    candidato = prefixo.group(0)
+    if candidato.startswith(":") and not candidato.startswith("::"):
+        candidato = candidato[1:]
+    try:
+        ipaddress.IPv6Address(candidato + ipv4)
+    except ValueError:
+        return False
+    return True
+
+
 def _mascarar_ipv4(texto: str) -> tuple[str, int]:
     if "." not in texto:
         return texto, 0
-    return _IPV4.subn(MARCA_IP, texto)
+    achados = 0
+
+    def trocar(achado: re.Match[str]) -> str:
+        nonlocal achados
+        if _parte_de_ipv6(achado.string, achado.start(), achado.group(0)):
+            return achado.group(0)  # o IP v6 inteiro sai em `mascarar_ipv6`
+        achados += 1
+        return MARCA_IP
+
+    return _IPV4.sub(trocar, texto), achados
 
 
 def mascarar_estruturado(texto: str) -> Estruturado:
-    """Tira credencial, query e fragmento de URL e troca segredo e IP por marcas."""
+    """Tira credencial, query e fragmento de URL e troca segredo e IP v4 por marcas.
+
+    O IP v6 fica de fora (`mascarar_ipv6`): ele roda depois das regras numéricas, para um trecho
+    hexadecimal colado a um telefone (`...0000::`) não cortar o número antes de elas o esconderem.
+    """
     texto, urls = _limpar_urls(texto)
     texto, segredos = _mascarar_segredos(texto)
-    texto, ipv6 = _mascarar_ipv6(texto)
     texto, ipv4 = _mascarar_ipv4(texto)
-    return Estruturado(texto, segredos, ipv6 + ipv4, urls)
+    return Estruturado(texto, segredos, ipv4, urls)
+
+
+def mascarar_ipv6(texto: str) -> tuple[str, int]:
+    """Troca IP v6 por `[ip]` e devolve quantos achou."""
+    return _mascarar_ipv6(texto)

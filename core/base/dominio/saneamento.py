@@ -98,6 +98,7 @@ from core.base.dominio.saneamento_estruturado import (
     MARCA_SEGREDO,
     MARCA_URL,
     mascarar_estruturado,
+    mascarar_ipv6,
 )
 
 
@@ -597,10 +598,11 @@ def _rodada(texto: str) -> tuple[str, Counter[TipoDado]]:
     partes.append(normalizado[posicao:])
     contagem = Counter(item.tipo for item in achados)
     montado = "".join(partes)
+    montado, ipv6 = mascarar_ipv6(montado)
     montado, cartoes = _redigir_cartoes(montado)
     extras = {
         TipoDado.SEGREDO: estruturado.segredos,
-        TipoDado.IP: estruturado.ips,
+        TipoDado.IP: estruturado.ips + ipv6,
         TipoDado.URL: estruturado.urls,
         TipoDado.CARTAO: cartoes,
     }
