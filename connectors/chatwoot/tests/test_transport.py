@@ -14,6 +14,7 @@ from connectors.chatwoot.transport import TransporteChatwoot
 from contracts.canal import (
     CODIGO_CONVERSA_DE_OUTRO_CONTATO,
     ChaveDeIdempotenciaReutilizada,
+    ConteudoNaoSuportado,
     Envio,
     RecusadoPeloProvedor,
     ResultadoDesconhecido,
@@ -198,6 +199,23 @@ def test_capacidades_nao_verificadas_ficam_sem_suporte() -> None:
     assert capacidades.tipos_de_midia == frozenset()
     assert capacidades.templates is False
     assert capacidades.status_informados == frozenset()
+
+
+@pytest.mark.parametrize(
+    "conteudo",
+    [
+        {"tipo": "escolha", "corpo": "Escolha", "opcoes": [{"id": "opcao-1", "rotulo": "Sim"}]},
+        {"tipo": "midia", "midia": {"tenant_id": "empresa-aaaa", "id": "midia-0001", "tipo_de_midia": "audio"}},
+        {"tipo": "template", "nome": "aviso", "idioma": "pt_BR"},
+    ],
+    ids=["escolha", "midia", "template"],
+)
+def test_conteudo_fora_das_capacidades_usa_erro_do_contrato(conteudo: dict[str, Any]) -> None:
+    connector, client = transporte()
+    message = envio().model_copy(update={"conteudo": conteudo})
+    with pytest.raises(ConteudoNaoSuportado):
+        connector.enviar(message)
+    assert client.posts == []
 
 
 def test_envios_ao_mesmo_destinatario_sao_serializados() -> None:

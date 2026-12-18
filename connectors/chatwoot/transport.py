@@ -15,6 +15,7 @@ from contracts.canal import (
     CanalDivergente,
     ChannelTransport,
     ChaveDeIdempotenciaReutilizada,
+    ConteudoNaoSuportado,
     DeliveryStatus,
     DescricaoDoCanal,
     Envio,
@@ -96,7 +97,7 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
     @staticmethod
     def _conteudo(envio: Envio) -> str:
         if not isinstance(envio.conteudo, Texto):
-            raise RecusadoPeloProvedor("conteudo-nao-suportado", definitivo=True)
+            raise ConteudoNaoSuportado("conteudo-nao-suportado")
         return envio.conteudo.corpo
 
     def _conferir_conversa(self, envio: Envio) -> None:
