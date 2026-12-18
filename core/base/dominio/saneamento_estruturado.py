@@ -52,6 +52,28 @@ class Estruturado(NamedTuple):
 _URL = re.compile(r"(?:(?<=[A-Za-z0-9])://|(?<![A-Za-z0-9.\-@])(?ai:www\.))[^\s<>\"'`]++")
 
 
+_PARES = {")": "(", "]": "["}
+
+
+def _fim_do_nucleo(resto: str) -> int:
+    """Posição onde acaba a URL, sem a pontuação da frase que vem depois dela.
+
+    `)` e `]` finais só saem se não fecham um `(` ou `[` da própria URL (`[2001:db8::1]`, ou o
+    `]` de uma marca como `[telefone]` que uma rodada anterior deixou na query).
+    """
+    abertos = {"(": resto.count("("), "[": resto.count("[")}
+    fechados = {")": resto.count(")"), "]": resto.count("]")}
+    fim = len(resto)
+    while fim and resto[fim - 1] in _PONTUACAO_FINAL:
+        caractere = resto[fim - 1]
+        if caractere in _PARES:
+            if abertos[_PARES[caractere]] >= fechados[caractere]:
+                break
+            fechados[caractere] -= 1
+        fim -= 1
+    return fim
+
+
 def _limpar_urls(texto: str) -> tuple[str, int]:
     if "://" not in texto and "www." not in texto.lower():
         return texto, 0
@@ -62,7 +84,7 @@ def _limpar_urls(texto: str) -> tuple[str, int]:
         bruto = achado.group(0)
         prefixo = "://" if bruto.startswith("://") else bruto[:4]
         resto = bruto[len(prefixo) :]
-        nucleo = resto.rstrip(_PONTUACAO_FINAL)
+        nucleo = resto[: _fim_do_nucleo(resto)]
         final = resto[len(nucleo) :]
         novo = nucleo
         if prefixo == "://":

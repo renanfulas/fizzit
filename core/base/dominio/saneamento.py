@@ -482,9 +482,30 @@ def _classificar(texto: str, achado: re.Match[str], limite: int) -> tuple[TipoDa
     return _numero(texto, inicio, fim, limite)
 
 
+_RODADAS = 4  # teto das rodadas; a segunda confere o que a primeira expôs e quase sempre acaba aí
+
+
 def sanear_texto(texto: str) -> TextoSaneado:
-    """Troca dado pessoal e segredo por marcas, limpa URL e conta os achados por tipo."""
-    estruturado = mascarar_estruturado(_normalizar(texto))
+    """Troca dado pessoal e segredo por marcas, limpa URL e conta os achados por tipo.
+
+    As regras de segredo, URL e IP rodam antes das numéricas e, por isso, uma marca numérica pode
+    expor um IP (`12::ffff:192.0.2.1` seguido de dígitos vira `12::ffff:[numero]`). Enquanto a
+    rodada mudar o texto, ela se repete, até `_RODADAS`: o resultado é idempotente e a contagem soma
+    o que cada rodada achou.
+    """
+    atual = _normalizar(texto)
+    contagem: Counter[TipoDado] = Counter()
+    for _ in range(_RODADAS):
+        proximo, achados = _rodada(atual)
+        contagem.update(achados)
+        if proximo == atual:
+            break
+        atual = proximo
+    return TextoSaneado(texto=atual, achados=dict(contagem))
+
+
+def _rodada(texto: str) -> tuple[str, Counter[TipoDado]]:
+    estruturado = mascarar_estruturado(texto)
     normalizado = estruturado.texto
     total = len(normalizado)
     achados: list[_Achado] = []  # em ordem, sem sobreposição; o e-mail pode absorver os últimos
@@ -584,7 +605,7 @@ def sanear_texto(texto: str) -> TextoSaneado:
         TipoDado.CARTAO: cartoes,
     }
     contagem.update({tipo: quantos for tipo, quantos in extras.items() if quantos})
-    return TextoSaneado(texto=montado, achados=dict(contagem))
+    return montado, contagem
 
 
 # Trecho em que um número de cartão pode estar: dígitos, espaço e os separadores ASCII que o
