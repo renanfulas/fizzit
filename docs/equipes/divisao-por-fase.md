@@ -228,6 +228,9 @@ ela depende da X0.4 (conector do Chatwoot, equipe Codex), da P0.2 e dos gates ab
   no PR #105 (#74), a Codex revalidou a X0.3b em `main@422c648` (PR #100, #25 fechada) e o
   integrador registrou o marco em `estado-tarefas.yaml`. A X0.4 fica liberada; a X0.6 ainda espera
   a P0.2.
+- **X0.3c concluída em 2026-12-18:** PR #128 integrado em `67c907d`; a issue #127 fechou com
+  o merge. O caso de falha de leitura resulta em `indeterminado`; reenvio após `nao_efetivado`
+  continua fora do recorte, na issue #121.
 - **Gates antes de ligar a entrada da C0.6:** #46 (itens 1 a 9 e B5), #64, #69 (A2/A3), #70 (A5/A8 e
   versão de controle), #88 (B5/I1/I3) e #94. Ao ligar, o `bootstrap/` precisa de
   `limites_da_conta` por conta, job de `descartar_vencidas_da_conta`, entrega dos alertas duráveis
