@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import math
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import suppress
 from dataclasses import dataclass
 from threading import Thread
 from typing import Any, Protocol
@@ -54,8 +56,12 @@ class ChatwootClient:
         abrir: AbrirURL | None = None,
     ) -> None:
         parsed = urlsplit(base_url)
+        loopback_literal = False
+        if parsed.hostname is not None:
+            with suppress(ValueError):
+                loopback_literal = ipaddress.ip_address(parsed.hostname).is_loopback
         if parsed.scheme != "https" and not (
-            parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+            parsed.scheme == "http" and loopback_literal
         ):
             raise ValueError("Chatwoot exige HTTPS fora de loopback")
         if not parsed.netloc or parsed.username or parsed.password or not token:
