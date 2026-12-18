@@ -14,6 +14,10 @@ O cliente HTTP não segue redirecionamentos. Qualquer resposta 3xx é devolvida 
 
 Uma falha na conferência da conversa, antes de iniciar o POST, é recusa transitória sem admissão: a mesma chave pode ser tentada novamente. O cliente não guarda uma chave após resultado desconhecido; quem impede a repetição cega é a outbox.
 
+Depois de um POST bem-sucedido, a mesma chave com o mesmo envio devolve o recibo já conhecido antes de conferir a janela de resposta. Uma chave reutilizada com outro envio é recusada. Essa memória é apenas do processo: a outbox mantém a idempotência durável, e a reconciliação não grava recibo nem reserva chave.
+
+Chamadas concorrentes com a mesma chave são serializadas pelo transporte, mesmo se divergirem no destinatário; no máximo uma delas chega ao POST. A serialização por destinatário continua protegendo envios com chaves distintas dentro deste processo.
+
 O envio exige `Envio.conversa`; o conector consulta essa conversa antes do POST, compara a identidade/inbox e envia somente nela. O ID da conversa é tratado como opaco, nunca derivado do destinatário ou exibido em logs. A reconciliação também confere a inbox da conversa antes e depois de paginar; conversa de outra inbox resulta em `indeterminado`.
 
 O conector declara somente texto como capacidade. Botões, listas, mídia, templates e status posteriores não foram comprovados na sandbox e ficam sem suporte. A política de janela de envio deve vir da descrição configurada do canal e ser coerente com o canal WhatsApp; não se infere a partir de nome de inbox.

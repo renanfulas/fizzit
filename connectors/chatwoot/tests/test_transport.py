@@ -6,6 +6,7 @@ import base64
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from typing import Any, cast
 
 import pytest
@@ -17,6 +18,7 @@ from contracts.canal import (
     ChaveDeIdempotenciaReutilizada,
     ConteudoNaoSuportado,
     Envio,
+    ForaDaJanela,
     RecusadoPeloProvedor,
     ResultadoDesconhecido,
 )
@@ -211,6 +213,26 @@ def test_envia_apenas_na_conversa_registrada_e_repeticao_nao_faz_post() -> None:
     assert first.status.value == "enviada"
 
 
+def test_repeticao_depois_da_janela_fechada_retorna_recibo_existente() -> None:
+    connector, client = transporte()
+    message = envio()
+    first = connector.enviar(message)
+    connector._relogio = lambda: INSTANTE_PADRAO + timedelta(days=2)
+
+    assert connector.enviar(message) == first
+    assert len(client.posts) == 1
+
+
+def test_envio_novo_depois_da_janela_fechada_e_recusado() -> None:
+    connector, client = transporte()
+    connector._relogio = lambda: INSTANTE_PADRAO + timedelta(days=2)
+    message = envio()
+
+    with pytest.raises(ForaDaJanela):
+        connector.enviar(message)
+    assert client.posts == []
+
+
 def test_recibo_id_externo_opaco_curto_sem_wamid_ou_telefone() -> None:
     connector, _ = transporte()
     recibo = connector.enviar(envio())
@@ -307,6 +329,33 @@ def test_envios_ao_mesmo_destinatario_sao_serializados() -> None:
         [future.result() for future in futures]
     assert client.max_active_posts == 1
     assert len(client.posts) == 2
+
+
+def test_mesma_chave_concorrente_em_destinatarios_diferentes_so_envia_uma_vez() -> None:
+    connector, client = transporte()
+    first = envio()
+    assert first.conversa is not None
+    second = first.model_copy(
+        update={
+            "destinatario": first.destinatario.model_copy(
+                update={"id_no_canal": "contato-ficticio-0002"}
+            ),
+            "conversa": first.conversa.model_copy(update={"id": "conversa-ficticia-0003"}),
+        }
+    )
+
+    def tentar(message: Envio) -> str:
+        try:
+            connector.enviar(message)
+        except ChaveDeIdempotenciaReutilizada:
+            return "reutilizada"
+        return "enviada"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(tentar, (first, second)))
+
+    assert sorted(outcomes) == ["enviada", "reutilizada"]
+    assert len(client.posts) == 1
 
 
 def test_conversa_de_outro_contato_e_recusada_antes_do_post() -> None:

@@ -7,7 +7,8 @@ import hashlib
 import hmac
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
@@ -73,6 +74,7 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         self._cache: dict[tuple[str, str], tuple[float, bool, str]] = {}
         self._recibos: dict[str, tuple[str, Recibo]] = {}
         self._locks: dict[str, threading.Lock] = {}
+        self._locks_idempotencia: dict[str, tuple[threading.Lock, int]] = {}
         self._lock_guard = threading.Lock()
 
     def descrever(self) -> DescricaoDoCanal:
@@ -86,6 +88,25 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
     def _lock_destinatario(self, ident: str) -> threading.Lock:
         with self._lock_guard:
             return self._locks.setdefault(ident, threading.Lock())
+
+    @contextmanager
+    def _lock_idempotencia(self, chave: str) -> Iterator[None]:
+        with self._lock_guard:
+            entry = self._locks_idempotencia.get(chave)
+            if entry is None:
+                entry = (threading.Lock(), 0)
+            lock, usos = entry
+            self._locks_idempotencia[chave] = (lock, usos + 1)
+        try:
+            with lock:
+                yield
+        finally:
+            with self._lock_guard:
+                lock, usos = self._locks_idempotencia[chave]
+                if usos == 1:
+                    del self._locks_idempotencia[chave]
+                else:
+                    self._locks_idempotencia[chave] = (lock, usos - 1)
 
     def _source_id(self, envio: Envio) -> str:
         return self._source_id_da_chave(str(envio.chave_idempotencia))
@@ -144,8 +165,6 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
     def enviar(self, envio: Envio) -> Recibo:
         if envio.destinatario.canal != self._descricao.canal:
             raise CanalDivergente("destinatário de outro canal")
-        conteudo = self._conteudo(envio)
-        self._descricao.capacidades.conferir_envio(envio, self._relogio())
         chave = str(envio.chave_idempotencia)
         impressao = self._impressao(envio)
         anterior = self._recibos.get(chave)
@@ -153,37 +172,40 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
             if anterior[0] != impressao:
                 raise ChaveDeIdempotenciaReutilizada("chave reutilizada com outro envio")
             return anterior[1]
-        with self._lock_destinatario(envio.destinatario.id_no_canal):
+        with self._lock_idempotencia(chave):
             anterior = self._recibos.get(chave)
             if anterior:
                 if anterior[0] != impressao:
                     raise ChaveDeIdempotenciaReutilizada("chave reutilizada com outro envio")
                 return anterior[1]
-            self._conferir_conversa(envio)
-            conversa = envio.conversa
-            if conversa is None:
-                raise RecusadoPeloProvedor(CODIGO_CONVERSA_INEXISTENTE, definitivo=True)
-            try:
-                data = self.client.criar_mensagem(conversa.id, conteudo, self._source_id(envio))
-            except ErroChatwoot:
-                # A documentação do POST lista alguns estados, mas não prova não admissão.
-                # Falhar fechado: só a conferência anterior ao POST pode recusar sem ambiguidade.
-                raise ResultadoDesconhecido("resultado do envio desconhecido") from None
-            raw_id = data.get("id")
-            if not isinstance(raw_id, (str, int)) or isinstance(raw_id, bool):
-                raise ResultadoDesconhecido("resposta de envio sem id confiável")
-            id_externo = str(raw_id)
-            if not id_externo.isascii() or not id_externo.isdigit() or len(id_externo) > 8:
-                raise ResultadoDesconhecido("id de recibo fora do formato opaco curto")
-            recibo = Recibo(
-                chave_idempotencia=envio.chave_idempotencia,
-                canal=envio.destinatario.canal,
-                id_externo=id_externo,
-                status=DeliveryStatus.ENVIADA,
-                atualizado_em=self._relogio().astimezone(UTC),
-            )
-            self._recibos[chave] = (impressao, recibo)
-            return recibo
+            conteudo = self._conteudo(envio)
+            self._descricao.capacidades.conferir_envio(envio, self._relogio())
+            with self._lock_destinatario(envio.destinatario.id_no_canal):
+                self._conferir_conversa(envio)
+                conversa = envio.conversa
+                if conversa is None:
+                    raise RecusadoPeloProvedor(CODIGO_CONVERSA_INEXISTENTE, definitivo=True)
+                try:
+                    data = self.client.criar_mensagem(conversa.id, conteudo, self._source_id(envio))
+                except ErroChatwoot:
+                    # A documentação do POST lista alguns estados, mas não prova não admissão.
+                    # Falhar fechado: só a conferência prévia pode recusar sem ambiguidade.
+                    raise ResultadoDesconhecido("resultado do envio desconhecido") from None
+                raw_id = data.get("id")
+                if not isinstance(raw_id, (str, int)) or isinstance(raw_id, bool):
+                    raise ResultadoDesconhecido("resposta de envio sem id confiável")
+                id_externo = str(raw_id)
+                if not id_externo.isascii() or not id_externo.isdigit() or len(id_externo) > 8:
+                    raise ResultadoDesconhecido("id de recibo fora do formato opaco curto")
+                recibo = Recibo(
+                    chave_idempotencia=envio.chave_idempotencia,
+                    canal=envio.destinatario.canal,
+                    id_externo=id_externo,
+                    status=DeliveryStatus.ENVIADA,
+                    atualizado_em=self._relogio().astimezone(UTC),
+                )
+                self._recibos[chave] = (impressao, recibo)
+                return recibo
 
     @staticmethod
     def _impressao(envio: Envio) -> str:
