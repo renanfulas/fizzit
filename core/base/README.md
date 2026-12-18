@@ -114,9 +114,11 @@ e a ADR-106 não manda ligá-lo antes de haver um ponto assim.
 | `URL` | nenhuma | A URL (`esquema://...` ou `www....`) perde a credencial (`usuario:senha@`), a query e o fragmento; endereço e caminho ficam e o tipo só entra na contagem. Dado no endereço ou no caminho segue pelas outras regras |
 | `CARTAO` | `[cartao]` | `redigir_cartoes` do contrato (ADR-95) no que sobrou com forma de cartão, por exemplo grupos separados por preenchimento hangul; cartão comum já virou `[numero]` ou `[telefone]` antes |
 
-Ordem: normalização, segredo/URL/IP (`dominio/saneamento_estruturado.py`, quatro passadas lineares
-sem retrocesso), as regras numéricas e de e-mail e, por último, o cartão do contrato só nos trechos
-com tamanho de cartão. Como uma marca numérica pode expor um IP, a rodada se repete enquanto o texto
+Ordem: normalização, segredo/URL/IP v4 (`dominio/saneamento_estruturado.py`, passadas lineares sem
+retrocesso), as regras numéricas e de e-mail, o IP v6 e, por último, o cartão do contrato só nos
+trechos com tamanho de cartão. O IP v6 vem depois das regras numéricas porque `...0000::` é um IPv6
+válido e, antes delas, cortaria um telefone (`(11) 99999-0000::`) deixando sete dígitos crus (revisão
+de segurança do #115). Como uma marca numérica pode expor um IP, a rodada se repete enquanto o texto
 mudar (até quatro): o resultado é idempotente e a contagem soma as rodadas.
 
 **Limites do escopo novo (de propósito, para não mascarar mais que o necessário):**
@@ -126,6 +128,14 @@ mudar (até quatro): o resultado é idempotente e a contagem soma as rodadas.
   token (ADR-92) põe o token em cabeçalho ou query (que a URL perde) ou usa prefixo conhecido.
 - A chave do par só vale com `:` ou `=` logo depois, e sufixo só com `_` ou `-` (`token_type`,
   `access_token`); `tokens:` e `tokenizer=` ficam. `token_type=bearer` mascara `bearer`.
+  Depois de `Authorization`, `Bearer`, `Basic` e `Digest` ficam e só a credencial sai; qualquer outro
+  esquema (`Token`, `Bot`, `ApiKey`) sai junto com a credencial (duas palavras). Valor entre aspas
+  aceita aspa escapada (`senha="ab\"cd"`) e JSON escapado uma ou mais vezes; a senha de URL pode
+  ter `#` e `?` crus (o `@` vale até a primeira `/`).
+- Falsos negativos conhecidos, sem correção nesta tarefa (issues de acompanhamento): `Cookie` e
+  `Set-Cookie` com `sessionid=`; palavra-chave em largura total (a normalização não aplica NFKC);
+  `Basic` solto, fora de `Authorization`; IP colado a letras; valor sem aspas com espaço (só a
+  primeira palavra sai); token no caminho da URL (ADR-92).
 - IP: `v1.2.3.4`, `2001:db8::1zzz` e `std::fmt` ficam (fronteira de palavra). Falso positivo
   conhecido: versão de software com quatro números (`versão 1.2.3.4` vira `versão [ip]`), e hex
   com `::` solto (`fab::bad`). Zona de IPv6 (`%eth0`) fica.
@@ -145,8 +155,12 @@ saneador anterior):
 | Versão de software com quatro números de 0 a 99 | 100% (vira `[ip]`) |
 | Número com milhar em quatro grupos (`1.000.000.000`), já mascarado como telefone antes | 0,5% (vira `[ip]` em vez de `[telefone]`, quando os quatro grupos fecham em 255) |
 
-Segurança do custo: toda entrada patológica de 200 mil caracteres (um prefixo, uma chave ou uma
-pontuação repetidos) termina abaixo de 1 s nos testes (`ORCAMENTO_SEGUNDOS`).
+Custo: cada gatilho ou prefixo das regras novas, repetido sem o resto (`eyJ`, `sk-`, `senha="`,
+`authorization: Token `, `://`, `::`, `1.`, e as variações com letra antes, depois e espaço), em
+200 mil caracteres, termina abaixo de 1 s (`tests/test_saneamento_revisao.py`). A varredura da revisão
+mediu no máximo 0,55 s por família (a entrada de 200 mil letras sozinha custa 0,3 s); o pior caso é
+`1` mais preenchimento hangul repetido, 0,83 s, por conta do contrato de cartão. O JWT sem
+`lookbehind` levava 2,6 s a 100 mil caracteres e 13 s a 200 mil, e foi corrigido.
 
 Os casos de dado pessoal comuns a este saneador e ao do cassete HTTP da equipe Codex ficam em
 `contracts/examples/saneamento.py` (`CASOS` e `INTACTOS`): para cada caso, o que não pode sobreviver
