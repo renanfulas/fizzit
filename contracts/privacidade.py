@@ -186,15 +186,17 @@ def _digitos_ascii(valor: str, *, separadores: frozenset[str]) -> str:
 
 
 def _nfkc_sem_digitos_de_compatibilidade(valor: str) -> str:
-    """Aplica NFKC sem converter símbolos numéricos em dígitos.
+    """Aplica NFKC sem converter símbolos numéricos em dígitos nem sinais compatíveis em ``+``.
 
     Recusa o caractere que NFKC dobraria para dígito decimal (circundado, superscrito) ou para
-    compatibilidade só se aplica depois ao formato do identificador; sinais que viram ``+`` são
-    aceitos apenas como prefixo internacional pelo normalizador de telefone.
+    ``+`` sem ser o ``+`` ASCII (U+207A, U+208A, U+FB29, U+FE62, U+FF0B): a compatibilidade
+    Unicode vale só para separadores (issue #30).
     """
     for caractere in valor:
         normalizado = unicodedata.normalize("NFKC", caractere)
-        if not caractere.isdecimal() and any(c.isdecimal() for c in normalizado):
+        if (not caractere.isdecimal() and any(c.isdecimal() for c in normalizado)) or (
+            caractere != "+" and "+" in normalizado
+        ):
             raise IdentificadorInvalido("identificador contém caractere fora do formato")
     return unicodedata.normalize("NFKC", valor)
 
@@ -203,10 +205,10 @@ def normalizar_telefone(valor: str) -> str:
     """Só dígitos ASCII com código do país (``5511...``).
 
     Dígitos decimais Unicode (largura total, árabe-índicos) viram ASCII; espaços ASCII, parênteses
-    e hífen são separadores. NFKC aceita separadores compatíveis e sinais de mais compatíveis
-    (U+207A, U+208A, U+FB29, U+FE62, U+FF0B) apenas quando viram o prefixo internacional ``+``.
-    Sinais no meio ou no fim são recusados; dígitos circundados/superscritos não viram dígitos.
-    Letras, outros espaços e símbolos são recusados, nunca
+    e hífen são separadores. A compatibilidade Unicode (NFKC) vale só para separadores: aceita
+    pontuação compatível que vira esses separadores, mas dígitos circundados/superscritos não
+    viram dígitos e sinal de mais compatível (largura completa ``＋``, pequeno, sobrescrito,
+    subscrito) não vira ``+``. Letras, outros espaços e símbolos são recusados, nunca
     descartados. Com ``+`` ASCII
     explícito, o número já é internacional: nunca ganha ``55`` (7 a 15 dígitos, sem começar por 0).
     Sem ``+``: o prefixo

@@ -866,25 +866,14 @@ def test_lista_de_sinais_de_mais_cobre_tudo_que_nfkc_dobra_para_mais() -> None:
 @pytest.mark.parametrize(
     "sinal", SINAIS_DE_MAIS_DE_COMPATIBILIDADE.values(), ids=SINAIS_DE_MAIS_DE_COMPATIBILIDADE
 )
-def test_sinal_de_mais_de_compatibilidade_e_aceito_no_prefixo_internacional(sinal: str) -> None:
+@pytest.mark.parametrize("posicao", ["prefixo", "meio", "fim"])
+def test_sinal_de_mais_de_compatibilidade_e_recusado_sem_eco(sinal: str, posicao: str) -> None:
     ascii_ = "1 212 555 " + "0100"
-    valor = sinal + ascii_
-    esperado = "12125550100"
-    assert normalizar_telefone(valor) == esperado
-    assert indice_cego(FinalidadeDoIndice.TELEFONE, valor, chave=b"k" * 32) == indice_cego(
-        FinalidadeDoIndice.TELEFONE, chr(43) + ascii_, chave=b"k" * 32
-    )
-
-
-@pytest.mark.parametrize(
-    "sinal", SINAIS_DE_MAIS_DE_COMPATIBILIDADE.values(), ids=SINAIS_DE_MAIS_DE_COMPATIBILIDADE
-)
-@pytest.mark.parametrize("posicao", ["meio", "fim"])
-def test_sinal_de_mais_de_compatibilidade_fora_do_prefixo_e_recusado_sem_eco(
-    sinal: str, posicao: str
-) -> None:
-    ascii_ = "1 212 555 " + "0100"
-    valor = "1 212 555" + sinal + "0100" if posicao == "meio" else chr(43) + ascii_ + sinal
+    valor = {
+        "prefixo": sinal + ascii_,
+        "meio": "1 212 555" + sinal + "0100",
+        "fim": chr(43) + ascii_ + sinal,
+    }[posicao]
     with pytest.raises(IdentificadorInvalido) as erro:
         normalizar_telefone(valor)
     assert valor not in str(erro.value)
