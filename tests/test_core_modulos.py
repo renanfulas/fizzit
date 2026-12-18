@@ -291,15 +291,59 @@ def test_pasta_nao_declarada_e_detectada(core_temporario: Path) -> None:
 CONTROLE_DE_TRANSACAO = re.compile(r"\.(commit|rollback)\s*\(|\bbegin\s*\(")
 
 
+def fontes_fora_da_base(raiz: Path) -> list[Path]:
+    """Arquivos do core sujeitos à regra de transação: tudo, menos `core/base/` e os testes."""
+    return [
+        arquivo
+        for arquivo in sorted((raiz / "core").rglob("*.py"))
+        if arquivo.relative_to(raiz).parts[1:2] != ("base",)
+        and "tests" not in arquivo.relative_to(raiz).parts
+    ]
+
+
 def controle_de_transacao_fora_da_base(raiz: Path) -> list[str]:
     achados = []
-    for arquivo in sorted((raiz / "core").rglob("*.py")):
-        relativo = arquivo.relative_to(raiz)
-        if relativo.parts[1:2] == ("base",) or "tests" in relativo.parts:
-            continue
+    for arquivo in fontes_fora_da_base(raiz):
         for numero, linha in enumerate(arquivo.read_text(encoding="utf-8").splitlines(), start=1):
             if CONTROLE_DE_TRANSACAO.search(linha.split("#", 1)[0]):
-                achados.append(f"{relativo.as_posix()}:{numero}")
+                achados.append(f"{arquivo.relative_to(raiz).as_posix()}:{numero}")
+    return achados
+
+
+def nome_citado(no: ast.Attribute | ast.Name | ast.alias | ast.Call) -> str | None:
+    """Nome que o nó cita: atributo, nome solto, nome importado ou texto de `getattr`."""
+    if isinstance(no, ast.Attribute):
+        return no.attr
+    if isinstance(no, ast.Name):
+        return no.id
+    if isinstance(no, ast.alias):
+        return no.name.rsplit(".", 1)[-1]
+    if isinstance(no.func, ast.Name) and no.func.id == "getattr" and len(no.args) > 1:
+        texto = no.args[1]
+        return str(texto.value) if isinstance(texto, ast.Constant) else None
+    return None
+
+
+def linhas_com_begin_nested(arvore: ast.AST) -> set[int]:
+    """Linhas que citam `begin_nested` como atributo, nome, import ou texto de `getattr`."""
+    return {
+        no.lineno
+        for no in ast.walk(arvore)
+        if isinstance(no, ast.Attribute | ast.Name | ast.alias | ast.Call)
+        and nome_citado(no) == "begin_nested"
+    }
+
+
+def begin_nested_fora_da_base(raiz: Path) -> list[str]:
+    """SAVEPOINT direto (`begin_nested` do SQLAlchemy) fora de `core/base/` (ADR-99).
+
+    Usa a árvore sintática, e não busca de texto, para não acusar comentário, docstring nem texto.
+    """
+    achados: list[str] = []
+    for arquivo in fontes_fora_da_base(raiz):
+        arvore = ast.parse(arquivo.read_text(encoding="utf-8"), filename=str(arquivo))
+        relativo = arquivo.relative_to(raiz).as_posix()
+        achados.extend(f"{relativo}:{linha}" for linha in sorted(linhas_com_begin_nested(arvore)))
     return achados
 
 
@@ -324,3 +368,73 @@ def test_controle_de_transacao_fora_da_base_e_detectado(
 ) -> None:
     escrever(core_temporario, arquivo, codigo)
     assert len(controle_de_transacao_fora_da_base(core_temporario)) == violacoes
+
+
+# --- SAVEPOINT só por `ponto_de_salvamento` (ADR-99) -------------------------------------------
+
+
+def test_core_so_abre_savepoint_pela_base() -> None:
+    achados = begin_nested_fora_da_base(RAIZ)
+    assert not achados, (
+        "begin_nested fora de core/base: abra o SAVEPOINT por "
+        "core.base.api.ponto_de_salvamento (ADR-99):\n" + "\n".join(achados)
+    )
+
+
+@pytest.mark.parametrize(
+    ("arquivo", "codigo", "violacoes"),
+    [
+        # Usos que a ADR-99 proíbe fora de core/base: a chamada, a referência, o import e o getattr.
+        (
+            "core/kernel/servicos/confirmar.py",
+            "def f(tx):\n    with tx.begin_nested():\n        pass\n",
+            1,
+        ),
+        (
+            "core/efeitos/infra/despacho.py",
+            "async def f(s):\n    async with s.begin_nested():\n        pass\n",
+            1,
+        ),
+        ("core/recursos/infra/sql.py", "def f(tx):\n    abrir = tx.begin_nested\n    abrir()\n", 1),
+        ("core/recursos/infra/sql.py", "from sqlalchemy import begin_nested\n", 1),
+        ("core/recursos/infra/sql.py", "def f(tx):\n    getattr(tx, 'begin_nested')()\n", 1),
+        (
+            "core/kernel/servicos/confirmar.py",
+            "def f(tx):\n    tx.begin_nested()\n    tx.begin_nested()\n",
+            2,
+        ),
+        # A porta da base é o caminho permitido.
+        (
+            "core/efeitos/infra/despacho.py",
+            "from core.base.api import ponto_de_salvamento\n\n\n"
+            "def f(tx):\n    with ponto_de_salvamento(tx):\n        pass\n",
+            0,
+        ),
+        # Dentro de core/base o SAVEPOINT é direto.
+        ("core/base/infra/sessao.py", "def f(tx):\n    with tx.begin_nested():\n        pass\n", 0),
+        ("core/base/sessao.py", "def f(tx):\n    tx.begin_nested()\n", 0),
+        # Comentário, docstring e texto não são chamada.
+        (
+            "core/kernel/servicos/confirmar.py",
+            "def f(tx):\n    pass  # nunca tx.begin_nested()\n",
+            0,
+        ),
+        (
+            "core/kernel/servicos/confirmar.py",
+            'def f(tx):\n    """Evita tx.begin_nested()."""\n',
+            0,
+        ),
+        (
+            "core/kernel/servicos/confirmar.py",
+            "AVISO = 'use ponto_de_salvamento, não begin_nested'\n",
+            0,
+        ),
+        # Teste do módulo fica fora da varredura, como no controle de commit e rollback.
+        ("core/kernel/tests/test_confirmar.py", "def test(tx):\n    tx.begin_nested()\n", 0),
+    ],
+)
+def test_begin_nested_fora_da_base_e_detectado(
+    core_temporario: Path, arquivo: str, codigo: str, violacoes: int
+) -> None:
+    escrever(core_temporario, arquivo, codigo)
+    assert len(begin_nested_fora_da_base(core_temporario)) == violacoes
