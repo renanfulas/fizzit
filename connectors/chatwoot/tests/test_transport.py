@@ -205,7 +205,14 @@ def test_capacidades_nao_verificadas_ficam_sem_suporte() -> None:
     "conteudo",
     [
         {"tipo": "escolha", "corpo": "Escolha", "opcoes": [{"id": "opcao-1", "rotulo": "Sim"}]},
-        {"tipo": "midia", "midia": {"tenant_id": "empresa-aaaa", "id": "midia-0001", "tipo_de_midia": "audio"}},
+        {
+            "tipo": "midia",
+            "midia": {
+                "tenant_id": "empresa-aaaa",
+                "id": "midia-0001",
+                "tipo_de_midia": "audio",
+            },
+        },
         {"tipo": "template", "nome": "aviso", "idioma": "pt_BR"},
     ],
     ids=["escolha", "midia", "template"],
@@ -453,8 +460,7 @@ def test_passa_casos_de_conversa_do_contrato_sem_rede() -> None:
 
     connector, _ = transporte()
     casos = connector.casos_de_contrato()
-    # Os demais casos do fake montam envios sem Envio.conversa. O conector deve recusá-los;
-    # a equipe Claude precisa alinhar o fake comum com ADR-108 para rodar a lista inteira.
+    # Aguarda a propagação de Envio.conversa no kit comum em #145.
     nomes_necessarios = {CASO_CHAVE_EM_OUTRA_CONVERSA, CASO_CONVERSA_ALHEIA}
     casos_de_conversa = [caso for caso in casos if caso.nome in nomes_necessarios]
     assert {caso.nome for caso in casos_de_conversa} == nomes_necessarios
