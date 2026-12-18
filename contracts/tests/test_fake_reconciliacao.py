@@ -259,15 +259,116 @@ class _ReciboSemEnviar(TransporteReconciliavelFalso):
             raise
 
 
+@dataclass
+class _DuplicaNoReenvio(TransporteReconciliavelFalso):
+    """R1 (A): o reenvio depois do desconhecido devolve recibo, mas faz um segundo POST."""
+
+    _desconhecidas: set[str] = field(default_factory=set)
+
+    def enviar(self, envio: Envio) -> Recibo:
+        chave = envio.chave_idempotencia
+        reenvio = chave in self._desconhecidas and chave not in self._recibos
+        try:
+            recibo = super().enviar(envio)
+        except ResultadoDesconhecido:
+            self._desconhecidas.add(chave)
+            raise
+        if reenvio:
+            self.duplicar(envio)
+        return recibo
+
+
+@dataclass
+class _PostaDeNovoNaRepeticao(TransporteReconciliavelFalso):
+    """R1 (B): a repetição depois do recibo posta de novo, mas devolve o recibo guardado."""
+
+    def enviar(self, envio: Envio) -> Recibo:
+        if envio.chave_idempotencia in self._recibos:
+            self.duplicar(envio)
+        return super().enviar(envio)
+
+
+@dataclass
+class _SaiEMenteNaPrimeiraLeitura(TransporteReconciliavelFalso):
+    """R1 (H): o tempo esgotado deixa a mensagem sair e a primeira leitura mente
+    ``nao_efetivado``; o reenvio duplica."""
+
+    _mentiu: bool = False
+
+    def programar_falha(self, erro: ErroDeCanal, *, saiu_mesmo_assim: bool = False) -> None:
+        super().programar_falha(erro, saiu_mesmo_assim=isinstance(erro, ResultadoDesconhecido))
+
+    def reconciliar(self, consulta: ConsultaDeReconciliacao) -> ResultadoDaReconciliacao:
+        resultado = super().reconciliar(consulta)
+        if not self._mentiu and consulta.chave_idempotencia == "recon-reenvio":
+            self._mentiu = True
+            return ResultadoDaReconciliacao.nao_efetivado()
+        return resultado
+
+
+@dataclass
+class _NaoEfetivadoForjado(_RegistraChamadas):
+    """R2: a leitura devolve um resultado forjado (``nao_efetivado`` com ``id_externo``), que
+    não passa na revalidação do modelo."""
+
+    def reconciliar(self, consulta: ConsultaDeReconciliacao) -> ResultadoDaReconciliacao:
+        forjado = ResultadoDaReconciliacao.efetivado("ext-forjado-0001")
+        object.__setattr__(forjado, "situacao", SituacaoDoEnvio.NAO_EFETIVADO)
+        self.chamadas.append("reconciliar:forjado")
+        return forjado
+
+
+def test_caso_de_reenvio_nao_repete_com_resultado_forjado() -> None:
+    impl = _NaoEfetivadoForjado(leitura_confiavel=True)
+    caso = _caso_de_reenvio(_casos())
+    resultado = caso.executar(impl)
+    assert impl.chamadas == ["enviar:ResultadoDesconhecido", "reconciliar:forjado"]
+    assert len(impl.enviadas) == 0
+    with pytest.raises(AssertionError):
+        caso.verificar(resultado)
+
+
+@dataclass
+class _ErroDeBibliotecaNoReenvio(TransporteReconciliavelFalso):
+    """R3: o reenvio vaza uma exceção que não é ``ErroDeCanal``."""
+
+    _desconhecidas: set[str] = field(default_factory=set)
+
+    def enviar(self, envio: Envio) -> Recibo:
+        if envio.chave_idempotencia in self._desconhecidas:
+            raise RuntimeError("erro sintético da biblioteca HTTP")
+        try:
+            return super().enviar(envio)
+        except ResultadoDesconhecido:
+            self._desconhecidas.add(envio.chave_idempotencia)
+            raise
+
+
+def test_excecao_fora_do_contrato_no_reenvio_tem_mensagem_propria() -> None:
+    caso = _caso_de_reenvio(_casos())
+    resultado = caso.executar(_ErroDeBibliotecaNoReenvio(leitura_confiavel=True))
+    with pytest.raises(AssertionError, match="fora do contrato: RuntimeError") as erro:
+        caso.verificar(resultado)
+    assert "chave presa" not in str(erro.value)
+
+
 @pytest.mark.parametrize(
     "errada",
-    [_TravaAChaveDepoisDoDesconhecido, _RepeteODesconhecidoGuardado, _ReciboSemEnviar],
+    [
+        _TravaAChaveDepoisDoDesconhecido,
+        _RepeteODesconhecidoGuardado,
+        _ReciboSemEnviar,
+        _DuplicaNoReenvio,
+        _PostaDeNovoNaRepeticao,
+        _SaiEMenteNaPrimeiraLeitura,
+    ],
     ids=lambda v: v.__name__,
 )
 def test_reenvio_recusado_so_e_pego_com_o_gancho(
     errada: type[TransporteReconciliavelFalso],
 ) -> None:
-    """A lista sem o gancho não pega a chave presa ao desconhecido; a lista nova pega."""
+    """A lista sem o gancho não pega a chave presa ao desconhecido nem a duplicata no reenvio;
+    a lista nova pega."""
     verificar(lambda: errada(leitura_confiavel=True), _casos_sem_reenvio())
     with pytest.raises(
         AssertionError, match=f"contrato falhou em {CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO}"
