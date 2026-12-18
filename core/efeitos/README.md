@@ -329,10 +329,18 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
   proteção contra ele continua sendo o tempo-limite de rede do provedor menor que `em_voo`.
   `Despachante.envios_abandonados` conta as chamadas assim vivas (sinal de provedor pendurado, para
   métrica do worker).
+- **Instância única do `Despachante` (requisito do worker):** o registro de chamadas abandonadas e
+  as vagas vivem na instância. O worker do `bootstrap/` deve manter **um único `Despachante` durante
+  a vida do processo**, para todas as contas; recriá-lo por volta ou por conta apaga o registro e a
+  proteção da issue #132 some sem ninguém ver (a thread presa segue no pool antigo). O paralelismo
+  de `executar` por conta deve ficar em no máximo `VAGAS_POR_CONTA`; acima disso o excedente recebe
+  `NAO_TENTADO` com `pool_esgotado`.
 - **Pool de chamadas (issue #133, ADR-06):** teto global `VAGAS_NO_PROVEDOR` (32 por
-  `Despachante`) e teto por conta `VAGAS_POR_CONTA` (8, um quarto do pool), de modo que o conector
-  pendurado de uma conta prende no máximo as vagas dela, nunca as das outras. A vaga volta quando a
-  chamada **termina**, inclusive a abandonada. Sem vaga, nada é chamado: `NAO_TENTADO` com o alerta
+  `Despachante`) e teto por conta `VAGAS_POR_CONTA` (8, um quarto do pool). A garantia é esta: uma
+  conta presa consome no máximo as vagas dela e não tira as das outras até o teto global; **várias
+  contas presas ao mesmo tempo podem esgotar o pool global** (4 contas no teto já ocupam as 32) e
+  deixar qualquer conta sem vaga. A vaga volta quando a chamada **termina**, inclusive a
+  abandonada. Sem vaga, nada é chamado: `NAO_TENTADO` com o alerta
   `pool_esgotado` (da conta, sujeito à janela de silêncio), e a operação volta como estava para
   tentar de novo depois da `espera`, sem passar por leitura (o contrário de `DESCONHECIDO`, que manda
   ler antes de repetir uma chamada que pode ter saído). **Valores a confirmar:** `VAGAS_POR_CONTA`

@@ -225,6 +225,11 @@ class Despachante:
     é erro de infraestrutura: a volta termina sem mudar nenhuma operação, com o alerta
     `chave_indisponivel`.
 
+    **Instância única:** o worker mantém um só `Despachante` por processo, para todas as contas. O
+    registro de envios abandonados (#132) e as vagas do pool (#133) vivem na instância: recriá-lo
+    por volta ou por conta apaga a proteção contra reenvio duplicado. O paralelismo de `executar`
+    por conta fica em no máximo `VAGAS_POR_CONTA`, senão o excedente vira `pool_esgotado`.
+
     `alertar(alerta)` é o coletor (destino externo do alerta). Só é chamado por
     `entregar_alertas`, fora de transação; nunca por `admitir` nem por `concluir`.
     `alertas_nao_entregues` conta as entregas que falharam neste processo (o estado durável está
