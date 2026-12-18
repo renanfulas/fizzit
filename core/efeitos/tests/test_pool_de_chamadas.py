@@ -16,11 +16,12 @@ from __future__ import annotations
 
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FuturoTimeout
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import Engine, text
 
 from core.efeitos.api import (
     Desfecho,
@@ -47,6 +48,15 @@ from core.efeitos.tests.apoio_chamadas import (
     tentativa,
 )
 from core.observabilidade.api import VALORES_PERMITIDOS
+
+
+def _proxima_em(engine_admin: Engine, operacao_id: UUID) -> datetime:
+    with engine_admin.connect() as con:
+        valor = con.execute(
+            text("SELECT proxima_em FROM core.efeitos_operacao WHERE id = :i"), {"i": operacao_id}
+        ).scalar_one()
+    assert isinstance(valor, datetime)
+    return valor
 
 
 def _contas_para_encher_o_pool() -> list[str]:
@@ -178,9 +188,17 @@ def test_resultado_do_span_esta_na_lista_permitida_e_distingue_o_pool() -> None:
 
 @pytest.mark.banco
 def test_ciclo_sem_vaga_volta_a_pendente_sem_chamar_e_alerta_o_pool(
-    banco: Any, chaves: dict[str, Any]
+    banco: Any, engine_admin: Engine, chaves: dict[str, Any]
 ) -> None:
-    from core.efeitos.tests.apoio import ESPERA, Relogio, ciclo, motivos, registrar, situacao
+    from core.efeitos.tests.apoio import (
+        ESPERA,
+        INICIO,
+        Relogio,
+        ciclo,
+        motivos,
+        registrar,
+        situacao,
+    )
 
     provedor = ProvedorPendurado()
     relogio = Relogio()
@@ -195,6 +213,8 @@ def test_ciclo_sem_vaga_volta_a_pendente_sem_chamar_e_alerta_o_pool(
         assert operacao.operacao_id not in provedor.operacoes
         atual = situacao(banco, A, operacao.operacao_id)
         assert atual.estado == EstadoDaOperacao.PENDENTE  # nada saiu: repete direto, sem ler
+        # Reagenda depois da espera, e não na próxima volta: sem girar em falso com o pool cheio.
+        assert _proxima_em(engine_admin, operacao.operacao_id) == INICIO + ESPERA
         # Alerta próprio do pool (da conta, sem operação); nenhum `resultado_desconhecido`.
         assert motivos(alertas, operacao.operacao_id) == []
         da_conta = [a for a in alertas if a.operacao_id is None]
@@ -216,7 +236,7 @@ def test_ciclo_sem_vaga_volta_a_pendente_sem_chamar_e_alerta_o_pool(
 
 @pytest.mark.banco
 def test_ciclo_leitura_sem_vaga_segue_desconhecida_sem_reenviar(
-    banco: Any, chaves: dict[str, Any]
+    banco: Any, engine_admin: Engine, chaves: dict[str, Any]
 ) -> None:
     from core.efeitos.tests.apoio import (
         EM_VOO,
@@ -248,6 +268,7 @@ def test_ciclo_leitura_sem_vaga_segue_desconhecida_sem_reenviar(
         depois = situacao(banco, A, operacao.operacao_id)
         assert depois.estado == EstadoDaOperacao.DESCONHECIDA
         assert depois.prazo_de_reconciliacao == antes.prazo_de_reconciliacao  # prazo não recomeça
+        assert _proxima_em(engine_admin, operacao.operacao_id) == relogio() + ESPERA
         assert provedor.operacoes.count(operacao.operacao_id) == 1  # nenhum reenvio
         assert motivos(alertas, operacao.operacao_id) == ["resultado_desconhecido"]
         assert [a.motivo for a in alertas if a.operacao_id is None] == [
@@ -264,6 +285,83 @@ def test_ciclo_leitura_sem_vaga_segue_desconhecida_sem_reenviar(
     # Liberado o pool, a leitura enxerga o efeito que saiu uma vez e fecha: sem segundo envio.
     assert esperar(_fechou)
     assert provedor.operacoes.count(operacao.operacao_id) == 1
+    assert esperar(lambda: despachante.envios_abandonados == 0)
+
+
+@pytest.mark.banco
+def test_alerta_do_pool_respeita_a_janela_de_silencio_da_conta(
+    banco: Any, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    from core.efeitos.tests.apoio import ESPERA, Relogio, ciclo, contar, registrar
+
+    provedor = ProvedorPendurado()
+    relogio = Relogio()
+    alertas: list[Any] = []
+    despachante = despachante_com_banco(
+        provedor, relogio, chaves, alertas, silencio_da_conta=timedelta(minutes=15)
+    )
+    sql = (
+        "SELECT count(*) FROM core.efeitos_alerta WHERE tenant_id = :c AND motivo = 'pool_esgotado'"
+    )
+    try:
+        abandonar_envios(despachante, provedor, [A] * VAGAS_POR_CONTA)
+        registrar(banco, chaves[A], A, destinatario=uuid4())
+        for _ in range(4):  # quatro voltas sem vaga, dentro da janela de 15 min
+            ciclo(despachante, banco, A)
+            relogio.avancar(ESPERA)
+        # Uma linha e um alerta entregue: o pool cheio não grava uma linha por volta.
+        assert contar(engine_admin, sql, c=A) == 1
+        assert [a.motivo for a in alertas] == [MotivoDoAlerta.POOL_ESGOTADO]
+        relogio.avancar(timedelta(minutes=15))  # passada a janela, volta a alertar
+        ciclo(despachante, banco, A)
+        assert contar(engine_admin, sql, c=A) == 2
+        assert [a.motivo for a in alertas] == [MotivoDoAlerta.POOL_ESGOTADO] * 2
+    finally:
+        provedor.soltar()
+    assert esperar(lambda: despachante.envios_abandonados == 0)
+
+
+@pytest.mark.banco
+def test_item_da_restauracao_lido_sem_vaga_continua_em_restauracao(
+    banco: Any, chaves: dict[str, Any]
+) -> None:
+    from core.base.api import transacao
+    from core.efeitos import api
+    from core.efeitos.tests.apoio import EM_VOO, ESPERA, Relogio, ciclo, registrar, situacao
+    from core.efeitos.tests.apoio_restauracao import limites
+
+    provedor = ProvedorPendurado()
+    relogio = Relogio()
+    alertas: list[Any] = []
+    despachante = despachante_com_banco(provedor, relogio, chaves, alertas)
+
+    def _estado() -> tuple[Any, Any]:
+        atual = situacao(banco, A, operacao.operacao_id)
+        return atual.estado, atual.motivo
+
+    try:
+        operacao = registrar(banco, chaves[A], A, destinatario=uuid4())
+        with transacao(banco, A) as tx:
+            api.iniciar_restauracao(tx, agora=relogio(), limites=limites())
+        assert _estado() == (EstadoDaOperacao.DESCONHECIDA, "restauracao")
+        abandonar_envios(despachante, provedor, [A] * VAGAS_POR_CONTA)
+        relogio.avancar(EM_VOO + ESPERA)
+        ciclo(despachante, banco, A)  # a leitura da restauração não tem vaga: nada é chamado
+        assert provedor.leituras == 0
+        # Continua em dúvida pela restauração: o motivo não se perde, e nada volta a `pendente`.
+        assert _estado() == (EstadoDaOperacao.DESCONHECIDA, "restauracao")
+        assert [a.motivo for a in alertas] == [MotivoDoAlerta.POOL_ESGOTADO]
+    finally:
+        provedor.soltar()
+
+    def _escalou() -> bool:
+        relogio.avancar(ESPERA)
+        ciclo(despachante, banco, A)
+        return _estado() == (EstadoDaOperacao.ESCALADA, "restauracao_nao_efetivada")
+
+    # Com vaga, a leitura diz que nada saiu e o item escala para uma pessoa, sem reenvio.
+    assert esperar(_escalou)
+    assert operacao.operacao_id not in provedor.operacoes
     assert esperar(lambda: despachante.envios_abandonados == 0)
 
 

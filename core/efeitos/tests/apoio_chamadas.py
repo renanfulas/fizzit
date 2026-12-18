@@ -164,8 +164,10 @@ def despachante_com_banco(
     alertas: list[Any],
     *,
     tempo_limite: timedelta = timedelta(milliseconds=200),
+    silencio_da_conta: timedelta | None = None,
 ) -> Despachante:
-    """Despachante dos testes de ciclo completo: conferente do andaime, alertas em `alertas`."""
+    """Despachante dos testes de ciclo completo: conferente do andaime, alertas em `alertas`.
+    Sem janela de silêncio do alerta da conta, salvo `silencio_da_conta`."""
     return Despachante(
         provedor=provedor,
         conferente=ConferenteFalso(),
@@ -177,7 +179,7 @@ def despachante_com_banco(
             espera=ESPERA,
             prazo_de_reconciliacao=PRAZO,
             lote=LOTE,
-            silencio_da_conta=None,
+            silencio_da_conta=silencio_da_conta,
             tempo_limite=tempo_limite,
         ),
     )
