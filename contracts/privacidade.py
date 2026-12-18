@@ -10,8 +10,9 @@ vazar dado de cliente:
   quem a deriva da chave do tenant é ``core/base``.
 * **Cartão** (``achar_cartoes``, ``redigir_cartoes``): número que passa no algoritmo de Luhn e
   tem um comprimento que a bandeira do prefixo emite, pela tabela IIN ``FAIXAS_DE_BANDEIRA``
-  (sempre entre 13 e 19 dígitos), colado ou em grupos. O Fizzit nunca guarda, loga nem manda ao
-  modelo número de cartão; quem recebe texto livre redige antes de gravar.
+  (sempre entre 13 e 19 dígitos), colado, em grupos ou colado ao CVV ou à validade (ADR-103). O
+  Fizzit nunca guarda, loga nem manda ao modelo número de cartão; quem recebe texto livre redige
+  antes de gravar.
 
 Tabela de comprimento por bandeira (IIN)
 ----------------------------------------
@@ -70,19 +71,26 @@ Como o texto livre é lido para achar cartão
   quando um número vizinho forma outro cartão de bandeira com parte dele (``55xx`` antes dos 12
   primeiros dígitos de um Visa dá um Mastercard de 16). O preço é redigir o vizinho junto; para
   quem grava texto, errar para o lado de esconder é o lado seguro.
+* **Sequência colada** (ADR-103) é a de grupos sem separador visível entre eles (invisível não
+  separa). Com 14 a 23 dígitos, os prefixos de 13 a 19 dígitos dela são testados com o mesmo
+  critério (prefixo da tabela, comprimento da bandeira e Luhn); se um passa, a sequência inteira é
+  achada, e o CVV ou a validade colados saem junto. Só no começo da sequência: dígito colado antes
+  do cartão muda o prefixo.
 
 Formatos ambíguos e como ficam
 ------------------------------
 
-* 20 dígitos ou mais sem separador são identificador, não cartão. Cartão colado a outro dígito sem
-  separador (``41111…11112``) vira outro número e não é achado; com separador, é.
+* 24 dígitos ou mais sem separador são identificador, não cartão. Cartão seguido de dígitos
+  colados (CVV, validade ou os dois, até 23 dígitos no total) é achado inteiro; com separador antes
+  do CVV, o cartão é achado e o CVV, grupo à parte, em geral fica no texto.
 * Vírgula e dois-pontos não juntam grupos: preservam valores (``1.234,50``) e horários.
 * Mais de ``SEPARADORES_POR_INTERVALO`` separadores visíveis seguidos não juntam grupos (colunas,
   parágrafos e tabelas).
 * A janela exata da máscara do CNPJ (``NN.NNN.NNN/NNNN-NN``) nunca é cartão, mesmo passando no
   Luhn. Com número vizinho separado por espaço ou ponto, outra janela inclui parte do CNPJ e é
   redigida (``NN.NNN.NNN/NNNN-NN NN``: 5,7% dos CNPJs com vizinho de dois dígitos); os mesmos 14
-  dígitos sem a máscara são tratados como cartão quando o prefixo é de bandeira de 14 dígitos.
+  dígitos sem a máscara são tratados como cartão quando eles, ou os 13 primeiros, têm forma de
+  cartão.
 * EAN brasileiro (começa por 7), CPF (11 dígitos), datas e versões curtas ficam de fora pelo
   tamanho ou pelo prefixo. UUID quase sempre fica de fora pelas letras entre os grupos, mas
   cerca de 0,1% tem dígitos vizinhos que formam candidato e é redigido em parte.
@@ -95,6 +103,15 @@ Formatos ambíguos e como ficam
   ``N.N.NNNNN.NNNNNNNN``, de 15% a 7,4%; lista de ids de 6 dígitos separados por espaço, de 14% a
   9,1%; protocolo de 16 dígitos aleatório, de 5,3% a 4,2%; CNPJ sem máscara, de 5% a 1,8%;
   telefone estrangeiro de 13 dígitos começando por 4 ou 6, 9,6% (sem mudança); UUID, 0,1%.
+* A detecção colada (ADR-103) aumenta o falso positivo de número colado de 14 a 23 dígitos. Medido
+  com amostra sintética (20 mil casos por categoria, semente fixa, antes e depois): protocolo
+  aleatório de 14 dígitos, de 1,8% a 4,3%; de 16, de 3,8% a 10,2%; de 19, de 3,0% a 15,5%; de 20 a
+  23, de 0% a cerca de 16%; id numérico de 15 a 19 dígitos, de 3,3% a 13,2%; id de 18 ou 19
+  começando por 1, de 0% a 10%; CNPJ sem máscara, de 1,8% a 3,9%; EAN-14, de 1,9% a 4,2%; epoch em
+  microssegundos ou nanossegundos, de 0,1% a cerca de 6,7%; linha digitável de boleto, de 18,8% a
+  20,8%; ``wa_id`` brasileiro colado a ramal, de 3,4% a 6,7%. Sem mudança: ``wa_id`` (0%), carimbo
+  ``AAAAMMDDHHMMSS`` (0%, prefixo ``20`` fora da tabela), número de 24 dígitos ou mais e tudo o que
+  já vem em grupos curtos (chave da NF-e em grupos, lista de ids, UUID, telefone de 13 dígitos).
 
 Risco residual medido (não detectado no v1)
 -------------------------------------------
@@ -104,22 +121,29 @@ Risco residual medido (não detectado no v1)
   conhecida e PAN de tamanho fora do padrão passam. Bandeira de primeiro dígito 7 a 9 nunca foi
   detectada. Faixa nova entra na tabela com teste e nota no
   changelog.
-* Cartão colado ao CVV sem separador: os 19 dígitos só são testados inteiros, e o cartão vaza em
-  cerca de 90% dos casos. Colado à validade (20 dígitos), vira identificador e não é achado.
+* Cartão colado a mais dígitos do que cabem em 23 (validade, CVV e mais algum), cartão com dígito
+  colado antes (o prefixo muda) e CVV colado ao último grupo de um cartão agrupado
+  (``4111 1111 1111 1111123``: as janelas terminam em fim de grupo e a sequência colada tem 7
+  dígitos).
 * Mais de ``SEPARADORES_POR_INTERVALO`` separadores seguidos (``4012 8888 \\r\\n 8888 1881``) e
   linha em branco entre grupos (``\\r\\n\\r\\n``).
 * HTML entre os grupos (``<br>``), array JSON (``["4111", "1111", …]``) e ``*``, ``+`` ou aspas
   como separador.
 
-Decisões pendentes (da pessoa que orienta o projeto, sem implementação no v1): testar também
-prefixos de 13 a 19 dígitos de grupos colados de 14 a 23 dígitos com prefixo de bandeira (pega
-cartão colado ao CVV ou à validade, ao custo de mais falsos positivos em ids longos); e incluir
-bandeiras de primeiro dígito 7 a 9 (UnionPay e RuPay ``81``-``82``, GPN, Troy ``9792``), que nem a
-versão anterior detectava.
+Decisões resolvidas (pela pessoa que orienta o projeto, 2026-12-15)
+-------------------------------------------------------------------
 
-O custo é linear no tamanho do texto: as expressões não têm retrocesso aninhado e cada início de
-janela olha no máximo 19 dígitos e consulta a tabela IIN por dicionário, com
-prefixos de até 8 dígitos.
+* ADR-102: bandeiras de primeiro dígito 7 a 9 (UnionPay e RuPay ``81``-``82``, GPN, Troy
+  ``9792``) continuam fora de ``FAIXAS_DE_BANDEIRA``; reabre se uma loja atender público
+  estrangeiro ou uma delas passar a circular no Brasil.
+* ADR-103: prefixos de 13 a 19 dígitos de sequências coladas de 14 a 23 dígitos são testados (veja
+  "Sequência colada"), só em texto livre, com o falso positivo medido acima e no changelog. Fica
+  fora deste módulo a mensagem fixa de segurança que o servidor manda quando acha cartão (ADR-24,
+  etapa do core); fora do alcance da ADR, os casos do risco residual acima.
+
+O custo é linear no tamanho do texto: as expressões não têm retrocesso aninhado, cada início de
+janela olha no máximo 19 dígitos e consulta a tabela IIN por dicionário, com prefixos de até 8
+dígitos, e cada sequência colada de 14 a 23 dígitos testa no máximo sete prefixos.
 
 Só biblioteca padrão. O módulo descreve e calcula; quem aplica a regra é quem consome.
 """
@@ -312,6 +336,10 @@ def indices_iguais(esquerda: str, direita: str) -> bool:
 _DIGITOS: Final = re.compile(r"\d+")
 _DIGITOS_DE_CARTAO: Final = range(13, 20)
 _MAXIMO_DE_DIGITOS: Final = _DIGITOS_DE_CARTAO[-1]
+# ADR-103: sequência colada de 14 a 23 dígitos (19 do maior PAN + 4 de CVV ou validade) tem os
+# prefixos de 13 a 19 testados; com 24 ou mais é identificador.
+_COLADA_MINIMA: Final = 14
+_COLADA_MAXIMA: Final = 23
 _MAIOR_PREFIXO: Final = 8  # o prefixo mais longo da tabela IIN (Hiper, 8 dígitos)
 _DOBRO_DE_LUHN: Final = str.maketrans("0123456789", "0246813579")
 # Sinal de menos (U+2212), preenchimentos hangul (U+3164, U+115F) e braille em branco (U+2800)
@@ -640,20 +668,45 @@ def _janelas_validas(corrida: list[_Grupo]) -> list[AchadoDeCartao]:
     return janelas
 
 
+def _janelas_coladas(texto: str, corrida: list[_Grupo]) -> list[AchadoDeCartao]:
+    """Sequências coladas de 14 a 23 dígitos cujo prefixo de 13 a 19 tem forma de cartão (ADR-103).
+
+    Colada é a sequência de grupos sem separador visível entre eles (só invisíveis, que não
+    separam). O achado é a sequência inteira: o CVV ou a validade colados saem junto. Custo
+    constante por sequência (no máximo 23 dígitos e sete prefixos).
+    """
+    janelas: list[AchadoDeCartao] = []
+    i = 0
+    while i < len(corrida):
+        j = i + 1
+        total = corrida[i].fim - corrida[i].inicio
+        while j < len(corrida) and corrida[j].separador == "":
+            total += corrida[j].fim - corrida[j].inicio
+            j += 1
+        if _COLADA_MINIMA <= total <= _COLADA_MAXIMA:
+            digitos = _como_ascii("".join(texto[g.inicio : g.fim] for g in corrida[i:j]))
+            if any(parece_numero_de_cartao(digitos[:p]) for p in _DIGITOS_DE_CARTAO):
+                janelas.append(AchadoDeCartao(corrida[i].inicio, corrida[j - 1].fim))
+        i = j
+    return janelas
+
+
 def achar_cartoes(texto: str) -> list[AchadoDeCartao]:
     """Trechos com número de cartão em texto livre, sem sobreposição, em ordem.
 
     Reconhece o número colado ou em grupos com os separadores descritos no módulo, mesmo quando um
     número vizinho forma outro candidato Luhn com parte dele: o achado é a união das janelas que se
-    sobrepõem, então nenhum dígito do cartão fica de fora. Sequência de 20 dígitos ou mais sem
-    separador é identificador, não cartão. Função pura, custo linear no tamanho do texto.
+    sobrepõem, então nenhum dígito do cartão fica de fora. Sequência colada de 14 a 23 dígitos é
+    achada inteira quando um prefixo de 13 a 19 dígitos tem forma de cartão (cartão colado ao CVV
+    ou à validade, ADR-103); 24 dígitos ou mais sem separador são identificador, não cartão.
+    Função pura, custo linear no tamanho do texto.
 
     Só para texto livre: nunca aplique a id, telefone, ``wa_id`` ou campo estruturado de payload
     (cerca de 1 em 10 telefones com DDI 55 tem forma de cartão; veja o docstring do módulo).
     """
     achados: list[AchadoDeCartao] = []
     for corrida in _corridas(texto):
-        for janela in sorted(_janelas_validas(corrida)):
+        for janela in sorted(_janelas_validas(corrida) + _janelas_coladas(texto, corrida)):
             if achados and janela.inicio < achados[-1].fim:
                 if janela.fim > achados[-1].fim:
                     achados[-1] = AchadoDeCartao(achados[-1].inicio, janela.fim)
