@@ -456,19 +456,14 @@ def test_mensagem_unica_recompõe_recibo_depois_da_reconciliação() -> None:
 
 def test_passa_casos_de_conversa_do_contrato_sem_rede() -> None:
     from connectors._testing.contract import verificar_contrato
-    from contracts.fakes.canal import CASO_CHAVE_EM_OUTRA_CONVERSA, CASO_CONVERSA_ALHEIA
 
     connector, _ = transporte()
     casos = connector.casos_de_contrato()
-    # Aguarda a propagação de Envio.conversa no kit comum em #145.
-    nomes_necessarios = {CASO_CHAVE_EM_OUTRA_CONVERSA, CASO_CONVERSA_ALHEIA}
-    casos_de_conversa = [caso for caso in casos if caso.nome in nomes_necessarios]
-    assert {caso.nome for caso in casos_de_conversa} == nomes_necessarios
 
     def factory() -> TransporteChatwoot:
         return transporte()[0]
 
-    verificar_contrato(factory, casos_de_conversa)
+    verificar_contrato(factory, casos)
 
 
 def test_casos_reconciliacao_com_conversa() -> None:
