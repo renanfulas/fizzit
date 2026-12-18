@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import threading
@@ -69,8 +70,7 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         self._marcador_verificado = marcador_verificado
         self._relogio = relogio
         self._cache: dict[tuple[str, str], tuple[float, bool, str]] = {}
-        self._recibos: dict[str, tuple[str | None, Recibo]] = {}
-        self._desconhecidos: dict[str, str] = {}
+        self._recibos: dict[str, tuple[str, Recibo]] = {}
         self._locks: dict[str, threading.Lock] = {}
         self._lock_guard = threading.Lock()
 
@@ -87,10 +87,11 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
             return self._locks.setdefault(ident, threading.Lock())
 
     def _source_id(self, envio: Envio) -> str:
-        digest = hmac.new(
-            self._hmac_key, str(envio.chave_idempotencia).encode(), hashlib.sha256
-        ).hexdigest()
-        return "fz-" + digest[:40]
+        return self._source_id_da_chave(str(envio.chave_idempotencia))
+
+    def _source_id_da_chave(self, chave: str) -> str:
+        digest = hmac.new(self._hmac_key, chave.encode(), hashlib.sha256).digest()
+        return "fz-" + base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
     @staticmethod
     def _conteudo(envio: Envio) -> str:
@@ -148,34 +149,24 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         impressao = self._impressao(envio)
         anterior = self._recibos.get(chave)
         if anterior:
-            if anterior[0] is not None and anterior[0] != impressao:
+            if anterior[0] != impressao:
                 raise ChaveDeIdempotenciaReutilizada("chave reutilizada com outro envio")
             return anterior[1]
         with self._lock_destinatario(envio.destinatario.id_no_canal):
             anterior = self._recibos.get(chave)
             if anterior:
-                if anterior[0] is not None and anterior[0] != impressao:
+                if anterior[0] != impressao:
                     raise ChaveDeIdempotenciaReutilizada("chave reutilizada com outro envio")
                 return anterior[1]
-            desconhecido = self._desconhecidos.get(chave)
-            if desconhecido is not None:
-                if desconhecido != impressao:
-                    raise ChaveDeIdempotenciaReutilizada("chave reutilizada com outro envio")
-                raise ResultadoDesconhecido("envio anterior ainda exige reconciliação")
             self._conferir_conversa(envio)
             conversa = envio.conversa
             if conversa is None:
                 raise RecusadoPeloProvedor(CODIGO_CONVERSA_INEXISTENTE, definitivo=True)
             try:
                 data = self.client.criar_mensagem(conversa.id, conteudo, self._source_id(envio))
-            except ErroChatwoot as exc:
-                if exc.definitiva:
-                    raise RecusadoPeloProvedor("chatwoot-recusa", definitivo=True) from None
-                if exc.status == 429:
-                    raise RecusadoPeloProvedor(
-                        "chatwoot-limite-temporario", definitivo=False
-                    ) from None
-                self._desconhecidos[chave] = impressao
+            except ErroChatwoot:
+                # A documentação do POST lista alguns estados, mas não prova não admissão.
+                # Falhar fechado: só a conferência anterior ao POST pode recusar sem ambiguidade.
                 raise ResultadoDesconhecido("resultado do envio desconhecido") from None
             raw_id = data.get("id")
             if not isinstance(raw_id, (str, int)) or isinstance(raw_id, bool):
@@ -250,16 +241,6 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
             id_externo = found[0]
             if not id_externo.isascii() or not id_externo.isdigit() or len(id_externo) > 8:
                 return ResultadoDaReconciliacao.indeterminado()
-            chave = str(consulta.chave_idempotencia)
-            recibo = Recibo(
-                chave_idempotencia=consulta.chave_idempotencia,
-                canal=consulta.canal,
-                id_externo=id_externo,
-                status=DeliveryStatus.ENVIADA,
-                atualizado_em=self._relogio().astimezone(UTC),
-            )
-            self._recibos[chave] = (self._desconhecidos.get(chave), recibo)
-            self._desconhecidos.pop(chave, None)
             return ResultadoDaReconciliacao.efetivado(found[0])
         except Exception:
             return ResultadoDaReconciliacao.indeterminado()
@@ -295,7 +276,4 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         return payload, tuple(fingerprint)
 
     def _source_id_from_key(self, consulta: ConsultaDeReconciliacao) -> str:
-        digest = hmac.new(
-            self._hmac_key, str(consulta.chave_idempotencia).encode(), hashlib.sha256
-        ).hexdigest()
-        return "fz-" + digest[:40]
+        return self._source_id_da_chave(str(consulta.chave_idempotencia))
