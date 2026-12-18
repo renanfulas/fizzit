@@ -6,6 +6,7 @@ import base64
 import hashlib
 import hmac
 import threading
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -109,7 +110,7 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         ):
             raise CanalDivergente("conversa ou destinatário de outro canal")
         key = (conversa.id, envio.destinatario.id_no_canal)
-        now = datetime.now(UTC).timestamp()
+        now = time.monotonic()
         with self._lock_guard:
             cached = self._cache.get(key)
         if cached and now - cached[0] < self._cache_segundos:

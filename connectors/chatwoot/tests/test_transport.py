@@ -415,6 +415,21 @@ def test_invalidar_cache_apos_restore_forca_nova_conferencia() -> None:
     assert len(client.posts) == 2
 
 
+def test_cache_de_conversa_expira_por_relogio_monotonico(monkeypatch: pytest.MonkeyPatch) -> None:
+    tempo = [10.0]
+    monkeypatch.setattr("connectors.chatwoot.transport.time.monotonic", lambda: tempo[0])
+    connector, client = transporte()
+    connector._cache_segundos = 5
+    connector.enviar(envio())
+
+    client.conversa["meta"]["sender"]["id"] = "contato-ficticio-0002"
+    tempo[0] = 16.0
+    segunda = envio().model_copy(update={"chave_idempotencia": "outbox-0002"})
+    with pytest.raises(RecusadoPeloProvedor):
+        connector.enviar(segunda)
+    assert len(client.posts) == 1
+
+
 def test_falha_de_leitura_fica_indeterminada() -> None:
     connector, client = transporte(marker=True)
     client.page_error = ErroChatwoot(503)
