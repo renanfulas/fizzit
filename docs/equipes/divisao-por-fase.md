@@ -242,6 +242,10 @@ ela depende da X0.4 (conector do Chatwoot, equipe Codex), da P0.2 e dos gates ab
 - **Liberadas no semáforo:** X0.4 (conector do Chatwoot, equipe Codex), C0.7b (correlação de ponta a
   ponta), C0.11 (autorização por crachás) e C0.12 (gerador de dados fictícios). C0.8 está **parcial** (código, testes e runbook do restore
   entregues; RPO, RTO e ensaio de PITR esperam a instância gerenciada da ADR-101); C0.15 espera P0.2 e a aprovação de Tech Provider; E3 espera C0.9.
+- **Contrato do #125 (X0.4) decidido na ADR-108:** a reconciliação do Chatwoot lê pela conversa do
+  envio (`conversa` opcional em `Envio` e `ConsultaDeReconciliacao`, `ConversaNoCanal`), sem busca
+  global; sem a conversa a leitura é `indeterminado`. A X0.4 segue liberada e passa a usar esse
+  contrato; o `bootstrap/` (C0.9) fornece a conversa do turno ao envio e à consulta.
 - **Pendências de contrato e produto:** finalidade `ID_EVENTO` em `contracts.privacidade`, downloader de
   mídia, aguardando humano (ADR-66) e o aval de quem orienta para 100 ms e 256 KiB do contrato do
   interpretador.

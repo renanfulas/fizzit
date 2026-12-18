@@ -46,3 +46,25 @@ mudanças; não edita.
   `zoneinfo` (lê a base de fusos) e `codecs`/`bytes.decode` com codificação não embutida
   (importa `encodings.<nome>`) leem disco na primeira chamada; carregue no import do conector.
 - Do erro do interpretador, loga-se só `resumo_para_log(erro)` (tipo e campo), nunca `str(erro)`.
+
+## Reconciliação de envio (`contracts.reconciliacao`, ADR-96, ADR-108)
+
+- No Chatwoot a leitura é pela conversa (`ConversaNoCanal`), nunca por busca global, telefone,
+  `wa_id` ou conteúdo. A conversa vem de `MensagemRecebida.conversa`, vai no `Envio` e a consulta
+  usa a do envio registrado; sem ela a resposta é `indeterminado`.
+- Conversa de outro canal ou conta: `ValidationError` na construção. Conversa de outra inbox ou
+  inexistente, falha, truncamento, marcador repetido ou sobrescrito: `indeterminado`. Conversa
+  errada da mesma inbox o conector não detecta: é garantia de quem monta a consulta.
+  `nao_efetivado` só com leitura completa, e a outbox só o aceita depois da carência.
+- O transporte confere, antes do POST, que a conversa é do contato e da inbox do canal
+  (`RecusadoPeloProvedor` definitivo; falha na conferência, não definitivo).
+- O conector roda os casos de reconciliação com `conversa`, `provocar_duplicata`,
+  `provocar_marcador_sobrescrito`, `provocar_nova_conversa` e `conversas_de_outra_inbox`, e os de
+  canal com `conversa`, `outra_conversa` e `conversas_alheias` (uma inexistente e uma de outro
+  contato). É regra do kit: com `conversa`, faltar qualquer um dos outros cinco
+  (reconciliação) ou `outra_conversa` e `conversas_alheias` (canal) levanta `ValueError`. No
+  canal, `provocar_recusa_transitoria` segue com aviso, não erro.
+- Recusa da conversa antes do POST, as duas definitivas e só com a credencial da conta:
+  `conversa-inexistente` (inclui a invisível à conta) e `conversa-de-outro-contato` (visível,
+  de outro contato ou inbox; alerta próprio). Cache: negativa pode; positiva só por minutos,
+  esvaziado ao reiniciar e depois de restore do Chatwoot.

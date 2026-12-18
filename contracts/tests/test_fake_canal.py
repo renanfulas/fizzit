@@ -8,12 +8,17 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
+from pydantic import BaseModel, ValidationError
 
 from contracts.canal import (
+    CODIGO_CONVERSA_DE_OUTRO_CONTATO,
+    CODIGO_CONVERSA_INEXISTENTE,
     CanalDivergente,
+    CanalRef,
     CapacidadesDoCanal,
     ChannelTransport,
     ChaveDeIdempotenciaReutilizada,
+    ConversaNoCanal,
     DeliveryStatus,
     DescricaoDoCanal,
     Envio,
@@ -27,8 +32,15 @@ from contracts.canal import (
 )
 from contracts.examples import canal as exemplos
 from contracts.fakes.canal import (
+    CASO_CHAVE_EM_OUTRA_CONVERSA,
+    CASO_CONVERSA_ALHEIA,
     CASO_DEPOIS_DA_RECUSA,
+    CONVERSA_DE_OUTRA_INBOX,
+    CONVERSA_DE_OUTRO_CONTATO,
+    CONVERSA_FICTICIA,
+    CONVERSAS_ALHEIAS,
     INSTANTE_PADRAO,
+    OUTRA_CONVERSA_FICTICIA,
     CasoDeContrato,
     CasosDeNovaTentativaNaoExercitados,
     TransporteFalso,
@@ -296,3 +308,198 @@ def test_canal_sem_janela_envia_proativo() -> None:
 
 def test_descricao_do_fake_bate_com_o_exemplo() -> None:
     assert descricao_ficticia() == DescricaoDoCanal.model_validate(exemplos.DESCRICAO)
+
+
+def test_mesma_chave_em_outra_conversa_e_reutilizacao() -> None:
+    """ADR-108: a conversa entra na impressão; a repetição é na mesma conversa (item 7)."""
+    contato = exemplos.CONTATO["id_no_canal"]
+    fake = TransporteFalso(conversas={"4217": contato, "4218": contato})
+    envio = Envio.model_validate(exemplos.ENVIO_NA_CONVERSA)
+    recibo = fake.enviar(envio)
+    assert fake.enviar(envio) == recibo
+    outra = exemplos.CONVERSA | {"id": "4218"}
+    with pytest.raises(ChaveDeIdempotenciaReutilizada):
+        fake.enviar(Envio.model_validate(exemplos.ENVIO_NA_CONVERSA | {"conversa": outra}))
+    sem_conversa = {k: v for k, v in exemplos.ENVIO_NA_CONVERSA.items() if k != "conversa"}
+    with pytest.raises(ChaveDeIdempotenciaReutilizada):
+        fake.enviar(Envio.model_validate(sem_conversa))
+    assert len(fake.enviadas) == 1
+    assert fake.enviadas[0].envio.conversa == envio.conversa
+
+
+# ---------------------------------------------------------------------------------------------
+# Conversa no envio: impressão, conferência antes do POST e revalidação (revisão do #125)
+# ---------------------------------------------------------------------------------------------
+
+
+def casos_com_conversa() -> list[CasoDeContrato]:
+    return casos_de_contrato(
+        relogio=relogio,
+        provocar_recusa_transitoria=_armar_recusa,
+        conversa=CONVERSA_FICTICIA,
+        outra_conversa=OUTRA_CONVERSA_FICTICIA,
+        conversas_alheias=CONVERSAS_ALHEIAS,
+    )
+
+
+@pytest.mark.parametrize("nome", list(CAPACIDADES))
+def test_fake_passa_nos_casos_com_conversa(nome: str) -> None:
+    verificar(_fabrica(CAPACIDADES[nome]), casos_com_conversa())
+
+
+def test_casos_com_conversa_so_entram_com_os_parametros() -> None:
+    novos = {CASO_CHAVE_EM_OUTRA_CONVERSA, CASO_CONVERSA_ALHEIA}
+    assert novos <= {c.nome for c in casos_com_conversa()}
+    assert not novos & {c.nome for c in casos_completos()}
+
+
+@dataclass
+class ImpressaoSemConversa(TransporteFalso):
+    """R3 da revisão: a impressão ignora a conversa; a mesma chave em outra conversa passa."""
+
+    def _impressao(self, envio: Envio) -> str:
+        return super()._impressao(envio.model_copy(update={"conversa": None}))
+
+
+@dataclass
+class AceitaConversaAlheia(TransporteFalso):
+    """R2 da revisão: posta na conversa dada sem conferir contato nem inbox."""
+
+    def _conferir_conversa(self, envio: Envio) -> None:
+        return None
+
+
+@dataclass
+class PostaNaConversaAtual(TransporteFalso):
+    """Ignora ``envio.conversa`` e posta na conversa mais recente do contato."""
+
+    def enviar(self, envio: Envio) -> Recibo:
+        if envio.conversa is not None:
+            atual = self.conversa_atual(envio.destinatario.id_no_canal)
+            assert atual is not None
+            envio = envio.model_copy(
+                update={"conversa": envio.conversa.model_copy(update={"id": atual})}
+            )
+        return super().enviar(envio)
+
+
+@pytest.mark.parametrize(
+    ("quebrado", "caso"),
+    [
+        (ImpressaoSemConversa, CASO_CHAVE_EM_OUTRA_CONVERSA),
+        (AceitaConversaAlheia, CASO_CONVERSA_ALHEIA),
+        (PostaNaConversaAtual, CASO_CHAVE_EM_OUTRA_CONVERSA),
+    ],
+    ids=lambda v: v.__name__ if isinstance(v, type) else v,
+)
+def test_casos_com_conversa_reprovam_transporte_quebrado(
+    quebrado: Callable[..., TransporteFalso], caso: str
+) -> None:
+    casos = casos_com_conversa()
+    with pytest.raises(AssertionError, match=caso):
+        verificar(lambda: quebrado(relogio=relogio), casos)
+    # sem os parâmetros da conversa, a lista antiga não pega o erro
+    if quebrado is not PostaNaConversaAtual:
+        verificar(lambda: quebrado(relogio=relogio), casos_completos())
+
+
+@pytest.mark.parametrize(
+    ("alheia", "codigo"),
+    [
+        (CONVERSA_DE_OUTRO_CONTATO, CODIGO_CONVERSA_DE_OUTRO_CONTATO),
+        (CONVERSA_DE_OUTRA_INBOX, CODIGO_CONVERSA_INEXISTENTE),
+    ],
+)
+def test_conversa_de_outro_contato_ou_inbox_e_recusa_definitiva_sem_sair(
+    alheia: str, codigo: str
+) -> None:
+    """N3: inexistente e de outro contato têm códigos distintos, os dois definitivos."""
+    fake = TransporteFalso()
+    envio = Envio.model_validate(
+        exemplos.ENVIO_TEXTO | {"conversa": exemplos.CONVERSA | {"id": alheia}}
+    )
+    with pytest.raises(RecusadoPeloProvedor) as erro:
+        fake.enviar(envio)
+    assert erro.value.definitivo
+    assert erro.value.codigo == codigo
+    assert fake.enviadas == []
+
+
+def test_envio_revalida_model_copy_e_model_construct() -> None:
+    """R2: conversa de outra conta não entra pelo ``model_copy`` nem pelo ``model_construct``."""
+    envio = Envio.model_validate(exemplos.ENVIO_NA_CONVERSA)
+    alheia = ConversaNoCanal(
+        canal=CanalRef(tenant_id="empresa-bbbb", id=envio.destinatario.canal.id), id="4217"
+    )
+    with pytest.raises(ValidationError):
+        envio.model_copy(update={"conversa": alheia})
+    dados: dict[str, Any] = {nome: getattr(envio, nome) for nome in Envio.model_fields}
+    dados["conversa"] = alheia
+    with pytest.raises(ValidationError):
+        Envio.model_construct(**dados)
+
+
+def test_transporte_recusa_conversa_de_outro_canal_mesmo_fora_do_contrato() -> None:
+    """Defesa do item 7a: envio montado pela implementação crua do ``BaseModel``."""
+    fake = TransporteFalso()
+    envio = Envio.model_validate(exemplos.ENVIO_TEXTO)
+    alheia = ConversaNoCanal(canal=CanalRef(tenant_id="empresa-aaaa", id="canal-0002"), id="4217")
+    construir_cru = BaseModel.model_construct.__func__  # type: ignore[attr-defined]
+    dados = {nome: getattr(envio, nome) for nome in Envio.model_fields} | {"conversa": alheia}
+    forjado = construir_cru(Envio, **dados)
+    with pytest.raises(CanalDivergente):
+        fake.enviar(forjado)
+    assert fake.enviadas == []
+
+
+@pytest.mark.parametrize(
+    ("argumentos", "faltam"),
+    [
+        ({}, ["outra_conversa", "conversas_alheias"]),
+        ({"outra_conversa": OUTRA_CONVERSA_FICTICIA}, ["conversas_alheias"]),
+        ({"conversas_alheias": CONVERSAS_ALHEIAS}, ["outra_conversa"]),
+        (
+            {"outra_conversa": OUTRA_CONVERSA_FICTICIA, "conversas_alheias": ()},
+            ["conversas_alheias"],
+        ),
+    ],
+    ids=["nenhum", "sem_alheias", "sem_outra", "alheias_vazias"],
+)
+def test_conversa_sem_os_companheiros_falha_fechado(
+    argumentos: dict[str, Any], faltam: list[str]
+) -> None:
+    """N1: com ``conversa``, faltar um argumento levanta ``ValueError`` nomeando o que falta."""
+    with pytest.raises(ValueError, match="faltam") as erro:
+        casos_de_contrato(
+            relogio=relogio,
+            provocar_recusa_transitoria=_armar_recusa,
+            conversa=CONVERSA_FICTICIA,
+            **argumentos,
+        )
+    for nome in faltam:
+        assert nome in str(erro.value)
+
+
+@dataclass
+class UmCodigoSo(TransporteFalso):
+    """N3: recusa toda conversa alheia com o mesmo código, sem separar a inexistente."""
+
+    def _conferir_conversa(self, envio: Envio) -> None:
+        try:
+            super()._conferir_conversa(envio)
+        except RecusadoPeloProvedor as erro:
+            raise RecusadoPeloProvedor(CODIGO_CONVERSA_DE_OUTRO_CONTATO, definitivo=True) from erro
+
+
+def test_caso_da_conversa_alheia_exige_os_dois_codigos() -> None:
+    with pytest.raises(AssertionError, match=CASO_CONVERSA_ALHEIA):
+        verificar(lambda: UmCodigoSo(relogio=relogio), casos_com_conversa())
+    so_uma = casos_de_contrato(
+        relogio=relogio,
+        provocar_recusa_transitoria=_armar_recusa,
+        conversa=CONVERSA_FICTICIA,
+        outra_conversa=OUTRA_CONVERSA_FICTICIA,
+        conversas_alheias=(CONVERSA_DE_OUTRO_CONTATO,),
+    )
+    with pytest.raises(AssertionError, match="uma inexistente e uma de outro contato"):
+        verificar(lambda: TransporteFalso(relogio=relogio), so_uma)

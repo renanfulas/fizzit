@@ -55,7 +55,6 @@ from __future__ import annotations
 
 import functools
 import json
-import re
 from collections.abc import Callable
 from datetime import timedelta
 from typing import Annotated, Any, Final, Protocol, Self, runtime_checkable
@@ -69,6 +68,7 @@ from pydantic import (
     model_validator,
 )
 
+from contracts.canal import IdDaConversa as IdDaConversa  # reexporta: nasceu aqui (ADR-108)
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import IdExterno
 from contracts.modelo import ModeloImutavel
@@ -94,9 +94,6 @@ CAMPO_CORPO: Final = "corpo"
 
 _CAMPOS_CONHECIDOS: Final = frozenset((*CAMPOS_DA_MENSAGEM, CAMPO_CORPO))
 
-# Barreira barata, igual à do core na C0.6: a conversa fica em claro, então não pode ter a forma
-# de um telefone (``+`` opcional e 10 a 15 dígitos). Ids numéricos curtos ou longos passam.
-_FORMA_DE_TELEFONE = re.compile(r"\+?[0-9]{10,15}")
 _ESQUEMA_DE_URL = "://"
 
 
@@ -162,20 +159,11 @@ def _em_utf8(valor: str) -> str:
     return valor
 
 
-def _sem_forma_de_telefone(valor: str) -> str:
-    if _FORMA_DE_TELEFONE.fullmatch(valor):
-        raise ValueError("fora do formato")
-    return valor
-
-
 def _sem_url(valor: str) -> str:
     if _ESQUEMA_DE_URL in valor:
         raise ValueError("fora do formato")
     return valor
 
-
-IdDaConversa = Annotated[IdExterno, AfterValidator(_sem_forma_de_telefone)]
-"""Id da conversa no provedor: ``IdExterno`` sem a forma de telefone. Versão: v1."""
 
 IdDaMidia = Annotated[IdExterno, AfterValidator(_sem_url)]
 """Id opaco da mídia no provedor: ``IdExterno`` sem ``://``. Versão: v1."""

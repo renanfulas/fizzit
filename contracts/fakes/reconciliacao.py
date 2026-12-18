@@ -6,6 +6,7 @@ inclusive a mensagem que saiu sem recibo depois de ``ResultadoDesconhecido``) e 
 contrato, inclusive os erros. Por padrão a leitura não é confiável e tudo é ``indeterminado``,
 como um conector cujo mecanismo de consulta ainda não foi ensaiado (ADR-96, condição 1);
 ``leitura_confiavel=True`` responde ``efetivado`` ou ``nao_efetivado`` pela verdade do que saiu.
+``leitura_por_conversa=True`` imita o Chatwoot (ADR-108): só lê a conversa da consulta.
 
 ``casos_de_contrato`` devolve as verificações que valem para qualquer implementação que ofereça
 ``ChannelTransport`` e ``ReconciliadorDeEnvio`` no mesmo canal, no formato de
@@ -24,6 +25,7 @@ from contracts.canal import (
     CanalDivergente,
     CanalRef,
     ChannelTransport,
+    ConversaNoCanal,
     Envio,
     ErroDeCanal,
     IdentidadeNoCanal,
@@ -31,7 +33,14 @@ from contracts.canal import (
     Texto,
 )
 from contracts.classificacao import classe_do_campo
-from contracts.fakes.canal import CasoDeContrato, TransporteFalso
+from contracts.fakes.canal import (
+    CONVERSA_FICTICIA as CONVERSA_FICTICIA,
+)
+from contracts.fakes.canal import (
+    CasoDeContrato,
+    MensagemEnviada,
+    TransporteFalso,
+)
 from contracts.reconciliacao import (
     CLASSES_DA_RECONCILIACAO,
     ClasseDoEfeito,
@@ -51,8 +60,9 @@ def consulta_ficticia(
     destinatario: str = DESTINATARIO_FICTICIO,
     classe_do_efeito: ClasseDoEfeito = ClasseDoEfeito.CONVERSACIONAL,
     id_externo: str | None = None,
+    conversa: str | None = None,
 ) -> ConsultaDeReconciliacao:
-    """Consulta fictícia para o canal dado, na conta dele."""
+    """Consulta fictícia para o canal dado, na conta dele; ``conversa`` é o id no provedor."""
     return ConsultaDeReconciliacao(
         tenant_id=canal.tenant_id,
         canal=canal,
@@ -60,6 +70,7 @@ def consulta_ficticia(
         destinatario=destinatario,
         classe_do_efeito=classe_do_efeito,
         id_externo=id_externo,
+        conversa=None if conversa is None else ConversaNoCanal(canal=canal, id=conversa),
     )
 
 
@@ -69,8 +80,17 @@ class TransporteReconciliavelFalso(TransporteFalso):
 
     - ``leitura_confiavel``: ``False`` (padrão) responde sempre ``indeterminado``; ``True`` acha
       as mensagens pela chave de idempotência em ``enviadas`` e responde ``efetivado`` (com o id
-      da primeira) ou ``nao_efetivado``. No fake, a tentativa que falhou não sai depois; no
+      da única achada) ou ``nao_efetivado``. No fake, a tentativa que falhou não sai depois; no
       provedor real, ``nao_efetivado`` exige também que ela não possa mais sair.
+    - ``leitura_por_conversa``: ``True`` imita o provedor que só lista mensagens por conversa
+      (Chatwoot, ADR-108). Consulta sem ``conversa``, ou com conversa que o "provedor" não
+      conhece nesta inbox (fora de ``conversas``), responde ``indeterminado``; com ela, só as
+      mensagens enviadas com o mesmo ``Envio.conversa`` são vistas. Como no provedor real,
+      consulta com a conversa errada não acha a mensagem e pode responder ``nao_efetivado``:
+      quem chama garante a conversa do envio registrado.
+    - Duas ou mais mensagens com a chave (``duplicar``) são leitura ambígua: ``indeterminado``.
+    - Mensagem vista com o marcador sobrescrito (``sobrescrever_marcador``) torna a leitura
+      ``indeterminado``: pode ser a desta tentativa.
     - ``id_externo`` da consulta que não bate com nenhuma mensagem achada pela chave é leitura
       ambígua: ``indeterminado``.
     - ``programar_falha_de_leitura``: a próxima leitura falha por dentro com a exceção dada, e a
@@ -80,8 +100,10 @@ class TransporteReconciliavelFalso(TransporteFalso):
     """
 
     leitura_confiavel: bool = False
+    leitura_por_conversa: bool = False
     consultas: list[ConsultaDeReconciliacao] = field(default_factory=list)
     _falhas_de_leitura: list[Exception] = field(default_factory=list)
+    _sobrescritas: set[str] = field(default_factory=set)
 
     def reconciliar(self, consulta: ConsultaDeReconciliacao) -> ResultadoDaReconciliacao:
         canal = self.descricao.canal
@@ -97,16 +119,37 @@ class TransporteReconciliavelFalso(TransporteFalso):
         """A próxima leitura falha por dentro com ``erro``; a resposta é ``indeterminado``."""
         self._falhas_de_leitura.append(erro)
 
+    def duplicar(self, envio: Envio) -> str:
+        """O "provedor" passa a ter mais uma mensagem com o marcador de ``envio`` (por exemplo,
+        dois POSTs concorrentes que o provedor não deduplicou). Devolve o id dela."""
+        id_externo = self._novo_id_externo()
+        self.enviadas.append(MensagemEnviada(envio, id_externo, confirmada=False))
+        return id_externo
+
+    def sobrescrever_marcador(self, id_externo: str) -> None:
+        """O "provedor" troca o marcador da mensagem ``id_externo`` (como o Chatwoot trocando o
+        ``source_id`` pelo id da Meta): a leitura não sabe mais de que chave ela é."""
+        self._sobrescritas.add(id_externo)
+
     def _ler(self, consulta: ConsultaDeReconciliacao) -> ResultadoDaReconciliacao:
         if self._falhas_de_leitura:
             raise self._falhas_de_leitura.pop(0)
         if not self.leitura_confiavel:
             return ResultadoDaReconciliacao.indeterminado()
+        vistas = self.enviadas
+        if self.leitura_por_conversa:
+            if consulta.conversa is None or consulta.conversa.id not in self.conversas:
+                return ResultadoDaReconciliacao.indeterminado()
+            vistas = [m for m in vistas if m.envio.conversa == consulta.conversa]
+        if any(m.id_externo in self._sobrescritas for m in vistas):
+            return ResultadoDaReconciliacao.indeterminado()
         achadas = [
             mensagem.id_externo
-            for mensagem in self.enviadas
+            for mensagem in vistas
             if mensagem.envio.chave_idempotencia == consulta.chave_idempotencia
         ]
+        if len(achadas) > 1:
+            return ResultadoDaReconciliacao.indeterminado()
         if consulta.id_externo is not None:
             if consulta.id_externo in achadas:
                 return ResultadoDaReconciliacao.efetivado(consulta.id_externo)
@@ -148,6 +191,12 @@ def casos_de_contrato(
     id_no_canal: str = "contato-ficticio-0001",
     relogio: Callable[[], datetime] = lambda: datetime.now(UTC),
     provocar_falha_de_leitura: Callable[[Any], None] | None = None,
+    *,
+    conversa: str | None = None,
+    provocar_duplicata: Callable[[Any, Envio], None] | None = None,
+    provocar_marcador_sobrescrito: Callable[[Any, str], None] | None = None,
+    provocar_nova_conversa: Callable[[Any], str] | None = None,
+    conversas_de_outra_inbox: tuple[str, ...] = (),
 ) -> list[CasoDeContrato]:
     """Verificações da reconciliação de envio v1 que valem para qualquer implementação.
 
@@ -158,18 +207,86 @@ def casos_de_contrato(
     conector real precisa passá-lo. Os casos aceitam ``indeterminado`` sempre; reprovam
     ``efetivado`` sem envio, ``nao_efetivado`` depois de recibo, leitura com efeito e consulta de
     outro canal aceita.
+
+    Leitura por conversa (ADR-108), para o conector cujo provedor só lista mensagens dentro de
+    uma conversa (Chatwoot). Com ``conversa``, os outros cinco são obrigatórios
+    (``provocar_falha_de_leitura``, ``provocar_duplicata``, ``provocar_marcador_sobrescrito``,
+    ``provocar_nova_conversa`` e ``conversas_de_outra_inbox``) e a falta de qualquer um levanta
+    ``ValueError`` com os nomes: sem eles não rodam os casos que reprovam ``nao_efetivado``
+    falso (conversa errada, marcador sobrescrito, duplicata, falha de leitura). Sem
+    ``conversa`` a lista é a de antes:
+
+    - ``conversa``: id fictício de uma conversa que a implementação aceita. Envios e consultas
+      dos casos passam a levá-la, e entra o caso "sem a conversa a leitura é indeterminada".
+    - ``provocar_duplicata(impl, envio)``: deixa no provedor mais uma mensagem com o marcador de
+      ``envio`` (no conector, o cassete com duas); entra "marcador repetido é indeterminado".
+    - ``provocar_marcador_sobrescrito(impl, id_externo)``: o provedor mostra a mensagem
+      ``id_externo`` com o marcador trocado (o ``source_id`` com o id da Meta); entra "marcador
+      sobrescrito nunca vira não efetivado".
+    - ``provocar_nova_conversa(impl)``: abre no provedor uma conversa mais recente do mesmo
+      contato e devolve o id; entra "lê só a conversa da consulta", que reprova o conector que
+      lê a conversa atual do contato em vez de ``consulta.conversa`` (duplicaria a mensagem).
+    - ``conversas_de_outra_inbox``: ids de conversas de outra inbox ou inexistentes; entra
+      "conversa de outra inbox é indeterminada" (item 7b).
+
+    Conversa errada da mesma inbox e do mesmo contato não é detectável pelo conector (a consulta
+    não tem o contato): é garantia de quem monta a consulta, e nenhum caso a cobra do conector.
     """
+    if conversa is not None:
+        faltam = [
+            nome
+            for nome, valor in (
+                ("provocar_falha_de_leitura", provocar_falha_de_leitura),
+                ("provocar_duplicata", provocar_duplicata),
+                ("provocar_marcador_sobrescrito", provocar_marcador_sobrescrito),
+                ("provocar_nova_conversa", provocar_nova_conversa),
+                ("conversas_de_outra_inbox", conversas_de_outra_inbox),
+            )
+            if not valor
+        ]
+        if faltam:
+            raise ValueError(
+                f"com conversa, faltam {', '.join(faltam)}: sem eles não rodam os casos que "
+                "reprovam nao_efetivado falso (conversa atual do contato, outra inbox, marcador "
+                "sobrescrito, duplicata ou falha de leitura) e a outbox reenviaria"
+            )
+    return _casos_de_contrato(
+        id_no_canal,
+        relogio,
+        provocar_falha_de_leitura,
+        conversa=conversa,
+        provocar_duplicata=provocar_duplicata,
+        provocar_marcador_sobrescrito=provocar_marcador_sobrescrito,
+        provocar_nova_conversa=provocar_nova_conversa,
+        conversas_de_outra_inbox=conversas_de_outra_inbox,
+    )
+
+
+def _casos_de_contrato(
+    id_no_canal: str = "contato-ficticio-0001",
+    relogio: Callable[[], datetime] = lambda: datetime.now(UTC),
+    provocar_falha_de_leitura: Callable[[Any], None] | None = None,
+    *,
+    conversa: str | None = None,
+    provocar_duplicata: Callable[[Any, Envio], None] | None = None,
+    provocar_marcador_sobrescrito: Callable[[Any, str], None] | None = None,
+    provocar_nova_conversa: Callable[[Any], str] | None = None,
+    conversas_de_outra_inbox: tuple[str, ...] = (),
+) -> list[CasoDeContrato]:
+    """Monta a lista sem conferir os argumentos; só os testes do kit a chamam direto."""
 
     def envio(impl: TransporteReconciliavel, chave: str) -> Envio:
+        canal = impl.descrever().canal
         return Envio(
-            destinatario=IdentidadeNoCanal(canal=impl.descrever().canal, id_no_canal=id_no_canal),
+            destinatario=IdentidadeNoCanal(canal=canal, id_no_canal=id_no_canal),
             conteudo=Texto(corpo="Mensagem de teste da reconciliação."),
             chave_idempotencia=chave,
             ultima_entrada_em=relogio() - timedelta(minutes=1),
+            conversa=None if conversa is None else ConversaNoCanal(canal=canal, id=conversa),
         )
 
     def consulta(impl: TransporteReconciliavel, chave: str) -> ConsultaDeReconciliacao:
-        return consulta_ficticia(impl.descrever().canal, chave)
+        return consulta_ficticia(impl.descrever().canal, chave, conversa=conversa)
 
     def nunca_enviada(impl: TransporteReconciliavel) -> Any:
         return impl.reconciliar(consulta(impl, "recon-nunca-enviada"))
@@ -239,8 +356,9 @@ def casos_de_contrato(
 
     def sem_dado_pessoal(impl: TransporteReconciliavel) -> list[tuple[str, Any]]:
         return [
-            (nome, classe_do_campo(ConsultaDeReconciliacao, nome))
-            for nome in ConsultaDeReconciliacao.model_fields
+            (f"{modelo.__name__}.{nome}", classe_do_campo(modelo, nome))
+            for modelo in (ConsultaDeReconciliacao, ConversaNoCanal)
+            for nome in modelo.model_fields
         ]
 
     def verificar_sem_dado_pessoal(classes: list[tuple[str, Any]]) -> None:
@@ -286,4 +404,157 @@ def casos_de_contrato(
             )
 
         casos.append(CasoDeContrato("falha de leitura vira indeterminado", falha, verificar_falha))
+
+    if conversa is not None:
+
+        def sem_conversa(impl: TransporteReconciliavel) -> list[Any]:
+            impl.enviar(envio(impl, "recon-sem-conversa"))
+            canal = impl.descrever().canal
+            saidas: list[Any] = []
+            for chave in ("recon-sem-conversa", "recon-sem-conversa-nunca-enviada"):
+                try:
+                    saidas.append(impl.reconciliar(consulta_ficticia(canal, chave)))
+                except ErroDeCanal as erro:
+                    saidas.append(erro)
+            return saidas
+
+        def verificar_sem_conversa(saidas: list[Any]) -> None:
+            for saida in saidas:
+                lida = _exigir_resultado(saida)
+                _exigir(
+                    lida.situacao is SituacaoDoEnvio.INDETERMINADO,
+                    f"consulta sem conversa respondeu {lida.situacao.value}",
+                )
+
+        casos.append(
+            CasoDeContrato(
+                "sem a conversa a leitura é indeterminada", sem_conversa, verificar_sem_conversa
+            )
+        )
+
+    if conversa is not None and provocar_nova_conversa is not None:
+        abrir = provocar_nova_conversa
+        primeira = conversa
+
+        def so_a_da_consulta(impl: TransporteReconciliavel) -> dict[str, Any]:
+            canal = impl.descrever().canal
+            impl.enviar(envio(impl, "recon-na-primeira"))
+            nova = abrir(impl)
+            na_nova = envio(impl, "recon-na-nova").model_copy(
+                update={"conversa": ConversaNoCanal(canal=canal, id=nova)}
+            )
+            impl.enviar(na_nova)
+
+            def ler(chave: str, id_conversa: str) -> Any:
+                return impl.reconciliar(consulta_ficticia(canal, chave, conversa=id_conversa))
+
+            return {
+                "primeira_na_primeira": ler("recon-na-primeira", primeira),
+                "nova_na_primeira": ler("recon-na-nova", primeira),
+                "nova_na_nova": ler("recon-na-nova", nova),
+            }
+
+        def verificar_so_a_da_consulta(lidas: dict[str, Any]) -> None:
+            primeira_lida = _exigir_resultado(lidas["primeira_na_primeira"])
+            _exigir(
+                primeira_lida.situacao is not SituacaoDoEnvio.NAO_EFETIVADO,
+                "mensagem da conversa da consulta dada como não efetivada depois de o contato "
+                "abrir outra conversa: a leitura não usou consulta.conversa",
+            )
+            _exigir(
+                _exigir_resultado(lidas["nova_na_primeira"]).situacao
+                is not SituacaoDoEnvio.EFETIVADO,
+                "mensagem de outra conversa dada como efetivada na conversa da consulta",
+            )
+            _exigir(
+                _exigir_resultado(lidas["nova_na_nova"]).situacao
+                is not SituacaoDoEnvio.NAO_EFETIVADO,
+                "envio com recibo na conversa nova dado como não efetivado",
+            )
+
+        casos.append(
+            CasoDeContrato(
+                "lê só a conversa da consulta", so_a_da_consulta, verificar_so_a_da_consulta
+            )
+        )
+
+    if conversas_de_outra_inbox:
+        de_outra_inbox = conversas_de_outra_inbox
+
+        def outra_inbox(impl: TransporteReconciliavel) -> list[Any]:
+            impl.enviar(envio(impl, "recon-outra-inbox"))
+            canal = impl.descrever().canal
+            saidas: list[Any] = []
+            for id_conversa in de_outra_inbox:
+                for chave in ("recon-outra-inbox", "recon-outra-inbox-nunca-enviada"):
+                    try:
+                        saidas.append(
+                            impl.reconciliar(consulta_ficticia(canal, chave, conversa=id_conversa))
+                        )
+                    except ErroDeCanal as erro:
+                        saidas.append(erro)
+            return saidas
+
+        def verificar_outra_inbox(saidas: list[Any]) -> None:
+            for saida in saidas:
+                lida = _exigir_resultado(saida)
+                _exigir(
+                    lida.situacao is SituacaoDoEnvio.INDETERMINADO,
+                    f"conversa de outra inbox respondeu {lida.situacao.value}",
+                )
+
+        casos.append(
+            CasoDeContrato(
+                "conversa de outra inbox é indeterminada", outra_inbox, verificar_outra_inbox
+            )
+        )
+
+    if provocar_duplicata is not None:
+        duplicar = provocar_duplicata
+
+        def duplicata(impl: TransporteReconciliavel) -> Any:
+            original = envio(impl, "recon-duplicata")
+            impl.enviar(original)
+            duplicar(impl, original)
+            return impl.reconciliar(consulta(impl, "recon-duplicata"))
+
+        def verificar_duplicata(saida: Any) -> None:
+            lida = _exigir_resultado(saida)
+            _exigir(
+                lida.situacao is SituacaoDoEnvio.INDETERMINADO,
+                f"duas mensagens com o mesmo marcador responderam {lida.situacao.value}",
+            )
+
+        casos.append(
+            CasoDeContrato("marcador repetido é indeterminado", duplicata, verificar_duplicata)
+        )
+
+    if provocar_marcador_sobrescrito is not None:
+        sobrescrever = provocar_marcador_sobrescrito
+
+        def sobrescrito(impl: TransporteReconciliavel) -> list[Any]:
+            recibo = impl.enviar(envio(impl, "recon-sobrescrita"))
+            sobrescrever(impl, recibo.id_externo)
+            return [
+                impl.reconciliar(consulta(impl, chave))
+                for chave in ("recon-sobrescrita", "recon-sobrescrita-em-voo")
+            ]
+
+        def verificar_sobrescrito(saidas: list[Any]) -> None:
+            for saida in saidas:
+                lida = _exigir_resultado(saida)
+                _exigir(
+                    lida.situacao is not SituacaoDoEnvio.NAO_EFETIVADO,
+                    "marcador sobrescrito na conversa virou não efetivado: autorizaria reenvio",
+                )
+                _exigir(
+                    lida.situacao is not SituacaoDoEnvio.EFETIVADO,
+                    "mensagem sem marcador legível dada como efetivada",
+                )
+
+        casos.append(
+            CasoDeContrato(
+                "marcador sobrescrito nunca vira não efetivado", sobrescrito, verificar_sobrescrito
+            )
+        )
     return casos

@@ -35,6 +35,21 @@ INDETERMINADO: dict[str, Any] = {"situacao": "indeterminado"}
 # acha esse id entre as mensagens da chave, a resposta é indeterminado, não nao_efetivado.
 CONSULTA_COM_ID_EXTERNO: dict[str, Any] = CONSULTA | {"id_externo": "mensagem-0042"}
 
+# Caminho feliz no Chatwoot (ADR-108): a consulta leva a conversa do envio registrado, a mesma que
+# o conector deu na entrada (MensagemRecebida.conversa). O conector lê só essa conversa, página a
+# página, sem telefone, wa_id nem conteúdo.
+CONVERSA: dict[str, Any] = {"canal": CANAL, "id": "4217"}
+CONSULTA_COM_CONVERSA: dict[str, Any] = CONSULTA | {"conversa": CONVERSA}
+
+# Borda: consulta sem conversa (v1 de antes da ADR-108, ou envio que não tinha conversa). Válida;
+# no conector que só lê por conversa a resposta é indeterminado, nunca nao_efetivado.
+CONSULTA_SEM_CONVERSA: dict[str, Any] = CONSULTA
+
+# Borda: a leitura da conversa achou duas mensagens com o marcador desta chave (o provedor não
+# deduplica POSTs concorrentes) ou uma mensagem de saída da integração com o marcador sobrescrito
+# (source_id trocado pelo id da Meta). Nos dois casos: indeterminado, com alerta de quem chama.
+DUPLICATA_OU_MARCADOR_SOBRESCRITO: dict[str, Any] = INDETERMINADO
+
 # Borda: consulta recusada com ValidationError, sem repetir o valor recebido no erro.
 CONSULTAS_INVALIDAS: dict[str, dict[str, Any]] = {
     "canal de outra conta": CONSULTA | {"canal": CANAL | {"tenant_id": "empresa-bbbb"}},
@@ -44,6 +59,15 @@ CONSULTAS_INVALIDAS: dict[str, dict[str, Any]] = {
     "texto da mensagem": CONSULTA | {"corpo": "Mensagem de teste."},
     "resumo do conteúdo": CONSULTA | {"hash_do_conteudo": "sha256:00"},
     "sem chave": {k: v for k, v in CONSULTA.items() if k != "chave_idempotencia"},
+    "conversa de outro canal": CONSULTA
+    | {"conversa": CONVERSA | {"canal": CANAL | {"id": "canal-0002"}}},
+    "conversa de outra conta": CONSULTA
+    | {"conversa": CONVERSA | {"canal": CANAL | {"tenant_id": "empresa-bbbb"}}},
+    "conversa com forma de telefone": CONSULTA | {"conversa": CONVERSA | {"id": "+0000000000000"}},
+    "conversa com espaço": CONSULTA | {"conversa": CONVERSA | {"id": "conversa 0001"}},
+    "conversa sem canal": CONSULTA | {"conversa": {"id": "4217"}},
+    "conversa com contato": CONSULTA | {"conversa": CONVERSA | {"contato": "contato-ficticio"}},
+    "conversa como texto solto": CONSULTA | {"conversa": "4217"},
 }
 
 # Borda: resultados recusados com ValidationError.

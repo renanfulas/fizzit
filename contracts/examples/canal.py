@@ -62,6 +62,14 @@ ENVIO_TEXTO: dict[str, Any] = {
     "ultima_entrada_em": "2027-01-04T11:50:00+00:00",
 }
 
+# Caminho feliz no Chatwoot (ADR-108): a resposta vai à conversa em que o cliente escreveu, a
+# mesma de MensagemRecebida.conversa; o transporte cria a mensagem nela e em nenhuma outra.
+CONVERSA: dict[str, Any] = {"canal": CANAL, "id": "4217"}
+ENVIO_NA_CONVERSA: dict[str, Any] = ENVIO_TEXTO | {
+    "chave_idempotencia": "outbox-0005",
+    "conversa": CONVERSA,
+}
+
 # Caminho feliz: confirmação por botão. O id da opção vai direto ao kernel quando escolhido.
 ENVIO_CONFIRMACAO: dict[str, Any] = {
     "destinatario": CONTATO,
@@ -135,6 +143,10 @@ ENVIOS_INVALIDOS: dict[str, dict[str, Any]] = {
     "conteúdo desconhecido": ENVIO_TEXTO | {"conteudo": {"tipo": "carrossel", "corpo": "x"}},
     "sem chave": {k: v for k, v in ENVIO_TEXTO.items() if k != "chave_idempotencia"},
     "campo extra": ENVIO_TEXTO | {"telefone": "contato-ficticio"},
+    "conversa de outro canal": ENVIO_TEXTO
+    | {"conversa": CONVERSA | {"canal": CANAL | {"id": "canal-0002"}}},
+    "conversa com forma de telefone": ENVIO_TEXTO
+    | {"conversa": CONVERSA | {"id": "0000000000000"}},
 }
 DESCRICOES_INVALIDAS: dict[str, dict[str, Any]] = {
     "dono de outra conta": DESCRICAO | {"dono": MARCA | {"tenant_id": "empresa-bbbb"}},
