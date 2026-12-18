@@ -60,7 +60,8 @@ A C0.7b, a C0.11 e a C0.12 estão concluídas. A X0.4 está liberada no semáfor
 (#141, branch Codex local); a lista de casos comuns do fake, que não propaga `Envio.conversa`, aguarda
 a equipe Claude na #144. A outbox tem teste Postgres de serialização por destinatário (ADR-79); a
 prova em sandbox de que o marcador sobrevive ao envio continua dependente da P0.2, e a decisão R5
-segue na #143. A C0.8 está parcial:
+segue na #143. O Chatwoot não publica atraso máximo; v4.17.1 agenda um job e o atraso de anexos de 2 s
+não é um limite superior. A C0.8 está parcial:
 código, testes e runbook do restore entregues, e RPO, RTO e ensaio de PITR esperam a instância gerenciada
 da ADR-101.
 
