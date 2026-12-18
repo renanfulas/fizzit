@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from core.conversas.api import (
+from core.base.api import (
     TipoDado,
     cnpj_alfanumerico_valido,
     cnpj_valido,

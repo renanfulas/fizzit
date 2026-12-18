@@ -81,8 +81,8 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 35 | `AGENTS.md` |
-| `core/` | claude | 134 | `AGENTS.md` |
+| `contracts/` | claude | 36 | `AGENTS.md` |
+| `core/` | claude | 139 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 8 | — |
 | `cli/` | claude | 1 | — |
