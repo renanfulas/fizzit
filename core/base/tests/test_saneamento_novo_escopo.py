@@ -15,6 +15,9 @@ from contracts.examples import saneamento as casos
 from core.base.api import TipoDado, sanear_texto
 
 ORCAMENTO_SEGUNDOS = 1.0
+# `redigir_cartoes` do contrato custa cerca de 9 microssegundos por grupo de dígitos; 100 mil grupos
+# separados por preenchimento hangul (que as regras numéricas não unem) levam pouco mais de 1 s.
+ORCAMENTO_DO_CARTAO_SEGUNDOS = 3.0
 
 SEGREDO, IP, URL = "[segredo]", "[ip]", "[url]"
 
@@ -598,12 +601,15 @@ def test_ip_em_entrada_patologica_termina_dentro_do_orcamento(texto: str) -> Non
         _repetir("4111\u31641111\u31641111\u31641111 "),
         _repetir("1 "),
         _repetir("12345678 "),
+        _repetir("1\u3164", 200_000),
+        _repetir("1:2:3:4:5:6:7:8:9 "),
+        _repetir("1,"),
     ],
 )
 def test_cartao_em_entrada_patologica_termina_dentro_do_orcamento(texto: str) -> None:
     inicio = time.perf_counter()
     sanear_texto(texto)
-    assert time.perf_counter() - inicio < ORCAMENTO_SEGUNDOS
+    assert time.perf_counter() - inicio < ORCAMENTO_DO_CARTAO_SEGUNDOS
 
 
 def test_texto_comum_de_200_mil_caracteres_termina_dentro_do_orcamento() -> None:

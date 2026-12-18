@@ -294,7 +294,7 @@ CASOS: Final[tuple[CasoDeSaneamento, ...]] = (
         "url-com-credencial-na-autoridade",
         f"conectou em postgresql://{CREDENCIAL_DE_URL}localhost:5432/fizzit ok",
         (Sensivel(CREDENCIAL_DE_URL, "url"), Sensivel(SENHA, "segredo")),
-        ("conectou em postgresql://localhost:5432/fizzit ok",),
+        ("conectou em postgresql://", "localhost:5432/fizzit ok"),
     ),
     CasoDeSaneamento(
         "linha-de-log-completa",

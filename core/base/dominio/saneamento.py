@@ -1,16 +1,22 @@
-"""Saneamento de dado pessoal em texto de conversa (ADR-11, ADR-85).
+"""Saneamento de dado pessoal em texto livre (ADR-11, ADR-85, ADR-106).
 
-Regra pura, sem banco, rede nem log: troca e-mail, CNPJ, CPF e telefone por marcas fixas
-(`[email]`, `[cnpj]`, `[cpf]`, `[telefone]`) antes de o texto ir para log, trace ou texto de
-exibição. Devolve também só a contagem por tipo, nunca o valor achado. Não vale para o registro de
-decisão: a ADR-34 manda guardá-lo cifrado, não saneado.
+Regra pura, sem banco, rede, relógio nem chave, na camada `base` para `conversas`, `kernel`,
+`efeitos` e `observabilidade` a usarem em log, trace e texto de exibição. Troca e-mail, CNPJ, CPF e
+telefone por marcas fixas (`[email]`, `[cnpj]`, `[cpf]`, `[telefone]`), segredo e token por
+`[segredo]`, IP v4 e v6 por `[ip]` e número de cartão que o saneador não uniu por `[cartao]`, e
+tira de toda URL a credencial, a query e o fragmento. Devolve também só a contagem por tipo, nunca o
+valor achado. Não vale para o registro de decisão: a ADR-34 manda guardá-lo cifrado, não saneado.
 
 Complementa `observabilidade`, que filtra atributo de span por lista de permissão e mascara valor
-suspeito, mas não limpa texto livre de conversa. Limitação de camada: `conversas` está na camada 1
-(ADR-78), então `kernel`, `efeitos` e `observabilidade`, abaixo dela, não podem importar
-`sanear_texto`; quem precisar sanear texto nessas camadas pede a mudança de lugar ao integrador.
-Id técnico (hash, UUID, txid) vai em atributo estruturado com lista de permissão (ADR-85), não em
-texto livre saneado: aqui ele pode virar `[cnpj]` ou `[telefone]`.
+suspeito, mas não limpa texto livre de conversa. Id técnico (hash, UUID, txid) vai em atributo
+estruturado com lista de permissão (ADR-85), não em texto livre saneado: aqui ele pode virar
+`[cnpj]` ou `[telefone]`. Segredo, URL e IP ficam em `saneamento_estruturado.py` (limites e
+ordem das passadas no docstring dele); cartão usa `contracts.privacidade` (ADR-95, ADR-106).
+
+Ordem: normalização, segredo/URL/IP (`saneamento_estruturado`), as regras numéricas e de e-mail
+abaixo e, por último, `redigir_cartoes` para o que ainda tiver forma de cartão (por exemplo grupos
+separados por preenchimento hangul, que as regras numéricas não unem). Cartão comum já virou
+`[numero]` ou `[telefone]` antes, e isso não muda.
 
 Antes das regras, caracteres de formato (categoria Unicode `Cf`: espaço de largura zero, word
 joiner, BOM, marcas de direção) são removidos e traços tipográficos viram `-`; o texto devolvido sai
@@ -86,6 +92,14 @@ from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict
 
+from contracts.privacidade import achar_cartoes, redigir_cartoes
+from core.base.dominio.saneamento_estruturado import (
+    MARCA_IP,
+    MARCA_SEGREDO,
+    MARCA_URL,
+    mascarar_estruturado,
+)
+
 
 class TipoDado(Enum):
     """Tipo de dado pessoal achado; o valor é a marca que entra no texto."""
@@ -95,6 +109,11 @@ class TipoDado(Enum):
     CPF = "[cpf]"
     TELEFONE = "[telefone]"
     NUMERO_LONGO = "[numero]"
+    SEGREDO = MARCA_SEGREDO
+    IP = MARCA_IP
+    CARTAO = "[cartao]"
+    # Nome do tipo na contagem: a URL não ganha marca, só perde credencial, query e fragmento.
+    URL = MARCA_URL
 
 
 class TextoSaneado(BaseModel):
@@ -464,8 +483,9 @@ def _classificar(texto: str, achado: re.Match[str], limite: int) -> tuple[TipoDa
 
 
 def sanear_texto(texto: str) -> TextoSaneado:
-    """Troca e-mail, CNPJ, CPF e telefone por marcas e conta os achados por tipo."""
-    normalizado = _normalizar(texto)
+    """Troca dado pessoal e segredo por marcas, limpa URL e conta os achados por tipo."""
+    estruturado = mascarar_estruturado(_normalizar(texto))
+    normalizado = estruturado.texto
     total = len(normalizado)
     achados: list[_Achado] = []  # em ordem, sem sobreposição; o e-mail pode absorver os últimos
     busca = 0  # de onde procurar (anda além do último achado quando um candidato é rejeitado)
@@ -555,7 +575,43 @@ def sanear_texto(texto: str) -> TextoSaneado:
         posicao = item.fim
     partes.append(normalizado[posicao:])
     contagem = Counter(item.tipo for item in achados)
-    return TextoSaneado(texto="".join(partes), achados=dict(contagem))
+    montado = "".join(partes)
+    montado, cartoes = _redigir_cartoes(montado)
+    extras = {
+        TipoDado.SEGREDO: estruturado.segredos,
+        TipoDado.IP: estruturado.ips,
+        TipoDado.URL: estruturado.urls,
+        TipoDado.CARTAO: cartoes,
+    }
+    contagem.update({tipo: quantos for tipo, quantos in extras.items() if quantos})
+    return TextoSaneado(texto=montado, achados=dict(contagem))
+
+
+# Trecho em que um número de cartão pode estar: dígitos, espaço e os separadores ASCII que o
+# contrato junta (`-./_`), mais todo caractere fora do ASCII (o contrato também junta traços,
+# preenchimentos e marcas de formato Unicode). Qualquer outro caractere ASCII (letra, `:`, `,`, `[`)
+# separa o número, então o cartão nunca atravessa o limite do trecho.
+_TRECHO_DE_CARTAO = re.compile(r"[0-9\s\-./_\u0080-\U0010ffff]{13,}+")
+
+
+def _redigir_cartoes(texto: str) -> tuple[str, int]:
+    """`redigir_cartoes` do contrato só nos trechos com tamanho para ter um cartão (13 dígitos).
+
+    Resultado igual ao de aplicá-lo ao texto inteiro; o recorte evita pagar o custo do contrato por
+    grupo de dígitos em texto cheio de números curtos separados por `:` ou `,`.
+    """
+    achados = 0
+
+    def trocar(trecho: re.Match[str]) -> str:
+        nonlocal achados
+        bruto = trecho.group(0)
+        quantos = len(achar_cartoes(bruto))
+        if not quantos:
+            return bruto
+        achados += quantos
+        return redigir_cartoes(bruto, TipoDado.CARTAO.value)
+
+    return _TRECHO_DE_CARTAO.sub(trocar, texto), achados
 
 
 def _depois_do_ultimo_digito(texto: str, inicio: int, fim: int) -> int:
