@@ -52,7 +52,14 @@ class ChatwootClient:
 
     @staticmethod
     def _abrir_url(request: urllib.request.Request, timeout: float) -> RespostaHTTP:
-        return cast(RespostaHTTP, urllib.request.urlopen(request, timeout=timeout))
+        class SemRedirecionamento(urllib.request.HTTPRedirectHandler):
+            def redirect_request(
+                self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+            ) -> None:
+                return None
+
+        opener = urllib.request.build_opener(SemRedirecionamento())
+        return cast(RespostaHTTP, opener.open(request, timeout=timeout))
 
     def _request(self, method: str, path: str, payload: dict[str, object] | None = None) -> Any:
         body = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
