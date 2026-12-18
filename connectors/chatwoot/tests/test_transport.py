@@ -36,6 +36,8 @@ class ClientFake:
         }
         self.posts: list[tuple[str, str, str]] = []
         self.pages: list[dict[str, Any]] = []
+        self.page_error: Exception | None = None
+        self.page_requests: list[tuple[str, str | None]] = []
         self.post_error: Exception | None = None
         self.active_posts = 0
         self.max_active_posts = 0
@@ -68,6 +70,11 @@ class ClientFake:
     def listar_mensagens(
         self, conversation_id: str, *, before: str | None = None
     ) -> dict[str, Any]:
+        self.page_requests.append((conversation_id, before))
+        if self.page_error is not None:
+            error = self.page_error
+            self.page_error = None
+            raise error
         return self.pages.pop(0)
 
 
@@ -201,6 +208,52 @@ def test_reconciliacao_sem_cursor_terminal_fica_indeterminada() -> None:
     client.pages = [{"payload": [], "meta": {}}]
     result = connector.reconciliar(ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA))
     assert result == ResultadoDaReconciliacao.indeterminado()
+
+
+def test_falha_de_leitura_fica_indeterminada() -> None:
+    connector, client = transporte(marker=True)
+    client.page_error = ErroChatwoot(503)
+    result = connector.reconciliar(ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA))
+    assert result == ResultadoDaReconciliacao.indeterminado()
+    assert client.page_requests == [("4217", None)]
+
+
+@pytest.mark.parametrize(
+    "items",
+    [
+        lambda source_id: [
+            {"id": 17, "source_id": source_id},
+            {"id": 18, "source_id": source_id},
+        ],
+        lambda source_id: [{"id": 17, "source_id": "marcador-sobrescrito"}],
+    ],
+    ids=["marcador-duplicado", "marcador-sobrescrito"],
+)
+def test_marcador_duplicado_ou_sobrescrito_fica_indeterminado(items: Any) -> None:
+    connector, client = transporte(marker=True)
+    source_id = connector._source_id(envio())
+    client.pages = [{"payload": items(source_id), "meta": {"before": None}}]
+    result = connector.reconciliar(ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA))
+    assert result == ResultadoDaReconciliacao.indeterminado()
+
+
+def test_cursor_repetido_fica_indeterminado() -> None:
+    connector, client = transporte(marker=True)
+    client.pages = [
+        {"payload": [], "meta": {"before": "cursor-repetido"}},
+        {"payload": [], "meta": {"before": "cursor-repetido"}},
+    ]
+    result = connector.reconciliar(ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA))
+    assert result == ResultadoDaReconciliacao.indeterminado()
+    assert client.page_requests == [("4217", None), ("4217", "cursor-repetido")]
+
+
+def test_limite_de_paginas_fica_indeterminado() -> None:
+    connector, client = transporte(marker=True)
+    client.pages = [{"payload": [], "meta": {"before": f"cursor-{index}"}} for index in range(100)]
+    result = connector.reconciliar(ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA))
+    assert result == ResultadoDaReconciliacao.indeterminado()
+    assert len(client.page_requests) == 100
 
 
 def test_timeout_sem_visibilidade_comprovada_nao_reenvia() -> None:
