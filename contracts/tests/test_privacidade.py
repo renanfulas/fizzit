@@ -842,6 +842,74 @@ def test_telefone_aceita_espaco_de_compatibilidade_reduzido_por_nfkc() -> None:
     assert normalizar_telefone(telefone) == "55" + "11" + "900000000"
 
 
+SINAIS_DE_MAIS_DE_COMPATIBILIDADE = {
+    "sobrescrito": "\u207a",
+    "subscrito": "\u208a",
+    "alternativo hebraico": "\ufb29",
+    "pequeno": "\ufe62",
+    "largura completa": "\uff0b",
+}
+
+
+def test_lista_de_sinais_de_mais_cobre_tudo_que_nfkc_dobra_para_mais() -> None:
+    import sys
+    import unicodedata
+
+    dobram_para_mais = {
+        chr(ponto)
+        for ponto in range(sys.maxunicode + 1)
+        if chr(ponto) != "+" and "+" in unicodedata.normalize("NFKC", chr(ponto))
+    }
+    assert dobram_para_mais == set(SINAIS_DE_MAIS_DE_COMPATIBILIDADE.values())
+
+
+@pytest.mark.parametrize(
+    "sinal", SINAIS_DE_MAIS_DE_COMPATIBILIDADE.values(), ids=SINAIS_DE_MAIS_DE_COMPATIBILIDADE
+)
+@pytest.mark.parametrize("posicao", ["prefixo", "meio", "fim"])
+def test_sinal_de_mais_de_compatibilidade_e_recusado_sem_eco(sinal: str, posicao: str) -> None:
+    ascii_ = "1 212 555 " + "0100"
+    valor = {
+        "prefixo": sinal + ascii_,
+        "meio": "1 212 555" + sinal + "0100",
+        "fim": chr(43) + ascii_ + sinal,
+    }[posicao]
+    with pytest.raises(IdentificadorInvalido) as erro:
+        normalizar_telefone(valor)
+    assert valor not in str(erro.value)
+    assert valor not in repr(erro.value)
+    assert sinal not in str(erro.value)
+    assert erro.value.__cause__ is None
+    with pytest.raises(IdentificadorInvalido):
+        indice_cego(FinalidadeDoIndice.TELEFONE, valor, chave=b"k" * 32)
+
+
+def test_sinal_de_mais_ascii_continua_prefixo_internacional() -> None:
+    assert normalizar_telefone(chr(43) + "1 212 555 " + "0100") == "1" + "212" + "555" + "0100"
+
+
+@pytest.mark.parametrize(
+    "separador",
+    # Espaços que NFKC reduz a espaço ASCII e hífens que reduz a hífen ASCII.
+    ["\u00a0", "\u2009", "\u202f", "\u3000", "\ufe63", "\uff0d"],
+)
+def test_separadores_de_compatibilidade_continuam_aceitos(separador: str) -> None:
+    valor = chr(43) + "1" + separador + "212" + separador + "555" + separador + "0100"
+    assert normalizar_telefone(valor) == "1" + "212" + "555" + "0100"
+
+
+def test_parenteses_de_compatibilidade_continuam_aceitos() -> None:
+    valor = chr(43) + "55 \uff0811\uff09 9" + "0000\ufe630000"
+    assert normalizar_telefone(valor) == "55" + "11" + "900000000"
+
+
+def test_digitos_unicode_com_sinal_de_mais_ascii_continuam_aceitos() -> None:
+    largura_total = chr(43) + "１ ２１２ ５５５ " + "０１００"
+    arabe_indico = chr(43) + "١ ٢١٢ ٥٥٥ " + "٠١٠٠"
+    assert normalizar_telefone(largura_total) == "1" + "212" + "555" + "0100"
+    assert normalizar_telefone(arabe_indico) == "1" + "212" + "555" + "0100"
+
+
 def test_email_normaliza_caixa_e_espaco() -> None:
     assert normalizar_email("  Cliente.Teste@Example.COM ") == "cliente.teste@example.com"
 
