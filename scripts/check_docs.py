@@ -14,6 +14,8 @@ Verificações estáticas:
 2. Toda pasta com regras de equipe tem AGENTS.md.
 3. Toda ADR citada em qualquer .md existe em docs/decisoes.md, e as ADRs são sequenciais.
 4. Todo link relativo em .md aponta para um arquivo que existe.
+As verificações 3 e 4 não percorrem as worktrees locais de agentes (`.claude/worktrees/` e
+`.codex/worktrees/`, a partir da raiz): são cópias de outras branches, ignoradas pelo Git.
 
 Regra de PR (--pr):
 5. Se o PR muda código, ele também muda pelo menos um doc. Exceção: rótulo
@@ -46,6 +48,10 @@ PASTAS_DE_CODIGO = [
 PASTAS_COM_REGRAS = ["contracts", "core", "controle", "connectors", "packs", "learning"]
 IGNORADAS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".mypy_cache", ".ruff_cache",
              ".pytest_cache", "build", "dist"}
+# Worktrees locais de agentes (cópias de outras branches). Não fazem parte da árvore que o CI
+# verifica e podem citar ADR ou link que só existe na branch delas. A exclusão é pelo caminho
+# desde a raiz, não pelo nome `worktrees`: `.claude/agents/` e `.codex/LIDER.md` seguem verificados.
+WORKTREES_LOCAIS = ((".claude", "worktrees"), (".codex", "worktrees"))
 
 # Caminhos que contam como código numa PR, e caminhos que contam como documentação.
 CODIGO_PR = ("contracts/", "core/", "controle/", "bootstrap/", "cli/", "connectors/", "packs/",
@@ -319,11 +325,15 @@ def _tem_conflito(texto: str) -> bool:
 
 # ---------- verificações estáticas ----------
 
+def _ignorado(partes: tuple[str, ...]) -> bool:
+    """`partes` é o caminho relativo à raiz do repositório, quebrado em componentes."""
+    return bool(set(partes) & IGNORADAS) or any(
+        partes[: len(worktree)] == worktree for worktree in WORKTREES_LOCAIS
+    )
+
+
 def _arquivos_md() -> list[Path]:
-    return [
-        p for p in RAIZ.rglob("*.md")
-        if not (set(p.relative_to(RAIZ).parts) & IGNORADAS)
-    ]
+    return [p for p in RAIZ.rglob("*.md") if not _ignorado(p.relative_to(RAIZ).parts)]
 
 
 def verificar_mapa() -> list[str]:
