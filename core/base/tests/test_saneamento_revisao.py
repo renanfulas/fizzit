@@ -6,11 +6,13 @@ Dado sintético montado em partes (tests/test_sem_dados_sensiveis.py).
 from __future__ import annotations
 
 import random
+import re
 import time
 
 import pytest
 
 from contracts.examples import saneamento as casos
+from contracts.privacidade import contem_cartao
 from core.base.api import TipoDado, sanear_texto
 from core.base.tests import saneador_v1_congelado as anterior
 
@@ -124,7 +126,8 @@ GATILHOS = [
     "credencial=", "://", "https://", "http://a@", "https://a:b@", "www.", "WWW.", "?", "#",
     "@", "192.", "1.", "255.", "1.2.", "1.2.3.", "1.2.3.4", "::", ":", "a:", "::1", "1::",
     ":a:b:c:d:e:f:1", "ffff:", "::ffff:1.2.3.4", "%", "[", "]", "(", ")", "\\", '"', "'",
-    "4111", "4111 ", "1 ", "1\u3164", "11 99999-", "(11) ", "1:", "1,",
+    "4111", "4111 ", "1 ", "1\u3164", "4111\u2800", "1\u0301", "1\u20e3", "4111\ufe58", "1::",
+    "4111\u2800::", "11 99999-", "(11) ", "1:", "1,",
 ]  # fmt: skip
 
 
@@ -217,3 +220,138 @@ def test_aspa_escapada_no_valor_nao_deixa_resto(texto: str, esperado: str) -> No
     assert saneado.texto == esperado
     assert "abcdef" not in saneado.texto and "cd" not in saneado.texto.replace("{", "")
     assert sanear_texto(saneado.texto).texto == saneado.texto
+
+
+# --- R1: cartão que IP, segredo ou número vizinho cortariam --------------------------------------
+
+PAN = casos.CARTAO_DE_TESTE
+MARCAS = re.compile(r"\[[a-z]+\]")
+
+
+def _cartao_em_grupos(tamanho: int, separador: str) -> str:
+    return separador.join(PAN[i : i + tamanho] for i in range(0, len(PAN), tamanho))
+
+
+def _digitos_visiveis(texto: str) -> str:
+    return "".join(c for c in MARCAS.sub("", texto) if c.isdigit())
+
+
+def _cartao_vazou(entrada: str, pan: str, saida: str) -> bool:
+    visiveis = _digitos_visiveis(saida)
+    return any(pan[k : k + 8] in visiveis for k in range(len(pan) - 7))
+
+
+EXEMPLOS_DE_CARTAO_CORTADO = {
+    "braille e dois-pontos no fim": _cartao_em_grupos(4, "\u2800") + "::",
+    "combinante e ipv4 no fim": _cartao_em_grupos(2, "\u0301") + ".1.2.3",
+    "ipv6 no começo": "::" + _cartao_em_grupos(3, "\u2800"),
+    "numero colado no fim": _cartao_em_grupos(4, "\u2800") + "\u2800" + "9192.0.2.1",
+    "travessao pequeno": _cartao_em_grupos(4, "\ufe58") + "::",
+    "travessao duplo": "::" + _cartao_em_grupos(4, "\u2e3a") + "::1.2.3.4",
+    "keycap": _cartao_em_grupos(4, "\u20e3") + "::1",
+}
+
+
+@pytest.mark.parametrize(
+    "entrada", EXEMPLOS_DE_CARTAO_CORTADO.values(), ids=EXEMPLOS_DE_CARTAO_CORTADO
+)
+def test_cartao_que_ip_ou_numero_cortariam_sai_inteiro(entrada: str) -> None:
+    assert contem_cartao(entrada)
+
+    saneado = sanear_texto(entrada)
+
+    assert not _cartao_vazou(entrada, PAN, saneado.texto), saneado.texto
+    assert TipoDado.CARTAO in saneado.achados
+    assert sanear_texto(saneado.texto).texto == saneado.texto
+
+
+def test_cartao_sem_vizinho_continua_so_cartao() -> None:
+    assert sanear_texto(_cartao_em_grupos(4, "\u2800")).texto == "[cartao]"
+
+
+def test_cartao_que_as_regras_numericas_ja_escondiam_continua_como_numero() -> None:
+    saneado = sanear_texto(casos.CARTAO_AGRUPADO + "::")
+
+    assert saneado.texto.startswith("[numero]")
+    assert TipoDado.CARTAO not in saneado.achados
+
+
+def _luhn(prefixo: str) -> str:
+    for digito in "0123456789":
+        s = prefixo + digito
+        invertido = s[::-1]
+        soma = sum(int(c) for c in invertido[0::2]) + sum(
+            (2 * int(c)) // 10 + (2 * int(c)) % 10 for c in invertido[1::2]
+        )
+        if soma % 10 == 0:
+            return s
+    raise AssertionError(prefixo)  # pragma: no cover
+
+
+SEPARADORES_DE_CARTAO = [
+    " ",
+    "-",
+    ".",
+    "\u3164",
+    "\u2800",
+    "\u0301",
+    "\ufe58",
+    "\u00a0",
+    "/",
+    "_",
+    "\u20e3",
+]
+VIZINHOS_DE_CARTAO = [
+    "::", "::1", ":", "1.2.3", "192.0.2.1", ".1.2.3", "token=", 'senha="', "Authorization: Token ",
+    "https://h.example.com/?", "www.", "a", "@", "x::ffff:", "[", "]", "eyJ", '\\"', "",
+]  # fmt: skip
+
+
+def test_fuzz_de_cartao_com_vizinhos_nunca_deixa_oito_digitos_visiveis() -> None:
+    gerador = random.Random(5)
+    com_cartao = 0
+    for _ in range(30_000):
+        pan = _luhn("4" + "".join(gerador.choice("0123456789") for _ in range(14)))
+        tamanho = gerador.choice([1, 2, 3, 4, 5, 6])
+        corpo = gerador.choice(SEPARADORES_DE_CARTAO).join(
+            pan[i : i + tamanho] for i in range(0, 16, tamanho)
+        )
+        entrada = (
+            gerador.choice(VIZINHOS_DE_CARTAO)
+            + gerador.choice(VIZINHOS_DE_CARTAO)
+            + corpo
+            + gerador.choice(VIZINHOS_DE_CARTAO)
+            + gerador.choice(VIZINHOS_DE_CARTAO)
+        )
+        if not contem_cartao(entrada):
+            continue
+        com_cartao += 1
+        saida = sanear_texto(entrada).texto
+        assert not _cartao_vazou(entrada, pan, saida), (entrada, saida)
+    assert com_cartao > 15_000
+
+
+# --- R2: IPv4 dentro de IPv6 com letra colada antes -----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("texto", "esperado"),
+    [
+        ("addr::ffff:192.0.2.1", "addr::ffff:[ip]"),
+        ("host::ffff:192.0.2.1", "host::ffff:[ip]"),
+        ("x::ffff:192.0.2.1", "x::ffff:[ip]"),
+        ("zab::192.0.2.1", "zab::[ip]"),
+        ("_::ffff:192.0.2.1", "_::ffff:[ip]"),
+        ("::ffff:192.0.2.1", "[ip]"),
+        ("fe80::1:192.0.2.1", "[ip]"),
+        ("2001:db8::192.0.2.1", "[ip]"),
+        ("[::ffff:192.0.2.1]:443", "[[ip]]:443"),
+        ("host:192.0.2.1", "host:[ip]"),
+        ("1:2:3:4:5:6:7:8:9:192.0.2.1", "1:2:3:4:5:6:7:8:9:[ip]"),
+    ],
+)
+def test_ipv4_dentro_de_ipv6_sempre_sai_mascarado(texto: str, esperado: str) -> None:
+    saneado = sanear_texto(texto)
+
+    assert saneado.texto == esperado
+    assert "192.0.2.1" not in saneado.texto

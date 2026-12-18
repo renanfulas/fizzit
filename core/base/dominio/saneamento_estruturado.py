@@ -200,6 +200,7 @@ def _mascarar_segredos(texto: str) -> tuple[str, int]:
 # --- IP ------------------------------------------------------------------------------------------
 
 _TRECHO_IPV6 = re.compile(r"[0-9A-Fa-f:.]{3,}+")
+_DO_TRECHO_IPV6 = frozenset("0123456789abcdefABCDEF:.")
 _HEXADECIMAL = frozenset("0123456789abcdefABCDEF")
 _TAMANHO_MAXIMO_IPV6 = 45
 _OCTETO = r"(?:25[0-5]|2[0-4]\d|[01]?\d?\d)"
@@ -210,6 +211,38 @@ def _palavra(caractere: str) -> bool:
     return caractere.isalnum() or caractere == "_"
 
 
+def _nucleo_ipv6(texto: str, inicio: int, fim: int) -> tuple[int, int] | None:
+    """Limites do IP v6 dentro do trecho `[inicio, fim)` de hexadecimais, `:` e `.`, ou `None`.
+
+    Tira o ponto final e o `:` solto das pontas, exige dois `:`, ao menos um hexadecimal, tamanho de
+    IP, vizinhos que não sejam de palavra (`std::fmt` e `ip2001:db8::1` não são IP) e a aprovação do
+    `ipaddress`. `mascarar_ipv6` e a cessão do IPv4 embutido usam esta mesma regra: o IPv4 só
+    deixa de ser mascarado quando o IP v6 que o contém de fato será.
+    """
+    trecho = texto[inicio:fim]
+    if trecho.count(":") < 2:
+        return None
+    ini, fi = 0, len(trecho)
+    while fi > ini and trecho[fi - 1] == ".":
+        fi -= 1
+    if trecho.startswith(":") and not trecho.startswith("::"):
+        ini += 1
+    if fi > ini and trecho[fi - 1] == ":" and not trecho[ini:fi].endswith("::"):
+        fi -= 1
+    nucleo = trecho[ini:fi]
+    if not 3 <= len(nucleo) <= _TAMANHO_MAXIMO_IPV6 or _HEXADECIMAL.isdisjoint(nucleo):
+        return None
+    antes = _vizinho(texto, inicio + ini - 1)
+    depois = _vizinho(texto, inicio + fi)
+    if _palavra(antes) or _palavra(depois):
+        return None
+    try:
+        ipaddress.IPv6Address(nucleo)
+    except ValueError:
+        return None
+    return inicio + ini, inicio + fi
+
+
 def _mascarar_ipv6(texto: str) -> tuple[str, int]:
     if texto.count(":") < 2:
         return texto, 0
@@ -217,29 +250,13 @@ def _mascarar_ipv6(texto: str) -> tuple[str, int]:
 
     def trocar(achado: re.Match[str]) -> str:
         nonlocal achados
-        trecho = achado.group(0)
-        if trecho.count(":") < 2:
-            return trecho
-        inicio, fim = 0, len(trecho)
-        while fim > inicio and trecho[fim - 1] == ".":
-            fim -= 1
-        if trecho.startswith(":") and not trecho.startswith("::"):
-            inicio += 1
-        if fim > inicio and trecho[fim - 1] == ":" and not trecho[inicio:fim].endswith("::"):
-            fim -= 1
-        nucleo = trecho[inicio:fim]
-        if not 3 <= len(nucleo) <= _TAMANHO_MAXIMO_IPV6 or _HEXADECIMAL.isdisjoint(nucleo):
-            return trecho
-        antes = trecho[inicio - 1] if inicio else _vizinho(achado.string, achado.start() - 1)
-        depois = trecho[fim] if fim < len(trecho) else _vizinho(achado.string, achado.end())
-        if _palavra(antes) or _palavra(depois):
-            return trecho
-        try:
-            ipaddress.IPv6Address(nucleo)
-        except ValueError:
-            return trecho
+        limites = _nucleo_ipv6(achado.string, achado.start(), achado.end())
+        if limites is None:
+            return achado.group(0)
         achados += 1
-        return trecho[:inicio] + MARCA_IP + trecho[fim:]
+        base = achado.start()
+        bruto = achado.group(0)
+        return bruto[: limites[0] - base] + MARCA_IP + bruto[limites[1] - base :]
 
     return _TRECHO_IPV6.sub(trocar, texto), achados
 
@@ -248,24 +265,18 @@ def _vizinho(texto: str, posicao: int) -> str:
     return texto[posicao] if 0 <= posicao < len(texto) else " "
 
 
-_PREFIXO_IPV6 = re.compile(r"[0-9A-Fa-f:]{2,}+$")
-
-
-def _parte_de_ipv6(texto: str, inicio: int, ipv4: str) -> bool:
-    """O IP v4 que começa em `inicio` fecha um IP v6 com IPv4 embutido (`::ffff:192.0.2.1`)."""
+def _parte_de_ipv6(texto: str, inicio: int, fim: int) -> bool:
+    """O IP v4 em `[inicio, fim)` está dentro de um IP v6 que `mascarar_ipv6` vai mascarar."""
     if inicio == 0 or texto[inicio - 1] != ":":
         return False
-    prefixo = _PREFIXO_IPV6.search(texto[max(0, inicio - _TAMANHO_MAXIMO_IPV6) : inicio])
-    if prefixo is None:
-        return False
-    candidato = prefixo.group(0)
-    if candidato.startswith(":") and not candidato.startswith("::"):
-        candidato = candidato[1:]
-    try:
-        ipaddress.IPv6Address(candidato + ipv4)
-    except ValueError:
-        return False
-    return True
+    de = inicio
+    while de > 0 and inicio - de <= _TAMANHO_MAXIMO_IPV6 and texto[de - 1] in _DO_TRECHO_IPV6:
+        de -= 1
+    ate = fim
+    while ate < len(texto) and ate - fim <= _TAMANHO_MAXIMO_IPV6 and texto[ate] in _DO_TRECHO_IPV6:
+        ate += 1
+    limites = _nucleo_ipv6(texto, de, ate)
+    return limites is not None and limites[0] <= inicio and fim <= limites[1]
 
 
 def _mascarar_ipv4(texto: str) -> tuple[str, int]:
@@ -275,7 +286,7 @@ def _mascarar_ipv4(texto: str) -> tuple[str, int]:
 
     def trocar(achado: re.Match[str]) -> str:
         nonlocal achados
-        if _parte_de_ipv6(achado.string, achado.start(), achado.group(0)):
+        if _parte_de_ipv6(achado.string, achado.start(), achado.end()):
             return achado.group(0)  # o IP v6 inteiro sai em `mascarar_ipv6`
         achados += 1
         return MARCA_IP

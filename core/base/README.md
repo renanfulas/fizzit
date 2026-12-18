@@ -112,14 +112,25 @@ e a ADR-106 não manda ligá-lo antes de haver um ponto assim.
 | `SEGREDO` | `[segredo]` | Chave privada PEM; token de fornecedor (`ghp_`, `AKIA`, `xox`, `sk-`, `EAA`, `APP_USR-`, `AIza`, `sk_live_`, JWT `eyJ`); `Bearer <token>`; valor de `senha`, `password`, `secret`, `token`, `api_key`, `authorization`, `credencial` com `:` ou `=` (só o valor, a chave fica; com aspas, até a aspa igual) |
 | `IP` | `[ip]` | IP v4 (quatro octetos de 0 a 255, zero à esquerda aceito) e v6 (formas comprimida, completa e com IPv4 embutido), só entre fronteiras de palavra |
 | `URL` | nenhuma | A URL (`esquema://...` ou `www....`) perde a credencial (`usuario:senha@`), a query e o fragmento; endereço e caminho ficam e o tipo só entra na contagem. Dado no endereço ou no caminho segue pelas outras regras |
-| `CARTAO` | `[cartao]` | `redigir_cartoes` do contrato (ADR-95) no que sobrou com forma de cartão, por exemplo grupos separados por preenchimento hangul; cartão comum já virou `[numero]` ou `[telefone]` antes |
+| `CARTAO` | `[cartao]` | `achar_cartoes` do contrato (ADR-95) no que as regras numéricas não uniriam ou cortariam, por exemplo grupos separados por preenchimento hangul; cartão comum segue como `[numero]` ou `[telefone]` |
 
-Ordem: normalização, segredo/URL/IP v4 (`dominio/saneamento_estruturado.py`, passadas lineares sem
-retrocesso), as regras numéricas e de e-mail, o IP v6 e, por último, o cartão do contrato só nos
-trechos com tamanho de cartão. O IP v6 vem depois das regras numéricas porque `...0000::` é um IPv6
-válido e, antes delas, cortaria um telefone (um número seguido de `::`) deixando sete dígitos crus (revisão
-de segurança do #115). Como uma marca numérica pode expor um IP, a rodada se repete enquanto o texto
-mudar (até quatro): o resultado é idempotente e a contagem soma as rodadas.
+Ordem de cada rodada: (1) normalização, uma vez; (2) cartão que as outras regras cortariam,
+(3) segredo, URL e IP v4 (`dominio/saneamento_estruturado.py`, passadas lineares sem retrocesso),
+(4) as regras numéricas e de e-mail, (5) IP v6.
+
+- **Cartão primeiro (2):** `achar_cartoes` do contrato, só nos trechos com 13 dígitos ou mais. Cartão
+  que as regras numéricas já esconderiam inteiro como um só número continua `[numero]`, `[telefone]`
+  (e CPF ou CNPJ com forma de cartão continua `[cpf]`/`[cnpj]`), como no saneador anterior. Cartão
+  com separador que elas não unem (preenchimento hangul, braille em branco, combinante, traço
+  Unicode) ou que um IP, um segredo ou um número vizinho cortaria sai como `[cartao]`, junto da cadeia
+  de dígitos colada a ele, antes de qualquer outra regra: sem isso um `::` no fim comia o último grupo
+  e deixava doze dígitos legíveis (revisão de segurança do #115).
+- **IP v6 por último (5):** `...0000::` é IPv6 válido e, antes das regras numéricas, cortaria um
+  telefone deixando sete dígitos crus. O IP v4 dentro de um IP v6 (`::ffff:192.0.2.1`) só cede ao
+  passe de v6 quando ele de fato o mascara (mesma fronteira de palavra); com letra colada antes
+  (`addr::ffff:192.0.2.1`) o v4 sai `[ip]` e o prefixo fica.
+- Como uma marca pode expor um IP ou um cartão, a rodada se repete enquanto o texto mudar (até
+  quatro): o resultado é idempotente e a contagem soma as rodadas.
 
 **Limites do escopo novo (de propósito, para não mascarar mais que o necessário):**
 
@@ -156,11 +167,15 @@ saneador anterior):
 | Número com milhar em quatro grupos (`1.000.000.000`), já mascarado como telefone antes | 0,5% (vira `[ip]` em vez de `[telefone]`, quando os quatro grupos fecham em 255) |
 
 Custo: cada gatilho ou prefixo das regras novas, repetido sem o resto (`eyJ`, `sk-`, `senha="`,
-`authorization: Token `, `://`, `::`, `1.`, e as variações com letra antes, depois e espaço), em
-200 mil caracteres, termina abaixo de 1 s (`tests/test_saneamento_revisao.py`). A varredura da revisão
-mediu no máximo 0,55 s por família (a entrada de 200 mil letras sozinha custa 0,3 s); o pior caso é
-`1` mais preenchimento hangul repetido, 0,83 s, por conta do contrato de cartão. O JWT sem
-`lookbehind` levava 2,6 s a 100 mil caracteres e 13 s a 200 mil, e foi corrigido.
+`authorization: Token `, `://`, `::`, `1.`, `4111` com braille, e as variações com letra antes, depois,
+espaço e `1`), em 200 mil caracteres, termina abaixo de 1 s (`tests/test_saneamento_revisao.py`). A
+varredura da revisão mediu, por família, no máximo: token e JWT 0,55 s, `authorization` 0,66 s,
+`chave=valor` 0,53 s, URL 0,63 s, IP v6 0,56 s, IP v4 cedido ao v6 0,79 s, cartão com número
+comum ou vizinho 0,52 s e cartão com preenchimento hangul 0,85 s (`1` e U+3164 repetidos, custo do
+contrato `achar_cartoes`, cerca de 9 microssegundos por grupo); a entrada de 200 mil letras sozinha
+custa 0,3 s. O JWT sem `lookbehind` levava 2,6 s a 100 mil caracteres e 13 s a 200 mil, e foi
+corrigido. O contrato de cartão só é consultado nos trechos que as regras numéricas não cobrem
+inteiros.
 
 Os casos de dado pessoal comuns a este saneador e ao do cassete HTTP da equipe Codex ficam em
 `contracts/examples/saneamento.py` (`CASOS` e `INTACTOS`): para cada caso, o que não pode sobreviver
