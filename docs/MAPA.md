@@ -42,8 +42,9 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   entrada durável, worker por conversa e controle bot/humano (C0.6, com a ADR-100), observabilidade
   mínima com OpenTelemetry (C0.7a) e a fatia do projeto base, divisor de texto e saneamento (C0.1b).
 - Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato com cassete HTTP (X0.3,
-  X0.3a; a implementação da X0.3b também está integrada), levantamento de canais (X0.5) e início
-  da implementação do transporte Chatwoot (X0.4, issue #141; ainda sem PR).
+  X0.3a; a implementação da X0.3b também está integrada), levantamento de canais (X0.5) e
+  implementação parcial do transporte Chatwoot (X0.4, #141; sem PR enquanto o fake completo de
+  `ChannelTransport` aguarda #144).
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **O que ainda não existe:** nada está ligado no `bootstrap/`, e a primeira conversa ponta a ponta
@@ -56,8 +57,10 @@ Antes de ligar a entrada no `bootstrap/` fecham os gates técnicos #46, #64, #69
 a C0.15 esperam a sandbox (P0.2); a C0.15 também espera a aprovação de Tech Provider, porque o número
 da loja piloto entra por coexistência (ADR-107). As decisões da D3 estão nas ADR-101 a ADR-106.
 A C0.7b, a C0.11 e a C0.12 estão concluídas. A X0.4 está liberada no semáforo e em implementação
-(#141), usando o contrato da ADR-108 (a reconciliação lê pela conversa do envio); a prova em sandbox
-de que o marcador sobrevive ao envio continua dependente da P0.2, e a decisão R5 segue na #143. A C0.8 está parcial:
+(#141, branch Codex local); a lista de casos comuns do fake, que não propaga `Envio.conversa`, aguarda
+a equipe Claude na #144. A outbox tem teste Postgres de serialização por destinatário (ADR-79); a
+prova em sandbox de que o marcador sobrevive ao envio continua dependente da P0.2, e a decisão R5
+segue na #143. A C0.8 está parcial:
 código, testes e runbook do restore entregues, e RPO, RTO e ensaio de PITR esperam a instância gerenciada
 da ADR-101.
 

@@ -72,3 +72,23 @@ def test_http_error_fecha_resposta_e_nao_vaza_corpo() -> None:
         client._request("GET", "/x")
     assert error.closed
     assert "secret body" not in str(captured.value)
+
+
+def test_paginacao_usa_id_inteiro_no_parametro_before() -> None:
+    response = Response(200, b'{"payload":[]}')
+    captured: list[urllib.request.Request] = []
+
+    def abrir(request: urllib.request.Request, timeout: float) -> Response:
+        captured.append(request)
+        return response
+
+    client = ChatwootClient("http://localhost", "1", "token", abrir=abrir)
+    client.listar_mensagens("4217", before=17)
+    assert captured[0].full_url.endswith("/messages?before=17")
+
+
+@pytest.mark.parametrize("cursor", [0, -1, True, "17"])
+def test_cursor_before_invalido_e_recusado(cursor: object) -> None:
+    client = ChatwootClient("http://localhost", "1", "token", abrir=lambda *_: Response(200, b"{}"))
+    with pytest.raises(ValueError):
+        client.listar_mensagens("4217", before=cursor)  # type: ignore[arg-type]

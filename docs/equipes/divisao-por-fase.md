@@ -246,8 +246,10 @@ ela depende da X0.4 (conector do Chatwoot, equipe Codex), da P0.2 e dos gates ab
 - **Contrato do #125 (X0.4) decidido na ADR-108:** a reconciliação do Chatwoot lê pela conversa do
   envio (`conversa` opcional em `Envio` e `ConsultaDeReconciliacao`, `ConversaNoCanal`), sem busca
   global; sem a conversa a leitura é `indeterminado`. O PR #139 integrou o contrato em `e345088`;
-  a X0.4 segue liberada e a implementação do conector começou na issue #141. A prova em sandbox de
-  que o marcador sobrevive ao envio depende da P0.2. A R5 e a validação N4 continuam na issue #143.
+  a X0.4 segue liberada e a implementação parcial está na branch local da issue #141. O fake comum
+  ainda não propaga `Envio.conversa`; a equipe Claude acompanha isso na #144. A outbox tem teste
+  PostgreSQL de serialização por destinatário (ADR-79). A prova em sandbox do marcador depende da
+  P0.2. A R5 e a validação N4 continuam na issue #143.
   O `bootstrap/` (C0.9) fornecerá a conversa do turno ao envio e à consulta.
 - **Pendências de contrato e produto:** finalidade `ID_EVENTO` em `contracts.privacidade`, downloader de
   mídia, aguardando humano (ADR-66) e o aval de quem orienta para 100 ms e 256 KiB do contrato do

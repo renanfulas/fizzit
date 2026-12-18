@@ -7,7 +7,7 @@ import hmac
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from contracts.canal import (
     CODIGO_CONVERSA_DE_OUTRO_CONTATO,
@@ -78,6 +78,11 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
     def descrever(self) -> DescricaoDoCanal:
         return self._descricao
 
+    def invalidar_cache(self) -> None:
+        """Descarta conferências positivas e negativas, por exemplo após restaurar o Chatwoot."""
+        with self._lock_guard:
+            self._cache.clear()
+
     def _lock_destinatario(self, ident: str) -> threading.Lock:
         with self._lock_guard:
             return self._locks.setdefault(ident, threading.Lock())
@@ -105,7 +110,8 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
             raise CanalDivergente("conversa ou destinatário de outro canal")
         key = (conversa.id, envio.destinatario.id_no_canal)
         now = datetime.now(UTC).timestamp()
-        cached = self._cache.get(key)
+        with self._lock_guard:
+            cached = self._cache.get(key)
         if cached and now - cached[0] < self._cache_segundos:
             if not cached[2]:
                 raise RecusadoPeloProvedor(CODIGO_CONVERSA_INEXISTENTE, definitivo=True)
@@ -114,7 +120,8 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
             data = self.client.obter_conversa(conversa.id)
         except ErroChatwoot as exc:
             if exc.status == 404:
-                self._cache[key] = (now, False, "")
+                with self._lock_guard:
+                    self._cache[key] = (now, False, "")
                 raise RecusadoPeloProvedor(CODIGO_CONVERSA_INEXISTENTE, definitivo=True) from None
             raise RecusadoPeloProvedor("conferencia-indisponivel", definitivo=False) from None
         if not isinstance(data, dict):
@@ -130,7 +137,8 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
             raise RecusadoPeloProvedor("conferencia-indeterminada", definitivo=False)
         if contact_id != envio.destinatario.id_no_canal or inbox_id != expected_inbox:
             raise RecusadoPeloProvedor(CODIGO_CONVERSA_DE_OUTRO_CONTATO, definitivo=True)
-        self._cache[key] = (now, True, contact_id)
+        with self._lock_guard:
+            self._cache[key] = (now, True, contact_id)
 
     def enviar(self, envio: Envio) -> Recibo:
         if envio.destinatario.canal != self._descricao.canal:
@@ -202,35 +210,41 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         if consulta.conversa.canal != self._descricao.canal:
             return ResultadoDaReconciliacao.indeterminado()
         try:
-            cursor: str | None = None
-            seen: set[str] = set()
+            if not self._conversa_na_inbox_configurada(consulta.conversa.id):
+                return ResultadoDaReconciliacao.indeterminado()
+            cursor: int | None = None
+            seen: set[int] = set()
             found: list[str] = []
+            pages: list[tuple[int | None, tuple[tuple[int, str | None], ...]]] = []
             for _ in range(100):
                 page = self.client.listar_mensagens(consulta.conversa.id, before=cursor)
-                payload = page.get("payload")
-                if not isinstance(payload, list):
+                parsed = self._parsear_pagina(page, cursor)
+                if parsed is None:
                     return ResultadoDaReconciliacao.indeterminado()
+                payload, fingerprint = parsed
+                pages.append((cursor, fingerprint))
                 for item in payload:
-                    if not isinstance(item, dict):
-                        return ResultadoDaReconciliacao.indeterminado()
                     if item.get("source_id") == self._source_id_from_key(consulta):
-                        msgid = item.get("id")
-                        if not isinstance(msgid, (str, int)) or isinstance(msgid, bool):
-                            return ResultadoDaReconciliacao.indeterminado()
-                        found.append(str(msgid))
-                meta = page.get("meta")
-                if not isinstance(meta, dict) or "before" not in meta:
-                    return ResultadoDaReconciliacao.indeterminado()
-                next_cursor = meta.get("before")
-                if next_cursor is None or next_cursor == "":
+                        found.append(str(item["id"]))
+                if not payload or len(payload) < 20:
                     break
-                if not isinstance(next_cursor, (str, int)) or isinstance(next_cursor, bool):
+                next_cursor = min(item["id"] for item in payload)
+                if next_cursor in seen:
                     return ResultadoDaReconciliacao.indeterminado()
-                cursor = str(next_cursor)
-                if cursor in seen:
-                    return ResultadoDaReconciliacao.indeterminado()
-                seen.add(cursor)
+                seen.add(next_cursor)
+                cursor = next_cursor
             else:
+                return ResultadoDaReconciliacao.indeterminado()
+
+            # Chatwoot não oferece snapshot de leitura. Releia cada página pelos mesmos IDs e
+            # aceite somente se a sequência observada permanecer igual; qualquer movimento falha
+            # fechado. Isto detecta mudanças observáveis, sem alegar consistência transacional.
+            for page_cursor, original in pages:
+                repeated = self.client.listar_mensagens(consulta.conversa.id, before=page_cursor)
+                parsed = self._parsear_pagina(repeated, page_cursor)
+                if parsed is None or parsed[1] != original:
+                    return ResultadoDaReconciliacao.indeterminado()
+            if not self._conversa_na_inbox_configurada(consulta.conversa.id):
                 return ResultadoDaReconciliacao.indeterminado()
             if len(found) != 1:
                 return ResultadoDaReconciliacao.indeterminado()
@@ -251,6 +265,36 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         except Exception:
             return ResultadoDaReconciliacao.indeterminado()
 
+    def _conversa_na_inbox_configurada(self, conversation_id: str) -> bool:
+        data = self.client.obter_conversa(conversation_id)
+        return isinstance(data, dict) and str(data.get("inbox_id", "")) == self._inbox_id
+
+    @staticmethod
+    def _parsear_pagina(
+        page: dict[str, Any], cursor: int | None
+    ) -> tuple[list[dict[str, Any]], tuple[tuple[int, str | None], ...]] | None:
+        payload = page.get("payload")
+        if not isinstance(payload, list) or len(payload) > 20:
+            return None
+        fingerprint: list[tuple[int, str | None]] = []
+        ids: set[int] = set()
+        for item in payload:
+            if not isinstance(item, dict):
+                return None
+            message_id = item.get("id")
+            source_id = item.get("source_id")
+            if (
+                type(message_id) is not int
+                or message_id <= 0
+                or (cursor is not None and message_id >= cursor)
+                or message_id in ids
+                or (source_id is not None and not isinstance(source_id, str))
+            ):
+                return None
+            ids.add(message_id)
+            fingerprint.append((message_id, source_id))
+        return payload, tuple(fingerprint)
+
     def _source_id_from_key(self, consulta: ConsultaDeReconciliacao) -> str:
         digest = hmac.new(
             self._hmac_key, str(consulta.chave_idempotencia).encode(), hashlib.sha256
@@ -258,6 +302,12 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         return "fz-" + digest[:40]
 
     def casos_de_contrato(self) -> list[Any]:
+        def duplicar_mensagem(impl: Any, envio: Envio) -> None:
+            conversa = envio.conversa
+            if conversa is None:
+                raise ValueError("caso de contrato exige Envio.conversa")
+            cast(Any, impl.client).duplicar_mensagem(conversa.id, impl._source_id(envio))
+
         return casos_canal(
             relogio=self._relogio,
             conversa="conversa-ficticia-0001",
@@ -268,9 +318,14 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
             ),
         ) + casos_reconciliacao(
             conversa="conversa-ficticia-0001",
-            provocar_falha_de_leitura=lambda impl: None,
-            provocar_duplicata=lambda impl, envio: None,
-            provocar_marcador_sobrescrito=lambda impl, id_externo: None,
-            provocar_nova_conversa=lambda impl: "conversa-ficticia-0002",
+            relogio=self._relogio,
+            provocar_falha_de_leitura=lambda impl: cast(
+                Any, impl.client
+            ).programar_falha_de_leitura(),
+            provocar_duplicata=duplicar_mensagem,
+            provocar_marcador_sobrescrito=lambda impl, id_externo: cast(
+                Any, impl.client
+            ).sobrescrever_marcador(str(id_externo)),
+            provocar_nova_conversa=lambda impl: cast(Any, impl.client).abrir_conversa(),
             conversas_de_outra_inbox=("conversa-alheia-0001",),
         )
