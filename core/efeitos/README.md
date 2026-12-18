@@ -76,8 +76,10 @@ resolve as chaves antes e entrega um mapa em memória.
    despachante pode ler e reenviar. `ENVIAR` chama `provedor.executar`; `RECONCILIAR` só `provedor.reconciliar`.
    `EfeitoRecusado` vira recusa (definitiva ou transitória); qualquer outra exceção e resposta sem
    id utilizável viram resultado desconhecido; leitura que falha é indeterminada. Só o tipo conta:
-   a mensagem da exceção é descartada. Span `efeitos.executar` com módulo, etapa, operação, id da
-   operação, conta e resultado.
+   a mensagem da exceção é descartada. Sem vaga no pool de chamadas (teto da conta ou global),
+   nada é chamado: `NAO_TENTADO` com alerta `pool_esgotado` (ver "Pool de chamadas" em "Limites e
+   pendências").
+   Span `efeitos.executar` com módulo, etapa, operação, id da operação, conta e resultado.
 3. **Conclusão**: só vale para a tentativa vigente (id de tentativa na linha); conclusão tardia de
    despachante que caiu é ignorada.
 
@@ -92,6 +94,8 @@ resolve as chaves antes e entrega um mapa em memória.
 | Tentativa sem efeito número `maximo_de_recusas` (padrão 10), ou depois de `prazo_de_recusas` desde a primeira; contam a recusa transitória e a leitura `NAO_EFETIVADO` que devolveria a operação a pendente | `escalada`, motivo `recusas_esgotadas`; a fila segue | `recusas_esgotadas` |
 | Tempo esgotado ou exceção | `desconhecida`, prazo `relogio() + prazo_de_reconciliacao`, leitura depois de `espera`, carência até `relogio() + carencia` | `resultado_desconhecido` |
 | Leitura `NAO_EFETIVADO` antes da carência (envio vencido ou tempo esgotado) | segue `desconhecida`, como indeterminada | — |
+| Leitura `NAO_EFETIVADO` com a chamada de envio abandonada ainda viva (mesmo processo, issue #132) | segue `desconhecida`, como indeterminada, até a chamada terminar; no prazo de reconciliação escala | `prazo_de_reconciliacao`, se escalar |
+| Sem vaga no pool de chamadas, no envio ou na leitura (issue #133) | volta como estava (`pendente` ou `desconhecida`, prazo de reconciliação intacto) e tenta de novo depois da `espera`; nada foi chamado, então repete direto, sem ler antes | `pool_esgotado` (da conta) |
 | Leitura `NAO_EFETIVADO` depois da carência | `pendente`; reenvia com a mesma chave depois de conferir de novo; conta no teto acima | — |
 | Leitura `INDETERMINADO` | segue `desconhecida`; lê de novo depois de `espera` | — |
 
@@ -102,8 +106,8 @@ admissão e envio, não a exibição ao cliente (ADR-79).
 
 ## Alertas duráveis (issue #63)
 
-Toda transição que alerta (tabela acima, mais `precondicao_invalida`, `conferente_indisponivel` e
-`chave_indisponivel`) grava o alerta em `core.efeitos_alerta` **na mesma transação**, sem chamar o
+Toda transição que alerta (tabela acima, mais `precondicao_invalida`, `conferente_indisponivel`,
+`chave_indisponivel` e `pool_esgotado`) grava o alerta em `core.efeitos_alerta` **na mesma transação**, sem chamar o
 coletor. Desfeita a transação, o alerta some com a transição; confirmada, ele sobrevive ao coletor
 fora do ar e fica em `listar_alertas_pendentes(tx)`. Depois do commit, o worker entrega em três
 passos, como o despacho (ADR-89):
@@ -120,10 +124,10 @@ passos, como o despacho (ADR-89):
 
 Entrega pelo menos uma vez: worker que cai entre a reserva e a confirmação deixa o alerta reservado
 até `entrega_ate`; depois ele é reentregue com o mesmo `Alerta.id` (UUIDv7), que é a chave de
-idempotência do coletor. Alerta da conta sem operação (`chave_indisponivel`) não se repete enquanto
-o anterior não for entregue (índice único parcial) nem durante a janela de silêncio depois da
-entrega (`LimitesDoDespacho.silencio_da_conta`, padrão 15 min; `None` desliga): a chave fora do ar
-não grava uma linha por volta. O alerta só leva conta, módulo, motivo, id da
+idempotência do coletor. Alerta da conta sem operação (`chave_indisponivel` e `pool_esgotado`) não
+se repete enquanto o anterior não for entregue (índice único parcial) nem durante a janela de
+silêncio depois da entrega (`LimitesDoDespacho.silencio_da_conta`, padrão 15 min; `None` desliga):
+a chave fora do ar ou o pool cheio não gravam uma linha por volta. O alerta só leva conta, módulo, motivo, id da
 operação, ação e classe; nunca carga, `id_externo`, telefone nem mensagem de erro.
 
 **Para outros módulos (reuso pelo `bootstrap/`):** a `api` expõe o mesmo padrão sem o despachante:
@@ -307,11 +311,43 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
 - **Tempo-limite de toda chamada ao provedor (C0.7b, ADR-06):** `executar` e `reconciliar` rodam
   com `min(LimitesDoDespacho.tempo_limite, em_voo / 2)` (padrão 20 s). Estourou: envio vira
   `DESCONHECIDO` e leitura `INDETERMINADO`, sem nova tentativa no turno (reconcilia com a mesma
-  chave, ADR-68). A chamada roda numa thread de um pool com teto (`VAGAS_NO_PROVEDOR` = 32 por
-  `Despachante`); o que ela devolver depois é descartado, mas ela pode seguir na rede até o prazo
-  em voo, então, só nesse caso (`Desfecho.chamada_em_curso`), a carência conta de `max(agora, prazo da tentativa)`. Sem vaga
-  livre (threads presas), nada é chamado e o resultado é desconhecido. Pendência: o teto não mata
-  a thread presa; o tempo-limite de rede do provedor continua necessário.
+  chave, ADR-68). A chamada roda numa thread de um pool; o que ela devolver depois é descartado,
+  mas ela pode seguir na rede até o prazo em voo, então, só nesse caso
+  (`Desfecho.chamada_em_curso`), a carência conta de `max(agora, prazo da tentativa)`. Se a
+  chamada terminar no instante do estouro, vale o que ela devolveu (inclusive `EfeitoRecusado`).
+  O teto não mata a thread presa; o tempo-limite de rede do provedor continua necessário.
+- **Chamada de envio abandonada além do prazo e da carência (issue #132):** um provedor que
+  descumpre o contrato e fica pendurado depois de `prazo da tentativa + carência` faria a leitura
+  dizer `NAO_EFETIVADO` (nada saiu **ainda**) e o reenvio duplicaria o efeito num provedor que não
+  deduplica pela chave (critério 4; ADR-96). O `Despachante` guarda as operações cujo envio foi
+  abandonado e cuja chamada ainda vive: a leitura `NAO_EFETIVADO` dessas operações vale como
+  indeterminada (medida **antes** de ler, porque o efeito pode pousar depois do instante lido), e o
+  mesmo envio não é chamado de novo (resultado desconhecido). Quando a chamada termina, a leitura
+  volta a valer; se ela nunca termina, a operação escala no prazo de reconciliação, com alerta.
+  `EFETIVADO` lido com a chamada viva continua valendo. **Cobre só o mesmo `Despachante`, no mesmo
+  processo:** outro despachante ou processo não enxerga a chamada (o registro não é durável), e a
+  proteção contra ele continua sendo o tempo-limite de rede do provedor menor que `em_voo`.
+  `Despachante.envios_abandonados` conta as chamadas assim vivas (sinal de provedor pendurado, para
+  métrica do worker).
+- **Instância única do `Despachante` (requisito do worker):** o registro de chamadas abandonadas e
+  as vagas vivem na instância. O worker do `bootstrap/` deve manter **um único `Despachante` durante
+  a vida do processo**, para todas as contas; recriá-lo por volta ou por conta apaga o registro e a
+  proteção da issue #132 some sem ninguém ver (a thread presa segue no pool antigo). O paralelismo
+  de `executar` por conta deve ficar em no máximo `VAGAS_POR_CONTA`; acima disso o excedente recebe
+  `NAO_TENTADO` com `pool_esgotado`.
+- **Pool de chamadas (issue #133, ADR-06):** teto global `VAGAS_NO_PROVEDOR` (32 por
+  `Despachante`) e teto por conta `VAGAS_POR_CONTA` (8, um quarto do pool). A garantia é esta: uma
+  conta presa consome no máximo as vagas dela e não tira as das outras até o teto global; **várias
+  contas presas ao mesmo tempo podem esgotar o pool global** (4 contas no teto já ocupam as 32) e
+  deixar qualquer conta sem vaga. A vaga volta quando a chamada **termina**, inclusive a
+  abandonada. Sem vaga, nada é chamado: `NAO_TENTADO` com o alerta
+  `pool_esgotado` (da conta, sujeito à janela de silêncio), e a operação volta como estava para
+  tentar de novo depois da `espera`, sem passar por leitura (o contrário de `DESCONHECIDO`, que manda
+  ler antes de repetir uma chamada que pode ter saído). **Valores a confirmar:** `VAGAS_POR_CONTA`
+  é um padrão conservador derivado do pool, ainda sem carga medida (ADR-70). **Pendência de
+  decisão:** com o pool cheio por tempo indefinido (thread presa para sempre), a operação fica
+  `pendente`, sem teto de recusas nem escalada, e só o alerta da conta se repete a cada janela de
+  silêncio; contar isso no teto de recusas escalaria as operações da conta para uma pessoa.
 - **`id_externo` em claro (B1, issue #67; M2 da revisão de segurança):** resolvido pela ADR-100,
   item 2(a): classe `interna`, com a recusa do WAMID e da forma de telefone como a defesa (seção
   "Privacidade"). A exportação e a exclusão por conta (ADR-39, ADR-60) da carga ainda não têm
