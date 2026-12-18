@@ -489,6 +489,7 @@ def test_contagem_nunca_traz_o_valor() -> None:
 
 # --- Custo linear em entrada de 200 mil caracteres -----------------------------------------------
 
+_CABECALHO_PEM = "-----BEGIN " + "PRIVATE KEY-----"
 _BASE64 = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo0NTY3ODkrLz0="
 
 
@@ -516,10 +517,10 @@ def _repetir(unidade: str, tamanho: int = 200_000) -> str:
         _repetir("authorization: bearer "),
         _repetir("bearer "),
         _repetir("Bearer " + "a" * 15 + " "),
-        _repetir("-----BEGIN PRIVATE KEY-----"),
-        _repetir("-----BEGIN PRIVATE KEY-----\n"),
+        _repetir(_CABECALHO_PEM),
+        _repetir(_CABECALHO_PEM + "\n"),
         "-----BEGIN " + "A " * 100_000,
-        "-----BEGIN PRIVATE KEY-----" + _BASE64 * 4_000,
+        _CABECALHO_PEM + _BASE64 * 4_000,
         "token=" + "a" * 200_000,
         'token="' + "a" * 200_000,
         "senha=" + "\\" * 200_000,

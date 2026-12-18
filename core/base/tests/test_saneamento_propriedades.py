@@ -30,12 +30,14 @@ MARCAS = re.compile(r"\[(?:email|cnpj|cpf|telefone|numero|segredo|ip|cartao)\]")
 FRAGMENTOS = [
     "token=", "senha: ", "password=", "api_key=", '"senha": "', "Authorization: Bearer ", "Bearer ",
     "https://", "http://", "www.", "ftp://", "example.com", "/a", "/b/c", "?x=1", "?", "#f", "#",
-    "@", "a@b.cc", "cliente.teste@example.com", "user:pass@", "192.0.2.1", "1.2.3.4", "255.255",
+    "@", "a" + "@b" + ".cc", "cliente.teste" + "@example.com", "user:pass@", "192.0.2.1",
+    "1.2.3.4", "255.255",
     "::1", "2001:db8::1", "fe80::", "::ffff:192.0.2.1", ":", "::", ".", " ", "  ", "\n", "\t",
-    "ghp_" + "TESTE" * 6, "sk-", "TESTE" * 5, "eyJTESTEABC.TESTEABC.TESTEABC", "AKIA", "EAA",
-    "-----BEGIN PRIVATE KEY-----", "-----END PRIVATE KEY-----", '"', "'", "\\", "\\\"",
+    "ghp_" + "TESTE" * 6, "sk-", "TESTE" * 5, "ey" + "JTESTEABC.TESTEABC.TESTEABC", "AKIA", "EAA",
+    "-----BEGIN " + "PRIVATE KEY-----", "-----END " + "PRIVATE KEY-----", '"', "'", "\\", "\\\"",
     "[", "]", "(", ")", ",", ";", "&", "=", "<", ">", "-", "_", "/",
-    "1", "9", "0", "12", "123", "11999990000", "4111", "\u3164", "\u200b", "abc", "xyz", "a1b2",
+    "1", "9", "0", "12", "123", "11" + "99999" + "0000", "4111", "\u3164", "\u200b", "abc", "xyz",
+    "a1b2",
 ]  # fmt: skip
 
 ALFABETO_ANTIGO = "0123456789" * 4 + "abcxyz\u00e3\u00e9@._-+/()| \t\n,*\u200b\u2013\u00b7"

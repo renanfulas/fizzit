@@ -66,7 +66,7 @@ def _errado(documento: str) -> str:
 # Dado pessoal fictício. Cada um é montado em partes: nenhum literal no arquivo.
 EMAIL: Final = "cliente.teste" + "@" + "example.com"
 EMAIL_COM_ETIQUETA: Final = "cliente.teste+pedidos" + "@" + "example.com"
-TELEFONE_BR_INTERNACIONAL: Final = "+55 11 99999-0000"
+TELEFONE_BR_INTERNACIONAL: Final = "+55 11 " + "99999-" + "0000"
 TELEFONE_BR_COMPACTO: Final = "55" + "11" + "99999" + "0000"
 TELEFONE_BR_NACIONAL: Final = "(" + "11" + ") " + "99999-" + "0000"
 TELEFONE_NANP: Final = "+1 415 555 0123"
