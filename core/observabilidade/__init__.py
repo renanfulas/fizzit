@@ -6,7 +6,8 @@ permissão e id de correlação (`api.iniciar_span`, `api.definir_atributo`,
 OTLP, o saneador de spans e a amostragem ficam em
 `bootstrap/observabilidade.py` e só ligam com endpoint configurado.
 
-Amostragem: na origem é só `ParentBased(TraceIdRatioBased(OTEL_TRACES_SAMPLER_ARG))`, e
-`OTEL_TRACES_SAMPLER` é ignorada. Guardar sempre traces com erro e turnos com efeito (ADR-85) não
-cabe na amostragem da origem, que decide no início do trace: exige tail sampling no coletor.
+Amostragem: na origem é só `ParentBased(TraceIdRatioBased(OTEL_TRACES_SAMPLER_ARG))`, com
+padrão 100% no piloto (ADR-104), e `OTEL_TRACES_SAMPLER` é ignorada. Guardar sempre traces
+com erro e turnos com efeito (ADR-85) não cabe na amostragem da origem, que decide no início do
+trace: exige tail sampling no coletor.
 """

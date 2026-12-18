@@ -56,13 +56,40 @@ def test_com_endpoint_liga_sdk_com_servico_e_amostragem() -> None:
         provedor.shutdown()
 
 
-def test_amostragem_invalida_cai_no_padrao_sem_quebrar() -> None:
+# ADR-104: no piloto a amostragem padrão é 100%; nenhum trace é descartado na origem.
+def test_amostragem_padrao_e_100_por_cento() -> None:
+    provedor = configurar_observabilidade(ENDPOINT, definir_global=False)
+    assert provedor is not None
+    try:
+        assert "1.0" in provedor.sampler.get_description()
+    finally:
+        provedor.shutdown()
+
+
+def test_trace_com_erro_e_exportado_com_a_configuracao_padrao() -> None:
+    memoria = InMemorySpanExporter()
+    provedor = configurar_observabilidade(ENDPOINT, exportador=memoria, definir_global=False)
+    assert provedor is not None
+    tracer = provedor.get_tracer("teste")
+    for indice in range(50):
+        # 50 traces de erro: com a razão antiga (0,1) a chance de todos passarem é 0,1^50.
+        with pytest.raises(RuntimeError), tracer.start_as_current_span(f"turno {indice}"):
+            raise RuntimeError("falha de teste")
+    provedor.force_flush()
+    exportados = memoria.get_finished_spans()
+    provedor.shutdown()
+    assert len(exportados) == 50
+    assert all(s.status.status_code is StatusCode.ERROR for s in exportados)
+
+
+@pytest.mark.parametrize("razao", ["abc", "1.5", "-0.1", "nan"])
+def test_amostragem_invalida_cai_no_padrao_sem_quebrar(razao: str) -> None:
     provedor = configurar_observabilidade(
-        {**ENDPOINT, "OTEL_TRACES_SAMPLER_ARG": "abc"}, definir_global=False
+        {**ENDPOINT, "OTEL_TRACES_SAMPLER_ARG": razao}, definir_global=False
     )
     assert provedor is not None
     try:
-        assert "0.1" in provedor.sampler.get_description()
+        assert "1.0" in provedor.sampler.get_description()
     finally:
         provedor.shutdown()
 
