@@ -10,11 +10,11 @@ O corpo de cada resposta 2xx é limitado a 1 MiB e lido em blocos; uma resposta 
 
 | Resposta | Tratamento | Evidência |
 | --- | --- | --- |
-| 200 com `id` decimal ASCII de até 9 dígitos | `Recibo` | [Create New Message do Chatwoot](https://developers.chatwoot.com/api-reference/messages/create-new-message) |
+| 200 com `id` decimal ASCII opaco de até 8 dígitos | `Recibo` | [Create New Message do Chatwoot](https://developers.chatwoot.com/api-reference/messages/create-new-message) |
 | 403, 404, 429, 503, outros 4xx/5xx, 3xx, timeout ou corpo ilegível | `ResultadoDesconhecido` | A referência lista 403 e 404, mas não garante não admissão em cada caminho de resposta; os demais estados também não têm essa prova. Não há base para repetir o POST. |
 | 200 sem `id` confiável | `ResultadoDesconhecido` | A criação pode ter ocorrido mesmo quando o recibo não é aproveitável. |
 
-O limite de 9 dígitos mantém o id do recibo abaixo do menor comprimento de telefone numérico (10 dígitos) e amplia o intervalo aceito sem aproximar recibos de identificadores pessoais. Valores maiores ou fora desse formato ficam `indeterminados`.
+A X0.4 exige que ids numéricos de nove dígitos falhem fechado, sem memorizar recibo. Valores acima de oito dígitos ou fora do formato opaco aceito resultam em estado desconhecido/indeterminado.
 
 Uma falha na conferência da conversa, antes de iniciar o POST, é recusa transitória sem admissão: a mesma chave pode ser tentada novamente. O cliente não guarda uma chave após resultado desconhecido; quem impede a repetição cega é a outbox.
 

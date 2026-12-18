@@ -195,7 +195,7 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
                 if not isinstance(raw_id, (str, int)) or isinstance(raw_id, bool):
                     raise ResultadoDesconhecido("resposta de envio sem id confiável")
                 id_externo = str(raw_id)
-                if not id_externo.isascii() or not id_externo.isdigit() or len(id_externo) > 9:
+                if not id_externo.isascii() or not id_externo.isdigit() or len(id_externo) > 8:
                     raise ResultadoDesconhecido("id de recibo fora do formato opaco curto")
                 recibo = Recibo(
                     chave_idempotencia=envio.chave_idempotencia,
@@ -262,7 +262,7 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
             if len(found) != 1:
                 return ResultadoDaReconciliacao.indeterminado()
             id_externo = found[0]
-            if not id_externo.isascii() or not id_externo.isdigit() or len(id_externo) > 9:
+            if not id_externo.isascii() or not id_externo.isdigit() or len(id_externo) > 8:
                 return ResultadoDaReconciliacao.indeterminado()
             return ResultadoDaReconciliacao.efetivado(found[0])
         except Exception:

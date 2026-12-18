@@ -209,7 +209,7 @@ def test_envia_apenas_na_conversa_registrada_e_repeticao_nao_faz_post() -> None:
     assert client.posts[0][2].startswith("fz-")
     assert len(client.posts[0][2]) <= 48
     assert first.id_externo == "17"
-    assert len(first.id_externo) <= 9
+    assert len(first.id_externo) <= 8
     assert first.status.value == "enviada"
 
 
@@ -239,13 +239,13 @@ def test_recibo_id_externo_opaco_curto_sem_wamid_ou_telefone() -> None:
     assert recibo.id_externo == "17"
     assert recibo.id_externo.isascii()
     assert recibo.id_externo.isdigit()
-    assert len(recibo.id_externo) <= 9
+    assert len(recibo.id_externo) <= 8
 
 
 @pytest.mark.parametrize(
     "external_id",
-    ["wamid.ficticio-0001", "02079460011", True, "", "1234567890"],
-    ids=["wamid", "telefone-ficticio", "booleano", "vazio", "dez-digitos"],
+    ["wamid.ficticio-0001", "02079460011", True, "", "123456789"],
+    ids=["wamid", "telefone-ficticio", "booleano", "vazio", "nove-digitos"],
 )
 def test_id_externo_invalido_falha_fechado_sem_memorizar(
     external_id: Any,
@@ -262,25 +262,6 @@ def test_id_externo_invalido_falha_fechado_sem_memorizar(
     recibo = connector.enviar(message)
     assert recibo.id_externo == "18"
     assert len(client.posts) == 2
-
-
-def test_id_externo_de_nove_digitos_e_aceito_no_envio_e_reconciliacao() -> None:
-    connector, client = transporte(marker=True)
-    client.id_resposta = 123456789
-    message = envio()
-
-    recibo = connector.enviar(message)
-    assert recibo.id_externo == "123456789"
-
-    query_data = CONSULTA | {
-        "chave_idempotencia": message.chave_idempotencia,
-        "conversa": CONSULTA_COM_CONVERSA["conversa"],
-    }
-    reconciliado = connector.reconciliar(
-        ConsultaDeReconciliacao.model_validate(query_data)
-    )
-    assert reconciliado.situacao is SituacaoDoEnvio.EFETIVADO
-    assert reconciliado.id_externo == "123456789"
 
 
 def test_reutilizacao_da_chave_com_outro_envio_e_recusada() -> None:
