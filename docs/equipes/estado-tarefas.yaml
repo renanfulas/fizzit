@@ -109,6 +109,12 @@ tarefas:
       - "PR #105 integrado em 349d492: corrigiu os dois P1 do scanner da #74 com regressões; issue #74 fechada"
       - "PR #100 integrado em fb9abe7: revalidação Codex em main@422c648, scanner 120 passed, cassete 27 passed e suíte completa 2794 passed/242 skipped; issue #25 fechada"
       - "CI do PR #100 em 56ee614: qualidade e verificações de código, documentação, ownership e aprovação presa ao commit passaram"
+  X0.3c:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #128 integrado em 67c907d (2026-12-18): casos do ReconciliadorDeEnvio v1 exercitados no kit; falha de leitura resulta em indeterminado, sem rede"
+      - "CI do PR #128 no head 327104e passou; issue #127 fechada. O reenvio depois de nao_efetivado permanece no escopo da issue #121"
   X0.5:
     estado: concluida
     equipe: codex
