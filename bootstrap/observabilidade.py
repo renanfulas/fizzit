@@ -22,8 +22,10 @@ Endpoint, cabeçalhos e certificados vêm do mesmo mapping de ambiente (`ambient
 exportador OTLP: ele ainda mescla, por baixo dos cabeçalhos passados aqui, os lidos do `os.environ`
 (e o timeout); em produção `ambiente` é o próprio `os.environ`, então não há divergência. A
 amostragem é
-`ParentBased(TraceIdRatioBased(OTEL_TRACES_SAMPLER_ARG))`; `OTEL_TRACES_SAMPLER` é ignorada. Guardar
-sempre erros e turnos com efeito (ADR-85) exige tail sampling no coletor, fora deste código.
+`ParentBased(TraceIdRatioBased(OTEL_TRACES_SAMPLER_ARG))`, com padrão 1.0 (100%, ADR-104); razão
+fora de 0 a 1 ou não numérica cai no padrão, sem erro. `OTEL_TRACES_SAMPLER` é ignorada. Quando o
+volume pesar, a amostragem na cauda (guardar erros e turnos com efeito, ADR-85) entra no coletor
+OpenTelemetry em `deploy/`, fora deste código.
 """
 
 from __future__ import annotations
@@ -55,7 +57,8 @@ from opentelemetry.util.re import parse_env_headers
 from core.observabilidade.api import nome_de_span_valido, parece_pessoal, sanitizar_atributos
 
 SERVICO_PADRAO = "fizzit"
-AMOSTRAGEM_PADRAO = 0.1
+# ADR-104: 100% no piloto, para guardar erros e turnos com efeito sem coletor.
+AMOSTRAGEM_PADRAO = 1.0
 NOME_SUBSTITUTO = "span_saneado"
 ESCOPO_SUBSTITUTO = "escopo_saneado"
 _NOME_ESCOPO = re.compile(r"[A-Za-z0-9_.\-]{1,128}")
