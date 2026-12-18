@@ -193,9 +193,11 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   conforme a política vigente da ADR-95; preserva apenas escalares `str`, `int` sem `bool` ou `None`
   nos campos de replay; rejeita fixtures contaminadas; e falha fechado nos limites de tamanho e
   profundidade. O PR #105 corrigiu os dois P1 do scanner M7 (#74), e a Codex revalidou X0.3b na `main`; a issue #25 foi fechada. O PR #111 registrou R3 em `estado-tarefas.yaml`. #46, #88 e #94 são gates/follow-ups operacionais da entrada C0.6, separados do aceite do cassete; a migração de `id_evento` da #54 foi concluída.
-- **X0.4 decidida; execução bloqueada por contrato:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; o PR #40 já alinhou a seção 7 em `main`. R3 foi concluída pelo PR #111, então o semáforo libera X0.4. A execução está parada pelo pedido de contrato #112: o `ChannelTransport` não oferece registro durável para detectar reutilização da mesma chave com outro envio após reinício; o Chatwoot não deduplica `source_id`. A ausência imediata em GET não autoriza reenvio. O conector só retoma quando o contrato prover a garantia exigida pelo cartão.
+- **X0.4 liberada; implementação parcial:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; R3 foi concluída pelo PR #111. A ADR-108 do PR #139 fornece `Envio.conversa` e a referência para reconciliação. A implementação parcial está na branch local da #141; o aceite integral aguarda o fake de contrato da #144, o ensaio P0.2 e o limite de atraso do provedor. A documentação pública do Chatwoot não publica um prazo máximo; no código v4.17.1, o POST agenda `SendReplyJob`, e a espera de 2 s para anexos não é um teto. Até medição autorizada na versão implantada, ausência do marcador segue `indeterminado` e não permite reenvio.
 
 #### Passagem Codex para fechar a F0 · 2026-12-11
+
+> Registro histórico anterior à ADR-108 e à implementação parcial da #141. O status vigente da X0.4 está na seção de gates atuais acima.
 
 - **X0.3 original:** conclusão canônica registrada com o PR #7 e o teste do contrato de canal.
   O incremento atual integra ao executor Codex a suíte de `InterpretadorDeEvento` publicada pelo
