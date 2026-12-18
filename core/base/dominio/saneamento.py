@@ -13,10 +13,12 @@ estruturado com lista de permissão (ADR-85), não em texto livre saneado: aqui 
 `[cnpj]` ou `[telefone]`. Segredo, URL e IP ficam em `saneamento_estruturado.py` (limites e
 ordem das passadas no docstring dele); cartão usa `contracts.privacidade` (ADR-95, ADR-106).
 
-Ordem: normalização, segredo/URL/IP (`saneamento_estruturado`), as regras numéricas e de e-mail
-abaixo e, por último, `redigir_cartoes` para o que ainda tiver forma de cartão (por exemplo grupos
-separados por preenchimento hangul, que as regras numéricas não unem). Cartão comum já virou
-`[numero]` ou `[telefone]` antes, e isso não muda.
+Ordem de cada rodada: cartão que as outras regras cortariam (`achar_cartoes` do contrato,
+`_proteger_cartoes`); segredo, URL e IP v4 (`saneamento_estruturado`); as regras numéricas e de
+e-mail abaixo; IP v6. Cartão que as regras numéricas já esconderiam inteiro continua `[numero]` ou
+`[telefone]`; o que elas não unem (preenchimento hangul, braille) ou que IP, segredo ou número
+vizinho cortaria vira `[cartao]` com a cadeia de dígitos colada a ele. A rodada se repete enquanto o
+texto mudar (até quatro), e isso torna o resultado idempotente.
 
 Antes das regras, caracteres de formato (categoria Unicode `Cf`: espaço de largura zero, word
 joiner, BOM, marcas de direção) são removidos e traços tipográficos viram `-`; o texto devolvido sai
@@ -92,7 +94,7 @@ from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict
 
-from contracts.privacidade import achar_cartoes, redigir_cartoes
+from contracts.privacidade import achar_cartoes
 from core.base.dominio.saneamento_estruturado import (
     MARCA_IP,
     MARCA_SEGREDO,
@@ -506,8 +508,31 @@ def sanear_texto(texto: str) -> TextoSaneado:
 
 
 def _rodada(texto: str) -> tuple[str, Counter[TipoDado]]:
+    texto, protegidos, varridos = _proteger_cartoes(texto)
     estruturado = mascarar_estruturado(texto)
     normalizado = estruturado.texto
+    # A varredura feita para decidir o cartão vale se nada mudou o texto depois dela.
+    achados = varridos if varridos is not None and normalizado == texto else _varrer(normalizado)
+    partes: list[str] = []
+    posicao = 0
+    for item in achados:
+        partes += [normalizado[posicao : item.inicio], item.tipo.value]
+        posicao = item.fim
+    partes.append(normalizado[posicao:])
+    contagem = Counter(item.tipo for item in achados)
+    montado, ipv6 = mascarar_ipv6("".join(partes))
+    extras = {
+        TipoDado.SEGREDO: estruturado.segredos,
+        TipoDado.IP: estruturado.ips + ipv6,
+        TipoDado.URL: estruturado.urls,
+        TipoDado.CARTAO: protegidos,
+    }
+    contagem.update({tipo: quantos for tipo, quantos in extras.items() if quantos})
+    return montado, contagem
+
+
+def _varrer(normalizado: str) -> list[_Achado]:
+    """Achados de e-mail, documento e número, em ordem e sem sobreposição."""
     total = len(normalizado)
     achados: list[_Achado] = []  # em ordem, sem sobreposição; o e-mail pode absorver os últimos
     busca = 0  # de onde procurar (anda além do último achado quando um candidato é rejeitado)
@@ -590,51 +615,118 @@ def _rodada(texto: str) -> tuple[str, Counter[TipoDado]]:
             toda_local = _SO_LOCAL.fullmatch(normalizado, inicio, fim) is not None
             achados.append(_Achado(inicio, fim, tipo, toda_local))
         busca, colado = fim, True
-    partes: list[str] = []
-    posicao = 0
-    for item in achados:
-        partes += [normalizado[posicao : item.inicio], item.tipo.value]
-        posicao = item.fim
-    partes.append(normalizado[posicao:])
-    contagem = Counter(item.tipo for item in achados)
-    montado = "".join(partes)
-    montado, ipv6 = mascarar_ipv6(montado)
-    montado, cartoes = _redigir_cartoes(montado)
-    extras = {
-        TipoDado.SEGREDO: estruturado.segredos,
-        TipoDado.IP: estruturado.ips + ipv6,
-        TipoDado.URL: estruturado.urls,
-        TipoDado.CARTAO: cartoes,
-    }
-    contagem.update({tipo: quantos for tipo, quantos in extras.items() if quantos})
-    return montado, contagem
+    return achados
 
 
 # Trecho em que um número de cartão pode estar: dígitos, espaço e os separadores ASCII que o
 # contrato junta (`-./_`), mais todo caractere fora do ASCII (o contrato também junta traços,
 # preenchimentos e marcas de formato Unicode). Qualquer outro caractere ASCII (letra, `:`, `,`, `[`)
 # separa o número, então o cartão nunca atravessa o limite do trecho.
+_QUALQUER_DIGITO = re.compile(r"\d")
 _TRECHO_DE_CARTAO = re.compile(r"[0-9\s\-./_\u0080-\U0010ffff]{13,}+")
 
 
-def _redigir_cartoes(texto: str) -> tuple[str, int]:
-    """`redigir_cartoes` do contrato só nos trechos com tamanho para ter um cartão (13 dígitos).
+def _proteger_cartoes(texto: str) -> tuple[str, int, list[_Achado] | None]:
+    """Troca por `[cartao]` o número de cartão que as outras regras cortariam (ADR-95, ADR-106).
 
-    Resultado igual ao de aplicá-lo ao texto inteiro; o recorte evita pagar o custo do contrato por
-    grupo de dígitos em texto cheio de números curtos separados por `:` ou `,`.
+    Roda no começo da rodada, antes de IP e segredo, e usa `achar_cartoes` do contrato só nos
+    trechos com tamanho para ter um cartão (13 dígitos): o recorte evita pagar o custo do contrato
+    por grupo de dígitos em texto cheio de números curtos separados por `:` ou `,`. Cartão que as
+    regras numéricas já esconderiam inteiro, como um só número (`[numero]`, `[telefone]`, e CPF e
+    CNPJ que tenham forma de cartão), não muda: o saneador anterior os classificava assim. O que
+    sobra é cartão com separador que elas não unem (preenchimento hangul, braille em branco,
+    marca combinante, traço Unicode) ou que um IP, um segredo ou um número vizinho cortaria; esse
+    sai inteiro como `[cartao]`, junto da cadeia de dígitos a que está colado, antes de qualquer
+    outra regra tocar nele.
     """
-    achados = 0
+    trechos = [
+        m
+        for m in _TRECHO_DE_CARTAO.finditer(texto)
+        if len(_QUALQUER_DIGITO.findall(m.group())) >= 13
+    ]
+    if not trechos:
+        return texto, 0, None
+    cobertos = _varrer(texto)
+    inicios = [a.inicio for a in cobertos]
+    cartoes: list[tuple[int, int]] = []
+    for trecho in trechos:
+        # Trecho todo dentro do que as regras numéricas já esconderiam: o contrato não é consultado.
+        if _digitos_cobertos(texto, trecho.start(), trecho.end(), inicios, cobertos):
+            continue
+        deslocamento = trecho.start()
+        cartoes += [
+            (deslocamento + c.inicio, deslocamento + c.fim) for c in achar_cartoes(trecho.group(0))
+        ]
+    if not cartoes:
+        return texto, 0, cobertos
+    cadeias: list[tuple[int, int]] = []
+    piso = 0
+    for inicio, fim in cartoes:
+        if inicio < piso:
+            continue  # já dentro da cadeia de dígitos de um cartão anterior
+        inicio, fim = _cadeia_de_digitos(texto, inicio, fim, piso)
+        piso = fim
+        # Todo dígito dela dentro do que as regras numéricas já esconderiam: fica como estava.
+        if not _digitos_cobertos(texto, inicio, fim, inicios, cobertos):
+            cadeias.append((inicio, fim))
+    if not cadeias:
+        return texto, 0, cobertos
+    partes: list[str] = []
+    posicao = 0
+    for inicio, fim in cadeias:
+        partes += [texto[posicao:inicio], TipoDado.CARTAO.value]
+        posicao = fim
+    partes.append(texto[posicao:])
+    return "".join(partes), len(cadeias), None
 
-    def trocar(trecho: re.Match[str]) -> str:
-        nonlocal achados
-        bruto = trecho.group(0)
-        quantos = len(achar_cartoes(bruto))
-        if not quantos:
-            return bruto
-        achados += quantos
-        return redigir_cartoes(bruto, TipoDado.CARTAO.value)
 
-    return _TRECHO_DE_CARTAO.sub(trocar, texto), achados
+def _digitos_cobertos(
+    texto: str, inicio: int, fim: int, inicios: list[int], cobertos: list[_Achado]
+) -> bool:
+    """Todo dígito de `[inicio, fim)` está dentro de algum achado das regras numéricas."""
+    i = max(bisect_right(inicios, inicio) - 1, 0)
+    for posicao in range(inicio, fim):
+        if not texto[posicao].isdecimal():
+            continue
+        while i < len(cobertos) and cobertos[i].fim <= posicao:
+            i += 1
+        if i == len(cobertos) or cobertos[i].inicio > posicao:
+            return False
+    return True
+
+
+_SEPARADORES_DE_CARTAO = frozenset("-./_\u2212\u3164\u115f\u2800")
+_CATEGORIAS_DE_JUNTA = frozenset({"Cf", "Mn", "Me", "Pd"})
+
+
+def _junta(caractere: str) -> bool:
+    return (
+        caractere.isspace()
+        or caractere in _SEPARADORES_DE_CARTAO
+        or unicodedata.category(caractere) in _CATEGORIAS_DE_JUNTA
+    )
+
+
+def _cadeia_de_digitos(texto: str, inicio: int, fim: int, piso: int) -> tuple[int, int]:
+    """Estende o cartão até o primeiro e o último dígito da cadeia de grupos que o contém.
+
+    O contrato acha a janela que tem forma de cartão; se há dígito colado ao número, a janela
+    pode parar no meio dele e deixar o resto legível. A cadeia são os dígitos e os separadores de
+    cartão em volta; as pontas dela são dígitos, então espaço e pontuação de frase ficam fora.
+    `piso` é o fim da cadeia anterior (linear: cada caractere é lido uma vez).
+    """
+    de, ate = inicio, fim
+    posicao = inicio
+    while posicao > piso and (texto[posicao - 1].isdecimal() or _junta(texto[posicao - 1])):
+        posicao -= 1
+        if texto[posicao].isdecimal():
+            de = posicao
+    posicao = fim
+    while posicao < len(texto) and (texto[posicao].isdecimal() or _junta(texto[posicao])):
+        if texto[posicao].isdecimal():
+            ate = posicao + 1
+        posicao += 1
+    return de, ate
 
 
 def _depois_do_ultimo_digito(texto: str, inicio: int, fim: int) -> int:
