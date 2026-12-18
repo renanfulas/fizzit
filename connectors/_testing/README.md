@@ -164,3 +164,12 @@ casos_de_contrato(). O teste test_channel_contract.py passa o gancho
 uma implementação que ignora a janela de envio falha na mesma suíte. A pasta contracts não
 importa o kit: conectores podem passar casos_de_contrato() ao mesmo verificador em seus próprios
 testes, usando uma factory da implementação e sem rede.
+
+O contrato `ReconciliadorDeEnvio` v1 também publica `contracts.fakes.reconciliacao.casos_de_contrato`.
+O consumidor passa `provocar_falha_de_leitura` ao construir os casos e fornece uma callback que
+arma a falha no adaptador sob teste. No fake, use `impl.programar_falha_de_leitura(erro)`; em um
+conector, a callback deve selecionar o cassete de erro de leitura da consulta seguinte. A suíte
+exige que a leitura falha resulte em `indeterminado`, sem propagar exceção. O teste
+`test_channel_contract.py` exercita essa configuração contra `TransporteReconciliavelFalso`, sem
+rede. O conector pode passar os mesmos casos ao `verificar_contrato` com sua própria factory e
+cassete, garantindo o mesmo aceite para fake e implementação.
