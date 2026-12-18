@@ -69,6 +69,9 @@ da ADR-101.
 - Preparação da F1, que depende do gate da F0: [`equipes/plano-f1-corda.md`](equipes/plano-f1-corda.md),
   com o [procedimento de passagem](equipes/pedidos-claude-fechamento-f0.md) e a
   [revisão do ritmo](equipes/revisao-ritmo-f1.md).
+- Proposta candidata de planejamento da F2, sem cartões oficiais nem autorização de execução:
+  [`.codex/PLANO_F2_CANDIDATO.md`](../.codex/PLANO_F2_CANDIDATO.md), subordinada ao prompt
+  [`.codex/PROMPT_PLANEJAMENTO_F2.md`](../.codex/PROMPT_PLANEJAMENTO_F2.md) e aos gates atuais.
 - Registros históricos (correção de arquitetura e higiene anteriores ao primeiro commit, kit de
   partida): [`equipes/arquivo/`](equipes/arquivo/README.md).
 
