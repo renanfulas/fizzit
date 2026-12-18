@@ -15,6 +15,8 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
+MAX_RESPOSTA_BYTES = 1_048_576
+
 
 class RespostaHTTP(Protocol):
     status: int
@@ -87,7 +89,14 @@ class ChatwootClient:
             ):
                 if not 200 <= response.status < 300:
                     return _RespostaBuffer(response.status, b"")
-                return _RespostaBuffer(response.status, await response.read())
+                partes: list[bytes] = []
+                tamanho = 0
+                async for parte in response.content.iter_chunked(64 * 1024):
+                    tamanho += len(parte)
+                    if tamanho > MAX_RESPOSTA_BYTES:
+                        raise ErroChatwoot(response.status)
+                    partes.append(parte)
+                return _RespostaBuffer(response.status, b"".join(partes))
 
         def executar() -> _RespostaBuffer:
             try:
@@ -135,8 +144,8 @@ class ChatwootClient:
         try:
             response = self._abrir(request, self._timeout)
             try:
-                raw = response.read()
                 status = response.status
+                raw = response.read() if 200 <= status < 300 else b""
             finally:
                 close = getattr(response, "close", None)
                 if callable(close):
@@ -153,6 +162,8 @@ class ChatwootClient:
             raise ErroChatwoot(None) from None
         if status < 200 or status >= 300:
             raise ErroChatwoot(status, definitiva=status in {400, 401, 403, 404, 422})
+        if len(raw) > MAX_RESPOSTA_BYTES:
+            raise ErroChatwoot(status) from None
         try:
             parsed_body = json.loads(raw) if raw else {}
         except (ValueError, UnicodeDecodeError):

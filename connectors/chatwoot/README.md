@@ -4,6 +4,8 @@ Este pacote implementa `ChannelTransport` e `ReconciliadorDeEnvio` para uma inbo
 
 O cliente HTTP não segue redirecionamentos. Qualquer resposta 3xx é devolvida como erro, sem encaminhar o token a outra origem nem repetir o POST. O prazo total configurado cobre conexão, envio e leitura da resposta, usando o [timeout total do `aiohttp`](https://docs.aiohttp.org/en/v3.12.9/client_quickstart.html#timeouts) e DNS assíncrono. A conexão é direta: variáveis de proxy do ambiente não são usadas; a resolução DNS e IPv6 exigem ensaio na rede da instalação piloto. Um 3xx, timeout ou resposta ilegível no POST deixa o resultado desconhecido: não há retry interno, e a outbox só pode chamar `enviar` novamente depois de provar `nao_efetivado` por leitura e cumprir a carência. Com `marcador_verificado` desligado ou sem limite medido para aplicação assíncrona, a reconciliação não produz essa prova.
 
+O corpo de cada resposta 2xx é limitado a 1 MiB e lido em blocos; uma resposta maior é fechada sem parse e vira erro, sem guardar ou registrar o corpo. Respostas não 2xx são classificadas pelo status sem ler o corpo.
+
 ### Respostas do POST
 
 | Resposta | Tratamento | Evidência |

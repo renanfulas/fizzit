@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from connectors.chatwoot.client import ChatwootClient, ErroChatwoot
+from connectors.chatwoot.client import MAX_RESPOSTA_BYTES, ChatwootClient, ErroChatwoot
 
 
 class Response:
@@ -24,8 +24,10 @@ class Response:
         self.status = status
         self.body = body
         self.closed = False
+        self.read_calls = 0
 
     def read(self) -> bytes:
+        self.read_calls += 1
         return self.body
 
     def close(self) -> None:
@@ -58,7 +60,23 @@ def test_payload_nao_objeto_e_fechado_fail_closed() -> None:
     client = ChatwootClient("http://localhost", "1", "token", abrir=lambda *_: response)
     with pytest.raises(ErroChatwoot):
         client._request("GET", "/x")
+
+
+def test_resposta_maior_que_limite_e_fechada_sem_parsear_corpo() -> None:
+    response = Response(200, b"{" + b" " * MAX_RESPOSTA_BYTES)
+    client = ChatwootClient("http://localhost", "1", "token", abrir=lambda *_: response)
+    with pytest.raises(ErroChatwoot):
+        client._request("POST", "/x")
     assert response.closed
+
+
+def test_resposta_de_erro_nao_le_corpo() -> None:
+    response = Response(503, b"x" * (MAX_RESPOSTA_BYTES + 1))
+    client = ChatwootClient("http://localhost", "1", "token", abrir=lambda *_: response)
+    with pytest.raises(ErroChatwoot):
+        client._request("GET", "/x")
+    assert response.closed
+    assert response.read_calls == 0
 
 
 def test_resposta_objeto_e_fechada() -> None:
@@ -272,6 +290,32 @@ def test_corpo_em_gotejamento_vence_prazo_total_mesmo_com_bytes_frequentes() -> 
 
         asyncio.run(chamar_de_loop_ativo())
         assert recebidos == [b'{"content":"x"}']
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+        thread.join(timeout=2)
+
+
+def test_resposta_http_grande_falha_fechado_durante_leitura() -> None:
+    class RespostaGrande(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Length", str(MAX_RESPOSTA_BYTES + 1))
+            self.end_headers()
+            self.wfile.write(b"{" + b" " * MAX_RESPOSTA_BYTES)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    servidor = ThreadingHTTPServer(("127.0.0.1", 0), RespostaGrande)
+    thread = Thread(target=servidor.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = ChatwootClient(
+            f"http://127.0.0.1:{servidor.server_port}", "1", "token", timeout=2.0
+        )
+        with pytest.raises(ErroChatwoot):
+            client.obter_conversa("1")
     finally:
         servidor.shutdown()
         servidor.server_close()
