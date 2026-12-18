@@ -536,6 +536,21 @@ O escopo inclui credenciais, PII por chave, fixture contaminada na abertura, cod
 Critério de conclusão: todos os testes de aceite passam; cada família de regex permanece abaixo de três segundos com entrada de um milhão de caracteres; e o ciclo registrar → salvar → abrir → reproduzir não expõe PAN/PII em texto livre, fixtures ou erros, nem credenciais em memória observável ou JSON. Campos estruturados preservados contêm somente dados sintéticos. Veja o cartão para os testes obrigatórios, comandos e condições de parada.
 ```
 
+### `testador_contratos` · X0.3c · Casos do reconciliador no kit
+
+```text
+Papel: agente testador de contratos da equipe Codex.
+
+Missão: integrar ao kit `connectors/_testing` os casos já publicados de `ReconciliadorDeEnvio` v1 e exercitar o gancho de falha de leitura `provocar_falha_de_leitura` contra `TransporteReconciliavelFalso`, sem rede.
+
+Regras:
+- Use somente contratos e fakes publicados; não edite `contracts/`, `core/` ou `bootstrap/`.
+- Exija que o caso `falha de leitura vira indeterminado` esteja presente; falha de leitura não pode virar exceção nem autorizar reenvio.
+- Documente no README como conectores passam o gancho/cassete de leitura falha.
+- O caso futuro de reenvio depois de `nao_efetivado` continua na issue #121 e fora deste recorte.
+
+Formato de saída: teste do kit, instruções de consumo e bloco de passagem; sem rede e sem dados privados.
+```
 ### `dev_conectores` · X0.4 (Chatwoot como transporte)
 
 ```text
