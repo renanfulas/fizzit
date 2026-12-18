@@ -339,10 +339,12 @@ def casos_de_contrato(
     versão seguinte, depois que o kit ``connectors/_testing`` o passar, vira parâmetro
     obrigatório.
 
-    Não há caso de nova tentativa depois de ``ResultadoDesconhecido``: quem chama só repete
+    Não há aqui caso de nova tentativa depois de ``ResultadoDesconhecido``: quem chama só repete
     depois de provar ``nao_efetivado`` por leitura (``ChannelTransport.enviar``, item c), e isso
-    é testado no nível da outbox (``core/efeitos/tests/test_recuperacao.py``). Chamar ``enviar``
-    de novo logo depois do desconhecido ensinaria uma duplicata num provedor que não deduplica.
+    precisa da segunda porta. O caso fica nos de reconciliação
+    (``CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO`` em ``contracts/fakes/reconciliacao.py``), que lê
+    antes de repetir. Chamar ``enviar`` de novo logo depois do desconhecido ensinaria uma
+    duplicata num provedor que não deduplica.
     """
 
     if conversa is not None:
