@@ -18,6 +18,14 @@ Garantias:
   desconhecido, reconciliado por leitura com a mesma chave antes de qualquer reenvio. Leitura
   indeterminada segue tentando até o prazo; vencido, a operação escala e a fila segue, sem reenvio
   (ADR-96, condição 1).
+- Toda chamada ao provedor roda numa thread de um pool com teto, com tempo-limite (ADR-06).
+  Estourou: a chamada é abandonada (segue na thread) e o envio vira resultado desconhecido. Envio
+  abandonado que ainda não terminou: a leitura `NAO_EFETIVADO` da mesma operação vale como
+  indeterminada e o mesmo envio não é chamado de novo, senão um provedor pendurado além do prazo e
+  da carência duplicaria o efeito (critério 4; provedor que não deduplica, ADR-96). Quando a
+  chamada termina, a leitura volta a valer; se ela não termina, a operação escala no prazo de
+  reconciliação, com alerta. O registro vale **só para este `Despachante`, no mesmo processo**
+  (outro despachante ou processo não enxerga a chamada; vale o prazo em voo do provedor).
 - Alerta e span sem carga, id externo nem mensagem de erro do provedor (ADR-85). Nada aqui loga.
 - Alerta durável (issue #63): `admitir` e `concluir` gravam o alerta em `core.efeitos_alerta` na
   mesma transação da transição, sem chamar o coletor. Depois do commit, o worker entrega em três
@@ -32,7 +40,7 @@ from __future__ import annotations
 import contextvars
 import threading
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturoTimeout
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -96,7 +104,9 @@ class ProvedorDeEfeito(Protocol):
         que `LimitesDoDespacho.em_voo` menos a margem do relógio entre processos); passado o
         prazo, outro despachante pode reconciliar e reenviar. Chamada abandonada pelo tempo-limite
         do despachante pode seguir na rede até esse prazo; por isso a carência da leitura conta
-        do prazo da tentativa.
+        do prazo da tentativa. Se o provedor descumprir isto e a chamada seguir além do prazo, o
+        mesmo despachante não confia em `NAO_EFETIVADO` nem repete o envio enquanto ela não
+        terminar; outro despachante ou processo não enxerga a chamada.
         """
         ...
 
@@ -197,6 +207,39 @@ class Despachante:
             max_workers=VAGAS_NO_PROVEDOR, thread_name_prefix="efeitos-provedor"
         )
         self._vagas = threading.BoundedSemaphore(VAGAS_NO_PROVEDOR)
+        # Envios abandonados pelo tempo-limite cuja chamada ainda não terminou, por operação. Só
+        # deste processo e deste despachante: não é estado durável.
+        self._trava_abandonadas = threading.Lock()
+        self._abandonadas: dict[UUID, set[Future[Any]]] = {}
+
+    @property
+    def envios_abandonados(self) -> int:
+        """Quantos envios abandonados pelo tempo-limite ainda têm a chamada viva, neste processo.
+
+        Sinal de provedor pendurado (candidato a métrica do worker): enquanto for maior que zero,
+        a leitura `NAO_EFETIVADO` dessas operações vale como indeterminada.
+        """
+        with self._trava_abandonadas:
+            return sum(1 for futuros in self._abandonadas.values() for f in futuros if not f.done())
+
+    def _envio_abandonado_vivo(self, operacao_id: UUID) -> bool:
+        with self._trava_abandonadas:
+            return any(not f.done() for f in self._abandonadas.get(operacao_id, ()))
+
+    def _guardar_abandonada(self, operacao_id: UUID, futuro: Future[Any]) -> None:
+        with self._trava_abandonadas:
+            self._abandonadas.setdefault(operacao_id, set()).add(futuro)
+        # Fora da trava: se a chamada já terminou, o callback roda aqui mesmo e esquece o registro.
+        futuro.add_done_callback(lambda f: self._esquecer(operacao_id, f))
+
+    def _esquecer(self, operacao_id: UUID, futuro: Future[Any]) -> None:
+        with self._trava_abandonadas:
+            pendentes = self._abandonadas.get(operacao_id)
+            if pendentes is None:
+                return
+            pendentes.discard(futuro)
+            if not pendentes:
+                del self._abandonadas[operacao_id]
 
     # -- relógio e alertas --------------------------------------------------------------------
 
@@ -581,13 +624,16 @@ class Despachante:
             span.definir_atributo("fizzit.resultado", _RESULTADO_DO_SPAN[desfecho.tipo])
         return desfecho
 
-    def _com_tempo_limite[R](self, chamada: Callable[[Efeito], R], efeito: Efeito) -> R:
+    def _com_tempo_limite[R](
+        self, chamada: Callable[[Efeito], R], efeito: Efeito, *, envio: bool = False
+    ) -> R:
         """Toda chamada ao provedor tem tempo-limite (ADR-06): `min(tempo_limite, em_voo / 2)`.
 
         Estourou: `TimeoutError`, que `_enviar` trata como resultado desconhecido e `_ler` como
         leitura indeterminada, sem nova tentativa no turno (reconciliar com a mesma chave, ADR-68).
         A chamada roda numa thread própria, com o contexto do trace; o que ela devolver depois do
-        tempo-limite é descartado.
+        tempo-limite é descartado. Chamada de envio abandonada fica registrada até terminar
+        (`_guardar_abandonada`).
         """
         limite = min(self._limites.tempo_limite, self._limites.em_voo / 2).total_seconds()
         if not self._vagas.acquire(blocking=False):
@@ -605,11 +651,18 @@ class Despachante:
         except FuturoTimeout:
             if futuro.done():  # o TimeoutError é do próprio provedor, que já terminou
                 raise
+            if envio:
+                self._guardar_abandonada(efeito.operacao_id, futuro)
             raise _Abandonada from None
 
     def _enviar(self, efeito: Efeito) -> Desfecho:
+        if self._envio_abandonado_vivo(efeito.operacao_id):
+            # Defesa em profundidade: a chamada anterior desta operação ainda está na rede. Repetir
+            # o envio duplicaria o efeito num provedor que não deduplica pela chave (critério 4);
+            # fica como resultado desconhecido e a leitura decide quando ela terminar.
+            return Desfecho(tipo=TipoDeDesfecho.DESCONHECIDO, chamada_em_curso=True)
         try:
-            id_externo = self._com_tempo_limite(self._provedor.executar, efeito)
+            id_externo = self._com_tempo_limite(self._provedor.executar, efeito, envio=True)
         except EfeitoRecusado as recusa:
             return Desfecho(
                 tipo=TipoDeDesfecho.RECUSADO,
@@ -637,6 +690,11 @@ class Despachante:
         return Desfecho(tipo=TipoDeDesfecho.ACEITO, id_externo=valido)
 
     def _ler(self, efeito: Efeito) -> Desfecho:
+        # Estado da chamada abandonada **antes** de ler: se ela estava viva quando a leitura
+        # começou, o efeito pode chegar ao provedor depois da leitura, e `NAO_EFETIVADO` não prova
+        # que nada vai sair. Medir depois da leitura seria tarde (a chamada pode ter terminado
+        # durante ela, com o efeito pousando depois do instante lido).
+        viva = self._envio_abandonado_vivo(efeito.operacao_id)
         try:
             lido = self._com_tempo_limite(self._provedor.reconciliar, efeito)
         except Exception:  # noqa: BLE001 - leitura que falha é leitura indeterminada
@@ -652,7 +710,7 @@ class Despachante:
                 id_externo=id_externo_valido(lido.id_externo),
                 id_fora_do_contrato=lido.id_fora_do_contrato is True,
             )
-        if lido.situacao is Reconciliacao.NAO_EFETIVADO:
+        if lido.situacao is Reconciliacao.NAO_EFETIVADO and not viva:
             return Desfecho(tipo=TipoDeDesfecho.NAO_EFETIVADO)
         return Desfecho(tipo=TipoDeDesfecho.INDETERMINADO)
 
