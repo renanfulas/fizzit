@@ -83,7 +83,7 @@ def test_erro_de_pan_estruturado_nao_eco_a_entrada_compartilhada() -> None:
     "tipo",
     ["PRIVATE KEY", "RSA PRIVATE KEY", "ENCRYPTED PRIVATE KEY"],
 )
-def test_bloco_pem_privado_redige_cabecalho_corpo_e_rodape(tipo: str) -> None:
+def test_bloco_pem_completo_redige_cabecalho_corpo_e_rodape(tipo: str) -> None:
     entrada = f"antes -----BEGIN {tipo}-----\nCORPOBASE64FICTICIO\n-----END {tipo}----- depois"
 
     resultado = _sanear_texto_no_cassete(entrada)
@@ -92,7 +92,7 @@ def test_bloco_pem_privado_redige_cabecalho_corpo_e_rodape(tipo: str) -> None:
     assert "CORPOBASE64FICTICIO" not in resultado
 
 
-def test_bloco_pem_privado_incompleto_redige_tudo_apos_o_cabecalho() -> None:
+def test_bloco_pem_truncado_redige_tudo_apos_o_cabecalho() -> None:
     entrada = "antes -----BEGIN PRIVATE KEY-----\nCORPOFICTICIO e texto ambíguo"
 
     resultado = _sanear_texto_no_cassete(entrada)
