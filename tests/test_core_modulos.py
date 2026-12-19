@@ -228,6 +228,16 @@ def escrever(raiz: Path, caminho: str, conteudo: str) -> None:
         ("core/kernel/servicos/confirmar.py", "from ..dominio import rascunho\n", 0),
         ("core/kernel/servicos/confirmar.py", "from core.kernel.infra import sql\n", 0),
         ("core/kernel/servicos/confirmar.py", "from core import recursos\n", 1),
+        # O saneador de texto livre mora em `base` e pode ser importado pela api (ADR-106).
+        ("core/kernel/servicos/log.py", "from core.base.api import sanear_texto\n", 0),
+        ("core/efeitos/infra/log.py", "from core.base.api import sanear_texto\n", 0),
+        ("core/observabilidade/api.py", "from core.base.api import sanear_texto\n", 0),
+        ("core/conversas/servicos/log.py", "from core.base.api import sanear_texto\n", 0),
+        (
+            "core/kernel/servicos/log.py",
+            "from core.base.dominio.saneamento import sanear_texto\n",
+            1,
+        ),
     ],
 )
 def test_importacao_fora_da_api_e_detectada(

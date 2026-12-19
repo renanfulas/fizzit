@@ -2,8 +2,8 @@
 
 Outros módulos do core importam só daqui, e só se estiverem numa camada acima (ADR-78).
 
-- Saneamento de dado pessoal em texto de conversa (`sanear_texto`), regra pura trazida do projeto
-  base na C0.1b.
+- O saneador de texto livre (`sanear_texto`) mora em `core.base.api` desde a ADR-106; quem precisa
+  dele importa de lá.
 - Worker do turno (C0.6): `Turnos(chaves=..., relogio=..., limites=LimitesDoTurno(...))` com
   `reivindicar(tx)` (etapa 1, transação curta) e `concluir(tx, reivindicacao)` (etapa 3, revalida
   geração e prazo); `listar_turnos(tx, conversa_id)`. Uma conversa por vez, em ordem; nesta tarefa
@@ -14,14 +14,6 @@ Outros módulos do core importam só daqui, e só se estiverem numa camada acima
 
 from __future__ import annotations
 
-from core.conversas.dominio.saneamento import (
-    TextoSaneado,
-    TipoDado,
-    cnpj_alfanumerico_valido,
-    cnpj_valido,
-    cpf_valido,
-    sanear_texto,
-)
 from core.conversas.dominio.turno import (
     AlertaDoTurno,
     EnvelopeJaConsumido,
@@ -38,14 +30,8 @@ __all__ = [
     "LimitesDoTurno",
     "MotivoDoAlertaDoTurno",
     "Reivindicacao",
-    "TextoSaneado",
-    "TipoDado",
     "TurnoRegistrado",
     "Turnos",
-    "cnpj_alfanumerico_valido",
-    "cnpj_valido",
-    "cpf_valido",
     "listar_turnos",
     "rearmar",
-    "sanear_texto",
 ]

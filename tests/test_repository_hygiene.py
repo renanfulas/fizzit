@@ -52,6 +52,10 @@ SUFIXOS_GERADOS = {
     ".rej",
     ".swp",
     ".swo",
+    # Saída de profiler (cProfile/pstats): binário com caminhos absolutos da máquina de quem rodou.
+    ".out",
+    ".prof",
+    ".pstats",
 }
 SUFIXOS_PRIVADOS = {".pem", ".key", ".p12", ".pfx"}
 SUFIXOS_BANCOS = {".sqlite", ".sqlite3", ".db", ".dump"}
@@ -194,6 +198,9 @@ CAMINHOS_INDEVIDOS = [
     "local.db",
     "backup.dump",
     "backup.sql.gz",
+    "p.out",
+    "perfil.prof",
+    "perfil.pstats",
 ]
 
 

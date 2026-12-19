@@ -62,3 +62,7 @@ Desktop.ini
 *.db
 *.dump
 *.sql.gz
+# Saida de profiler (cProfile/pstats): binario com caminhos absolutos da maquina
+*.out
+*.prof
+*.pstats

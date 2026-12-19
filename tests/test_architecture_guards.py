@@ -115,6 +115,13 @@ def test_pytest_padrao_coleta_todas_as_areas_e_propaga_falha(projeto_temporario:
         ("core.turn", "connectors.primeiro.client", False),
         ("core.kernel.servicos", "core.recursos.api", True),
         ("core.base.api", "core.kernel.api", False),
+        # Saneador de texto livre em `base` (ADR-106): as camadas acima importam; `base` não sobe.
+        ("core.kernel.servicos", "core.base.api", True),
+        ("core.efeitos.infra", "core.base.api", True),
+        ("core.observabilidade.api", "core.base.api", True),
+        ("core.conversas.servicos", "core.base.api", True),
+        ("core.base.dominio", "core.observabilidade.api", False),
+        ("core.base.dominio", "core.conversas.api", False),
         ("core.catalogo.servicos", "core.recursos.api", True),
         ("core.agente.servicos", "contracts.consultas", True),
         ("core.agente.servicos", "core.observabilidade.api", True),
