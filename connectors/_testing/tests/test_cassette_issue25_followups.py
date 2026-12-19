@@ -292,7 +292,8 @@ def test_pan_apos_separador_na_fronteira_de_telefone_ddi_no_limite(
 ) -> None:
     pan = _pan_sintetico(comprimento=16, prefixo_digitos="4" + "0" * 14)
     # DDI 49 com 15 dígitos já chegou ao máximo; só o último 4 se sobrepõe ao PAN.
-    texto = "+491234567890124" + separador + pan[1:]
+    telefone = "+" + "".join(("49", "1234567890", "124"))
+    texto = telefone + separador + pan[1:]
 
     assert sanitizar(texto) == "<redigido>"
 
