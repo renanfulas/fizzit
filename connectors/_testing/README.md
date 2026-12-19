@@ -140,9 +140,10 @@ brasileiros compactos são redigidos. Um telefone sem `+` em texto livre só pod
 vier rotulado explicitamente como telefone; números internacionais compactos sem rótulo são
 ambíguos e ficam intactos. Segredos arbitrários fora desses formatos ainda podem exigir
 anonimização manual; substitua-os por marcadores sintéticos.
-Quando uma janela PAN válida por IIN, comprimento e Luhn começa dentro do telefone e cruza para a
-continuação, a união é redigida, mesmo se os dígitos do PAN estiverem colados a um identificador ou
-forem seguidos por outros dígitos. A proteção do cartão prevalece: um identificador adjacente que,
+Antes de redigir o telefone, o kit consulta o detector compartilhado de PANs com todos os
+separadores aceitos pelo contrato, inclusive `/`; quando uma janela válida por IIN, comprimento e
+Luhn começa dentro do telefone e cruza para a continuação, a união é redigida, mesmo se os dígitos
+do PAN estiverem colados a um identificador ou forem seguidos por outros dígitos. A proteção do cartão prevalece: um identificador adjacente que,
 por coincidência, completa uma janela PAN válida pode ser consumido parcialmente ou por inteiro.
 Sufixos que não participam de nenhuma janela PAN válida continuam preservados. A mesma regra se
 aplica a sequências de 20 ou mais dígitos; as janelas exatas de PAN sobrepostas ao telefone são
