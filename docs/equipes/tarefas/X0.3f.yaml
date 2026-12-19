@@ -20,7 +20,7 @@ guia: []
 aceite:
   - A detecção de PAN que cruza o prefixo de telefone usa a validação exata de PAN e preserva IDs vizinhos sem forma de cartão
   - Um PAN válido que começa no telefone e avança sobre o sufixo continua redigido por inteiro
-  - Uma regressão simula a detecção ampliada de grupos colados e prova que o sufixo sem forma de cartão não é consumido
+  - Regressões confirmam que um PAN válido sobreposto é redigido, o sufixo separado depois dele fica preservado e um prefixo Luhn dentro de grupo numérico maior não consome o grupo
   - Nenhuma alteração é feita em `contracts/`, `core/` ou `bootstrap/`
   - Testes, scanner, Ruff, mypy estrito, lint-imports e verificações de docs passam
 comandos:

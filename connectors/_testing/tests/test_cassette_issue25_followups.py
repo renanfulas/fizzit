@@ -14,8 +14,7 @@ from urllib.parse import quote
 import pytest
 
 from connectors._testing import CasseteHTTP, sanitizar, sanitizar_url
-from connectors._testing import cassette as cassette_module
-from contracts.privacidade import AchadoDeCartao, achar_cartoes, contem_cartao
+from contracts.privacidade import achar_cartoes, contem_cartao
 
 
 def _cpf_sintetico() -> str:
@@ -184,19 +183,27 @@ def test_telefone_internacional_nao_consume_digitos_do_vizinho() -> None:
     assert resultado == "<redigido> 1234"
 
 
-def test_sufixo_sem_forma_de_cartao_sobreposto_nao_e_consumido(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    texto = "".join(("+1 (", "415) 555-", "2671 1234"))
+def test_pan_valido_sobreposto_ao_telefone_redige_pan_e_preserva_sufixo() -> None:
+    telefone = "4155550101"
+    pan = _pan_sintetico(comprimento=13, prefixo_digitos=telefone + "00")
+    assert len(pan) == 13
+    assert contem_cartao(pan)
 
-    def detector_amplo(trecho: str) -> list[AchadoDeCartao]:
-        # Simula o detector de grupos colados da ADR-103, que reconhece janelas ambíguas
-        # para redação ampla em texto livre, mas não deve classificar ID vizinho como PAN.
-        return [AchadoDeCartao(0, len(trecho))] if len(trecho) >= 13 else []
+    texto = "".join(("+1 (415) 555-0101 ", pan[len(telefone) :], " 001"))
 
-    monkeypatch.setattr(cassette_module, "achar_cartoes", detector_amplo, raising=False)
+    assert sanitizar(texto) == "<redigido> 001"
 
-    assert sanitizar(texto) == "<redigido> 1234"
+
+def test_pan_prefixo_de_grupo_contiguo_nao_consume_sufixo_identificador() -> None:
+    telefone = "4155550101"
+    pan = _pan_sintetico(comprimento=13, prefixo_digitos=telefone + "00")
+    texto = "".join(("+1 (415) 555-0101 ", pan[len(telefone) :], "001"))
+    digitos = "".join(caractere for caractere in texto if caractere.isdigit())
+
+    # O prefixo passa Luhn/IIN isolado, mas não termina no limite do grupo `008001`.
+    assert contem_cartao(pan)
+    assert not contem_cartao(digitos[1:])
+    assert sanitizar(texto) == "<redigido> 008001"
 
 
 @pytest.mark.parametrize("excedentes", range(9))
