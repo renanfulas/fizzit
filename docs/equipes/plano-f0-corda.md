@@ -551,10 +551,23 @@ Regras:
 
 Formato de saída: teste do kit, instruções de consumo e bloco de passagem; sem rede e sem dados privados.
 ```
+### `testador_contratos` · X0.3f · PAN sobreposto a telefone
+
 ### `testador_contratos` · X0.3g · Credenciais Digest em repr no cassete
 
 ```text
 Papel: agente testador de contratos da equipe Codex.
+
+Missão: redigir a união das janelas PAN válidas que se sobrepõem a um telefone no cassete HTTP. A proteção do cartão prevalece quando um identificador numérico adjacente, por coincidência, completa um PAN válido; dígitos fora de toda janela PAN continuam preservados.
+
+Regras:
+- Mantenha a regra da ADR-103: detecção ampla de PAN em texto livre, nunca em id, telefone ou campo estruturado para redação.
+- Teste janelas exatas de 13 a 19 dígitos com IIN e Luhn, inclusive quando os dígitos do PAN estão colados a outros números; redija a união das janelas que cruza o limite do telefone.
+- Preserve apenas sufixos que não participam de janela PAN válida; não use `contem_cartao` no texto de borda como oráculo para os limites da ADR-103.
+- Mantenha a propriedade de superconjunto da redação anterior ao #170 com regressões e fuzz determinístico de separadores, CVV e validade.
+- Não edite `contracts/`, `core/` ou `bootstrap/`.
+
+Formato de saída: regressões do cassete, documentação alinhada e bloco de passagem.
 
 Missão: fechar a #179 em `connectors/_testing/`, redigindo credenciais Digest quando cabeçalhos
 aparecem como repr Python em texto livre ou no cassete persistido.
