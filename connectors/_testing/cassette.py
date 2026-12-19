@@ -1442,6 +1442,10 @@ def _proteger_pans_sobrepostos_ao_telefone(
 
     intervalos: list[tuple[int, int]] = []
     indice_pan = 0
+    telefones_por_inicio = {
+        telefone.start(): telefone
+        for telefone in _TELEFONE_INTERNACIONAL_PARA_LIMITE_PAN.finditer(texto)
+    }
     for candidato in _TELEFONE_INTERNACIONAL_PARA_PAN.finditer(texto):
         digitos_candidato = "".join(
             caractere
@@ -1464,33 +1468,15 @@ def _proteger_pans_sobrepostos_ao_telefone(
                         fim_telefone = candidato.start() + indice + 1
                         break
         else:
-            # Quando o candidato termina exatamente no máximo (ou é mais curto),
-            # ele pode incluir PAN após um separador aceito pelo detector, mas não
-            # pelo telefone. Use o prefixo reconhecido pelo padrão telefônico para
-            # não confundir essa cauda com parte do número.
-            telefone = _TELEFONE_INTERNACIONAL_PARA_LIMITE_PAN.match(
-                texto, candidato.start()
-            )
+            # Quando o candidato termina até o máximo, ele pode incluir PAN após
+            # um separador aceito pelo detector, mas não pelo telefone. Consulte o
+            # prefixo telefônico pré-indexado para evitar uma nova regex por candidato.
+            # Mesmo abaixo do mínimo do DDI, o prefixo ainda delimita uma possível
+            # união; ela só é protegida se cruzar uma janela PAN válida abaixo.
+            telefone = telefones_por_inicio.get(candidato.start())
             if telefone is None:
                 continue
-            digitos_telefone = "".join(
-                caractere
-                for caractere in telefone.group(0)
-                if caractere.isascii() and caractere.isdigit()
-            )
-            if len(digitos_telefone) < minimo:
-                continue
-            if len(digitos_telefone) <= maximo:
-                fim_telefone = telefone.end()
-            else:
-                vistos = 0
-                fim_telefone = telefone.end()
-                for indice, caractere in enumerate(telefone.group(0)):
-                    if caractere.isascii() and caractere.isdigit():
-                        vistos += 1
-                        if vistos == maximo:
-                            fim_telefone = telefone.start() + indice + 1
-                            break
+            fim_telefone = telefone.end()
 
         while indice_pan < len(pans_unidos) and pans_unidos[indice_pan][1] <= fim_telefone:
             indice_pan += 1
@@ -1510,12 +1496,16 @@ def _proteger_pans_sobrepostos_ao_telefone(
         else:
             uniao.append((inicio, fim))
 
-    for inicio, fim in reversed(uniao):
+    partes: list[str] = []
+    cursor = 0
+    for inicio, fim in uniao:
         aleatorio = secrets.token_hex(16)
         marcador = "FZP" + "".join(chr(ord("a") + int(item, 16)) for item in aleatorio) + "ZPF"
+        partes.extend((texto[cursor:inicio], marcador))
         protegidos[marcador] = "<redigido>"
-        texto = texto[:inicio] + marcador + texto[fim:]
-    return texto
+        cursor = fim
+    partes.append(texto[cursor:])
+    return "".join(partes)
 
 
 def _fim_pan_sobreposto_ao_telefone(candidato: str) -> int | None:

@@ -295,6 +295,43 @@ def test_pan_apos_telefone_curto_que_termina_no_limite_maximo_do_ddi_redige_unia
     assert sanitizar(texto) == "<redigido>"
 
 
+def test_pan_apos_telefone_abaixo_do_minimo_do_ddi_redige_uniao() -> None:
+    pan = "411111" + "0" * 6 + "8"
+    texto = "+4941111/" + pan[5:]
+
+    assert contem_cartao(pan)
+    assert sanitizar(texto) == "<redigido>"
+
+
+def test_cassete_nao_persiste_pan_apos_telefone_abaixo_do_minimo_do_ddi(
+    tmp_path: Path,
+) -> None:
+    pan = "411111" + "0" * 6 + "8"
+    texto = "+4941111/" + pan[5:]
+    cassete = CasseteHTTP()
+
+    cassete.registrar(
+        contexto="teste-publico",
+        metodo="POST",
+        url="https://example.test/v1/messages",
+        corpo_requisicao={"mensagem": texto},
+        status=200,
+        cabecalhos={},
+        corpo_resposta={},
+    )
+    caminho = tmp_path / "pan-apos-telefone-curto.json"
+    cassete.salvar(caminho)
+
+    serializado = json.loads(caminho.read_text(encoding="utf-8"))
+    mensagem = serializado["respostas"][0]["corpo_requisicao"]["mensagem"]
+    assert mensagem == "<redigido>"
+    assert pan[5:] not in caminho.read_text(encoding="utf-8")
+
+
+def test_telefone_curto_sem_pan_preserva_sufixo_apos_barra() -> None:
+    assert sanitizar("+49 411111/1234") == "<redigido>/1234"
+
+
 def test_cassete_nao_grava_sufixo_de_pan_apos_telefone_curto(tmp_path: Path) -> None:
     pan = _pan_sintetico(comprimento=13, prefixo_digitos="411111" + "0" * 6)
     texto = "+49 411111/" + pan[6:]
