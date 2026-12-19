@@ -136,7 +136,7 @@ _FORNECEDOR = (
 _PORTADOR = r"(?<![A-Za-z0-9])(?ai:bearer)[ \t]++(?P<portador>[A-Za-z0-9\-._~+/]{16,}+=*+)"
 _ESQUEMAS = r"(?ai:bearer|basic|digest)"
 # Valor já mascarado, com ou sem esquema e aspas (escapadas ou não): a segunda passada não o refaz.
-_JA_MASCARADO = rf"(?!(?:{_ESQUEMAS}[ \t]++)?\\*+[\"']?\[segredo\](?![\w\-]))"
+_JA_MASCARADO = rf"(?!(?:{_ESQUEMAS}[ \t\r\n]++)?\\*+[\"']?\[segredo\](?![\w\-]))"
 
 
 # Valor entre aspas: abre com `\*"` (as barras são as de um JSON dentro de string, uma ou mais
@@ -159,21 +159,29 @@ _CHAVE_E_VALOR = (
     rf"(?:{_valor_entre_aspas('')}|(?P<valor>{_VALOR_SEM_ASPAS}))"
 )
 # `Digest` leva uma lista de parâmetros (`username`, `nonce`, `uri`, `response`, `opaque`...), não
-# um token: o valor é a lista toda, parâmetro a parâmetro (`nome=valor`, valor entre aspas, com
-# barras de JSON escapado, ou sem aspas), até o primeiro trecho que não é parâmetro. A vírgula só
-# entra quando um novo parâmetro a segue; o `?+` impede que o laço volte atrás. Aspa sem fecho
-# leva o resto da linha (mascara a mais, nunca a menos).
+# um token: o valor é a lista toda, parâmetro a parâmetro, até o primeiro trecho que não é
+# `nome=valor`. Tolerante de propósito, porque o que sobra em claro é credencial:
+# - nome com letra, dígito, `_`, `.`, `-` e `*` (`username*=UTF-8''...`, RFC 7616), até 64;
+# - espaço e tab em qualquer número ao redor do `=` e da vírgula, vírgula repetida ou inicial
+#   (lista vazia do RFC 7230) e quebra de linha depois da vírgula (cabeçalho dobrado);
+# - valor entre aspas (com barras de JSON escapado) ou sem aspas, inclusive vazio; sem aspas aceita
+#   `'` no meio (`UTF-8''nome`) e `\`, mas não a aspa nem a barra que fecham o valor.
+# A vírgula só entra quando um novo parâmetro a segue; os quantificadores possessivos impedem que
+# o laço volte atrás. Aspa sem fecho leva o resto da linha: mascara a mais, nunca a menos.
+_NOME_DIGEST = r"[A-Za-z0-9_.*\-]{1,64}+"
+_VALOR_DIGEST_SEM_ASPAS = r"(?:[^\s,\"'\\]|'++(?=[A-Za-z0-9%])|\\++(?![\\\"']))*+"
+_SEPARADOR_DIGEST = rf"(?:[ \t]*+,[ \t\r\n]*+)++(?={_NOME_DIGEST}[ \t]*+=)"
 _PARAMETRO_DIGEST = (
-    rf"[A-Za-z][\w\-]{{0,31}}+[ \t]{{0,3}}+=[ \t]{{0,3}}+"
-    rf"(?:{_valor_entre_aspas('_d')}(?:(?P=barras_d)(?P=aspa_d))?+|[^\s,\"'<>\\]++)"
+    rf"{_NOME_DIGEST}[ \t]*+=[ \t]*+"
+    rf"(?:{_valor_entre_aspas('_d')}(?:(?P=barras_d)(?P=aspa_d))?+|{_VALOR_DIGEST_SEM_ASPAS})"
 )
-_LISTA_DIGEST = rf"(?:{_PARAMETRO_DIGEST}(?:[ \t]{{0,3}}+,[ \t]{{0,3}}+(?=[A-Za-z]))?+)++"
+_LISTA_DIGEST = rf"(?:{_SEPARADOR_DIGEST})?+(?:{_PARAMETRO_DIGEST}(?:{_SEPARADOR_DIGEST})?+)++"
 # `Authorization` leva esquema qualquer (`Token`, `Bot`, `ApiKey`): fora `Bearer`, `Basic` e
 # `Digest`, o esquema e a credencial saem juntos, até o fim do valor do cabeçalho (duas palavras).
 _AUTORIZACAO = (
     rf"(?ai:authorization)(?:[_\-][\w\-]{{0,16}}+)?{_SEPARADOR_DE_PAR}{_JA_MASCARADO}"
     rf"(?:{_valor_entre_aspas('_a')}"
-    rf"|(?ai:digest)[ \t]++(?P<valor_digest>{_LISTA_DIGEST})"
+    rf"|(?ai:digest)(?:[ \t]++|\r?\n[ \t]*+)(?P<valor_digest>{_LISTA_DIGEST})"
     rf"|{_ESQUEMAS}[ \t]++(?P<valor_esquema>{_VALOR_SEM_ASPAS})"
     rf"|(?P<valor_generico>{_VALOR_SEM_ASPAS}(?:[ \t]++{_VALOR_SEM_ASPAS})?))"
 )

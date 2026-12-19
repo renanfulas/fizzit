@@ -92,6 +92,73 @@ def test_digest_em_campo_json_vai_inteiro_entre_aspas() -> None:
     _nada_sobrevive(saneado.texto)
 
 
+FORMAS_DA_REVISAO = {
+    "nome_com_asterisco": f"Authorization: Digest username*=UTF-8''{USUARIO}, nonce=\"{NONCE}\", "
+    f'response="{RESPOSTA}", opaque="{OPACO}", uri="{CAMINHO}"',
+    "cabecalho_dobrado": f'Authorization: Digest username="{USUARIO}",\n nonce="{NONCE}",\n '
+    f'uri="{CAMINHO}",\n response="{RESPOSTA}",\n opaque="{OPACO}"',
+    "cabecalho_dobrado_crlf": f'Authorization: Digest username="{USUARIO}",\r\n\tnonce="{NONCE}",'
+    f'\r\n\turi="{CAMINHO}",\r\n\tresponse="{RESPOSTA}",\r\n\topaque="{OPACO}"',
+    "muitos_espacos_depois_da_virgula": f'Authorization: Digest username="{USUARIO}",     '
+    f'nonce="{NONCE}",      uri="{CAMINHO}",  response="{RESPOSTA}",    opaque="{OPACO}"',
+    "espacos_em_volta_do_igual": f'Authorization: Digest username    =   "{USUARIO}" , '
+    f'nonce  = "{NONCE}", uri="{CAMINHO}", response\t=\t"{RESPOSTA}", opaque="{OPACO}"',
+    "elemento_vazio_na_lista": f'Authorization: Digest username="{USUARIO}",, nonce="{NONCE}", '
+    f'uri="{CAMINHO}", response="{RESPOSTA}", opaque="{OPACO}"',
+    "virgula_inicial": f'Authorization: Digest , username="{USUARIO}", nonce="{NONCE}", '
+    f'uri="{CAMINHO}", response="{RESPOSTA}", opaque="{OPACO}"',
+    "valor_vazio_sem_aspas": f'Authorization: Digest realm=, username="{USUARIO}", '
+    f'nonce="{NONCE}", uri="{CAMINHO}", response="{RESPOSTA}", opaque="{OPACO}"',
+    "nome_com_digito_ponto_e_nome_longo": f'Authorization: Digest 1x=a, x.y="b", {"n" * 40}=c, '
+    f'username="{USUARIO}", nonce="{NONCE}", uri="{CAMINHO}", response="{RESPOSTA}", '
+    f'opaque="{OPACO}"',
+    "valor_sem_aspas_com_menor_e_barra": f"Authorization: Digest uri=/a<b, x=\\y, "
+    f'username="{USUARIO}", nonce="{NONCE}", response="{RESPOSTA}", opaque="{OPACO}", '
+    f'z="{CAMINHO}"',
+}
+
+
+@pytest.mark.parametrize("texto", list(FORMAS_DA_REVISAO.values()), ids=list(FORMAS_DA_REVISAO))
+def test_digest_formas_da_revisao_de_seguranca(texto: str) -> None:
+    saneado = sanear_texto(texto)
+
+    _nada_sobrevive(saneado.texto)
+    assert saneado.texto.startswith("Authorization: Digest")
+    assert saneado.texto.count(SEGREDO) == 1
+    assert sanear_texto(saneado.texto).texto == saneado.texto
+
+
+def test_digest_com_quebra_logo_depois_do_esquema() -> None:
+    saneado = sanear_texto(f'Authorization: Digest\n username="{USUARIO}", response="{RESPOSTA}"')
+
+    _nada_sobrevive(saneado.texto)
+    assert sanear_texto(saneado.texto).texto == saneado.texto
+
+
+@pytest.mark.parametrize(
+    ("texto", "esperado"),
+    [
+        # A aspa de fora (repr de Python, JSON) não é parte do valor sem aspas.
+        (
+            f"{{'h': 'Authorization: Digest username={USUARIO}'}}",
+            f"{{'h': 'Authorization: Digest {SEGREDO}'}}",
+        ),
+        (f"('Authorization: Digest response={RESPOSTA}')", f"('Authorization: Digest {SEGREDO}')"),
+        # Texto que não é parâmetro encerra a lista.
+        (
+            f"Authorization: Digest response={RESPOSTA}\nHost: localhost",
+            f"Authorization: Digest {SEGREDO}\nHost: localhost",
+        ),
+        (
+            f"Authorization: Digest response={RESPOSTA},\nHost: localhost",
+            f"Authorization: Digest {SEGREDO},\nHost: localhost",
+        ),
+    ],
+)
+def test_digest_nao_leva_o_que_nao_e_parametro(texto: str, esperado: str) -> None:
+    assert sanear_texto(texto).texto == esperado
+
+
 def test_parametro_fora_de_authorization_nao_muda() -> None:
     texto = f'WWW-Authenticate: Digest realm="loja", qop="auth", nonce="{NONCE}"'
 
@@ -106,6 +173,10 @@ def test_parametro_fora_de_authorization_nao_muda() -> None:
         "authorization: digest a=",
         "authorization: digest " + 'a="',
         "Authorization: Digest " + "a=1 ",
+        "authorization: digest a=1,\n ",
+        "authorization: digest " + ",  " * 3,
+        "authorization: digest a*=b'',",
+        "authorization: digest a=\\",
     ],
 )
 def test_digest_sem_retrocesso_em_200_mil_caracteres(prefixo: str) -> None:
