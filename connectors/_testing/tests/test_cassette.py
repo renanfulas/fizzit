@@ -272,6 +272,41 @@ def test_sanitiza_tokens_conhecidos_em_texto_livre_antes_de_salvar(tmp_path: Pat
     assert texto_salvo.count("<redigido>") >= 8
 
 
+def test_lista_authorization_digest_e_redigida_no_texto_do_cassete(tmp_path: Path) -> None:
+    valores = (
+        "usuario-digest-ficticio",
+        "nonce-digest-ficticio",
+        "uri-digest-ficticio",
+        "resposta-digest-ficticia",
+        "opaco-digest-ficticio",
+    )
+    username, nonce, uri, response, opaque = valores
+    texto = (
+        'antes Authorization: Digest '
+        + f'username="{username}", nonce="{nonce}", uri="{uri}", '
+        + f'response="{response}", opaque="{opaque}", depois-limpo\n'
+        + 'WWW-Authenticate: Digest realm="desafio", nonce="publico"'
+    )
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="digest-ficticio",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"text": texto},
+        status=200,
+        cabecalhos={},
+        corpo_resposta={},
+    )
+    caminho = tmp_path / "authorization-digest.json"
+    cassete.salvar(caminho)
+    serializado = caminho.read_text(encoding="utf-8")
+
+    for valor in valores:
+        assert valor not in serializado
+    assert "Authorization: Digest <redigido>, depois-limpo\n" in serializado
+    assert 'WWW-Authenticate: Digest realm="desafio", nonce="publico"' in serializado
+
+
 def test_sanitiza_credenciais_em_atribuicoes_json_e_tokens_adicionais() -> None:
     jwt = (
         "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0."
@@ -631,3 +666,4 @@ def test_abre_cassete_v1_sem_contexto_com_contexto_default(tmp_path: Path) -> No
         url="https://sandbox.example.com/v1/items",
     )
     assert resposta.corpo_resposta == {"ok": True}
+
