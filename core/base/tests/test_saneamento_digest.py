@@ -130,6 +130,14 @@ FORMAS_DA_REVISAO = {
     f'response="{RESPOSTA}", opaque="{OPACO}", uri="{CAMINHO}", username="{USUARIO}"',
     "dobra_antes_da_virgula": f'Authorization: Digest username="{USUARIO}"\r\n\t, '
     f'nonce="{NONCE}"\n, uri="{CAMINHO}"\r\n , response="{RESPOSTA}", opaque="{OPACO}"',
+    "aspa_simples_e_elemento_vazio": f"Authorization: Digest nonce={NONCE}',,response={RESPOSTA}, "
+    f'opaque="{OPACO}", uri="{CAMINHO}", username="{USUARIO}"',
+    "extendido_vazio_e_elemento_vazio": f"Authorization: Digest username*=UTF-8'',,"
+    f'nonce="{NONCE}", response="{RESPOSTA}", opaque="{OPACO}", uri="{CAMINHO}", u2="{USUARIO}"',
+    "aspa_simples_virgula_espaco_virgula": f"Authorization: Digest nonce={NONCE}', ,response="
+    f'{RESPOSTA}, opaque="{OPACO}", uri="{CAMINHO}", username="{USUARIO}"',
+    "aspa_simples_dobra_e_elementos_vazios": f"Authorization: Digest nonce={NONCE}',\r\n ,\r\n "
+    f'response={RESPOSTA}, opaque="{OPACO}", uri="{CAMINHO}", username="{USUARIO}"',
 }
 
 
