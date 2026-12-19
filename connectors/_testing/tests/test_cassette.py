@@ -299,12 +299,14 @@ def test_lista_authorization_digest_e_redigida_no_texto_do_cassete(tmp_path: Pat
     )
     caminho = tmp_path / "authorization-digest.json"
     cassete.salvar(caminho)
-    serializado = caminho.read_text(encoding="utf-8")
+    serializado = json.loads(caminho.read_text(encoding="utf-8"))
+    texto_salvo = serializado["respostas"][0]["corpo_requisicao"]["text"]
+    assert isinstance(texto_salvo, str)
 
     for valor in valores:
-        assert valor not in serializado
-    assert "Authorization: Digest <redigido>, depois-limpo\n" in serializado
-    assert 'WWW-Authenticate: Digest realm="desafio", nonce="publico"' in serializado
+        assert valor not in texto_salvo
+    assert "Authorization: Digest <redigido>, depois-limpo\n" in texto_salvo
+    assert 'WWW-Authenticate: Digest realm="desafio", nonce="publico"' in texto_salvo
 
 
 def test_sanitiza_credenciais_em_atribuicoes_json_e_tokens_adicionais() -> None:
