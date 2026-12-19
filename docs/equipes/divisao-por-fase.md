@@ -194,10 +194,11 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   conforme a política vigente da ADR-95; preserva apenas escalares `str`, `int` sem `bool` ou `None`
   nos campos de replay; rejeita fixtures contaminadas; e falha fechado nos limites de tamanho e
   profundidade. O PR #105 corrigiu os dois P1 do scanner M7 (#74), e a Codex revalidou X0.3b na `main`; a issue #25 foi fechada. O PR #111 registrou R3 em `estado-tarefas.yaml`. #46, #88 e #94 são gates/follow-ups operacionais da entrada C0.6, separados do aceite do cassete; a migração de `id_evento` da #54 foi concluída.
-- **X0.3d (#157) em andamento:** o PR #153 integrou o caso compartilhado de reenvio seguro; o cartão
-  foi liberado pelo gerador de contexto e o executor Codex já exercita timeout antes de saída,
-  leitura confiável e implementação que bloqueia o retry. A issue #121 permanece aberta até os
-  gates do contrato e do kit. CI e integração ainda pendentes.
+- **X0.3d (#157) preparada, mas bloqueada:** o PR #153 integrou o caso compartilhado de reenvio
+  seguro e a implementação está no PR #168 draft. A issue #157 exige que X0.3c seja registrada
+  como concluída no estado canônico após o PR #155; `contexto.py --situacao X0.3d` agora retorna
+  BLOQUEADA por esse status ausente. Não integrar #168 até o registro liberar o cartão. A issue
+  #121 permanece aberta até os gates do contrato e do kit.
 - **X0.4 decidida; execução bloqueada por contrato:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; o PR #40 já alinhou a seção 7 em `main`. R3 foi concluída pelo PR #111, então o semáforo libera X0.4. A execução está parada pelo pedido de contrato #112: o `ChannelTransport` não oferece registro durável para detectar reutilização da mesma chave com outro envio após reinício; o Chatwoot não deduplica `source_id`. A ausência imediata em GET não autoriza reenvio. O conector só retoma quando o contrato prover a garantia exigida pelo cartão.
 
 #### Passagem Codex para fechar a F0 · 2026-12-11

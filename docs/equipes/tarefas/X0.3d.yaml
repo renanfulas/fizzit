@@ -5,7 +5,7 @@ equipe: codex
 agente: testador_contratos
 modelo: padrao
 risco: normal
-depende_de: [C0.2, X0.3]
+depende_de: [C0.2, X0.3, X0.3c]
 requer_decisoes_de: []
 prompt: "`testador_contratos` · X0.3d · Reenvio seguro no kit"
 pode_editar:
@@ -41,5 +41,6 @@ comandos:
   - python scripts/check_docs.py
 pare_se:
   - O contrato integrado não oferecer os ganchos ou o caso de reenvio descritos no aceite
+  - X0.3c ainda não estiver registrada como concluída no estado canônico após integração do PR #155
   - A tarefa exigir alteração fora dos caminhos Codex listados
   - O pacote do `scripts/contexto.py` não for gerado completo ou a tarefa não estiver liberada
