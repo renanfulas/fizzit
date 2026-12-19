@@ -268,7 +268,7 @@ def test_sanitiza_tokens_conhecidos_em_texto_livre_antes_de_salvar(tmp_path: Pat
     texto_salvo = caminho.read_text(encoding="utf-8")
     for segredo in (bearer_valor, stripe_valor, github_valor, webhook_valor):
         assert segredo not in texto_salvo
-    assert "Authorization: <redigido>" in texto_salvo
+    assert "Authorization: Bearer <redigido>" in texto_salvo
     assert texto_salvo.count("<redigido>") >= 8
 
 

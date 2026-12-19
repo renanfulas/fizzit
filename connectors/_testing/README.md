@@ -155,6 +155,14 @@ preservada falham sem eco. `csrftoken` em texto livre também é redigido.
 
 ## Suíte reutilizável
 
+Os testes `test_cassette_saneamento_compartilhado.py` usam diretamente `CASOS` e `INTACTOS` de
+`contracts/examples/saneamento.py`, a mesma fonte exercitada pelos testes do saneador em
+`core/base/tests/test_saneamento_novo_escopo.py`. Cada caso de texto livre é embrulhado no campo
+JSON `text`; o teste verifica que nenhum trecho sensível sobrevive e que todo contexto preservado
+continua presente. Os textos `INTACTOS` continuam byte a byte iguais no cassete. O teste da equipe
+Codex importa apenas `contracts/` e `connectors/_testing/`; a comparação com o saneador do core
+ocorre na suíte própria do core, sem cruzar a fronteira de importação.
+
 O contrato de cada integração fornece seus `VerificacaoContrato` (operação + asserção). Um teste
 passa a mesma lista a `verificar_contrato(factory, casos)` para o fake e para cada implementação.
 Assim, a implementação quebrada falha pelo mesmo critério. O contrato ChannelTransport v1 já está

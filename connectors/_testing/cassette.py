@@ -13,6 +13,7 @@ import binascii
 import contextvars
 import hashlib
 import hmac
+import ipaddress
 import json
 import math
 import re
@@ -189,6 +190,7 @@ _IPV4 = re.compile(
     r"(?<![\w.])(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
     r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}(?![\w.])"
 )
+_TRECHO_IPv6 = re.compile(r"[0-9A-Fa-f:.]{3,}")
 _TELEFONE_INTERNACIONAL = re.compile(
     r"(?<![\w+])\+(?:[0-9][ .()-]{0,10}){6,14}[0-9]"
     r"(?P<continuação>[0-9]*+)(?!\w)"
@@ -300,6 +302,7 @@ _SEGMENTOS_URL_PUBLICOS = frozenset(
         "access_token",
         "api",
         "callback",
+        "cardapio",
         "contacts",
         "direct",
         "events",
@@ -311,11 +314,14 @@ _SEGMENTOS_URL_PUBLICOS = frozenset(
         "orders",
         "path",
         "payments",
+        "pedidos",
+        "pizzas",
         "receipts",
         "redirect",
         "reset",
         "text",
         "users",
+        "fizzit",
         "webhooks",
     }
 )
@@ -345,6 +351,10 @@ _ATRIBUICAO_SENSIVEL = re.compile(
 _CABECALHO_AUTORIZACAO = re.compile(
     r"(?i)(?P<prefix>(?<![A-Za-z0-9_-])Authorization\s*:\s*)"
     r"(?:Bearer|Basic|Token|Bot|OAuth)\s+[^\s,;]+"
+)
+_CHAVE_PRIVADA_PEM = re.compile(
+    r"-----BEGIN (?:[A-Z]{2,12} ){0,2}PRIVATE KEY-----"
+    r"[\sA-Za-z0-9+/=]*?(?:-----END (?:[A-Z]{2,12} ){0,2}PRIVATE KEY-----)?"
 )
 _PROPRIEDADE_JSON_SENSIVEL = re.compile(
     r'(?P<chave>"(?:auth[_-]?code|oauth[_-]?code|authorization[_-]?code|verification[_-]?code|'
@@ -575,6 +585,8 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
     if len(valor) >= _TAMANHO_MAXIMO_TEXTO:
         return "<redigido>"
     sufixos_telefone_protegidos: dict[str, str] = {}
+    ipv6_protegidos: dict[str, str] = {}
+    autorizacoes_protegidas: dict[str, str] = {}
 
     def _substituir_telefone_internacional(encontro: re.Match[str]) -> str:
         if texto_livre:
@@ -600,12 +612,22 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
         sufixos_telefone_protegidos.clear()
         return texto_sanitizado
 
-    texto = _sanitizar_multipart(valor)
+    texto = _proteger_ipv6(_sanitizar_multipart(valor), ipv6_protegidos)
     texto = _sanitizar_json_embutido(texto)
+    texto = _CHAVE_PRIVADA_PEM.sub("<redigido>", texto)
+
+    def proteger_autorizacao(encontro: re.Match[str]) -> str:
+        esquema = re.search(r"(?i)(Bearer|Basic|Token|Bot|OAuth)\s+", encontro.group(0))
+        if esquema is None:
+            return encontro.group(0)
+        marcador = f"ZZAUTORIZACAO{len(autorizacoes_protegidas)}ZZ"
+        autorizacoes_protegidas[marcador] = (
+            f"{encontro.group('prefix')}{esquema.group(1)} <redigido>"
+        )
+        return marcador
+
+    texto = _CABECALHO_AUTORIZACAO.sub(proteger_autorizacao, texto)
     texto = _PORTADOR.sub(_sanitizar_portador, texto)
-    texto = _CABECALHO_AUTORIZACAO.sub(
-        lambda match: f"{match.group('prefix')}<redigido>", texto
-    )
     texto = _CABECALHO_COOKIE.sub(lambda match: f"{match.group('prefix')} <redigido>", texto)
     texto = _PROPRIEDADE_JSON_SENSIVEL.sub(
         lambda match: f'{match.group("chave")}"<redigido>"', texto
@@ -627,7 +649,12 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
         texto = _redigir_documentos(texto)
         texto = _CEP_FORMATO.sub("<redigido>", texto)
         texto = _IPV4.sub("<redigido>", texto)
-    return _restaurar_sufixos_telefone(texto)
+    texto = _restaurar_sufixos_telefone(texto)
+    for marcador, cabecalho in autorizacoes_protegidas.items():
+        texto = texto.replace(marcador, cabecalho)
+    for marcador, endereco in ipv6_protegidos.items():
+        texto = texto.replace(marcador, endereco)
+    return texto
 
 
 def _redigir_telefone_internacional(encontro: re.Match[str]) -> str:
@@ -702,11 +729,12 @@ def _sanitizar_json_embutido(texto: str, *, profundidade: int = 0) -> str:
 def _sanitizar_json_com_prefixo(texto: str) -> str:
     """Sanitiza todos os objetos/arrays JSON encontrados no texto, com orçamento fixo."""
     decodificador = json.JSONDecoder()
-    cursor = 0
+    cursor = 0  # início do texto ainda não consumido pela saída
+    busca = 0  # posição onde procurar o próximo candidato JSON
     tentativas = 0
     partes: list[str] = []
     while True:
-        candidatos = [pos for pos in (texto.find("{", cursor), texto.find("[", cursor)) if pos >= 0]
+        candidatos = [pos for pos in (texto.find("{", busca), texto.find("[", busca)) if pos >= 0]
         if not candidatos:
             partes.append(texto[cursor:])
             return "".join(partes)
@@ -719,12 +747,12 @@ def _sanitizar_json_com_prefixo(texto: str) -> str:
         except json.JSONDecodeError as erro:
             if erro.pos - inicio > 4096:
                 return "<redigido>"
-            cursor = inicio + 1
+            busca = inicio + 1
             continue
         except (TypeError, ValueError, RecursionError):
             return "<redigido>"
         if not isinstance(documento, (dict, list)):
-            cursor = inicio + 1
+            busca = inicio + 1
             continue
         try:
             seguro = json.dumps(sanitizar(documento), ensure_ascii=False)
@@ -732,6 +760,7 @@ def _sanitizar_json_com_prefixo(texto: str) -> str:
             return "<redigido>"
         partes.extend((texto[cursor:inicio], seguro))
         cursor = fim
+        busca = fim
 
 
 def _sanitizar_atribuicao(encontro: re.Match[str]) -> str:
@@ -1049,15 +1078,59 @@ def _tem_telefone_br(texto: str) -> bool:
 
 
 def _redigir_documentos(texto: str) -> str:
-    """Redige CPF/CNPJ em texto somente quando seus dígitos verificadores são válidos."""
+    """Redige CPF/CNPJ formatados ou compactos; texto de cassete não valida documento."""
     texto = _CPF_FORMATO.sub(
-        lambda encontro: "<redigido>" if _cpf_valido(encontro.group(0)) else encontro.group(0),
+        lambda encontro: (
+            "<redigido>"
+            if "." in encontro.group(0) or _cpf_valido(encontro.group(0))
+            else encontro.group(0)
+        ),
         texto,
     )
     return _CNPJ_FORMATO.sub(
-        lambda encontro: "<redigido>" if _cnpj_valido(encontro.group(0)) else encontro.group(0),
+        lambda encontro: (
+            "<redigido>"
+            if "/" in encontro.group(0) or _cnpj_valido(encontro.group(0))
+            else encontro.group(0)
+        ),
         texto,
     )
+
+
+def _proteger_ipv6(texto: str, protegidos: dict[str, str]) -> str:
+    """Troca IPv6 por marcadores durante as demais regras para preservar o contexto adjacente."""
+    if ":" not in texto:
+        return texto
+
+    def trocar(encontro: re.Match[str]) -> str:
+        bruto = encontro.group(0)
+        inicio = 1 if bruto.startswith("[") else 0
+        candidato = bruto[inicio:].rstrip(".").removesuffix("]")
+        try:
+            ipaddress.IPv6Address(candidato)
+        except ValueError:
+            return bruto
+        antes = texto[encontro.start() - 1] if encontro.start() else " "
+        depois = texto[encontro.end()] if encontro.end() < len(texto) else " "
+        if antes.isalnum() or antes == "_" or depois.isalnum() or depois == "_":
+            return bruto
+        marcador = f"ZZIPVSEGURO{chr(65 + len(protegidos) % 26)}ZZ"
+        enquadrado = (
+            encontro.start() > 0
+            and texto[encontro.start() - 1] == "["
+            and encontro.end() < len(texto)
+            and texto[encontro.end()] == "]"
+        )
+        protegidos[marcador] = "[<redigido>]" if enquadrado else "<redigido>"
+        if enquadrado:
+            return marcador
+        return bruto[:inicio] + marcador + bruto[inicio + len(candidato) :]
+
+    protegido = _TRECHO_IPv6.sub(trocar, texto)
+    for marcador, endereco in protegidos.items():
+        if endereco.startswith("["):
+            protegido = protegido.replace(f"[{marcador}]", marcador)
+    return protegido
 
 
 def _canonico(valor: Any) -> str:

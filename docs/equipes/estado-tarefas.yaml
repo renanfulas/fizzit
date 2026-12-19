@@ -109,6 +109,13 @@ tarefas:
       - "PR #105 integrado em 349d492: corrigiu os dois P1 do scanner da #74 com regressões; issue #74 fechada"
       - "PR #100 integrado em fb9abe7: revalidação Codex em main@422c648, scanner 120 passed, cassete 27 passed e suíte completa 2794 passed/242 skipped; issue #25 fechada"
       - "CI do PR #100 em 56ee614: qualidade e verificações de código, documentação, ownership e aprovação presa ao commit passaram"
+  X0.3e:
+    estado: em_andamento
+    equipe: codex
+    evidencias:
+      - "PR em preparação após integração do PR #154: testes do cassete consomem CASOS e INTACTOS compartilhados, conferem o saneamento direto e o JSON serializado; 74 casos passam"
+      - "connectors/_testing: suíte passa; Ruff e mypy --strict passam"
+      - "Integração, scanner de dados sensíveis, suíte completa e CI ainda pendentes; issues #156 e #164 seguem abertas"
   X0.5:
     estado: concluida
     equipe: codex

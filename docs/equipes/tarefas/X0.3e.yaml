@@ -1,0 +1,58 @@
+id: X0.3e
+titulo: "Compara o saneamento do cassete com os casos compartilhados"
+onda: 3
+equipe: codex
+agente: testador_contratos
+modelo: padrao
+risco: normal
+depende_de: [X0.3a, X0.3b]
+requer_decisoes_de: []
+prompt: "`testador_contratos` · X0.3e · Casos compartilhados de saneamento no cassete"
+pode_editar:
+  - connectors/_testing/
+  - docs/equipes/tarefas/X0.3e.yaml
+  - docs/equipes/plano-f0-corda.md
+  - docs/equipes/divisao-por-fase.md
+  - docs/equipes/estado-tarefas.yaml
+  - docs/MAPA.md
+adrs: [ADR-11, ADR-37, ADR-87, ADR-93, ADR-95, ADR-103, ADR-106]
+guia: []
+aceite:
+  - >-
+    Após o merge do PR #154, importar CASOS e INTACTOS de contracts/examples/saneamento.py nos
+    testes do cassete sem copiar os vetores nem alterar contracts/, core/ ou bootstrap/.
+  - >-
+    Cada valor declarado sensível desaparece do JSON sanitizado e do erro de gravação; nenhum caso
+    é ignorado. Texto livre pode ser envolvido num campo textual do payload de teste.
+  - >-
+    Os valores preservados em cada caso continuam presentes e sem alteração, de acordo com a
+    allowlist de replay do cassete.
+  - >-
+    O cassete exercita a mesma fonte de casos compartilhada usada pelos testes do core, sem importar
+    core/ em connectors/; qualquer divergência é corrigida no kit ou registrada como pedido concreto
+    ao dono da pasta que define a política.
+  - O README do kit explica a cobertura compartilhada e os limites de escopo entre saneadores.
+  - Scanner de dados sensíveis, testes do kit e suíte completa, Ruff, mypy estrito, lint-imports, docs e CI passam.
+  - >-
+    Atualizar a passagem Codex e o índice #16. A issue #164 permanece independente e sem prazo; não
+    fechar issues até a integração e os aceites correspondentes.
+comandos:
+  - pytest connectors/_testing -q
+  - pytest -q
+  - pytest tests/test_sem_dados_sensiveis.py -q
+  - ruff check connectors/_testing
+  - mypy --strict connectors/_testing
+  - lint-imports
+  - python scripts/check_docs.py --write
+  - python scripts/check_docs.py
+  - python scripts/contexto.py --verificar
+pare_se:
+  - >-
+    O pacote de contexto não for completo ou `python scripts/contexto.py --situacao X0.3e` não
+    liberar a tarefa; não consumir exemplos de branches não integradas.
+  - >-
+    Um caso compartilhado exigir mudança em contracts/, core/ ou bootstrap/; abra pedido ao dono e
+    mantenha o resultado do kit documentado sem alterar a política.
+  - >-
+    O cassete não conseguir cumprir a regra de preservação sem ampliar a allowlist ou sem decisão
+    publicada; registre o menor caso reproduzível e peça decisão antes de mudar a regra.
