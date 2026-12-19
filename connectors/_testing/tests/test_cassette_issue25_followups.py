@@ -302,15 +302,26 @@ def test_pan_sobreposto_preserva_superconjunto_legado_com_semente_fixa() -> None
         "\u00a0",
         "\u200b",
     )
+    prefixos = (("4", 16), ("4", 13), ("51", 16), ("34", 15), ("6011", 16), ("675964", 16))
+    tipos_pan_vistos: set[tuple[str, int]] = set()
+    separadores_vistos: set[str] = set()
     for _ in range(500):
         sobreposicao = sorteio.randint(1, 10)
-        pan = _pan_sintetico(prefixo_digitos="4" + "0" * 14)
+        iin, comprimento = sorteio.choice(prefixos)
+        pan = _pan_sintetico(iin=iin, comprimento=comprimento)
+        tipos_pan_vistos.add((iin, comprimento))
         digitos_telefone = "12125550141"[:-sobreposicao] + pan[:sobreposicao]
-        telefone = (
-            f"+{digitos_telefone[0]} ({digitos_telefone[1:4]}) "
-            f"{digitos_telefone[4:7]}-{digitos_telefone[7:]}"
-        )
-        texto = telefone + sorteio.choice(separadores) + pan[sobreposicao:]
+        separadores_telefone = [sorteio.choice(separadores) for _ in range(10)]
+        separadores_vistos.update(separadores_telefone)
+        telefone = "+" + "".join(
+            digito + separador
+            for digito, separador in zip(
+                digitos_telefone[:-1], separadores_telefone, strict=True
+            )
+        ) + digitos_telefone[-1]
+        separador_pan = sorteio.choice(separadores)
+        separadores_vistos.add(separador_pan)
+        texto = telefone + separador_pan + pan[sobreposicao:]
 
         # Oráculo fixo do algoritmo pré-#170: achar_cartoes era aplicado a
         # janelas de até 19 dígitos, sem fronteira fora da própria janela.
@@ -328,9 +339,12 @@ def test_pan_sobreposto_preserva_superconjunto_legado_com_semente_fixa() -> None
 
         digitos_sanitizados = "".join(c for c in sanitizar(texto) if c.isascii() and c.isdigit())
         assert digitos_sanitizados == ""
+    assert tipos_pan_vistos == set(prefixos)
+    assert separadores_vistos == set(separadores)
 
 
-def test_pan_sobreposto_termina_antes_de_cvv_colado() -> None:
+@pytest.mark.parametrize("sufixo", ["123", "1228"], ids=["cvv", "validade"])
+def test_pan_sobreposto_termina_antes_de_segredo_numerico_colado(sufixo: str) -> None:
     pan = _pan_sintetico(prefixo_digitos="4" + "0" * 14)
     sobreposicao = 5
     digitos_telefone = "12125550141"[:-sobreposicao] + pan[:sobreposicao]
@@ -339,7 +353,7 @@ def test_pan_sobreposto_termina_antes_de_cvv_colado() -> None:
         f"{digitos_telefone[4:7]}-{digitos_telefone[7:]}"
     )
 
-    assert sanitizar(telefone + pan[sobreposicao:] + "123") == "<redigido>123"
+    assert sanitizar(telefone + pan[sobreposicao:] + sufixo) == "<redigido>" + sufixo
 
 
 @pytest.mark.parametrize("sufixo", ["abc", "_tag", "é", "ñ"])
