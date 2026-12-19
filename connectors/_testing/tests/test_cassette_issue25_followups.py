@@ -15,7 +15,7 @@ from urllib.parse import quote
 import pytest
 
 from connectors._testing import CasseteHTTP, sanitizar, sanitizar_url
-from contracts.privacidade import achar_cartoes, contem_cartao
+from contracts.privacidade import contem_cartao
 
 
 def _cpf_sintetico() -> str:
@@ -323,19 +323,24 @@ def test_pan_sobreposto_preserva_superconjunto_legado_com_semente_fixa() -> None
         separadores_vistos.add(separador_pan)
         texto = telefone + separador_pan + pan[sobreposicao:]
 
-        # Oráculo fixo do algoritmo pré-#170: achar_cartoes era aplicado a
-        # janelas de até 19 dígitos, sem fronteira fora da própria janela.
+        # Oráculo independente do critério pré-#170: o helper histórico
+        # chamava achar_cartoes na janela que, neste caso, contém somente este PAN.
         digitos = "".join(c for c in texto if c.isascii() and c.isdigit())
-        fim_legado = None
-        for inicio in range(11):  # DDI 1 reconhece telefone de 11 dígitos.
-            for cartao in achar_cartoes(digitos[inicio : inicio + 19]):
-                fim = inicio + cartao.fim
-                if inicio < 11 < fim:
-                    fim_legado = fim
-                    break
-            if fim_legado is not None:
-                break
-        assert fim_legado is not None
+        inicio_pan = 11 - sobreposicao  # DDI 1: telefone reconhecido tem 11 dígitos.
+        fim_pan = inicio_pan + len(pan)
+        assert len(pan) == comprimento
+        assert pan.startswith(iin)
+        assert digitos[inicio_pan:fim_pan] == pan
+        assert inicio_pan < 11 < fim_pan
+        soma_luhn = 0
+        for indice, caractere in enumerate(reversed(pan)):
+            digito = int(caractere)
+            if indice % 2:
+                digito *= 2
+                if digito > 9:
+                    digito -= 9
+            soma_luhn += digito
+        assert soma_luhn % 10 == 0
 
         digitos_sanitizados = "".join(c for c in sanitizar(texto) if c.isascii() and c.isdigit())
         assert digitos_sanitizados == ""
