@@ -4,8 +4,10 @@ Versão 0.1 · preparação revisável; **não é cartão, autorização de exec
 
 ## C · Contexto verificado
 
-- Base examinada: `main@ab49650` (2026-12-19), mais o estado atualizado do issue de sincronia #16 e dos issues/PRs relacionados.
-- O mapa ainda descreve F0, onda 3. A X0.4 (#141 / PR #146) continua aberta; o CI técnico no head `7ffd970` passou e uma revisão independente Codex não encontrou bloqueios, mas faltam aprovação humana de segurança, revisão cruzada Claude e OK de integração. P0.2 e a medição do atraso máximo do Chatwoot também continuam pendentes; sem esses gates, ausência de marcador não autoriza retry.
+- Base examinada: `main@e6632d2` (2026-12-19), mais o estado atualizado do issue de sincronia #16 e dos issues/PRs relacionados.
+- O mapa ainda descreve F0, onda 3. A X0.4 (#141 / PR #146) continua aberta; seu head `7ffd970` foi validado sobre `main@ab49650`, mas a base atual já é `e6632d2`. CI técnico e revisão independente Codex passaram no head então; aprovação humana de segurança, revisão cruzada Claude, OK de integração, P0.2 e medição do atraso máximo do Chatwoot continuam pendentes. Ausência de marcador não autoriza retry.
+- X0.3c (#127/#128) está integrada no código e registrada como concluída no PR #155, agora rebaseado em `main@e6632d2` no head `b207b16`. Contexto e docs passaram e a revisão independente não achou bloqueios; o CI do novo head e o OK humano ainda estão pendentes. Até o registro entrar em `main`, X0.3d (#157/#168) permanece bloqueada pelo semáforo.
+- X0.3f (#165/#170) tem correção em rascunho, head `2ff1ee9`, CI verde e revisão independente sem bloqueios; aguarda OK humano para integração. A issue #165 continua aberta até o merge.
 - X0.6 (#118) continua bloqueada por P0.2. A C0.9 ainda não está integrada e os gates operacionais da entrada continuam distintos da X0.4.
 - F1 está preparada em `docs/equipes/plano-f1-corda.md`, mas suas entregas e a observação F1b não estão concluídas. O Gate Piloto da F2 exige os gates anteriores.
 - Não há cartões F2 (`X2.*`, `C2.*` ou outros) em `docs/equipes/tarefas/`. Não criei nem atribuí IDs nesta proposta.
