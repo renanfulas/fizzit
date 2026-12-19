@@ -113,11 +113,11 @@ tarefas:
     estado: em_andamento
     equipe: codex
     evidencias:
-      - "PR em preparação após integração do PR #154: testes do cassete consomem CASOS e INTACTOS compartilhados, conferem o saneamento direto e o JSON serializado; 74 casos passam"
-      - "connectors/_testing: suíte passa; Ruff e mypy --strict passam"
-      - "Scanner de dados sensíveis: 120 passed; lint-imports, docs e contexto passam"
-      - "Suíte completa em main@71e3df2: 3640 passed, 299 skipped e um teste de limite de tempo do core excedido em 0,006 s; repetição isolada desse teste passou"
-      - "CI, revisão e integração pendentes; issues #156 e #164 seguem abertas"
+      - "PR #174 no head 89ed60b: CASOS e INTACTOS exercitados no saneador direto e no JSON serializado; PR #154 integrado"
+      - "pytest connectors/_testing -q: 386 passed; scanner tests/test_sem_dados_sensiveis.py: 120 passed; Ruff, mypy --strict e lint-imports passam"
+      - "CI do head 89ed60b: 3942 passed, 2 warnings; qualidade, docs-vivos, donos de pasta e título passam"
+      - "Contexto X0.3e e contexto estrutural passaram no head anterior; a alteração final só ajusta a montagem do vetor PEM truncado"
+      - "Aprovação formal de segurança presa ao SHA, revisão cruzada e OK humano para merge pendentes; #156 e #164 permanecem abertas, #164 independente e sem prazo"
   X0.5:
     estado: concluida
     equipe: codex
