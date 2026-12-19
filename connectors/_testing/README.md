@@ -122,12 +122,8 @@ brasileiros compactos são redigidos. Um telefone sem `+` em texto livre só pod
 vier rotulado explicitamente como telefone; números internacionais compactos sem rótulo são
 ambíguos e ficam intactos. Segredos arbitrários fora desses formatos ainda podem exigir
 anonimização manual; substitua-os por marcadores sintéticos.
-Se um PAN Luhn/IIN começar no limite de um grupo de dígitos do prefixo reconhecido de um telefone e
-avançar sobre dígitos adjacentes, a união completa é redigida somente quando a janela exata tem
-comprimento permitido pela bandeira. A janela não pode cortar uma sequência numérica contígua:
-assim, um sufixo que apenas prolonga o mesmo grupo não é parcialmente consumido como se fosse PAN.
-Sufixos separados que não formam PAN ficam preservados como identificadores. PANs inteiramente
-adjacentes continuam sob a varredura geral, que aceita os grupos colados conforme a ADR-103.
+Se um PAN Luhn/IIN começar dentro do prefixo reconhecido de um telefone e avançar sobre os dígitos
+adjacentes, a união completa é redigida; PANs inteiramente adjacentes continuam sob a varredura geral.
 Uma sequência de 20 ou mais dígitos ainda pode ser ambígua: se uma janela PAN válida por IIN,
 comprimento e Luhn começa dentro do telefone e cruza para a continuação, a proteção do cartão
 prevalece e a união é redigida. Sem PAN sobreposto válido, o telefone é redigido e a continuação
