@@ -115,7 +115,9 @@ tarefas:
     evidencias:
       - "PR em preparação após integração do PR #154: testes do cassete consomem CASOS e INTACTOS compartilhados, conferem o saneamento direto e o JSON serializado; 74 casos passam"
       - "connectors/_testing: suíte passa; Ruff e mypy --strict passam"
-      - "Integração, scanner de dados sensíveis, suíte completa e CI ainda pendentes; issues #156 e #164 seguem abertas"
+      - "Scanner de dados sensíveis: 120 passed; lint-imports, docs e contexto passam"
+      - "Suíte completa em main@71e3df2: 3640 passed, 299 skipped e um teste de limite de tempo do core excedido em 0,006 s; repetição isolada desse teste passou"
+      - "CI, revisão e integração pendentes; issues #156 e #164 seguem abertas"
   X0.5:
     estado: concluida
     equipe: codex

@@ -41,7 +41,7 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   entrada durável, worker por conversa e controle bot/humano (C0.6, com a ADR-100), observabilidade
   mínima com OpenTelemetry (C0.7a) e a fatia do projeto base, divisor de texto e saneamento (C0.1b).
 - Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato com cassete HTTP (X0.3,
-  X0.3a e X0.3b integradas; X0.3e compara o saneamento com vetores compartilhados e está em PR)
+  X0.3a e X0.3b integradas; X0.3e compara o saneamento com vetores compartilhados (PR #174))
   e levantamento de canais (X0.5).
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
