@@ -68,6 +68,9 @@ dados reais nesses campos; identificadores curtos ou formatos desconhecidos em t
 podem exigir anonimização manual.
 
 Nomes de chaves de objetos, parâmetros de query e cabeçalhos também passam pela redação textual.
+Em texto livre, `Authorization: Digest` redige a lista completa de parâmetros e continuações dobradas;
+texto depois de uma lista válida permanece. Valor malformado falha fechado até o fim do cabeçalho.
+`WWW-Authenticate: Digest` continua intacto, pois é desafio do servidor, não credencial do cliente.
 Se duas chaves resultarem no mesmo marcador, o registro falha fechado para não descartar um valor
 silenciosamente; ao abrir uma fixture, a mensagem não ecoa o conteúdo. Valores de cabeçalho
 `Authorization` são redigidos para qualquer esquema. URLs com esquemas `nome://` têm userinfo
@@ -181,3 +184,4 @@ exige que a leitura falha resulte em `indeterminado`, sem propagar exceção. O 
 `test_channel_contract.py` exercita essa configuração contra `TransporteReconciliavelFalso`, sem
 rede. O conector pode passar os mesmos casos ao `verificar_contrato` com sua própria factory e
 cassete, garantindo o mesmo aceite para fake e implementação.
+
