@@ -115,6 +115,20 @@ FORMAS_DA_REVISAO = {
     "valor_sem_aspas_com_menor_e_barra": f"Authorization: Digest uri=/a<b, x=\\y, "
     f'username="{USUARIO}", nonce="{NONCE}", response="{RESPOSTA}", opaque="{OPACO}", '
     f'z="{CAMINHO}"',
+    "extendido_comeca_por_sublinhado": f"Authorization: Digest username*=UTF-8''_svc, "
+    f'nonce="{NONCE}", response="{RESPOSTA}", opaque="{OPACO}", uri="{CAMINHO}", u2="{USUARIO}"',
+    "extendido_com_hifen_til_exclamacao": f"Authorization: Digest username*=UTF-8''-a~b!c, "
+    f'nonce="{NONCE}", response="{RESPOSTA}", opaque="{OPACO}", uri="{CAMINHO}", u2="{USUARIO}"',
+    "extendido_vazio": f"Authorization: Digest username*=UTF-8'', nonce=\"{NONCE}\", "
+    f'response="{RESPOSTA}", opaque="{OPACO}", uri="{CAMINHO}", u2="{USUARIO}"',
+    "extendido_com_idioma_e_acento": f"Authorization: Digest username*=UTF-8'pt-br'ñandú, "
+    f'nonce="{NONCE}", response="{RESPOSTA}", opaque="{OPACO}", uri="{CAMINHO}", u2="{USUARIO}"',
+    "aspa_simples_no_fim_do_valor": f"Authorization: Digest nonce={NONCE}', "
+    f'response="{RESPOSTA}", opaque="{OPACO}", uri="{CAMINHO}", username="{USUARIO}"',
+    "aspa_simples_no_meio_do_valor": f"Authorization: Digest nonce=a'.{NONCE}, "
+    f'response="{RESPOSTA}", opaque="{OPACO}", uri="{CAMINHO}", username="{USUARIO}"',
+    "dobra_antes_da_virgula": f'Authorization: Digest username="{USUARIO}"\r\n\t, '
+    f'nonce="{NONCE}"\n, uri="{CAMINHO}"\r\n , response="{RESPOSTA}", opaque="{OPACO}"',
 }
 
 
