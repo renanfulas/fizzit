@@ -561,7 +561,7 @@ Missão: ajustar a detecção de PAN que atravessa um número de telefone no cas
 
 Regras:
 - Mantenha a regra da ADR-103: detecção ampla de PAN em texto livre, nunca em id, telefone ou campo estruturado para redação.
-- Para decidir se um PAN que se sobrepõe ao telefone continua no sufixo, use o critério exato de cartão publicado; não classifique uma sequência concatenada ambígua como cartão por comprimento amplo.
+- Para decidir se um PAN que se sobrepõe ao telefone continua no sufixo, teste comprimentos exatos de 13 a 19 dígitos e respeite os limites da sequência numérica: não corte um identificador contíguo para fabricar um PAN nem use o comprimento amplo da ADR-103 nesse caso.
 - Preserve casos sem PAN sobreposto e confirme que PAN válido adjacente continua redigido pela varredura geral.
 - Não edite `contracts/`, `core/` ou `bootstrap/`.
 
