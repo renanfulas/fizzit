@@ -352,6 +352,34 @@ _CABECALHO_AUTORIZACAO = re.compile(
     r"(?i)(?P<prefix>(?<![A-Za-z0-9_-])Authorization\s*:\s*)"
     r"(?:Bearer|Basic|Token|Bot|OAuth)\s+[^\s,;]+"
 )
+
+_NOME_DIGEST = r"[A-Za-z0-9_.*\-]{1,64}+"
+_VALOR_DIGEST_SEM_ASPAS = (
+    r"(?:[^\s,\"'\\]|'++(?=[^\s,;)\]}>\"'\\]|(?:[ \t\r\n]*+,)++[ \t\r\n]*+"
+    rf"{_NOME_DIGEST}[ \t]*+=)|\\++(?![\\\"']))*+"
+)
+_SEPARADOR_DIGEST = rf"(?:[ \t\r\n]*+,[ \t\r\n]*+)++(?={_NOME_DIGEST}[ \t]*+=)"
+
+
+def _valor_entre_aspas_digest() -> str:
+    return (
+        r"(?P<barras_digest>\\*+)(?P<aspa_digest>[\"'])"
+        r"(?P<valor_digest_aspas>(?:(?!(?<!\\)(?P=barras_digest)(?P=aspa_digest))[^\r\n])*+)"
+    )
+
+
+_PARAMETRO_DIGEST = (
+    rf"{_NOME_DIGEST}[ \t]*+=[ \t]*+"
+    rf"(?:{_valor_entre_aspas_digest()}(?:(?P=barras_digest)(?P=aspa_digest))?+"
+    rf"|{_VALOR_DIGEST_SEM_ASPAS})"
+)
+_LISTA_DIGEST = rf"(?:{_SEPARADOR_DIGEST})?+(?:{_PARAMETRO_DIGEST}(?:{_SEPARADOR_DIGEST})?+)++"
+_CABECALHO_AUTORIZACAO_DIGEST = re.compile(
+    r"(?P<prefix>(?<![A-Za-z0-9_-])Authorization[ \t]*:[ \t]*)"
+    rf"(?P<scheme>Digest)(?:[ \t]++|\r?\n[ \t]*+)"
+    rf"(?P<valor><redigido>|{_LISTA_DIGEST}|[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*)",
+    re.IGNORECASE,
+)
 _TIPO_CHAVE_PRIVADA_PEM = r"(?:[A-Z]{2,12} ){0,2}PRIVATE KEY"
 _CHAVE_PRIVADA_PEM = re.compile(
     rf"-----BEGIN (?P<tipo>{_TIPO_CHAVE_PRIVADA_PEM})-----"
@@ -628,6 +656,15 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
         return marcador
 
     texto = _CABECALHO_AUTORIZACAO.sub(proteger_autorizacao, texto)
+
+    def proteger_autorizacao_digest(encontro: re.Match[str]) -> str:
+        marcador = f"ZZAUTORIZACAO{len(autorizacoes_protegidas)}ZZ"
+        autorizacoes_protegidas[marcador] = (
+            f"{encontro.group('prefix')}{encontro.group('scheme')} <redigido>"
+        )
+        return marcador
+
+    texto = _CABECALHO_AUTORIZACAO_DIGEST.sub(proteger_autorizacao_digest, texto)
     texto = _PORTADOR.sub(_sanitizar_portador, texto)
     texto = _CABECALHO_COOKIE.sub(lambda match: f"{match.group('prefix')} <redigido>", texto)
     texto = _PROPRIEDADE_JSON_SENSIVEL.sub(
@@ -1331,3 +1368,4 @@ def _sanitizar_resposta(resposta: RespostaGravada) -> RespostaGravada:
         cabecalhos=cabecalhos,
         corpo_resposta=sanitizar(resposta.corpo_resposta),
     )
+
