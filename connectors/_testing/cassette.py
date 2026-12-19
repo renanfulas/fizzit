@@ -25,6 +25,7 @@ from typing import Any
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 
 from contracts.privacidade import (
+    achar_cartoes,
     contem_cartao,
     parece_numero_de_cartao,
     redigir_cartoes,
@@ -190,10 +191,9 @@ _IPV4 = re.compile(
     r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}(?![\w.])"
 )
 _TELEFONE_INTERNACIONAL = re.compile(
-    r"(?<![\w+])\+(?:[0-9][\s.()/_\-\u00a0\u0301\u115f\u200b\u2212"
+    r"(?<![\w+])\+(?:[0-9][ .()\-\u00a0\u0301\u200b"
     r"\u2010-\u2015\u20e3\u2800\u3164]{0,10}){6,14}[0-9]"
-    r"(?P<continuação>(?:[0-9]|[\s.()/_\-\u00a0\u0301\u115f\u200b\u2212"
-    r"\u2010-\u2015\u20e3\u2800\u3164]*+[0-9])*+)(?!\w)"
+    r"(?P<continuação>[0-9]*+)(?!\w)"
 )
 _TELEFONE = re.compile(
     r"(?<!\w)(?:\+\d{10,15}|(?:\+\d{1,3}[ .-]?)?"
@@ -1246,11 +1246,12 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool, camadas_json: int = 0) ->
     valor = _redigir_cabecalhos_digest_dobrados(valor)
     valor = _sanitizar_representacoes_cabecalho(valor)
     sufixos_telefone_protegidos: dict[str, str] = {}
+    pans_telefone_protegidos: dict[str, str] = {}
 
     def _substituir_telefone_internacional(encontro: re.Match[str]) -> str:
         if texto_livre:
+            fim_pan = _fim_pan_sobreposto_ao_telefone(encontro.group(0))
             candidato_com_sufixo = encontro.group(0)
-            fim_pan = _fim_pan_sobreposto_ao_telefone(candidato_com_sufixo)
             if fim_pan is not None:
                 return "<redigido>" + candidato_com_sufixo[fim_pan:]
         resultado = _redigir_telefone_internacional(encontro)
@@ -1289,6 +1290,8 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool, camadas_json: int = 0) ->
     texto = _ATRIBUICAO_SENSIVEL.sub(_sanitizar_atribuicao, texto)
     texto = _EMAIL_CODIFICADO.sub("<redigido>", texto)
     texto = _EMAIL.sub("<redigido>", texto)
+    if texto_livre:
+        texto = _proteger_pans_sobrepostos_ao_telefone(texto, pans_telefone_protegidos)
     texto = _TELEFONE_INTERNACIONAL.sub(_substituir_telefone_internacional, texto)
     texto = _TELEFONE.sub("<redigido>", texto)
     texto = _TELEFONE_BR_COMPACTO.sub(_redigir_telefone_br, texto)
@@ -1300,7 +1303,10 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool, camadas_json: int = 0) ->
         texto = _redigir_documentos(texto)
         texto = _CEP_FORMATO.sub("<redigido>", texto)
         texto = _IPV4.sub("<redigido>", texto)
-    return _restaurar_sufixos_telefone(texto)
+    texto = _restaurar_sufixos_telefone(texto)
+    for marcador in pans_telefone_protegidos:
+        texto = texto.replace(marcador, "<redigido>")
+    return texto
 
 
 def _redigir_atributos_digest_em_texto(texto: str) -> str:
@@ -1383,24 +1389,99 @@ def _faixa_telefone_por_ddi(digitos: str) -> tuple[int, int]:
     )
 
 
+def _achar_cartoes_com_inicio_em_qualquer_digito(texto: str) -> list[tuple[int, int]]:
+    """Aplica o detector contratual permitindo iniciar a janela dentro de um grupo."""
+    partes: list[str] = []
+    origem: list[int] = []
+    for indice, caractere in enumerate(texto):
+        if caractere.isascii() and caractere.isdigit():
+            # U+200B é ignorado pelo contrato: mantém os mesmos separadores, mas expõe cada
+            # posição de dígito como possível começo de uma janela PAN.
+            partes.append("\u200b")
+            origem.append(indice)
+        partes.append(caractere)
+        origem.append(indice)
+
+    texto_instrumentado = "".join(partes)
+    return [
+        (origem[pan.inicio], origem[pan.fim - 1] + 1)
+        for pan in achar_cartoes(texto_instrumentado)
+    ]
+
+
+def _proteger_pans_sobrepostos_ao_telefone(
+    texto: str, protegidos: dict[str, str]
+) -> str:
+    """Protege a união telefone/PAN antes de remover o trecho do telefone.
+
+    Usa o detector compartilhado para validar grupos e separadores PAN que podem continuar
+    depois do match telefônico, inclusive `/`, que não pertence ao alfabeto do telefone.
+    """
+    pans = _achar_cartoes_com_inicio_em_qualquer_digito(texto)
+    if not pans:
+        return texto
+
+    intervalos: list[tuple[int, int]] = []
+    for telefone in _TELEFONE_INTERNACIONAL.finditer(texto):
+        digitos = "".join(
+            caractere
+            for caractere in telefone.group(0)
+            if caractere.isascii() and caractere.isdigit()
+        )
+        minimo, maximo = _faixa_telefone_por_ddi(digitos)
+        if len(digitos) < minimo:
+            continue
+        if len(digitos) <= maximo:
+            fim_telefone = telefone.end()
+        else:
+            vistos = 0
+            fim_telefone = telefone.end()
+            for indice, caractere in enumerate(telefone.group(0)):
+                if caractere.isascii() and caractere.isdigit():
+                    vistos += 1
+                    if vistos == maximo:
+                        fim_telefone = telefone.start() + indice + 1
+                        break
+
+        for inicio_pan, fim_pan in pans:
+            if inicio_pan < fim_telefone < fim_pan:
+                intervalos.append((min(telefone.start(), inicio_pan), fim_pan))
+
+    if not intervalos:
+        return texto
+
+    intervalos.sort()
+    uniao: list[tuple[int, int]] = []
+    for inicio, fim in intervalos:
+        if uniao and inicio <= uniao[-1][1]:
+            uniao[-1] = (uniao[-1][0], max(uniao[-1][1], fim))
+        else:
+            uniao.append((inicio, fim))
+
+    for inicio, fim in reversed(uniao):
+        aleatorio = secrets.token_hex(16)
+        marcador = "FZP" + "".join(chr(ord("a") + int(item, 16)) for item in aleatorio) + "ZPF"
+        protegidos[marcador] = "<redigido>"
+        texto = texto[:inicio] + marcador + texto[fim:]
+    return texto
+
+
 def _fim_pan_sobreposto_ao_telefone(candidato: str) -> int | None:
     """Retorna o fim da união dos PANs que cruzam o limite do telefone."""
     posicoes_digitos: list[int] = []
-    digitos: list[str] = []
     for indice, caractere in enumerate(candidato):
-        if caractere.isdecimal():
+        if caractere.isascii() and caractere.isdigit():
             posicoes_digitos.append(indice)
-            digitos.append(str(unicodedata.decimal(caractere)))
             if len(posicoes_digitos) == 34:
                 break
-    sequencia = "".join(digitos)
-    corte_telefone = _faixa_telefone_por_ddi(sequencia)[1]
+    digitos = "".join(candidato[indice] for indice in posicoes_digitos)
+    corte_telefone = _faixa_telefone_por_ddi(digitos)[1]
     fim_pan: int | None = None
-    for inicio in range(min(corte_telefone, len(sequencia))):
-        ultimo_comprimento = min(19, len(sequencia) - inicio)
+    for inicio in range(min(corte_telefone, len(digitos))):
+        ultimo_comprimento = min(19, len(digitos) - inicio)
         for comprimento in range(13, ultimo_comprimento + 1):
             fim = inicio + comprimento
-            if inicio < corte_telefone < fim and parece_numero_de_cartao(sequencia[inicio:fim]):
+            if inicio < corte_telefone < fim and parece_numero_de_cartao(digitos[inicio:fim]):
                 # Se houver dois comprimentos exatos válidos, protege até o mais longo.
                 fim_pan = max(fim_pan or 0, fim)
     if fim_pan is None:
