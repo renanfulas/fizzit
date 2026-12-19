@@ -16,6 +16,7 @@ implementação real. Cada caso recebe uma implementação nova, sem envios.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -30,6 +31,7 @@ from contracts.canal import (
     ErroDeCanal,
     IdentidadeNoCanal,
     Recibo,
+    ResultadoDesconhecido,
     Texto,
 )
 from contracts.classificacao import classe_do_campo
@@ -168,6 +170,14 @@ class TransporteReconciliavel(ChannelTransport, ReconciliadorDeEnvio, Protocol):
     """As duas portas no mesmo canal, como o conector e ``TransporteReconciliavelFalso``."""
 
 
+CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO = "reenvia depois de leitura não efetivada"
+
+
+class CasoDeReenvioNaoExercitado(UserWarning):
+    """``casos_de_contrato`` sem ``provocar_tempo_esgotado``: o caso de reenvio depois de
+    ``nao_efetivado`` não rodou."""
+
+
 def _exigir(condicao: bool, mensagem: str) -> None:
     if not condicao:
         raise AssertionError(mensagem)
@@ -180,9 +190,20 @@ def _tentar(acao: Callable[[], Any]) -> Any:
         return erro
 
 
+def _tentar_tudo(acao: Callable[[], Any]) -> Any:
+    """Como ``_tentar``, mas registra qualquer exceção para o caso reprovar com mensagem clara."""
+    try:
+        return acao()
+    except Exception as erro:
+        return erro
+
+
 def _exigir_resultado(saida: Any) -> ResultadoDaReconciliacao:
     _exigir(type(saida) is ResultadoDaReconciliacao, f"resultado fora do contrato: {type(saida)!r}")
-    revalidado = ResultadoDaReconciliacao.model_validate(saida.model_dump())
+    try:
+        revalidado = ResultadoDaReconciliacao.model_validate(saida.model_dump())
+    except ValueError:  # ValidationError, sem repetir o valor
+        raise AssertionError("resultado fora do contrato: não passa na revalidação") from None
     _exigir(revalidado.situacao in set(SituacaoDoEnvio), "situação fora do conjunto fechado")
     return revalidado
 
@@ -197,6 +218,7 @@ def casos_de_contrato(
     provocar_marcador_sobrescrito: Callable[[Any, str], None] | None = None,
     provocar_nova_conversa: Callable[[Any], str] | None = None,
     conversas_de_outra_inbox: tuple[str, ...] = (),
+    provocar_tempo_esgotado: Callable[[Any], None] | None = None,
 ) -> list[CasoDeContrato]:
     """Verificações da reconciliação de envio v1 que valem para qualquer implementação.
 
@@ -231,6 +253,22 @@ def casos_de_contrato(
 
     Conversa errada da mesma inbox e do mesmo contato não é detectável pelo conector (a consulta
     não tem o contato): é garantia de quem monta a consulta, e nenhum caso a cobra do conector.
+
+    Reenvio depois de ``nao_efetivado`` (issue #121, itens b, c e 4 de ``ChannelTransport.enviar``):
+    ``provocar_tempo_esgotado(impl)`` arma a implementação para que a próxima tentativa que
+    passar das conferências termine em ``ResultadoDesconhecido`` **sem a mensagem sair** (no
+    conector, o cassete com tempo esgotado antes de o provedor criar a mensagem) e acrescenta
+    ``CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO``: o caso lê antes de repetir, exige ``nao_efetivado``
+    (o gancho declara leitura confiável nesse cenário; ``indeterminado`` reprova com "caso de
+    reenvio não exercitado", sem repetir), e só então chama ``enviar`` com a mesma chave e o mesmo
+    envio e exige recibo, depois o mesmo recibo e, na leitura final, ``efetivado`` com o
+    ``id_externo`` do recibo (duas mensagens com a chave dão ``indeterminado`` e reprovam). O
+    resultado da primeira leitura é revalidado antes de repetir. Reprova quem prende a chave ao
+    desconhecido (recusa ou devolve o desconhecido guardado sem tentar), quem inventa recibo sem
+    a mensagem sair e quem duplica a mensagem no reenvio ou na repetição. O gancho é opcional
+    por ora: sem ele, a função emite o aviso ``CasoDeReenvioNaoExercitado``; vira obrigatório,
+    com ``provocar_falha_de_leitura`` e o ``provocar_recusa_transitoria`` do canal, depois que o
+    kit ``connectors/_testing`` os passar.
     """
     if conversa is not None:
         faltam = [
@@ -250,6 +288,13 @@ def casos_de_contrato(
                 "reprovam nao_efetivado falso (conversa atual do contato, outra inbox, marcador "
                 "sobrescrito, duplicata ou falha de leitura) e a outbox reenviaria"
             )
+    if provocar_tempo_esgotado is None:
+        warnings.warn(
+            "caso de reenvio depois de nao_efetivado não exercitado: falta "
+            "provocar_tempo_esgotado; um conector real com leitura confiável precisa passá-lo",
+            CasoDeReenvioNaoExercitado,
+            stacklevel=2,
+        )
     return _casos_de_contrato(
         id_no_canal,
         relogio,
@@ -259,6 +304,7 @@ def casos_de_contrato(
         provocar_marcador_sobrescrito=provocar_marcador_sobrescrito,
         provocar_nova_conversa=provocar_nova_conversa,
         conversas_de_outra_inbox=conversas_de_outra_inbox,
+        provocar_tempo_esgotado=provocar_tempo_esgotado,
     )
 
 
@@ -272,6 +318,7 @@ def _casos_de_contrato(
     provocar_marcador_sobrescrito: Callable[[Any, str], None] | None = None,
     provocar_nova_conversa: Callable[[Any], str] | None = None,
     conversas_de_outra_inbox: tuple[str, ...] = (),
+    provocar_tempo_esgotado: Callable[[Any], None] | None = None,
 ) -> list[CasoDeContrato]:
     """Monta a lista sem conferir os argumentos; só os testes do kit a chamam direto."""
 
@@ -404,6 +451,90 @@ def _casos_de_contrato(
             )
 
         casos.append(CasoDeContrato("falha de leitura vira indeterminado", falha, verificar_falha))
+
+    if provocar_tempo_esgotado is not None:
+        esgotar = provocar_tempo_esgotado
+        chave_do_reenvio = "recon-reenvio"
+
+        def reenvio(impl: TransporteReconciliavel) -> dict[str, Any]:
+            e = envio(impl, chave_do_reenvio)
+            esgotar(impl)
+            saidas: dict[str, Any] = {"primeiro": _tentar_tudo(lambda: impl.enviar(e))}
+            saidas["lida"] = _tentar_tudo(
+                lambda: impl.reconciliar(consulta(impl, chave_do_reenvio))
+            )
+            if not isinstance(saidas["primeiro"], ResultadoDesconhecido):
+                return saidas
+            try:  # revalida antes de decidir repetir: resultado forjado não prova nada
+                provou = _exigir_resultado(saidas["lida"]).situacao is SituacaoDoEnvio.NAO_EFETIVADO
+            except Exception:
+                provou = False
+            if not provou:  # item c: sem nao_efetivado provado, nem o kit repete
+                return saidas
+            saidas["segundo"] = _tentar_tudo(lambda: impl.enviar(e))
+            saidas["terceiro"] = _tentar_tudo(lambda: impl.enviar(e))
+            saidas["depois"] = _tentar_tudo(
+                lambda: impl.reconciliar(consulta(impl, chave_do_reenvio))
+            )
+            return saidas
+
+        def verificar_reenvio(saidas: dict[str, Any]) -> None:
+            primeiro = saidas["primeiro"]
+            _exigir(
+                isinstance(primeiro, ResultadoDesconhecido),
+                f"tempo esgotado armado não virou ResultadoDesconhecido: {primeiro!r}",
+            )
+            lida_crua = saidas["lida"]
+            _exigir(
+                not isinstance(lida_crua, Exception),
+                f"leitura depois do tempo esgotado virou exceção: {type(lida_crua).__name__}",
+            )
+            lida = _exigir_resultado(lida_crua)
+            _exigir(
+                lida.situacao is not SituacaoDoEnvio.EFETIVADO,
+                "tempo esgotado sem a mensagem sair dado como efetivado",
+            )
+            _exigir(
+                lida.situacao is SituacaoDoEnvio.NAO_EFETIVADO,
+                "caso de reenvio não exercitado: a leitura depois do tempo esgotado sem saída "
+                f"respondeu {lida.situacao.value}; o gancho exige leitura confiável e completa",
+            )
+            _exigir("segundo" in saidas, "leitura nao_efetivado não revalidada: o caso não repetiu")
+            segundo = saidas["segundo"]
+            _exigir(
+                isinstance(segundo, ErroDeCanal) or not isinstance(segundo, Exception),
+                "reenvio depois de nao_efetivado levantou exceção fora do contrato: "
+                f"{type(segundo).__name__}",
+            )
+            _exigir(
+                isinstance(segundo, Recibo),
+                "reenvio com a mesma chave e o mesmo envio depois de nao_efetivado não devolveu "
+                f"recibo (chave presa ao desconhecido): {segundo!r}",
+            )
+            _exigir(segundo.chave_idempotencia == chave_do_reenvio, "recibo com outra chave")
+            _exigir(saidas["terceiro"] == segundo, "depois do reenvio a chave não ficou memorizada")
+            depois_crua = saidas["depois"]
+            _exigir(
+                not isinstance(depois_crua, Exception),
+                f"leitura depois do reenvio virou exceção: {type(depois_crua).__name__}",
+            )
+            depois = _exigir_resultado(depois_crua)
+            _exigir(
+                depois.situacao is not SituacaoDoEnvio.NAO_EFETIVADO,
+                "reenvio com recibo dado como não efetivado: o recibo não corresponde a envio",
+            )
+            # leitura confiável (o gancho a declara): uma única mensagem, a do recibo; duas
+            # mensagens com a chave dão indeterminado e denunciam a duplicata
+            _exigir(
+                depois.situacao is SituacaoDoEnvio.EFETIVADO,
+                f"leitura depois do reenvio respondeu {depois.situacao.value}, não efetivado: "
+                "mais de uma mensagem com a chave (duplicata) ou leitura que não acha o recibo",
+            )
+            _exigir(depois.id_externo == segundo.id_externo, "id externo lido difere do recibo")
+
+        casos.append(
+            CasoDeContrato(CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO, reenvio, verificar_reenvio)
+        )
 
     if conversa is not None:
 
