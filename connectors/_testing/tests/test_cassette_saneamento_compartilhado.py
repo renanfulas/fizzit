@@ -93,7 +93,8 @@ def test_bloco_pem_completo_redige_cabecalho_corpo_e_rodape(tipo: str) -> None:
 
 
 def test_bloco_pem_truncado_redige_tudo_apos_o_cabecalho() -> None:
-    tipo = "PRIVATE " + "KEY"
+    rotulo = ("PRIVATE", "KEY")
+    tipo = " ".join(rotulo)
     entrada = f"antes -----BEGIN {tipo}-----\nCORPOFICTICIO e texto ambíguo"
 
     resultado = _sanear_texto_no_cassete(entrada)
