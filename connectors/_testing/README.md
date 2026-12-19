@@ -148,7 +148,11 @@ por coincidência, completa uma janela PAN válida pode ser consumido parcialmen
 Sufixos que não participam de nenhuma janela PAN válida continuam preservados. A mesma regra se
 aplica a sequências de 20 ou mais dígitos; as janelas exatas de PAN sobrepostas ao telefone são
 unidas antes da redação. PANs que começam somente depois do telefone continuam sob a varredura
-geral de texto livre da ADR-95/ADR-103.
+geral de texto livre da ADR-95/ADR-103. Para procurar PANs sobrepostos, a verificação também
+considera os separadores definidos pelo contrato, inclusive barra, sublinhado e traços Unicode,
+mesmo quando aparecem na fronteira máxima do telefone. Isso só estende a redação quando o detector
+confirma um PAN válido atravessando a fronteira; sem PAN, `/ 1234`, `_tag` e sufixos com letras
+continuam preservados.
 
 Chaves `pass`, `passphrase`, `pwd`, `passwd`, `cvv`, `cvc` e `security_code` (inclusive `securityCode`)
 redigem seus valores em qualquer estrutura. O kit reconhece e decodifica somente o formato Base64 de

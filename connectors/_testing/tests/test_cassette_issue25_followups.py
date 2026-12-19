@@ -286,6 +286,26 @@ def test_pan_com_barra_na_fronteira_do_telefone_redige_a_uniao_completa() -> Non
     assert sanitizar(texto) == "<redigido>"
 
 
+@pytest.mark.parametrize("separador", ["/", "_", "\u115f", "\u2212"])
+def test_pan_apos_separador_na_fronteira_de_telefone_ddi_no_limite(
+    separador: str,
+) -> None:
+    pan = _pan_sintetico(comprimento=16, prefixo_digitos="4" + "0" * 14)
+    # DDI 49 com 15 dígitos já chegou ao máximo; só o último 4 se sobrepõe ao PAN.
+    texto = "+491234567890124" + separador + pan[1:]
+
+    assert sanitizar(texto) == "<redigido>"
+
+
+@pytest.mark.parametrize("separador", ["\u115f", "\u2212"])
+def test_telefone_internacional_com_separador_unicode_visivel_e_redigido(
+    separador: str,
+) -> None:
+    texto = "+1 (4" + separador + "15) 555-0144"
+
+    assert sanitizar(texto) == "<redigido>"
+
+
 @pytest.mark.parametrize(
     "texto",
     [
@@ -303,12 +323,17 @@ def test_pan_sobreposto_preserva_superconjunto_legado_com_semente_fixa() -> None
         "",
         " ",
         "-",
+        "/",
+        "_",
         "\u2800",
         "\u0301",
         "\u20e3",
         "\u2014",
         "\u3164",
+        "\u115f",
+        "\u2212",
         "\u00a0",
+        "\t",
         "\u200b",
     )
     prefixos = (("4", 16), ("4", 13), ("51", 16), ("34", 15), ("6011", 16), ("675964", 16))

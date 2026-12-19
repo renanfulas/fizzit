@@ -191,9 +191,15 @@ _IPV4 = re.compile(
     r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}(?![\w.])"
 )
 _TELEFONE_INTERNACIONAL = re.compile(
-    r"(?<![\w+])\+(?:[0-9][ .()\-\u00a0\u0301\u200b"
+    r"(?<![\w+])\+(?:[0-9][ .()\-\u00a0\u0301\u115f\u200b\u2212"
     r"\u2010-\u2015\u20e3\u2800\u3164]{0,10}){6,14}[0-9]"
     r"(?P<continuação>[0-9]*+)(?!\w)"
+)
+_TELEFONE_INTERNACIONAL_PARA_PAN = re.compile(
+    r"(?<![\w+])\+(?:[0-9][\s.()/_\-\u00a0\u0301\u115f\u200b\u2212"
+    r"\u2010-\u2015\u20e3\u2800\u3164]{0,10}){6,14}[0-9]"
+    r"(?P<continuação>[0-9]*+)(?:(?!\w)|(?=[\s.()/_\-\u00a0\u0301\u115f\u200b\u2212"
+    r"\u2010-\u2015\u20e3\u2800\u3164]*+\d))"
 )
 _TELEFONE = re.compile(
     r"(?<!\w)(?:\+\d{10,15}|(?:\+\d{1,3}[ .-]?)?"
@@ -1421,8 +1427,17 @@ def _proteger_pans_sobrepostos_ao_telefone(
     if not pans:
         return texto
 
+    pans.sort()
+    pans_unidos: list[tuple[int, int]] = []
+    for inicio, fim in pans:
+        if pans_unidos and inicio < pans_unidos[-1][1]:
+            pans_unidos[-1] = (pans_unidos[-1][0], max(pans_unidos[-1][1], fim))
+        else:
+            pans_unidos.append((inicio, fim))
+
     intervalos: list[tuple[int, int]] = []
-    for telefone in _TELEFONE_INTERNACIONAL.finditer(texto):
+    indice_pan = 0
+    for telefone in _TELEFONE_INTERNACIONAL_PARA_PAN.finditer(texto):
         digitos = "".join(
             caractere
             for caractere in telefone.group(0)
@@ -1443,7 +1458,10 @@ def _proteger_pans_sobrepostos_ao_telefone(
                         fim_telefone = telefone.start() + indice + 1
                         break
 
-        for inicio_pan, fim_pan in pans:
+        while indice_pan < len(pans_unidos) and pans_unidos[indice_pan][1] <= fim_telefone:
+            indice_pan += 1
+        if indice_pan < len(pans_unidos):
+            inicio_pan, fim_pan = pans_unidos[indice_pan]
             if inicio_pan < fim_telefone < fim_pan:
                 intervalos.append((min(telefone.start(), inicio_pan), fim_pan))
 
