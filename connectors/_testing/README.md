@@ -140,12 +140,14 @@ brasileiros compactos são redigidos. Um telefone sem `+` em texto livre só pod
 vier rotulado explicitamente como telefone; números internacionais compactos sem rótulo são
 ambíguos e ficam intactos. Segredos arbitrários fora desses formatos ainda podem exigir
 anonimização manual; substitua-os por marcadores sintéticos.
-Se um PAN Luhn/IIN começar dentro do prefixo reconhecido de um telefone e avançar sobre os dígitos
-adjacentes, a união completa é redigida; PANs inteiramente adjacentes continuam sob a varredura geral.
-Uma sequência de 20 ou mais dígitos ainda pode ser ambígua: se uma janela PAN válida por IIN,
-comprimento e Luhn começa dentro do telefone e cruza para a continuação, a proteção do cartão
-prevalece e a união é redigida. Sem PAN sobreposto válido, o telefone é redigido e a continuação
-permanece intacta como identificador.
+Quando uma janela PAN válida por IIN, comprimento e Luhn começa dentro do telefone e cruza para a
+continuação, a união é redigida, mesmo se os dígitos do PAN estiverem colados a um identificador ou
+forem seguidos por outros dígitos. A proteção do cartão prevalece: um identificador adjacente que,
+por coincidência, completa uma janela PAN válida pode ser consumido parcialmente ou por inteiro.
+Sufixos que não participam de nenhuma janela PAN válida continuam preservados. A mesma regra se
+aplica a sequências de 20 ou mais dígitos; as janelas exatas de PAN sobrepostas ao telefone são
+unidas antes da redação. PANs que começam somente depois do telefone continuam sob a varredura
+geral de texto livre da ADR-95/ADR-103.
 
 Chaves `pass`, `passphrase`, `pwd`, `passwd`, `cvv`, `cvc` e `security_code` (inclusive `securityCode`)
 redigem seus valores em qualquer estrutura. O kit reconhece e decodifica somente o formato Base64 de

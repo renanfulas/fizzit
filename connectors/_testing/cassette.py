@@ -25,7 +25,6 @@ from typing import Any
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 
 from contracts.privacidade import (
-    achar_cartoes,
     contem_cartao,
     parece_numero_de_cartao,
     redigir_cartoes,
@@ -191,7 +190,8 @@ _IPV4 = re.compile(
     r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}(?![\w.])"
 )
 _TELEFONE_INTERNACIONAL = re.compile(
-    r"(?<![\w+])\+(?:[0-9][ .()-]{0,10}){6,14}[0-9]"
+    r"(?<![\w+])\+(?:[0-9][ .()\-\u00a0\u0301\u200b"
+    r"\u2010-\u2015\u20e3\u2800\u3164]{0,10}){6,14}[0-9]"
     r"(?P<continuação>[0-9]*+)(?!\w)"
 )
 _TELEFONE = re.compile(
@@ -1383,7 +1383,7 @@ def _faixa_telefone_por_ddi(digitos: str) -> tuple[int, int]:
 
 
 def _fim_pan_sobreposto_ao_telefone(candidato: str) -> int | None:
-    """Retorna o fim do PAN que começa no telefone e avança sobre dígitos vizinhos."""
+    """Retorna o fim da união dos PANs que cruzam o limite do telefone."""
     posicoes_digitos: list[int] = []
     for indice, caractere in enumerate(candidato):
         if caractere.isascii() and caractere.isdigit():
@@ -1392,13 +1392,17 @@ def _fim_pan_sobreposto_ao_telefone(candidato: str) -> int | None:
                 break
     digitos = "".join(candidato[indice] for indice in posicoes_digitos)
     corte_telefone = _faixa_telefone_por_ddi(digitos)[1]
+    fim_pan: int | None = None
     for inicio in range(min(corte_telefone, len(digitos))):
-        trecho = digitos[inicio : inicio + 19]
-        for pan in achar_cartoes(trecho):
-            fim = inicio + pan.fim
-            if inicio < corte_telefone < fim:
-                return posicoes_digitos[fim - 1] + 1
-    return None
+        ultimo_comprimento = min(19, len(digitos) - inicio)
+        for comprimento in range(13, ultimo_comprimento + 1):
+            fim = inicio + comprimento
+            if inicio < corte_telefone < fim and parece_numero_de_cartao(digitos[inicio:fim]):
+                # Se houver dois comprimentos exatos válidos, protege até o mais longo.
+                fim_pan = max(fim_pan or 0, fim)
+    if fim_pan is None:
+        return None
+    return posicoes_digitos[fim_pan - 1] + 1
 
 
 def _sanitizar_json_embutido(texto: str, *, profundidade: int = 0) -> str:

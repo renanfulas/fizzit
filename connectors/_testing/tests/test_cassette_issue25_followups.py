@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 import subprocess
 import sys
 import time
@@ -176,11 +177,38 @@ def test_atribuicoes_e_esquemas_de_autorizacao_nao_deixam_credencial(
 
 
 def test_telefone_internacional_nao_consume_digitos_do_vizinho() -> None:
-    texto = "".join(("+1 (", "415) 555-", "2671 1234"))
+    texto = "".join(("+1 (", "415) 555-", "2671 / 1234"))
 
     resultado = sanitizar(texto)
 
-    assert resultado == "<redigido> 1234"
+    assert resultado == "<redigido> / 1234"
+
+
+def test_pan_completado_por_vizinho_numerico_redige_uniao_fail_closed() -> None:
+    texto = "+1 (415) 555-2671 1234"
+
+    # A janela PAN sobreposta inclui os três primeiros dígitos do vizinho.
+    assert sanitizar(texto) == "<redigido>4"
+
+
+def test_pan_valido_sobreposto_ao_telefone_redige_pan_e_preserva_sufixo() -> None:
+    telefone = "4155550101"
+    pan = _pan_sintetico(comprimento=13, prefixo_digitos=telefone + "00")
+    assert len(pan) == 13
+    assert contem_cartao(pan)
+
+    texto = "".join(("+1 (415) 555-0101 ", pan[len(telefone) :], " 001"))
+
+    assert sanitizar(texto) == "<redigido> 001"
+
+
+def test_pan_prefixo_de_grupo_contiguo_nao_consume_sufixo_identificador() -> None:
+    telefone = "4155550101"
+    pan = _pan_sintetico(comprimento=13, prefixo_digitos=telefone + "00")
+    texto = "".join(("+1 (415) 555-0101 ", pan[len(telefone) :], "001"))
+    # A janela exata válida consome `008`; o identificador `001` restante fica.
+    assert contem_cartao(pan)
+    assert sanitizar(texto) == "<redigido>001"
 
 
 @pytest.mark.parametrize("excedentes", range(9))
@@ -190,46 +218,42 @@ def test_telefone_com_parenteses_excedentes_e_redigido(excedentes: int) -> None:
     assert sanitizar(texto) == "<redigido>"
 
 
-def test_telefone_com_oito_parenteses_excedentes_preserva_vizinho_separado() -> None:
+def test_telefone_com_parenteses_excedentes_redige_janela_pan_no_vizinho_separado() -> None:
     texto = "".join(("+1 (", "415", ")" * 9, " 555-", "2671 1234"))
 
-    assert sanitizar(texto) == "<redigido> 1234"
+    # A forma de PAN sobreposto consome `123`, embora o telefone termine antes.
+    assert sanitizar(texto) == "<redigido>4"
 
 
-def test_telefone_com_oito_parenteses_excedentes_preserva_vizinho_adjacente() -> None:
+def test_telefone_com_parenteses_excedentes_redige_janela_pan_no_vizinho_adjacente() -> None:
     texto = "".join(("+1 (", "415", ")" * 9, " 555-", "26711234"))
 
-    assert sanitizar(texto) == "<redigido>1234"
+    assert sanitizar(texto) == "<redigido>4"
 
 
 @pytest.mark.parametrize(
-    "sufixo",
+    ("sufixo", "restante"),
     [
-        pytest.param("12346", id="cinco-digitos"),
-        pytest.param("123456789012", id="doze-digitos"),
-        pytest.param("12345678901234567890", id="vinte-digitos-id"),
+        pytest.param("12346", "46", id="cinco-digitos"),
+        pytest.param("123456789012", "2", id="doze-digitos"),
+        pytest.param("12345678901234567890", "67890", id="vinte-digitos-id"),
     ],
 )
-def test_telefone_ddi_1_preserva_sufixo_adjacente_acima_do_teto_de_digitos(
-    sufixo: str,
+def test_telefone_ddi_1_redige_uniao_pan_e_preserva_resto_do_sufixo(
+    sufixo: str, restante: str
 ) -> None:
     texto = "".join(("+1 (", "415) 555-", "2671", sufixo))
-    digitos = "".join(caractere for caractere in texto if caractere.isdigit())
 
-    assert not contem_cartao(digitos)
-    if len(sufixo) >= 20:
-        assert not contem_cartao(sufixo)
-
-    assert sanitizar(texto) == "<redigido>" + sufixo
+    # A janela válida que começa no telefone consome apenas a parte ambígua;
+    # a expectativa fica fixa e não depende do detector do texto de borda.
+    assert sanitizar(texto) == "<redigido>" + restante
 
 
 def test_pan_sobreposto_de_dezenove_digitos_prevalece_sobre_corrida_de_vinte() -> None:
     sufixo = "000000008"
     texto = "+1 (415) 555-2671" + sufixo
-    digitos = "".join(caractere for caractere in texto if caractere.isdigit())
-
-    assert not contem_cartao(texto)
-    assert contem_cartao(digitos[1:])
+    # A detecção no texto de borda depende da versão do detector de cartões;
+    # o cassete precisa redigir a janela exata sem delegar a decisão do limite.
     assert sanitizar(texto) == "<redigido>"
 
 
@@ -248,12 +272,74 @@ def test_pan_luhn_sobreposto_ao_telefone_redige_uniao_completa() -> None:
     texto = "".join(("+1 (", "415) 555-", "2671", digitos_pan))
     digitos_texto = "".join(caractere for caractere in texto if caractere.isdigit())
     assert pan in digitos_texto
-    assert contem_cartao(digitos_texto[1:])
-    assert achar_cartoes(digitos_texto[1:])
-
     resultado = sanitizar(texto)
 
     assert resultado == "<redigido>"
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "+1 (212) 555-014111111111111111",
+        "+351 021 806759649826438453",
+    ],
+)
+def test_pan_que_comeca_dentro_do_telefone_e_redigido_por_inteiro(texto: str) -> None:
+    assert sanitizar(texto) == "<redigido>"
+
+
+def test_pan_sobreposto_preserva_superconjunto_legado_com_semente_fixa() -> None:
+    sorteio = random.Random(12345)
+    separadores = (
+        "",
+        " ",
+        "-",
+        "\u2800",
+        "\u0301",
+        "\u20e3",
+        "\u2014",
+        "\u3164",
+        "\u00a0",
+        "\u200b",
+    )
+    for _ in range(500):
+        sobreposicao = sorteio.randint(1, 10)
+        pan = _pan_sintetico(prefixo_digitos="4" + "0" * 14)
+        digitos_telefone = "12125550141"[:-sobreposicao] + pan[:sobreposicao]
+        telefone = (
+            f"+{digitos_telefone[0]} ({digitos_telefone[1:4]}) "
+            f"{digitos_telefone[4:7]}-{digitos_telefone[7:]}"
+        )
+        texto = telefone + sorteio.choice(separadores) + pan[sobreposicao:]
+
+        # Oráculo fixo do algoritmo pré-#170: achar_cartoes era aplicado a
+        # janelas de até 19 dígitos, sem fronteira fora da própria janela.
+        digitos = "".join(c for c in texto if c.isascii() and c.isdigit())
+        fim_legado = None
+        for inicio in range(11):  # DDI 1 reconhece telefone de 11 dígitos.
+            for cartao in achar_cartoes(digitos[inicio : inicio + 19]):
+                fim = inicio + cartao.fim
+                if inicio < 11 < fim:
+                    fim_legado = fim
+                    break
+            if fim_legado is not None:
+                break
+        assert fim_legado is not None
+
+        digitos_sanitizados = "".join(c for c in sanitizar(texto) if c.isascii() and c.isdigit())
+        assert digitos_sanitizados == ""
+
+
+def test_pan_sobreposto_termina_antes_de_cvv_colado() -> None:
+    pan = _pan_sintetico(prefixo_digitos="4" + "0" * 14)
+    sobreposicao = 5
+    digitos_telefone = "12125550141"[:-sobreposicao] + pan[:sobreposicao]
+    telefone = (
+        f"+{digitos_telefone[0]} ({digitos_telefone[1:4]}) "
+        f"{digitos_telefone[4:7]}-{digitos_telefone[7:]}"
+    )
+
+    assert sanitizar(telefone + pan[sobreposicao:] + "123") == "<redigido>123"
 
 
 @pytest.mark.parametrize("sufixo", ["abc", "_tag", "é", "ñ"])
