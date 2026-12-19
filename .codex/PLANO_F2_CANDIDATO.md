@@ -4,8 +4,8 @@ Versão 0.1 · preparação revisável; **não é cartão, autorização de exec
 
 ## C · Contexto verificado
 
-- Base examinada: `main@67c907d` (2026-12-18), mais o estado atual do issue de sincronia #16 e dos issues/PRs relacionados.
-- O mapa ainda descreve F0, onda 3. A X0.4 (#141 / PR #146) continua aberta; o gate R3 libera a tarefa, mas a integração Chatwoot, a aprovação humana de segurança, a revisão cruzada Claude, P0.2 e a medição do atraso do provedor continuam pendentes.
+- Base examinada: `main@ab49650` (2026-12-19), mais o estado atualizado do issue de sincronia #16 e dos issues/PRs relacionados.
+- O mapa ainda descreve F0, onda 3. A X0.4 (#141 / PR #146) continua aberta; o CI técnico no head `7ffd970` passou e uma revisão independente Codex não encontrou bloqueios, mas faltam aprovação humana de segurança, revisão cruzada Claude e OK de integração. P0.2 e a medição do atraso máximo do Chatwoot também continuam pendentes; sem esses gates, ausência de marcador não autoriza retry.
 - X0.6 (#118) continua bloqueada por P0.2. A C0.9 ainda não está integrada e os gates operacionais da entrada continuam distintos da X0.4.
 - F1 está preparada em `docs/equipes/plano-f1-corda.md`, mas suas entregas e a observação F1b não estão concluídas. O Gate Piloto da F2 exige os gates anteriores.
 - Não há cartões F2 (`X2.*`, `C2.*` ou outros) em `docs/equipes/tarefas/`. Não criei nem atribuí IDs nesta proposta.
