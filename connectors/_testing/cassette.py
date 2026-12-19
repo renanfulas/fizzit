@@ -356,7 +356,7 @@ _CABECALHO_AUTORIZACAO = re.compile(
 # RFC token characters; the complete input is capped by _TAMANHO_MAXIMO_TEXTO.
 _NOME_DIGEST = r"[!#$%&'*+.^_`|~A-Za-z0-9-]++"
 _VALOR_DIGEST_SEM_ASPAS = (
-    r"(?:[^\s,\"'\\]|'++(?=[^\s,;)\]}>\"'\\]|(?:[ \t\r\n]*+,)++[ \t\r\n]*+"
+    r"(?:[^\s,;\"'\\]|'++(?=[^\s,;)\]}>\"'\\]|(?:[ \t\r\n]*+,)++[ \t\r\n]*+"
     rf"{_NOME_DIGEST}[ \t]*+=)|\\++(?![\\\"']))*+"
 )
 _SEPARADOR_DIGEST = rf"(?:[ \t\r\n]*+,[ \t\r\n]*+)++(?={_NOME_DIGEST}[ \t]*+=)"
@@ -378,7 +378,7 @@ _LISTA_DIGEST = rf"(?:{_SEPARADOR_DIGEST})?+(?:{_PARAMETRO_DIGEST}(?:{_SEPARADOR
 _CABECALHO_AUTORIZACAO_DIGEST = re.compile(
     r"(?P<prefix>(?<![A-Za-z0-9_-])Authorization[ \t]*:[ \t]*)"
     rf"(?P<scheme>Digest)(?:[ \t]++|\r?\n[ \t]*+)"
-    rf"(?P<valor><redigido>|{_LISTA_DIGEST}(?![ \t\r\n]*+,[ \t\r\n]*+[^,\r\n]*?=)|"
+    rf"(?P<valor><redigido>|{_LISTA_DIGEST}(?![ \t\r\n]*+(?:,[ \t\r\n]*+[^,\r\n]*?=|;))|"
     rf"[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*)",
     re.IGNORECASE,
 )

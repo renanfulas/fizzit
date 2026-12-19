@@ -344,6 +344,40 @@ def test_digest_com_parametro_fora_da_gramatica_nao_deixa_resposta_em_claro(
     assert "response=" not in texto_salvo
 
 
+@pytest.mark.parametrize("nonce", ['"abc"', "abc"])
+def test_digest_com_ponto_e_virgula_falha_fechado_ate_o_fim_do_cabecalho(
+    nonce: str, tmp_path: Path
+) -> None:
+    resposta = "resposta-digest-ficticia-apos-ponto-e-virgula"
+    texto = (
+        'Authorization: Digest nonce=' + nonce + "; response=" + resposta + "\n"
+        "texto-publico-seguinte"
+    )
+
+    resultado = sanitizar(texto)
+
+    assert resposta not in resultado
+    assert "response=" not in resultado
+    assert resultado.endswith("\ntexto-publico-seguinte")
+
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="digest-ficticio",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"text": texto},
+        status=200,
+        cabecalhos={},
+        corpo_resposta={},
+    )
+    caminho = tmp_path / "digest-separador-malformado.json"
+    cassete.salvar(caminho)
+    serializado = json.loads(caminho.read_text(encoding="utf-8"))
+    texto_salvo = serializado["respostas"][0]["corpo_requisicao"]["text"]
+    assert resposta not in texto_salvo
+    assert "response=" not in texto_salvo
+
+
 def test_sanitiza_credenciais_em_atribuicoes_json_e_tokens_adicionais() -> None:
     jwt = (
         "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0."
