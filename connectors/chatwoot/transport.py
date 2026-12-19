@@ -73,7 +73,7 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         self._relogio = relogio
         self._cache: dict[tuple[str, str], tuple[float, bool, str]] = {}
         self._recibos: dict[str, tuple[str, Recibo]] = {}
-        self._locks: dict[str, threading.Lock] = {}
+        self._locks: dict[str, tuple[threading.Lock, int]] = {}
         self._locks_idempotencia: dict[str, tuple[threading.Lock, int]] = {}
         self._lock_guard = threading.Lock()
 
@@ -85,9 +85,24 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         with self._lock_guard:
             self._cache.clear()
 
-    def _lock_destinatario(self, ident: str) -> threading.Lock:
+    @contextmanager
+    def _lock_destinatario(self, ident: str) -> Iterator[None]:
         with self._lock_guard:
-            return self._locks.setdefault(ident, threading.Lock())
+            entry = self._locks.get(ident)
+            if entry is None:
+                entry = (threading.Lock(), 0)
+            lock, usos = entry
+            self._locks[ident] = (lock, usos + 1)
+        try:
+            with lock:
+                yield
+        finally:
+            with self._lock_guard:
+                lock, usos = self._locks[ident]
+                if usos == 1:
+                    del self._locks[ident]
+                else:
+                    self._locks[ident] = (lock, usos - 1)
 
     @contextmanager
     def _lock_idempotencia(self, chave: str) -> Iterator[None]:
@@ -300,3 +315,4 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
 
     def _source_id_from_key(self, consulta: ConsultaDeReconciliacao) -> str:
         return self._source_id_da_chave(str(consulta.chave_idempotencia))
+

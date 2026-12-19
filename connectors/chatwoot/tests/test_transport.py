@@ -329,6 +329,34 @@ def test_envios_ao_mesmo_destinatario_sao_serializados() -> None:
         [future.result() for future in futures]
     assert client.max_active_posts == 1
     assert len(client.posts) == 2
+    assert connector._locks == {}
+
+
+def test_locks_de_destinatarios_inativos_sao_removidos() -> None:
+    connector, client = transporte()
+    original = envio()
+    assert original.conversa is not None
+
+    for numero in range(2, 5):
+        contato = f"contato-ficticio-{numero:04d}"
+        conversa = f"conversa-ficticia-{numero:04d}"
+        client.conversas[conversa] = {
+            "inbox_id": "inbox-01",
+            "meta": {"sender": {"id": contato}},
+        }
+        message = original.model_copy(
+            update={
+                "chave_idempotencia": f"outbox-{numero:04d}",
+                "destinatario": original.destinatario.model_copy(
+                    update={"id_no_canal": contato}
+                ),
+                "conversa": original.conversa.model_copy(update={"id": conversa}),
+            }
+        )
+
+        connector.enviar(message)
+
+    assert connector._locks == {}
 
 
 def test_mesma_chave_concorrente_em_destinatarios_diferentes_so_envia_uma_vez() -> None:
@@ -655,3 +683,4 @@ def test_passa_todos_os_casos_do_contrato_sem_rede(marker: bool) -> None:
         lambda: transporte(marker=marker)[0],
         casos_de_contrato_chatwoot(),
     )
+

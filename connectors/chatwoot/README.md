@@ -20,7 +20,7 @@ Uma falha na conferência da conversa, antes de iniciar o POST, é recusa transi
 
 Depois de um POST bem-sucedido, a mesma chave com o mesmo envio devolve o recibo já conhecido antes de conferir a janela de resposta. Uma chave reutilizada com outro envio é recusada. Essa memória é apenas do processo: a outbox mantém a idempotência durável, e a reconciliação não grava recibo nem reserva chave.
 
-Chamadas concorrentes com a mesma chave são serializadas pelo transporte, mesmo se divergirem no destinatário; no máximo uma delas chega ao POST. A serialização por destinatário continua protegendo envios com chaves distintas dentro deste processo.
+Chamadas concorrentes com a mesma chave são serializadas pelo transporte, mesmo se divergirem no destinatário; no máximo uma delas chega ao POST. A serialização por destinatário protege envios com chaves distintas dentro deste processo, e os locks são removidos quando não há chamada ativa para aquele destinatário. A serialização durável e entre processos continua sendo responsabilidade da outbox.
 
 O envio exige `Envio.conversa`; o conector consulta essa conversa antes do POST, compara a identidade/inbox e envia somente nela. O ID da conversa é tratado como opaco, nunca derivado do destinatário ou exibido em logs. A reconciliação também confere a inbox da conversa antes e depois de paginar; conversa de outra inbox resulta em `indeterminado`.
 
@@ -43,3 +43,4 @@ A paginação segue a referência oficial [Get messages do Chatwoot](https://dev
 - Botões, listas, mídia, templates e status de entrega ficam declarados sem suporte até ensaio.
 
 Testes locais usam respostas sintéticas e não acessam rede. Credenciais reais e IDs de instalação ficam fora deste repositório.
+
