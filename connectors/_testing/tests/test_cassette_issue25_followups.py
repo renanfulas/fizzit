@@ -183,6 +183,29 @@ def test_telefone_internacional_nao_consume_digitos_do_vizinho() -> None:
     assert resultado == "<redigido> 1234"
 
 
+def test_pan_valido_sobreposto_ao_telefone_redige_pan_e_preserva_sufixo() -> None:
+    telefone = "4155550101"
+    pan = _pan_sintetico(comprimento=13, prefixo_digitos=telefone + "00")
+    assert len(pan) == 13
+    assert contem_cartao(pan)
+
+    texto = "".join(("+1 (415) 555-0101 ", pan[len(telefone) :], " 001"))
+
+    assert sanitizar(texto) == "<redigido> 001"
+
+
+def test_pan_prefixo_de_grupo_contiguo_nao_consume_sufixo_identificador() -> None:
+    telefone = "4155550101"
+    pan = _pan_sintetico(comprimento=13, prefixo_digitos=telefone + "00")
+    texto = "".join(("+1 (415) 555-0101 ", pan[len(telefone) :], "001"))
+    digitos = "".join(caractere for caractere in texto if caractere.isdigit())
+
+    # O prefixo passa Luhn/IIN isolado, mas não termina no limite do grupo `008001`.
+    assert contem_cartao(pan)
+    assert not contem_cartao(digitos[1:])
+    assert sanitizar(texto) == "<redigido> 008001"
+
+
 @pytest.mark.parametrize("excedentes", range(9))
 def test_telefone_com_parenteses_excedentes_e_redigido(excedentes: int) -> None:
     texto = "".join(("+1 (", "415", ")" * (excedentes + 1), " 555-", "2671"))

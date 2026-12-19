@@ -1,0 +1,38 @@
+id: X0.3f
+titulo: "Preserva sufixos ao detectar PAN sobreposto a telefone"
+onda: 3
+equipe: codex
+agente: testador_contratos
+modelo: padrao
+risco: normal
+depende_de: [C0.2, X0.3]
+requer_decisoes_de: []
+prompt: "`testador_contratos` · X0.3f · PAN sobreposto a telefone"
+pode_editar:
+  - connectors/_testing/
+  - docs/equipes/tarefas/X0.3f.yaml
+  - docs/equipes/plano-f0-corda.md
+  - docs/equipes/divisao-por-fase.md
+  - docs/equipes/estado-tarefas.yaml
+  - docs/MAPA.md
+adrs: [ADR-87, ADR-93, ADR-95, ADR-103]
+guia: []
+aceite:
+  - A detecção de PAN que cruza o prefixo de telefone usa a validação exata de PAN e preserva IDs vizinhos sem forma de cartão
+  - Um PAN válido que começa no telefone e avança sobre o sufixo continua redigido por inteiro
+  - Regressões confirmam que um PAN válido sobreposto é redigido, o sufixo separado depois dele fica preservado e um prefixo Luhn dentro de grupo numérico maior não consome o grupo
+  - Nenhuma alteração é feita em `contracts/`, `core/` ou `bootstrap/`
+  - Testes, scanner, Ruff, mypy estrito, lint-imports e verificações de docs passam
+comandos:
+  - pytest connectors/_testing -q
+  - pytest -q
+  - pytest tests/test_sem_dados_sensiveis.py -q
+  - ruff check connectors/_testing
+  - mypy --strict connectors/_testing
+  - lint-imports
+  - python scripts/check_docs.py --write
+  - python scripts/check_docs.py
+pare_se:
+  - A correção exigir mudar o critério contratual de PAN além da ADR-103 publicada
+  - A tarefa exigir alteração fora dos caminhos Codex listados
+  - O pacote do `scripts/contexto.py` não for gerado completo ou a tarefa não estiver liberada
