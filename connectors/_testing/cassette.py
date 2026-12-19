@@ -378,8 +378,8 @@ _LISTA_DIGEST = rf"(?:{_SEPARADOR_DIGEST})?+(?:{_PARAMETRO_DIGEST}(?:{_SEPARADOR
 _CABECALHO_AUTORIZACAO_DIGEST = re.compile(
     r"(?P<prefix>(?<![A-Za-z0-9_-])Authorization[ \t]*:[ \t]*)"
     rf"(?P<scheme>Digest)(?:[ \t]++|\r?\n[ \t]*+)"
-    rf"(?P<valor><redigido>|{_LISTA_DIGEST}(?![ \t\r\n]*+(?:,[ \t\r\n]*+[^,\r\n]*?=|;))|"
-    rf"[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*)",
+    rf"(?P<valor><redigido>|{_LISTA_DIGEST}(?=[ \t]*+(?:\r?\n(?![ \t])|\Z))|"
+    rf"(?:[^\r\n]|\r(?!\n))*+(?:\r?\n[ \t]+[^\r\n]*)*)",
     re.IGNORECASE,
 )
 _TIPO_CHAVE_PRIVADA_PEM = r"(?:[A-Z]{2,12} ){0,2}PRIVATE KEY"

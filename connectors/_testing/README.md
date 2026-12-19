@@ -69,9 +69,9 @@ podem exigir anonimização manual.
 
 Nomes de chaves de objetos, parâmetros de query e cabeçalhos também passam pela redação textual.
 Em texto livre, `Authorization: Digest` redige a lista completa de parâmetros e continuações dobradas;
-texto de contexto depois de uma lista válida permanece quando não parece outro parâmetro. Uma cauda
-com `;` ou vírgula seguida de texto `nome=valor` que não casa com a gramática falha fechado até o fim
-do cabeçalho.
+parâmetros válidos em linhas dobradas também são consumidos. Se sobrar qualquer texto na mesma linha,
+token solto após vírgula, lixo após aspa, `;` ou continuação dobrada que não pertença à lista, o
+restante do cabeçalho é redigido. Uma linha seguinte sem indentação permanece como contexto.
 `WWW-Authenticate: Digest` continua intacto, pois é desafio do servidor, não credencial do cliente.
 Se duas chaves resultarem no mesmo marcador, o registro falha fechado para não descartar um valor
 silenciosamente; ao abrir uma fixture, a mensagem não ecoa o conteúdo. Valores de cabeçalho

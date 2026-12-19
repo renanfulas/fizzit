@@ -284,7 +284,8 @@ def test_lista_authorization_digest_e_redigida_no_texto_do_cassete(tmp_path: Pat
     texto = (
         'antes Authorization: Digest '
         + f'username="{username}", nonce="{nonce}", uri="{uri}", '
-        + f'response="{response}", opaque="{opaque}", depois-limpo\n'
+        + f'response="{response}", opaque="{opaque}"\n'
+        + "depois-limpo\n"
         + 'WWW-Authenticate: Digest realm="desafio", nonce="publico"'
     )
     cassete = CasseteHTTP()
@@ -305,7 +306,7 @@ def test_lista_authorization_digest_e_redigida_no_texto_do_cassete(tmp_path: Pat
 
     for valor in valores:
         assert valor not in texto_salvo
-    assert "Authorization: Digest <redigido>, depois-limpo\n" in texto_salvo
+    assert "Authorization: Digest <redigido>\ndepois-limpo\n" in texto_salvo
     assert 'WWW-Authenticate: Digest realm="desafio", nonce="publico"' in texto_salvo
 
 
@@ -376,6 +377,44 @@ def test_digest_com_ponto_e_virgula_falha_fechado_ate_o_fim_do_cabecalho(
     texto_salvo = serializado["respostas"][0]["corpo_requisicao"]["text"]
     assert resposta not in texto_salvo
     assert "response=" not in texto_salvo
+
+
+@pytest.mark.parametrize(
+    "cauda",
+    [
+        "nonce=abc, segredo-solto-ficticio",
+        'nonce="abc", @realm',
+        "nonce=abc, lixo, response=segredo-ficticio",
+        'nonce="abc"junk, response=segredo-ficticio',
+        'nonce="abc" junk=segredo-ficticio',
+        'nonce="abc"\r\n response=segredo-ficticio',
+        "nonce=abc,\r\n segredo-solto-ficticio",
+    ],
+)
+def test_digest_com_cauda_nao_consumida_redige_ate_o_fim_do_cabecalho(
+    cauda: str, tmp_path: Path
+) -> None:
+    texto = "Authorization: Digest " + cauda + "\r\nX-Next: contexto-publico"
+
+    resultado = sanitizar(texto)
+
+    assert resultado == "Authorization: Digest <redigido>\r\nX-Next: contexto-publico"
+
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="digest-ficticio",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"text": texto},
+        status=200,
+        cabecalhos={},
+        corpo_resposta={},
+    )
+    caminho = tmp_path / "digest-cauda-nao-consumida.json"
+    cassete.salvar(caminho)
+    serializado = json.loads(caminho.read_text(encoding="utf-8"))
+    texto_salvo = serializado["respostas"][0]["corpo_requisicao"]["text"]
+    assert texto_salvo == resultado
 
 
 def test_sanitiza_credenciais_em_atribuicoes_json_e_tokens_adicionais() -> None:
