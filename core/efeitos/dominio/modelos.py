@@ -95,6 +95,10 @@ class MotivoDoAlerta(StrEnum):
     # Item que a restauração pôs em resultado desconhecido: a leitura disse que nada saiu, e ele
     # escala para uma pessoa decidir, sem reenvio automático (ADR-60). Só o fato, sem a carga.
     RESTAURACAO_NAO_EFETIVADA = "restauracao_nao_efetivada"
+    # Sem vaga no pool de chamadas ao provedor (teto da conta ou global, ADR-06): nada foi chamado,
+    # a operação segue como estava e tenta de novo depois da espera. É da conta, sem operação, e
+    # respeita a janela de silêncio. Só o fato, sem carga.
+    POOL_ESGOTADO = "pool_esgotado"
     # Linha gravada com motivo fora deste catálogo (motivo renomeado num deploy, linha antiga):
     # entregue assim, sem derrubar a entrega das outras.
     MOTIVO_DESCONHECIDO = "motivo_desconhecido"
@@ -107,7 +111,9 @@ class TipoDeDesfecho(StrEnum):
     EFETIVADO = "efetivado"
     NAO_EFETIVADO = "nao_efetivado"
     INDETERMINADO = "indeterminado"
-    NAO_TENTADO = "nao_tentado"  # o prazo da tentativa venceu antes da chamada: nada saiu
+    # Nada foi chamado e nada saiu (o prazo da tentativa venceu antes da chamada, ou o pool de
+    # chamadas estava sem vaga): é seguro repetir, sem ler antes.
+    NAO_TENTADO = "nao_tentado"
 
 
 class EfeitoDesconhecido(Exception):
@@ -397,6 +403,9 @@ class Desfecho:
     # O despachante desistiu de esperar a chamada, que pode seguir na rede até o prazo da tentativa:
     # a carência da leitura conta desse prazo (só o `Despachante` liga).
     chamada_em_curso: bool = False
+    # `NAO_TENTADO` porque o pool de chamadas ao provedor não tinha vaga (só o `Despachante` liga):
+    # a conclusão grava o alerta `pool_esgotado` e espera antes de tentar de novo.
+    pool_esgotado: bool = False
 
     def __post_init__(self) -> None:
         if id_externo_fora_do_contrato(self.id_externo):

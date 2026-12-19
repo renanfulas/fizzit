@@ -18,6 +18,18 @@ Garantias:
   desconhecido, reconciliado por leitura com a mesma chave antes de qualquer reenvio. Leitura
   indeterminada segue tentando até o prazo; vencido, a operação escala e a fila segue, sem reenvio
   (ADR-96, condição 1).
+- Toda chamada ao provedor roda numa thread de um pool com teto, com tempo-limite (ADR-06).
+  Estourou: a chamada é abandonada (segue na thread) e o envio vira resultado desconhecido. Duas
+  proteções dependem desse registro, que vale **só para este `Despachante`, no mesmo processo**
+  (outro despachante ou processo não enxerga a chamada; vale o prazo em voo do provedor):
+  - envio abandonado que ainda não terminou: a leitura `NAO_EFETIVADO` da mesma operação vale como
+    indeterminada e o mesmo envio não é chamado de novo, senão um provedor pendurado além do
+    prazo e da carência duplicaria o efeito (critério 4; provedor que não deduplica, ADR-96). Quando
+    a chamada termina, a leitura volta a valer; se ela não termina, a operação escala no prazo de
+    reconciliação, com alerta;
+  - vagas: teto global (`VAGAS_NO_PROVEDOR`) e teto por conta (`VAGAS_POR_CONTA`); a vaga só volta
+    quando a chamada termina, inclusive a abandonada. Sem vaga nada é chamado: `NAO_TENTADO` com
+    o alerta `pool_esgotado`, e a operação tenta de novo depois da espera sem ler antes.
 - Alerta e span sem carga, id externo nem mensagem de erro do provedor (ADR-85). Nada aqui loga.
 - Alerta durável (issue #63): `admitir` e `concluir` gravam o alerta em `core.efeitos_alerta` na
   mesma transação da transição, sem chamar o coletor. Depois do commit, o worker entrega em três
@@ -32,7 +44,7 @@ from __future__ import annotations
 import contextvars
 import threading
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturoTimeout
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -96,7 +108,9 @@ class ProvedorDeEfeito(Protocol):
         que `LimitesDoDespacho.em_voo` menos a margem do relógio entre processos); passado o
         prazo, outro despachante pode reconciliar e reenviar. Chamada abandonada pelo tempo-limite
         do despachante pode seguir na rede até esse prazo; por isso a carência da leitura conta
-        do prazo da tentativa.
+        do prazo da tentativa. Se o provedor descumprir isto e a chamada seguir além do prazo, o
+        mesmo despachante não confia em `NAO_EFETIVADO` nem repete o envio enquanto ela não
+        terminar; outro despachante ou processo não enxerga a chamada.
         """
         ...
 
@@ -137,12 +151,56 @@ _ELEGIVEL = (
 
 
 VAGAS_NO_PROVEDOR = 32
-"""Teto de chamadas simultâneas ao provedor por `Despachante`, inclusive as abandonadas pelo
-tempo-limite que ainda não terminaram."""
+"""Teto de chamadas simultâneas ao provedor por `Despachante`, de todas as contas, inclusive as
+abandonadas pelo tempo-limite que ainda não terminaram."""
+
+VAGAS_POR_CONTA = VAGAS_NO_PROVEDOR // 4
+"""Teto por conta, abaixo do global (ADR-06, vizinho barulhento): um conector pendurado numa conta
+prende no máximo estas vagas e nunca o pool inteiro. Um quarto do pool é um padrão conservador,
+**a confirmar** com a carga medida (ADR-70); o worker que chama `executar` a partir de uma conta
+em paralelo acima disto recebe `NAO_TENTADO` (`pool_esgotado`) e tenta de novo depois da espera."""
 
 
 class _Abandonada(TimeoutError):
     """O despachante desistiu da chamada, que segue numa thread."""
+
+
+class _SemVaga(Exception):
+    """Nenhuma vaga (da conta ou do pool) para chamar o provedor: nada foi chamado."""
+
+
+class _Vagas:
+    """Vagas de chamada ao provedor: teto global e teto por conta, sem bloquear.
+
+    Uma vaga fica tomada até a chamada **terminar**, inclusive a abandonada pelo tempo-limite; por
+    isso a conta com chamadas penduradas só consome a cota dela e não o pool inteiro. `tomar`
+    devolve falso na hora quando a conta ou o pool estão cheios.
+    """
+
+    def __init__(self, total: int, por_conta: int) -> None:
+        self._total = total
+        self._por_conta = por_conta
+        self._trava = threading.Lock()
+        self._em_uso = 0
+        self._da_conta: dict[str, int] = {}
+
+    def tomar(self, conta: str) -> bool:
+        with self._trava:
+            usadas = self._da_conta.get(conta, 0)
+            if self._em_uso >= self._total or usadas >= self._por_conta:
+                return False
+            self._em_uso += 1
+            self._da_conta[conta] = usadas + 1
+            return True
+
+    def devolver(self, conta: str) -> None:
+        with self._trava:
+            self._em_uso -= 1
+            restantes = self._da_conta[conta] - 1
+            if restantes:
+                self._da_conta[conta] = restantes
+            else:
+                del self._da_conta[conta]  # o dicionário não cresce com as contas que passaram
 
 
 class _Abortar(Exception):
@@ -166,6 +224,11 @@ class Despachante:
     as chaves antes e entrega um dicionário em memória. Chave que falha, ou que é de outra conta,
     é erro de infraestrutura: a volta termina sem mudar nenhuma operação, com o alerta
     `chave_indisponivel`.
+
+    **Instância única:** o worker mantém um só `Despachante` por processo, para todas as contas. O
+    registro de envios abandonados (#132) e as vagas do pool (#133) vivem na instância: recriá-lo
+    por volta ou por conta apaga a proteção contra reenvio duplicado. O paralelismo de `executar`
+    por conta fica em no máximo `VAGAS_POR_CONTA`, senão o excedente vira `pool_esgotado`.
 
     `alertar(alerta)` é o coletor (destino externo do alerta). Só é chamado por
     `entregar_alertas`, fora de transação; nunca por `admitir` nem por `concluir`.
@@ -192,11 +255,45 @@ class Despachante:
         self._relogio = relogio
         self._limites = limites
         self.alertas_nao_entregues = 0
-        # Pool compartilhado com teto de threads: chamada abandonada segura a vaga até terminar.
+        # Pool compartilhado com teto de threads: chamada abandonada segura a vaga até terminar,
+        # com teto também por conta para que uma conta não prenda as vagas das outras (ADR-06).
         self._pool = ThreadPoolExecutor(
             max_workers=VAGAS_NO_PROVEDOR, thread_name_prefix="efeitos-provedor"
         )
-        self._vagas = threading.BoundedSemaphore(VAGAS_NO_PROVEDOR)
+        self._vagas = _Vagas(VAGAS_NO_PROVEDOR, VAGAS_POR_CONTA)
+        # Envios abandonados pelo tempo-limite cuja chamada ainda não terminou, por operação. Só
+        # deste processo e deste despachante: não é estado durável.
+        self._trava_abandonadas = threading.Lock()
+        self._abandonadas: dict[UUID, set[Future[Any]]] = {}
+
+    @property
+    def envios_abandonados(self) -> int:
+        """Quantos envios abandonados pelo tempo-limite ainda têm a chamada viva, neste processo.
+
+        Sinal de provedor pendurado (candidato a métrica do worker): enquanto for maior que zero,
+        a leitura `NAO_EFETIVADO` dessas operações vale como indeterminada.
+        """
+        with self._trava_abandonadas:
+            return sum(1 for futuros in self._abandonadas.values() for f in futuros if not f.done())
+
+    def _envio_abandonado_vivo(self, operacao_id: UUID) -> bool:
+        with self._trava_abandonadas:
+            return any(not f.done() for f in self._abandonadas.get(operacao_id, ()))
+
+    def _guardar_abandonada(self, operacao_id: UUID, futuro: Future[Any]) -> None:
+        with self._trava_abandonadas:
+            self._abandonadas.setdefault(operacao_id, set()).add(futuro)
+        # Fora da trava: se a chamada já terminou, o callback roda aqui mesmo e esquece o registro.
+        futuro.add_done_callback(lambda f: self._esquecer(operacao_id, f))
+
+    def _esquecer(self, operacao_id: UUID, futuro: Future[Any]) -> None:
+        with self._trava_abandonadas:
+            pendentes = self._abandonadas.get(operacao_id)
+            if pendentes is None:
+                return
+            pendentes.discard(futuro)
+            if not pendentes:
+                del self._abandonadas[operacao_id]
 
     # -- relógio e alertas --------------------------------------------------------------------
 
@@ -578,44 +675,61 @@ class Despachante:
             iniciar_span("efeitos.executar", atributos) as span,
         ):
             desfecho = self._enviar(efeito) if enviar else self._ler(efeito)
-            span.definir_atributo("fizzit.resultado", _RESULTADO_DO_SPAN[desfecho.tipo])
+            span.definir_atributo("fizzit.resultado", _resultado_do_span(desfecho))
         return desfecho
 
-    def _com_tempo_limite[R](self, chamada: Callable[[Efeito], R], efeito: Efeito) -> R:
+    def _com_tempo_limite[R](
+        self, chamada: Callable[[Efeito], R], efeito: Efeito, *, envio: bool = False
+    ) -> R:
         """Toda chamada ao provedor tem tempo-limite (ADR-06): `min(tempo_limite, em_voo / 2)`.
 
-        Estourou: `TimeoutError`, que `_enviar` trata como resultado desconhecido e `_ler` como
-        leitura indeterminada, sem nova tentativa no turno (reconciliar com a mesma chave, ADR-68).
-        A chamada roda numa thread própria, com o contexto do trace; o que ela devolver depois do
-        tempo-limite é descartado.
+        Estourou: `_Abandonada` (um `TimeoutError`), que `_enviar` trata como resultado
+        desconhecido e `_ler` como leitura indeterminada, sem nova tentativa no turno (reconciliar
+        com a mesma chave, ADR-68). A chamada roda numa thread própria, com o contexto do trace; o
+        que ela devolver depois do tempo-limite é descartado. Se a chamada terminou no instante do
+        estouro, vale o que ela devolveu (inclusive `EfeitoRecusado`), nunca o estouro. Chamada de
+        envio abandonada fica registrada até terminar (`_guardar_abandonada`).
+
+        Sem vaga (da conta ou do pool), levanta `_SemVaga` antes de qualquer chamada.
         """
         limite = min(self._limites.tempo_limite, self._limites.em_voo / 2).total_seconds()
-        if not self._vagas.acquire(blocking=False):
-            # Threads demais presas em chamadas abandonadas: nada é chamado, o que é seguro
-            # (resultado desconhecido, reconciliar antes de repetir).
-            raise TimeoutError("sem vaga para chamar o provedor")  # nada foi chamado
+        conta = efeito.conta
+        if not self._vagas.tomar(conta):
+            raise _SemVaga  # nada foi chamado
         try:
             futuro = self._pool.submit(contextvars.copy_context().run, chamada, efeito)
         except BaseException:
-            self._vagas.release()
+            self._vagas.devolver(conta)
             raise
-        futuro.add_done_callback(lambda _: self._vagas.release())
+        futuro.add_done_callback(lambda _: self._vagas.devolver(conta))
         try:
             return futuro.result(timeout=limite)
         except FuturoTimeout:
-            if futuro.done():  # o TimeoutError é do próprio provedor, que já terminou
-                raise
+            if futuro.done():
+                # O tempo-limite e o fim da chamada se cruzaram, ou o `TimeoutError` é do próprio
+                # provedor: o que a chamada devolveu (ou levantou) é o resultado real.
+                return futuro.result()
+            if envio:
+                self._guardar_abandonada(efeito.operacao_id, futuro)
             raise _Abandonada from None
 
     def _enviar(self, efeito: Efeito) -> Desfecho:
+        if self._envio_abandonado_vivo(efeito.operacao_id):
+            # Defesa em profundidade: a chamada anterior desta operação ainda está na rede. Repetir
+            # o envio duplicaria o efeito num provedor que não deduplica pela chave (critério 4);
+            # fica como resultado desconhecido e a leitura decide quando ela terminar.
+            return Desfecho(tipo=TipoDeDesfecho.DESCONHECIDO, chamada_em_curso=True)
         try:
-            id_externo = self._com_tempo_limite(self._provedor.executar, efeito)
+            id_externo = self._com_tempo_limite(self._provedor.executar, efeito, envio=True)
         except EfeitoRecusado as recusa:
             return Desfecho(
                 tipo=TipoDeDesfecho.RECUSADO,
                 codigo=codigo_seguro(recusa.codigo, "recusado"),
                 definitivo=recusa.definitivo is True,
             )
+        except _SemVaga:
+            # Nada foi chamado: é seguro repetir direto, sem ler antes.
+            return Desfecho(tipo=TipoDeDesfecho.NAO_TENTADO, pool_esgotado=True)
         except _Abandonada:
             return Desfecho(tipo=TipoDeDesfecho.DESCONHECIDO, chamada_em_curso=True)
         except Exception:  # noqa: BLE001 - qualquer outra falha é resultado desconhecido
@@ -637,8 +751,15 @@ class Despachante:
         return Desfecho(tipo=TipoDeDesfecho.ACEITO, id_externo=valido)
 
     def _ler(self, efeito: Efeito) -> Desfecho:
+        # Estado da chamada abandonada **antes** de ler: se ela estava viva quando a leitura
+        # começou, o efeito pode chegar ao provedor depois da leitura, e `NAO_EFETIVADO` não prova
+        # que nada vai sair. Medir depois da leitura seria tarde (a chamada pode ter terminado
+        # durante ela, com o efeito pousando depois do instante lido).
+        viva = self._envio_abandonado_vivo(efeito.operacao_id)
         try:
             lido = self._com_tempo_limite(self._provedor.reconciliar, efeito)
+        except _SemVaga:
+            return Desfecho(tipo=TipoDeDesfecho.NAO_TENTADO, pool_esgotado=True)
         except Exception:  # noqa: BLE001 - leitura que falha é leitura indeterminada
             return Desfecho(tipo=TipoDeDesfecho.INDETERMINADO)
         if not isinstance(lido, Reconciliado):
@@ -652,7 +773,7 @@ class Despachante:
                 id_externo=id_externo_valido(lido.id_externo),
                 id_fora_do_contrato=lido.id_fora_do_contrato is True,
             )
-        if lido.situacao is Reconciliacao.NAO_EFETIVADO:
+        if lido.situacao is Reconciliacao.NAO_EFETIVADO and not viva:
             return Desfecho(tipo=TipoDeDesfecho.NAO_EFETIVADO)
         return Desfecho(tipo=TipoDeDesfecho.INDETERMINADO)
 
@@ -677,7 +798,10 @@ class Despachante:
         espera = agora + self._limites.espera
         prazo = agora + self._limites.prazo_de_reconciliacao
         if tipo is TipoDeDesfecho.NAO_TENTADO:
-            # Nada foi chamado: a operação volta como estava, para a próxima volta.
+            # Nada foi chamado: a operação volta como estava (o prazo de reconciliação não
+            # recomeça) e é seguro repetir. Prazo da tentativa vencido: na próxima volta. Pool sem
+            # vaga: depois da espera, para não girar em falso nem gravar alerta a cada volta.
+            sem_vaga = desfecho.pool_esgotado is True
             estado = (
                 EstadoDaOperacao.PENDENTE
                 if tentativa.modo is ModoDaTentativa.ENVIAR
@@ -687,10 +811,13 @@ class Despachante:
                 tx,
                 linha,
                 estado,
-                proxima_em=agora,
+                proxima_em=espera if sem_vaga else agora,
                 prazo=linha.prazo_de_reconciliacao,
                 motivo=_motivo_da_restauracao(linha),
             )
+            if sem_vaga:
+                # Da conta (não da operação): a janela de silêncio impede uma linha por volta.
+                alertas.append(self._alerta_da_conta(MotivoDoAlerta.POOL_ESGOTADO, conta))
         elif tentativa.modo is ModoDaTentativa.ENVIAR:
             if tipo is TipoDeDesfecho.ACEITO:
                 self._gravar(tx, linha, EstadoDaOperacao.ACEITA, id_externo=desfecho.id_externo)
@@ -840,6 +967,14 @@ def _id_do_alerta(alerta: Alerta) -> UUID:
     if alerta.id is None:
         raise ValueError("alerta sem id durável")
     return alerta.id
+
+
+def _resultado_do_span(desfecho: Desfecho) -> str:
+    """Valor de `fizzit.resultado`: pool sem vaga é `erro` (anomalia), e não o `expirado` do prazo
+    da tentativa vencido."""
+    if desfecho.pool_esgotado is True:
+        return "erro"
+    return _RESULTADO_DO_SPAN[desfecho.tipo]
 
 
 _RESULTADO_DO_SPAN = {
