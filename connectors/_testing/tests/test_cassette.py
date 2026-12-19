@@ -309,6 +309,41 @@ def test_lista_authorization_digest_e_redigida_no_texto_do_cassete(tmp_path: Pat
     assert 'WWW-Authenticate: Digest realm="desafio", nonce="publico"' in texto_salvo
 
 
+@pytest.mark.parametrize("nome_parametro", ["x+y", "x" * 65, "x?y"])
+def test_digest_com_parametro_fora_da_gramatica_nao_deixa_resposta_em_claro(
+    nome_parametro: str, tmp_path: Path
+) -> None:
+    resposta = "resposta-digest-ficticia-nao-vazar"
+    texto = (
+        "Authorization: Digest nonce=abc, "
+        + f"{nome_parametro}=1, response={resposta}\n"
+        + "texto-publico-seguinte"
+    )
+
+    resultado = sanitizar(texto)
+
+    assert resposta not in resultado
+    assert "response=" not in resultado
+    assert resultado.endswith("\ntexto-publico-seguinte")
+
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="digest-ficticio",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"text": texto},
+        status=200,
+        cabecalhos={},
+        corpo_resposta={},
+    )
+    caminho = tmp_path / "digest-parametro-desconhecido.json"
+    cassete.salvar(caminho)
+    serializado = json.loads(caminho.read_text(encoding="utf-8"))
+    texto_salvo = serializado["respostas"][0]["corpo_requisicao"]["text"]
+    assert resposta not in texto_salvo
+    assert "response=" not in texto_salvo
+
+
 def test_sanitiza_credenciais_em_atribuicoes_json_e_tokens_adicionais() -> None:
     jwt = (
         "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0."
