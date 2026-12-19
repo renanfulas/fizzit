@@ -190,11 +190,16 @@ _IPV4 = re.compile(
     r"(?<![\w.])(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
     r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}(?![\w.])"
 )
-_TELEFONE_INTERNACIONAL = re.compile(
+_PADRAO_TELEFONE_INTERNACIONAL = (
     r"(?<![\w+])\+(?:[0-9][ .()\-\u00a0\u0301\u115f\u200b\u2212"
     r"\u2010-\u2015\u20e3\u2800\u3164]{0,10}){6,14}[0-9]"
-    r"(?P<continuação>[0-9]*+)(?!\w)"
+    r"(?P<continuação>[0-9]*+)"
 )
+_TELEFONE_INTERNACIONAL = re.compile(_PADRAO_TELEFONE_INTERNACIONAL + r"(?!\w)")
+# Só para localizar a fronteira telefônica dentro de um candidato PAN. A ausência de
+# limite final permite encontrar o telefone antes de `/` ou `_`; esta expressão nunca
+# redige sozinha, pois a união ainda exige uma janela PAN válida que cruze a fronteira.
+_TELEFONE_INTERNACIONAL_PARA_LIMITE_PAN = re.compile(_PADRAO_TELEFONE_INTERNACIONAL)
 _TELEFONE_INTERNACIONAL_PARA_PAN = re.compile(
     r"(?<![\w+])\+(?:[0-9][\s.()/_\-\u00a0\u0301\u115f\u200b\u2212"
     r"\u2010-\u2015\u20e3\u2800\u3164]{0,10}){6,14}[0-9]"
@@ -1437,33 +1442,62 @@ def _proteger_pans_sobrepostos_ao_telefone(
 
     intervalos: list[tuple[int, int]] = []
     indice_pan = 0
-    for telefone in _TELEFONE_INTERNACIONAL_PARA_PAN.finditer(texto):
-        digitos = "".join(
+    for candidato in _TELEFONE_INTERNACIONAL_PARA_PAN.finditer(texto):
+        digitos_candidato = "".join(
             caractere
-            for caractere in telefone.group(0)
+            for caractere in candidato.group(0)
             if caractere.isascii() and caractere.isdigit()
         )
-        minimo, maximo = _faixa_telefone_por_ddi(digitos)
-        if len(digitos) < minimo:
+        minimo, maximo = _faixa_telefone_por_ddi(digitos_candidato)
+        if len(digitos_candidato) < minimo:
             continue
-        if len(digitos) <= maximo:
-            fim_telefone = telefone.end()
-        else:
+
+        if len(digitos_candidato) > maximo:
+            # A continuação pode conter o restante de um PAN depois do máximo
+            # telefônico; o corte continua no máximo permitido pelo DDI.
             vistos = 0
-            fim_telefone = telefone.end()
-            for indice, caractere in enumerate(telefone.group(0)):
+            fim_telefone = candidato.end()
+            for indice, caractere in enumerate(candidato.group(0)):
                 if caractere.isascii() and caractere.isdigit():
                     vistos += 1
                     if vistos == maximo:
-                        fim_telefone = telefone.start() + indice + 1
+                        fim_telefone = candidato.start() + indice + 1
                         break
+        else:
+            # Quando o candidato termina exatamente no máximo (ou é mais curto),
+            # ele pode incluir PAN após um separador aceito pelo detector, mas não
+            # pelo telefone. Use o prefixo reconhecido pelo padrão telefônico para
+            # não confundir essa cauda com parte do número.
+            telefone = _TELEFONE_INTERNACIONAL_PARA_LIMITE_PAN.match(
+                texto, candidato.start()
+            )
+            if telefone is None:
+                continue
+            digitos_telefone = "".join(
+                caractere
+                for caractere in telefone.group(0)
+                if caractere.isascii() and caractere.isdigit()
+            )
+            if len(digitos_telefone) < minimo:
+                continue
+            if len(digitos_telefone) <= maximo:
+                fim_telefone = telefone.end()
+            else:
+                vistos = 0
+                fim_telefone = telefone.end()
+                for indice, caractere in enumerate(telefone.group(0)):
+                    if caractere.isascii() and caractere.isdigit():
+                        vistos += 1
+                        if vistos == maximo:
+                            fim_telefone = telefone.start() + indice + 1
+                            break
 
         while indice_pan < len(pans_unidos) and pans_unidos[indice_pan][1] <= fim_telefone:
             indice_pan += 1
         if indice_pan < len(pans_unidos):
             inicio_pan, fim_pan = pans_unidos[indice_pan]
             if inicio_pan < fim_telefone < fim_pan:
-                intervalos.append((min(telefone.start(), inicio_pan), fim_pan))
+                intervalos.append((min(candidato.start(), inicio_pan), fim_pan))
 
     if not intervalos:
         return texto

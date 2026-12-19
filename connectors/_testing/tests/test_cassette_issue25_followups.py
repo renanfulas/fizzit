@@ -286,6 +286,38 @@ def test_pan_com_barra_na_fronteira_do_telefone_redige_a_uniao_completa() -> Non
     assert sanitizar(texto) == "<redigido>"
 
 
+def test_pan_apos_telefone_curto_que_termina_no_limite_maximo_do_ddi_redige_uniao() -> None:
+    pan = _pan_sintetico(comprimento=13, prefixo_digitos="411111" + "0" * 6)
+    texto = "+49 411111/" + pan[6:]
+
+    assert pan.endswith("8")
+    assert contem_cartao(pan)
+    assert sanitizar(texto) == "<redigido>"
+
+
+def test_cassete_nao_grava_sufixo_de_pan_apos_telefone_curto(tmp_path: Path) -> None:
+    pan = _pan_sintetico(comprimento=13, prefixo_digitos="411111" + "0" * 6)
+    texto = "+49 411111/" + pan[6:]
+    cassete = CasseteHTTP()
+
+    cassete.registrar(
+        contexto="teste-publico",
+        metodo="POST",
+        url="https://example.test/v1/messages",
+        corpo_requisicao={"mensagem": texto},
+        status=200,
+        cabecalhos={},
+        corpo_resposta={},
+    )
+    caminho = tmp_path / "pan-sobreposto.json"
+    cassete.salvar(caminho)
+
+    serializado = json.loads(caminho.read_text(encoding="utf-8"))
+    mensagem = serializado["respostas"][0]["corpo_requisicao"]["mensagem"]
+    assert mensagem == "<redigido>"
+    assert pan[-7:] not in caminho.read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("separador", ["/", "_", "\u115f", "\u2212"])
 def test_pan_apos_separador_na_fronteira_de_telefone_ddi_no_limite(
     separador: str,
