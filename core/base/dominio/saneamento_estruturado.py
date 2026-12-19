@@ -158,11 +158,22 @@ _CHAVE_E_VALOR = (
     rf"(?:{_ESQUEMAS}[ \t]++)?{_JA_MASCARADO}"
     rf"(?:{_valor_entre_aspas('')}|(?P<valor>{_VALOR_SEM_ASPAS}))"
 )
+# `Digest` leva uma lista de parâmetros (`username`, `nonce`, `uri`, `response`, `opaque`...), não
+# um token: o valor é a lista toda, parâmetro a parâmetro (`nome=valor`, valor entre aspas, com
+# barras de JSON escapado, ou sem aspas), até o primeiro trecho que não é parâmetro. A vírgula só
+# entra quando um novo parâmetro a segue; o `?+` impede que o laço volte atrás. Aspa sem fecho
+# leva o resto da linha (mascara a mais, nunca a menos).
+_PARAMETRO_DIGEST = (
+    rf"[A-Za-z][\w\-]{{0,31}}+[ \t]{{0,3}}+=[ \t]{{0,3}}+"
+    rf"(?:{_valor_entre_aspas('_d')}(?:(?P=barras_d)(?P=aspa_d))?+|[^\s,\"'<>\\]++)"
+)
+_LISTA_DIGEST = rf"(?:{_PARAMETRO_DIGEST}(?:[ \t]{{0,3}}+,[ \t]{{0,3}}+(?=[A-Za-z]))?+)++"
 # `Authorization` leva esquema qualquer (`Token`, `Bot`, `ApiKey`): fora `Bearer`, `Basic` e
 # `Digest`, o esquema e a credencial saem juntos, até o fim do valor do cabeçalho (duas palavras).
 _AUTORIZACAO = (
     rf"(?ai:authorization)(?:[_\-][\w\-]{{0,16}}+)?{_SEPARADOR_DE_PAR}{_JA_MASCARADO}"
     rf"(?:{_valor_entre_aspas('_a')}"
+    rf"|(?ai:digest)[ \t]++(?P<valor_digest>{_LISTA_DIGEST})"
     rf"|{_ESQUEMAS}[ \t]++(?P<valor_esquema>{_VALOR_SEM_ASPAS})"
     rf"|(?P<valor_generico>{_VALOR_SEM_ASPAS}(?:[ \t]++{_VALOR_SEM_ASPAS})?))"
 )
@@ -170,8 +181,8 @@ _SEGREDO = re.compile(
     "|".join([_CHAVE_PRIVADA, _FORNECEDOR, _PORTADOR, _AUTORIZACAO, _CHAVE_E_VALOR])
 )
 _GRUPOS_DO_VALOR = (
-    "chave_privada", "fornecedor", "portador", "valor_aspas_a", "valor_esquema", "valor_generico",
-    "valor_aspas", "valor",
+    "chave_privada", "fornecedor", "portador", "valor_aspas_a", "valor_digest", "valor_esquema",
+    "valor_generico", "valor_aspas", "valor",
 )  # fmt: skip
 
 

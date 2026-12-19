@@ -139,7 +139,9 @@ Ordem de cada rodada: (1) normalização, uma vez; (2) cartão que as outras reg
   token (ADR-92) põe o token em cabeçalho ou query (que a URL perde) ou usa prefixo conhecido.
 - A chave do par só vale com `:` ou `=` logo depois, e sufixo só com `_` ou `-` (`token_type`,
   `access_token`); `tokens:` e `tokenizer=` ficam. `token_type=bearer` mascara `bearer`.
-  Depois de `Authorization`, `Bearer`, `Basic` e `Digest` ficam e só a credencial sai; qualquer outro
+  Depois de `Authorization`, `Bearer`, `Basic` e `Digest` ficam e só a credencial sai; no `Digest` a
+  credencial é a lista inteira de parâmetros (`username`, `nonce`, `uri`, `response`, `opaque`), com
+  valor entre aspas (também escapadas) ou sem; qualquer outro
   esquema (`Token`, `Bot`, `ApiKey`) sai junto com a credencial (duas palavras). Valor entre aspas
   aceita aspa escapada (`senha="ab\"cd"`) e JSON escapado uma ou mais vezes; a senha de URL pode
   ter `#` e `?` crus (o `@` vale até a primeira `/`).
