@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
@@ -13,9 +14,13 @@ from contracts.canal import (
     CanalDivergente,
     CanalRef,
     ChannelTransport,
+    ChaveDeIdempotenciaReutilizada,
     ConversaNoCanal,
+    DeliveryStatus,
     Envio,
+    ErroDeCanal,
     IdentidadeNoCanal,
+    Recibo,
     ResultadoDesconhecido,
     Texto,
 )
@@ -25,6 +30,8 @@ from contracts.fakes.canal import (
     CasoDeContrato,
 )
 from contracts.fakes.reconciliacao import (
+    CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO,
+    CasoDeReenvioNaoExercitado,
     TransporteReconciliavelFalso,
     _casos_de_contrato,
     casos_de_contrato,
@@ -54,8 +61,22 @@ def _armar(impl: Any) -> None:
     impl.programar_falha_de_leitura(TimeoutError("tempo esgotado lendo o provedor"))
 
 
+def _esgotar(impl: Any) -> None:
+    """Tempo esgotado no envio sem a mensagem sair (no conector, o cassete com timeout)."""
+    impl.programar_falha(ResultadoDesconhecido("tempo esgotado"))
+
+
 def _casos() -> list[CasoDeContrato]:
-    return casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, _armar)
+    return casos_de_contrato(
+        CONTATO, lambda: INSTANTE_PADRAO, _armar, provocar_tempo_esgotado=_esgotar
+    )
+
+
+def _casos_sem_reenvio() -> list[CasoDeContrato]:
+    """A lista de antes do #121: sem o gancho, o caso de reenvio não roda."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", CasoDeReenvioNaoExercitado)
+        return casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, _armar)
 
 
 def _envio(impl: TransporteReconciliavelFalso, chave: str) -> Envio:
@@ -77,9 +98,12 @@ def test_fake_cumpre_as_duas_portas() -> None:
     assert isinstance(fake, ChannelTransport)
 
 
-@pytest.mark.parametrize("confiavel", [False, True], ids=["padrao", "leitura_confiavel"])
-def test_fake_passa_nos_casos_de_contrato(confiavel: bool) -> None:
-    verificar(lambda: TransporteReconciliavelFalso(leitura_confiavel=confiavel), _casos())
+def test_fake_passa_nos_casos_de_contrato() -> None:
+    verificar(lambda: TransporteReconciliavelFalso(leitura_confiavel=True), _casos())
+
+
+def test_fake_sem_leitura_confiavel_passa_na_lista_sem_reenvio() -> None:
+    verificar(TransporteReconciliavelFalso, _casos_sem_reenvio())
 
 
 def test_casos_cobrem_as_regras_do_contrato() -> None:
@@ -91,8 +115,265 @@ def test_casos_cobrem_as_regras_do_contrato() -> None:
         "recusa consulta de outro canal ou conta",
         "consulta sem dado pessoal",
         "falha de leitura vira indeterminado",
+        CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO,
     } == nomes
-    assert "falha de leitura vira indeterminado" not in {c.nome for c in casos_de_contrato()}
+    assert "falha de leitura vira indeterminado" not in {
+        c.nome for c in casos_de_contrato(provocar_tempo_esgotado=_esgotar)
+    }
+    assert CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO not in {c.nome for c in _casos_sem_reenvio()}
+
+
+# ---------------------------------------------------------------------------------------------
+# Reenvio depois de leitura não efetivada (issue #121)
+# ---------------------------------------------------------------------------------------------
+
+
+def test_sem_o_gancho_de_tempo_esgotado_avisa() -> None:
+    with pytest.warns(CasoDeReenvioNaoExercitado, match="provocar_tempo_esgotado"):
+        casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, _armar)
+
+
+def test_com_o_gancho_de_tempo_esgotado_nao_avisa() -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        _casos()
+
+
+def _caso_de_reenvio(casos: Iterable[CasoDeContrato]) -> CasoDeContrato:
+    (caso,) = [c for c in casos if c.nome == CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO]
+    return caso
+
+
+@dataclass
+class _RegistraChamadas(TransporteReconciliavelFalso):
+    chamadas: list[str] = field(default_factory=list)
+
+    def enviar(self, envio: Envio) -> Recibo:
+        try:
+            recibo = super().enviar(envio)
+        except ErroDeCanal as erro:
+            self.chamadas.append(f"enviar:{type(erro).__name__}")
+            raise
+        self.chamadas.append("enviar:recibo")
+        return recibo
+
+    def reconciliar(self, consulta: ConsultaDeReconciliacao) -> ResultadoDaReconciliacao:
+        resultado = super().reconciliar(consulta)
+        self.chamadas.append(f"reconciliar:{resultado.situacao.value}")
+        return resultado
+
+
+def test_caso_de_reenvio_le_antes_de_repetir_e_sai_uma_vez() -> None:
+    """Item c de ``enviar``: depois do desconhecido, a leitura vem antes de qualquer repetição."""
+    impl = _RegistraChamadas(leitura_confiavel=True)
+    caso = _caso_de_reenvio(_casos())
+    caso.verificar(caso.executar(impl))
+    assert impl.chamadas[:3] == [
+        "enviar:ResultadoDesconhecido",
+        "reconciliar:nao_efetivado",
+        "enviar:recibo",
+    ]
+    assert len(impl.enviadas) == 1
+
+
+def test_caso_de_reenvio_nao_repete_sem_nao_efetivado() -> None:
+    """Leitura ``indeterminado``: o caso reprova sem chamar ``enviar`` de novo (nada de retry
+    cego, nem dentro do kit)."""
+    impl = _RegistraChamadas()
+    caso = _caso_de_reenvio(_casos())
+    resultado = caso.executar(impl)
+    assert impl.chamadas == ["enviar:ResultadoDesconhecido", "reconciliar:indeterminado"]
+    with pytest.raises(AssertionError, match="caso de reenvio não exercitado"):
+        caso.verificar(resultado)
+
+
+def test_gancho_que_deixa_a_mensagem_sair_reprova_sem_reenviar() -> None:
+    def sai_mesmo_assim(impl: Any) -> None:
+        impl.programar_falha(ResultadoDesconhecido("tempo esgotado"), saiu_mesmo_assim=True)
+
+    impl = _RegistraChamadas(leitura_confiavel=True)
+    caso = _caso_de_reenvio(
+        casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, provocar_tempo_esgotado=sai_mesmo_assim)
+    )
+    resultado = caso.executar(impl)
+    assert len(impl.enviadas) == 1
+    with pytest.raises(AssertionError, match="efetivado"):
+        caso.verificar(resultado)
+
+
+@dataclass
+class _TravaAChaveDepoisDoDesconhecido(TransporteReconciliavelFalso):
+    """Guarda a chave depois de ``ResultadoDesconhecido`` e recusa o reenvio legítimo."""
+
+    _travadas: set[str] = field(default_factory=set)
+
+    def enviar(self, envio: Envio) -> Recibo:
+        if envio.chave_idempotencia in self._travadas:
+            raise ChaveDeIdempotenciaReutilizada("chave já tentada")
+        try:
+            return super().enviar(envio)
+        except ResultadoDesconhecido:
+            self._travadas.add(envio.chave_idempotencia)
+            raise
+
+
+@dataclass
+class _RepeteODesconhecidoGuardado(TransporteReconciliavelFalso):
+    """Devolve o desconhecido guardado sem tentar de novo."""
+
+    _guardados: dict[str, ResultadoDesconhecido] = field(default_factory=dict)
+
+    def enviar(self, envio: Envio) -> Recibo:
+        guardado = self._guardados.get(envio.chave_idempotencia)
+        if guardado is not None:
+            raise guardado
+        try:
+            return super().enviar(envio)
+        except ResultadoDesconhecido as erro:
+            self._guardados[envio.chave_idempotencia] = erro
+            raise
+
+
+@dataclass
+class _ReciboSemEnviar(TransporteReconciliavelFalso):
+    """Depois do desconhecido, inventa um recibo para a chave sem a mensagem sair."""
+
+    _desconhecidas: set[str] = field(default_factory=set)
+
+    def enviar(self, envio: Envio) -> Recibo:
+        chave = envio.chave_idempotencia
+        if chave in self._desconhecidas and chave not in self._recibos:
+            recibo = Recibo(
+                chave_idempotencia=chave,
+                canal=self.descricao.canal,
+                id_externo="ext-inventado-0001",
+                status=DeliveryStatus.ENVIADA,
+                atualizado_em=self.relogio(),
+            )
+            self._recibos[chave] = (self._impressao(envio), recibo)
+            return recibo
+        try:
+            return super().enviar(envio)
+        except ResultadoDesconhecido:
+            self._desconhecidas.add(chave)
+            raise
+
+
+@dataclass
+class _DuplicaNoReenvio(TransporteReconciliavelFalso):
+    """R1 (A): o reenvio depois do desconhecido devolve recibo, mas faz um segundo POST."""
+
+    _desconhecidas: set[str] = field(default_factory=set)
+
+    def enviar(self, envio: Envio) -> Recibo:
+        chave = envio.chave_idempotencia
+        reenvio = chave in self._desconhecidas and chave not in self._recibos
+        try:
+            recibo = super().enviar(envio)
+        except ResultadoDesconhecido:
+            self._desconhecidas.add(chave)
+            raise
+        if reenvio:
+            self.duplicar(envio)
+        return recibo
+
+
+@dataclass
+class _PostaDeNovoNaRepeticao(TransporteReconciliavelFalso):
+    """R1 (B): a repetição depois do recibo posta de novo, mas devolve o recibo guardado."""
+
+    def enviar(self, envio: Envio) -> Recibo:
+        if envio.chave_idempotencia in self._recibos:
+            self.duplicar(envio)
+        return super().enviar(envio)
+
+
+@dataclass
+class _SaiEMenteNaPrimeiraLeitura(TransporteReconciliavelFalso):
+    """R1 (H): o tempo esgotado deixa a mensagem sair e a primeira leitura mente
+    ``nao_efetivado``; o reenvio duplica."""
+
+    _mentiu: bool = False
+
+    def programar_falha(self, erro: ErroDeCanal, *, saiu_mesmo_assim: bool = False) -> None:
+        super().programar_falha(erro, saiu_mesmo_assim=isinstance(erro, ResultadoDesconhecido))
+
+    def reconciliar(self, consulta: ConsultaDeReconciliacao) -> ResultadoDaReconciliacao:
+        resultado = super().reconciliar(consulta)
+        if not self._mentiu and consulta.chave_idempotencia == "recon-reenvio":
+            self._mentiu = True
+            return ResultadoDaReconciliacao.nao_efetivado()
+        return resultado
+
+
+@dataclass
+class _NaoEfetivadoForjado(_RegistraChamadas):
+    """R2: a leitura devolve um resultado forjado (``nao_efetivado`` com ``id_externo``), que
+    não passa na revalidação do modelo."""
+
+    def reconciliar(self, consulta: ConsultaDeReconciliacao) -> ResultadoDaReconciliacao:
+        forjado = ResultadoDaReconciliacao.efetivado("ext-forjado-0001")
+        object.__setattr__(forjado, "situacao", SituacaoDoEnvio.NAO_EFETIVADO)
+        self.chamadas.append("reconciliar:forjado")
+        return forjado
+
+
+def test_caso_de_reenvio_nao_repete_com_resultado_forjado() -> None:
+    impl = _NaoEfetivadoForjado(leitura_confiavel=True)
+    caso = _caso_de_reenvio(_casos())
+    resultado = caso.executar(impl)
+    assert impl.chamadas == ["enviar:ResultadoDesconhecido", "reconciliar:forjado"]
+    assert len(impl.enviadas) == 0
+    with pytest.raises(AssertionError):
+        caso.verificar(resultado)
+
+
+@dataclass
+class _ErroDeBibliotecaNoReenvio(TransporteReconciliavelFalso):
+    """R3: o reenvio vaza uma exceção que não é ``ErroDeCanal``."""
+
+    _desconhecidas: set[str] = field(default_factory=set)
+
+    def enviar(self, envio: Envio) -> Recibo:
+        if envio.chave_idempotencia in self._desconhecidas:
+            raise RuntimeError("erro sintético da biblioteca HTTP")
+        try:
+            return super().enviar(envio)
+        except ResultadoDesconhecido:
+            self._desconhecidas.add(envio.chave_idempotencia)
+            raise
+
+
+def test_excecao_fora_do_contrato_no_reenvio_tem_mensagem_propria() -> None:
+    caso = _caso_de_reenvio(_casos())
+    resultado = caso.executar(_ErroDeBibliotecaNoReenvio(leitura_confiavel=True))
+    with pytest.raises(AssertionError, match="fora do contrato: RuntimeError") as erro:
+        caso.verificar(resultado)
+    assert "chave presa" not in str(erro.value)
+
+
+@pytest.mark.parametrize(
+    "errada",
+    [
+        _TravaAChaveDepoisDoDesconhecido,
+        _RepeteODesconhecidoGuardado,
+        _ReciboSemEnviar,
+        _DuplicaNoReenvio,
+        _PostaDeNovoNaRepeticao,
+        _SaiEMenteNaPrimeiraLeitura,
+    ],
+    ids=lambda v: v.__name__,
+)
+def test_reenvio_recusado_so_e_pego_com_o_gancho(
+    errada: type[TransporteReconciliavelFalso],
+) -> None:
+    """A lista sem o gancho não pega a chave presa ao desconhecido nem a duplicata no reenvio;
+    a lista nova pega."""
+    verificar(lambda: errada(leitura_confiavel=True), _casos_sem_reenvio())
+    with pytest.raises(
+        AssertionError, match=f"contrato falhou em {CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO}"
+    ):
+        verificar(lambda: errada(leitura_confiavel=True), _casos())
 
 
 # ---------------------------------------------------------------------------------------------
@@ -294,6 +575,7 @@ def _casos_por_conversa() -> list[CasoDeContrato]:
         provocar_marcador_sobrescrito=_sobrescrever,
         provocar_nova_conversa=_nova_conversa,
         conversas_de_outra_inbox=(CONVERSA_DE_OUTRA_INBOX,),
+        provocar_tempo_esgotado=_esgotar,
     )
 
 
@@ -310,14 +592,25 @@ def _envio_na_conversa(
     )
 
 
-@pytest.mark.parametrize("confiavel", [False, True], ids=["padrao", "leitura_confiavel"])
-def test_fake_por_conversa_passa_nos_casos_de_contrato(confiavel: bool) -> None:
-    verificar(
-        lambda: TransporteReconciliavelFalso(
-            leitura_confiavel=confiavel, leitura_por_conversa=True
-        ),
-        _casos_por_conversa(),
-    )
+def test_fake_por_conversa_passa_nos_casos_de_contrato() -> None:
+    verificar(_por_conversa, _casos_por_conversa())
+
+
+def test_fake_por_conversa_sem_leitura_confiavel_passa_sem_o_reenvio() -> None:
+    sem_reenvio = [
+        c for c in _casos_por_conversa() if c.nome != CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO
+    ]
+    verificar(lambda: TransporteReconciliavelFalso(leitura_por_conversa=True), sem_reenvio)
+
+
+def test_reenvio_na_conversa_vai_na_mesma_conversa() -> None:
+    impl = _por_conversa()
+    caso = _caso_de_reenvio(_casos_por_conversa())
+    caso.verificar(caso.executar(impl))
+    assert [m.envio.conversa for m in impl.enviadas] == [
+        ConversaNoCanal(canal=impl.descrever().canal, id=CONVERSA)
+    ]
+    assert impl.consultas[0].conversa == ConversaNoCanal(canal=impl.descrever().canal, id=CONVERSA)
 
 
 def test_casos_por_conversa_acrescentam_as_regras_da_adr_108() -> None:
@@ -553,6 +846,6 @@ def test_sobrescrita_lida_como_ausente_so_e_pega_com_o_gancho() -> None:
 
 
 def test_sem_conversa_a_lista_e_a_de_antes() -> None:
-    assert [c.nome for c in casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, _armar)] == [
+    assert [c.nome for c in _casos_sem_reenvio()] == [
         c.nome for c in _casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, _armar)
     ]

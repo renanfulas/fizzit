@@ -21,9 +21,12 @@ Registro, na transação de quem muda o estado:
 
 Despacho, pelo worker do `bootstrap/`: `Despachante(...)` com `admitir(tx)`, `executar(tentativa)`
 sem transação e `concluir(tx, tentativa, desfecho)`. Portas: `ProvedorDeEfeito` e
-`ConferenteDePrecondicoes`. Os alertas do despacho são gravados na transação da transição e
-entregues depois do commit: `reservar_alertas(tx)`, `entregar_alertas(alertas)` sem transação e
-`confirmar_alertas(tx, entrega)`.
+`ConferenteDePrecondicoes`. Toda chamada ao provedor tem tempo-limite e vaga num pool com teto
+global e por conta; `envios_abandonados` conta os envios abandonados cuja chamada ainda vive
+(README, "Limites e pendências"). O worker mantém **um único** `Despachante` por processo: o
+registro das chamadas abandonadas e as vagas vivem na instância. Os alertas do despacho são
+gravados na transação da transição e entregues depois do commit: `reservar_alertas(tx)`,
+`entregar_alertas(alertas)` sem transação e `confirmar_alertas(tx, entrega)`.
 
 Restauração da conta depois de um restore do banco (ADR-53, ADR-60), chamada pelo `bootstrap/` antes
 de subir qualquer worker: `iniciar_restauracao(tx, agora=, limites=)` trava os efeitos e põe todo
