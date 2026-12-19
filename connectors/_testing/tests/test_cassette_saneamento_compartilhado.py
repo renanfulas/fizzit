@@ -77,3 +77,25 @@ def test_erro_de_pan_estruturado_nao_eco_a_entrada_compartilhada() -> None:
         sanitizar({"number": pan})
 
     assert pan not in str(erro.value)
+
+
+@pytest.mark.parametrize(
+    "tipo",
+    ["PRIVATE KEY", "RSA PRIVATE KEY", "ENCRYPTED PRIVATE KEY"],
+)
+def test_bloco_pem_privado_redige_cabecalho_corpo_e_rodape(tipo: str) -> None:
+    entrada = f"antes -----BEGIN {tipo}-----\nCORPOBASE64FICTICIO\n-----END {tipo}----- depois"
+
+    resultado = _sanear_texto_no_cassete(entrada)
+
+    assert resultado == "antes <redigido> depois"
+    assert "CORPOBASE64FICTICIO" not in resultado
+
+
+def test_bloco_pem_privado_incompleto_redige_tudo_apos_o_cabecalho() -> None:
+    entrada = "antes -----BEGIN PRIVATE KEY-----\nCORPOFICTICIO e texto ambíguo"
+
+    resultado = _sanear_texto_no_cassete(entrada)
+
+    assert resultado == "antes <redigido>"
+    assert "CORPOFICTICIO" not in resultado

@@ -352,9 +352,10 @@ _CABECALHO_AUTORIZACAO = re.compile(
     r"(?i)(?P<prefix>(?<![A-Za-z0-9_-])Authorization\s*:\s*)"
     r"(?:Bearer|Basic|Token|Bot|OAuth)\s+[^\s,;]+"
 )
+_TIPO_CHAVE_PRIVADA_PEM = r"(?:[A-Z]{2,12} ){0,2}PRIVATE KEY"
 _CHAVE_PRIVADA_PEM = re.compile(
-    r"-----BEGIN (?:[A-Z]{2,12} ){0,2}PRIVATE KEY-----"
-    r"[\sA-Za-z0-9+/=]*?(?:-----END (?:[A-Z]{2,12} ){0,2}PRIVATE KEY-----)?"
+    rf"-----BEGIN (?P<tipo>{_TIPO_CHAVE_PRIVADA_PEM})-----"
+    rf"(?:[\s\S]*?-----END (?P=tipo)-----|[\s\S]*\Z)"
 )
 _PROPRIEDADE_JSON_SENSIVEL = re.compile(
     r'(?P<chave>"(?:auth[_-]?code|oauth[_-]?code|authorization[_-]?code|verification[_-]?code|'
