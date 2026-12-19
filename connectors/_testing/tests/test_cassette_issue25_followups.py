@@ -185,10 +185,11 @@ def test_telefone_internacional_nao_consume_digitos_do_vizinho() -> None:
 
 
 def test_pan_completado_por_vizinho_numerico_redige_uniao_fail_closed() -> None:
-    texto = "+1 (415) 555-2671 1234"
+    pan = _pan_sintetico(prefixo_digitos="4" + "0" * 14)
+    texto = "+1 (212) 555-0144" + pan[1:] + "1234"
 
-    # A janela PAN sobreposta inclui os três primeiros dígitos do vizinho.
-    assert sanitizar(texto) == "<redigido>4"
+    # O último dígito do telefone inicia o PAN; o identificador seguinte fica.
+    assert sanitizar(texto) == "<redigido>1234"
 
 
 def test_pan_valido_sobreposto_ao_telefone_redige_pan_e_preserva_sufixo() -> None:
