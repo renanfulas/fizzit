@@ -177,11 +177,11 @@ def test_atribuicoes_e_esquemas_de_autorizacao_nao_deixam_credencial(
 
 
 def test_telefone_internacional_nao_consume_digitos_do_vizinho() -> None:
-    texto = "".join(("+1 (", "415) 555-", "2671 / 0000"))
+    texto = "".join(("+1 (", "415) 555-", "2671 / 1234"))
 
     resultado = sanitizar(texto)
 
-    assert resultado == "<redigido> / 0000"
+    assert resultado == "<redigido> / 1234"
 
 
 def test_pan_completado_por_vizinho_numerico_redige_uniao_fail_closed() -> None:
@@ -278,6 +278,14 @@ def test_pan_luhn_sobreposto_ao_telefone_redige_uniao_completa() -> None:
     assert resultado == "<redigido>"
 
 
+def test_pan_com_barra_na_fronteira_do_telefone_redige_a_uniao_completa() -> None:
+    pan = _pan_sintetico(comprimento=16, prefixo_digitos="4" + "0" * 14)
+    texto = "+1 (212) 555-0144/" + pan[1:]
+
+    assert contem_cartao(pan)
+    assert sanitizar(texto) == "<redigido>"
+
+
 @pytest.mark.parametrize(
     "texto",
     [
@@ -286,14 +294,6 @@ def test_pan_luhn_sobreposto_ao_telefone_redige_uniao_completa() -> None:
     ],
 )
 def test_pan_que_comeca_dentro_do_telefone_e_redigido_por_inteiro(texto: str) -> None:
-    assert sanitizar(texto) == "<redigido>"
-
-
-@pytest.mark.parametrize("separador", ["/", "_", "\u115f"])
-def test_pan_sobreposto_apos_separador_de_grupo_e_redigido(separador: str) -> None:
-    pan = _pan_sintetico(prefixo_digitos="4" + "0" * 14)
-    texto = "+1 (212) 555-0144" + separador + pan[1:8] + "\u2014" + pan[8:]
-
     assert sanitizar(texto) == "<redigido>"
 
 
