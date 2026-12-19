@@ -165,12 +165,16 @@ _CHAVE_E_VALOR = (
 # - espaço e tab em qualquer número ao redor do `=` e da vírgula, vírgula repetida ou inicial
 #   (lista vazia do RFC 7230) e quebra de linha antes e depois da vírgula (cabeçalho dobrado);
 # - valor entre aspas (com barras de JSON escapado) ou sem aspas, inclusive vazio; sem aspas aceita
-#   `'` (`UTF-8''_nome`, `abc'`) e `\`, mas não o `'` antes de espaço, `)`, `]`, `}` ou do fim
-#   (a aspa de fora de um repr) nem a barra que fecha o valor;
+#   `'` (`UTF-8''_nome`, `abc'`) e `\`. O `'` só entra se vier seguido de caractere de token ou de
+#   vírgula e um novo `nome=`; fora disso é a aspa de fora (repr, curl, log) e fica, assim como a
+#   barra que fecha o valor;
 # A vírgula só entra quando um novo parâmetro a segue; os quantificadores possessivos impedem que
 # o laço volte atrás. Aspa sem fecho leva o resto da linha: mascara a mais, nunca a menos.
 _NOME_DIGEST = r"[A-Za-z0-9_.*\-]{1,64}+"
-_VALOR_DIGEST_SEM_ASPAS = r"(?:[^\s,\"'\\]|'++(?![\s)\]}]|$)|\\++(?![\\\"']))*+"
+_VALOR_DIGEST_SEM_ASPAS = (
+    r"(?:[^\s,\"'\\]|'++(?=[^\s,;)\]}>\"'\\]|[ \t\r\n]*+,[ \t\r\n]*+"
+    rf"{_NOME_DIGEST}[ \t]*+=)|\\++(?![\\\"']))*+"
+)
 _SEPARADOR_DIGEST = rf"(?:[ \t\r\n]*+,[ \t\r\n]*+)++(?={_NOME_DIGEST}[ \t]*+=)"
 _PARAMETRO_DIGEST = (
     rf"{_NOME_DIGEST}[ \t]*+=[ \t]*+"

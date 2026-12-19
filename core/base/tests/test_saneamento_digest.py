@@ -6,6 +6,7 @@ sobreviviam. Dado sintético montado em partes (tests/test_sem_dados_sensiveis.p
 
 from __future__ import annotations
 
+import ast
 import time
 
 import pytest
@@ -158,6 +159,31 @@ def test_digest_com_quebra_logo_depois_do_esquema() -> None:
             f"{{'h': 'Authorization: Digest {SEGREDO}'}}",
         ),
         (f"('Authorization: Digest response={RESPOSTA}')", f"('Authorization: Digest {SEGREDO}')"),
+        # A aspa de fora também fica quando o valor sem aspas termina antes de `,`, `;`, `>` ou `"`.
+        (
+            "['Authorization: Digest nc=00000001', 'Host: localhost']",
+            f"['Authorization: Digest {SEGREDO}', 'Host: localhost']",
+        ),
+        (
+            "{'h': 'Authorization: Digest qop=auth', 'pedido': 9}",
+            f"{{'h': 'Authorization: Digest {SEGREDO}', 'pedido': 9}}",
+        ),
+        (
+            f"('Authorization: Digest response={RESPOSTA}',)",
+            f"('Authorization: Digest {SEGREDO}',)",
+        ),
+        (
+            "curl -H 'Authorization: Digest nc=1'; echo ok",
+            f"curl -H 'Authorization: Digest {SEGREDO}'; echo ok",
+        ),
+        (
+            "curl -H 'Authorization: Digest nc=1'>saida",
+            f"curl -H 'Authorization: Digest {SEGREDO}'>saida",
+        ),
+        (
+            "curl -H 'Authorization: Digest nc=1' \"x\"",
+            f"curl -H 'Authorization: Digest {SEGREDO}' \"x\"",
+        ),
         # Texto que não é parâmetro encerra a lista.
         (
             f"Authorization: Digest response={RESPOSTA}\nHost: localhost",
@@ -171,6 +197,21 @@ def test_digest_com_quebra_logo_depois_do_esquema() -> None:
 )
 def test_digest_nao_leva_o_que_nao_e_parametro(texto: str, esperado: str) -> None:
     assert sanear_texto(texto).texto == esperado
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "['Authorization: Digest nc=00000001', 'Host: localhost']",
+        "{'h': 'Authorization: Digest qop=auth', 'pedido': 9}",
+        f"('Authorization: Digest response={RESPOSTA}',)",
+    ],
+)
+def test_digest_em_repr_de_python_continua_sendo_python_valido(texto: str) -> None:
+    saneado = sanear_texto(texto).texto
+
+    assert SEGREDO in saneado
+    ast.literal_eval(saneado)
 
 
 def test_parametro_fora_de_authorization_nao_muda() -> None:
