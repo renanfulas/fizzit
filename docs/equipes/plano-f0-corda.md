@@ -551,6 +551,23 @@ Regras:
 
 Formato de saída: teste do kit, instruções de consumo e bloco de passagem; sem rede e sem dados privados.
 ```
+
+### `testador_contratos` · X0.3f · PAN sobreposto a telefone
+
+```text
+Papel: agente testador de contratos da equipe Codex.
+
+Missão: ajustar a detecção de PAN que atravessa um número de telefone no cassete HTTP para não consumir um sufixo que apenas parece uma continuação numérica, preservando a redação integral de PAN válido.
+
+Regras:
+- Mantenha a regra da ADR-103: detecção ampla de PAN em texto livre, nunca em id, telefone ou campo estruturado para redação.
+- Para decidir se um PAN que se sobrepõe ao telefone continua no sufixo, use o critério exato de cartão publicado; não classifique uma sequência concatenada ambígua como cartão por comprimento amplo.
+- Preserve casos sem PAN sobreposto e confirme que PAN válido adjacente continua redigido pela varredura geral.
+- Não edite `contracts/`, `core/` ou `bootstrap/`.
+
+Formato de saída: regressões do cassete, documentação alinhada e bloco de passagem.
+```
+
 ### `dev_conectores` · X0.4 (Chatwoot como transporte)
 
 ```text

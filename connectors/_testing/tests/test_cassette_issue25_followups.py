@@ -14,7 +14,8 @@ from urllib.parse import quote
 import pytest
 
 from connectors._testing import CasseteHTTP, sanitizar, sanitizar_url
-from contracts.privacidade import achar_cartoes, contem_cartao
+from connectors._testing import cassette as cassette_module
+from contracts.privacidade import AchadoDeCartao, achar_cartoes, contem_cartao
 
 
 def _cpf_sintetico() -> str:
@@ -181,6 +182,21 @@ def test_telefone_internacional_nao_consume_digitos_do_vizinho() -> None:
     resultado = sanitizar(texto)
 
     assert resultado == "<redigido> 1234"
+
+
+def test_sufixo_sem_forma_de_cartao_sobreposto_nao_e_consumido(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    texto = "".join(("+1 (", "415) 555-", "2671 1234"))
+
+    def detector_amplo(trecho: str) -> list[AchadoDeCartao]:
+        # Simula o detector de grupos colados da ADR-103, que reconhece janelas ambíguas
+        # para redação ampla em texto livre, mas não deve classificar ID vizinho como PAN.
+        return [AchadoDeCartao(0, len(trecho))] if len(trecho) >= 13 else []
+
+    monkeypatch.setattr(cassette_module, "achar_cartoes", detector_amplo, raising=False)
+
+    assert sanitizar(texto) == "<redigido> 1234"
 
 
 @pytest.mark.parametrize("excedentes", range(9))

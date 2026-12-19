@@ -24,7 +24,6 @@ from typing import Any
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 
 from contracts.privacidade import (
-    achar_cartoes,
     contem_cartao,
     parece_numero_de_cartao,
     redigir_cartoes,
@@ -670,8 +669,8 @@ def _fim_pan_sobreposto_ao_telefone(candidato: str) -> int | None:
     corte_telefone = _faixa_telefone_por_ddi(digitos)[1]
     for inicio in range(min(corte_telefone, len(digitos))):
         trecho = digitos[inicio : inicio + 19]
-        for pan in achar_cartoes(trecho):
-            fim = inicio + pan.fim
+        if parece_numero_de_cartao(trecho):
+            fim = inicio + len(trecho)
             if inicio < corte_telefone < fim:
                 return posicoes_digitos[fim - 1] + 1
     return None
