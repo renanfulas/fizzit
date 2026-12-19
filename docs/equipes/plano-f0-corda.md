@@ -551,6 +551,27 @@ Regras:
 
 Formato de saída: teste do kit, instruções de consumo e bloco de passagem; sem rede e sem dados privados.
 ```
+### `testador_contratos` · X0.3e · Casos compartilhados de saneamento no cassete
+
+```text
+Papel: agente testador de contratos da equipe Codex.
+
+Missão: validar o saneamento do cassete HTTP com os vetores compartilhados `CASOS` e `INTACTOS`
+de `contracts/examples/saneamento.py`, sem duplicar exemplos, sem rede e sem mudar a política do
+core.
+
+Contexto: PR #154 integrado; pacote X0.3e, `connectors/AGENTS.md`, README do kit, `contracts/examples/saneamento.py` e issue #156. O status das issues/PRs é só evidência: rode o gerador e siga o semáforo.
+
+Regras:
+- Execute todos os casos compartilhados. Envolva entradas de texto livre em um campo textual JSON quando necessário; não ignore casos.
+- Confira que cada sensível desaparece do JSON sanitizado e de erros e que valores preservados permanecem intactos conforme a allowlist do cassete.
+- O teste de `connectors/` não importa `core/`; os testes do core continuam usando os mesmos vetores em sua própria pasta.
+- Não edite `contracts/`, `core/` ou `bootstrap/`. Se a política compartilhada não for compatível, registre o menor exemplo e abra pedido ao dono.
+- Atualize o README do kit e a documentação Codex; não feche a issue antes da integração.
+
+Formato de saída: regressões offline contra os vetores compartilhados, documentação dos limites e bloco de passagem com comandos e resultados.
+```
+
 ### `dev_conectores` · X0.4 (Chatwoot como transporte)
 
 ```text
