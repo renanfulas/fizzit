@@ -388,6 +388,7 @@ def test_digest_com_ponto_e_virgula_falha_fechado_ate_o_fim_do_cabecalho(
         'nonce="abc"junk, response=segredo-ficticio',
         'nonce="abc" junk=segredo-ficticio',
         'nonce="abc"\r\n response=segredo-ficticio',
+        'nonce="abc"\rsegredo-solto-ficticio',
         "nonce=abc,\r\n segredo-solto-ficticio",
     ],
 )
@@ -415,6 +416,17 @@ def test_digest_com_cauda_nao_consumida_redige_ate_o_fim_do_cabecalho(
     serializado = json.loads(caminho.read_text(encoding="utf-8"))
     texto_salvo = serializado["respostas"][0]["corpo_requisicao"]["text"]
     assert texto_salvo == resultado
+
+
+def test_digest_lista_valida_em_continuacao_dobrada_preserva_proximo_cabecalho() -> None:
+    texto = (
+        "Authorization: Digest nonce=abc,\r\n response=segredo-ficticio"
+        "\r\nX-Next: contexto-publico"
+    )
+
+    resultado = sanitizar(texto)
+
+    assert resultado == "Authorization: Digest <redigido>\r\nX-Next: contexto-publico"
 
 
 def test_sanitiza_credenciais_em_atribuicoes_json_e_tokens_adicionais() -> None:
