@@ -190,9 +190,10 @@ _IPV4 = re.compile(
     r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}(?![\w.])"
 )
 _TELEFONE_INTERNACIONAL = re.compile(
-    r"(?<![\w+])\+(?:[0-9][ .()\-\u00a0\u0301\u200b"
+    r"(?<![\w+])\+(?:[0-9][\s.()/_\-\u00a0\u0301\u115f\u200b\u2212"
     r"\u2010-\u2015\u20e3\u2800\u3164]{0,10}){6,14}[0-9]"
-    r"(?P<continuação>[0-9]*+)(?!\w)"
+    r"(?P<continuação>(?:[0-9]|[\s.()/_\-\u00a0\u0301\u115f\u200b\u2212"
+    r"\u2010-\u2015\u20e3\u2800\u3164]*+[0-9])*+)(?!\w)"
 )
 _TELEFONE = re.compile(
     r"(?<!\w)(?:\+\d{10,15}|(?:\+\d{1,3}[ .-]?)?"
@@ -1248,8 +1249,8 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool, camadas_json: int = 0) ->
 
     def _substituir_telefone_internacional(encontro: re.Match[str]) -> str:
         if texto_livre:
-            fim_pan = _fim_pan_sobreposto_ao_telefone(encontro.group(0))
             candidato_com_sufixo = encontro.group(0)
+            fim_pan = _fim_pan_sobreposto_ao_telefone(candidato_com_sufixo)
             if fim_pan is not None:
                 return "<redigido>" + candidato_com_sufixo[fim_pan:]
         resultado = _redigir_telefone_internacional(encontro)
@@ -1385,19 +1386,21 @@ def _faixa_telefone_por_ddi(digitos: str) -> tuple[int, int]:
 def _fim_pan_sobreposto_ao_telefone(candidato: str) -> int | None:
     """Retorna o fim da união dos PANs que cruzam o limite do telefone."""
     posicoes_digitos: list[int] = []
+    digitos: list[str] = []
     for indice, caractere in enumerate(candidato):
-        if caractere.isascii() and caractere.isdigit():
+        if caractere.isdecimal():
             posicoes_digitos.append(indice)
+            digitos.append(str(unicodedata.decimal(caractere)))
             if len(posicoes_digitos) == 34:
                 break
-    digitos = "".join(candidato[indice] for indice in posicoes_digitos)
-    corte_telefone = _faixa_telefone_por_ddi(digitos)[1]
+    sequencia = "".join(digitos)
+    corte_telefone = _faixa_telefone_por_ddi(sequencia)[1]
     fim_pan: int | None = None
-    for inicio in range(min(corte_telefone, len(digitos))):
-        ultimo_comprimento = min(19, len(digitos) - inicio)
+    for inicio in range(min(corte_telefone, len(sequencia))):
+        ultimo_comprimento = min(19, len(sequencia) - inicio)
         for comprimento in range(13, ultimo_comprimento + 1):
             fim = inicio + comprimento
-            if inicio < corte_telefone < fim and parece_numero_de_cartao(digitos[inicio:fim]):
+            if inicio < corte_telefone < fim and parece_numero_de_cartao(sequencia[inicio:fim]):
                 # Se houver dois comprimentos exatos válidos, protege até o mais longo.
                 fim_pan = max(fim_pan or 0, fim)
     if fim_pan is None:
