@@ -875,6 +875,10 @@ def test_repr_digest_numero_e_valor_aninhado_nao_sobrevivem() -> None:
     "entrada",
     [
         (
+            r"('\x41uthorization, Digest username=fixture-user-secret, "
+            r"nonce=fixture-nonce-secret, response=fixture-response-secret"
+        ),
+        (
             r"('\x41uthorization, 'Digest username=usuario-hex-truncado-ficticio, "
             r"nonce=nonce-hex-truncado-ficticio, response=resposta-hex-truncada-ficticia"
         ),
@@ -883,7 +887,11 @@ def test_repr_digest_numero_e_valor_aninhado_nao_sobrevivem() -> None:
             r"nonce=nonce-unicode-truncado-ficticio, response=resposta-unicode-truncada-ficticia"
         ),
     ],
-    ids=["authorization-hex-truncado", "authorization-unicode-truncado"],
+    ids=[
+        "authorization-sem-aspa-final",
+        "authorization-hex-truncado",
+        "authorization-unicode-truncado",
+    ],
 )
 def test_repr_authorization_escapado_truncado_falha_fechado(entrada: str) -> None:
     resultado = sanitizar(entrada)
@@ -891,6 +899,50 @@ def test_repr_authorization_escapado_truncado_falha_fechado(entrada: str) -> Non
     assert resultado == "<redigido>"
     assert "usuario-" not in resultado
     assert "nonce-" not in resultado
+
+
+def test_repr_digest_truncado_e_prosa_citada_no_ciclo_do_cassete(tmp_path: Path) -> None:
+    truncado = (
+        r"('\x41uthorization, Digest username=fixture-user-secret, "
+        r"nonce=fixture-nonce-secret, response=fixture-response-secret"
+    )
+    prosa = "The field 'Authorization' is documented here."
+    assert sanitizar(truncado) == "<redigido>"
+    assert sanitizar(prosa) == prosa
+
+    corpo_resposta = {"diagnostico": truncado, "documentacao": prosa}
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="repr-truncado-e-prosa-ficticios",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"evento": "teste"},
+        status=200,
+        cabecalhos={},
+        corpo_resposta=corpo_resposta,
+    )
+    caminho = tmp_path / "digest-truncado-e-prosa.json"
+    cassete.salvar(caminho)
+
+    texto_salvo = caminho.read_text(encoding="utf-8")
+    for segredo in (
+        "fixture-user-secret",
+        "fixture-nonce-secret",
+        "fixture-response-secret",
+    ):
+        assert segredo not in texto_salvo
+    documento = json.loads(texto_salvo)
+    assert documento["respostas"][0]["corpo_resposta"]["diagnostico"] == "<redigido>"
+    assert documento["respostas"][0]["corpo_resposta"]["documentacao"] == prosa
+
+    resposta = CasseteHTTP.abrir(caminho).reproduzir(
+        contexto="repr-truncado-e-prosa-ficticios",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"evento": "teste"},
+    )
+    assert resposta.corpo_resposta["diagnostico"] == "<redigido>"
+    assert resposta.corpo_resposta["documentacao"] == prosa
 
 
 def test_repr_digest_em_bytes_invalidos_falha_fechado_e_replay_preserva_tipo(

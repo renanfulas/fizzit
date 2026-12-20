@@ -344,9 +344,6 @@ _ATRIBUICAO_SENSIVEL = re.compile(
     re.IGNORECASE,
 )
 _CABECALHOS_AUTORIZACAO_REPR = frozenset({"authorization", "proxy-authorization"})
-_ROTULO_AUTORIZACAO_REPR_SUSPEITO = re.compile(
-    r"""(?i)["'](?:proxy-)?authorization(?=["'\s,:)\]}]|$)"""
-)
 _CABECALHO_AUTORIZACAO = re.compile(
     r"(?i)(?P<prefix>(?<![A-Za-z0-9_-])Authorization\s*:\s*)"
     r"(?:Bearer|Basic|Token|Bot|OAuth)\s+[^\s,;]+"
@@ -631,7 +628,38 @@ def _fim_cadeia_repr(texto: str, inicio: int) -> int | None:
 
 def _chave_autorizacao_repr_iniciada(texto: str, inicio: int) -> tuple[bool, int | None]:
     fim = _fim_cadeia_repr(texto, inicio)
-    trecho = texto[inicio:fim] if fim is not None else texto[inicio:] + texto[inicio]
+    if fim is None:
+        # Repr truncado pode deixar a chave e os parâmetros Digest dentro da mesma
+        # string aberta. Decodifique só o primeiro token da chave, sem percorrer nem
+        # tentar interpretar o restante da credencial.
+        restante = texto[inicio + 1 : inicio + 257]
+        limite = re.search(r"[\s,;:\]\)}]", restante)
+        fim_prefixo = limite.start() if limite is not None else len(restante)
+        prefixo = restante[:fim_prefixo]
+        if not prefixo:
+            return False, None
+        aspa = texto[inicio]
+        try:
+            chave_incompleta = ast.literal_eval(aspa + prefixo + aspa)
+        except (RecursionError, SyntaxError, TypeError, ValueError):
+            return False, None
+        if _eh_cabecalho_autorizacao_repr(chave_incompleta):
+            return True, None
+        if isinstance(chave_incompleta, str):
+            parcial = chave_incompleta.strip().casefold()
+            return any(nome.startswith(parcial) for nome in _CABECALHOS_AUTORIZACAO_REPR), None
+        if isinstance(chave_incompleta, bytes):
+            parcial_bytes = chave_incompleta.strip().lower()
+            return (
+                any(
+                    nome.encode("ascii").startswith(parcial_bytes)
+                    for nome in _CABECALHOS_AUTORIZACAO_REPR
+                ),
+                None,
+            )
+        return False, None
+
+    trecho = texto[inicio:fim]
     try:
         chave = ast.literal_eval(trecho)
     except (RecursionError, SyntaxError, TypeError, ValueError):
@@ -648,25 +676,14 @@ def _chave_autorizacao_repr_iniciada(texto: str, inicio: int) -> tuple[bool, int
 
 
 def _tem_chave_autorizacao_repr(texto: str) -> bool:
-    normalizado = texto.casefold()
-    if _ROTULO_AUTORIZACAO_REPR_SUSPEITO.search(texto) is not None or any(
-        nome in normalizado
-        for nome in (
-            "'authorization'",
-            '"authorization"',
-            "'proxy-authorization'",
-            '"proxy-authorization"',
-        )
-    ):
-        return True
     indice = 0
     while indice < len(texto):
         if texto[indice] not in {"'", '"'}:
             indice += 1
             continue
-        encontrou, fim = _chave_autorizacao_repr_iniciada(texto, indice)
-        if encontrou:
+        if _rotulo_autorizacao_repr_iniciado(texto, indice):
             return True
+        _, fim = _chave_autorizacao_repr_iniciada(texto, indice)
         if fim is None:
             return False
         indice = fim
@@ -782,8 +799,37 @@ def _rotulo_autorizacao_repr_iniciado(texto: str, inicio: int) -> bool:
     )
     if not tem_nome:
         return False
-    encontrou, _ = _chave_autorizacao_repr_iniciada(trecho, 0)
-    return encontrou
+    encontrou, fim = _chave_autorizacao_repr_iniciada(trecho, 0)
+    if not encontrou or fim is None:
+        return encontrou
+
+    conteudo_chave = trecho[1 : fim - 1].rstrip()
+    separador_antes_do_fim = conteudo_chave.endswith((",", ":"))
+    if separador_antes_do_fim:
+        return True
+    cursor = fim
+    while cursor < len(trecho) and trecho[cursor].isspace():
+        cursor += 1
+    if cursor < len(trecho) and trecho[cursor] in {",", ":"}:
+        cursor += 1
+        while cursor < len(trecho) and trecho[cursor].isspace():
+            cursor += 1
+    else:
+        return False
+
+    proximo = trecho[cursor : cursor + 1]
+    if proximo in {"'", '"', "(", "[", "{", "+", "-"} or proximo.isdigit():
+        return True
+    if trecho[cursor : cursor + 2].casefold() in {"b'", 'b"'}:
+        return True
+    return any(
+        trecho[cursor : cursor + len(marcador)] == marcador
+        and (
+            cursor + len(marcador) == len(trecho)
+            or not trecho[cursor + len(marcador)].isalnum()
+        )
+        for marcador in ("True", "False", "None")
+    )
 
 
 def _sanitizar_representacoes_cabecalho(texto: str) -> str:
