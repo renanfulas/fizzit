@@ -562,12 +562,12 @@ aparecem como repr Python em texto livre ou no cassete persistido.
 Regras:
 - Leia por inteiro o pacote de `python scripts/contexto.py X0.3g`; use ADR-106 e vetores sintéticos.
 - Reconheça literais apenas com `ast.literal_eval`; nunca use `eval` nem execute conteúdo.
-- Preserve listas, tuplas, conjuntos e pares; preserve bytes quando a entrada representa bytes.
+- Preserve listas, tuplas, conjuntos e pares; preserve bytes e outros tipos escalares ao redigir.
 - Redija todo valor de `Authorization` e `Proxy-Authorization`, inclusive em repr aninhado
   em string.
 - Cubra aspas escapadas, contexto em texto livre, JSON salvo e replay sem rede.
-- Mantenha falha fechada e trabalho linear; entradas a partir de 200 mil caracteres devem ser
-  redigidas sem exceção. Forma não literal ou não suportada falha fechado.
+- Use marcadores únicos quando conjuntos tiverem valores redigidos que colidiriam; forma não suportada
+  falha fechada. Entradas a partir de 200 mil caracteres devem ser redigidas sem exceção.
 - Não edite `core/`, `contracts/` ou `bootstrap/`.
 
 Aceite: os vetores da #179 passam; repr válido continua sendo aceito por `ast.literal_eval` com a
