@@ -703,6 +703,23 @@ def test_abre_cassete_v1_sem_contexto_com_contexto_default(tmp_path: Path) -> No
             ("usuario-set-ficticio", "nonce-set-ficticio", "resposta-set-ficticia"),
         ),
         (
+            repr(
+                [
+                    (
+                        "Authorization",
+                        "Digest username=usuario-numero-ficticio, "
+                        "nonce=nonce-numero-ficticio, response=resposta-numero-ficticia",
+                    ),
+                    ("Authorization", 123456),
+                ]
+            ),
+            [
+                ("Authorization", "<redigido>"),
+                ("Authorization", 0),
+            ],
+            ("usuario-numero-ficticio", "nonce-numero-ficticio", "resposta-numero-ficticia"),
+        ),
+        (
             "('Authorization', 'Digest username=O\\'Reilly, "
             "nonce=nonce-escapado, response=resposta-escapada')",
             ("Authorization", "<redigido>"),
@@ -724,6 +741,113 @@ def test_repr_de_cabecalho_digest_redige_valores_e_preserva_estrutura(
 
     assert ast.literal_eval(resultado) == esperado
     for segredo in segredos:
+        assert segredo not in resultado
+
+
+def test_repr_digest_numero_e_valor_aninhado_nao_sobrevivem() -> None:
+    entrada_numero = repr(("Authorization", 123456))
+    entrada_container = repr(
+        ("Authorization", ("Digest username=u, nonce=n, response=r",))
+    )
+    entrada_malformada = "x('Authorization', 'Token segredo-ficticio"
+
+    assert ast.literal_eval(sanitizar(entrada_numero)) == ("Authorization", 0)
+    assert sanitizar(entrada_container) == "<redigido>"
+    assert sanitizar(entrada_malformada) == "<redigido>"
+    assert "segredo-ficticio" not in sanitizar(entrada_malformada)
+
+
+def test_repr_digest_em_bytes_invalidos_falha_fechado_e_replay_preserva_tipo(
+    tmp_path: Path,
+) -> None:
+    repr_bytes = repr(
+        {
+            "log": (
+                b"('Authorization', 'Digest username=usuario-bytes-ficticio, "
+                b"nonce=nonce-bytes-ficticio, response=resposta-bytes-ficticia')\xff"
+            )
+        }
+    )
+    corpo = {"diagnostico": repr_bytes}
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="digest-bytes-ficticio",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao=corpo,
+        status=200,
+        cabecalhos={},
+        corpo_resposta=corpo,
+    )
+    caminho = tmp_path / "digest-bytes-invalidos.json"
+    cassete.salvar(caminho)
+
+    texto_salvo = caminho.read_text(encoding="utf-8")
+    for segredo in (
+        "usuario-bytes-ficticio",
+        "nonce-bytes-ficticio",
+        "resposta-bytes-ficticia",
+    ):
+        assert segredo not in texto_salvo
+    documento = json.loads(texto_salvo)
+    redigido = ast.literal_eval(documento["respostas"][0]["corpo_resposta"]["diagnostico"])
+    assert redigido == {"log": b"<redigido>"}
+
+    resposta = CasseteHTTP.abrir(caminho).reproduzir(
+        contexto="digest-bytes-ficticio",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao=corpo,
+    )
+    assert ast.literal_eval(resposta.corpo_resposta["diagnostico"]) == {"log": b"<redigido>"}
+
+
+def test_repr_bytes_invalidos_e_redigido_sem_perder_literal() -> None:
+    entrada = repr(
+        {
+            "log": (
+                b"('Authorization', 'Digest username=usuario-bytes-invalido-ficticio, "
+                b"nonce=nonce-bytes-invalido-ficticio, "
+                b"response=resposta-bytes-invalida-ficticia')\xff"
+            )
+        }
+    )
+
+    resultado = sanitizar(entrada)
+
+    assert ast.literal_eval(resultado) == {"log": b"<redigido>"}
+    assert "usuario-bytes-invalido-ficticio" not in resultado
+    assert "nonce-bytes-invalido-ficticio" not in resultado
+    assert "resposta-bytes-invalida-ficticia" not in resultado
+
+
+def test_repr_set_com_dois_digest_preserva_cardinalidade_e_literal() -> None:
+    entrada = repr(
+        {
+            (
+                "Authorization",
+                "Digest username=usuario-set-a-ficticio, nonce=nonce-set-a-ficticio",
+            ),
+            (
+                "Authorization",
+                "Digest username=usuario-set-b-ficticio, nonce=nonce-set-b-ficticio",
+            ),
+        }
+    )
+
+    resultado = sanitizar(entrada)
+
+    interpretado = ast.literal_eval(resultado)
+    assert isinstance(interpretado, set)
+    assert len(interpretado) == 2
+    assert all(chave == "Authorization" for chave, _ in interpretado)
+    assert all(valor.startswith("<redigido-") for _, valor in interpretado)
+    for segredo in (
+        "usuario-set-a-ficticio",
+        "nonce-set-a-ficticio",
+        "usuario-set-b-ficticio",
+        "nonce-set-b-ficticio",
+    ):
         assert segredo not in resultado
 
 
