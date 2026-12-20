@@ -10,6 +10,8 @@ import pytest
 from connectors._testing import CasseteHTTP, sanitizar
 from contracts.examples.saneamento import CASOS, INTACTOS, CasoDeSaneamento
 
+_JWT_SINTETICO = ".".join(("eyJTESTE", "CARGA", "ASSINATURA"))
+
 
 def _sanear_texto_no_cassete(texto: str) -> str:
     resultado = sanitizar({"text": texto})["text"]
@@ -177,8 +179,8 @@ def test_proxy_authorization_digest_redige_texto_json_e_cassete(tmp_path: Path) 
         (
             "Authorization",
             "Bearer",
-            "eyJTESTE.CARGA.ASSINATURA segredo-ficticio-privado",
-            ("eyJTESTE.CARGA.ASSINATURA", "segredo-ficticio-privado"),
+            _JWT_SINTETICO + " segredo-ficticio-privado",
+            (_JWT_SINTETICO, "segredo-ficticio-privado"),
             True,
         ),
         (
