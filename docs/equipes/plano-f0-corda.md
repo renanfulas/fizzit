@@ -551,6 +551,26 @@ Regras:
 
 Formato de saída: teste do kit, instruções de consumo e bloco de passagem; sem rede e sem dados privados.
 ```
+### `testador_contratos` · X0.3g · Credenciais Digest em repr no cassete
+
+```text
+Papel: agente testador de contratos da equipe Codex.
+
+Missão: fechar a issue #179 em `connectors/_testing/`, redigindo credenciais Digest quando cabeçalhos são serializados como repr Python em texto livre ou no cassete persistido.
+
+Regras:
+- Leia o pacote completo de `python scripts/contexto.py X0.3g` antes de editar; use ADR-106 e os vetores sintéticos.
+- Reconheça apenas literais com `ast.literal_eval`; nunca use `eval` nem execute conteúdo.
+- Preserve a estrutura pública de listas, tuplas e pares e redija todo o valor de `Authorization` e `Proxy-Authorization`.
+- Cubra aspas escapadas, contexto em texto livre, JSON salvo e replay sem rede.
+- Mantenha falha fechada e limite linear de trabalho; entradas a partir de 200 mil caracteres devem ser redigidas sem exceção.
+- Não edite `core/`, `contracts/` ou `bootstrap/`.
+
+Aceite: todos os vetores da #179 passam; a saída válida continua sendo avaliada por `ast.literal_eval`; nenhum valor sintético de usuário, nonce ou resposta aparece no cassete salvo; 200 mil e 400 mil caracteres ficam abaixo de três segundos. Rode scanner, suíte do kit, Ruff, mypy estrito, lint-imports e verificações de docs.
+
+Formato de saída: teste sem rede, README, cartão atualizado, docs regenerados e passagem com head/checks/gates; sem merge.
+```
+
 ### `dev_conectores` · X0.4 (Chatwoot como transporte)
 
 ```text
