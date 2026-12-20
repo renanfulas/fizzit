@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import random
+import re
 import subprocess
 import sys
 import time
@@ -480,43 +481,68 @@ def _indices_do_bitmap_oraculo(bitmap_base64: str) -> frozenset[int]:
     )
 
 
+def _texto_com_cauda_pan_marcada(
+    texto: str, pan: str, sobreposicao: int, sufixo: str
+) -> str:
+    cauda_pan = pan[sobreposicao:]
+    assert texto.endswith(cauda_pan + sufixo)
+    posicoes_digitos = [
+        indice
+        for indice, caractere in enumerate(texto)
+        if caractere.isascii() and caractere.isdigit()
+    ]
+    inicio_cauda = posicoes_digitos[11]  # o telefone sintético tem 11 dígitos
+    assert texto[inicio_cauda:].startswith(cauda_pan + sufixo)
+    # Dois pontos aceitos pelo detector de cartão e ausentes dos separadores telefônicos.
+    return texto[:inicio_cauda] + "".join(".." + digito for digito in cauda_pan) + sufixo
+
+
+def _cauda_pan_marcada_foi_redigida(saida: str) -> bool:
+    # Qualquer dígito residual da cauda mantém os dois pontos que o precedem.
+    return re.search(r"\.{2,}[0-9]", saida) is None
+
+
 def _indices_com_cauda_pan_redigida(
     vetores: list[tuple[str, str, int, str]],
 ) -> set[int]:
     redigidos: set[int] = set()
-    for indice, (texto, pan, sobreposicao, _) in enumerate(vetores):
-        cauda_pan = pan[sobreposicao:]
-        digitos_sanitizados = "".join(
-            caractere
-            for caractere in sanitizar(texto)
-            if caractere.isascii() and caractere.isdigit()
-        )
-        if cauda_pan not in digitos_sanitizados:
+    for indice, (texto, pan, sobreposicao, sufixo) in enumerate(vetores):
+        marcado = _texto_com_cauda_pan_marcada(texto, pan, sobreposicao, sufixo)
+        if _cauda_pan_marcada_foi_redigida(sanitizar(marcado)):
             redigidos.add(indice)
     return redigidos
 
 
+def test_oraculo_detecta_digito_residual_apos_corte_parcial() -> None:
+    # Saída congelada do vetor marcado 0 em 3cfb225; o corte do telefone deixou cauda PAN.
+    saida_legada = "<redigido>...0..0..0..0..0..0..0..0..3123"
+    assert not _cauda_pan_marcada_foi_redigida(saida_legada)
+
+
 def test_pan_sobreposto_preserva_superconjunto_legado_com_semente_fixa() -> None:
-    separadores = ("", " ", "-", ".")
+    separadores_telefone = ("", " ", "-")
+    separadores_pan = ("", " ", "-", ".")
     sufixos = ("", "123", "1228")
     vetores, tipos_pan_vistos, separadores_vistos = _vetores_pan_sobreposto(
-        separadores, separadores, sufixos
+        separadores_telefone, separadores_pan, sufixos
     )
 
-    # Bitset e hash foram obtidos executando cassette.py e contracts.privacidade de 3cfb225.
-    # Quatro casos com CVV sintético "123" e nenhum com validade "1228" redigem a cauda PAN.
-    hash_oraculo_3cfb225 = (
-        "e1d55882bac50e61a7215ad7b21ce2e7715cf6112fe7f80b21e0084cd55691a4"
+    # Hash e bitmap foram recalculados executando cassette.py e contracts.privacidade de 3cfb225
+    # com dois pontos antes de cada dígito da cauda. O marcador cabe no limite de três separadores.
+    hash_oraculo_marcado_3cfb225 = (
+        "eed33c971321126abf8cd0708615f32e2d9665a1a28cda96bbd8687800a34e97"
     )
-    bitmap_oraculo_3cfb225 = (
-        "miuyqrMFORAMSNZgI7EAHKKcYIWklTEG6qAFBQ2C+NjQUNwjYSaaBEF7AVj0hgEAAKJLQKK0gBIGsEHlQDQB"
+    bitmap_oraculo_marcado_3cfb225 = (
+        "AAAAAQAAAAAAAAAAAAAAAAAAAAACAAIAAAAAAAgAAAAgAAAAAQgAAAQAAAAAAAEAAEUAAgAAAAAAAAAAAAAA"
     )
     indices_redigidos_no_baseline_3cfb225 = _indices_do_bitmap_oraculo(
-        bitmap_oraculo_3cfb225
+        bitmap_oraculo_marcado_3cfb225
     )
-    textos = "\n".join(texto for texto, _, _, _ in vetores)
-    assert hashlib.sha256(textos.encode("utf-8")).hexdigest() == hash_oraculo_3cfb225
-    assert len(indices_redigidos_no_baseline_3cfb225) == 178
+    textos = "\n".join(_texto_com_cauda_pan_marcada(*vetor) for vetor in vetores)
+    assert hashlib.sha256(textos.encode("utf-8")).hexdigest() == (
+        hash_oraculo_marcado_3cfb225
+    )
+    assert len(indices_redigidos_no_baseline_3cfb225) == 13
     assert tipos_pan_vistos == {
         ("4", 16),
         ("4", 13),
@@ -525,9 +551,14 @@ def test_pan_sobreposto_preserva_superconjunto_legado_com_semente_fixa() -> None
         ("6011", 16),
         ("675964", 16),
     }
-    assert separadores_vistos == set(separadores)
+    assert separadores_vistos == set(separadores_telefone + separadores_pan)
+    assert "." not in separadores_telefone
 
     for texto, pan, sobreposicao, _ in vetores:
+        pan_marcado = pan[:sobreposicao] + "".join(
+            ".." + digito for digito in pan[sobreposicao:]
+        )
+        assert contem_cartao(pan_marcado)
         digitos = "".join(c for c in texto if c.isascii() and c.isdigit())
         inicio_pan = 11 - sobreposicao  # DDI 1: telefone reconhecido tem 11 dígitos.
         fim_pan = inicio_pan + len(pan)
@@ -545,6 +576,7 @@ def test_pan_sobreposto_preserva_superconjunto_legado_com_semente_fixa() -> None
 
     indices_redigidos_no_head = _indices_com_cauda_pan_redigida(vetores)
     assert indices_redigidos_no_baseline_3cfb225 <= indices_redigidos_no_head
+    assert indices_redigidos_no_head == frozenset(range(500))
 
 
 def test_pan_sobreposto_preserva_oraculo_unicode_com_semente_fixa() -> None:
@@ -569,19 +601,21 @@ def test_pan_sobreposto_preserva_oraculo_unicode_com_semente_fixa() -> None:
         separadores, separadores
     )
 
-    # O oracle 3cfb225 só entra no conjunto quando a cauda PAN específica não sobrevive; o telefone
-    # pode continuar visível. Isso evita tratar redação do telefone como prova de redação do cartão.
-    hash_oraculo_unicode_3cfb225 = (
-        "a21103fa3ebf987fd98b99f2f9abdd5a586cc42ef576f0ff59abc14e9949bd63"
+    # Bitmap histórico medido sobre o corpus marcado; cauda conta como redigida somente quando
+    # nenhum dígito, precedido pelos dois pontos sentinela, sobrevive na saída.
+    hash_oraculo_unicode_marcado_3cfb225 = (
+        "affb9884bbf36d90cc85b78c8bf4a65d2106275a4b342e856955c5e0a73ff1bb"
     )
-    bitmap_oraculo_unicode_3cfb225 = (
+    bitmap_oraculo_unicode_marcado_3cfb225 = (
         "///v/f////3////73///3//X//5/7///////////v//3/v//3/7v/v/v///v/////3f//6/////+v/////8P"
     )
     indices_redigidos_no_baseline_unicode_3cfb225 = _indices_do_bitmap_oraculo(
-        bitmap_oraculo_unicode_3cfb225
+        bitmap_oraculo_unicode_marcado_3cfb225
     )
-    textos = "\n".join(texto for texto, _, _, _ in vetores)
-    assert hashlib.sha256(textos.encode("utf-8")).hexdigest() == hash_oraculo_unicode_3cfb225
+    textos = "\n".join(_texto_com_cauda_pan_marcada(*vetor) for vetor in vetores)
+    assert hashlib.sha256(textos.encode("utf-8")).hexdigest() == (
+        hash_oraculo_unicode_marcado_3cfb225
+    )
     assert len(indices_redigidos_no_baseline_unicode_3cfb225) == 474
     assert tipos_pan_vistos == {
         ("4", 16),
@@ -621,18 +655,18 @@ def test_pan_sobreposto_preserva_oraculo_unicode_com_sufixos_com_semente_fixa() 
         separadores, separadores, sufixos
     )
 
-    hash_oraculo_unicode_sufixos_3cfb225 = (
-        "a1167bdf740f78f85e7ab4ba517eb20e8b67a0f186a670097972f79b85e54e35"
+    hash_oraculo_unicode_sufixos_marcado_3cfb225 = (
+        "642cd56240667b8b196f2ef433895b6c7c2d34440086ea6a9f6eb5fc950c50cb"
     )
-    bitmap_oraculo_unicode_sufixos_3cfb225 = (
+    bitmap_oraculo_unicode_sufixos_marcado_3cfb225 = (
         "WNyQdBGAGMigAQVSDgtBMQ7n9sElCCFIVKEPE0AKUssADQLKZQACcIPIaWAARAAErTUplESUEBAFBFUFGjQP"
     )
     indices_redigidos_no_baseline_unicode_sufixos_3cfb225 = _indices_do_bitmap_oraculo(
-        bitmap_oraculo_unicode_sufixos_3cfb225
+        bitmap_oraculo_unicode_sufixos_marcado_3cfb225
     )
-    textos = "\n".join(texto for texto, _, _, _ in vetores)
+    textos = "\n".join(_texto_com_cauda_pan_marcada(*vetor) for vetor in vetores)
     assert hashlib.sha256(textos.encode("utf-8")).hexdigest() == (
-        hash_oraculo_unicode_sufixos_3cfb225
+        hash_oraculo_unicode_sufixos_marcado_3cfb225
     )
     assert len(indices_redigidos_no_baseline_unicode_sufixos_3cfb225) == 163
     assert tipos_pan_vistos == {
