@@ -682,10 +682,16 @@ def _chave_autorizacao_repr_iniciada(texto: str, inicio: int) -> tuple[bool, int
         if _eh_cabecalho_autorizacao_repr(chave_incompleta):
             return True, None
         if isinstance(chave_incompleta, str):
-            parcial = chave_incompleta.strip().casefold()
+            parcial = chave_incompleta.replace("\\r\\n", "").replace("\\n", "").replace("\\r", "")
+            parcial = "".join(parcial.split()).rstrip("\\").casefold()
+            if not parcial:
+                return False, None
             return any(nome.startswith(parcial) for nome in _CABECALHOS_AUTORIZACAO_REPR), None
         if isinstance(chave_incompleta, bytes):
-            parcial_bytes = chave_incompleta.strip().lower()
+            parcial_bytes = chave_incompleta.replace(b"\\r\\n", b"").replace(b"\\n", b"").replace(b"\\r", b"")
+            parcial_bytes = b"".join(parcial_bytes.split()).rstrip(b"\\").lower()
+            if not parcial_bytes:
+                return False, None
             return (
                 any(
                     nome.encode("ascii").startswith(parcial_bytes)
