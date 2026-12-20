@@ -672,7 +672,13 @@ def _chave_autorizacao_repr_iniciada(texto: str, inicio: int) -> tuple[bool, int
         try:
             chave_incompleta = ast.literal_eval(aspa + prefixo + aspa)
         except (RecursionError, SyntaxError, TypeError, ValueError):
-            return False, None
+            prefixo_sem_barras = prefixo.rstrip("\\")
+            if not prefixo_sem_barras or prefixo_sem_barras == prefixo:
+                return False, None
+            try:
+                chave_incompleta = ast.literal_eval(aspa + prefixo_sem_barras + aspa)
+            except (RecursionError, SyntaxError, TypeError, ValueError):
+                return False, None
         if _eh_cabecalho_autorizacao_repr(chave_incompleta):
             return True, None
         if isinstance(chave_incompleta, str):
@@ -713,7 +719,9 @@ def _tem_chave_autorizacao_repr(texto: str) -> bool:
             continue
         if _rotulo_autorizacao_repr_iniciado(texto, indice):
             return True
-        _, fim = _chave_autorizacao_repr_iniciada(texto, indice)
+        encontrou, fim = _chave_autorizacao_repr_iniciada(texto, indice)
+        if encontrou:
+            return True
         if fim is None:
             return False
         indice = fim

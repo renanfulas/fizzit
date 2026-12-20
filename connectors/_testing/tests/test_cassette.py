@@ -906,6 +906,11 @@ def test_repr_digest_numero_e_valor_aninhado_nao_sobrevivem() -> None:
             "('" + chr(92) + "x4uthorization', 'Digest username=fixture-user-secret, "
             "nonce=fixture-nonce-secret, response=fixture-response-secret')"
         ),
+        (
+            "('Autho" + (chr(92) + "\\n") * 122 + "rization, Digest "
+            "username=fixture-user-secret, nonce=fixture-nonce-secret, "
+            "response=fixture-response-secret"
+        ),
     ],
     ids=[
         "authorization-sem-aspa-final",
@@ -916,6 +921,7 @@ def test_repr_digest_numero_e_valor_aninhado_nao_sobrevivem() -> None:
         "authorization-hex-escape-incompleto",
         "authorization-unicode-escape-incompleto",
         "authorization-hex-escape-incompleto-fechado",
+        "authorization-continuacoes-ate-limite-da-janela",
     ],
 )
 def test_repr_authorization_escapado_truncado_falha_fechado(entrada: str) -> None:
@@ -942,16 +948,23 @@ def test_repr_digest_truncado_e_prosa_citada_no_ciclo_do_cassete(tmp_path: Path)
         "('Proxy-Autho" + chr(92) + "\r\nrization, Digest username=fixture-user-secret, "
         "nonce=fixture-nonce-secret, response=fixture-response-secret"
     )
+    continuacao_longa = (
+        "('Autho" + (chr(92) + "\\n") * 122 + "rization, Digest "
+        "username=fixture-user-secret, nonce=fixture-nonce-secret, "
+        "response=fixture-response-secret"
+    )
     prosa = "The field 'Authorization' is documented here."
     assert sanitizar(truncado) == "<redigido>"
     assert sanitizar(continuado) == "<redigido>"
     assert sanitizar(proxy_continuado) == "<redigido>"
+    assert sanitizar(continuacao_longa) == "<redigido>"
     assert sanitizar(prosa) == prosa
 
     corpo_resposta = {
         "diagnostico": truncado,
         "linha_continuada": continuado,
         "proxy_linha_continuada": proxy_continuado,
+        "linha_continuada_longa": continuacao_longa,
         "documentacao": prosa,
     }
     cassete = CasseteHTTP()
@@ -978,6 +991,7 @@ def test_repr_digest_truncado_e_prosa_citada_no_ciclo_do_cassete(tmp_path: Path)
     assert documento["respostas"][0]["corpo_resposta"]["diagnostico"] == "<redigido>"
     assert documento["respostas"][0]["corpo_resposta"]["linha_continuada"] == "<redigido>"
     assert documento["respostas"][0]["corpo_resposta"]["proxy_linha_continuada"] == "<redigido>"
+    assert documento["respostas"][0]["corpo_resposta"]["linha_continuada_longa"] == "<redigido>"
     assert documento["respostas"][0]["corpo_resposta"]["documentacao"] == prosa
 
     resposta = CasseteHTTP.abrir(caminho).reproduzir(
@@ -987,6 +1001,7 @@ def test_repr_digest_truncado_e_prosa_citada_no_ciclo_do_cassete(tmp_path: Path)
         corpo_requisicao={"evento": "teste"},
     )
     assert resposta.corpo_resposta["diagnostico"] == "<redigido>"
+    assert resposta.corpo_resposta["linha_continuada_longa"] == "<redigido>"
     assert resposta.corpo_resposta["documentacao"] == prosa
 
 
