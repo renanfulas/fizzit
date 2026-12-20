@@ -344,9 +344,6 @@ _ATRIBUICAO_SENSIVEL = re.compile(
     re.IGNORECASE,
 )
 _CABECALHOS_AUTORIZACAO_REPR = frozenset({"authorization", "proxy-authorization"})
-_CHAVE_AUTORIZACAO_REPR_ESCAPADA = re.compile(
-    r"""(?i)["']\\(?:x[0-9a-f]{2}|u[0-9a-f]{4}|U[0-9a-f]{8}|[0-7]{1,3})uthorization["']"""
-)
 _CABECALHO_AUTORIZACAO = re.compile(
     r"(?i)(?P<prefix>(?<![A-Za-z0-9_-])Authorization\s*:\s*)"
     r"(?:Bearer|Basic|Token|Bot|OAuth)\s+[^\s,;]+"
@@ -612,9 +609,36 @@ def _eh_cabecalho_autorizacao_repr(chave: object) -> bool:
     return False
 
 
+def _fim_cadeia_repr(texto: str, inicio: int) -> int | None:
+    """Localiza o fim de uma string entre aspas com escapes Python."""
+    if inicio >= len(texto) or texto[inicio] not in {"'", '"'}:
+        return None
+    aspa = texto[inicio]
+    escape = False
+    for indice in range(inicio + 1, len(texto)):
+        caractere = texto[indice]
+        if escape:
+            escape = False
+        elif caractere == "\\":
+            escape = True
+        elif caractere == aspa:
+            return indice + 1
+    return None
+
+
+def _chave_autorizacao_repr_iniciada(texto: str, inicio: int) -> tuple[bool, int | None]:
+    fim = _fim_cadeia_repr(texto, inicio)
+    trecho = texto[inicio:fim] if fim is not None else texto[inicio:] + texto[inicio]
+    try:
+        chave = ast.literal_eval(trecho)
+    except (RecursionError, SyntaxError, TypeError, ValueError):
+        return False, fim
+    return _eh_cabecalho_autorizacao_repr(chave), fim
+
+
 def _tem_chave_autorizacao_repr(texto: str) -> bool:
     normalizado = texto.casefold()
-    return _CHAVE_AUTORIZACAO_REPR_ESCAPADA.search(texto) is not None or any(
+    if any(
         nome in normalizado
         for nome in (
             "'authorization'",
@@ -622,7 +646,20 @@ def _tem_chave_autorizacao_repr(texto: str) -> bool:
             "'proxy-authorization'",
             '"proxy-authorization"',
         )
-    )
+    ):
+        return True
+    indice = 0
+    while indice < len(texto):
+        if texto[indice] not in {"'", '"'}:
+            indice += 1
+            continue
+        encontrou, fim = _chave_autorizacao_repr_iniciada(texto, indice)
+        if encontrou:
+            return True
+        if fim is None:
+            return False
+        indice = fim
+    return False
 
 
 def _valor_redigido_repr(valor: object, indice: int | None = None) -> object:
@@ -723,18 +760,8 @@ def _sanitizar_literal_repr(valor: object, nivel: int = 0) -> tuple[object, bool
 
 
 def _rotulo_autorizacao_repr_iniciado(texto: str, inicio: int) -> bool:
-    if inicio >= len(texto) or texto[inicio] not in {"'", '"'}:
-        return False
-    aspa = texto[inicio]
-    for nome in ("authorization", "proxy-authorization"):
-        fim = inicio + len(nome) + 1
-        if (
-            texto[inicio + 1 : fim].casefold() == nome
-            and fim < len(texto)
-            and texto[fim] == aspa
-        ):
-            return True
-    return _CHAVE_AUTORIZACAO_REPR_ESCAPADA.match(texto, inicio) is not None
+    encontrou, _ = _chave_autorizacao_repr_iniciada(texto, inicio)
+    return encontrou
 
 
 def _sanitizar_representacoes_cabecalho(texto: str) -> str:
