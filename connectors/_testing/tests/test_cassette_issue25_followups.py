@@ -435,11 +435,13 @@ def test_pan_que_comeca_dentro_do_telefone_e_redigido_por_inteiro(texto: str) ->
 
 
 def _vetores_pan_sobreposto(
-    separadores_telefone: tuple[str, ...], separadores_pan: tuple[str, ...]
-) -> tuple[list[tuple[str, str, int]], set[tuple[str, int]], set[str]]:
+    separadores_telefone: tuple[str, ...],
+    separadores_pan: tuple[str, ...],
+    sufixos: tuple[str, ...] | None = None,
+) -> tuple[list[tuple[str, str, int, str]], set[tuple[str, int]], set[str]]:
     sorteio = random.Random(12345)
     prefixos = (("4", 16), ("4", 13), ("51", 16), ("34", 15), ("6011", 16), ("675964", 16))
-    vetores: list[tuple[str, str, int]] = []
+    vetores: list[tuple[str, str, int, str]] = []
     tipos_pan_vistos: set[tuple[str, int]] = set()
     separadores_vistos: set[str] = set()
     for _ in range(500):
@@ -460,26 +462,44 @@ def _vetores_pan_sobreposto(
         ) + digitos_telefone[-1]
         separador_pan = sorteio.choice(separadores_pan)
         separadores_vistos.add(separador_pan)
-        vetores.append((telefone + separador_pan + pan[sobreposicao:], pan, sobreposicao))
+        sufixo = sorteio.choice(sufixos) if sufixos is not None else ""
+        vetores.append(
+            (telefone + separador_pan + pan[sobreposicao:] + sufixo, pan, sobreposicao, sufixo)
+        )
     return vetores, tipos_pan_vistos, separadores_vistos
 
 
 def test_pan_sobreposto_preserva_superconjunto_legado_com_semente_fixa() -> None:
     separadores = ("", " ", "-", ".")
+    sufixos = ("", "123", "1228")
     vetores, tipos_pan_vistos, separadores_vistos = _vetores_pan_sobreposto(
-        separadores, ("",)
+        separadores, separadores, sufixos
     )
 
-    # Fixture congelada pela execução do cassete e contracts de 3cfb225 sobre a semente
-    # abaixo: o baseline redigia os 500 vetores. O hash prende os textos a essa evidência.
-    indices_redigidos_no_baseline_3cfb225 = frozenset(range(500))
-    hash_vetores_baseline_3cfb225 = (
-        "9da4cbe97a279e363b13517c549b8b4c34fa3c8fa68b2c64c446d97de41a7f55"
+    # Fixture congelada pela execução do cassete e contracts de 3cfb225 sobre estes 500 vetores.
+    # O baseline redigiu 172/500: 168 sem sufixo e quatro com "123" colado. Os casos "1228" não
+    # foram incluídos nesse conjunto esperado porque o baseline não os redigia por inteiro.
+    hash_oraculo_3cfb225 = (
+        "e1d55882bac50e61a7215ad7b21ce2e7715cf6112fe7f80b21e0084cd55691a4"
     )
+    indices_redigidos_no_baseline_3cfb225 = frozenset(
+        {
+            1, 3, 4, 7, 8, 9, 11, 13, 17, 20, 21, 23, 25, 27, 29, 31, 32, 33, 36, 37, 39, 40,
+            42, 48, 51, 52, 53, 60, 66, 67, 75, 81, 82, 84, 86, 87, 93, 94, 96, 97, 101, 104,
+            108, 109, 111, 122, 123, 124, 129, 133, 135, 138, 139, 140, 143, 149, 152, 154, 159,
+            162, 165, 167, 168, 170, 172, 175, 176, 180, 181, 185, 186, 193, 195, 197, 198, 199,
+            205, 207, 208, 210, 216, 218, 224, 226, 227, 233, 239, 243, 244, 245, 246, 247, 251,
+            252, 254, 255, 260, 262, 263, 268, 270, 274, 275, 276, 278, 279, 280, 281, 285, 288,
+            293, 294, 297, 298, 301, 305, 307, 311, 314, 320, 326, 328, 329, 331, 332, 333, 334,
+            336, 347, 350, 354, 356, 357, 358, 359, 361, 362, 367, 368, 393, 399, 400, 401, 403,
+            406, 417, 421, 423, 426, 428, 429, 431, 439, 441, 444, 449, 450, 460, 461, 463, 464,
+            470, 472, 474, 477, 478, 479, 486, 490, 492, 493, 496,
+        }
+    )
+    textos = "\n".join(texto for texto, _, _, _ in vetores)
+    assert hashlib.sha256(textos.encode("utf-8")).hexdigest() == hash_oraculo_3cfb225
     assert len(vetores) == 500
-    assert hashlib.sha256(
-        "\n".join(texto for texto, _, _ in vetores).encode("utf-8")
-    ).hexdigest() == hash_vetores_baseline_3cfb225
+    assert len(indices_redigidos_no_baseline_3cfb225) == 172
     assert tipos_pan_vistos == {
         ("4", 16),
         ("4", 13),
@@ -491,7 +511,7 @@ def test_pan_sobreposto_preserva_superconjunto_legado_com_semente_fixa() -> None
     assert separadores_vistos == set(separadores)
 
     indices_redigidos_no_head: set[int] = set()
-    for indice, (texto, pan, sobreposicao) in enumerate(vetores):
+    for indice, (texto, pan, sobreposicao, _) in enumerate(vetores):
         digitos = "".join(c for c in texto if c.isascii() and c.isdigit())
         inicio_pan = 11 - sobreposicao  # DDI 1: telefone reconhecido tem 11 dígitos.
         fim_pan = inicio_pan + len(pan)
@@ -537,6 +557,8 @@ def test_pan_sobreposto_redige_separadores_de_aceite_com_semente_fixa() -> None:
         separadores, separadores
     )
 
+    # O cassette 3cfb225 não redigia nenhum destes 500 vetores com separadores fora da gramática
+    # telefônica; eles ampliam a cobertura do head atual, sem entrar no superconjunto histórico.
     assert len(vetores) == 500
     assert tipos_pan_vistos == {
         ("4", 16),
@@ -547,7 +569,7 @@ def test_pan_sobreposto_redige_separadores_de_aceite_com_semente_fixa() -> None:
         ("675964", 16),
     }
     assert separadores_vistos == set(separadores)
-    for texto, _, _ in vetores:
+    for texto, _, _, _ in vetores:
         digitos_sanitizados = "".join(
             c for c in sanitizar(texto) if c.isascii() and c.isdigit()
         )
