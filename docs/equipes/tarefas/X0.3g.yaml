@@ -18,9 +18,9 @@ guia: ["Integrar um canal novo"]
 aceite:
   - >-
     Repr de lista, tupla, conjunto e par com Authorization/Proxy-Authorization Digest redige
-    username, nonce e response, com valores str e bytes e aspas escapadas
+    username, nonce e response, com valores str/bytes e aspas escapadas
   - >-
-    Repr Python válido continua sendo aceito por ast.literal_eval com estrutura/tipos públicos
+    Repr Python válido com valor escalar continua aceito por ast.literal_eval, com tipos públicos
     preservados e valores de credencial redigidos
   - >-
     Repr aninhado em string também é redigido; forma não literal ou não suportada falha fechado
