@@ -62,11 +62,13 @@ class ClientFake:
         self.id_resposta: Any | None = None
         self.post_error: Exception | None = None
         self.conversa_error: Exception | None = None
+        self.conversation_reads = 0
         self.active_posts = 0
         self.max_active_posts = 0
         self.post_guard = threading.Lock()
 
     def obter_conversa(self, conversation_id: str) -> dict[str, Any]:
+        self.conversation_reads += 1
         if self.conversa_error is not None:
             error = self.conversa_error
             self.conversa_error = None
@@ -533,31 +535,16 @@ def test_marcador_em_conversa_de_outra_inbox_nao_e_efetivado() -> None:
     assert client.page_requests == []
 
 
-def test_invalidar_cache_apos_restore_forca_nova_conferencia() -> None:
+def test_revalida_vinculo_atual_antes_de_cada_post() -> None:
     connector, client = transporte()
     connector.enviar(envio())
     client.conversa["meta"]["sender"]["id"] = "contato-ficticio-0002"
     second = envio().model_copy(update={"chave_idempotencia": "outbox-0002"})
-    connector.enviar(second)  # cache positivo ativo antes da restauração
-    connector.invalidar_cache()
-    third = envio().model_copy(update={"chave_idempotencia": "outbox-0003"})
-    with pytest.raises(RecusadoPeloProvedor):
-        connector.enviar(third)
-    assert len(client.posts) == 2
-
-
-def test_cache_de_conversa_expira_por_relogio_monotonico(monkeypatch: pytest.MonkeyPatch) -> None:
-    tempo = [10.0]
-    monkeypatch.setattr("connectors.chatwoot.transport.time.monotonic", lambda: tempo[0])
-    connector, client = transporte()
-    connector._cache_segundos = 5
-    connector.enviar(envio())
-
-    client.conversa["meta"]["sender"]["id"] = "contato-ficticio-0002"
-    tempo[0] = 16.0
-    segunda = envio().model_copy(update={"chave_idempotencia": "outbox-0002"})
-    with pytest.raises(RecusadoPeloProvedor):
-        connector.enviar(segunda)
+    with pytest.raises(RecusadoPeloProvedor) as error:
+        connector.enviar(second)
+    assert error.value.codigo == CODIGO_CONVERSA_DE_OUTRO_CONTATO
+    assert error.value.definitivo
+    assert client.conversation_reads == 2
     assert len(client.posts) == 1
 
 
