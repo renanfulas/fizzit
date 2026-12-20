@@ -25,7 +25,7 @@ aceite:
   - >-
     Repr aninhado em string também é redigido; forma não literal ou não suportada falha fechado
   - >-
-    Chaves Authorization/Proxy-Authorization com escapes hexadecimais ou Unicode em qualquer posição são reconhecidas pelo
+    Chaves Authorization/Proxy-Authorization com escapes hexadecimais, Unicode ou continuação de linha em qualquer posição são reconhecidas pelo
     literal, sem deixar username, nonce ou response; uma chave malformada/truncada ou adjacente a repr
     já redigido também falha fechado
   - >-
