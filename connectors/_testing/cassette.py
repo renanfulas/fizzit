@@ -344,6 +344,9 @@ _ATRIBUICAO_SENSIVEL = re.compile(
     re.IGNORECASE,
 )
 _CABECALHOS_AUTORIZACAO_REPR = frozenset({"authorization", "proxy-authorization"})
+_CHAVE_AUTORIZACAO_REPR_ESCAPADA = re.compile(
+    r"""(?i)["']\\(?:x[0-9a-f]{2}|u[0-9a-f]{4}|U[0-9a-f]{8}|[0-7]{1,3})uthorization["']"""
+)
 _CABECALHO_AUTORIZACAO = re.compile(
     r"(?i)(?P<prefix>(?<![A-Za-z0-9_-])Authorization\s*:\s*)"
     r"(?:Bearer|Basic|Token|Bot|OAuth)\s+[^\s,;]+"
@@ -611,7 +614,7 @@ def _eh_cabecalho_autorizacao_repr(chave: object) -> bool:
 
 def _tem_chave_autorizacao_repr(texto: str) -> bool:
     normalizado = texto.casefold()
-    return any(
+    return _CHAVE_AUTORIZACAO_REPR_ESCAPADA.search(texto) is not None or any(
         nome in normalizado
         for nome in (
             "'authorization'",
@@ -719,17 +722,27 @@ def _sanitizar_literal_repr(valor: object, nivel: int = 0) -> tuple[object, bool
     return valor, False
 
 
+def _rotulo_autorizacao_repr_iniciado(texto: str, inicio: int) -> bool:
+    if inicio >= len(texto) or texto[inicio] not in {"'", '"'}:
+        return False
+    aspa = texto[inicio]
+    for nome in ("authorization", "proxy-authorization"):
+        fim = inicio + len(nome) + 1
+        if texto[inicio + 1 : fim].casefold() == nome and fim < len(texto):
+            if texto[fim] == aspa:
+                return True
+    return _CHAVE_AUTORIZACAO_REPR_ESCAPADA.match(texto, inicio) is not None
+
+
 def _sanitizar_representacoes_cabecalho(texto: str) -> str:
     """Redige pares Authorization serializados como repr, inclusive dentro de texto livre."""
     normalizado = texto.casefold()
-    if "authorization" not in normalizado:
-        return texto
-
     partes: list[str] = []
     cursor = 0
     indice = 0
     candidatos = 0
     encontrou_cabecalho = False
+    rotulo_nao_coberto = False
     alterou = False
     while indice < len(texto):
         if texto[indice] not in "([{" or (
@@ -737,48 +750,57 @@ def _sanitizar_representacoes_cabecalho(texto: str) -> str:
             and not texto[indice - 1].isspace()
             and texto[indice - 1] not in ":=,'\""
         ):
+            if texto[indice] in {"'", '"'}:
+                rotulo_nao_coberto = rotulo_nao_coberto or _rotulo_autorizacao_repr_iniciado(
+                    texto, indice
+                )
             indice += 1
             continue
+
         fim = _fim_literal_repr(texto, indice)
         if fim is None:
-            return "<redigido>"
+            return "<redigido>" if _tem_chave_autorizacao_repr(texto[indice:]) else texto
         candidato = texto[indice:fim]
         candidatos += 1
+        suspeito = _tem_chave_autorizacao_repr(candidato)
         if candidatos > _MAXIMO_JSON_EMBUTIDO:
-            return "<redigido>"
+            return "<redigido>" if _tem_chave_autorizacao_repr(texto[indice:]) else texto
+
         substituto = candidato
-        if "authorization" in candidato.casefold():
-            try:
-                literal = ast.literal_eval(candidato)
-                literal_seguro, tem_cabecalho = _sanitizar_literal_repr(literal)
-            except (RecursionError, SyntaxError, TypeError, ValueError):
+        try:
+            literal = ast.literal_eval(candidato)
+            literal_seguro, tem_cabecalho = _sanitizar_literal_repr(literal)
+        except (RecursionError, SyntaxError, TypeError, ValueError):
+            if suspeito:
                 substituto = "<redigido>"
-            else:
-                if tem_cabecalho:
-                    substituto = repr(literal_seguro)
-                    encontrou_cabecalho = True
-            if substituto != candidato:
-                partes.extend((texto[cursor:indice], substituto))
-                cursor = fim
-                alterou = True
+        else:
+            if tem_cabecalho:
+                encontrou_cabecalho = True
+                substituto = repr(literal_seguro)
+            elif suspeito:
+                substituto = "<redigido>"
+
+        if substituto != candidato:
+            partes.extend((texto[cursor:indice], substituto))
+            cursor = fim
+            alterou = True
         indice = fim
 
-    if not alterou:
-        if encontrou_cabecalho:
-            return texto
-        if (
-            _CABECALHO_AUTORIZACAO.search(texto)
-            or (
-                "authorization failed:" in normalizado
-                and _PORTADOR.search(texto)
-            )
-        ):
-            return texto
-        if _tem_chave_autorizacao_repr(normalizado):
-            return "<redigido>"
+    if rotulo_nao_coberto:
+        return "<redigido>"
+    if alterou:
+        partes.append(texto[cursor:])
+        return "".join(partes)
+    if encontrou_cabecalho:
         return texto
-    partes.append(texto[cursor:])
-    return "".join(partes)
+    if (
+        _CABECALHO_AUTORIZACAO.search(texto)
+        or ("authorization failed:" in normalizado and _PORTADOR.search(texto))
+    ):
+        return texto
+    if _tem_chave_autorizacao_repr(texto):
+        return "<redigido>"
+    return texto
 
 
 def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
