@@ -566,7 +566,8 @@ Regras:
 - Redija todo valor de `Authorization` e `Proxy-Authorization`, inclusive em repr aninhado
   em string e em nomes Authorization/Proxy-Authorization com escape hexadecimal ou Unicode em qualquer posição.
 - Cubra aspas escapadas, formas malformadas com chave de cabeçalho truncada/escapada ou adjacentes a repr seguro, idempotência, contexto em
-  texto livre, JSON salvo e replay sem rede; menção comum em prosa continua intacta.
+  texto livre, JSON salvo e replay sem rede; exercite aspas escapadas em 100 mil caracteres abaixo do teto;
+  menção comum em prosa continua intacta.
 - Use marcadores únicos quando conjuntos tiverem valores redigidos que colidiriam; forma não suportada
   falha fechada. Entradas a partir de 200 mil caracteres devem ser redigidas sem exceção.
 - Não edite `core/`, `contracts/` ou `bootstrap/`.
