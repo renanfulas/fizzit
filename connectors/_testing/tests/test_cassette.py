@@ -861,6 +861,28 @@ def test_repr_digest_numero_e_valor_aninhado_nao_sobrevivem() -> None:
     assert "nonce-chave-truncada-ficticio" not in sanitizar(entrada_chave_sem_aspa)
 
 
+@pytest.mark.parametrize(
+    "entrada",
+    [
+        (
+            r"('\x41uthorization, 'Digest username=usuario-hex-truncado-ficticio, "
+            r"nonce=nonce-hex-truncado-ficticio, response=resposta-hex-truncada-ficticia"
+        ),
+        (
+            r"('\u0041uthorization, 'Digest username=usuario-unicode-truncado-ficticio, "
+            r"nonce=nonce-unicode-truncado-ficticio, response=resposta-unicode-truncada-ficticia"
+        ),
+    ],
+    ids=["authorization-hex-truncado", "authorization-unicode-truncado"],
+)
+def test_repr_authorization_escapado_truncado_falha_fechado(entrada: str) -> None:
+    resultado = sanitizar(entrada)
+
+    assert resultado == "<redigido>"
+    assert "usuario-" not in resultado
+    assert "nonce-" not in resultado
+
+
 def test_repr_digest_em_bytes_invalidos_falha_fechado_e_replay_preserva_tipo(
     tmp_path: Path,
 ) -> None:
@@ -1074,11 +1096,6 @@ def test_repr_de_cabecalho_digest_nao_persiste_no_cassete_e_reproduz_sanitizado(
     ]
 
 
-@pytest.mark.parametrize(
-    "caractere,redige",
-    [("(", False), ("[", True)],
-    ids=["parenteses", "colchetes"],
-)
 def test_repr_sem_cabecalho_com_aspas_escapadas_tem_custo_linear() -> None:
     entrada = "'" + (chr(92) + "'") * 50_000 + "'"
     inicio = time.perf_counter()
@@ -1089,6 +1106,11 @@ def test_repr_sem_cabecalho_com_aspas_escapadas_tem_custo_linear() -> None:
     assert time.perf_counter() - inicio < 3
 
 
+@pytest.mark.parametrize(
+    "caractere,redige",
+    [("(", False), ("[", True)],
+    ids=["parenteses", "colchetes"],
+)
 def test_repr_sem_cabecalho_com_aberturas_desbalanceadas_tem_custo_linear(
     caractere: str, redige: bool
 ) -> None:
