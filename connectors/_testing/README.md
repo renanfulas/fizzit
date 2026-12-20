@@ -72,9 +72,10 @@ Se duas chaves resultarem no mesmo marcador, o registro falha fechado para não 
 silenciosamente; ao abrir uma fixture, a mensagem não ecoa o conteúdo. Valores de cabeçalho
 `Authorization` são redigidos para qualquer esquema. Representações Python de pares ou coleções com
 `Authorization`/`Proxy-Authorization` também têm o valor inteiro redigido. O kit reconhece o literal
-com `ast.literal_eval`, preserva a estrutura de lista, tupla ou dicionário e não executa código. Se a
-representação com credencial for malformada, o trecho falha fechado. Essa regra vale em texto livre e
-no cassete salvo/reproduzido. URLs com esquemas `nome://` têm userinfo
+com `ast.literal_eval`, preserva listas, tuplas, conjuntos e dicionários e não executa código.
+Valores `bytes` continuam bytes. Formas como `frozenset(...)`, que não são aceitas por
+`ast.literal_eval`, falham fechado. Reprs aninhados em strings são reprocessados; forma malformada
+com credencial também falha fechado. Essa regra vale em texto livre e no cassete salvo/reproduzido. URLs com esquemas `nome://` têm userinfo
 removido, incluindo URLs de conexão de banco. O sanitizador processa todos os blocos JSON
 sequenciais encontrados após texto, com até 256 tentativas; entradas que excedem os limites falham
 fechado.
