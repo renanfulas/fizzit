@@ -740,6 +740,7 @@ def test_repr_de_cabecalho_digest_redige_valores_e_preserva_estrutura(
     resultado = sanitizar(entrada)
 
     assert ast.literal_eval(resultado) == esperado
+    assert sanitizar(resultado) == resultado
     for segredo in segredos:
         assert segredo not in resultado
 
@@ -840,6 +841,7 @@ def test_repr_set_com_dois_digest_preserva_cardinalidade_e_literal() -> None:
     interpretado = ast.literal_eval(resultado)
     assert isinstance(interpretado, set)
     assert len(interpretado) == 2
+    assert sanitizar(resultado) == resultado
     assert all(chave == "Authorization" for chave, _ in interpretado)
     assert all(valor.startswith("<redigido-") for _, valor in interpretado)
     for segredo in (
@@ -866,6 +868,7 @@ def test_repr_digest_embutido_em_string_de_container_preserva_estrutura() -> Non
     interpretado = ast.literal_eval(resultado)
     assert set(interpretado) == {"erro"}
     assert ast.literal_eval(interpretado["erro"]) == ("Authorization", "<redigido>")
+    assert sanitizar(resultado) == resultado
     assert "usuario-aninhado-ficticio" not in resultado
     assert "nonce-aninhado-ficticio" not in resultado
     assert "resposta-aninhada-ficticia" not in resultado
