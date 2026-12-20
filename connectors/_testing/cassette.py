@@ -609,6 +609,19 @@ def _eh_cabecalho_autorizacao_repr(chave: object) -> bool:
     return False
 
 
+def _tem_chave_autorizacao_repr(texto: str) -> bool:
+    normalizado = texto.casefold()
+    return any(
+        nome in normalizado
+        for nome in (
+            "'authorization'",
+            '"authorization"',
+            "'proxy-authorization'",
+            '"proxy-authorization"',
+        )
+    )
+
+
 def _valor_redigido_repr(valor: object, indice: int | None = None) -> object:
     if isinstance(valor, bytes):
         marcador = "<redigido>" if indice is None else f"<redigido-{indice}>"
@@ -694,7 +707,8 @@ def _sanitizar_literal_repr(valor: object, nivel: int = 0) -> tuple[object, bool
         return resultado_set, alterado
     if isinstance(valor, str):
         texto_seguro = _sanitizar_representacoes_cabecalho(valor)
-        return texto_seguro, texto_seguro != valor
+        reconhecido = _tem_chave_autorizacao_repr(valor)
+        return texto_seguro, texto_seguro != valor or reconhecido
     if isinstance(valor, bytes):
         try:
             texto = valor.decode("utf-8")
@@ -760,7 +774,9 @@ def _sanitizar_representacoes_cabecalho(texto: str) -> str:
             )
         ):
             return texto
-        return "<redigido>"
+        if _tem_chave_autorizacao_repr(normalizado):
+            return "<redigido>"
+        return texto
     partes.append(texto[cursor:])
     return "".join(partes)
 
