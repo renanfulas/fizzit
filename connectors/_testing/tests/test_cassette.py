@@ -1020,6 +1020,23 @@ def test_repr_de_cabecalho_digest_nao_persiste_no_cassete_e_reproduz_sanitizado(
 
 
 @pytest.mark.parametrize("tamanho", [200_000, 400_000])
+@pytest.mark.parametrize(
+    "caractere",
+    ["(", "["],
+    ids=["parenteses", "colchetes"],
+)
+def test_repr_sem_cabecalho_com_aberturas_desbalanceadas_tem_custo_linear(
+    caractere: str,
+) -> None:
+    entrada = caractere * 199_999
+    inicio = time.perf_counter()
+
+    resultado = sanitizar(entrada)
+
+    assert resultado == entrada
+    assert time.perf_counter() - inicio < 3
+
+
 def test_repr_digest_acima_do_limite_falha_fechado_em_tempo_limitado(tamanho: int) -> None:
     prefixo = "('Authorization', 'Digest nonce="
     sufixo = "')"
