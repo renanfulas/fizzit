@@ -636,7 +636,15 @@ def _chave_autorizacao_repr_iniciada(texto: str, inicio: int) -> tuple[bool, int
         chave = ast.literal_eval(trecho)
     except (RecursionError, SyntaxError, TypeError, ValueError):
         return False, fim
-    return _eh_cabecalho_autorizacao_repr(chave), fim
+    if _eh_cabecalho_autorizacao_repr(chave):
+        return True, fim
+    if isinstance(chave, str):
+        parcial = chave.rstrip(" \t\r\n,;:")
+        return _eh_cabecalho_autorizacao_repr(parcial), fim
+    if isinstance(chave, bytes):
+        parcial_bytes = chave.rstrip(b" \t\r\n,;:")
+        return _eh_cabecalho_autorizacao_repr(parcial_bytes), fim
+    return False, fim
 
 
 def _tem_chave_autorizacao_repr(texto: str) -> bool:
