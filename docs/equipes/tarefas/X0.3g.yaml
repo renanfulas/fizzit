@@ -6,7 +6,7 @@ agente: testador_contratos
 modelo: padrao
 risco: alto
 depende_de: []
-prompt: "`testador_contratos` · X0.3g"
+prompt: "`testador_contratos` · X0.3g · Credenciais Digest em repr no cassete"
 pode_editar:
   - connectors/_testing/
   - docs/equipes/tarefas/X0.3g.yaml
