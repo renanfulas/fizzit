@@ -731,6 +731,7 @@ def test_abre_cassete_v1_sem_contexto_com_contexto_default(tmp_path: Path) -> No
         "lista-proxy-digest",
         "lista-bytes",
         "set-digest",
+        "valor-numero",
         "aspas-simples-escapadas",
     ],
 )
@@ -743,6 +744,12 @@ def test_repr_de_cabecalho_digest_redige_valores_e_preserva_estrutura(
     assert sanitizar(resultado) == resultado
     for segredo in segredos:
         assert segredo not in resultado
+
+
+def test_prosa_com_mencao_de_authorization_sem_repr_fica_intacta() -> None:
+    texto = "The authorization was approved."
+
+    assert sanitizar(texto) == texto
 
 
 def test_repr_digest_numero_e_valor_aninhado_nao_sobrevivem() -> None:
