@@ -626,13 +626,43 @@ def _fim_cadeia_repr(texto: str, inicio: int) -> int | None:
     return None
 
 
+def _normalizar_continuacoes_linha_repr(texto: str) -> str:
+    """Remove apenas continuacoes de linha Python fora de barras escapadas."""
+    partes: list[str] = []
+    indice = 0
+    while indice < len(texto):
+        if texto[indice] != "\\":
+            partes.append(texto[indice])
+            indice += 1
+            continue
+        inicio = indice
+        while indice < len(texto) and texto[indice] == "\\":
+            indice += 1
+        barras = indice - inicio
+        if indice < len(texto) and texto[indice] in "\r\n" and barras % 2 == 1:
+            partes.append("\\" * (barras - 1))
+            if (
+                texto[indice] == "\r"
+                and indice + 1 < len(texto)
+                and texto[indice + 1] == "\n"
+            ):
+                indice += 2
+            else:
+                indice += 1
+            continue
+        partes.append("\\" * barras)
+    return "".join(partes)
+
+
 def _chave_autorizacao_repr_iniciada(texto: str, inicio: int) -> tuple[bool, int | None]:
     fim = _fim_cadeia_repr(texto, inicio)
     if fim is None:
         # Repr truncado pode deixar a chave e os parâmetros Digest dentro da mesma
         # string aberta. Decodifique só o primeiro token da chave, sem percorrer nem
         # tentar interpretar o restante da credencial.
-        restante = texto[inicio + 1 : inicio + 257]
+        restante = _normalizar_continuacoes_linha_repr(
+            texto[inicio + 1 : inicio + 257]
+        )
         limite = re.search(r"[\s,;:\]\)}]", restante)
         fim_prefixo = limite.start() if limite is not None else len(restante)
         prefixo = restante[:fim_prefixo]
