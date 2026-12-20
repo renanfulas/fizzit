@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import random
 import subprocess
@@ -433,8 +434,88 @@ def test_pan_que_comeca_dentro_do_telefone_e_redigido_por_inteiro(texto: str) ->
     assert sanitizar(texto) == "<redigido>"
 
 
-def test_pan_sobreposto_preserva_superconjunto_legado_com_semente_fixa() -> None:
+def _vetores_pan_sobreposto(
+    separadores_telefone: tuple[str, ...], separadores_pan: tuple[str, ...]
+) -> tuple[list[tuple[str, str, int]], set[tuple[str, int]], set[str]]:
     sorteio = random.Random(12345)
+    prefixos = (("4", 16), ("4", 13), ("51", 16), ("34", 15), ("6011", 16), ("675964", 16))
+    vetores: list[tuple[str, str, int]] = []
+    tipos_pan_vistos: set[tuple[str, int]] = set()
+    separadores_vistos: set[str] = set()
+    for _ in range(500):
+        sobreposicao = sorteio.randint(1, 10)
+        iin, comprimento = sorteio.choice(prefixos)
+        pan = _pan_sintetico(iin=iin, comprimento=comprimento)
+        tipos_pan_vistos.add((iin, comprimento))
+        digitos_telefone = "12125550141"[:-sobreposicao] + pan[:sobreposicao]
+        separadores_telefone_vetor = [
+            sorteio.choice(separadores_telefone) for _ in range(10)
+        ]
+        separadores_vistos.update(separadores_telefone_vetor)
+        telefone = "+" + "".join(
+            digito + separador
+            for digito, separador in zip(
+                digitos_telefone[:-1], separadores_telefone_vetor, strict=True
+            )
+        ) + digitos_telefone[-1]
+        separador_pan = sorteio.choice(separadores_pan)
+        separadores_vistos.add(separador_pan)
+        vetores.append((telefone + separador_pan + pan[sobreposicao:], pan, sobreposicao))
+    return vetores, tipos_pan_vistos, separadores_vistos
+
+
+def test_pan_sobreposto_preserva_superconjunto_legado_com_semente_fixa() -> None:
+    separadores = ("", " ", "-", ".")
+    vetores, tipos_pan_vistos, separadores_vistos = _vetores_pan_sobreposto(
+        separadores, ("",)
+    )
+
+    # Fixture congelada pela execução do cassete e contracts de 3cfb225 sobre a semente
+    # abaixo: o baseline redigia os 500 vetores. O hash prende os textos a essa evidência.
+    indices_redigidos_no_baseline_3cfb225 = frozenset(range(500))
+    hash_vetores_baseline_3cfb225 = (
+        "9da4cbe97a279e363b13517c549b8b4c34fa3c8fa68b2c64c446d97de41a7f55"
+    )
+    assert len(vetores) == 500
+    assert hashlib.sha256(
+        "\n".join(texto for texto, _, _ in vetores).encode("utf-8")
+    ).hexdigest() == hash_vetores_baseline_3cfb225
+    assert tipos_pan_vistos == {
+        ("4", 16),
+        ("4", 13),
+        ("51", 16),
+        ("34", 15),
+        ("6011", 16),
+        ("675964", 16),
+    }
+    assert separadores_vistos == set(separadores)
+
+    indices_redigidos_no_head: set[int] = set()
+    for indice, (texto, pan, sobreposicao) in enumerate(vetores):
+        digitos = "".join(c for c in texto if c.isascii() and c.isdigit())
+        inicio_pan = 11 - sobreposicao  # DDI 1: telefone reconhecido tem 11 dígitos.
+        fim_pan = inicio_pan + len(pan)
+        assert digitos[inicio_pan:fim_pan] == pan
+        assert inicio_pan < 11 < fim_pan
+        soma_luhn = 0
+        for indice_digito, caractere in enumerate(reversed(pan)):
+            digito = int(caractere)
+            if indice_digito % 2:
+                digito *= 2
+                if digito > 9:
+                    digito -= 9
+            soma_luhn += digito
+        assert soma_luhn % 10 == 0
+
+        digitos_sanitizados = "".join(
+            c for c in sanitizar(texto) if c.isascii() and c.isdigit()
+        )
+        if not digitos_sanitizados:
+            indices_redigidos_no_head.add(indice)
+    assert indices_redigidos_no_baseline_3cfb225 <= indices_redigidos_no_head
+
+
+def test_pan_sobreposto_redige_separadores_de_aceite_com_semente_fixa() -> None:
     separadores = (
         "",
         " ",
@@ -452,50 +533,25 @@ def test_pan_sobreposto_preserva_superconjunto_legado_com_semente_fixa() -> None
         "\t",
         "\u200b",
     )
-    prefixos = (("4", 16), ("4", 13), ("51", 16), ("34", 15), ("6011", 16), ("675964", 16))
-    tipos_pan_vistos: set[tuple[str, int]] = set()
-    separadores_vistos: set[str] = set()
-    for _ in range(500):
-        sobreposicao = sorteio.randint(1, 10)
-        iin, comprimento = sorteio.choice(prefixos)
-        pan = _pan_sintetico(iin=iin, comprimento=comprimento)
-        tipos_pan_vistos.add((iin, comprimento))
-        digitos_telefone = "12125550141"[:-sobreposicao] + pan[:sobreposicao]
-        separadores_telefone = [sorteio.choice(separadores) for _ in range(10)]
-        separadores_vistos.update(separadores_telefone)
-        telefone = "+" + "".join(
-            digito + separador
-            for digito, separador in zip(
-                digitos_telefone[:-1], separadores_telefone, strict=True
-            )
-        ) + digitos_telefone[-1]
-        separador_pan = sorteio.choice(separadores)
-        separadores_vistos.add(separador_pan)
-        texto = telefone + separador_pan + pan[sobreposicao:]
+    vetores, tipos_pan_vistos, separadores_vistos = _vetores_pan_sobreposto(
+        separadores, separadores
+    )
 
-        # Oráculo independente do critério pré-#170: o helper histórico
-        # chamava achar_cartoes na janela que, neste caso, contém somente este PAN.
-        digitos = "".join(c for c in texto if c.isascii() and c.isdigit())
-        inicio_pan = 11 - sobreposicao  # DDI 1: telefone reconhecido tem 11 dígitos.
-        fim_pan = inicio_pan + len(pan)
-        assert len(pan) == comprimento
-        assert pan.startswith(iin)
-        assert digitos[inicio_pan:fim_pan] == pan
-        assert inicio_pan < 11 < fim_pan
-        soma_luhn = 0
-        for indice, caractere in enumerate(reversed(pan)):
-            digito = int(caractere)
-            if indice % 2:
-                digito *= 2
-                if digito > 9:
-                    digito -= 9
-            soma_luhn += digito
-        assert soma_luhn % 10 == 0
-
-        digitos_sanitizados = "".join(c for c in sanitizar(texto) if c.isascii() and c.isdigit())
-        assert digitos_sanitizados == ""
-    assert tipos_pan_vistos == set(prefixos)
+    assert len(vetores) == 500
+    assert tipos_pan_vistos == {
+        ("4", 16),
+        ("4", 13),
+        ("51", 16),
+        ("34", 15),
+        ("6011", 16),
+        ("675964", 16),
+    }
     assert separadores_vistos == set(separadores)
+    for texto, _, _ in vetores:
+        digitos_sanitizados = "".join(
+            c for c in sanitizar(texto) if c.isascii() and c.isdigit()
+        )
+        assert digitos_sanitizados == ""
 
 
 @pytest.mark.parametrize("sufixo", ["123", "1228"], ids=["cvv", "validade"])
