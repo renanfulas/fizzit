@@ -601,16 +601,28 @@ def _fim_literal_repr(texto: str, inicio: int) -> int | None:
     return None
 
 
+def _eh_cabecalho_autorizacao_repr(chave: object) -> bool:
+    if isinstance(chave, str):
+        return chave.strip().casefold() in _CABECALHOS_AUTORIZACAO_REPR
+    if isinstance(chave, bytes):
+        return chave.strip().lower() in {b"authorization", b"proxy-authorization"}
+    return False
+
+
+def _valor_redigido_repr(valor: object) -> str | bytes:
+    return b"<redigido>" if isinstance(valor, bytes) else "<redigido>"
+
+
 def _sanitizar_literal_repr(valor: object, nivel: int = 0) -> tuple[object, bool]:
-    """Redige valores de pares de cabeçalho mantendo os containers do repr."""
+    """Redige pares de cabeçalho e reprs aninhados sem trocar tipos públicos."""
     if nivel > _PROFUNDIDADE_MAXIMA_JSON:
         return "<redigido>", True
     if isinstance(valor, dict):
         resultado: dict[object, object] = {}
         alterado = False
         for chave, item in valor.items():
-            if isinstance(chave, str) and chave.strip().casefold() in _CABECALHOS_AUTORIZACAO_REPR:
-                resultado[chave] = "<redigido>"
+            if _eh_cabecalho_autorizacao_repr(chave) and isinstance(item, (str, bytes)):
+                resultado[chave] = _valor_redigido_repr(item)
                 alterado = True
             else:
                 item_seguro, item_alterado = _sanitizar_literal_repr(item, nivel + 1)
@@ -620,10 +632,10 @@ def _sanitizar_literal_repr(valor: object, nivel: int = 0) -> tuple[object, bool
     if isinstance(valor, (list, tuple)):
         if (
             len(valor) == 2
-            and isinstance(valor[0], str)
-            and valor[0].strip().casefold() in _CABECALHOS_AUTORIZACAO_REPR
+            and _eh_cabecalho_autorizacao_repr(valor[0])
+            and isinstance(valor[1], (str, bytes))
         ):
-            par_seguro = [valor[0], "<redigido>"]
+            par_seguro = [valor[0], _valor_redigido_repr(valor[1])]
             return (tuple(par_seguro) if isinstance(valor, tuple) else par_seguro), True
         itens_seguros: list[object] = []
         alterado = False
@@ -632,12 +644,37 @@ def _sanitizar_literal_repr(valor: object, nivel: int = 0) -> tuple[object, bool
             itens_seguros.append(item_seguro)
             alterado = alterado or item_alterado
         return (tuple(itens_seguros) if isinstance(valor, tuple) else itens_seguros), alterado
+    if isinstance(valor, set):
+        itens_seguros: list[object] = []
+        alterado = False
+        for item in valor:
+            item_seguro, item_alterado = _sanitizar_literal_repr(item, nivel + 1)
+            itens_seguros.append(item_seguro)
+            alterado = alterado or item_alterado
+        try:
+            resultado_set = set(itens_seguros)
+        except TypeError:
+            return "<redigido>", True
+        if len(resultado_set) != len(itens_seguros):
+            return "<redigido>", True
+        return resultado_set, alterado
+    if isinstance(valor, str):
+        texto_seguro = _sanitizar_representacoes_cabecalho(valor)
+        return texto_seguro, texto_seguro != valor
+    if isinstance(valor, bytes):
+        try:
+            texto = valor.decode("utf-8")
+        except UnicodeDecodeError:
+            return valor, False
+        texto_seguro = _sanitizar_representacoes_cabecalho(texto)
+        return texto_seguro.encode("utf-8"), texto_seguro != texto
     return valor, False
 
 
 def _sanitizar_representacoes_cabecalho(texto: str) -> str:
     """Redige pares Authorization serializados como repr, inclusive dentro de texto livre."""
-    if "authorization" not in texto.casefold():
+    normalizado = texto.casefold()
+    if "authorization" not in normalizado:
         return texto
 
     partes: list[str] = []
@@ -649,7 +686,7 @@ def _sanitizar_representacoes_cabecalho(texto: str) -> str:
         if texto[indice] not in "([{" or (
             indice > 0
             and not texto[indice - 1].isspace()
-            and texto[indice - 1] not in ":=,"
+            and texto[indice - 1] not in ":=,'\""
         ):
             indice += 1
             continue
@@ -677,6 +714,8 @@ def _sanitizar_representacoes_cabecalho(texto: str) -> str:
         indice = fim
 
     if not alterou:
+        if "digest" in normalizado:
+            return "<redigido>"
         return texto
     partes.append(texto[cursor:])
     return "".join(partes)
