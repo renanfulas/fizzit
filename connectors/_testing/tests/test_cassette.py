@@ -243,10 +243,9 @@ def test_sanitiza_tokens_conhecidos_em_texto_livre_antes_de_salvar(tmp_path: Pat
     github_valor = "".join(("ghp", "_", "abcdefghijklmnopqrstuvwxyz1234567890"))
     webhook_valor = "".join(("whsec_", "abcdefghijklmnopqrstuvwxyz123456"))
     texto_com_segredos = (
-        "Authorization: "
-        + "Bearer "
+        "Authorization: Bearer "
         + bearer_valor
-        + "; pagamento: "
+        + "\r\npagamento: "
         + stripe_valor
         + "; repositório: "
         + github_valor
@@ -788,4 +787,5 @@ def test_abre_cassete_v1_sem_contexto_com_contexto_default(tmp_path: Path) -> No
         url="https://sandbox.example.com/v1/items",
     )
     assert resposta.corpo_resposta == {"ok": True}
+
 
