@@ -746,6 +746,47 @@ def test_repr_de_cabecalho_digest_redige_valores_e_preserva_estrutura(
         assert segredo not in resultado
 
 
+def test_repr_seguro_nao_cobre_repr_malformado_adjacente() -> None:
+    texto = (
+        "('Authorization', '<redigido>')"
+        "x('Authorization', 'Digest username=usuario-colado-ficticio, "
+        "nonce=nonce-colado-ficticio, response=resposta-colada-ficticia')"
+    )
+
+    resultado = sanitizar(texto)
+
+    assert resultado == "<redigido>"
+    assert "usuario-colado-ficticio" not in resultado
+    assert "nonce-colado-ficticio" not in resultado
+    assert "resposta-colada-ficticia" not in resultado
+
+
+@pytest.mark.parametrize(
+    "entrada,segredo",
+    [
+        (
+            r"('\x41uthorization', 'Digest username=usuario-escape-x-ficticio, "
+            r"nonce=nonce-escape-x-ficticio, response=resposta-escape-x-ficticia')",
+            "usuario-escape-x-ficticio",
+        ),
+        (
+            r"('\u0041uthorization', 'Digest username=usuario-escape-u-ficticio, "
+            r"nonce=nonce-escape-u-ficticio, response=resposta-escape-u-ficticia')",
+            "usuario-escape-u-ficticio",
+        ),
+    ],
+    ids=["chave-escape-hex", "chave-escape-unicode"],
+)
+def test_repr_digest_redige_chave_authorization_escapada(
+    entrada: str, segredo: str
+) -> None:
+    resultado = sanitizar(entrada)
+
+    assert ast.literal_eval(resultado) == ("Authorization", "<redigido>")
+    assert sanitizar(resultado) == resultado
+    assert segredo not in resultado
+
+
 def test_prosa_com_mencao_de_authorization_sem_repr_fica_intacta() -> None:
     texto = "The authorization was approved."
 
