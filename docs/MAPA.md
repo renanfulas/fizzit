@@ -41,7 +41,8 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   entrada durável, worker por conversa e controle bot/humano (C0.6, com a ADR-100), observabilidade
   mínima com OpenTelemetry (C0.7a) e a fatia do projeto base, divisor de texto e saneamento (C0.1b).
 - Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato com cassete HTTP (X0.3,
-  X0.3a; a implementação da X0.3b também está integrada) e levantamento de canais (X0.5).
+  X0.3a; a implementação da X0.3b também está integrada), levantamento de canais (X0.5) e follow-up de
+  segurança para repr de cabeçalhos Digest em andamento (X0.3g, #179).
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **O que ainda não existe:** nada está ligado no `bootstrap/`, e a primeira conversa ponta a ponta
