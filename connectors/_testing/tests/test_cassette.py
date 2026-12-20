@@ -668,13 +668,54 @@ def test_abre_cassete_v1_sem_contexto_com_contexto_default(tmp_path: Path) -> No
             ),
         ),
         (
+            repr(
+                [
+                    (
+                        b"Authorization",
+                        b"Digest username=usuario-bytes-ficticio, "
+                        b"nonce=nonce-bytes-ficticio, response=resposta-bytes-ficticia",
+                    )
+                ]
+            ),
+            [(b"Authorization", b"<redigido>")],
+            (
+                "usuario-bytes-ficticio",
+                "nonce-bytes-ficticio",
+                "resposta-bytes-ficticia",
+            ),
+        ),
+        (
+            repr(
+                {
+                    (
+                        "Proxy-Authorization",
+                        "Digest username=usuario-set-ficticio, "
+                        "nonce=nonce-set-ficticio, response=resposta-set-ficticia",
+                    )
+                }
+            ),
+            {
+                (
+                    "Proxy-Authorization",
+                    "<redigido>",
+                )
+            },
+            ("usuario-set-ficticio", "nonce-set-ficticio", "resposta-set-ficticia"),
+        ),
+        (
             "('Authorization', 'Digest username=O\\'Reilly, "
             "nonce=nonce-escapado, response=resposta-escapada')",
             ("Authorization", "<redigido>"),
             ("O'Reilly", "nonce-escapado", "resposta-escapada"),
         ),
     ],
-    ids=["tupla-digest", "lista-proxy-digest", "aspas-simples-escapadas"],
+    ids=[
+        "tupla-digest",
+        "lista-proxy-digest",
+        "lista-bytes",
+        "set-digest",
+        "aspas-simples-escapadas",
+    ],
 )
 def test_repr_de_cabecalho_digest_redige_valores_e_preserva_estrutura(
     entrada: str, esperado: object, segredos: tuple[str, ...]
@@ -684,6 +725,59 @@ def test_repr_de_cabecalho_digest_redige_valores_e_preserva_estrutura(
     assert ast.literal_eval(resultado) == esperado
     for segredo in segredos:
         assert segredo not in resultado
+
+
+def test_repr_digest_embutido_em_string_de_container_preserva_estrutura() -> None:
+    entrada_aninhada = repr(
+        (
+            "Authorization",
+            "Digest username=usuario-aninhado-ficticio, "
+            "nonce=nonce-aninhado-ficticio, response=resposta-aninhada-ficticia",
+        )
+    )
+    entrada = repr({"erro": entrada_aninhada})
+
+    resultado = sanitizar(entrada)
+
+    interpretado = ast.literal_eval(resultado)
+    assert set(interpretado) == {"erro"}
+    assert ast.literal_eval(interpretado["erro"]) == ("Authorization", "<redigido>")
+    assert "usuario-aninhado-ficticio" not in resultado
+    assert "nonce-aninhado-ficticio" not in resultado
+    assert "resposta-aninhada-ficticia" not in resultado
+
+
+def test_repr_digest_cercado_por_aspas_em_texto_livre_redige_valores() -> None:
+    entrada = repr(
+        (
+            "Authorization",
+            "Digest username=usuario-entre-aspas-ficticio, "
+            "nonce=nonce-entre-aspas-ficticio, response=resposta-entre-aspas-ficticia",
+        )
+    )
+    texto = f'falha "{entrada}"'
+
+    resultado = sanitizar(texto)
+
+    assert resultado.startswith('falha "')
+    assert resultado.endswith('"')
+    assert "usuario-entre-aspas-ficticio" not in resultado
+    assert "nonce-entre-aspas-ficticio" not in resultado
+    assert "resposta-entre-aspas-ficticia" not in resultado
+
+
+def test_repr_digest_nao_literal_com_frozenset_falha_fechado() -> None:
+    entrada = (
+        "frozenset({('Authorization', 'Digest username=usuario-ficticio, "
+        "nonce=nonce-ficticio, response=resposta-ficticia')})"
+    )
+
+    resultado = sanitizar(entrada)
+
+    assert resultado == "<redigido>"
+    assert "usuario-ficticio" not in resultado
+    assert "nonce-ficticio" not in resultado
+    assert "resposta-ficticia" not in resultado
 
 
 def test_repr_de_cabecalho_digest_em_texto_livre_redige_sem_apagar_contexto() -> None:
