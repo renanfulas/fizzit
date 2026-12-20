@@ -847,11 +847,18 @@ def test_repr_digest_numero_e_valor_aninhado_nao_sobrevivem() -> None:
         ("Authorization", ("Digest username=u, nonce=n, response=r",))
     )
     entrada_malformada = "x('Authorization', 'Token segredo-ficticio"
+    entrada_chave_sem_aspa = (
+        "('Authorization, 'Digest username=usuario-chave-truncada-ficticio, "
+        "nonce=nonce-chave-truncada-ficticio, response=resposta-chave-truncada-ficticia"
+    )
 
     assert ast.literal_eval(sanitizar(entrada_numero)) == ("Authorization", 0)
     assert sanitizar(entrada_container) == "<redigido>"
     assert sanitizar(entrada_malformada) == "<redigido>"
+    assert sanitizar(entrada_chave_sem_aspa) == "<redigido>"
     assert "segredo-ficticio" not in sanitizar(entrada_malformada)
+    assert "usuario-chave-truncada-ficticio" not in sanitizar(entrada_chave_sem_aspa)
+    assert "nonce-chave-truncada-ficticio" not in sanitizar(entrada_chave_sem_aspa)
 
 
 def test_repr_digest_em_bytes_invalidos_falha_fechado_e_replay_preserva_tipo(
@@ -1072,6 +1079,16 @@ def test_repr_de_cabecalho_digest_nao_persiste_no_cassete_e_reproduz_sanitizado(
     [("(", False), ("[", True)],
     ids=["parenteses", "colchetes"],
 )
+def test_repr_sem_cabecalho_com_aspas_escapadas_tem_custo_linear() -> None:
+    entrada = "'" + (chr(92) + "'") * 50_000 + "'"
+    inicio = time.perf_counter()
+
+    resultado = sanitizar(entrada)
+
+    assert resultado == entrada
+    assert time.perf_counter() - inicio < 3
+
+
 def test_repr_sem_cabecalho_com_aberturas_desbalanceadas_tem_custo_linear(
     caractere: str, redige: bool
 ) -> None:
