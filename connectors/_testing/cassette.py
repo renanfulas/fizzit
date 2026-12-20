@@ -715,6 +715,7 @@ def _sanitizar_representacoes_cabecalho(texto: str) -> str:
     cursor = 0
     indice = 0
     candidatos = 0
+    encontrou_cabecalho = False
     alterou = False
     while indice < len(texto):
         if texto[indice] not in "([{" or (
@@ -741,6 +742,7 @@ def _sanitizar_representacoes_cabecalho(texto: str) -> str:
             else:
                 if tem_cabecalho:
                     substituto = repr(literal_seguro)
+                    encontrou_cabecalho = True
             if substituto != candidato:
                 partes.extend((texto[cursor:indice], substituto))
                 cursor = fim
@@ -748,6 +750,8 @@ def _sanitizar_representacoes_cabecalho(texto: str) -> str:
         indice = fim
 
     if not alterou:
+        if encontrou_cabecalho:
+            return texto
         if (
             _CABECALHO_AUTORIZACAO.search(texto)
             or (
