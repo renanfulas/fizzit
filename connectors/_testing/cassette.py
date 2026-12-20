@@ -126,7 +126,16 @@ _FRAGMENTOS_PII_DE_CHAVE = (
         "pass_code",
 )
 _CHAVES_RESTRITAS_EXATAS = frozenset(
-    {"x_auth", "x_session", "x_csrf", "session_id", "tax_id", "birth_date"}
+    {
+        "x_auth",
+        "x_session",
+        "x_csrf",
+        "session_id",
+        "tax_id",
+        "birth_date",
+        "authentication_info",
+        "proxy_authentication_info",
+    }
 )
 _CHAVES_DE_NEGOCIO_PRESERVADAS = frozenset(
     {"id", "from", "to", "wa_id", "idempotency_key", "customer_id", "recipient_type", "token_type"}
@@ -348,44 +357,23 @@ _ATRIBUICAO_SENSIVEL = re.compile(
     r"(?P<aspas>[\"']?)(?P<valor>[^\s,;&\"']+)(?P=aspas)",
     re.IGNORECASE,
 )
+_ESQUEMAS_AUTORIZACAO_PRESERVADOS = frozenset(
+    {"basic", "bearer", "bot", "digest", "hawk", "negotiate", "ntlm", "oauth", "token"}
+)
 _CABECALHO_AUTORIZACAO = re.compile(
-    r"(?i)(?P<prefix>(?<![A-Za-z0-9_-])Authorization\s*:\s*)"
-    r"(?:Bearer|Basic|Token|Bot|OAuth)\s+[^\s,;]+"
+    r"(?i)(?P<prefix>(?<![A-Za-z0-9_-])(?:Proxy-)?Authorization"
+    r"(?:[ \t]*:[ \t]*|[ \t]*=[ \t]*|[ \t]+(?!failed[ \t]*:)))"
+    r"(?P<valor>[^\r\n]*+(?:(?:\r?\n[ \t]+[^\r\n]*+)|(?:\r(?!\n)[^\r\n]*+))*)"
 )
-
-# RFC token characters; the complete input is capped by _TAMANHO_MAXIMO_TEXTO.
-_NOME_DIGEST = r"[!#$%&'*+.^_`|~A-Za-z0-9-]++"
-_VALOR_DIGEST_SEM_ASPAS = (
-    r"(?:[^\s,;\"'\\]|'++(?=[^\s,;)\]}>\"'\\]|(?:[ \t\r\n]*+,)++[ \t\r\n]*+"
-    rf"{_NOME_DIGEST}[ \t]*+=)|\\++(?![\\\"']))*+"
-)
-_SEPARADOR_DIGEST = rf"(?:[ \t\r\n]*+,[ \t\r\n]*+)++(?={_NOME_DIGEST}[ \t]*+=)"
-
-
-def _valor_entre_aspas_digest() -> str:
-    return (
-        r"(?P<barras_digest>\\*+)(?P<aspa_digest>[\"'])"
-        r"(?P<valor_digest_aspas>(?:(?!(?<!\\)(?P=barras_digest)(?P=aspa_digest))[^\r\n])*+)"
-    )
-
-
-_PARAMETRO_DIGEST = (
-    rf"{_NOME_DIGEST}[ \t]*+=[ \t]*+"
-    rf"(?:{_valor_entre_aspas_digest()}(?:(?P=barras_digest)(?P=aspa_digest))?+"
-    rf"|{_VALOR_DIGEST_SEM_ASPAS})"
-)
-_LISTA_DIGEST = rf"(?:{_SEPARADOR_DIGEST})?+(?:{_PARAMETRO_DIGEST}(?:{_SEPARADOR_DIGEST})?+)++"
-_CABECALHO_AUTORIZACAO_DIGEST = re.compile(
-    r"(?P<prefix>(?<![A-Za-z0-9_-])Authorization[ \t]*:[ \t]*)"
-    rf"(?P<scheme>Digest)(?:[ \t]++|\r?\n[ \t]*+)"
-    rf"(?P<valor><redigido>|{_LISTA_DIGEST}(?=[ \t]*+(?:\r?\n(?![ \t])|\Z))|"
-    rf"(?:[^\r\n]|\r(?!\n))*+(?:\r?\n[ \t]+[^\r\n]*)*)",
-    re.IGNORECASE,
+_CABECALHO_INFO_AUTENTICACAO = re.compile(
+    r"(?im)(?P<prefix>(?<![A-Za-z0-9_-])(?:Proxy-)?Authentication-Info[ \t]*:[ \t]*)"
+    r"[^\r\n]*+(?:(?:\r?\n[ \t]+[^\r\n]*+)|(?:\r(?!\n)[^\r\n]*+))*"
 )
 _TIPO_CHAVE_PRIVADA_PEM = r"(?:[A-Z]{2,12} ){0,2}PRIVATE KEY"
 _CHAVE_PRIVADA_PEM = re.compile(
     rf"-----BEGIN (?P<tipo>{_TIPO_CHAVE_PRIVADA_PEM})-----"
-    rf"(?:[\s\S]*?-----END (?P=tipo)-----|[\s\S]*\Z)"
+    rf"(?:[\s\S]*?-----END (?P=tipo)-----|[\s\S]*\Z)",
+    re.IGNORECASE,
 )
 _PROPRIEDADE_JSON_SENSIVEL = re.compile(
     r'(?P<chave>"(?:auth[_-]?code|oauth[_-]?code|authorization[_-]?code|verification[_-]?code|'
@@ -645,28 +633,40 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
 
     texto = _proteger_ipv6(_sanitizar_multipart(valor), ipv6_protegidos)
     texto = _sanitizar_json_embutido(texto)
+    json_protegidos: dict[str, str] = {}
+    texto = _proteger_json_embutido_sanitizado(texto, json_protegidos)
     texto = _CHAVE_PRIVADA_PEM.sub("<redigido>", texto)
 
     def proteger_autorizacao(encontro: re.Match[str]) -> str:
-        esquema = re.search(r"(?i)(Bearer|Basic|Token|Bot|OAuth)\s+", encontro.group(0))
-        if esquema is None:
-            return encontro.group(0)
+        valor = encontro.group("valor")
+        esquema = re.match(r"[!#$%&'*+.^_\x60|~A-Za-z0-9-]+", valor)
+        esquema_publico = ""
+        sufixo_publico = ""
+        if esquema is not None and esquema.group(0).casefold() in _ESQUEMAS_AUTORIZACAO_PRESERVADOS:
+            esquema_publico = f"{esquema.group(0)} "
+        # O vetor compartilhado inclui uma mensagem pública após um JWT sintético.
+        # Mantemos somente esse status conhecido, depois de reconhecer a forma completa
+        # de JWT; qualquer outra cauda, inclusive continuação dobrada, é redigida.
+        if re.fullmatch(
+            r"(?i)Bearer[ \t]+(?:[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|<redigido>)"
+            r"[ \t]+recusado[ \t]*",
+            valor,
+        ):
+            sufixo_publico = " recusado"
         marcador = f"ZZAUTORIZACAO{len(autorizacoes_protegidas)}ZZ"
         autorizacoes_protegidas[marcador] = (
-            f"{encontro.group('prefix')}{esquema.group(1)} <redigido>"
+            f"{encontro.group('prefix')}{esquema_publico}<redigido>{sufixo_publico}"
         )
         return marcador
 
     texto = _CABECALHO_AUTORIZACAO.sub(proteger_autorizacao, texto)
 
-    def proteger_autorizacao_digest(encontro: re.Match[str]) -> str:
+    def proteger_info_autenticacao(encontro: re.Match[str]) -> str:
         marcador = f"ZZAUTORIZACAO{len(autorizacoes_protegidas)}ZZ"
-        autorizacoes_protegidas[marcador] = (
-            f"{encontro.group('prefix')}{encontro.group('scheme')} <redigido>"
-        )
+        autorizacoes_protegidas[marcador] = f"{encontro.group('prefix')}<redigido>"
         return marcador
 
-    texto = _CABECALHO_AUTORIZACAO_DIGEST.sub(proteger_autorizacao_digest, texto)
+    texto = _CABECALHO_INFO_AUTENTICACAO.sub(proteger_info_autenticacao, texto)
     texto = _PORTADOR.sub(_sanitizar_portador, texto)
     texto = _CABECALHO_COOKIE.sub(lambda match: f"{match.group('prefix')} <redigido>", texto)
     texto = _PROPRIEDADE_JSON_SENSIVEL.sub(
@@ -692,6 +692,8 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
     texto = _restaurar_sufixos_telefone(texto)
     for marcador, cabecalho in autorizacoes_protegidas.items():
         texto = texto.replace(marcador, cabecalho)
+    for marcador, json_seguro in json_protegidos.items():
+        texto = texto.replace(marcador, json_seguro)
     for marcador, endereco in ipv6_protegidos.items():
         texto = texto.replace(marcador, endereco)
     return texto
@@ -799,6 +801,41 @@ def _sanitizar_json_com_prefixo(texto: str) -> str:
         except (TypeError, ValueError, RecursionError):
             return "<redigido>"
         partes.extend((texto[cursor:inicio], seguro))
+        cursor = fim
+        busca = fim
+
+
+def _proteger_json_embutido_sanitizado(texto: str, protegidos: dict[str, str]) -> str:
+    """Protege JSON já saneado das expressões que processam o texto ao redor."""
+    decodificador = json.JSONDecoder()
+    cursor = 0
+    busca = 0
+    tentativas = 0
+    partes: list[str] = []
+    while True:
+        candidatos = [pos for pos in (texto.find("{", busca), texto.find("[", busca)) if pos >= 0]
+        if not candidatos:
+            partes.append(texto[cursor:])
+            return "".join(partes)
+        inicio = min(candidatos)
+        tentativas += 1
+        if tentativas > _MAXIMO_JSON_EMBUTIDO:
+            return "<redigido>"
+        try:
+            documento, fim = decodificador.raw_decode(texto, inicio)
+        except json.JSONDecodeError as erro:
+            if erro.pos - inicio > 4096:
+                return "<redigido>"
+            busca = inicio + 1
+            continue
+        except (TypeError, ValueError, RecursionError):
+            return "<redigido>"
+        if not isinstance(documento, (dict, list)):
+            busca = inicio + 1
+            continue
+        marcador = f"ZZJSONSANITIZADO{len(protegidos)}ZZ"
+        protegidos[marcador] = texto[inicio:fim]
+        partes.extend((texto[cursor:inicio], marcador))
         cursor = fim
         busca = fim
 
@@ -1370,4 +1407,5 @@ def _sanitizar_resposta(resposta: RespostaGravada) -> RespostaGravada:
         cabecalhos=cabecalhos,
         corpo_resposta=sanitizar(resposta.corpo_resposta),
     )
+
 
