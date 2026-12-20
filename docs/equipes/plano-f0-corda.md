@@ -564,6 +564,7 @@ Regras:
 - Mantenha a regra da ADR-103: detecção ampla de PAN em texto livre, nunca em id, telefone ou campo estruturado para redação.
 - Teste janelas exatas de 13 a 19 dígitos com IIN e Luhn, inclusive quando os dígitos do PAN estão colados a outros números; redija a união das janelas que cruza o limite do telefone.
 - Preserve apenas sufixos que não participam de janela PAN válida; não use `contem_cartao` no texto de borda como oráculo para os limites da ADR-103.
+- Trate Cf, Mn e Me como invisíveis tanto na redação do telefone quanto na união PAN/telefone, com offsets de volta ao texto original.
 - Mantenha a propriedade de superconjunto da redação anterior ao #170 com regressões e fuzz determinístico de separadores, CVV e validade.
 - Não edite `contracts/`, `core/` ou `bootstrap/`.
 
