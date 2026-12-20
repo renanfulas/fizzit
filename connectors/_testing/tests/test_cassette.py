@@ -760,6 +760,16 @@ def test_repr_seguro_nao_cobre_repr_malformado_adjacente() -> None:
     assert "nonce-colado-ficticio" not in resultado
     assert "resposta-colada-ficticia" not in resultado
 
+    entrada_escape_colada = (
+        "('Authorization', '<redigido>')x"
+        + r"('\x41uthorization, 'Digest username=usuario-escape-colado-ficticio, "
+        + "nonce=nonce-escape-colado-ficticio, response=resposta-escape-colada-ficticia"
+    )
+    resultado_escape_colada = sanitizar(entrada_escape_colada)
+    assert resultado_escape_colada == "<redigido>"
+    assert "usuario-escape-colado-ficticio" not in resultado_escape_colada
+    assert "nonce-escape-colado-ficticio" not in resultado_escape_colada
+
 
 @pytest.mark.parametrize(
     "entrada,segredo",
