@@ -1,9 +1,9 @@
-"""Gravação sanitizada e replay offline de chamadas HTTP de conectores.
+"""GravaÃ§Ã£o sanitizada e replay offline de chamadas HTTP de conectores.
 
-Este módulo é para testes, nunca para o caminho de produção. O gravador redige credenciais e PII
-conforme a chave e o conteúdo, com exceções escalares estritas para os campos necessários ao replay.
-Fixtures usam exclusivamente valores sintéticos. O replay não faz conexões de rede e consome cada
-chamada gravada uma única vez.
+Este mÃ³dulo Ã© para testes, nunca para o caminho de produÃ§Ã£o. O gravador redige credenciais e PII
+conforme a chave e o conteÃºdo, com exceÃ§Ãµes escalares estritas para os campos necessÃ¡rios ao replay.
+Fixtures usam exclusivamente valores sintÃ©ticos. O replay nÃ£o faz conexÃµes de rede e consome cada
+chamada gravada uma Ãºnica vez.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ _SEGMENTOS_RESTRITOS = frozenset(
         "credential",
         "address",
         "endereco",
-        "endereço",
+        "endereÃ§o",
         "cpf",
         "cnpj",
         "name",
@@ -141,7 +141,7 @@ _CHAVES_PII_ESTRUTURADAS = frozenset(
         "nome",
         "address",
         "endereco",
-        "endereço",
+        "endereÃ§o",
         "customer",
         "recipient",
         "document",
@@ -193,17 +193,17 @@ _IPV4 = re.compile(
 _PADRAO_TELEFONE_INTERNACIONAL = (
     r"(?<![\w+])\+(?:[0-9][ .()\-\u00a0\u0301\u115f\u200b\u2212"
     r"\u2010-\u2015\u20e3\u2800\u3164]{0,10}){6,14}[0-9]"
-    r"(?P<continuação>[0-9]*+)"
+    r"(?P<continuaÃ§Ã£o>[0-9]*+)"
 )
 _TELEFONE_INTERNACIONAL = re.compile(_PADRAO_TELEFONE_INTERNACIONAL + r"(?!\w)")
-# Só para localizar a fronteira telefônica dentro de um candidato PAN. A ausência de
-# limite final permite encontrar o telefone antes de `/` ou `_`; esta expressão nunca
-# redige sozinha, pois a união ainda exige uma janela PAN válida que cruze a fronteira.
+# SÃ³ para localizar a fronteira telefÃ´nica dentro de um candidato PAN. A ausÃªncia de
+# limite final permite encontrar o telefone antes de `/` ou `_`; esta expressÃ£o nunca
+# redige sozinha, pois a uniÃ£o ainda exige uma janela PAN vÃ¡lida que cruze a fronteira.
 _TELEFONE_INTERNACIONAL_PARA_LIMITE_PAN = re.compile(_PADRAO_TELEFONE_INTERNACIONAL)
 _TELEFONE_INTERNACIONAL_PARA_PAN = re.compile(
     r"(?<![\w+])\+(?:[0-9][\s.()/_\-\u00a0\u0301\u115f\u200b\u2212"
     r"\u2010-\u2015\u20e3\u2800\u3164]{0,10}){6,14}[0-9]"
-    r"(?P<continuação>[0-9]*+)(?:(?!\w)|(?=[\s.()/_\-\u00a0\u0301\u115f\u200b\u2212"
+    r"(?P<continuaÃ§Ã£o>[0-9]*+)(?:(?!\w)|(?=[\s.()/_\-\u00a0\u0301\u115f\u200b\u2212"
     r"\u2010-\u2015\u20e3\u2800\u3164]*+\d))"
 )
 _TELEFONE = re.compile(
@@ -215,7 +215,7 @@ _TELEFONE_SEM_MAIS_ROTULADO = re.compile(
     r"(?i)(?P<rotulo>\b(?:telefone|phone|telephone|ligue)(?:\s+de\s+exemplo)?\b\s*[:=]?\s*)"
     r"(?P<numero>(?:\d{10,15}|\d{5}[ .-]\d{4}))(?!\d)"
 )
-# 67 Códigos Nacionais em uso segundo a tabela da Anatel (lista citada no README do kit).
+# 67 CÃ³digos Nacionais em uso segundo a tabela da Anatel (lista citada no README do kit).
 _DDDS_BR = frozenset(
     {
         "11",
@@ -420,7 +420,7 @@ _PROFUNDIDADE_URL_EMBUTIDA: contextvars.ContextVar[int] = contextvars.ContextVar
 
 
 def sanitizar(valor: Any, *, chave: str = "", pai_chave: str = "", _nivel: int = 0) -> Any:
-    """Redige por chave sensível e conteúdo; preserva somente exceções explícitas de replay."""
+    """Redige por chave sensÃ­vel e conteÃºdo; preserva somente exceÃ§Ãµes explÃ­citas de replay."""
     if _nivel > _PROFUNDIDADE_MAXIMA_JSON:
         return "<redigido>"
     if chave and _chave_de_credencial(chave):
@@ -432,7 +432,7 @@ def sanitizar(valor: Any, *, chave: str = "", pai_chave: str = "", _nivel: int =
             nome_original = str(chave_filha)
             nome = _sanitizar_nome_chave(nome_original)
             if nome in resultado:
-                raise ValueError("chaves do cassete colidem após sanitização")
+                raise ValueError("chaves do cassete colidem apÃ³s sanitizaÃ§Ã£o")
             if _excecao_replay(pai_chave, valor, nome_original):
                 if isinstance(valor_filho, (dict, list, tuple)):
                     resultado[nome] = _sanitizar_valor(
@@ -445,7 +445,7 @@ def sanitizar(valor: Any, *, chave: str = "", pai_chave: str = "", _nivel: int =
                 elif _escalar_replay(valor_filho):
                     resultado[nome] = _sanitizar_escalar_replay(valor_filho)
                 else:
-                    raise TypeError("tipo não escalar inválido em campo preservado de replay")
+                    raise TypeError("tipo nÃ£o escalar invÃ¡lido em campo preservado de replay")
             elif (
                 pai_chave == "error" and _normalizar_chave(nome) == "code"
             ) or _chave_de_credencial(nome_original):
@@ -469,7 +469,7 @@ def sanitizar(valor: Any, *, chave: str = "", pai_chave: str = "", _nivel: int =
 
 
 def _sanitizar_nome_chave(chave: str) -> str:
-    """Redige PII/credenciais embutidas no nome de uma chave sem ecoá-lo."""
+    """Redige PII/credenciais embutidas no nome de uma chave sem ecoÃ¡-lo."""
     return _sanitizar_texto(chave, texto_livre=True)
 
 
@@ -507,8 +507,8 @@ def _escalar_replay(valor: Any) -> bool:
 
 def _sanitizar_escalar_replay(valor: Any) -> Any:
     if isinstance(valor, str):
-        # Exceção de replay preserva a chave/campo, não dispensa a redação de PII textual.
-        # PAN continua fora desta passagem: ADR-95 não varre identificadores estruturados.
+        # ExceÃ§Ã£o de replay preserva a chave/campo, nÃ£o dispensa a redaÃ§Ã£o de PII textual.
+        # PAN continua fora desta passagem: ADR-95 nÃ£o varre identificadores estruturados.
         return _redigir_documentos(_sanitizar_texto(valor, texto_livre=False))
     return valor
 
@@ -522,9 +522,9 @@ def _rejeitar_pan_em_campo_estruturado(
 ) -> None:
     """Falha fechado para PANs estruturados e WAMIDs reais preservados.
 
-    PANs textuais são redigidos; campos estruturados com PAN falham fechado, inclusive
-    escalares preservados para replay. WAMID só é rejeitado nos escalares preservados, pois
-    os demais campos passam pela sanitização textual.
+    PANs textuais sÃ£o redigidos; campos estruturados com PAN falham fechado, inclusive
+    escalares preservados para replay. WAMID sÃ³ Ã© rejeitado nos escalares preservados, pois
+    os demais campos passam pela sanitizaÃ§Ã£o textual.
     """
     if nivel > _PROFUNDIDADE_MAXIMA_JSON:
         return
@@ -556,20 +556,20 @@ def _rejeitar_pan_em_campo_estruturado(
             _rejeitar_pan_em_campo_estruturado(item, nivel=nivel + 1)
         return
     if isinstance(valor, str) and contem_cartao(valor):
-        raise ValueError("cassete contém PAN em campo estruturado")
+        raise ValueError("cassete contÃ©m PAN em campo estruturado")
     if (
         isinstance(valor, str)
         and preservado_replay
         and _WAMID_REAL_EM_CAMPO_PRESERVADO.search(valor)
     ):
-        raise ValueError("cassete contém WAMID real em campo preservado")
+        raise ValueError("cassete contÃ©m WAMID real em campo preservado")
     if (
         isinstance(valor, int)
         and not isinstance(valor, bool)
         and valor >= 0
         and parece_numero_de_cartao(str(valor))
     ):
-        raise ValueError("cassete contém PAN em campo estruturado")
+        raise ValueError("cassete contÃ©m PAN em campo estruturado")
 
 
 def _sanitizar_valor(
@@ -580,7 +580,7 @@ def _sanitizar_valor(
     texto_livre: bool,
     nivel: int = 0,
 ) -> Any:
-    """Sanitiza um escalar segundo o campo que o contém, sem perder tipos públicos."""
+    """Sanitiza um escalar segundo o campo que o contÃ©m, sem perder tipos pÃºblicos."""
     if chave and _chave_de_credencial(chave):
         return "<redigido>"
     if isinstance(valor, dict):
@@ -606,7 +606,7 @@ def _sanitizar_valor(
 
 
 def _fim_literal_repr(texto: str, inicio: int) -> int | None:
-    """Localiza o fim de um literal Python balanceado sem executar código."""
+    """Localiza o fim de um literal Python balanceado sem executar cÃ³digo."""
     fechamento_por_abertura = {"(": ")", "[": "]", "{": "}"}
     abertura_por_fechamento = {valor: chave for chave, valor in fechamento_por_abertura.items()}
     pilha: list[str] = []
@@ -766,7 +766,7 @@ def _repr_valor_autorizacao_tem_credencial(valor: str) -> bool:
 
 
 def _repr_aberto_tem_credencial_autorizacao(texto: str) -> bool:
-    """Detecta valor de credencial em chave aberta após padding ou escapes."""
+    """Detecta valor de credencial em chave aberta apÃ³s padding ou escapes."""
     normalizado = _normalizar_escapes_repr_para_busca(texto).casefold()
     if not any(
         marcador in normalizado
@@ -800,9 +800,9 @@ def _repr_aberto_tem_credencial_autorizacao(texto: str) -> bool:
 
 
 def _chave_repr_escape_aproxima_cabecalho(prefixo: str) -> bool:
-    """Reconhece chave de cabeçalho truncada ou quase completa após escape hex/Unicode."""
+    """Reconhece chave de cabeÃ§alho truncada ou quase completa apÃ³s escape hex/Unicode."""
     # Um escape malformado pode consumir letras seguintes e ocultar uma ou duas
-    # posições do nome; as alternativas continuam ancoradas no prefixo do cabeçalho.
+    # posiÃ§Ãµes do nome; as alternativas continuam ancoradas no prefixo do cabeÃ§alho.
     partes: list[str] = []
     tem_escape_hex_unicode = False
     indice = 0
@@ -879,8 +879,8 @@ def _chave_repr_escape_aproxima_cabecalho(prefixo: str) -> bool:
 def _chave_autorizacao_repr_iniciada(texto: str, inicio: int) -> tuple[bool, int | None]:
     fim = _fim_cadeia_repr(texto, inicio)
     if fim is None:
-        # Repr truncado pode deixar a chave e os parâmetros Digest dentro da mesma
-        # string aberta. Decodifique só o primeiro token da chave, sem percorrer nem
+        # Repr truncado pode deixar a chave e os parÃ¢metros Digest dentro da mesma
+        # string aberta. Decodifique sÃ³ o primeiro token da chave, sem percorrer nem
         # tentar interpretar o restante da credencial.
         restante = _normalizar_continuacoes_linha_repr(
             texto[inicio + 1 : inicio + 257]
@@ -1001,11 +1001,11 @@ def _valor_redigido_repr(valor: object, indice: int | None = None) -> object:
         return 0.0 if indice is None else float(indice)
     if isinstance(valor, complex):
         return 0j if indice is None else complex(indice)
-    raise ValueError("tipo de valor de cabeçalho não suportado")
+    raise ValueError("tipo de valor de cabeÃ§alho nÃ£o suportado")
 
 
 def _sanitizar_literal_repr(valor: object, nivel: int = 0) -> tuple[object, bool]:
-    """Redige pares de cabeçalho e reprs aninhados sem trocar tipos públicos."""
+    """Redige pares de cabeÃ§alho e reprs aninhados sem trocar tipos pÃºblicos."""
     if nivel > _PROFUNDIDADE_MAXIMA_JSON:
         return "<redigido>", True
     if isinstance(valor, dict):
@@ -1166,8 +1166,8 @@ def _sanitizar_representacoes_cabecalho(texto: str) -> str:
 
         fim = _fim_literal_repr(texto, indice)
         if fim is None or candidatos >= _MAXIMO_JSON_EMBUTIDO:
-            # O prefixo pode conter uma credencial já substituída em partes.
-            # Devolver o original aqui desfaria a redação anterior.
+            # O prefixo pode conter uma credencial jÃ¡ substituÃ­da em partes.
+            # Devolver o original aqui desfaria a redaÃ§Ã£o anterior.
             if (
                 alterou
                 or encontrou_cabecalho
@@ -1182,7 +1182,7 @@ def _sanitizar_representacoes_cabecalho(texto: str) -> str:
 
         substituto = candidato
         try:
-            # Objetos e listas JSON também podem ser literais Python. Manter
+            # Objetos e listas JSON tambÃ©m podem ser literais Python. Manter
             # o formato permite sanear cada campo antes de proteger o bloco.
             try:
                 literal = json.loads(candidato)
@@ -1238,13 +1238,13 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool, camadas_json: int = 0) ->
     """Redige credenciais, e-mails e telefones em qualquer string."""
     if len(valor) >= _TAMANHO_MAXIMO_TEXTO:
         return "<redigido>"
-    # Em uma string JSON as aspas do par estão escapadas. Sanear o conteúdo
-    # decodificado evita perder o cabeçalho ou inserir aspas sem escape.
+    # Em uma string JSON as aspas do par estÃ£o escapadas. Sanear o conteÃºdo
+    # decodificado evita perder o cabeÃ§alho ou inserir aspas sem escape.
     if valor.lstrip().startswith('"'):
         try:
             interior = json.loads(valor)
         except json.JSONDecodeError:
-            pass  # Prosa ou literal Python começando com aspas.
+            pass  # Prosa ou literal Python comeÃ§ando com aspas.
         except (TypeError, ValueError, RecursionError):
             return "<redigido>"
         else:
@@ -1321,7 +1321,7 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool, camadas_json: int = 0) ->
 
 
 def _redigir_atributos_digest_em_texto(texto: str) -> str:
-    """Redige atributos Digest com valor em cada linha em uma única varredura."""
+    """Redige atributos Digest com valor em cada linha em uma Ãºnica varredura."""
     partes: list[str] = []
     for linha in texto.splitlines(keepends=True):
         if "digest" in linha.casefold():
@@ -1333,7 +1333,7 @@ def _redigir_atributos_digest_em_texto(texto: str) -> str:
 
 
 def _redigir_cabecalhos_digest_dobrados(texto: str) -> str:
-    """Redige Digest em header dobrado sem consumir o próximo header."""
+    """Redige Digest em header dobrado sem consumir o prÃ³ximo header."""
     linhas = texto.splitlines(keepends=True)
     partes: list[str] = []
     indice = 0
@@ -1373,7 +1373,7 @@ def _redigir_cabecalhos_digest_dobrados(texto: str) -> str:
 
 
 def _redigir_telefone_internacional(encontro: re.Match[str]) -> str:
-    """Redige telefones internacionais conhecidos sem engolir dígitos vizinhos."""
+    """Redige telefones internacionais conhecidos sem engolir dÃ­gitos vizinhos."""
     candidato = encontro.group(0)
     digitos = re.sub(r"\D", "", candidato)
     faixa = _faixa_telefone_por_ddi(digitos)
@@ -1406,8 +1406,8 @@ def _achar_cartoes_com_inicio_em_qualquer_digito(texto: str) -> list[tuple[int, 
     origem: list[int] = []
     for indice, caractere in enumerate(texto):
         if caractere.isascii() and caractere.isdigit():
-            # U+200B é ignorado pelo contrato: mantém os mesmos separadores, mas expõe cada
-            # posição de dígito como possível começo de uma janela PAN.
+            # U+200B Ã© ignorado pelo contrato: mantÃ©m os mesmos separadores, mas expÃµe cada
+            # posiÃ§Ã£o de dÃ­gito como possÃ­vel comeÃ§o de uma janela PAN.
             partes.append("\u200b")
             origem.append(indice)
         partes.append(caractere)
@@ -1423,10 +1423,10 @@ def _achar_cartoes_com_inicio_em_qualquer_digito(texto: str) -> list[tuple[int, 
 def _proteger_pans_sobrepostos_ao_telefone(
     texto: str, protegidos: dict[str, str]
 ) -> str:
-    """Protege a união telefone/PAN antes de remover o trecho do telefone.
+    """Protege a uniÃ£o telefone/PAN antes de remover o trecho do telefone.
 
     Usa o detector compartilhado para validar grupos e separadores PAN que podem continuar
-    depois do match telefônico, inclusive `/`, que não pertence ao alfabeto do telefone.
+    depois do match telefÃ´nico, inclusive `/`, que nÃ£o pertence ao alfabeto do telefone.
     """
     pans = _achar_cartoes_com_inicio_em_qualquer_digito(texto)
     if not pans:
@@ -1456,27 +1456,46 @@ def _proteger_pans_sobrepostos_ao_telefone(
         if len(digitos_candidato) < minimo:
             continue
 
-        if len(digitos_candidato) > maximo:
-            # A continuação pode conter o restante de um PAN depois do máximo
-            # telefônico; o corte continua no máximo permitido pelo DDI.
-            vistos = 0
-            fim_telefone = candidato.end()
-            for indice, caractere in enumerate(candidato.group(0)):
-                if caractere.isascii() and caractere.isdigit():
-                    vistos += 1
-                    if vistos == maximo:
-                        fim_telefone = candidato.start() + indice + 1
-                        break
-        else:
-            # Quando o candidato termina até o máximo, ele pode incluir PAN após
-            # um separador aceito pelo detector, mas não pelo telefone. Consulte o
-            # prefixo telefônico pré-indexado para evitar uma nova regex por candidato.
-            # Mesmo abaixo do mínimo do DDI, o prefixo ainda delimita uma possível
-            # união; ela só é protegida se cruzar uma janela PAN válida abaixo.
-            telefone = telefones_por_inicio.get(candidato.start())
+        telefone = telefones_por_inicio.get(candidato.start())
+        digitos_telefone = (
+            ""
+            if telefone is None
+            else "".join(
+                caractere
+                for caractere in telefone.group(0)
+                if caractere.isascii() and caractere.isdigit()
+            )
+        )
+        if len(digitos_candidato) <= maximo:
             if telefone is None:
                 continue
             fim_telefone = telefone.end()
+            match_limite = None
+        elif telefone is None or len(digitos_telefone) < minimo:
+            # Separadores aceitos pelo detector PAN podem interromper a regex
+            # telefÃ´nica ou deixar sÃ³ um prefixo curto; mantÃ©m a fronteira
+            # conservadora usada para esses casos.
+            match_limite = candidato
+        else:
+            if len(digitos_telefone) <= maximo:
+                # A correspondÃªncia real pode terminar antes de a continuaÃ§Ã£o
+                # longa do candidato; preserve exatamente essa fronteira.
+                fim_telefone = telefone.end()
+                match_limite = None
+            else:
+                match_limite = telefone
+
+        if match_limite is not None:
+            # A correspondÃªncia telefÃ´nica pode conter dÃ­gitos contÃ­guos depois do
+            # limite do DDI; sÃ³ esses excedentes sÃ£o cortados.
+            vistos = 0
+            fim_telefone = match_limite.end()
+            for indice, caractere in enumerate(match_limite.group(0)):
+                if caractere.isascii() and caractere.isdigit():
+                    vistos += 1
+                    if vistos == maximo:
+                        fim_telefone = match_limite.start() + indice + 1
+                        break
 
         while indice_pan < len(pans_unidos) and pans_unidos[indice_pan][1] <= fim_telefone:
             indice_pan += 1
@@ -1509,7 +1528,7 @@ def _proteger_pans_sobrepostos_ao_telefone(
 
 
 def _fim_pan_sobreposto_ao_telefone(candidato: str) -> int | None:
-    """Retorna o fim da união dos PANs que cruzam o limite do telefone."""
+    """Retorna o fim da uniÃ£o dos PANs que cruzam o limite do telefone."""
     posicoes_digitos: list[int] = []
     for indice, caractere in enumerate(candidato):
         if caractere.isascii() and caractere.isdigit():
@@ -1524,7 +1543,7 @@ def _fim_pan_sobreposto_ao_telefone(candidato: str) -> int | None:
         for comprimento in range(13, ultimo_comprimento + 1):
             fim = inicio + comprimento
             if inicio < corte_telefone < fim and parece_numero_de_cartao(digitos[inicio:fim]):
-                # Se houver dois comprimentos exatos válidos, protege até o mais longo.
+                # Se houver dois comprimentos exatos vÃ¡lidos, protege atÃ© o mais longo.
                 fim_pan = max(fim_pan or 0, fim)
     if fim_pan is None:
         return None
@@ -1554,7 +1573,7 @@ def _sanitizar_json_embutido(texto: str, *, profundidade: int = 0) -> str:
 
 
 def _proxima_aspa_json_nao_escapada(texto: str, cursor: int) -> int:
-    """Encontra a próxima aspa JSON sem reler trechos inteiros do texto."""
+    """Encontra a prÃ³xima aspa JSON sem reler trechos inteiros do texto."""
     inicio = texto.find('"', cursor)
     while inicio >= 0:
         barras = 0
@@ -1569,7 +1588,7 @@ def _proxima_aspa_json_nao_escapada(texto: str, cursor: int) -> int:
 
 
 def _sanitizar_json_com_prefixo(texto: str, *, profundidade: int = 0) -> str:
-    """Sanitiza valores JSON embutidos, inclusive strings serializadas, com orçamento fixo."""
+    """Sanitiza valores JSON embutidos, inclusive strings serializadas, com orÃ§amento fixo."""
     decodificador = json.JSONDecoder()
     cursor = 0
     tentativas = 0
@@ -1636,7 +1655,7 @@ def _sanitizar_json_com_prefixo(texto: str, *, profundidade: int = 0) -> str:
 
 
 def _sanitizar_atribuicao(encontro: re.Match[str]) -> str:
-    """Redige atribuição sensível e deixa marcador já aplicado idempotente."""
+    """Redige atribuiÃ§Ã£o sensÃ­vel e deixa marcador jÃ¡ aplicado idempotente."""
     if unquote(encontro.group("valor")) == "<redigido>":
         return encontro.group(0)
     restante = encontro.string[encontro.end() : encontro.end() + 512]
@@ -1716,7 +1735,7 @@ def _somar_tamanho_json(tamanho: list[int], adicional: int) -> None:
 
 
 def _tamanho_json_compacto(valor: Any) -> int:
-    """Conta bytes exatos do JSON compacto para limitar dados já sanitizados."""
+    """Conta bytes exatos do JSON compacto para limitar dados jÃ¡ sanitizados."""
     return len(
         json.dumps(valor, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
             "utf-8"
@@ -1725,7 +1744,7 @@ def _tamanho_json_compacto(valor: Any) -> int:
 
 
 def _sanitizar_multipart(texto: str) -> str:
-    """Redige o conteúdo de partes form-data cujo nome identifica dado sensível."""
+    """Redige o conteÃºdo de partes form-data cujo nome identifica dado sensÃ­vel."""
     linhas = texto.splitlines(keepends=True)
     boundary: str | None = None
     if linhas:
@@ -1765,7 +1784,7 @@ def _sanitizar_multipart(texto: str) -> str:
 
 
 def _sanitizar_portador(encontro: re.Match[str]) -> str:
-    """Redige credenciais prováveis sem transformar palavras em inglês em token."""
+    """Redige credenciais provÃ¡veis sem transformar palavras em inglÃªs em token."""
     token = encontro.group("token")
     prefixo = encontro.string[max(0, encontro.start() - 40) : encontro.start()]
     contexto_autorizacao = re.search(r"\bAuthorization\s+failed\s*:\s*$", prefixo, re.IGNORECASE)
@@ -1789,11 +1808,11 @@ def _sanitizar_portador(encontro: re.Match[str]) -> str:
 def _palavras_da_chave(chave: str) -> set[str]:
     """Divide nomes snake_case, kebab-case e camelCase em palavras exatas."""
     normalizada = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", chave)
-    return {palavra.casefold() for palavra in re.findall(r"[A-Za-zÀ-ÿ0-9]+", normalizada)}
+    return {palavra.casefold() for palavra in re.findall(r"[A-Za-zÃ€-Ã¿0-9]+", normalizada)}
 
 
 def _normalizar_chave(chave: str) -> str:
-    """Normaliza camelCase e separadores para comparar nomes sensíveis completos."""
+    """Normaliza camelCase e separadores para comparar nomes sensÃ­veis completos."""
     com_separadores = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", chave)
     return re.sub(r"[-\s]+", "_", com_separadores).casefold()
 
@@ -1832,7 +1851,7 @@ def _chave_url_restrita(chave: str) -> bool:
 
 
 def _segmento_dinamico_url(segmento: str) -> bool:
-    """Classifica como dinâmico todo segmento fora da allowlist pública de rotas."""
+    """Classifica como dinÃ¢mico todo segmento fora da allowlist pÃºblica de rotas."""
     normalizado = unquote(segmento).casefold()
     return (
         bool(normalizado)
@@ -1842,7 +1861,7 @@ def _segmento_dinamico_url(segmento: str) -> bool:
 
 
 def _sanitizar_url_embutida(encontro: re.Match[str]) -> str:
-    """Redige URL dentro de texto sem consumir a pontuação que a segue."""
+    """Redige URL dentro de texto sem consumir a pontuaÃ§Ã£o que a segue."""
     url_com_pontuacao = encontro.group(0)
     if len(url_com_pontuacao) > _TAMANHO_MAXIMO_TEXTO:
         return "<redigido>"
@@ -1859,7 +1878,7 @@ def _sanitizar_url_embutida(encontro: re.Match[str]) -> str:
 
 
 def sanitizar_url(url: str) -> str:
-    """Preserva dados públicos; redige PII e segredos em query e segmentos de caminho."""
+    """Preserva dados pÃºblicos; redige PII e segredos em query e segmentos de caminho."""
     if len(url) >= _TAMANHO_MAXIMO_TEXTO or _PROFUNDIDADE_URL_EMBUTIDA.get() > 8:
         return "<redigido>"
     try:
@@ -1867,7 +1886,7 @@ def sanitizar_url(url: str) -> str:
         hostname = partes.hostname or ""
         porta = partes.port
     except ValueError:
-        raise ValueError("URL inválida para cassete") from None
+        raise ValueError("URL invÃ¡lida para cassete") from None
     if ":" in hostname and not hostname.startswith("["):
         hostname = f"[{hostname}]"
     if porta is not None:
@@ -1953,7 +1972,7 @@ def _telefone_br_compacto_valido(candidato: str) -> bool:
 
 
 def _redigir_telefone_br(encontro: re.Match[str]) -> str:
-    """Redige telefone nacional compacto somente com DDD alocado e prefixo plausível."""
+    """Redige telefone nacional compacto somente com DDD alocado e prefixo plausÃ­vel."""
     prefixo = encontro.string[max(0, encontro.start() - 24) : encontro.start()]
     if re.search(r"(?i)(?:epoch|timestamp)\s*[=:]\s*$", prefixo):
         return encontro.group(0)
@@ -1968,7 +1987,7 @@ def _tem_telefone_br(texto: str) -> bool:
 
 
 def _redigir_documentos(texto: str) -> str:
-    """Redige CPF/CNPJ em texto somente quando seus dígitos verificadores são válidos."""
+    """Redige CPF/CNPJ em texto somente quando seus dÃ­gitos verificadores sÃ£o vÃ¡lidos."""
     texto = _CPF_FORMATO.sub(
         lambda encontro: "<redigido>" if _cpf_valido(encontro.group(0)) else encontro.group(0),
         texto,
@@ -2014,7 +2033,7 @@ class CasseteHTTP:
                 raise ValueError("cassete excede o tamanho permitido")
             self._respostas.append(segura)
             self._tamanho_json = proximo
-        # Impressões só para requisições registradas nesta instância; nunca vão ao arquivo.
+        # ImpressÃµes sÃ³ para requisiÃ§Ãµes registradas nesta instÃ¢ncia; nunca vÃ£o ao arquivo.
         self._impressao_requisicoes: list[str | None] = [None] * len(self._respostas)
         self._consumidas: set[int] = set()
 
@@ -2031,18 +2050,18 @@ class CasseteHTTP:
 
     @classmethod
     def abrir(cls, caminho: Path) -> CasseteHTTP:
-        """Abre apenas fixtures limpas; conteúdo legado que exige redação falha fechado."""
+        """Abre apenas fixtures limpas; conteÃºdo legado que exige redaÃ§Ã£o falha fechado."""
         if caminho.stat().st_size > _TAMANHO_MAXIMO_CASSETE_ARQUIVO:
             raise ValueError("cassete excede o tamanho permitido")
         documento = json.loads(caminho.read_text(encoding="utf-8"))
         if documento.get("versao") not in {1, cls.VERSAO}:
-            raise ValueError("versão de cassete não suportada")
+            raise ValueError("versÃ£o de cassete nÃ£o suportada")
         respostas: list[RespostaGravada] = []
         for item in documento["respostas"]:
             original = RespostaGravada(**item)
             sanitizada = _sanitizar_resposta(original)
             if sanitizada != original:
-                raise ValueError("cassete contém dados que exigem sanitização")
+                raise ValueError("cassete contÃ©m dados que exigem sanitizaÃ§Ã£o")
             respostas.append(sanitizada)
         return cls(respostas)
 
@@ -2057,7 +2076,7 @@ class CasseteHTTP:
         cabecalhos: dict[str, str],
         corpo_resposta: Any,
     ) -> None:
-        """Acrescenta uma resposta capturada do sandbox após sanitizar todo o conteúdo."""
+        """Acrescenta uma resposta capturada do sandbox apÃ³s sanitizar todo o conteÃºdo."""
         _validar_contexto(contexto)
         original = RespostaGravada(
             metodo=metodo,
@@ -2100,7 +2119,7 @@ class CasseteHTTP:
     def reproduzir(
         self, *, contexto: str, metodo: str, url: str, corpo_requisicao: Any = None
     ) -> RespostaGravada:
-        """Retorna a próxima resposta correspondente ou falha sem tentar acessar a rede."""
+        """Retorna a prÃ³xima resposta correspondente ou falha sem tentar acessar a rede."""
         _validar_contexto(contexto)
         alvo = (
             contexto,
@@ -2130,21 +2149,21 @@ class CasseteHTTP:
             if indice not in self._consumidas and corresponde:
                 self._consumidas.add(indice)
                 return resposta
-        raise LookupError(f"nenhuma resposta gravada disponível para {metodo.upper()}")
+        raise LookupError(f"nenhuma resposta gravada disponÃ­vel para {metodo.upper()}")
 
     def verificar_consumidas(self) -> None:
         """Falha se o teste deixou respostas gravadas sem uso."""
         restantes = len(self._respostas) - len(self._consumidas)
         if restantes:
-            raise AssertionError(f"{restantes} resposta(s) gravada(s) não foram consumidas")
+            raise AssertionError(f"{restantes} resposta(s) gravada(s) nÃ£o foram consumidas")
 
 
 def _validar_contexto(contexto: str) -> None:
-    """Exige rótulo público estável, sem PII nem termos que indiquem credenciais."""
+    """Exige rÃ³tulo pÃºblico estÃ¡vel, sem PII nem termos que indiquem credenciais."""
     if not isinstance(contexto, str) or not re.fullmatch(
         r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}", contexto
     ):
-        raise ValueError("contexto deve ser um rótulo público simples de até 64 caracteres")
+        raise ValueError("contexto deve ser um rÃ³tulo pÃºblico simples de atÃ© 64 caracteres")
     if (
         _chave_restrita(contexto, incluir_pii_compacta=False)
         or _EMAIL.search(contexto)
@@ -2152,17 +2171,17 @@ def _validar_contexto(contexto: str) -> None:
         or _tem_telefone_br(contexto)
         or _SEGMENTO_OPACO.fullmatch(contexto)
     ):
-        raise ValueError("contexto não pode conter PII nem termos de credencial")
+        raise ValueError("contexto nÃ£o pode conter PII nem termos de credencial")
 
 
 def _sanitizar_resposta(resposta: RespostaGravada) -> RespostaGravada:
-    """Sanitiza também respostas construídas diretamente ou lidas de cassete legado."""
+    """Sanitiza tambÃ©m respostas construÃ­das diretamente ou lidas de cassete legado."""
     _validar_contexto(resposta.contexto)
     cabecalhos: dict[str, str] = {}
     for nome, valor in resposta.cabecalhos.items():
         nome_seguro = _sanitizar_nome_chave(nome)
         if nome_seguro in cabecalhos:
-            raise ValueError("nomes de cabeçalho colidem após sanitização")
+            raise ValueError("nomes de cabeÃ§alho colidem apÃ³s sanitizaÃ§Ã£o")
         cabecalhos[nome_seguro] = (
             "<redigido>"
             if _chave_restrita(nome)

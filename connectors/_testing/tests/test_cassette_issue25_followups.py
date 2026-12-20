@@ -73,7 +73,7 @@ def _assert_subprocess_termina(codigo: str, limite_segundos: float = 3.0) -> Non
 
 @pytest.mark.parametrize(
     ("email", "telefone", "pan"),
-    [("pessoa" + "@example.test", "+1 (415) 555-2671", _pan_sintetico())],
+    [("pessoa" + "@example.test", "+1 (415) 555-0144", _pan_sintetico())],
 )
 def test_chaves_de_dict_query_e_cabecalho_com_pii_sao_redigidas(
     tmp_path: Path, email: str, telefone: str, pan: str
@@ -177,7 +177,7 @@ def test_atribuicoes_e_esquemas_de_autorizacao_nao_deixam_credencial(
 
 
 def test_telefone_internacional_nao_consume_digitos_do_vizinho() -> None:
-    texto = "".join(("+1 (", "415) 555-", "2671 / 1234"))
+    texto = "".join(("+1 (", "415) 555-", "0144 / 1234"))
 
     resultado = sanitizar(texto)
 
@@ -214,36 +214,36 @@ def test_pan_prefixo_de_grupo_contiguo_nao_consume_sufixo_identificador() -> Non
 
 @pytest.mark.parametrize("excedentes", range(9))
 def test_telefone_com_parenteses_excedentes_e_redigido(excedentes: int) -> None:
-    texto = "".join(("+1 (", "415", ")" * (excedentes + 1), " 555-", "2671"))
+    texto = "".join(("+1 (", "415", ")" * (excedentes + 1), " 555-", "0144"))
 
     assert sanitizar(texto) == "<redigido>"
 
 
 def test_telefone_com_parenteses_excedentes_redige_janela_pan_no_vizinho_separado() -> None:
-    texto = "".join(("+1 (", "415", ")" * 9, " 555-", "2671 1234"))
+    texto = "".join(("+1 (", "415", ")" * 9, " 555-", "0144 1234"))
 
     # A forma de PAN sobreposto consome `123`, embora o telefone termine antes.
     assert sanitizar(texto) == "<redigido>4"
 
 
 def test_telefone_com_parenteses_excedentes_redige_janela_pan_no_vizinho_adjacente() -> None:
-    texto = "".join(("+1 (", "415", ")" * 9, " 555-", "26711234"))
+    texto = "".join(("+1 (", "415", ")" * 9, " 555-", "01441234"))
 
     assert sanitizar(texto) == "<redigido>4"
 
 
 @pytest.mark.parametrize(
-    ("sufixo", "restante"),
+    ("telefone", "sufixo", "restante"),
     [
-        pytest.param("12346", "46", id="cinco-digitos"),
-        pytest.param("123456789012", "2", id="doze-digitos"),
-        pytest.param("12345678901234567890", "67890", id="vinte-digitos-id"),
+        pytest.param("0101", "12346", "46", id="cinco-digitos"),
+        pytest.param("0109", "123456789012", "2", id="doze-digitos"),
+        pytest.param("0144", "12345678901234567890", "890", id="vinte-digitos-id"),
     ],
 )
 def test_telefone_ddi_1_redige_uniao_pan_e_preserva_resto_do_sufixo(
-    sufixo: str, restante: str
+    telefone: str, sufixo: str, restante: str
 ) -> None:
-    texto = "".join(("+1 (", "415) 555-", "2671", sufixo))
+    texto = "".join(("+1 (", "415) 555-", telefone, sufixo))
 
     # A janela válida que começa no telefone consome apenas a parte ambígua;
     # a expectativa fica fixa e não depende do detector do texto de borda.
@@ -252,7 +252,7 @@ def test_telefone_ddi_1_redige_uniao_pan_e_preserva_resto_do_sufixo(
 
 def test_pan_sobreposto_de_dezenove_digitos_prevalece_sobre_corrida_de_vinte() -> None:
     sufixo = "000000008"
-    texto = "+1 (415) 555-2671" + sufixo
+    texto = "+1 (415) 555-0144" + sufixo
     # A detecção no texto de borda depende da versão do detector de cartões;
     # o cassete precisa redigir a janela exata sem delegar a decisão do limite.
     assert sanitizar(texto) == "<redigido>"
@@ -260,7 +260,7 @@ def test_pan_sobreposto_de_dezenove_digitos_prevalece_sobre_corrida_de_vinte() -
 
 def test_pan_no_sufixo_telefone_adjacente_ainda_e_redigido() -> None:
     pan = _pan_sintetico()
-    texto = "".join(("+1 (", "415) 555-", "2671", pan))
+    texto = "".join(("+1 (", "415) 555-", "0144", pan))
 
     resultado = sanitizar(texto)
 
@@ -268,9 +268,9 @@ def test_pan_no_sufixo_telefone_adjacente_ainda_e_redigido() -> None:
 
 
 def test_pan_luhn_sobreposto_ao_telefone_redige_uniao_completa() -> None:
-    pan = _pan_sintetico(prefixo_digitos="4155552671" + "0" * 5)
+    pan = _pan_sintetico(prefixo_digitos="4155550144" + "0" * 5)
     digitos_pan = pan[-6:]
-    texto = "".join(("+1 (", "415) 555-", "2671", digitos_pan))
+    texto = "".join(("+1 (", "415) 555-", "0144", digitos_pan))
     digitos_texto = "".join(caractere for caractere in texto if caractere.isdigit())
     assert pan in digitos_texto
     resultado = sanitizar(texto)
@@ -353,6 +353,52 @@ def test_cassete_nao_grava_sufixo_de_pan_apos_telefone_curto(tmp_path: Path) -> 
     mensagem = serializado["respostas"][0]["corpo_requisicao"]["mensagem"]
     assert mensagem == "<redigido>"
     assert pan[-7:] not in caminho.read_text(encoding="utf-8")
+
+
+def test_pan_apos_telefone_com_cauda_longa_nao_escapa_do_cassete(tmp_path: Path) -> None:
+    pan = "411111" + "0" * 6 + "8"
+    cauda = "5334506787390"
+    texto = "+49 411111/" + pan[6:] + cauda
+    payload = {"mensagem": texto}
+    esperado = "<redigido>" + cauda
+    cassete = CasseteHTTP()
+
+    assert sanitizar(texto) == esperado
+
+    cassete.registrar(
+        contexto="teste-publico",
+        metodo="POST",
+        url="https://example.test/v1/messages",
+        corpo_requisicao=payload,
+        status=200,
+        cabecalhos={},
+        corpo_resposta=payload,
+    )
+    resposta_memoria = cassete.reproduzir(
+        contexto="teste-publico",
+        metodo="POST",
+        url="https://example.test/v1/messages",
+        corpo_requisicao=payload,
+    )
+
+    assert resposta_memoria.corpo_requisicao == {"mensagem": esperado}
+    assert resposta_memoria.corpo_resposta == {"mensagem": esperado}
+
+    caminho = tmp_path / "pan-telefone-cauda-longa.json"
+    cassete.salvar(caminho)
+    texto_cassete = caminho.read_text(encoding="utf-8")
+    assert pan[6:] not in texto_cassete
+    assert cauda in texto_cassete
+
+    reaberto = CasseteHTTP.abrir(caminho)
+    resposta_persistida = reaberto.reproduzir(
+        contexto="teste-publico",
+        metodo="POST",
+        url="https://example.test/v1/messages",
+        corpo_requisicao=payload,
+    )
+    assert resposta_persistida.corpo_requisicao == {"mensagem": esperado}
+    assert resposta_persistida.corpo_resposta == {"mensagem": esperado}
 
 
 @pytest.mark.parametrize("separador", ["/", "_", "\u115f", "\u2212"])
@@ -467,7 +513,7 @@ def test_pan_sobreposto_termina_antes_de_segredo_numerico_colado(sufixo: str) ->
 
 @pytest.mark.parametrize("sufixo", ["abc", "_tag", "é", "ñ"])
 def test_telefone_com_letra_ou_underscore_adjacente_nao_e_reconhecido(sufixo: str) -> None:
-    texto = "".join(("+1 (", "415) 555-", "2671", sufixo))
+    texto = "".join(("+1 (", "415) 555-", "0144", sufixo))
 
     assert sanitizar(texto) == texto
 
@@ -645,7 +691,7 @@ def test_pan_em_campos_explicitos_de_cartao_continua_falhando_fechado(chave: str
 def test_valores_legitimos_telefone_e_identificadores_nao_sao_classificados_como_pan() -> None:
     payload = {
         "id": "mensagem-sintetica-42",
-        "from": "+1 (415) 555-2671",
+        "from": "+1 (415) 555-0144",
         "customer_id": "empresa-42",
         "template": {"name": "boas_vindas_publica"},
     }
@@ -701,7 +747,7 @@ def test_jsons_sequenciais_apos_prefixo_sao_todos_sanitizados() -> None:
         "from connectors._testing.cassette import sanitizar; sanitizar('/a' * 99999 + 'x')",
         "from connectors._testing.cassette import sanitizar; sanitizar('+1 ' * 66666 + 'x')",
         "from connectors._testing.cassette import sanitizar; "
-        "sanitizar(''.join(('+1 (', '415) 555-', '2671', '1' * 199980)))",
+        "sanitizar(''.join(('+1 (', '415) 555-', '0144', '1' * 199980)))",
     ],
     ids=["email", "portador", "token", "url", "telefone", "telefone-com-sufixo-longo"],
 )
