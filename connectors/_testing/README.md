@@ -68,15 +68,8 @@ dados reais nesses campos; identificadores curtos ou formatos desconhecidos em t
 podem exigir anonimização manual.
 
 Nomes de chaves de objetos, parâmetros de query e cabeçalhos também passam pela redação textual.
-Em texto livre, `Authorization: Digest` redige a lista completa de parâmetros e continuações dobradas;
-parâmetros válidos em linhas dobradas também são consumidos. Se sobrar qualquer texto na mesma linha,
-token solto após vírgula, lixo após aspa, `;` ou continuação dobrada que não pertença à lista, o
-restante do cabeçalho é redigido. Uma linha seguinte sem indentação permanece como contexto.
-`WWW-Authenticate: Digest` continua intacto, pois é desafio do servidor, não credencial do cliente.
-Se duas chaves resultarem no mesmo marcador, o registro falha fechado para não descartar um valor
-silenciosamente; ao abrir uma fixture, a mensagem não ecoa o conteúdo. Valores de cabeçalho
-`Authorization` são redigidos para qualquer esquema. URLs com esquemas `nome://` têm userinfo
-removido, incluindo URLs de conexão de banco. O sanitizador processa todos os blocos JSON
+Em texto livre, `Authorization` e `Proxy-Authorization` preservam somente esquemas conhecidos e redigem o restante da linha, incluindo caudas malformadas e continuações dobradas. A única prosa mantida é o marcador público final `recusado` após um Bearer com forma de JWT de três segmentos, exigido pelo vetor compartilhado. A próxima linha sem indentação permanece como contexto. `Authentication-Info` e `Proxy-Authentication-Info` redigem o valor inteiro, incluindo continuações dobradas. Campos estruturados com esses nomes também são redigidos. `WWW-Authenticate: Digest` continua intacto, pois é desafio do servidor, não credencial do cliente. Se duas chaves resultarem no mesmo marcador, o registro falha fechado para não descartar um valor silenciosamente; ao abrir uma fixture, a mensagem não ecoa o conteúdo. URLs com esquemas `nome://` têm userinfo removido, incluindo URLs de conexão de banco.
+O sanitizador processa todos os blocos JSON
 sequenciais encontrados após texto, com até 256 tentativas; entradas que excedem os limites falham
 fechado.
 
@@ -119,9 +112,7 @@ uso segue a tabela de [Códigos Nacionais da Anatel](https://www.anatel.gov.br/P
 `verificationCode` e `oauthCode` são reconhecidas em camelCase, snake_case e kebab-case; campos de
 negócio como `errorCode` permanecem intactos. A chave genérica `code` só é redigida em query de URL;
 em JSON e texto, códigos de erro permanecem com tipo e valor, enquanto chaves OAuth compostas são
-redigidas. Um Bearer alfabético curto só é redigido quando vem
-após o contexto explícito `Authorization failed:`; expressões como `Basic information` e `bearer
-bond` são preservadas. Números soltos, UUIDs e sequências ambíguas como `1234-5678` ficam intactos;
+redigidas. Um Bearer alfabético curto fora de um campo de autenticação só é redigido quando vem após o contexto explícito `Authorization failed:`; expressões como `Basic information` e `bearer bond` fora de um campo de autenticação são preservadas. Dentro de Authorization, todo o valor que segue o esquema é redigido, exceto o marcador final `recusado` após um JWT de três segmentos, conforme o vetor de contexto compartilhado. Números soltos, UUIDs e sequências ambíguas como `1234-5678` ficam intactos;
 telefones com `+` e separadores comuns (7 a 15 dígitos) e números formatados com DDD ou celulares
 brasileiros compactos são redigidos. Um telefone sem `+` em texto livre só pode ser reconhecido se
 vier rotulado explicitamente como telefone; números internacionais compactos sem rótulo são
@@ -186,4 +177,5 @@ exige que a leitura falha resulte em `indeterminado`, sem propagar exceção. O 
 `test_channel_contract.py` exercita essa configuração contra `TransporteReconciliavelFalso`, sem
 rede. O conector pode passar os mesmos casos ao `verificar_contrato` com sua própria factory e
 cassete, garantindo o mesmo aceite para fake e implementação.
+
 
