@@ -25,7 +25,7 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 
 ## Fase atual
 
-**F0 · Fundação, onda 3** (estado de 2026-12-15). A fonte do estado de cada tarefa é o registro
+**F0 · Fundação, onda 3** (estado de 2026-12-20). A fonte do estado de cada tarefa é o registro
 [`equipes/estado-tarefas.yaml`](equipes/estado-tarefas.yaml), lido por
 `python scripts/contexto.py --situacao <ID>`; o quadro da fase está em
 [`equipes/divisao-por-fase.md`](equipes/divisao-por-fase.md) e a sincronia entre as equipes no issue #16.
@@ -43,6 +43,9 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 - Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato com cassete HTTP (X0.3,
   X0.3a; a implementação da X0.3b também está integrada) e levantamento de canais (X0.5).
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
+
+**Em andamento:** X0.3g (#179) cobre a redação de credenciais Authorization em repr no cassete e ainda não está
+integrada à branch principal.
 
 **O que ainda não existe:** nada está ligado no `bootstrap/`, e a primeira conversa ponta a ponta
 (C0.9) depende do conector do Chatwoot (X0.4). As ondas 1 e 2 estão fechadas (R3 concluída em
@@ -86,7 +89,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 8 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 10 | `AGENTS.md` |
+| `connectors/` | codex | 11 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |
 | `learning/` | codex | 0 | `AGENTS.md` |
 <!-- gerado:fim modulos -->

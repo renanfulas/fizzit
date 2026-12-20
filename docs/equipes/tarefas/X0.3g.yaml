@@ -1,0 +1,37 @@
+id: X0.3g
+titulo: "Redige credenciais Authorization em repr no cassete HTTP"
+onda: 3
+equipe: codex
+agente: testador_contratos
+modelo: forte
+risco: alto
+depende_de: [X0.3b]
+requer_decisoes_de: []
+prompt: "testador_contratos · X0.3g · repr de cabeçalhos Authorization"
+pode_editar:
+  - connectors/_testing/
+  - docs/equipes/tarefas/X0.3g.yaml
+  - docs/equipes/divisao-por-fase.md
+  - docs/equipes/plano-f0-corda.md
+  - docs/MAPA.md
+adrs: [ADR-29, ADR-87, ADR-93, ADR-95, ADR-106]
+guia: []
+aceite:
+  - Texto livre contendo repr válido de lista ou tupla com pares Authorization e Proxy-Authorization tem valores de credencial totalmente redigidos, inclusive parâmetros Digest, nonce, response e aspas simples escapadas
+  - A saída de um repr válido continua avaliável por ast.literal_eval e preserva os pares e valores públicos
+  - O registro, persistência, leitura e replay do cassete não mantêm credenciais sintéticas em texto livre nem no JSON gravado, sem acesso de rede
+  - Entrada com 200 mil ou 400 mil caracteres falha fechada dentro do limite de texto vigente; a solução não adiciona regex de custo não linear
+  - README do kit e documentação da tarefa atualizados; scanner, Ruff, mypy estrito, lint-imports, docs e CI passam
+comandos:
+  - pytest connectors/_testing/tests/test_cassette_issue179.py -q
+  - pytest connectors/_testing -q
+  - pytest tests/test_sem_dados_sensiveis.py -q
+  - ruff check connectors/_testing
+  - mypy --strict connectors/_testing
+  - lint-imports
+  - python scripts/check_docs.py --write
+  - python scripts/check_docs.py
+pare_se:
+  - O contexto do cartão não for gerado completo ou não liberar a tarefa
+  - A sanitização de repr exigir alteração fora de connectors/_testing ou mudança de contrato
+  - Uma regressão mudar estrutura pública além de redigir valores de credencial

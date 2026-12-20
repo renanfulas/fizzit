@@ -8,6 +8,7 @@ chamada gravada uma única vez.
 
 from __future__ import annotations
 
+import ast
 import base64
 import binascii
 import contextvars
@@ -362,6 +363,10 @@ _DIGEST_RESPONSE = re.compile(
     r"(?i)(\bDigest\b[^\r\n]{0,256}?\bresponse\s*=\s*)"
     r"(?:\"[^\"\r\n]*\"|[^\s,;\r\n]+)"
 )
+_CABECALHOS_AUTORIZACAO_REPR = frozenset(
+    {"authorization", "proxy-authorization"}
+)
+_MAXIMO_TENTATIVAS_REPR = 64
 _CABECALHO_COOKIE = re.compile(r"(?im)(?P<prefix>\b(?:cookie|set-cookie)\s*:)\s*[^\r\n]*")
 _DISPOSICAO_FORM_DATA = re.compile(r"(?i)\A\s*content-disposition\s*:\s*form-data\b")
 _TAMANHO_MAXIMO_JSON_EMBUTIDO = 1_000_000
@@ -426,9 +431,13 @@ def sanitizar(valor: Any, *, chave: str = "", pai_chave: str = "", _nivel: int =
         return resultado
     if isinstance(valor, list):
         _rejeitar_pan_em_campo_estruturado(valor)
+        if _eh_par_autorizacao(valor):
+            return [valor[0], "<redigido>"]
         return [_sanitizar_valor(item, texto_livre=True, nivel=_nivel + 1) for item in valor]
     if isinstance(valor, tuple):
         _rejeitar_pan_em_campo_estruturado(valor)
+        if _eh_par_autorizacao(valor):
+            return [valor[0], "<redigido>"]
         return [_sanitizar_valor(item, texto_livre=True, nivel=_nivel + 1) for item in valor]
     return _sanitizar_valor(valor, chave=chave, texto_livre=True)
 
@@ -551,6 +560,8 @@ def _sanitizar_valor(
     if isinstance(valor, dict):
         return sanitizar(valor, pai_chave=chave, _nivel=nivel)
     if isinstance(valor, (list, tuple)):
+        if _eh_par_autorizacao(valor):
+            return [valor[0], "<redigido>"]
         return [
             _sanitizar_valor(
                 item, pai_chave=pai_chave, texto_livre=texto_livre, nivel=nivel + 1
@@ -568,6 +579,135 @@ def _sanitizar_valor(
     ):
         return "<redigido>"
     return valor
+
+
+def _fim_container_repr(texto: str, inicio: int) -> int | None:
+    """Encontra o fim de um container Python literal sem avaliar nem executar código."""
+    fechamento = {"[": "]", "(": ")", "{": "}"}
+    pilha = [fechamento[texto[inicio]]]
+    aspas: str | None = None
+    escapado = False
+    for indice in range(inicio + 1, len(texto)):
+        caractere = texto[indice]
+        if aspas is not None:
+            if escapado:
+                escapado = False
+            elif caractere == "\\":
+                escapado = True
+            elif caractere == aspas:
+                aspas = None
+            continue
+        if caractere in {"'", '"'}:
+            aspas = caractere
+        elif caractere in fechamento:
+            pilha.append(fechamento[caractere])
+        elif caractere in {"]", ")", "}"}:
+            if not pilha or caractere != pilha[-1]:
+                return None
+            pilha.pop()
+            if not pilha:
+                return indice + 1
+    return None
+
+
+def _eh_par_autorizacao(valor: Any) -> bool:
+    return (
+        isinstance(valor, (list, tuple))
+        and len(valor) == 2
+        and isinstance(valor[0], str)
+        and valor[0].strip().casefold() in _CABECALHOS_AUTORIZACAO_REPR
+    )
+
+
+def _contem_par_autorizacao(valor: Any) -> bool:
+    if _eh_par_autorizacao(valor):
+        return True
+    if isinstance(valor, dict):
+        return any(
+            isinstance(chave, str)
+            and chave.strip().casefold() in _CABECALHOS_AUTORIZACAO_REPR
+            or _contem_par_autorizacao(item)
+            for chave, item in valor.items()
+        )
+    if isinstance(valor, (list, tuple)):
+        return any(_contem_par_autorizacao(item) for item in valor)
+    return False
+
+
+def _redigir_pares_autorizacao(valor: Any) -> tuple[Any, bool]:
+    """Redige valores de pares de cabeçalho e preserva listas, tuplas e dicionários."""
+    if _eh_par_autorizacao(valor):
+        if valor[1] == "<redigido>":
+            return valor, False
+        if isinstance(valor, tuple):
+            return (valor[0], "<redigido>"), True
+        return [valor[0], "<redigido>"], True
+    if isinstance(valor, dict):
+        alterou = False
+        seguro: dict[Any, Any] = {}
+        for chave, item in valor.items():
+            if isinstance(chave, str) and chave.strip().casefold() in _CABECALHOS_AUTORIZACAO_REPR:
+                seguro[chave] = "<redigido>"
+                alterou = alterou or item != "<redigido>"
+            else:
+                item_seguro, item_alterado = _redigir_pares_autorizacao(item)
+                seguro[chave] = item_seguro
+                alterou = alterou or item_alterado
+        return seguro, alterou
+    if isinstance(valor, list):
+        itens = [_redigir_pares_autorizacao(item) for item in valor]
+        return [item for item, _ in itens], any(alterado for _, alterado in itens)
+    if isinstance(valor, tuple):
+        itens = [_redigir_pares_autorizacao(item) for item in valor]
+        return tuple(item for item, _ in itens), any(alterado for _, alterado in itens)
+    return valor, False
+
+
+def _sanitizar_repr_autorizacao(texto: str, _profundidade: int = 0) -> str:
+    """Sanitiza repr literal de cabeçalhos em texto livre, sem executar Python."""
+    if _profundidade > 3 or "authorization" not in texto.casefold():
+        return texto
+    if texto.lstrip().startswith(("{", "[", '"')):
+        try:
+            documento_json = json.loads(texto)
+        except json.JSONDecodeError:
+            pass
+        else:
+            if isinstance(documento_json, str):
+                interior = _sanitizar_repr_autorizacao(documento_json, _profundidade + 1)
+                if interior != documento_json:
+                    return json.dumps(interior, ensure_ascii=False)
+                return texto
+            return texto
+    tentativas = 0
+    for inicio, caractere in enumerate(texto):
+        if caractere not in "[({":
+            continue
+        tentativas += 1
+        if tentativas > _MAXIMO_TENTATIVAS_REPR:
+            return "<redigido>"
+        fim = _fim_container_repr(texto, inicio)
+        if fim is None:
+            continue
+        literal = texto[inicio:fim]
+        if "authorization" not in literal.casefold():
+            continue
+        try:
+            json.loads(literal)
+        except json.JSONDecodeError:
+            pass
+        else:
+            continue
+        try:
+            valor = ast.literal_eval(literal)
+        except (SyntaxError, ValueError, TypeError, RecursionError, MemoryError, OverflowError):
+            continue
+        if not isinstance(valor, (dict, list, tuple)):
+            continue
+        seguro, alterou = _redigir_pares_autorizacao(valor)
+        if alterou or _contem_par_autorizacao(seguro):
+            return texto[:inicio] + repr(seguro) + texto[fim:]
+    return texto
 
 
 def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
@@ -601,6 +741,7 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
         return texto_sanitizado
 
     texto = _sanitizar_multipart(valor)
+    texto = _sanitizar_repr_autorizacao(texto)
     texto = _sanitizar_json_embutido(texto)
     texto = _PORTADOR.sub(_sanitizar_portador, texto)
     texto = _CABECALHO_AUTORIZACAO.sub(
@@ -717,6 +858,27 @@ def _sanitizar_json_com_prefixo(texto: str) -> str:
         try:
             documento, fim = decodificador.raw_decode(texto, inicio)
         except json.JSONDecodeError as erro:
+            fim_repr = _fim_container_repr(texto, inicio)
+            if fim_repr is not None:
+                literal = texto[inicio:fim_repr]
+                if "authorization" in literal.casefold():
+                    try:
+                        estrutura = ast.literal_eval(literal)
+                    except (
+                        SyntaxError,
+                        ValueError,
+                        TypeError,
+                        RecursionError,
+                        MemoryError,
+                        OverflowError,
+                    ):
+                        estrutura = None
+                    if isinstance(estrutura, (dict, list, tuple)) and _contem_par_autorizacao(
+                        estrutura
+                    ):
+                        partes.append(texto[cursor:fim_repr])
+                        cursor = fim_repr
+                        continue
             if erro.pos - inicio > 4096:
                 return "<redigido>"
             cursor = inicio + 1

@@ -70,7 +70,13 @@ podem exigir anonimização manual.
 Nomes de chaves de objetos, parâmetros de query e cabeçalhos também passam pela redação textual.
 Se duas chaves resultarem no mesmo marcador, o registro falha fechado para não descartar um valor
 silenciosamente; ao abrir uma fixture, a mensagem não ecoa o conteúdo. Valores de cabeçalho
-`Authorization` são redigidos para qualquer esquema. URLs com esquemas `nome://` têm userinfo
+`Authorization` são redigidos para qualquer esquema. O mesmo vale para repr literal Python
+de cabeçalhos dentro de texto livre: listas, tuplas e dicionários com `Authorization` ou
+`Proxy-Authorization` mantêm a estrutura pública e recebem `<redigido>` no valor. O parser usa
+`ast.literal_eval`, nunca executa o texto, e procura no máximo 64 containers candidatos. Assim,
+repr embutido em erro ou corpo do cassete permanece válido e não expõe parâmetros Digest, inclusive
+`username`, `nonce` e `response`; texto no limite de 200 mil caracteres falha fechado. URLs com
+esquemas `nome://` têm userinfo
 removido, incluindo URLs de conexão de banco. O sanitizador processa todos os blocos JSON
 sequenciais encontrados após texto, com até 256 tentativas; entradas que excedem os limites falham
 fechado.

@@ -551,6 +551,27 @@ Regras:
 
 Formato de saída: teste do kit, instruções de consumo e bloco de passagem; sem rede e sem dados privados.
 ```
+### testador_contratos · X0.3g · repr de cabeçalhos Authorization
+
+Papel: agente testador de contratos da equipe Codex.
+
+Missão: redigir credenciais quando o cassete recebe como texto livre a representação Python de
+pares de cabeçalhos Authorization e Proxy-Authorization, sem depender de rede nem alterar
+contratos publicados.
+
+Regras:
+- Acrescente regressões para lista e tupla, parâmetros Digest e aspas simples escapadas antes de
+  alterar a implementação.
+- Se a entrada for um repr literal válido, mantenha a estrutura pública e a possibilidade de
+  avaliá-la com ast.literal_eval; nunca use eval.
+- Verifique a sanitização no texto livre e no cassete salvo/reaberto, sem manter valores sintéticos
+  de usuário, nonce ou resposta.
+- Mantenha o tratamento limitado pelo teto de texto vigente e sem regex de custo não linear.
+- Atualize o README do kit e os docs do cartão; não altere core/, contracts/ ou bootstrap/.
+
+Formato de saída: testes offline, documentação atualizada e bloco de passagem com comandos e
+resultados; não feche a issue antes da integração.
+
 ### `dev_conectores` · X0.4 (Chatwoot como transporte)
 
 ```text
