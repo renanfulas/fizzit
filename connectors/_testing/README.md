@@ -70,7 +70,11 @@ podem exigir anonimização manual.
 Nomes de chaves de objetos, parâmetros de query e cabeçalhos também passam pela redação textual.
 Se duas chaves resultarem no mesmo marcador, o registro falha fechado para não descartar um valor
 silenciosamente; ao abrir uma fixture, a mensagem não ecoa o conteúdo. Valores de cabeçalho
-`Authorization` são redigidos para qualquer esquema. Representações Python de pares ou coleções com `Authorization`/`Proxy-Authorization` também têm o valor inteiro redigido: o kit reconhece o literal com `ast.literal_eval`, preserva a estrutura de lista, tupla ou dicionário e não executa código. Se a representação com credencial for malformada, o trecho falha fechado. Essa regra vale em texto livre e no cassete salvo/reproduzido. URLs com esquemas `nome://` têm userinfo
+`Authorization` são redigidos para qualquer esquema. Representações Python de pares ou coleções com
+`Authorization`/`Proxy-Authorization` também têm o valor inteiro redigido. O kit reconhece o literal
+com `ast.literal_eval`, preserva a estrutura de lista, tupla ou dicionário e não executa código. Se a
+representação com credencial for malformada, o trecho falha fechado. Essa regra vale em texto livre e
+no cassete salvo/reproduzido. URLs com esquemas `nome://` têm userinfo
 removido, incluindo URLs de conexão de banco. O sanitizador processa todos os blocos JSON
 sequenciais encontrados após texto, com até 256 tentativas; entradas que excedem os limites falham
 fechado.
