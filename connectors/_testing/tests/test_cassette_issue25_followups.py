@@ -979,3 +979,85 @@ def test_passcode_e_pass_code_redigem_objeto_e_atribuicao(chave: str) -> None:
 
     assert sanitizar({chave: segredo}) == {chave: "<redigido>"}
     assert segredo not in sanitizar(f"{chave}={segredo}")
+
+
+def _texto_pan_sobreposto_com_invisiveis(invisivel: str) -> tuple[str, str]:
+    pan = _pan_sintetico()
+    sobreposicao = 5
+    digitos_telefone = "12125550141"[:-sobreposicao] + pan[:sobreposicao]
+    telefone = (
+        f"+{digitos_telefone[0]} {digitos_telefone[1:4]}{invisivel} "
+        f"{digitos_telefone[4:7]}-{digitos_telefone[7:]}"
+    )
+    return telefone + pan[sobreposicao:], pan
+
+
+@pytest.mark.parametrize(
+    "invisivel",
+    ["\u2060", "\u200d", "\ufeff", "\u034f", "\u20dd"],
+    ids=[
+        "word-joiner-cf",
+        "zero-width-joiner-cf",
+        "bom-cf",
+        "grapheme-joiner-mn",
+        "enclosing-circle-me",
+    ],
+)
+def test_pan_sobreposto_a_telefone_redige_cf_mn_me_e_mapeia_offsets(
+    invisivel: str,
+) -> None:
+    texto, pan = _texto_pan_sobreposto_com_invisiveis(invisivel * 12)
+
+    resultado = sanitizar(texto)
+
+    assert resultado == "<redigido>"
+    assert pan not in resultado
+
+
+@pytest.mark.parametrize(
+    "invisivel", ["\u2060", "\u034f", "\u20dd"], ids=["cf", "mn", "me"]
+)
+def test_telefone_com_cf_mn_me_sem_pan_redige_telefone_e_preserva_vizinho(
+    invisivel: str,
+) -> None:
+    telefone = f"+1 415{invisivel * 12} 555-0144"
+    texto = telefone + "/tag"
+
+    assert not contem_cartao(texto)
+    assert sanitizar(texto) == "<redigido>/tag"
+
+
+def test_cassete_salva_abre_e_reproduz_pan_sobreposto_com_invisiveis(
+    tmp_path: Path,
+) -> None:
+    texto, pan = _texto_pan_sobreposto_com_invisiveis("\u2060" * 12)
+    contexto = "teste-vetor-invisivel"
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto=contexto,
+        metodo="POST",
+        url="https://example.test/v1/messages",
+        corpo_requisicao={"text": texto},
+        status=200,
+        cabecalhos={},
+        corpo_resposta={"text": texto},
+    )
+    caminho = tmp_path / "pan-invisivel.json"
+
+    cassete.salvar(caminho)
+    gravacao = caminho.read_text(encoding="utf-8")
+
+    assert pan not in gravacao
+    assert '"<redigido>"' in gravacao
+
+    aberto = CasseteHTTP.abrir(caminho)
+    resposta = aberto.reproduzir(
+        contexto=contexto,
+        metodo="POST",
+        url="https://example.test/v1/messages",
+        corpo_requisicao={"text": texto},
+    )
+    aberto.verificar_consumidas()
+
+    assert resposta.corpo_requisicao == {"text": "<redigido>"}
+    assert resposta.corpo_resposta == {"text": "<redigido>"}
