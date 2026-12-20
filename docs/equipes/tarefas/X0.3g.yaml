@@ -25,6 +25,13 @@ aceite:
   - >-
     Repr aninhado em string também é redigido; forma não literal ou não suportada falha fechado
   - >-
+    Chaves Authorization codificadas com escapes hexadecimais ou Unicode são reconhecidas pelo
+    literal, sem deixar username, nonce ou response; uma ocorrência malformada adjacente a repr
+    já redigido também falha fechado
+  - >-
+    Reprocessar conteúdo já redigido mantém o literal avaliável; menção pública em prosa, sem par
+    de cabeçalho, permanece intacta
+  - >-
     Texto livre e ciclo registrar/salvar/abrir/reproduzir não persistem valores sintéticos no JSON
   - Entradas de 200 mil e 400 mil caracteres falham fechado em menos de três segundos
   - >-
