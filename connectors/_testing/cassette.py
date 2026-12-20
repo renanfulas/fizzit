@@ -728,9 +728,12 @@ def _rotulo_autorizacao_repr_iniciado(texto: str, inicio: int) -> bool:
     aspa = texto[inicio]
     for nome in ("authorization", "proxy-authorization"):
         fim = inicio + len(nome) + 1
-        if texto[inicio + 1 : fim].casefold() == nome and fim < len(texto):
-            if texto[fim] == aspa:
-                return True
+        if (
+            texto[inicio + 1 : fim].casefold() == nome
+            and fim < len(texto)
+            and texto[fim] == aspa
+        ):
+            return True
     return _CHAVE_AUTORIZACAO_REPR_ESCAPADA.match(texto, inicio) is not None
 
 
@@ -953,6 +956,7 @@ def _sanitizar_json_com_prefixo(texto: str) -> str:
         except json.JSONDecodeError as erro:
             if erro.pos - inicio > 4096:
                 return "<redigido>"
+            partes.append(texto[cursor : inicio + 1])
             cursor = inicio + 1
             continue
         except (TypeError, ValueError, RecursionError):
