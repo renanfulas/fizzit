@@ -787,6 +787,54 @@ def test_repr_digest_redige_chave_authorization_escapada(
     assert segredo not in resultado
 
 
+@pytest.mark.parametrize(
+    "entrada",
+    [
+        (
+            r"('\x50roxy-Authorization', 'Digest username=usuario-proxy-x-ficticio, "
+            r"nonce=nonce-proxy-x-ficticio, response=resposta-proxy-x-ficticia')"
+        ),
+        (
+            r"('Proxy-\x41uthorization', 'Digest username=usuario-proxy-a-ficticio, "
+            r"nonce=nonce-proxy-a-ficticio, response=resposta-proxy-a-ficticia')"
+        ),
+    ],
+    ids=["proxy-escape-inicial", "proxy-escape-interno"],
+)
+def test_repr_proxy_authorization_escapado_redige_valores(entrada: str) -> None:
+    resultado = sanitizar(entrada)
+
+    assert ast.literal_eval(resultado) == ("Proxy-Authorization", "<redigido>")
+    assert sanitizar(resultado) == resultado
+    assert "usuario-proxy-" not in resultado
+    assert "nonce-proxy-" not in resultado
+
+
+@pytest.mark.parametrize(
+    "entrada",
+    [
+        (
+            r"('\x50roxy-Authorization', 'Digest username=usuario-proxy-malformado-ficticio, "
+            r"nonce=nonce-proxy-malformado-ficticio, response=resposta-proxy-malformada-ficticia'"
+        ),
+        (
+            r"('Proxy-\x41uthorization', 'Digest "
+            r"username=usuario-proxy-interior-malformado-ficticio, "
+            r"nonce=nonce-proxy-interior-malformado-ficticio'"
+        ),
+    ],
+    ids=["proxy-escape-inicial-truncado", "proxy-escape-interno-truncado"],
+)
+def test_repr_proxy_authorization_escapado_malformado_falha_fechado(
+    entrada: str,
+) -> None:
+    resultado = sanitizar(entrada)
+
+    assert resultado == "<redigido>"
+    assert "usuario-proxy-" not in resultado
+    assert "nonce-proxy-" not in resultado
+
+
 def test_prosa_com_mencao_de_authorization_sem_repr_fica_intacta() -> None:
     texto = "The authorization was approved."
 
@@ -1019,24 +1067,24 @@ def test_repr_de_cabecalho_digest_nao_persiste_no_cassete_e_reproduz_sanitizado(
     ]
 
 
-@pytest.mark.parametrize("tamanho", [200_000, 400_000])
 @pytest.mark.parametrize(
-    "caractere",
-    ["(", "["],
+    "caractere,redige",
+    [("(", False), ("[", True)],
     ids=["parenteses", "colchetes"],
 )
 def test_repr_sem_cabecalho_com_aberturas_desbalanceadas_tem_custo_linear(
-    caractere: str,
+    caractere: str, redige: bool
 ) -> None:
     entrada = caractere * 199_999
     inicio = time.perf_counter()
 
     resultado = sanitizar(entrada)
 
-    assert resultado == entrada
+    assert resultado == ("<redigido>" if redige else entrada)
     assert time.perf_counter() - inicio < 3
 
 
+@pytest.mark.parametrize("tamanho", [200_000, 400_000])
 def test_repr_digest_acima_do_limite_falha_fechado_em_tempo_limitado(tamanho: int) -> None:
     prefixo = "('Authorization', 'Digest nonce="
     sufixo = "')"
