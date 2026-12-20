@@ -894,6 +894,14 @@ def test_repr_digest_numero_e_valor_aninhado_nao_sobrevivem() -> None:
             "('Proxy-Autho" + chr(92) + "\r\nrization, Digest username=fixture-user-secret, "
             "nonce=fixture-nonce-secret, response=fixture-response-secret"
         ),
+        (
+            "('" + chr(92) + "x4uthorization, Digest username=fixture-user-secret, "
+            "nonce=fixture-nonce-secret, response=fixture-response-secret"
+        ),
+        (
+            "('" + chr(92) + "u00uthorization, Digest username=fixture-user-secret, "
+            "nonce=fixture-nonce-secret, response=fixture-response-secret"
+        ),
     ],
     ids=[
         "authorization-sem-aspa-final",
@@ -901,6 +909,8 @@ def test_repr_digest_numero_e_valor_aninhado_nao_sobrevivem() -> None:
         "authorization-unicode-truncado",
         "authorization-continuacao-de-linha-truncada",
         "proxy-authorization-continuacao-crlf-truncada",
+        "authorization-hex-escape-incompleto",
+        "authorization-unicode-escape-incompleto",
     ],
 )
 def test_repr_authorization_escapado_truncado_falha_fechado(entrada: str) -> None:

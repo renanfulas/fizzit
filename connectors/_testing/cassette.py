@@ -831,7 +831,7 @@ def _rotulo_autorizacao_repr_iniciado(texto: str, inicio: int) -> bool:
         return False
     encontrou, fim = _chave_autorizacao_repr_iniciada(trecho, 0)
     if not encontrou or fim is None:
-        return encontrou
+        return encontrou or tem_nome
 
     conteudo_chave = trecho[1 : fim - 1].rstrip()
     separador_antes_do_fim = conteudo_chave.endswith((",", ":"))
