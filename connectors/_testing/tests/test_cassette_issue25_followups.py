@@ -1061,3 +1061,35 @@ def test_cassete_salva_abre_e_reproduz_pan_sobreposto_com_invisiveis(
 
     assert resposta.corpo_requisicao == {"text": "<redigido>"}
     assert resposta.corpo_resposta == {"text": "<redigido>"}
+
+
+def test_pan_sobreposto_com_invisiveis_preserva_unicode_e_e_idempotente() -> None:
+    texto, pan = _texto_pan_sobreposto_com_invisiveis("\u2060" * 12)
+    entrada = "ação 👩‍🍳: " + texto + " — café!"
+    esperado = "ação 👩‍🍳: <redigido> — café!"
+
+    resultado = sanitizar(entrada)
+
+    assert resultado == esperado
+    assert sanitizar(resultado) == resultado
+    assert pan not in resultado
+
+
+@pytest.mark.parametrize(
+    "invisivel", ["\u2060", "\u034f", "\u20dd"], ids=["cf", "mn", "me"]
+)
+def test_telefone_com_cf_mn_me_antes_de_tag_redige_e_preserva_sufixo(
+    invisivel: str,
+) -> None:
+    telefone = f"+1 415{invisivel * 12} 555-0144{invisivel}tag"
+
+    assert sanitizar(telefone) == "<redigido>" + invisivel + "tag"
+
+
+@pytest.mark.parametrize(
+    "invisivel", ["\u2060", "\u034f", "\u20dd"], ids=["cf", "mn", "me"]
+)
+def test_telefone_com_cf_mn_me_apos_mais_redige(invisivel: str) -> None:
+    telefone = f"+{invisivel * 12}1 415 555-0144"
+
+    assert sanitizar(telefone) == "<redigido>"

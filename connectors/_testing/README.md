@@ -149,9 +149,10 @@ Sufixos que não participam de nenhuma janela PAN válida continuam preservados.
 aplica a sequências de 20 ou mais dígitos; as janelas exatas de PAN sobrepostas ao telefone são
 unidas antes da redação. PANs que começam somente depois do telefone continuam sob a varredura
 geral de texto livre da ADR-95/ADR-103. Para procurar PANs sobrepostos, a verificação também
-considera os separadores definidos pelo contrato, inclusive barra, sublinhado e traços Unicode. As
-categorias invisíveis Cf, Mn e Me são removidas apenas na projeção de busca, com os offsets mapeados
-de volta ao texto original; assim, não interrompem a fronteira telefônica. Isso só estende a redação
+considera os separadores definidos pelo contrato, inclusive barra, sublinhado e traços Unicode. Runs das categorias Cf, Mn e Me colapsam para um sentinela U+200B só na projeção de busca, com
+inícios e fins mapeados de volta ao texto original. O sentinela é aceito depois de `+` e entre
+dígitos; antes de um sufixo de palavra, mantém a fronteira não-palavra que permite redigir o telefone
+e preservar o sufixo original. Isso só estende a redação
 quando o detector confirma um PAN válido atravessando a fronteira; sem PAN, `/ 1234`, `_tag` e
 sufixos com letras continuam preservados.
 

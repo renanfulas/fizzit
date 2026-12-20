@@ -191,7 +191,7 @@ _IPV4 = re.compile(
     r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}(?![\w.])"
 )
 _PADRAO_TELEFONE_INTERNACIONAL = (
-    r"(?<![\w+])\+(?:[0-9][ .()\-\u00a0\u0301\u115f\u200b\u2212"
+    r"(?<![\w+])\+\u200b?(?:[0-9][ .()\-\u00a0\u0301\u115f\u200b\u2212"
     r"\u2010-\u2015\u20e3\u2800\u3164]{0,10}){6,14}[0-9]"
     r"(?P<continuação>[0-9]*+)"
 )
@@ -202,7 +202,7 @@ _TELEFONE_INTERNACIONAL = re.compile(_PADRAO_TELEFONE_INTERNACIONAL + r"(?!\w)")
 # redige sozinha, pois a união ainda exige uma janela PAN válida que cruze a fronteira.
 _TELEFONE_INTERNACIONAL_PARA_LIMITE_PAN = re.compile(_PADRAO_TELEFONE_INTERNACIONAL)
 _TELEFONE_INTERNACIONAL_PARA_PAN = re.compile(
-    r"(?<![\w+])\+(?:[0-9][\s.()/_\-\u00a0\u0301\u115f\u200b\u2212"
+    r"(?<![\w+])\+\u200b?(?:[0-9][\s.()/_\-\u00a0\u0301\u115f\u200b\u2212"
     r"\u2010-\u2015\u20e3\u2800\u3164]{0,10}){6,14}[0-9]"
     r"(?P<continuação>[0-9]*+)(?:(?!\w)|(?=[\s.()/_\-\u00a0\u0301\u115f\u200b\u2212"
     r"\u2010-\u2015\u20e3\u2800\u3164]*+\d))"
@@ -606,26 +606,44 @@ def _sanitizar_valor(
     return valor
 
 
-def _projetar_texto_sem_invisiveis(texto: str) -> tuple[str, list[int]]:
-    """Remove Cf/Mn/Me apenas na projeção de match e guarda offsets na string original."""
+def _projetar_texto_sem_invisiveis(
+    texto: str,
+) -> tuple[str, list[int], list[int]]:
+    """Colapsa runs Cf/Mn/Me para um sentinela e mapeia o intervalo original inteiro."""
     caracteres: list[str] = []
-    posicoes_originais: list[int] = []
-    for indice, caractere in enumerate(texto):
-        if unicodedata.category(caractere) in _CATEGORIAS_INVISIVEIS_PARA_TELEFONE:
-            continue
-        caracteres.append(caractere)
-        posicoes_originais.append(indice)
-    return "".join(caracteres), posicoes_originais
+    inicios_originais: list[int] = []
+    fins_originais: list[int] = []
+    indice = 0
+    while indice < len(texto):
+        if unicodedata.category(texto[indice]) in _CATEGORIAS_INVISIVEIS_PARA_TELEFONE:
+            inicio = indice
+            while (
+                indice < len(texto)
+                and unicodedata.category(texto[indice])
+                in _CATEGORIAS_INVISIVEIS_PARA_TELEFONE
+            ):
+                indice += 1
+            caracteres.append("\u200b")
+            inicios_originais.append(inicio)
+            fins_originais.append(indice)
+        else:
+            caracteres.append(texto[indice])
+            inicios_originais.append(indice)
+            fins_originais.append(indice + 1)
+            indice += 1
+    return "".join(caracteres), inicios_originais, fins_originais
 
 
-def _intervalo_original(inicio: int, fim: int, posicoes: list[int]) -> tuple[int, int]:
+def _intervalo_original(
+    inicio: int, fim: int, inicios: list[int], fins: list[int]
+) -> tuple[int, int]:
     """Mapeia um intervalo não vazio da projeção para o mesmo texto com invisíveis."""
-    return posicoes[inicio], posicoes[fim - 1] + 1
+    return inicios[inicio], fins[fim - 1]
 
 
-def _fim_original(posicao: int, posicoes: list[int]) -> int:
+def _fim_original(posicao: int, fins: list[int]) -> int:
     """Mapeia uma fronteira final não vazia da projeção para o texto original."""
-    return posicoes[posicao - 1] + 1
+    return fins[posicao - 1]
 
 
 def _fim_literal_repr(texto: str, inicio: int) -> int | None:
@@ -1327,12 +1345,12 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool, camadas_json: int = 0) ->
     texto = _EMAIL.sub("<redigido>", texto)
     if texto_livre:
         texto = _proteger_pans_sobrepostos_ao_telefone(texto, pans_telefone_protegidos)
-    texto_telefone, posicoes_telefone = _projetar_texto_sem_invisiveis(texto)
+    texto_telefone, inicios_telefone, fins_telefone = _projetar_texto_sem_invisiveis(texto)
     partes_telefone: list[str] = []
     cursor_telefone = 0
     for encontro in _TELEFONE_INTERNACIONAL.finditer(texto_telefone):
         inicio_original, fim_original = _intervalo_original(
-            encontro.start(), encontro.end(), posicoes_telefone
+            encontro.start(), encontro.end(), inicios_telefone, fins_telefone
         )
         partes_telefone.append(texto[cursor_telefone:inicio_original])
         partes_telefone.append(
@@ -1470,7 +1488,7 @@ def _proteger_pans_sobrepostos_ao_telefone(
     if not pans:
         return texto
 
-    texto_telefone, posicoes_telefone = _projetar_texto_sem_invisiveis(texto)
+    texto_telefone, inicios_telefone, fins_telefone = _projetar_texto_sem_invisiveis(texto)
     pans.sort()
     pans_unidos: list[tuple[int, int]] = []
     for inicio, fim in pans:
@@ -1508,7 +1526,7 @@ def _proteger_pans_sobrepostos_ao_telefone(
         if len(digitos_candidato) <= maximo:
             if telefone is None:
                 continue
-            fim_telefone = _fim_original(telefone.end(), posicoes_telefone)
+            fim_telefone = _fim_original(telefone.end(), fins_telefone)
             match_limite = None
         elif telefone is None or len(digitos_telefone) < minimo:
             # Separadores aceitos pelo detector PAN podem interromper a regex
@@ -1519,7 +1537,7 @@ def _proteger_pans_sobrepostos_ao_telefone(
             if len(digitos_telefone) <= maximo:
                 # A correspondência real pode terminar antes de a continuação
                 # longa do candidato; preserve exatamente essa fronteira.
-                fim_telefone = _fim_original(telefone.end(), posicoes_telefone)
+                fim_telefone = _fim_original(telefone.end(), fins_telefone)
                 match_limite = None
             else:
                 match_limite = telefone
@@ -1528,13 +1546,13 @@ def _proteger_pans_sobrepostos_ao_telefone(
             # A correspondência telefônica pode conter dígitos contíguos depois do
             # limite do DDI; só esses excedentes são cortados.
             vistos = 0
-            fim_telefone = _fim_original(match_limite.end(), posicoes_telefone)
+            fim_telefone = _fim_original(match_limite.end(), fins_telefone)
             for indice, caractere in enumerate(match_limite.group(0)):
                 if caractere.isascii() and caractere.isdigit():
                     vistos += 1
                     if vistos == maximo:
                         fim_telefone = (
-                            posicoes_telefone[match_limite.start() + indice] + 1
+                            fins_telefone[match_limite.start() + indice]
                         )
                         break
 
@@ -1543,7 +1561,7 @@ def _proteger_pans_sobrepostos_ao_telefone(
         if indice_pan < len(pans_unidos):
             inicio_pan, fim_pan = pans_unidos[indice_pan]
             if inicio_pan < fim_telefone < fim_pan:
-                inicio_telefone = posicoes_telefone[candidato.start()]
+                inicio_telefone = inicios_telefone[candidato.start()]
                 intervalos.append((min(inicio_telefone, inicio_pan), fim_pan))
 
     if not intervalos:
