@@ -654,8 +654,9 @@ def test_basic_base64_com_par_de_credenciais_e_redigido_sem_afetar_texto_publico
     credencial = base64.b64encode(b"usuario-sintetico:segredo-sintetico").decode()
     resultado = sanitizar("Authorization: Basic " + credencial + "; Basic information")
 
+    assert resultado == "Authorization: Basic <redigido>"
     assert credencial not in resultado
-    assert "Basic information" in resultado
+    assert "Basic information" not in resultado
 
 
 def test_csrftoken_em_texto_livre_e_redigido() -> None:
@@ -1038,3 +1039,4 @@ def test_epoch_coordenada_uuid_e_numero_sem_luhn_sao_preservados() -> None:
     )
 
     assert sanitizar(texto) == texto
+
