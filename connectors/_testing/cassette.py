@@ -609,8 +609,23 @@ def _eh_cabecalho_autorizacao_repr(chave: object) -> bool:
     return False
 
 
-def _valor_redigido_repr(valor: object) -> str | bytes:
-    return b"<redigido>" if isinstance(valor, bytes) else "<redigido>"
+def _valor_redigido_repr(valor: object, indice: int | None = None) -> object:
+    if isinstance(valor, bytes):
+        marcador = "<redigido>" if indice is None else f"<redigido-{indice}>"
+        return marcador.encode("ascii")
+    if isinstance(valor, str):
+        return "<redigido>" if indice is None else f"<redigido-{indice}>"
+    if isinstance(valor, bool):
+        return False if indice is None else bool(indice % 2)
+    if valor is None:
+        return None
+    if isinstance(valor, int):
+        return 0 if indice is None else indice
+    if isinstance(valor, float):
+        return 0.0 if indice is None else float(indice)
+    if isinstance(valor, complex):
+        return 0j if indice is None else complex(indice)
+    raise ValueError("tipo de valor de cabeçalho não suportado")
 
 
 def _sanitizar_literal_repr(valor: object, nivel: int = 0) -> tuple[object, bool]:
@@ -621,7 +636,7 @@ def _sanitizar_literal_repr(valor: object, nivel: int = 0) -> tuple[object, bool
         resultado: dict[object, object] = {}
         alterado = False
         for chave, item in valor.items():
-            if _eh_cabecalho_autorizacao_repr(chave) and isinstance(item, (str, bytes)):
+            if _eh_cabecalho_autorizacao_repr(chave):
                 resultado[chave] = _valor_redigido_repr(item)
                 alterado = True
             else:
@@ -633,7 +648,6 @@ def _sanitizar_literal_repr(valor: object, nivel: int = 0) -> tuple[object, bool
         if (
             len(valor) == 2
             and _eh_cabecalho_autorizacao_repr(valor[0])
-            and isinstance(valor[1], (str, bytes))
         ):
             par_seguro = [valor[0], _valor_redigido_repr(valor[1])]
             return (tuple(par_seguro) if isinstance(valor, tuple) else par_seguro), True
@@ -645,18 +659,38 @@ def _sanitizar_literal_repr(valor: object, nivel: int = 0) -> tuple[object, bool
             alterado = alterado or item_alterado
         return (tuple(itens_seguros) if isinstance(valor, tuple) else itens_seguros), alterado
     if isinstance(valor, set):
-        itens_seguros: list[object] = []
+        itens_originais = sorted(valor, key=repr)
+        itens_conjunto: list[object] = []
         alterado = False
-        for item in valor:
+        for item in itens_originais:
             item_seguro, item_alterado = _sanitizar_literal_repr(item, nivel + 1)
-            itens_seguros.append(item_seguro)
+            itens_conjunto.append(item_seguro)
             alterado = alterado or item_alterado
         try:
-            resultado_set = set(itens_seguros)
+            resultado_set = set(itens_conjunto)
         except TypeError:
             return "<redigido>", True
-        if len(resultado_set) != len(itens_seguros):
-            return "<redigido>", True
+        if len(resultado_set) != len(itens_conjunto):
+            itens_unicos: list[object] = []
+            for indice, item in enumerate(itens_originais):
+                if (
+                    isinstance(item, tuple)
+                    and len(item) == 2
+                    and _eh_cabecalho_autorizacao_repr(item[0])
+                ):
+                    itens_unicos.append(
+                        (item[0], _valor_redigido_repr(item[1], indice))
+                    )
+                else:
+                    item_seguro, _ = _sanitizar_literal_repr(item, nivel + 1)
+                    itens_unicos.append(item_seguro)
+            try:
+                resultado_set = set(itens_unicos)
+            except TypeError:
+                return "<redigido>", True
+            if len(resultado_set) != len(itens_unicos):
+                return "<redigido>", True
+            return resultado_set, True
         return resultado_set, alterado
     if isinstance(valor, str):
         texto_seguro = _sanitizar_representacoes_cabecalho(valor)
@@ -665,7 +699,7 @@ def _sanitizar_literal_repr(valor: object, nivel: int = 0) -> tuple[object, bool
         try:
             texto = valor.decode("utf-8")
         except UnicodeDecodeError:
-            return valor, False
+            return b"<redigido>", True
         texto_seguro = _sanitizar_representacoes_cabecalho(texto)
         return texto_seguro.encode("utf-8"), texto_seguro != texto
     return valor, False
@@ -714,9 +748,15 @@ def _sanitizar_representacoes_cabecalho(texto: str) -> str:
         indice = fim
 
     if not alterou:
-        if "digest" in normalizado:
-            return "<redigido>"
-        return texto
+        if (
+            _CABECALHO_AUTORIZACAO.search(texto)
+            or (
+                "authorization failed:" in normalizado
+                and _PORTADOR.search(texto)
+            )
+        ):
+            return texto
+        return "<redigido>"
     partes.append(texto[cursor:])
     return "".join(partes)
 
