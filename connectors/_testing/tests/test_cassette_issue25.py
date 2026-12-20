@@ -1039,4 +1039,3 @@ def test_epoch_coordenada_uuid_e_numero_sem_luhn_sao_preservados() -> None:
     )
 
     assert sanitizar(texto) == texto
-
