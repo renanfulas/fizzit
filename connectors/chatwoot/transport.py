@@ -6,7 +6,6 @@ import base64
 import hashlib
 import hmac
 import threading
-import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -46,7 +45,6 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         *,
         inbox_id: str,
         chave_marcador: bytes,
-        cache_positivo_segundos: int = 120,
         marcador_verificado: bool = False,
         relogio: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
@@ -68,10 +66,8 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         if len(chave_marcador) < 32:
             raise ValueError("chave de marcador deve ter pelo menos 32 bytes")
         self._hmac_key = bytes(chave_marcador)
-        self._cache_segundos = cache_positivo_segundos
         self._marcador_verificado = marcador_verificado
         self._relogio = relogio
-        self._cache: dict[tuple[str, str], tuple[float, bool, str]] = {}
         self._recibos: dict[str, tuple[str, Recibo]] = {}
         self._locks: dict[str, tuple[threading.Lock, int]] = {}
         self._locks_idempotencia: dict[str, tuple[threading.Lock, int]] = {}
@@ -79,11 +75,6 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
 
     def descrever(self) -> DescricaoDoCanal:
         return self._descricao
-
-    def invalidar_cache(self) -> None:
-        """Descarta conferências positivas e negativas, por exemplo após restaurar o Chatwoot."""
-        with self._lock_guard:
-            self._cache.clear()
 
     @contextmanager
     def _lock_destinatario(self, ident: str) -> Iterator[None]:
@@ -145,20 +136,10 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
             or envio.destinatario.canal != self._descricao.canal
         ):
             raise CanalDivergente("conversa ou destinatário de outro canal")
-        key = (conversa.id, envio.destinatario.id_no_canal)
-        now = time.monotonic()
-        with self._lock_guard:
-            cached = self._cache.get(key)
-        if cached and now - cached[0] < self._cache_segundos:
-            if not cached[2]:
-                raise RecusadoPeloProvedor(CODIGO_CONVERSA_INEXISTENTE, definitivo=True)
-            return
         try:
             data = self.client.obter_conversa(conversa.id)
         except ErroChatwoot as exc:
             if exc.status == 404:
-                with self._lock_guard:
-                    self._cache[key] = (now, False, "")
                 raise RecusadoPeloProvedor(CODIGO_CONVERSA_INEXISTENTE, definitivo=True) from None
             raise RecusadoPeloProvedor("conferencia-indisponivel", definitivo=False) from None
         if not isinstance(data, dict):
@@ -174,9 +155,6 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
             raise RecusadoPeloProvedor("conferencia-indeterminada", definitivo=False)
         if contact_id != envio.destinatario.id_no_canal or inbox_id != expected_inbox:
             raise RecusadoPeloProvedor(CODIGO_CONVERSA_DE_OUTRO_CONTATO, definitivo=True)
-        with self._lock_guard:
-            self._cache[key] = (now, True, contact_id)
-
     def enviar(self, envio: Envio) -> Recibo:
         if envio.destinatario.canal != self._descricao.canal:
             raise CanalDivergente("destinatário de outro canal")
