@@ -734,7 +734,7 @@ def _tem_chave_autorizacao_repr(texto: str) -> bool:
         if _rotulo_autorizacao_repr_iniciado(texto, indice):
             return True
         encontrou, fim = _chave_autorizacao_repr_iniciada(texto, indice)
-        if encontrou:
+        if encontrou and fim is None:
             return True
         if fim is None:
             return False
