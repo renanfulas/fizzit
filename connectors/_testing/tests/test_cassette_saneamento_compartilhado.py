@@ -101,3 +101,228 @@ def test_bloco_pem_truncado_redige_tudo_apos_o_cabecalho() -> None:
 
     assert resultado == "antes <redigido>"
     assert "CORPOFICTICIO" not in resultado
+
+@pytest.mark.parametrize("tipo", ["rsa private key", "RsA PrIvAtE kEy"])
+def test_rotulo_pem_sem_diferenciar_caso_redige_texto_json_e_cassete(
+    tipo: str, tmp_path: Path
+) -> None:
+    pem = f"-----BEGIN {tipo}-----\nCONTEUDOPEMFICTICIO\n-----END {tipo}-----"
+    json_embutido = json.dumps({"text": pem})
+
+    assert sanitizar(pem) == "<redigido>"
+    resultado_json = json.loads(sanitizar(json_embutido))
+    assert resultado_json["text"] == "<redigido>"
+
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="pem-sintetico",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"text": json_embutido},
+        status=200,
+        cabecalhos={},
+        corpo_resposta={"text": pem},
+    )
+    caminho = tmp_path / "pem-sanitizado.json"
+    cassete.salvar(caminho)
+
+    serializado = caminho.read_text(encoding="utf-8")
+    assert "CONTEUDOPEMFICTICIO" not in serializado
+    assert tipo not in serializado
+    valores = json.loads(serializado)
+    assert all("CONTEUDOPEMFICTICIO" not in item for item in _textos(valores))
+
+
+def test_proxy_authorization_digest_redige_texto_json_e_cassete(tmp_path: Path) -> None:
+    nonce = "nonce-ficticio-privado"
+    resposta = "resposta-ficticia-privada"
+    texto = (
+        "Proxy-Authorization: Digest nonce=" + nonce + ",\r\n response=" + resposta
+        + "\r\nX-Next: contexto-publico"
+    )
+
+    resultado = sanitizar(texto)
+    assert resultado == "Proxy-Authorization: Digest <redigido>\r\nX-Next: contexto-publico"
+    resultado_json = json.loads(sanitizar(json.dumps({"text": texto})))
+    assert resultado_json["text"] == resultado
+
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="proxy-auth-ficticio",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"text": texto},
+        status=200,
+        cabecalhos={"Proxy-Authorization": f"Digest nonce={nonce}, response={resposta}"},
+        corpo_resposta={},
+    )
+    caminho = tmp_path / "proxy-auth-sanitizado.json"
+    cassete.salvar(caminho)
+
+    serializado = caminho.read_text(encoding="utf-8")
+    assert nonce not in serializado
+    assert resposta not in serializado
+
+
+@pytest.mark.parametrize(
+    ("nome_cabecalho", "esquema", "valor", "segredos", "esquema_preservado"),
+    [
+        (
+            "Authorization",
+            "Bearer",
+            "token-ficticio-privado, cauda-ficticia-privada",
+            ("token-ficticio-privado", "cauda-ficticia-privada"),
+            True,
+        ),
+        (
+            "Authorization",
+            "Bearer",
+            "eyJTESTE.CARGA.ASSINATURA segredo-ficticio-privado",
+            ("eyJTESTE.CARGA.ASSINATURA", "segredo-ficticio-privado"),
+            True,
+        ),
+        (
+            "Authorization",
+            "Basic",
+            "credencial-ficticia\r\n cauda-dobrada-ficticia",
+            ("credencial-ficticia", "cauda-dobrada-ficticia"),
+            True,
+        ),
+        ("Authorization", "Negotiate", "material-ficticio", ("material-ficticio",), True),
+        ("Authorization", "NTLM", "material-ntlm-ficticio", ("material-ntlm-ficticio",), True),
+        ("Authorization", "Hawk", 'id="id-publico", mac="mac-secreto"', ("mac-secreto",), True),
+        (
+            "Proxy-Authorization",
+            "CustomScheme",
+            "q9",
+            ("CustomScheme", "q9"),
+            False,
+        ),
+    ],
+    ids=[
+        "bearer-cauda",
+        "bearer-jwt-cauda",
+        "basic-fold",
+        "negotiate",
+        "ntlm",
+        "hawk",
+        "proxy-esquema-curto",
+    ],
+)
+def test_authorization_redige_cauda_e_esquemas_nao_listados_em_todas_as_formas(
+    nome_cabecalho: str,
+    esquema: str,
+    valor: str,
+    segredos: tuple[str, ...],
+    esquema_preservado: bool,
+    tmp_path: Path,
+) -> None:
+    texto = f"{nome_cabecalho}: {esquema} {valor}\r\nX-Next: contexto-publico"
+    scheme = f"{esquema} " if esquema_preservado else ""
+    esperado = f"{nome_cabecalho}: {scheme}<redigido>\r\nX-Next: contexto-publico"
+
+    assert sanitizar(texto) == esperado
+    resultado_json = json.loads(sanitizar(json.dumps({"text": texto})))
+    assert resultado_json["text"] == esperado
+
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="probe-ficticio",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"text": texto},
+        status=200,
+        cabecalhos={nome_cabecalho: f"{esquema} {valor}"},
+        corpo_resposta={},
+    )
+    caminho = tmp_path / "authorization-sanitizado.json"
+    cassete.salvar(caminho)
+
+    serializado = caminho.read_text(encoding="utf-8")
+    for segredo in segredos:
+        assert segredo not in serializado
+
+
+@pytest.mark.parametrize(
+    ("texto", "segredos"),
+    [
+        (
+            "authorization=Bearer shorttoken-ficticio",
+            ("shorttoken-ficticio",),
+        ),
+        (
+            "authorization=Digest nonce=nonce-ficticio, response=resposta-ficticia",
+            ("nonce-ficticio", "resposta-ficticia"),
+        ),
+        ("Authorization Bearer token-ficticio", ("token-ficticio",)),
+        ("Proxy-Authorization=CustomScheme q9", ("CustomScheme", "q9")),
+    ],
+    ids=["atribuicao-bearer", "atribuicao-digest", "sem-separador", "proxy-curto"],
+)
+def test_autorizacao_sem_dois_pontos_redige_valor_e_cauda_em_todas_as_formas(
+    texto: str, segredos: tuple[str, ...], tmp_path: Path
+) -> None:
+    resultado = sanitizar(texto)
+    assert "<redigido>" in resultado
+    for segredo in segredos:
+        assert segredo not in resultado
+
+    resultado_json = json.loads(sanitizar(json.dumps({"text": texto})))
+    for segredo in segredos:
+        assert segredo not in resultado_json["text"]
+
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="atribuicao-ficticia",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"text": texto},
+        status=200,
+        cabecalhos={},
+        corpo_resposta={},
+    )
+    caminho = tmp_path / "authorization-atribuicao-sanitizado.json"
+    cassete.salvar(caminho)
+
+    serializado = caminho.read_text(encoding="utf-8")
+    for segredo in segredos:
+        assert segredo not in serializado
+
+
+@pytest.mark.parametrize(
+    "nome_cabecalho", ["Authentication-Info", "Proxy-Authentication-Info"]
+)
+def test_authentication_info_redige_valor_e_continuacoes_em_todas_as_formas(
+    nome_cabecalho: str, tmp_path: Path
+) -> None:
+    rspauth = "rspauth-ficticio-privado"
+    nextnonce = "nextnonce-ficticio-privado"
+    valor = f"rspauth={rspauth},\r\n nextnonce={nextnonce}, qop=auth"
+    texto = f"{nome_cabecalho}: {valor}\r\nX-Next: contexto-publico"
+
+    assert sanitizar(texto) == f"{nome_cabecalho}: <redigido>\r\nX-Next: contexto-publico"
+    resultado_json_textual = json.loads(sanitizar(json.dumps({"text": texto})))
+    assert rspauth not in resultado_json_textual["text"]
+    assert nextnonce not in resultado_json_textual["text"]
+    resultado_json_estruturado = sanitizar({nome_cabecalho: valor})
+    assert resultado_json_estruturado[nome_cabecalho] == "<redigido>"
+    resultado_json_embutido = json.loads(sanitizar(json.dumps({nome_cabecalho: valor})))
+    assert resultado_json_embutido[nome_cabecalho] == "<redigido>"
+
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="auth-info-ficticio",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"text": texto},
+        status=200,
+        cabecalhos={nome_cabecalho: valor},
+        corpo_resposta={"headers": {nome_cabecalho: valor}},
+    )
+    caminho = tmp_path / "auth-info-sanitizado.json"
+    cassete.salvar(caminho)
+
+    serializado = caminho.read_text(encoding="utf-8")
+    assert rspauth not in serializado
+    assert nextnonce not in serializado
+
