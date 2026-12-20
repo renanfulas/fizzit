@@ -890,12 +890,17 @@ def test_repr_digest_numero_e_valor_aninhado_nao_sobrevivem() -> None:
             "('Autho" + chr(92) + "\nrization, Digest username=fixture-user-secret, "
             "nonce=fixture-nonce-secret, response=fixture-response-secret"
         ),
+        (
+            "('Proxy-Autho" + chr(92) + "\r\nrization, Digest username=fixture-user-secret, "
+            "nonce=fixture-nonce-secret, response=fixture-response-secret"
+        ),
     ],
     ids=[
         "authorization-sem-aspa-final",
         "authorization-hex-truncado",
         "authorization-unicode-truncado",
         "authorization-continuacao-de-linha-truncada",
+        "proxy-authorization-continuacao-crlf-truncada",
     ],
 )
 def test_repr_authorization_escapado_truncado_falha_fechado(entrada: str) -> None:
@@ -918,14 +923,20 @@ def test_repr_digest_truncado_e_prosa_citada_no_ciclo_do_cassete(tmp_path: Path)
         "('Autho" + chr(92) + "\nrization, Digest username=fixture-user-secret, "
         "nonce=fixture-nonce-secret, response=fixture-response-secret"
     )
+    proxy_continuado = (
+        "('Proxy-Autho" + chr(92) + "\r\nrization, Digest username=fixture-user-secret, "
+        "nonce=fixture-nonce-secret, response=fixture-response-secret"
+    )
     prosa = "The field 'Authorization' is documented here."
     assert sanitizar(truncado) == "<redigido>"
     assert sanitizar(continuado) == "<redigido>"
+    assert sanitizar(proxy_continuado) == "<redigido>"
     assert sanitizar(prosa) == prosa
 
     corpo_resposta = {
         "diagnostico": truncado,
         "linha_continuada": continuado,
+        "proxy_linha_continuada": proxy_continuado,
         "documentacao": prosa,
     }
     cassete = CasseteHTTP()
@@ -951,6 +962,7 @@ def test_repr_digest_truncado_e_prosa_citada_no_ciclo_do_cassete(tmp_path: Path)
     documento = json.loads(texto_salvo)
     assert documento["respostas"][0]["corpo_resposta"]["diagnostico"] == "<redigido>"
     assert documento["respostas"][0]["corpo_resposta"]["linha_continuada"] == "<redigido>"
+    assert documento["respostas"][0]["corpo_resposta"]["proxy_linha_continuada"] == "<redigido>"
     assert documento["respostas"][0]["corpo_resposta"]["documentacao"] == prosa
 
     resposta = CasseteHTTP.abrir(caminho).reproduzir(
@@ -1216,3 +1228,5 @@ def test_repr_digest_acima_do_limite_falha_fechado_em_tempo_limitado(tamanho: in
     assert len(entrada) == tamanho
     assert resultado == "<redigido>"
     assert duracao < 3
+
+
