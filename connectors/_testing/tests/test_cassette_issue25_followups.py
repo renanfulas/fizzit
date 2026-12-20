@@ -557,8 +557,15 @@ def test_pan_sobreposto_redige_separadores_de_aceite_com_semente_fixa() -> None:
         separadores, separadores
     )
 
-    # O cassette 3cfb225 não redigia nenhum destes 500 vetores com separadores fora da gramática
-    # telefônica; eles ampliam a cobertura do head atual, sem entrar no superconjunto histórico.
+    # O baseline 3cfb225 não redigiu nenhum dos 500 vetores Unicode abaixo. O hash e o conjunto
+    # vazio congelam esse resultado; a redação atual dos 500 é cobertura adicional do head.
+    hash_oraculo_unicode_3cfb225 = (
+        "a21103fa3ebf987fd98b99f2f9abdd5a586cc42ef576f0ff59abc14e9949bd63"
+    )
+    indices_redigidos_no_baseline_unicode_3cfb225: frozenset[int] = frozenset()
+    textos = "\n".join(texto for texto, _, _, _ in vetores)
+    assert hashlib.sha256(textos.encode("utf-8")).hexdigest() == hash_oraculo_unicode_3cfb225
+    assert not indices_redigidos_no_baseline_unicode_3cfb225
     assert len(vetores) == 500
     assert tipos_pan_vistos == {
         ("4", 16),
@@ -569,11 +576,16 @@ def test_pan_sobreposto_redige_separadores_de_aceite_com_semente_fixa() -> None:
         ("675964", 16),
     }
     assert separadores_vistos == set(separadores)
-    for texto, _, _, _ in vetores:
+
+    indices_redigidos_no_head: set[int] = set()
+    for indice, (texto, _, _, _) in enumerate(vetores):
         digitos_sanitizados = "".join(
             c for c in sanitizar(texto) if c.isascii() and c.isdigit()
         )
-        assert digitos_sanitizados == ""
+        if not digitos_sanitizados:
+            indices_redigidos_no_head.add(indice)
+    assert indices_redigidos_no_baseline_unicode_3cfb225 <= indices_redigidos_no_head
+    assert indices_redigidos_no_head == frozenset(range(500))
 
 
 @pytest.mark.parametrize("sufixo", ["123", "1228"], ids=["cvv", "validade"])
