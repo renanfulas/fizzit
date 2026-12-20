@@ -344,6 +344,9 @@ _ATRIBUICAO_SENSIVEL = re.compile(
     re.IGNORECASE,
 )
 _CABECALHOS_AUTORIZACAO_REPR = frozenset({"authorization", "proxy-authorization"})
+_ROTULO_AUTORIZACAO_REPR_SUSPEITO = re.compile(
+    r"""(?i)["'](?:proxy-)?authorization(?=["'\s,:)\]}]|$)"""
+)
 _CABECALHO_AUTORIZACAO = re.compile(
     r"(?i)(?P<prefix>(?<![A-Za-z0-9_-])Authorization\s*:\s*)"
     r"(?:Bearer|Basic|Token|Bot|OAuth)\s+[^\s,;]+"
@@ -638,7 +641,7 @@ def _chave_autorizacao_repr_iniciada(texto: str, inicio: int) -> tuple[bool, int
 
 def _tem_chave_autorizacao_repr(texto: str) -> bool:
     normalizado = texto.casefold()
-    if any(
+    if _ROTULO_AUTORIZACAO_REPR_SUSPEITO.search(texto) is not None or any(
         nome in normalizado
         for nome in (
             "'authorization'",
@@ -760,8 +763,25 @@ def _sanitizar_literal_repr(valor: object, nivel: int = 0) -> tuple[object, bool
 
 
 def _rotulo_autorizacao_repr_iniciado(texto: str, inicio: int) -> bool:
-    encontrou, _ = _chave_autorizacao_repr_iniciada(texto, inicio)
-    return encontrou
+    if inicio >= len(texto) or texto[inicio] not in {"'", '"'}:
+        return False
+    trecho = texto[inicio : inicio + 256]
+    normalizado = trecho.casefold()
+    tem_nome = (
+        "authorization" in normalizado
+        or "uthorization" in normalizado
+        or ("auth" in normalizado and "tion" in normalizado and "\\" in normalizado)
+    )
+    if not tem_nome:
+        return False
+    fim = _fim_cadeia_repr(trecho, 0)
+    if fim is None:
+        return False
+    try:
+        chave = ast.literal_eval(trecho[:fim])
+    except (RecursionError, SyntaxError, TypeError, ValueError):
+        return False
+    return _eh_cabecalho_autorizacao_repr(chave)
 
 
 def _sanitizar_representacoes_cabecalho(texto: str) -> str:
