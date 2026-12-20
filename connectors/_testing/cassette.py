@@ -782,14 +782,8 @@ def _rotulo_autorizacao_repr_iniciado(texto: str, inicio: int) -> bool:
     )
     if not tem_nome:
         return False
-    fim = _fim_cadeia_repr(trecho, 0)
-    if fim is None:
-        return False
-    try:
-        chave = ast.literal_eval(trecho[:fim])
-    except (RecursionError, SyntaxError, TypeError, ValueError):
-        return False
-    return _eh_cabecalho_autorizacao_repr(chave)
+    encontrou, _ = _chave_autorizacao_repr_iniciada(trecho, 0)
+    return encontrou
 
 
 def _sanitizar_representacoes_cabecalho(texto: str) -> str:
