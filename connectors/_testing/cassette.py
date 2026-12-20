@@ -830,7 +830,7 @@ def _rotulo_autorizacao_repr_iniciado(texto: str, inicio: int) -> bool:
     if not tem_nome:
         return False
     encontrou, fim = _chave_autorizacao_repr_iniciada(trecho, 0)
-    if not encontrou or fim is None:
+    if fim is None:
         return encontrou or tem_nome
 
     conteudo_chave = trecho[1 : fim - 1].rstrip()
