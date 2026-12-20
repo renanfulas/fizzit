@@ -8,6 +8,7 @@ chamada gravada uma única vez.
 
 from __future__ import annotations
 
+import ast
 import base64
 import binascii
 import contextvars
@@ -342,6 +343,7 @@ _ATRIBUICAO_SENSIVEL = re.compile(
     r"(?P<aspas>[\"']?)(?P<valor>[^\s,;&\"']+)(?P=aspas)",
     re.IGNORECASE,
 )
+_CABECALHOS_AUTORIZACAO_REPR = frozenset({"authorization", "proxy-authorization"})
 _CABECALHO_AUTORIZACAO = re.compile(
     r"(?i)(?P<prefix>(?<![A-Za-z0-9_-])Authorization\s*:\s*)"
     r"(?:Bearer|Basic|Token|Bot|OAuth)\s+[^\s,;]+"
@@ -570,10 +572,121 @@ def _sanitizar_valor(
     return valor
 
 
+def _fim_literal_repr(texto: str, inicio: int) -> int | None:
+    """Localiza o fim de um literal Python balanceado sem executar código."""
+    fechamento_por_abertura = {"(": ")", "[": "]", "{": "}"}
+    abertura_por_fechamento = {valor: chave for chave, valor in fechamento_por_abertura.items()}
+    pilha: list[str] = []
+    aspas: str | None = None
+    escape = False
+    for indice in range(inicio, len(texto)):
+        caractere = texto[indice]
+        if aspas is not None:
+            if escape:
+                escape = False
+            elif caractere == "\\":
+                escape = True
+            elif caractere == aspas:
+                aspas = None
+            continue
+        if caractere in {"'", '"'}:
+            aspas = caractere
+        elif caractere in fechamento_por_abertura:
+            pilha.append(caractere)
+        elif caractere in abertura_por_fechamento:
+            if not pilha or pilha.pop() != abertura_por_fechamento[caractere]:
+                return None
+            if not pilha:
+                return indice + 1
+    return None
+
+
+def _sanitizar_literal_repr(valor: object, nivel: int = 0) -> tuple[object, bool]:
+    """Redige valores de pares de cabeçalho mantendo os containers do repr."""
+    if nivel > _PROFUNDIDADE_MAXIMA_JSON:
+        return "<redigido>", True
+    if isinstance(valor, dict):
+        resultado: dict[object, object] = {}
+        alterado = False
+        for chave, item in valor.items():
+            if isinstance(chave, str) and chave.strip().casefold() in _CABECALHOS_AUTORIZACAO_REPR:
+                resultado[chave] = "<redigido>"
+                alterado = True
+            else:
+                item_seguro, item_alterado = _sanitizar_literal_repr(item, nivel + 1)
+                resultado[chave] = item_seguro
+                alterado = alterado or item_alterado
+        return resultado, alterado
+    if isinstance(valor, (list, tuple)):
+        if (
+            len(valor) == 2
+            and isinstance(valor[0], str)
+            and valor[0].strip().casefold() in _CABECALHOS_AUTORIZACAO_REPR
+        ):
+            par_seguro = [valor[0], "<redigido>"]
+            return (tuple(par_seguro) if isinstance(valor, tuple) else par_seguro), True
+        itens_seguros: list[object] = []
+        alterado = False
+        for item in valor:
+            item_seguro, item_alterado = _sanitizar_literal_repr(item, nivel + 1)
+            itens_seguros.append(item_seguro)
+            alterado = alterado or item_alterado
+        return (tuple(itens_seguros) if isinstance(valor, tuple) else itens_seguros), alterado
+    return valor, False
+
+
+def _sanitizar_representacoes_cabecalho(texto: str) -> str:
+    """Redige pares Authorization serializados como repr, inclusive dentro de texto livre."""
+    if "authorization" not in texto.casefold():
+        return texto
+
+    partes: list[str] = []
+    cursor = 0
+    indice = 0
+    candidatos = 0
+    alterou = False
+    while indice < len(texto):
+        if texto[indice] not in "([{" or (
+            indice > 0
+            and not texto[indice - 1].isspace()
+            and texto[indice - 1] not in ":=,"
+        ):
+            indice += 1
+            continue
+        fim = _fim_literal_repr(texto, indice)
+        if fim is None:
+            return "<redigido>"
+        candidato = texto[indice:fim]
+        candidatos += 1
+        if candidatos > _MAXIMO_JSON_EMBUTIDO:
+            return "<redigido>"
+        substituto = candidato
+        if "authorization" in candidato.casefold():
+            try:
+                literal = ast.literal_eval(candidato)
+                literal_seguro, tem_cabecalho = _sanitizar_literal_repr(literal)
+            except (RecursionError, SyntaxError, TypeError, ValueError):
+                substituto = "<redigido>"
+            else:
+                if tem_cabecalho:
+                    substituto = repr(literal_seguro)
+            if substituto != candidato:
+                partes.extend((texto[cursor:indice], substituto))
+                cursor = fim
+                alterou = True
+        indice = fim
+
+    if not alterou:
+        return texto
+    partes.append(texto[cursor:])
+    return "".join(partes)
+
+
 def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
     """Redige credenciais, e-mails e telefones em qualquer string."""
     if len(valor) >= _TAMANHO_MAXIMO_TEXTO:
         return "<redigido>"
+    valor = _sanitizar_representacoes_cabecalho(valor)
     sufixos_telefone_protegidos: dict[str, str] = {}
 
     def _substituir_telefone_internacional(encontro: re.Match[str]) -> str:
