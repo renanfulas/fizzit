@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ast
 import json
+import time
 from dataclasses import asdict
 from pathlib import Path
 
@@ -631,3 +633,133 @@ def test_abre_cassete_v1_sem_contexto_com_contexto_default(tmp_path: Path) -> No
         url="https://sandbox.example.com/v1/items",
     )
     assert resposta.corpo_resposta == {"ok": True}
+
+
+
+@pytest.mark.parametrize(
+    ("entrada", "esperado", "segredos"),
+    [
+        (
+            repr(
+                (
+                    "Authorization",
+                    "Digest username=usuario-ficticio, nonce=nonce-ficticio, "
+                    "response=resposta-ficticia",
+                )
+            ),
+            ("Authorization", "<redigido>"),
+            ("usuario-ficticio", "nonce-ficticio", "resposta-ficticia"),
+        ),
+        (
+            repr(
+                [
+                    (
+                        "Proxy-Authorization",
+                        "Digest username=usuario-proxy-ficticio, "
+                        "nonce=nonce-proxy-ficticio, response=resposta-proxy-ficticia",
+                    )
+                ]
+            ),
+            [("Proxy-Authorization", "<redigido>")],
+            (
+                "usuario-proxy-ficticio",
+                "nonce-proxy-ficticio",
+                "resposta-proxy-ficticia",
+            ),
+        ),
+        (
+            "('Authorization', 'Digest username=O\\'Reilly, "
+            "nonce=nonce-escapado, response=resposta-escapada')",
+            ("Authorization", "<redigido>"),
+            ("O'Reilly", "nonce-escapado", "resposta-escapada"),
+        ),
+    ],
+    ids=["tupla-digest", "lista-proxy-digest", "aspas-simples-escapadas"],
+)
+def test_repr_de_cabecalho_digest_redige_valores_e_preserva_estrutura(
+    entrada: str, esperado: object, segredos: tuple[str, ...]
+) -> None:
+    resultado = sanitizar(entrada)
+
+    assert ast.literal_eval(resultado) == esperado
+    for segredo in segredos:
+        assert segredo not in resultado
+
+
+def test_repr_de_cabecalho_digest_em_texto_livre_redige_sem_apagar_contexto() -> None:
+    entrada = repr(
+        (
+            "Authorization",
+            "Digest username=usuario-texto-ficticio, nonce=nonce-texto-ficticio, "
+            "response=resposta-texto-ficticia",
+        )
+    )
+    texto = f"falha ao enviar cabeçalho: {entrada}; tentativa encerrada"
+
+    resultado = sanitizar(texto)
+
+    assert resultado.startswith("falha ao enviar cabeçalho: ")
+    assert resultado.endswith("; tentativa encerrada")
+    assert "usuario-texto-ficticio" not in resultado
+    assert "nonce-texto-ficticio" not in resultado
+    assert "resposta-texto-ficticia" not in resultado
+
+
+def test_repr_de_cabecalho_digest_nao_persiste_no_cassete_e_reproduz_sanitizado(
+    tmp_path: Path,
+) -> None:
+    entrada = repr(
+        [
+            (
+                "Proxy-Authorization",
+                "Digest username=usuario-cassete-ficticio, "
+                "nonce=nonce-cassete-ficticio, response=resposta-cassete-ficticia",
+            )
+        ]
+    )
+    corpo = {"diagnostico": entrada}
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="digest-repr-ficticio",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao=corpo,
+        status=200,
+        cabecalhos={},
+        corpo_resposta=corpo,
+    )
+    caminho = tmp_path / "digest-repr-sanitizado.json"
+    cassete.salvar(caminho)
+
+    serializado = caminho.read_text(encoding="utf-8")
+    for segredo in (
+        "usuario-cassete-ficticio",
+        "nonce-cassete-ficticio",
+        "resposta-cassete-ficticia",
+    ):
+        assert segredo not in serializado
+
+    resposta = CasseteHTTP.abrir(caminho).reproduzir(
+        contexto="digest-repr-ficticio",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao=corpo,
+    )
+    assert ast.literal_eval(resposta.corpo_resposta["diagnostico"]) == [
+        ("Proxy-Authorization", "<redigido>")
+    ]
+
+
+@pytest.mark.parametrize("tamanho", [200_000, 400_000])
+def test_repr_digest_acima_do_limite_falha_fechado_em_tempo_limitado(tamanho: int) -> None:
+    prefixo = "('Authorization', 'Digest nonce="
+    sufixo = "')"
+    entrada = prefixo + "n" * (tamanho - len(prefixo) - len(sufixo)) + sufixo
+    inicio = time.perf_counter()
+
+    resultado = sanitizar(entrada)
+
+    duracao = time.perf_counter() - inicio
+    assert len(entrada) == tamanho
+    assert resultado == "<redigido>"
+    assert duracao < 3
