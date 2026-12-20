@@ -1,0 +1,33 @@
+id: X0.3g
+titulo: "Redige credenciais Digest em repr de cabeçalhos no cassete"
+onda: 1
+equipe: codex
+agente: testador_contratos
+modelo: padrao
+risco: alto
+depende_de: []
+prompt: "`testador_contratos` · X0.3g"
+pode_editar:
+  - connectors/_testing/
+  - docs/equipes/tarefas/X0.3g.yaml
+  - docs/equipes/plano-f0-corda.md
+  - docs/equipes/divisao-por-fase.md
+  - docs/MAPA.md
+adrs: [ADR-106]
+guia: ["Integrar um canal novo"]
+aceite:
+  - Repr de lista, tupla e par com Authorization/Proxy-Authorization Digest redige username, nonce e response, inclusive com aspas simples escapadas
+  - Entrada que era repr Python válido continua sendo aceita por ast.literal_eval com a mesma estrutura pública e os valores de credencial redigidos
+  - Texto livre e ciclo registrar/salvar/abrir/reproduzir não persistem nenhum valor sintético de credencial no JSON
+  - Entradas de 200 mil e 400 mil caracteres falham fechado em menos de três segundos
+  - Scanner de dados sensíveis, Ruff, mypy estrito, lint-imports, contexto e check_docs passam; sem rede
+comandos:
+  - python -m pytest connectors/_testing -q
+  - python -m pytest tests/test_sem_dados_sensiveis.py -q
+  - ruff check .
+  - mypy --strict connectors/_testing
+  - lint-imports
+  - python scripts/check_docs.py --write
+  - python scripts/check_docs.py
+pare_se:
+  - A representação não é um literal Python reconhecível e a redação exigiria executar código
