@@ -22,6 +22,7 @@ aceite:
   - Dígitos adjacentes só ficam preservados se não fizerem parte de nenhuma janela PAN válida; em colisão, a política de cartão prevalece sobre a preservação do identificador vizinho
   - Regressões cobrem PAN que começa dentro do telefone, CVV/validade colados, sufixo sem PAN, limites de grupo e os dois exemplos mínimos da issue #172
   - Fuzz determinístico com semente fixa demonstra que os PANs sintéticos gerados com separadores aceitos são redigidos sem resíduos
+  - Cf, Mn e Me não interrompem a detecção do telefone sem PAN nem o mapeamento da união PAN/telefone
   - Nenhuma alteração é feita em `contracts/`, `core/` ou `bootstrap/`
   - Testes, scanner, Ruff, mypy estrito, lint-imports e verificações de docs passam
 comandos:
