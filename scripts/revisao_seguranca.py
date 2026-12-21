@@ -6,7 +6,14 @@ O revisor registra no PR um comentário no formato exato (uma linha):
 
 O check reprova se, depois desse sha, entrou commit do PR que muda arquivo de `core/`,
 `contracts/`, `controle/` ou `migrations/`. Merge de main e commit só de docs não contam.
-Só comentário de OWNER, MEMBER ou COLLABORATOR vale; vale o último.
+
+Achado bloqueador depois da aprovação, no mesmo sha ou não, se registra com a linha
+
+    revisao-seguranca: bloqueado @ <sha>
+
+e o check reprova até uma aprovação posterior. Só comentário de OWNER, MEMBER ou COLLABORATOR
+vale; vale a última linha de estado (aprovado ou bloqueado), na ordem dos comentários. Prosa
+livre não muda o estado: só as duas linhas no formato exato.
 
 Uso (o workflow `.github/workflows/revisao-seguranca.yml` chama; não precisa de segredo):
     python scripts/revisao_seguranca.py --base origin/main --head <sha> \\
@@ -29,7 +36,7 @@ from dataclasses import dataclass
 ROTULO = "seguranca"
 PREFIXOS_SENSIVEIS = ("core/", "contracts/", "controle/", "migrations/")
 ASSOCIACOES_VALIDAS = {"OWNER", "MEMBER", "COLLABORATOR"}
-_APROVACAO = re.compile(r"^revisao-seguranca: aprovado @ ([0-9a-f]{7,40})[ \t]*$", re.M)
+_ESTADO = re.compile(r"^revisao-seguranca: (aprovado|bloqueado) @ ([0-9a-f]{7,40})[ \t]*$", re.M)
 
 
 @dataclass(frozen=True)
@@ -38,15 +45,27 @@ class Resultado:
     motivo: str
 
 
-def ultimo_aprovado(comentarios: list[dict[str, str]]) -> str | None:
-    """Sha do último comentário válido de aprovação, ou None."""
-    sha: str | None = None
+@dataclass(frozen=True)
+class Estado:
+    situacao: str  # "aprovado" ou "bloqueado"
+    sha: str
+
+
+def ultimo_estado(comentarios: list[dict[str, str]]) -> Estado | None:
+    """Última linha válida de estado (aprovado ou bloqueado), na ordem dos comentários."""
+    estado: Estado | None = None
     for c in comentarios:
         if c.get("author_association") not in ASSOCIACOES_VALIDAS:
             continue
-        for m in _APROVACAO.finditer(c.get("body", "")):
-            sha = m.group(1)
-    return sha
+        for m in _ESTADO.finditer(c.get("body", "")):
+            estado = Estado(m.group(1), m.group(2))
+    return estado
+
+
+def ultimo_aprovado(comentarios: list[dict[str, str]]) -> str | None:
+    """Sha da aprovação vigente: None se não há aprovação ou se um bloqueio veio depois dela."""
+    estado = ultimo_estado(comentarios)
+    return estado.sha if estado and estado.situacao == "aprovado" else None
 
 
 def arquivos_sensiveis(arquivos: list[str]) -> list[str]:
@@ -69,7 +88,15 @@ def avaliar(
     (sem merges e sem commits que já estão na base)."""
     if ROTULO not in rotulos:
         return Resultado(True, "PR sem o rótulo seguranca: nada a conferir")
-    aprovado = ultimo_aprovado(comentarios)
+    estado = ultimo_estado(comentarios)
+    if estado is not None and estado.situacao == "bloqueado":
+        return Resultado(
+            False,
+            f"bloqueio do revisor-seguranca registrado em {estado.sha[:7]} depois da última "
+            "aprovação: corrija, peça nova revisão e comente "
+            "`revisao-seguranca: aprovado @ <sha revisado>`",
+        )
+    aprovado = estado.sha if estado is not None else None
     if aprovado is None:
         return Resultado(
             False,

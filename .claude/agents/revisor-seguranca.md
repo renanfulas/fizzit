@@ -71,3 +71,8 @@ veredicto com achados.
 Comente no PR com um de três: `aprovado`, `aprovado com pendências (issues #…)` ou
 `bloqueado: <critério>`. Para cada achado: arquivo e linha, cenário concreto que falha e a correção
 sugerida. Sem achado inventado: se não conseguiu verificar algo, diga o que faltou.
+
+Em PR com o rótulo `seguranca`, feche o comentário com a linha de estado no formato exato:
+`revisao-seguranca: aprovado @ <sha revisado>` ou `revisao-seguranca: bloqueado @ <sha revisado>`.
+Achado bloqueador depois de uma aprovação também leva a linha `bloqueado`, mesmo no mesmo sha;
+sem ela o check continua verde (docs/equipes/protocolo.md, seção 4).
