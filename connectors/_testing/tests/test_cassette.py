@@ -1593,6 +1593,40 @@ def test_repr_sem_cabecalho_com_aberturas_desbalanceadas_tem_custo_linear(
     assert time.perf_counter() - inicio < 3
 
 
+@pytest.mark.parametrize("cabecalho", ["Authorization", "Proxy-Authorization"])
+@pytest.mark.parametrize(
+    "cauda",
+    [" [", " (]", " ()" * 256],
+    ids=["abertura", "fechamento-incompativel", "limite-de-literais"],
+)
+def test_cauda_incompleta_nao_restaura_credencial_ja_redigida(
+    cabecalho: str, cauda: str, tmp_path: Path
+) -> None:
+    segredo = "opaco-ficticio-da-cauda"
+    par = (cabecalho, f'Digest opaque="{segredo}"')
+    texto = repr(par) + cauda
+    assert sanitizar(texto) == "<redigido>"
+    assert sanitizar("contexto publico" + cauda) == "contexto publico" + cauda
+
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="cauda-incompleta",
+        metodo="GET",
+        url="https://example.com/events",
+        corpo_requisicao=None,
+        status=200,
+        cabecalhos={},
+        corpo_resposta={"diagnostico": texto},
+    )
+    caminho = tmp_path / "cauda.json"
+    cassete.salvar(caminho)
+    assert segredo not in caminho.read_text(encoding="utf-8")
+    resposta = CasseteHTTP.abrir(caminho).reproduzir(
+        contexto="cauda-incompleta", metodo="GET", url="https://example.com/events"
+    )
+    assert resposta.corpo_resposta["diagnostico"] == "<redigido>"
+
+
 @pytest.mark.parametrize("tamanho", [200_000, 400_000])
 def test_repr_digest_acima_do_limite_falha_fechado_em_tempo_limitado(tamanho: int) -> None:
     prefixo = "('Authorization', 'Digest nonce="

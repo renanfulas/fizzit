@@ -1153,13 +1153,20 @@ def _sanitizar_representacoes_cabecalho(texto: str) -> str:
             continue
 
         fim = _fim_literal_repr(texto, indice)
-        if fim is None:
-            return "<redigido>" if _tem_chave_autorizacao_repr(texto[indice:]) else texto
+        if fim is None or candidatos >= _MAXIMO_JSON_EMBUTIDO:
+            # O prefixo pode conter uma credencial já substituída em partes.
+            # Devolver o original aqui desfaria a redação anterior.
+            if (
+                alterou
+                or encontrou_cabecalho
+                or rotulo_nao_coberto
+                or _tem_chave_autorizacao_repr(texto[indice:])
+            ):
+                return "<redigido>"
+            return texto
         candidato = texto[indice:fim]
         candidatos += 1
         suspeito = _tem_chave_autorizacao_repr(candidato)
-        if candidatos > _MAXIMO_JSON_EMBUTIDO:
-            return "<redigido>" if _tem_chave_autorizacao_repr(texto[indice:]) else texto
 
         substituto = candidato
         try:

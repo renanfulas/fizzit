@@ -80,6 +80,10 @@ removido, incluindo URLs de conexão de banco. O sanitizador processa todos os b
 sequenciais encontrados após texto, com até 256 tentativas; entradas que excedem os limites falham
 fechado.
 
+Se a leitura de literais parar por abertura incompleta, fechamento incompatível ou excesso de
+candidatos após um par de autorização, o campo inteiro vira `<redigido>`. Isso evita que uma
+cauda malformada faça reaparecer no arquivo ou no replay uma credencial já removida.
+
 O cassete sanitizado tem limite de 1 MB em JSON compacto e 2 MB no arquivo formatado. Os limites
 são aplicados à entrada e ao resultado sanitizado antes de manter a resposta, para que substituições
 de marcadores não causem crescimento sem controle. URLs com mais de 512 segmentos de caminho são

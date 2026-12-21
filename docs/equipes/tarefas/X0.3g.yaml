@@ -38,6 +38,9 @@ aceite:
     de cabeçalho, permanece intacta
   - >-
     Texto livre e ciclo registrar/salvar/abrir/reproduzir não persistem valores sintéticos no JSON
+  - >-
+    Após um par de autorização, um literal incompleto, fechamento incompatível ou excesso de
+    candidatos não restaura a credencial do prefixo no texto, no arquivo nem no replay
   - Entradas de 200 mil e 400 mil caracteres falham fechado em menos de três segundos
   - >-
     Texto abaixo de 200 mil caracteres com muitas aspas escapadas mantém custo linear e termina
