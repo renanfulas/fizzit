@@ -1,14 +1,77 @@
 # Fizzit · Gerente da loja por conversa
 
 Proposta de produto complementar ao [plano técnico](../plano.md). Referência da análise
-`941e025`, durante a F0. As fases e os [critérios do piloto](../equipes/criterios-piloto.md)
+`1f6a4e3`, durante a F0. As fases e os [critérios do piloto](../equipes/criterios-piloto.md)
 continuam vigentes. Este plano orienta ensaios e decisões futuras, sem liberar cartões ou efeitos reais.
 
-**O dono fala, confere a mudança e decide. O Fizzit acompanha o resultado e volta a chamar
-quando há algo a resolver.** Começar pela rotina de uma loja do segmento alimentício. Medir
-tempo poupado, faltas, perdas por vencimento e margem das vendas registradas.
+**A prioridade do Fizzit é atender e vender bem pelo WhatsApp.**
+A mesma informação que orienta uma venda deve ajudar a equipe a cuidar da loja. Se um item
+acaba, o atendente precisa saber o que ainda pode oferecer e o gerente precisa lembrar de
+repor. O empresário comunica a mudança uma vez, confere o efeito e acompanha o resultado.
 
-## A primeira experiência
+## O que ouvimos dos empresários
+
+Na pesquisa de mercado relatada pelo responsável pelo produto, os empresários ouvidos
+consideraram crucial ter um atendimento de vendas inteligente. Um chatbot preso a um
+roteiro fixo não atenderia a essa necessidade. Os entrevistados disseram que não viam
+obstáculos para instalar uma solução assim em suas empresas.
+
+Esse relato qualitativo orienta a prioridade do produto. A instalação em campo ainda precisa
+mostrar quanto tempo a loja dedica à configuração, se a equipe continua usando o Fizzit e
+quanto os empresários aceitam pagar. A pesquisa já realizada serve de ponto de partida.
+
+## Cinco pilares do Fizzit
+
+| Pilar | Vantagem potencial | Como perceber na rotina |
+| --- | --- | --- |
+| Memória operacional | Conhecer profundamente a rotina de cada negócio. | A loja compra às segundas. O aviso de falta acompanha o item até a equipe confirmar a entrega ou encerrar o lembrete. |
+| Aprendizado | Melhorar recomendações conforme os resultados reais daquela empresa. | Comparar a margem das vendas com e sem uma oferta antes de recomendá-la com mais frequência. |
+| Integrações | Conectar fornecedores, pagamentos, vendas, estoque e atendimento. | Usar a mesma disponibilidade confirmada na conversa com o cliente e na lista de reposição da equipe. |
+| Confiabilidade | Executar ações com autorização, rastreabilidade e prevenção de duplicidade. | Mostrar exatamente o que vai mudar. Um segundo toque na mesma confirmação devolve o recibo da decisão. |
+| Experiência | Permitir que qualquer pessoa administre o negócio conversando naturalmente. | A equipe envia um áudio. Se faltar o tamanho da torta, basta responder “a grande”, sem repetir o preço. |
+
+## Uma falta de estoque vista pelos dois lados
+
+No cenário proposto, a gerente já confirmou que a torta grande acabou e que a pequena
+passou a custar R$ 13,50. A loja tem duas pequenas disponíveis. A equipe recebe um
+lembrete de reposição. Em uma conversa separada, o atendimento usa a atualização para
+ajudar o próximo cliente a escolher.
+
+> **Cliente** · “Queria uma torta grande pra retirar. Se não tiver, dá pra levar duas pequenas?”
+>
+> **Atendimento** · “A grande acabou. Temos duas pequenas por R$ 27,00 no total. Quer levar as duas?”
+>
+> **Cliente** · “Pensando bem, só uma. Quanto fica?”
+>
+> **Atendimento** · “Uma torta pequena para retirada fica em R$ 13,50. Quer conferir o pedido?”
+
+O atendimento preserva a retirada, atualiza a quantidade e consulta preço e disponibilidade
+da loja antes de sugerir a alternativa. Se faltar uma informação, pergunta só o necessário.
+Se os dados forem insuficientes para garantir a oferta, chama a equipe. O lembrete de compra
+e o custo do fornecedor permanecem privados. A revisão do pedido vem antes da confirmação.
+
+Na F1, o copiloto sugere a resposta em nota privada e a equipe decide o que enviar. A venda
+com confirmação, reserva, aceite da loja e Pix segue o fluxo previsto para a F2. No piloto,
+observar se o atendente consegue aproveitar a sugestão correta, quanto precisa corrigir e
+quantas conversas chegam à conclusão, em comparação com o atendimento sem sugestão.
+
+## Como reduzir o trabalho de quem instala
+
+O operador do Fizzit prepara a integração e a loja confere uma amostra do próprio cardápio.
+Aproveitar a planilha existente, mostrar divergências em linguagem comum e pedir apenas os
+dados faltantes. Medir separadamente o tempo dedicado pelo empresário e pela equipe de
+implantação. Contar os pedidos de ajuda e medir o tempo até a primeira resposta útil do copiloto.
+
+O ponto crítico é combinar **qual fonte vale para cada informação**. Uma venda no balcão
+que ninguém registrou continua invisível. Se faltar uma fonte de vendas, o resumo deve
+identificar os canais cobertos. Enquanto houver dúvida sobre o saldo, pedir conferência
+antes de prometer uma quantidade ou sugerir uma compra. Nunca preencher uma lacuna com
+uma estimativa apresentada como fato.
+
+## A conversa do gerente
+
+Esta é a atualização que deu origem à oferta acima. O dono fala, confere a mudança e
+decide. O Fizzit acompanha o resultado e volta a chamar quando há algo a resolver.
 
 > **Gerente** · “A torta pequena foi pra treze e cinquenta e acabou a grande.
 > Me lembra de comprar na segunda.”
@@ -37,6 +100,19 @@ que a pessoa pode autorizar. Uma compra ou um pagamento exige sua própria revis
   no dia seguinte. Só o recebimento confirmado repõe o saldo. Permitir adiar, encerrar e avisar
   que voltou. Cancelar avisos superados, inclusive os que ainda aguardam envio.
 
+## Uma semana com o gerente digital
+
+Cenário futuro com valores fictícios. Cada passo depende de dados suficientes e da
+integração indicada no plano. O dono recebe a informação no momento de decidir.
+
+| Momento | O que o Fizzit traz para a conversa | Decisão da equipe |
+| --- | --- | --- |
+| Segunda, 8h | “A torta grande continua em falta. Hoje é o dia de compras. Quer incluir na lista?” | Incluir ou adiar. Se a equipe avisar que comprou, combinar a conferência da entrega. |
+| Segunda, 10h | A gerente informa por áudio que recebeu cinco caixas com doze latas a R$ 50,00 por caixa. O Fizzit confere a embalagem e mostra 60 unidades por R$ 250,00. | Conferir o lote e informar a validade por voz ou foto antes de confirmar a entrada. |
+| Terça, 14h | O Fizzit identifica clientes que costumam comprar na semana e simula uma oferta para quem autorizou contato. Mostra a margem prevista e o estoque disponível. | Revisar o público e a oferta, aprovar ou descartar. |
+| Quinta, 9h | “Pelo ritmo de saída, o café dura dois dias. O fornecedor costuma levar três. Quer revisar a reposição?” | Conferir saldo, pedidos em trânsito, preço e prazo antes de aprovar uma compra. |
+| Domingo, 20h | O resumo mostra vendas registradas, faltas, produtos próximos do vencimento e contas a vencer. Se faltarem vendas do balcão, indica a lacuna. | Escolher a prioridade de segunda. Um lembrete de conta não autoriza pagamento. |
+
 ## Onde cabe no plano
 
 | Etapa | Base prevista | O que acrescentar ou avaliar |
@@ -55,13 +131,14 @@ integração com PDV ou controle de receitas por insumo.
 
 ## Trabalho que pode avançar em paralelo
 
-Ordem recomendada para a equipe Codex. Cada ensaio termina em um resultado verificável com
-dados fictícios. Os três primeiros aproveitam a preparação local de catálogo, revisão e reposição.
-Esses exemplos ainda estão em branches separadas. Nenhum formato de ensaio vira contrato por padrão.
+O ensaio local da equipe Codex (`61af086`, em branch separada) já reúne voz, revisão e
+lembretes com dados fictícios. Também permite explorar aprovações, risco por lote e resumo
+semanal. A conversa roda no navegador. A entrega pelo WhatsApp e o uso por uma loja real
+continuam pendentes. A tabela orienta a avaliação de cada parte, sem criar contratos de produção.
 
 | Prioridade | Ensaio independente | Como saber que funciona | Dependência para integrar |
 | --- | --- | --- | --- |
-| 1 | Unir a revisão do cardápio e a agenda de reposição com exemplos de texto e áudio já transcrito | A frase acima exibe três mudanças. Cancelar ou repetir não gera aviso extra. “Comprei” não torna o produto disponível. | Catálogo e carga, transcrição, evento confirmado de falta ou retorno e agendamento. |
+| 1 | Unir a revisão do cardápio e a agenda de reposição com exemplos de texto e áudio | A fala do gerente exibe três mudanças. Cancelar ou repetir não gera aviso extra. “Comprei” não torna o produto disponível. | Catálogo e carga, transcrição, evento confirmado de falta ou retorno e agendamento. |
 | 2 | Central de aprovações no celular, com dados simulados | Exibir uma decisão por vez com loja, origem, diferença, prazo e consequência. Recusar, corrigir ou aprovar. Bloquear revisão antiga e permissão revogada. | Ações tipadas e autorização de cada domínio, consulta de estado e recibo pelo servidor. |
 | 3 | Simular risco por lote e sugestão de compra | Reproduzir a conta abaixo, inclusive com dois lotes, venda parcial, atraso, reserva e compra a caminho. Sinalizar saldo incerto. | Fonte de estoque por local, movimentos, validade, custo, cobertura das vendas e prazo do fornecedor. |
 | 4 | Montar um resumo semanal a partir de fatos fictícios | Repetir a semana sem duplicar vendas. Separar item parado de item esgotado. Cada papel vê apenas sua loja e seus indicadores. | Eventos deduplicados, período local, permissões, política de envio e conectores. |
@@ -137,6 +214,13 @@ revisão jurídica e de segurança, autenticação adicional e reconciliação. 
 
 Manter o monólito modular. A mesma revisão pode aparecer na conversa e na página móvel.
 O estado e as regras de cada decisão permanecem no módulo responsável.
+
+Os conectores trazem os dados das fontes habilitadas. O código reúne apenas os fatos da loja
+que o atendente pode consultar naquele turno. A memória operacional vem de registros com
+origem, versão, horário e responsável, como uma indisponibilidade confirmada ou uma compra
+aguardando entrega. Assim, a próxima conversa pode retomar uma pendência sem depender da
+lembrança do modelo ou expor o histórico de outra loja. Para cada fonte nova, definir quem
+pode atualizar o dado, como detectar desatualização e como resolver divergências.
 
 | Situação na base consultada | Evidência e limite |
 | --- | --- |
