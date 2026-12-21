@@ -30,7 +30,7 @@ def _porta() -> int:
 
 
 @contextmanager
-def motor(executavel: Path, pesos: Path) -> Iterator[Gerar]:
+def motor(executavel: Path, pesos: Path, *, camadas_gpu: int = 99) -> Iterator[Gerar]:
     porta = _porta()
     chave = secrets.token_urlsafe(32)
     # Apenas o processo filho recebe o segredo efêmero. Ele não vai à linha de comando.
@@ -51,7 +51,7 @@ def motor(executavel: Path, pesos: Path) -> Iterator[Gerar]:
         "--ctx-size",
         "4096",
         "--n-gpu-layers",
-        "99",
+        str(camadas_gpu),
     ]
     processo = subprocess.Popen(
         args,
@@ -64,7 +64,7 @@ def motor(executavel: Path, pesos: Path) -> Iterator[Gerar]:
     def requisicao(dados: bytes | None = None) -> bytes:
         if processo.poll() is not None:
             raise OSError("Motor local indisponível.")
-        cliente = HTTPConnection("127.0.0.1", porta, timeout=15 if dados else 1)
+        cliente = HTTPConnection("127.0.0.1", porta, timeout=30 if dados else 1)
         try:
             cliente.request(
                 "POST" if dados else "GET",

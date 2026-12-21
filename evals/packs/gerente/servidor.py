@@ -12,12 +12,17 @@ from pydantic import ValidationError
 
 from contracts.privacidade import redigir_cartoes
 
+from .conversa import Conversa, Fala
+from .fala import Item, interpretar
 from .inferencia import Gerar
 from .livre import Duvida, Indisponivel, interpretar_livre
 from .loja import Ensaio, Pedido
 
 PASTA = Path(__file__).parent
 ARQUIVOS = {
+    "/conversa": (PASTA / "conversa.html", "text/html"),
+    "/conversa.js": (PASTA / "conversa.js", "text/javascript"),
+    "/conversa.css": (PASTA / "conversa.css", "text/css"),
     "/marca.svg": (PASTA / "marca.svg", "image/svg+xml"),
     "/": (PASTA / "index.html", "text/html"),
     "/app.js": (PASTA / "app.js", "text/javascript"),
@@ -66,7 +71,11 @@ def criar_servidor(
     trava = Lock()
     voz = Lock()
     modelo = Lock()
-    sons = {f"/exemplo-{i}.wav": p for i, p in enumerate(exemplos)} if transcrever else {}
+    sons = (
+        {f"/exemplo-{i}{p.suffix.lower()}": p for i, p in enumerate(exemplos)}
+        if transcrever
+        else {}
+    )
 
     def fotografia() -> dict[str, object]:
         return {
@@ -76,18 +85,25 @@ def criar_servidor(
             "livre": bool(gerar and loja.papel == "gerente"),
         }
 
+    def ler(texto: str, itens: tuple[Item, ...]) -> tuple[Item, ...]:
+        if not gerar:
+            return interpretar(texto, itens)
+        if not modelo.acquire(blocking=False):
+            raise Duvida("Há outra fala em análise. Aguarde um instante.")
+        try:
+            return interpretar_livre(texto, itens, gerar)
+        finally:
+            modelo.release()
+
+    conversa = Conversa(loja, trava, ler)
+
     def processar(pedido: Pedido) -> dict[str, object]:
         # O modelo nunca recebe o objeto da loja nem impede outra aba de decidir.
         with trava:
             if not gerar or pedido.acao != "revisar" or pedido.simples or loja.papel != "gerente":
                 return {**loja.executar(pedido), "estado": fotografia()}
             versao, itens = loja.versao, loja.itens
-        if not modelo.acquire(blocking=False):
-            raise Duvida("Há outra fala em análise. Aguarde um instante.")
-        try:
-            novos = interpretar_livre(pedido.texto, itens, gerar)
-        finally:
-            modelo.release()
+        novos = ler(pedido.texto, itens)
         with trava:
             if loja.versao != versao:
                 raise ValueError("O cardápio mudou durante a leitura. Confira e tente novamente.")
@@ -133,16 +149,28 @@ def criar_servidor(
                 with trava:
                     dados = fotografia()
                 self._json(dados)
+            elif self.path == "/conversa/atual":
+                atual = conversa.atual()
+                self._json(
+                    {
+                        "gerente": loja.papel == "gerente",
+                        "voz": bool(transcrever and loja.papel == "gerente"),
+                        "sons": list(sons) if loja.papel == "gerente" else [],
+                        "livre": bool(gerar and loja.papel == "gerente"),
+                        "menu": atual.model_dump(exclude_none=True) if atual else None,
+                    }
+                )
             elif self.path in ARQUIVOS:
                 arquivo, tipo = ARQUIVOS[self.path]
                 self._responder(200, tipo + "; charset=utf-8", arquivo.read_bytes())
             elif self.path in sons:
-                self._responder(200, "audio/wav", sons[self.path].read_bytes())
+                mime = "audio/wav" if self.path.endswith(".wav") else "audio/ogg"
+                self._responder(200, mime, sons[self.path].read_bytes())
             else:
                 self._json({}, 404)
 
         def do_POST(self) -> None:
-            if not self._permitido() or self.path not in ("/acao", "/audio"):
+            if not self._permitido() or self.path not in ("/acao", "/audio", "/conversa"):
                 self._json({}, 403)
                 return
             audio = self.path == "/audio"
@@ -163,6 +191,19 @@ def criar_servidor(
                 self._json({}, 400)
             elif audio:
                 self._audio(corpo)
+            elif self.path == "/conversa":
+                if loja.papel != "gerente":
+                    self._json({}, 403)
+                    return
+                try:
+                    entrada = Fala.model_validate_json(corpo)
+                    resposta = conversa.responder(entrada)
+                except ValidationError:
+                    self._json({"erro": "Confira a mensagem. Use somente dados fictícios."}, 400)
+                except ValueError:
+                    self._json({"erro": "Confira a conversa e tente novamente."}, 409)
+                else:
+                    self._json(resposta.model_dump(exclude_none=True))
             else:
                 try:
                     pedido = Pedido.model_validate_json(corpo)

@@ -94,17 +94,20 @@ class Ensaio:
             "itens": [i.model_dump() for i in itens],
         }
 
+    def avisos_da_proposta(self, p: Proposta) -> list[dict[str, str]]:
+        avisos = self._agenda(self.eventos + p.fatos)
+        alterados = {e.produto for e in p.fatos}
+        return self._exibir([a for a in avisos if a.produto in alterados])
+
     def _proposta(self, p: Proposta) -> dict[str, object]:
         if p.base != self.versao:
             return {"id": p.id, "base": p.base, "origem": p.origem, "antiga": True}
-        avisos = self._agenda(self.eventos + p.fatos)
-        alterados = {e.produto for e in p.fatos}
         return {
             "id": p.id,
             "base": p.base,
             "origem": p.origem,
             "entrada": self._catalogo(p.alteracoes, p.base + 1),
-            "agenda": self._exibir([a for a in avisos if a.produto in alterados]),
+            "agenda": self.avisos_da_proposta(p),
             "fatos": [{"produto": e.produto, "tipo": e.tipo} for e in p.fatos],
             "compra": projetar(p.compra) if p.compra else None,
         }

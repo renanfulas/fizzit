@@ -74,6 +74,47 @@ de texto no fluxo completo com o runtime real, inclusive recusas locais. Esse co
 pequeno não estima acurácia com voz humana. Uma transcrição errada ainda pode parecer
 válida. A pessoa precisa conferir produto, preço e disponibilidade na revisão.
 
+## Conversa da equipe
+
+Acrescente `--conversa` ao comando de abertura acima ou abra `/conversa` na mesma porta.
+O painel e a conversa compartilham a loja fictícia da sessão. Para duas instâncias do
+modelo na mesma máquina, `--camadas-gpu` permite reduzir a memória de vídeo usada pela
+segunda. A transcrição continua na CPU.
+
+1. No clipe, anexe um áudio fictício salvo ou toque no microfone para gravar e de novo
+   para enviar. Também dá para escrever. O comando aceita amostras `--exemplo` em WAV,
+   OGG ou Opus. O teste local usou OGG com Opus mono, formato da
+   [referência de mídia da Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/media).
+   O navegador precisa conseguir decodificar o arquivo. O limite local é 6 MB e 30 segundos.
+2. Diga “O café coado agora vai sair por sete e cinquenta e o suco de laranja acabou”.
+   Confira preço antigo, novo, pausa e lembrete. Recarregar recupera a pergunta ou revisão
+   ativa. A conversa anterior não é gravada em disco.
+3. **Confirmar** aplica a revisão exibida na simulação. **Corrigir** descarta a anterior e
+   pede a nova fala. **Descartar** mantém a loja. Dizer “sim” nunca decide. A pergunta
+   sobre o preço aceita só o valor em outro áudio. A pergunta sobre a torta permite
+   selecionar o tamanho ou responder “a grande” sem repetir o preço.
+4. Deixe a revisão aberta e aprove outra alteração pelo painel. O botão antigo deve ser
+   recusado. Os botões também perdem validade após dez minutos do relógio real. A agenda
+   usa o relógio fictício da loja.
+
+O servidor monta `Texto` e `Escolha` com IDs opacos de `Opcao` do contrato de canal v1.
+Há uma única conversa de gerente por processo. Somente a etapa atual aceita escolhas.
+Os últimos 128 eventos têm deduplicação em memória, sem garantia após reinício. O navegador
+representa o canal e manda a opção escolhida. Não há webhook, autenticação de operador,
+envio real, acesso ao WhatsApp nem conexão com o Chatwoot. Nunca exponha o servidor local.
+
+### O que falta para testar pelo número
+
+O quadro de sincronia da F0 acompanha a liberação do número e da sandbox (P0.2).
+A X0.6 verifica o transporte na instalação autorizada antes de habilitar capacidades.
+A [API do Chatwoot](https://developers.chatwoot.com/api-reference/messages/create-new-message)
+documenta escolhas com `input_select`. Ainda é preciso verificar o caminho de ida e volta
+na caixa de teste, inclusive o retorno do ID da opção, áudio e intervenção humana.
+O ensaio local não declara essas capacidades no conector e não substitui a X0.6.
+A integração exige entrada autenticada e captura de mídia por conta, autorização atual,
+referência assinada para a revisão, confirmação no kernel e resposta pela outbox, com
+reconciliação em caso de resultado desconhecido (ADR-55, ADR-91, ADR-96, ADR-107 e ADR-108).
+
 ## Roteiro de avaliação
 
 1. **Conversa.** Use “A torta pequena foi pra treze e cinquenta e acabou a grande. Me

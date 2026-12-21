@@ -49,7 +49,7 @@
             <button id="gravar" class="microfone" aria-label="Gravar áudio"><svg><use href="#mic"/></svg></button>
             <div><h2 id="acaoVoz">Gravar uma mudança</h2><p id="dica">Fale o nome do produto e o que mudou.</p></div>
             <button class="leve" id="arquivo"><svg><use href="#sobe"/></svg>Áudio</button>
-            <input hidden type="file" id="anexo" accept="audio/*">
+            <input hidden type="file" id="anexo" accept="audio/*,.opus,.ogg">
           </div>
           <div id="amostras" hidden>
             <button id="ouvir" aria-label="Ouvir exemplo"><svg><use href="#play"/></svg></button>
@@ -58,6 +58,7 @@
             <button id="testar" class="leve">Transcrever</button>
           </div>
           <form id="revisar">
+            <a class="ir-conversa" href="/conversa">Testar em conversa</a>
             <label for="frase" id="legenda">Ou escreva aqui</label>
             <textarea id="frase" maxlength="360" rows="3" required placeholder="Ex.: Acabou o café coado.">A torta pequena foi pra treze e cinquenta e acabou a grande. Me lembra de comprar na segunda.</textarea>
             <div class="exemplos"><button type="button" data-frase="0">Preço e falta</button><button type="button" data-frase="1">Novo produto</button><button type="button" data-frase="2">Item crítico</button></div>

@@ -29,7 +29,7 @@ function configurarVoz({voz, sons, livre}, receber, avisar) {
     for (const id of ["gravar","arquivo","enviar","frase","testar","ouvir","tipoExemplo"]) {
       el(id).disabled = ocupado;
     }
-    document.querySelectorAll("[data-frase],nav button,#esclarecer button,#esclarecer input")
+    document.querySelectorAll("[data-frase],nav button,#esclarecer button,#esclarecer input,.opcoes button")
       .forEach(b => b.disabled = ocupado);
   };
   function pronto() {
@@ -102,7 +102,7 @@ function configurarVoz({voz, sons, livre}, receber, avisar) {
   pronto();
   if (!sons.length) return;
   el("amostras").hidden = false;
-  if (livre) el("testar").textContent = "Testar voz";
+  if (livre && !el("testar").hasAttribute("data-conversa")) el("testar").textContent = "Testar voz";
   el("onda").innerHTML = Array.from({length:45},(_,i) =>
     '<i class="barra' + Math.round(Math.abs(Math.sin(i*1.6)*Math.cos(i*.23))*5) + '"></i>').join("");
   const selecionar = () => { exemplo.src = sons[el("tipoExemplo").selectedIndex]; };
