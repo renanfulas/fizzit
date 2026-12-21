@@ -1,0 +1,39 @@
+"""Executa o ensaio local em uma porta livre."""
+
+import argparse
+import contextlib
+import webbrowser
+from pathlib import Path
+
+from .loja import Ensaio
+from .servidor import criar_servidor, reconhecedor
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--modelo", type=Path, help="Pasta local de um modelo faster-whisper")
+    parser.add_argument("--exemplo", action="append", type=Path, default=[], help="WAV fictício")
+    parser.add_argument("--abrir", action="store_true")
+    parser.add_argument("--porta", type=int, default=0)
+    parser.add_argument("--consulta", action="store_true")
+    args = parser.parse_args()
+    loja = Ensaio("equipe" if args.consulta else "gerente")
+    leitor = reconhecedor(args.modelo) if args.modelo and not args.consulta else None
+    if any(
+        p.suffix.lower() != ".wav" or not p.is_file() or p.stat().st_size > 6000000
+        for p in args.exemplo
+    ):
+        parser.error("Use apenas exemplos WAV fictícios de até 6 MB.")
+    with criar_servidor(
+        loja, porta=args.porta, transcrever=leitor, exemplos=tuple(args.exemplo)
+    ) as servidor:
+        url = f"http://127.0.0.1:{servidor.server_port}/"
+        print(url, flush=True)
+        if args.abrir:
+            webbrowser.open(url)
+        with contextlib.suppress(KeyboardInterrupt):
+            servidor.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
