@@ -551,7 +551,7 @@ Regras:
 
 Formato de saída: teste do kit, instruções de consumo e bloco de passagem; sem rede e sem dados privados.
 ```
-### `testador_contratos` · X0.3g · Credenciais Digest em repr no cassete
+### `testador_contratos` · X0.3g · Credenciais Digest em repr e texto com aspas soltas
 
 ```text
 Papel: agente testador de contratos da equipe Codex.
