@@ -377,15 +377,20 @@ def test_digest_propriedade_nenhum_segredo_sobrevive_depois_do_primeiro_parametr
     for _ in range(1500):
         itens = []
         segredos = []
+        solto = sorteio.choice(["", '"', "'", "]", 'x"', '" ', "[ '", "[", "x'"])
+        # Aspa dentro de um nome, com aspa solta antes do cabeçalho, é ambígua com o delimitador de
+        # verdade (limite documentado no README); os outros caracteres estranhos seguem.
+        proibidos = "\"'" if any(c in solto for c in "\"'") else ""
+        alfabeto = "".join(c for c in estranhos if c not in proibidos)
         for numero in range(sorteio.randint(1, 6)):
-            nome = "".join(sorteio.choices(estranhos, k=sorteio.randint(1, 70))).strip()
+            nome = "".join(sorteio.choices(alfabeto, k=sorteio.randint(1, 70))).strip()
             segredo = f"SEGREDOFIC{numero}X" + "".join(sorteio.choices(string.ascii_letters, k=6))
             segredos.append(segredo)
             forma = sorteio.choice(["{n}={s}", '{n}="{s}"', "{n}='{s}'", '{n}="{s}{b}{b}"'])
             itens.append(forma.format(n=nome, s=segredo, b=B))
         separador = sorteio.choice([", ", ",", " , ", ",\n ", "; ", " "])
         cabecalho = sorteio.choice(CABECALHOS)
-        texto = f"{cabecalho}: Digest nonce=abc{separador}" + separador.join(itens)
+        texto = f"{solto}{cabecalho}: Digest nonce=abc{separador}" + separador.join(itens)
         saneado = sanear_texto(texto).texto
         # O primeiro segredo só precisa sair se o item vem depois de uma vírgula; o separador
         # `" "` ou `"; "` já ensina que a lista terminou ou que falhou, e a falha leva o resto.
@@ -394,3 +399,68 @@ def test_digest_propriedade_nenhum_segredo_sobrevive_depois_do_primeiro_parametr
                 assert segredo not in saneado, texto
         else:
             assert "nonce=abc" in saneado or SEGREDO in saneado
+
+
+Q = chr(34)
+S3 = "TERCEIRO" + "-VALOR"
+LISTA_COM_ASPAS = f'username="{S1}", nonce="{S2}", response="{S3}"'
+LISTA_COM_ASPA_SIMPLES = f"username='{S1}', nonce='{S2}', response='{S3}'"
+PREFIXOS_SOLTOS = [
+    Q, "'", f"x{Q}", f"{Q} ", "' ", "y'", f"[{Q}", "[", f"{B}{Q}", f"x{B}{Q}", f"{B}{Q} ",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("cabecalho", CABECALHOS)
+@pytest.mark.parametrize("prefixo", PREFIXOS_SOLTOS)
+@pytest.mark.parametrize("lista", [LISTA_COM_ASPAS, LISTA_COM_ASPA_SIMPLES])
+def test_digest_com_aspa_solta_antes_do_cabecalho_falha_fechada(
+    cabecalho: str, prefixo: str, lista: str
+) -> None:
+    cru = f"{prefixo}{cabecalho}: Digest {lista}"
+    envolvidos = [cru, f"{cru}\nHost: localhost", f"{{'h': {Q}{cru}{Q}}}", f"{{{Q}m{Q}: {Q}{cru}"]
+    for texto in envolvidos:
+        saneado = sanear_texto(texto).texto
+        for segredo in (S1, S2, S3):
+            assert segredo not in saneado, texto
+        assert sanear_texto(saneado).texto == saneado
+
+
+def test_digest_o_caso_da_revisao_com_aspa_solta() -> None:
+    texto = f'"Authorization: Digest {LISTA_COM_ASPAS}'
+
+    assert sanear_texto(texto).texto == f'"Authorization: Digest {SEGREDO}'
+
+
+@pytest.mark.parametrize("cabecalho", CABECALHOS)
+def test_digest_aspa_solta_em_json_com_aspa_impar_escapada(cabecalho: str) -> None:
+    interno = f"{B}{Q}{cabecalho}: Digest username={B}{Q}{S1}{B}{Q}, nonce={B}{Q}{S2}{B}{Q}"
+    for texto in (f"{{{Q}m{Q}:{Q}{interno}", f"{{{Q}m{Q}:{Q}{interno}{Q}}}"):
+        saneado = sanear_texto(texto).texto
+        assert S1 not in saneado
+        assert S2 not in saneado
+
+
+@pytest.mark.parametrize("cabecalho", CABECALHOS)
+def test_digest_delimitador_de_fora_valido_continua_preservado(cabecalho: str) -> None:
+    lista = f"username={Q}{S1}{Q}, nonce={Q}{S2}{Q}"
+    casos = {
+        f"{{'h': '{cabecalho}: Digest {lista}', 'pedido': 9}}": (
+            f"{{'h': '{cabecalho}: Digest {SEGREDO}', 'pedido': 9}}"
+        ),
+        f"curl -H '{cabecalho}: Digest {lista}' http://localhost/x": (
+            f"curl -H '{cabecalho}: Digest {SEGREDO}' http://localhost/x"
+        ),
+        f"[{Q}{cabecalho}: Digest {lista}{Q}]": f"[{Q}{cabecalho}: Digest {SEGREDO}{Q}]",
+        f"({Q}{cabecalho}: Digest {lista}{Q})": f"({Q}{cabecalho}: Digest {SEGREDO}{Q})",
+        f"{Q}{cabecalho}: Digest {lista}{Q}": f"{Q}{cabecalho}: Digest {SEGREDO}{Q}",
+    }
+    for texto, esperado in casos.items():
+        assert sanear_texto(texto).texto == esperado
+
+
+def test_digest_aspa_solta_e_linear() -> None:
+    for prefixo in (Q, f"x{Q}", "'"):
+        texto = f"{prefixo}Authorization: Digest " + 'a="x", ' * 60_000
+        inicio = time.perf_counter()
+        sanear_texto(texto)
+        assert time.perf_counter() - inicio < 2 * ORCAMENTO_SEGUNDOS

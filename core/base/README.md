@@ -147,6 +147,11 @@ Ordem de cada rodada: (1) normalização, uma vez; (2) cartão que as outras reg
   linear (`_ScannerDigest`) delimita a lista e falha fechado: item que não se delimita com
   certeza (nome fora de `token`, `;` ou letra colada ao fecho, aspa sem fecho) leva o resto do
   valor do cabeçalho, até a quebra de linha sem dobra ou a aspa de fora do repr, JSON ou curl;
+  a aspa de fora só vale como fecho se vier logo depois fim do texto, espaço, tab, `}` `]` `)` `:`
+  `;` `<` `>` `|` `&`, ou vírgula seguida de chave de repr/JSON (aspa, barras e aspa, fecho); aspa
+  solta antes do nome (`"Authorization: Digest username="x", ...`) não prova delimitador, e a lista
+  segue inteira. Limite: com aspa solta antes do cabeçalho, aspa dentro de nome de parâmetro, ou
+  valor vazio (`a=`) seguido de aspa e espaço, ainda pode ser lida como fecho e deixar a cauda;
   qualquer outro
   esquema (`Token`, `Bot`, `ApiKey`) sai junto com a credencial (duas palavras). Valor entre aspas
   aceita aspa escapada (`senha="ab\"cd"`) e JSON escapado uma ou mais vezes; a senha de URL pode

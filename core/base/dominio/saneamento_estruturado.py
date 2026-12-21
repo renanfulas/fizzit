@@ -172,7 +172,9 @@ _CHAVE_E_VALOR = (
 # - itens se separam por vírgulas (repetidas ou iniciais), com dobra de linha (quebra seguida de
 #   espaço ou tab); espaço sem vírgula, quebra sem dobra e o delimitador de fora encerram a lista;
 # - delimitador de fora: a aspa (com suas barras) que vem antes do nome do cabeçalho em repr, JSON
-#   e curl (`'Authorization: Digest ...'`); ele encerra a lista e o resto do valor da falha;
+#   e curl (`'Authorization: Digest ...'`); ele encerra a lista e o resto do valor da falha, mas só
+#   se vier fim do texto, espaço, tab ou `, } ] ) :` logo depois; aspa solta (`"Authorization:
+#   Digest username="x"...`) não prova delimitador, e então o valor segue o parse normal;
 # - primeiro item sem `=` é a credencial solta (`Digest <token>`): só o token sai.
 _TCHAR = frozenset(string.ascii_letters + string.digits + "!#$%&'*+-.^_`|~")
 _ESPACOS = " \t"
@@ -180,6 +182,9 @@ _QUEBRAS = "\r\n"
 _CONTINUACAO = " \t,"  # dobra de linha; a vírgula no começo da linha seguinte também continua
 _NOME_DE_CABECALHO = frozenset(string.ascii_letters + string.digits + "_-")
 _LIMITE_PREFIXO_DO_CABECALHO = 32
+_DEPOIS_DO_DELIMITADOR = frozenset(" \t}]):;<>|&\r\n")
+_DEPOIS_DE_FECHO = frozenset(" \t,)]}:;\r\n")
+_COMECO_DE_CHAVE = frozenset("\"'")
 
 
 class _ScannerDigest:
@@ -210,7 +215,35 @@ class _ScannerDigest:
         if not self.aspa_de_fora or p >= self.tamanho:
             return False
         r = self._barras(p)
-        return r == self.barras_de_fora and self.texto[p + r : p + r + 1] == self.aspa_de_fora
+        if r != self.barras_de_fora or self.texto[p + r : p + r + 1] != self.aspa_de_fora:
+            return False
+        # Falha fechada: aspa solta antes do nome não prova delimitador. Só vale como fecho se o
+        # que vem depois é fim de estrutura inequívoco; senão era a abertura ou o fecho de valor.
+        q = p + r + 1
+        while q < self.tamanho and self.texto[q] in _ESPACOS:
+            q += 1
+        if q >= self.tamanho:
+            return True
+        if self.texto[q] != ",":
+            return q > p + r + 1 or self.texto[q] in _DEPOIS_DO_DELIMITADOR
+        # Vírgula: em repr e JSON a próxima chave começa por aspa, `{`, `[` ou barras e aspa, ou a
+        # estrutura se fecha; item de lista (`nome=valor`) depois da vírgula mostra que a aspa era
+        # de um valor da lista, não de fora.
+        q += 1
+        while q < self.tamanho and self.texto[q] in " \t\r\n":
+            q += 1
+        if q >= self.tamanho or self.texto[q] in _COMECO_DE_CHAVE:
+            return True
+        c = self.texto[q]
+        if c == "\\":
+            barras = self._barras(q)
+            return self.texto[q + barras : q + barras + 1] in ('"', "'")
+        seguinte = self.texto[q + 1 : q + 2]
+        if c in ")}]":
+            return seguinte == "" or seguinte in _DEPOIS_DE_FECHO
+        if c in "{[":  # abre estrutura: o que vem é aspa, barra ou outro fecho
+            return seguinte == "" or seguinte in "\"'\\}]"
+        return False
 
     def _fim_de_linha(self, p: int) -> bool:
         return p >= self.tamanho or self.texto[p] in _QUEBRAS
@@ -318,7 +351,7 @@ class _ScannerDigest:
             if self._fim_de_linha(p) or self._fecha_por_fora(p):
                 return inicio if fim_valido is None else fim_valido
             comeco = p
-            while p < self.tamanho and texto[p] in _TCHAR and not self._fecha_por_fora(p):
+            while p < self.tamanho and texto[p] in _TCHAR:  # aspa no meio do nome não é fecho
                 p += 1
             nome_fim = p
             if nome_fim == comeco:
