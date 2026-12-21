@@ -84,6 +84,11 @@ O saneador decodifica até três camadas externas de strings JSON antes de procu
 autorização. Se o conteúdo mudar, recompõe cada camada com as aspas escapadas. Listas e objetos
 JSON continuam em JSON. O excesso de camadas ou de profundidade resulta em redação.
 
+O mesmo limite vale quando uma string JSON aparece dentro de prosa, com texto antes ou depois.
+O conteúdo interno é saneado e recomposto; uma cauda incompleta após uma autorização já redigida
+não restaura a credencial nem no texto, nem no cassete nem no replay. Strings públicas contam entre
+os 256 candidatos; acima desse teto, o valor inteiro é redigido. Prosa pública dentro do limite fica intacta.
+
 Se a leitura de literais parar por abertura incompleta, fechamento incompatível ou excesso de
 candidatos após um par de autorização, o campo inteiro vira `<redigido>`. Isso evita que uma
 cauda malformada faça reaparecer no arquivo ou no replay uma credencial já removida.

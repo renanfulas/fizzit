@@ -1408,7 +1408,7 @@ def _sanitizar_json_embutido(texto: str, *, profundidade: int = 0) -> str:
     try:
         documento = json.loads(texto)
     except json.JSONDecodeError:
-        return _sanitizar_json_com_prefixo(texto)
+        return _sanitizar_json_com_prefixo(texto, profundidade=profundidade)
     except (TypeError, ValueError, RecursionError):
         return "<redigido>"
     if isinstance(documento, (dict, list)):
@@ -1423,14 +1423,37 @@ def _sanitizar_json_embutido(texto: str, *, profundidade: int = 0) -> str:
     return texto
 
 
-def _sanitizar_json_com_prefixo(texto: str) -> str:
-    """Sanitiza todos os objetos/arrays JSON encontrados no texto, com orçamento fixo."""
+def _proxima_aspa_json_nao_escapada(texto: str, cursor: int) -> int:
+    """Encontra a próxima aspa JSON sem reler trechos inteiros do texto."""
+    inicio = texto.find('"', cursor)
+    while inicio >= 0:
+        barras = 0
+        anterior = inicio - 1
+        while anterior >= 0 and texto[anterior] == "\\":
+            barras += 1
+            anterior -= 1
+        if barras % 2 == 0:
+            return inicio
+        inicio = texto.find('"', inicio + 1)
+    return -1
+
+
+def _sanitizar_json_com_prefixo(texto: str, *, profundidade: int = 0) -> str:
+    """Sanitiza valores JSON embutidos, inclusive strings serializadas, com orçamento fixo."""
     decodificador = json.JSONDecoder()
     cursor = 0
     tentativas = 0
     partes: list[str] = []
     while True:
-        candidatos = [pos for pos in (texto.find("{", cursor), texto.find("[", cursor)) if pos >= 0]
+        candidatos = [
+            pos
+            for pos in (
+                texto.find("{", cursor),
+                texto.find("[", cursor),
+                _proxima_aspa_json_nao_escapada(texto, cursor),
+            )
+            if pos >= 0
+        ]
         if not candidatos:
             partes.append(texto[cursor:])
             return "".join(partes)
@@ -1448,8 +1471,31 @@ def _sanitizar_json_com_prefixo(texto: str) -> str:
             continue
         except (TypeError, ValueError, RecursionError):
             return "<redigido>"
+        if isinstance(documento, str):
+            if profundidade >= 3:
+                if (
+                    _tem_chave_autorizacao_repr(documento)
+                    or _CABECALHO_AUTORIZACAO.search(documento)
+                    or _PORTADOR.search(documento)
+                ):
+                    return "<redigido>"
+                cursor = fim
+                continue
+            interior = _sanitizar_texto(
+                documento,
+                texto_livre=True,
+                camadas_json=profundidade + 1,
+            )
+            if interior != documento:
+                partes.extend(
+                    (texto[cursor:inicio], json.dumps(interior, ensure_ascii=False))
+                )
+            else:
+                partes.append(texto[cursor:fim])
+            cursor = fim
+            continue
         if not isinstance(documento, (dict, list)):
-            cursor = inicio + 1
+            cursor = fim
             continue
         try:
             seguro = json.dumps(sanitizar(documento), ensure_ascii=False)

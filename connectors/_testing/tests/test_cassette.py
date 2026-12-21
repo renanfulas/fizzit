@@ -1663,6 +1663,105 @@ def test_par_em_json_serializado_preserva_camadas_sem_credencial(
     assert resultado == [nome, "<redigido>"]
 
 
+@pytest.mark.parametrize("cauda", ["", " ["], ids=["completo", "cauda-incompleta"])
+@pytest.mark.parametrize(
+    "cabecalho", ["Authorization", "Proxy-Authorization"]
+)
+def test_json_serializado_embutido_em_prosa_redige_antes_de_gravar(
+    cabecalho: str, cauda: str, tmp_path: Path
+) -> None:
+    segredo = "opaco-ficticio-embutido"
+    interior = json.dumps([cabecalho, f"Digest opaque={segredo}"])
+    texto = "diagnostico: " + json.dumps(interior) + cauda
+    publico = 'diagnostico: "texto publico"'
+
+    seguro = sanitizar(texto)
+    assert segredo not in seguro
+    assert sanitizar(seguro) == seguro
+    assert sanitizar(publico) == publico
+
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="json-embutido",
+        metodo="GET",
+        url="https://example.com/events",
+        corpo_requisicao=None,
+        status=200,
+        cabecalhos={},
+        corpo_resposta={"diagnostico": texto},
+    )
+    objetos_armazenados = json.dumps(
+        [asdict(item) for item in cassete._respostas], ensure_ascii=False
+    )
+    assert segredo not in objetos_armazenados
+
+    caminho = tmp_path / "json-embutido.json"
+    cassete.salvar(caminho)
+    assert segredo not in caminho.read_text(encoding="utf-8")
+    resposta = CasseteHTTP.abrir(caminho).reproduzir(
+        contexto="json-embutido", metodo="GET", url="https://example.com/events"
+    )
+    replay = resposta.corpo_resposta["diagnostico"]
+    assert replay == seguro
+    serializado = replay.removeprefix("diagnostico: ").removesuffix(cauda)
+    assert json.loads(json.loads(serializado)) == [cabecalho, "<redigido>"]
+
+
+def test_json_serializado_embutido_acima_do_limite_falha_fechado() -> None:
+    segredo = "opaco-ficticio-quarta-camada"
+    texto = json.dumps(["Authorization", f"Digest opaque={segredo}"])
+    for _ in range(4):
+        texto = json.dumps(texto)
+
+    seguro = sanitizar("diagnostico: " + texto)
+
+    assert segredo not in seguro
+    assert "<redigido>" in seguro
+    assert sanitizar(seguro) == seguro
+
+
+def test_json_embutido_com_strings_adjacentes_tem_custo_linear() -> None:
+    segredo = "opaco-ficticio-apos-strings"
+    interior = json.dumps(["Authorization", f"Digest opaque={segredo}"])
+    texto = "diagnostico: " + " ".join(
+        json.dumps(f"linha-publica-{indice}") for indice in range(200)
+    ) + " " + json.dumps(interior)
+    inicio = time.perf_counter()
+
+    seguro = sanitizar(texto)
+
+    assert segredo not in seguro
+    assert "linha-publica-0" in seguro
+    assert time.perf_counter() - inicio < 3
+
+
+@pytest.mark.parametrize(
+    "quantidade,redige",
+    [(256, False), (257, True)],
+    ids=["limite-permitido", "acima-do-limite"],
+)
+def test_json_embutido_publico_respeita_limite_de_candidatos(
+    quantidade: int, redige: bool
+) -> None:
+    texto = "diagnostico: " + " ".join(
+        json.dumps(f"linha-publica-{indice}") for indice in range(quantidade)
+    )
+
+    resultado = sanitizar(texto)
+
+    assert resultado == ("<redigido>" if redige else texto)
+
+
+def test_prosa_com_muitas_aspas_json_escapadas_tem_custo_linear() -> None:
+    texto = 'diagnostico: ' + ((chr(92) + '"') * 60_000) + "fim"
+    inicio = time.perf_counter()
+
+    seguro = sanitizar(texto)
+
+    assert seguro == texto
+    assert time.perf_counter() - inicio < 3
+
+
 def test_json_com_pares_respeita_limite_das_camadas_de_string() -> None:
     documento = {"ok": True, "pares": [["Authorization", "Digest opaque=opaco-ficticio"]]}
     texto = json.dumps(documento)

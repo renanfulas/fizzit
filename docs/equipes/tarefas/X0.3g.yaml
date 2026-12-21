@@ -44,6 +44,12 @@ aceite:
   - >-
     Pares de autorização em JSON simples, duplo e triplo mantêm as camadas de serialização
     sem expor a credencial no texto, no arquivo ou no replay
+  - >-
+    String JSON serializada dentro de prosa, com prefixo ou cauda incompleta, não mantém credenciais
+    no texto, no objeto do cassete, no arquivo nem no replay; prosa pública permanece intacta
+  - >-
+    256 strings JSON públicas embutidas permanecem intactas; a 257ª excede o orçamento e redige o
+    campo inteiro
   - Entradas de 200 mil e 400 mil caracteres falham fechado em menos de três segundos
   - >-
     Texto abaixo de 200 mil caracteres com muitas aspas escapadas mantém custo linear e termina
