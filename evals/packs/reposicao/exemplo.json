@@ -1,0 +1,17 @@
+[
+  {
+    "tenant_id": "empresa-aaaa",
+    "loja_id": "norte",
+    "fuso": "America/Sao_Paulo",
+    "dia_compra": 0,
+    "hora_compra": "08:00",
+    "criticos": ["G"],
+    "eventos": [
+      {"produto": "P", "falta": "p1", "tipo": "esgotou", "em": "2026-12-18T14:00:00-03:00"},
+      {"produto": "G", "falta": "g1", "tipo": "esgotou", "em": "2026-12-18T14:00:00-03:00"},
+      {"produto": "G", "falta": "g1", "tipo": "comprou", "em": "2026-12-18T15:00:00-03:00"},
+      {"produto": "G", "falta": "g1", "tipo": "avisou_entrega", "em": "2026-12-19T15:00:00-03:00"},
+      {"produto": "P", "falta": "p1", "tipo": "voltou", "em": "2026-12-20T10:00:00-03:00"}
+    ]
+  }
+]
