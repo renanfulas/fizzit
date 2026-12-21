@@ -635,3 +635,110 @@ def test_digest_espaco_serializado_e_linear() -> None:
             tempos.append(melhor)
         razoes.append(tempos[1] / max(tempos[0], 1e-6))
     assert max(razoes) < 20, razoes
+
+
+# --- espaço entre o cabeçalho e o esquema; custo na mesma linha (2ª re-revisão do PR #171) ------
+
+_ENTRE_NOME_E_ESQUEMA = [
+    ":\t",
+    ": \t",
+    ":\t ",
+    "\t:",
+    ":\r\n ",
+    ":\r\n\t",
+    ": \r\n ",
+    "=\t",
+    ":\t\t\t\t ",
+    "\t",
+    " \t",
+    "\r\n ",
+]
+
+
+@pytest.mark.parametrize("cabecalho", CABECALHOS)
+@pytest.mark.parametrize("entre", _ENTRE_NOME_E_ESQUEMA)
+def test_digest_com_espaco_de_controle_entre_o_nome_e_o_esquema(cabecalho: str, entre: str) -> None:
+    import json
+
+    cru = f"{cabecalho}{entre}Digest {_PARAMS}"
+    for texto in [cru, repr(cru), repr(repr(cru)), json.dumps(cru), json.dumps(json.dumps(cru))]:
+        saneado = sanear_texto(texto).texto
+        _nada_sobrevive(saneado)
+        assert sanear_texto(saneado).texto == saneado
+
+
+@pytest.mark.parametrize("cabecalho", CABECALHOS)
+@pytest.mark.parametrize(
+    "espaco", ["\\u0009", "\\u000b", "\\u00a0", "\\u000A\\u0020", "\\x0b", "\\xa0", "\x0b", "\x0c"]
+)
+def test_digest_com_espaco_escrito_de_outra_forma_depois_do_esquema(
+    cabecalho: str, espaco: str
+) -> None:
+    import json
+
+    cru = f"{cabecalho}: Digest{espaco}{_PARAMS}"
+    for texto in [cru, repr(cru), json.dumps({"h": cru}), json.dumps(json.dumps(cru))]:
+        _nada_sobrevive(sanear_texto(texto).texto)
+    escapado = json.dumps(f"{cabecalho}: Digest {_PARAMS}").replace("Digest ", f"Digest{espaco}")
+    _nada_sobrevive(sanear_texto(escapado).texto)
+
+
+def test_digest_depois_do_nome_so_com_espaco_comum_e_sem_dois_pontos_e_prosa() -> None:
+    assert sanear_texto("Authorization Digest e o esquema do servidor").texto == (
+        "Authorization Digest e o esquema do servidor"
+    )
+
+
+def test_digest_com_espaco_de_controle_preserva_o_que_vem_depois() -> None:
+    cru = f"Authorization:\t Digest {_PARAMS}"
+    saneado = sanear_texto(repr({"h": cru, "ok": "preservado"})).texto
+    _nada_sobrevive(saneado)
+    assert "preservado" in saneado
+
+
+def test_digest_ja_mascarado_depois_de_espaco_de_controle_nao_se_refaz() -> None:
+    for texto in ("Authorization\tDigest [segredo]", "Authorization:\\tDigest\\t[segredo]"):
+        resultado = sanear_texto(texto)
+        assert resultado.texto == texto
+        assert resultado.total == 0
+
+
+def test_digest_espaco_entre_o_nome_e_o_esquema_e_linear() -> None:
+    razoes = []
+    for entre in ("\\t", "\\r\\n ", ":\\t" * 3):
+        tempos = []
+        for n in (2_000, 16_000):
+            texto = "Authorization" + entre * n + "Digest username=u"
+            melhor = float("inf")
+            for _ in range(3):
+                inicio = time.perf_counter()
+                sanear_texto(texto)
+                melhor = min(melhor, time.perf_counter() - inicio)
+            tempos.append(melhor)
+        razoes.append(tempos[1] / max(tempos[0], 1e-6))
+    assert max(razoes) < 20, razoes
+
+
+@pytest.mark.parametrize(
+    "unidade",
+    [
+        "'Authorization: Digest a=b' ",
+        '"Authorization: Digest a=b" ',
+        "'Authorization: Digest a=b', ",
+        "x 'Proxy-Authorization:\tDigest a=b' ",
+    ],
+)
+def test_digest_repetido_na_mesma_linha_cresce_na_proporcao_do_tamanho(unidade: str) -> None:
+    """Dobrar o texto não pode quadruplicar o custo (era 4x por dobra no 630fd88)."""
+    tempos = []
+    for n in (1_000, 4_000):
+        texto = unidade * n
+        melhor = float("inf")
+        for _ in range(3):
+            inicio = time.perf_counter()
+            sanear_texto(texto)
+            melhor = min(melhor, time.perf_counter() - inicio)
+        tempos.append(melhor)
+    # Linear: razão perto de 4 (quatro vezes o texto); quadrático daria perto de 16.
+    assert tempos[1] / max(tempos[0], 1e-6) < 9, tempos
+    assert tempos[1] < 2 * ORCAMENTO_SEGUNDOS

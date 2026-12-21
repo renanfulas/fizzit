@@ -136,8 +136,21 @@ _FORNECEDOR = (
 )
 _PORTADOR = r"(?<![A-Za-z0-9])(?ai:bearer)[ \t]++(?P<portador>[A-Za-z0-9\-._~+/]{16,}+=*+)"
 _ESQUEMAS = r"(?ai:bearer|basic|digest)"
+# Espaço em volta de `Digest`: espaço, tab, VT, FF, NBSP e o mesmo escrito como texto (`\t`, `\n`,
+# `\r` de repr e JSON; `\x0b`, `\u00a0` etc.; uma ou mais barras); dobras com recuo repetidas
+# (obs-fold) e `\r` solto como quebra; uma quebra final sem recuo ainda vale (falha fechada), duas
+# seguidas sem recuo encerram o cabeçalho. Tudo com repetição possessiva: custo linear.
+_QUEBRA_DIGEST = r"(?:\r\n|\r|\n)"
+_ESCRITO_DIGEST = r"\\++(?:[tnrfv]|(?i:x(?:09|0[a-d]|20|a0)|u00(?:09|0[a-d]|20|a0)))"
+_ESCRITO = re.compile(_ESCRITO_DIGEST)
+_ESPACO_DIGEST = rf"(?:[ \t\x0b\x0c\xa0]|{_ESCRITO_DIGEST})"
+_ESPACO_OU_DOBRA = rf"(?:{_ESPACO_DIGEST}|{_QUEBRA_DIGEST}[ \t])"
+_DOBRAS_DIGEST = rf"(?:{_QUEBRA_DIGEST}{_ESPACO_DIGEST}++)*+(?:{_QUEBRA_DIGEST}{_ESPACO_DIGEST}*+)?"
 # Valor já mascarado, com ou sem esquema e aspas (escapadas ou não): a segunda passada não o refaz.
-_JA_MASCARADO = rf"(?!(?:{_ESQUEMAS}[ \t\r\n]++)?\\*+[\"']?\[segredo\](?![\w\-]))"
+_JA_MASCARADO = (
+    rf"(?!{_ESPACO_OU_DOBRA}*+(?:{_ESQUEMAS}(?:{_ESPACO_DIGEST}|{_QUEBRA_DIGEST})++)?"
+    r"\\*+[\"']?\[segredo\](?![\w\-]))"
+)
 
 
 # Valor entre aspas: abre com `\*"` (as barras são as de um JSON dentro de string, uma ou mais
@@ -282,11 +295,11 @@ class _ScannerDigest:
         return p >= self.tamanho or self.texto[p] in _QUEBRAS
 
     def _espaco_escapado(self, p: int) -> int:
-        """Tamanho de `\\t`, `\\n` ou `\\r` escritos como texto (repr, JSON) em `p`; 0 se não há."""
+        """Tamanho do espaço escrito como texto (`\\t`, `\\x0b`, `\\u00a0`...) em `p`."""
         if p >= self.tamanho or self.texto[p] != "\\":
             return 0
-        r = self._barras(p)
-        return r + 1 if self.texto[p + r : p + r + 1] in ("t", "n", "r") else 0
+        achado = _ESCRITO.match(self.texto, p)
+        return achado.end() - p if achado else 0
 
     def _pular_espacos(self, p: int) -> int:
         """Pula espaço, tab, o mesmo escapado como texto e dobra de linha."""
@@ -475,19 +488,21 @@ class _ScannerDigest:
                 p = self._pular_espacos(p + 1)
 
 
-# Depois de `Digest`: espaço, tab ou o mesmo texto escapado (`\\t`, `\\n`, `\\r`, de repr e JSON,
-# com uma ou mais barras); dobras com recuo repetidas (obs-fold), `\r` solto como quebra; uma
-# quebra final sem recuo ainda vale (falha fechada), duas seguidas sem recuo encerram o cabeçalho.
-_QUEBRA_DIGEST = r"(?:\r\n|\r|\n)"
-_ESPACO_DIGEST = r"(?:[ \t]|\\+[tnr])"
-_DOBRAS_DIGEST = rf"(?:{_QUEBRA_DIGEST}{_ESPACO_DIGEST}++)*+(?:{_QUEBRA_DIGEST}{_ESPACO_DIGEST}*+)?"
+# Entre o nome do cabeçalho e o esquema: `:` ou `=` com espaço (também escrito como texto ou
+# dobrado) antes e depois; sem `:` nem `=`, só se houver tab, quebra ou o escrito
+# (`Authorization\tDigest`), nunca só espaço comum (prosa: "Authorization Digest é...").
+_SEPARADOR_DA_AUTORIZACAO = (
+    r"(?:\\*+[\"']|\\++(?![tnr]))?"
+    rf"(?:{_ESPACO_OU_DOBRA}{{0,3}}+[:=][ \t]{{0,3}}+"
+    rf"|(?=[ ]*+(?:\t|{_QUEBRA_DIGEST}|{_ESCRITO_DIGEST})(?:{_ESPACO_OU_DOBRA}*+)(?ai:digest)))"
+)
 
 # `Authorization` leva esquema qualquer (`Token`, `Bot`, `ApiKey`): fora `Bearer`, `Basic` e
 # `Digest`, o esquema e a credencial saem juntos, até o fim do valor do cabeçalho (duas palavras).
 _AUTORIZACAO = (
-    rf"(?ai:authorization)(?:[_\-][\w\-]{{0,16}}+)?{_SEPARADOR_DE_PAR}{_JA_MASCARADO}"
+    rf"(?ai:authorization)(?:[_\-][\w\-]{{0,16}}+)?{_SEPARADOR_DA_AUTORIZACAO}{_JA_MASCARADO}"
     rf"(?:{_valor_entre_aspas('_a')}"
-    rf"|(?ai:digest)(?=[ \t\r\n]|\\+[tnr]){_ESPACO_DIGEST}*+{_DOBRAS_DIGEST}"
+    rf"|{_ESPACO_OU_DOBRA}*+(?ai:digest)(?={_ESPACO_DIGEST}|[\r\n]){_ESPACO_DIGEST}*+{_DOBRAS_DIGEST}"
     r"(?P<inicio_digest>)(?=[^\s])"
     rf"|{_ESQUEMAS}[ \t]++(?P<valor_esquema>{_VALOR_SEM_ASPAS})"
     rf"|(?P<valor_generico>{_VALOR_SEM_ASPAS}(?:[ \t]++{_VALOR_SEM_ASPAS})?))"

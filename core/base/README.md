@@ -115,7 +115,8 @@ e a ADR-106 não manda ligá-lo antes de haver um ponto assim.
 | `CARTAO` | `[cartao]` | `achar_cartoes` do contrato (ADR-95) no que as regras numéricas não uniriam ou cortariam, por exemplo grupos separados por preenchimento hangul; cartão comum segue como `[numero]` ou `[telefone]` |
 
 Ordem de cada rodada: (1) normalização, uma vez; (2) cartão que as outras regras cortariam,
-(3) segredo, URL e IP v4 (`dominio/saneamento_estruturado.py`, passadas lineares sem retrocesso),
+(3) segredo, URL e IP v4 (`dominio/saneamento_estruturado.py`, passadas lineares sem retrocesso, também com milhares de
+`Authorization: Digest` na mesma linha: o fim da linha e o último `=` dela se medem uma vez),
 (4) as regras numéricas e de e-mail, (5) IP v6.
 
 - **Cartão primeiro (2):** `achar_cartoes` do contrato, só nos trechos com 13 dígitos ou mais. Cartão
@@ -145,8 +146,12 @@ Ordem de cada rodada: (1) normalização, uma vez; (2) cartão que as outras reg
   é o `token` completo do RFC 7230, sem teto de tamanho; a lista tolera `username*=UTF-8''...`,
   espaço em qualquer número, vírgula repetida e cabeçalho dobrado em várias linhas (também com
   espaço ou tab antes da dobra: `Digest \r\n username=...`, dobras seguidas e `\r` solto; duas
-  quebras sem recuo encerram o cabeçalho). Depois de `Digest` e entre parâmetros, tab e quebra
-  escritos como texto (`\t`, `\n`, `\r\n` de repr e `json.dumps`, também duplo) valem como espaço. Um scanner
+  quebras sem recuo encerram o cabeçalho). Depois de `Digest`, entre parâmetros e entre o nome do cabeçalho e o
+  esquema, tab, quebra, VT, FF e NBSP, crus ou escritos como texto (`\t`, `\n`, `\r\n`, `\x0b`,
+  `\u0009`, `\u00a0` de repr e `json.dumps`, também duplo), valem como espaço; o nome também aceita
+  dobra de linha antes do esquema (`Authorization:\r\n Digest`) e, sem `:` nem `=`, só com tab,
+  quebra ou o escrito (`Authorization\tDigest`), nunca só espaço comum (prosa). Limite: depois de
+  vírgula, quebra sem recuo encerra o cabeçalho (`username="u",\nnonce="n"` deixa o `nonce`). Um scanner
   linear (`_ScannerDigest`) delimita a lista e falha fechado: item que não se delimita com
   certeza (nome fora de `token`, `;` ou letra colada ao fecho, aspa sem fecho) leva o resto do
   valor do cabeçalho, até a quebra de linha sem dobra ou a aspa de fora do repr, JSON ou curl;
@@ -157,7 +162,8 @@ Ordem de cada rodada: (1) normalização, uma vez; (2) cartão que as outras reg
   vier `nome` e `=`. Logo depois do `=`, a aspa sempre abre o valor, nunca é o fecho de fora; valor
   que não fecha bem leva o resto do valor do cabeçalho. A aspa de fora também só vale como fecho se
   nenhum `=` sobra depois dela no valor do cabeçalho (mascara a mais: `curl -H 'Authorization:
-  Digest ...' -d a=b` perde o fecho e a cauda; um token `Digest` com `=` de preenchimento também).
+  Digest ...' -d 'a=b' http://localhost/x` perde o fecho e a cauda: limite conhecido, escolhido de
+  propósito; um token `Digest` com `=` de preenchimento também).
   Limite: com aspa solta antes do cabeçalho, uma aspa dentro de nome de parâmetro seguida de
   estrutura e de texto sem `=` (`..."&Z"`), ou outra aspa de outro tipo, ainda pode ser lida como
   fecho e deixar a cauda (2 em 60 mil casos do fuzz da revisão, com perturbações ao acaso);
