@@ -8,6 +8,8 @@ reais, reserva estoque, cobra, aciona cozinha nem altera o catálogo do gerente.
 ## Abrir
 
 Na raiz, com Python 3.12 e o ambiente de desenvolvimento, use o cardápio sem modelos.
+Pedidos claros de um único produto, como “Quero um café”, funcionam também nesse
+modo. Para frases mais abertas, o modo simples indica o caminho pelos botões.
 
 ```sh
 python -m evals.packs.vendas --abrir
@@ -85,3 +87,26 @@ node --check evals/packs/vendas/vendas.js
 
 Os testes usam respostas injetadas e HTTP local. Para verificar o reconhecimento e o
 modelo em conjunto, execute também o roteiro com os modelos e amostras indicados.
+
+### Avaliar o modelo com diálogos repetíveis
+
+```sh
+python -m evals.packs.vendas.avaliar --runtime LLAMA_SERVER --llm MODELO_GGUF --camadas-gpu 0
+```
+
+A avaliação abre uma conversa por caso e examina todos os turnos até a primeira
+divergência. Confere itens, quantidades, total, escolha ainda pendente, confirmação
+e transferência. Para repetir só uma conversa, passe `--caso ID_DO_CASO`. O código
+de saída é 1 quando algum diálogo diverge. A saída identifica caso, turno, campo
+e tempo total, sem gravar transcrições nem IDs de sessão.
+
+Para acrescentar o primeiro diálogo por voz, use as duas falas fictícias do roteiro,
+na mesma ordem, em WAV PCM de 16 bits, mono e 16 kHz.
+
+```sh
+python -m evals.packs.vendas.avaliar --runtime LLAMA_SERVER --llm MODELO_GGUF --camadas-gpu 0 --whisper PASTA_WHISPER --wav PEDIDO.wav TROCA.wav
+```
+
+As durações de transcrição e de diálogo são medidas separadas. Este conjunto curto
+verifica regressões do protótipo com as amostras escolhidas. Voz espontânea, sotaques,
+ruído, Chatwoot e copiloto supervisionado precisam de ensaio próprio.

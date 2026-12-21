@@ -147,6 +147,65 @@ def test_ajuste_curto_preserva_bebida() -> None:
     assert c.carrinho == {"P": 2, "CF": 1}
 
 
+def test_pedido_curto_com_cortesia_preserva_o_foco_e_reduz_quantidade() -> None:
+    c = Conversa(bloqueado)
+    for _ in range(3):
+        tocar(c, "mais", "CF")
+    r = pedir(c, "Deixa só um, por favor.")
+    assert c.carrinho == {"CF": 1}
+    assert r["total"] == "R$ 5,00"
+
+
+def test_pergunta_sobre_outros_itens_nao_oferece_adicionar_o_item_citado() -> None:
+    c = Conversa(bloqueado)
+    tocar(c, "mais", "CF")
+    r = pedir(c, "Tem algum salgado além do pão de queijo?")
+    assert c.carrinho == {"CF": 1}
+    assert r["escolha"] is None
+    assert "pão de queijo" in str(r["mensagem"])
+
+
+def test_pedido_informal_de_atendente_pausa_sem_mudar_carrinho() -> None:
+    c = Conversa(bloqueado)
+    tocar(c, "mais", "CF")
+    r = pedir(c, "Consegue chamar uma pessoa pra me atender?")
+    assert r["fim"] == "humano" and not r["confirmar"]
+    assert c.carrinho == {"CF": 1}
+
+
+def test_recusar_contato_humano_nao_encerra_conversa() -> None:
+    c = Conversa(bloqueado)
+    tocar(c, "mais", "CF")
+    r = pedir(c, "Não quero falar com um atendente.")
+    assert not r["fim"]
+    assert c.carrinho == {"CF": 1}
+
+
+@pytest.mark.parametrize(
+    ("fala", "itens"),
+    [
+        ("Me vê um suco de laranja.", {"SL": 1}),
+        ("Quero um café.", {"CF": 1}),
+        ("Opa, vou querer três cafezinhos, por favor.", {"CF": 3}),
+    ],
+)
+def test_pedido_claro_de_um_produto_nao_vira_consulta(fala: str, itens: dict[str, int]) -> None:
+    c = Conversa(bloqueado)
+    r = pedir(c, fala)
+    assert c.carrinho == itens and r["confirmar"]
+    assert not r["escolha"]
+
+
+def test_ver_o_cardapio_descarta_uma_sugestao_anterior() -> None:
+    c = Conversa(bloqueado)
+    tocar(c, "mais", "CF")
+    sugestao = pedir(c, "O que você recomenda?")
+    assert sugestao["escolha"]
+    r = pedir(c, "Tem outro salgado além do pão de queijo?")
+    assert r["escolha"] is None and r["confirmar"]
+    assert c.carrinho == {"CF": 1}
+
+
 @pytest.mark.parametrize(
     "fala",
     [
@@ -241,8 +300,8 @@ def test_expiracao_e_mudanca_no_catalogo() -> None:
 def test_sessoes_e_modo_sem_modelo() -> None:
     a, b = Conversa(None), Conversa(None)
     r = tocar(a, "mais", "SL")
-    assert not pedir(b, "Quero um suco")["itens"]
-    tocar(b, "mais", "SL")
+    assert not pedir(b, "Quero um suco e um pão de queijo")["itens"]
+    assert pedir(b, "Quero um suco")["total"] == "R$ 7,50"
     assert not tocar(b, "confirmar", str(r["confirmar"]))["fim"]
     tocar(b, "limpar")
     assert a.carrinho and not b.carrinho

@@ -34,6 +34,14 @@ CARDAPIO = {
     "PQ": Produto("Pão de queijo", "Pacote com 6", 650),
 }
 
+_TRANSFERENCIA = re.compile(
+    r"\b((?:falar|conversar) com (?:uma? )?(?:pessoa|atendente|humano|alguem)|"
+    r"atendimento humano|(?:chama(?:r)?|chame) (?:uma? )?(?:pessoa|atendente|alguem))\b"
+)
+_NEGOU_TRANSFERENCIA = re.compile(
+    r"\b(?:nao|nem) (?:(?:quero|preciso|precisa|vou|pode)(?: mais)?(?: de)? )?$"
+)
+
 
 def dinheiro(valor: int) -> str:
     return f"R$ {valor // 100},{valor % 100:02d}"
@@ -207,14 +215,15 @@ class Conversa:
             )
             return self._aplicar((item,))
         frase = normalizar(entrada.texto).strip(" !.,?")
-        if re.search(
-            r"\b(falar com (?:uma? )?(?:pessoa|atendente|humano|alguem)|"
-            r"atendimento humano|chama (?:um )?atendente)\b",
-            frase,
+        pedidos_humanos = tuple(_TRANSFERENCIA.finditer(frase))
+        if any(
+            not _NEGOU_TRANSFERENCIA.search(frase[:pedido.start()]) for pedido in pedidos_humanos
         ):
             self.fim = "humano"
             self.escolha = None
             return "Parei o atendimento automático. Este teste não tem uma equipe conectada."
+        if pedidos_humanos:
+            return "Tudo bem, podemos continuar por aqui."
         if frase in {
             "cancela tudo",
             "cancelar pedido",
@@ -290,6 +299,7 @@ class Conversa:
 
     def _responder_leitura(self, leitura: Leitura) -> str:
         if leitura.tipo == "menu":
+            self.escolha = None
             return (
                 "Hoje temos "
                 + ", ".join(p.nome.lower() for p in self.catalogo.values() if p.disponivel)

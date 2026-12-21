@@ -243,6 +243,10 @@ def interpretar(texto: str, carrinho: dict[str, int], foco: str, gerar: Gerar | 
         frase,
     ):
         return Leitura(tipo="menu", itens=[])
+    if re.match(r"^(?:oi[, ]+)?(?:(?:voces )?tem|quais sao) ", frase) and re.search(
+        r"\b(?:alem|fora) (?:do|da|dos|das|de|o|a)\b", frase
+    ):
+        return Leitura(tipo="menu", itens=[])
     if (
         not ids
         and re.search(
@@ -271,11 +275,30 @@ def interpretar(texto: str, carrinho: dict[str, int], foco: str, gerar: Gerar | 
                 )
             ],
         )
+    frase_curta = re.sub(r"[, ]+(?:por favor|por gentileza|obrigad[oa])$", "", frase)
+    if len(ids) == 1 and len(numeros) <= 1 and re.fullmatch(
+        r"(?:(?:oi|ola|opa)[, ]+)?(?:eu )?(?:quero|vou querer|me ve|me da) "
+        rf"(?:(?:{numeros_validos}|\d+) )?"
+        r"(?:cafes?(?: coados?)?|cafezinhos?|sucos?(?: de laranja)?|"
+        r"(?:paes|pao) de queijo|tortas?(?: pequenas?| grandes?)?)",
+        frase_curta,
+    ):
+        return Leitura(
+            tipo="pedido",
+            itens=[
+                Mudanca(
+                    item=cast(Codigo, next(iter(ids))),
+                    acao="somar",
+                    qtd=numeros[0] if numeros else 1,
+                )
+            ],
+        )
     if (
         not ids
         and foco
         and re.fullmatch(
-            r"(pensando bem[, ]+)?(deixa |quero )?(so |apenas |mais |menos )?(\w+)( mesmo)?", frase
+            r"(pensando bem[, ]+)?(deixa |quero )?(so |apenas |mais |menos )?(\w+)( mesmo)?",
+            frase_curta,
         )
         and len(numeros) == 1
     ):
