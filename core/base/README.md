@@ -141,8 +141,13 @@ Ordem de cada rodada: (1) normalização, uma vez; (2) cartão que as outras reg
   `access_token`); `tokens:` e `tokenizer=` ficam. `token_type=bearer` mascara `bearer`.
   Depois de `Authorization`, `Bearer`, `Basic` e `Digest` ficam e só a credencial sai; no `Digest` a
   credencial é a lista inteira de parâmetros (`username`, `nonce`, `uri`, `response`, `opaque`), com
-  valor entre aspas (também escapadas) ou sem; a lista tolera `username*=UTF-8''...`, espaço em
-  qualquer número, vírgula repetida e cabeçalho dobrado em várias linhas; qualquer outro
+  valor entre aspas (também escapadas, com quoted-pair: `\\X` consome dois caracteres) ou sem; o nome
+  é o `token` completo do RFC 7230, sem teto de tamanho; a lista tolera `username*=UTF-8''...`,
+  espaço em qualquer número, vírgula repetida e cabeçalho dobrado em várias linhas. Um scanner
+  linear (`_ScannerDigest`) delimita a lista e falha fechado: item que não se delimita com
+  certeza (nome fora de `token`, `;` ou letra colada ao fecho, aspa sem fecho) leva o resto do
+  valor do cabeçalho, até a quebra de linha sem dobra ou a aspa de fora do repr, JSON ou curl;
+  qualquer outro
   esquema (`Token`, `Bot`, `ApiKey`) sai junto com a credencial (duas palavras). Valor entre aspas
   aceita aspa escapada (`senha="ab\"cd"`) e JSON escapado uma ou mais vezes; a senha de URL pode
   ter `#` e `?` crus (o `@` vale até a primeira `/`).

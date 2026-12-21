@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import string
 from typing import NamedTuple
 
 MARCA_SEGREDO = "[segredo]"
@@ -159,34 +160,199 @@ _CHAVE_E_VALOR = (
     rf"(?:{_valor_entre_aspas('')}|(?P<valor>{_VALOR_SEM_ASPAS}))"
 )
 # `Digest` leva uma lista de parâmetros (`username`, `nonce`, `uri`, `response`, `opaque`...), não
-# um token: o valor é a lista toda, parâmetro a parâmetro, até o primeiro trecho que não é
-# `nome=valor`. Tolerante de propósito, porque o que sobra em claro é credencial:
-# - nome com letra, dígito, `_`, `.`, `-` e `*` (`username*=UTF-8''...`, RFC 7616), até 64;
-# - espaço e tab em qualquer número ao redor do `=` e da vírgula, vírgula repetida ou inicial
-#   (lista vazia do RFC 7230) e quebra de linha antes e depois da vírgula (cabeçalho dobrado);
-# - valor entre aspas (com barras de JSON escapado) ou sem aspas, inclusive vazio; sem aspas aceita
-#   `'` (`UTF-8''_nome`, `abc'`) e `\`. O `'` só entra se vier seguido de caractere de token ou de
-#   vírgulas (uma ou mais, como no separador) e um novo `nome=`; fora disso é a aspa de fora
-#   (repr, curl, log) e fica, assim como a barra que fecha o valor;
-# A vírgula só entra quando um novo parâmetro a segue; os quantificadores possessivos impedem que
-# o laço volte atrás. Aspa sem fecho leva o resto da linha: mascara a mais, nunca a menos.
-_NOME_DIGEST = r"[A-Za-z0-9_.*\-]{1,64}+"
-_VALOR_DIGEST_SEM_ASPAS = (
-    r"(?:[^\s,\"'\\]|'++(?=[^\s,;)\]}>\"'\\]|(?:[ \t\r\n]*+,)++[ \t\r\n]*+"
-    rf"{_NOME_DIGEST}[ \t]*+=)|\\++(?![\\\"']))*+"
-)
-_SEPARADOR_DIGEST = rf"(?:[ \t\r\n]*+,[ \t\r\n]*+)++(?={_NOME_DIGEST}[ \t]*+=)"
-_PARAMETRO_DIGEST = (
-    rf"{_NOME_DIGEST}[ \t]*+=[ \t]*+"
-    rf"(?:{_valor_entre_aspas('_d')}(?:(?P=barras_d)(?P=aspa_d))?+|{_VALOR_DIGEST_SEM_ASPAS})"
-)
-_LISTA_DIGEST = rf"(?:{_SEPARADOR_DIGEST})?+(?:{_PARAMETRO_DIGEST}(?:{_SEPARADOR_DIGEST})?+)++"
+# um token: a regex só acha o começo (`Authorization: Digest `) e `_fim_do_digest` anda pela lista
+# com um scanner linear (`_ScannerDigest`), porque regex não delimita lista malformada com
+# segurança. O scanner falha fechado: item que não se delimita com certeza leva o resto do valor do
+# cabeçalho junto (mascara a mais, nunca a menos). Gramática (RFC 7230 e 7616):
+# - nome é `token` inteiro (tchar), sem teto de tamanho; espaço e tab em volta do `=`;
+# - valor entre aspas (`"` ou `'`, com as barras de JSON escapado) usa quoted-pair: `\X` consome
+#   dois caracteres, então `\\"` fecha o valor e `\"` não; depois do valor só vale espaço, vírgula,
+#   fim do texto ou o delimitador de fora; qualquer outra coisa (`;`, `?`, letra) é falha;
+# - valor sem aspas vai até espaço, vírgula ou o delimitador de fora, inclusive vazio;
+# - itens se separam por vírgulas (repetidas ou iniciais), com dobra de linha (quebra seguida de
+#   espaço ou tab); espaço sem vírgula, quebra sem dobra e o delimitador de fora encerram a lista;
+# - delimitador de fora: a aspa (com suas barras) que vem antes do nome do cabeçalho em repr, JSON
+#   e curl (`'Authorization: Digest ...'`); ele encerra a lista e o resto do valor da falha;
+# - primeiro item sem `=` é a credencial solta (`Digest <token>`): só o token sai.
+_TCHAR = frozenset(string.ascii_letters + string.digits + "!#$%&'*+-.^_`|~")
+_ESPACOS = " \t"
+_QUEBRAS = "\r\n"
+_CONTINUACAO = " \t,"  # dobra de linha; a vírgula no começo da linha seguinte também continua
+_NOME_DE_CABECALHO = frozenset(string.ascii_letters + string.digits + "_-")
+_LIMITE_PREFIXO_DO_CABECALHO = 32
+
+
+class _ScannerDigest:
+    def __init__(self, texto: str, inicio_do_cabecalho: int) -> None:
+        self.texto = texto
+        self.tamanho = len(texto)
+        self.barras_de_fora = 0
+        self.aspa_de_fora = ""
+        i = inicio_do_cabecalho
+        limite = max(0, i - _LIMITE_PREFIXO_DO_CABECALHO)
+        while i > limite and texto[i - 1] in _NOME_DE_CABECALHO:
+            i -= 1
+        if i > 0 and texto[i - 1] in "\"'":
+            self.aspa_de_fora = texto[i - 1]
+            j = i - 1
+            while j > 0 and texto[j - 1] == "\\":
+                j -= 1
+            self.barras_de_fora = i - 1 - j
+
+    def _barras(self, p: int) -> int:
+        fim = p
+        while fim < self.tamanho and self.texto[fim] == "\\":
+            fim += 1
+        return fim - p
+
+    def _fecha_por_fora(self, p: int) -> bool:
+        """`p` é início de trecho de barras: ali começa o delimitador de fora."""
+        if not self.aspa_de_fora or p >= self.tamanho:
+            return False
+        r = self._barras(p)
+        return r == self.barras_de_fora and self.texto[p + r : p + r + 1] == self.aspa_de_fora
+
+    def _fim_de_linha(self, p: int) -> bool:
+        return p >= self.tamanho or self.texto[p] in _QUEBRAS
+
+    def _pular_espacos(self, p: int) -> int:
+        """Pula espaço, tab e dobra de linha (quebra seguida de espaço, tab ou vírgula)."""
+        texto = self.texto
+        while p < self.tamanho:
+            if texto[p] in _ESPACOS:
+                p += 1
+            elif texto[p] in _QUEBRAS:
+                q = p + 2 if texto.startswith("\r\n", p) else p + 1
+                if q < self.tamanho and texto[q] in _CONTINUACAO:
+                    p = q
+                else:
+                    break
+            else:
+                break
+        return p
+
+    def _fim_do_cabecalho(self, p: int) -> int:
+        """Onde o valor do cabeçalho acaba: quebra sem dobra ou delimitador de fora."""
+        texto = self.texto
+        while p < self.tamanho:
+            if texto[p] in _QUEBRAS:
+                q = p + 2 if texto.startswith("\r\n", p) else p + 1
+                if q < self.tamanho and texto[q] in _CONTINUACAO:
+                    p = q
+                    continue
+                return p
+            if self._fecha_por_fora(p):
+                return p
+            if texto[p] == "\\":
+                r = self._barras(p)
+                p += r + (1 if texto[p + r : p + r + 1] == self.aspa_de_fora and r else 0)
+            else:
+                p += 1
+        return p
+
+    def _valor_sem_aspas(self, p: int) -> int:
+        texto = self.texto
+        while p < self.tamanho:
+            c = texto[p]
+            if c in _ESPACOS or c in _QUEBRAS or c == "," or self._fecha_por_fora(p):
+                break
+            if c == "\\":
+                r = self._barras(p)
+                proximo = texto[p + r : p + r + 1]
+                p += r + (1 if proximo and proximo in "\"'" else 0)
+            else:
+                p += 1
+        return p
+
+    def _valor_entre_aspas(self, p: int, barras: int, aspa: str) -> int | None:
+        """Posição depois da aspa de fecho, ou `None` se o valor não fecha na linha."""
+        texto = self.texto
+        while p < self.tamanho:
+            c = texto[p]
+            if c in _QUEBRAS:
+                return None
+            if c == "\\":
+                r = self._barras(p)
+                p += r
+                if texto[p : p + 1] != aspa:
+                    continue
+                # Cada barra do conteúdo vira `barras + 1` na escrita escapada; ímpar escapa a aspa.
+                conteudo, resto = divmod(r - barras, barras + 1)
+                p += 1
+                if r >= barras and resto == 0 and conteudo % 2 == 0:
+                    return p
+            else:
+                p += 1
+                if c == aspa and barras == 0:
+                    return p
+        return None
+
+    def _valor(self, p: int) -> int | None:
+        """Fim do valor que começa em `p` (depois do `=`), ou `None` se for malformado."""
+        texto = self.texto
+        if p < self.tamanho and not self._fecha_por_fora(p):
+            r = self._barras(p) if texto[p] == "\\" else 0
+            aspa = texto[p + r : p + r + 1]
+            if aspa and aspa in "\"'":
+                fim = self._valor_entre_aspas(p + r + 1, r, aspa)
+                if fim is None:
+                    return None
+                ok = (
+                    fim >= self.tamanho
+                    or texto[fim] in _ESPACOS
+                    or texto[fim] in _QUEBRAS
+                    or texto[fim] == ","
+                    or self._fecha_por_fora(fim)
+                )
+                return fim if ok else None
+        return self._valor_sem_aspas(p)
+
+    def fim(self, inicio: int) -> int:
+        """Fim da credencial `Digest` que começa em `inicio` (pode ser o próprio `inicio`)."""
+        texto = self.texto
+        p = self._pular_espacos(inicio)
+        while p < self.tamanho and texto[p] == ",":
+            p = self._pular_espacos(p + 1)
+        fim_valido: int | None = None
+        while True:
+            if self._fim_de_linha(p) or self._fecha_por_fora(p):
+                return inicio if fim_valido is None else fim_valido
+            comeco = p
+            while p < self.tamanho and texto[p] in _TCHAR and not self._fecha_por_fora(p):
+                p += 1
+            nome_fim = p
+            if nome_fim == comeco:
+                return self._fim_do_cabecalho(comeco)
+            while p < self.tamanho and texto[p] in _ESPACOS:
+                p += 1
+            if p >= self.tamanho or texto[p] != "=":
+                solto = fim_valido is None and (
+                    nome_fim >= self.tamanho
+                    or texto[nome_fim] in _ESPACOS
+                    or texto[nome_fim] in _QUEBRAS
+                    or self._fecha_por_fora(nome_fim)
+                )
+                return nome_fim if solto else self._fim_do_cabecalho(comeco)
+            p += 1
+            while p < self.tamanho and texto[p] in _ESPACOS:
+                p += 1
+            fim_do_valor = self._valor(p)
+            if fim_do_valor is None:
+                return self._fim_do_cabecalho(comeco)
+            fim_valido = fim_do_valor
+            p = self._pular_espacos(fim_do_valor)
+            if p >= self.tamanho or texto[p] != ",":
+                return fim_valido
+            while p < self.tamanho and texto[p] == ",":
+                p = self._pular_espacos(p + 1)
+
+
 # `Authorization` leva esquema qualquer (`Token`, `Bot`, `ApiKey`): fora `Bearer`, `Basic` e
 # `Digest`, o esquema e a credencial saem juntos, até o fim do valor do cabeçalho (duas palavras).
 _AUTORIZACAO = (
     rf"(?ai:authorization)(?:[_\-][\w\-]{{0,16}}+)?{_SEPARADOR_DE_PAR}{_JA_MASCARADO}"
     rf"(?:{_valor_entre_aspas('_a')}"
-    rf"|(?ai:digest)(?:[ \t]++|\r?\n[ \t]*+)(?P<valor_digest>{_LISTA_DIGEST})"
+    r"|(?ai:digest)(?:[ \t]++|\r?\n[ \t]*+)(?P<inicio_digest>)(?=[^\s])"
     rf"|{_ESQUEMAS}[ \t]++(?P<valor_esquema>{_VALOR_SEM_ASPAS})"
     rf"|(?P<valor_generico>{_VALOR_SEM_ASPAS}(?:[ \t]++{_VALOR_SEM_ASPAS})?))"
 )
@@ -194,31 +360,40 @@ _SEGREDO = re.compile(
     "|".join([_CHAVE_PRIVADA, _FORNECEDOR, _PORTADOR, _AUTORIZACAO, _CHAVE_E_VALOR])
 )
 _GRUPOS_DO_VALOR = (
-    "chave_privada", "fornecedor", "portador", "valor_aspas_a", "valor_digest", "valor_esquema",
+    "chave_privada", "fornecedor", "portador", "valor_aspas_a", "valor_esquema",
     "valor_generico", "valor_aspas", "valor",
 )  # fmt: skip
 
 
 def _mascarar_segredos(texto: str) -> tuple[str, int]:
     achados = 0
-
-    def trocar(achado: re.Match[str]) -> str:
-        nonlocal achados
-        for grupo in _GRUPOS_DO_VALOR:
-            inicio = achado.start(grupo)
-            if inicio != -1:
-                fim = achado.end(grupo)
-                break
-        else:  # pragma: no cover - toda alternativa tem um dos grupos
-            return achado.group(0)
+    partes: list[str] = []
+    posicao = 0
+    copiado = 0
+    while (achado := _SEGREDO.search(texto, posicao)) is not None:
+        posicao = achado.end()
+        if achado.start("inicio_digest") != -1:
+            inicio = achado.end("inicio_digest")
+            fim = _ScannerDigest(texto, achado.start()).fim(inicio)
+            posicao = max(posicao, fim)
+        else:
+            for grupo in _GRUPOS_DO_VALOR:
+                inicio = achado.start(grupo)
+                if inicio != -1:
+                    fim = achado.end(grupo)
+                    break
+            else:  # pragma: no cover - toda alternativa tem um dos grupos
+                continue
         if inicio == fim:
-            return achado.group(0)
+            continue
         achados += 1
-        base = achado.start()
-        bruto = achado.group(0)
-        return bruto[: inicio - base] + MARCA_SEGREDO + bruto[fim - base :]
-
-    return _SEGREDO.sub(trocar, texto), achados
+        partes.append(texto[copiado:inicio])
+        partes.append(MARCA_SEGREDO)
+        copiado = fim
+    if not achados:
+        return texto, 0
+    partes.append(texto[copiado:])
+    return "".join(partes), achados
 
 
 # --- IP ------------------------------------------------------------------------------------------

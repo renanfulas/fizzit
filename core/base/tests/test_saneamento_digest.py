@@ -7,6 +7,8 @@ sobreviviam. Dado sintético montado em partes (tests/test_sem_dados_sensiveis.p
 from __future__ import annotations
 
 import ast
+import random
+import string
 import time
 
 import pytest
@@ -249,3 +251,146 @@ def test_digest_sem_retrocesso_em_200_mil_caracteres(prefixo: str) -> None:
     sanear_texto(texto)
 
     assert time.perf_counter() - inicio < ORCAMENTO_SEGUNDOS
+
+
+B = chr(92)
+S1, S2 = "VALOR" + "-SECRETO", "OUTRO" + "-VALOR"
+CABECALHOS = ["Authorization", "Proxy-Authorization"]
+
+CAUDAS_MALFORMADAS = {
+    "nome_com_simbolos_de_token": (f"nonce=abc, x+y={S1}, response={S2}", (S1, S2)),
+    "nome_com_dolar_e_acento_circunflexo": (f"nonce=abc, a$b^c={S1}, response={S2}", (S1, S2)),
+    "nome_com_65_caracteres": (f"{'a' * 65}=x, nonce={S1}, response={S2}", (S1, S2)),
+    "nome_com_500_caracteres": (f"{'a' * 500}=x, nonce={S1}, response={S2}", (S1, S2)),
+    "ponto_e_virgula_depois_de_valor_entre_aspas": (f'nonce="abc"; response={S1}', (S1,)),
+    "nome_com_interrogacao": (f'nonce="abc", x?y={S1}', (S1,)),
+    "nome_com_arroba": (f'nonce="{S1}", @realm="{S2}"', (S1, S2)),
+    "letra_colada_ao_fecho": (f'nonce="abc"x, response={S1}', (S1,)),
+    "aspa_simples_seguida_de_letra": (f"nonce='abc'x, response={S1}, opaque={S2}", (S1, S2)),
+    "item_sem_igual_depois_da_virgula": (f"nonce=abc, solto, response={S1}", (S1,)),
+    "valor_entre_aspas_sem_fecho": (f'nonce="{S1}, response={S2}', (S1, S2)),
+    "quoted_pair_nao_fecha": (f'nonce="a{B}", response={S1}", opaque={S2}', (S1, S2)),
+}
+
+
+@pytest.mark.parametrize("cabecalho", CABECALHOS)
+@pytest.mark.parametrize(
+    ("cauda", "segredos"), list(CAUDAS_MALFORMADAS.values()), ids=list(CAUDAS_MALFORMADAS)
+)
+def test_digest_cauda_malformada_falha_fechada(
+    cabecalho: str, cauda: str, segredos: tuple[str, ...]
+) -> None:
+    cru = f"{cabecalho}: Digest {cauda}"
+    envolvidos = [cru, f"{cru}\nHost: localhost"]
+    if "'" not in cauda:  # aspa simples dentro de repr com aspa simples é ambígua por natureza
+        envolvidos += [f"{{'h': '{cru}', 'pedido': 9}}", f"curl -H '{cru}' http://localhost/x"]
+    for texto in envolvidos:
+        saneado = sanear_texto(texto).texto
+        for segredo in segredos:
+            assert segredo not in saneado, texto
+        assert sanear_texto(saneado).texto == saneado
+
+
+def test_digest_cauda_malformada_preserva_o_que_vem_depois_do_cabecalho() -> None:
+    cru = f"Authorization: Digest nonce=abc, x+y={S1}"
+
+    assert sanear_texto(f"{cru}\nHost: localhost").texto == (
+        f"Authorization: Digest {SEGREDO}\nHost: localhost"
+    )
+    assert sanear_texto(f"{{'h': '{cru}', 'pedido': 9}}").texto == (
+        f"{{'h': 'Authorization: Digest {SEGREDO}', 'pedido': 9}}"
+    )
+    assert sanear_texto(f'{{"h": "{cru}", "pedido": 9}}').texto == (
+        f'{{"h": "Authorization: Digest {SEGREDO}", "pedido": 9}}'
+    )
+    assert sanear_texto(f"curl -H '{cru}' http://localhost/x").texto == (
+        f"curl -H 'Authorization: Digest {SEGREDO}' http://localhost/x"
+    )
+
+
+@pytest.mark.parametrize("cabecalho", CABECALHOS)
+def test_digest_quoted_pair_duas_barras_fecham_o_valor(cabecalho: str) -> None:
+    texto = (
+        f'{cabecalho}: Digest username="user-FIC", nonce="nonce-FIC{B * 2}", '
+        f'response="response-FIC", opaque="opaque-FIC" | trailing'
+    )
+
+    saneado = sanear_texto(texto).texto
+
+    assert saneado == f"{cabecalho}: Digest {SEGREDO} | trailing"
+    assert sanear_texto(saneado).texto == saneado
+
+
+@pytest.mark.parametrize("cabecalho", CABECALHOS)
+def test_digest_quoted_pair_barra_e_aspa_nao_fecham_o_valor(cabecalho: str) -> None:
+    texto = f'{cabecalho}: Digest nonce="a{B}"b", response="{S1}", opaque="{S2}" | fim'
+
+    saneado = sanear_texto(texto).texto
+
+    assert S1 not in saneado
+    assert S2 not in saneado
+    assert saneado.endswith(" | fim")
+
+
+@pytest.mark.parametrize("cabecalho", CABECALHOS)
+def test_digest_quoted_pair_em_json_escapado(cabecalho: str) -> None:
+    interno = f'username=\\"u\\", nonce=\\"n{B * 4}\\", response=\\"{S1}\\"'
+    texto = f'{{"h": "{cabecalho}: Digest {interno}", "pedido": 9}}'
+
+    saneado = sanear_texto(texto).texto
+
+    assert S1 not in saneado
+    assert saneado == f'{{"h": "{cabecalho}: Digest {SEGREDO}", "pedido": 9}}'
+
+
+@pytest.mark.parametrize("cabecalho", CABECALHOS)
+def test_digest_valor_sem_aspas_que_comeca_por_aspa_simples(cabecalho: str) -> None:
+    texto = f"{cabecalho}: Digest nonce='abc'x, response={S1}, opaque={S2}"
+
+    saneado = sanear_texto(texto).texto
+
+    assert saneado == f"{cabecalho}: Digest {SEGREDO}"
+
+
+def test_digest_malformado_nao_muda_outros_esquemas() -> None:
+    assert sanear_texto('WWW-Authenticate: Digest realm="a", x?y=1').texto == (
+        'WWW-Authenticate: Digest realm="a", x?y=1'
+    )
+    assert sanear_texto(f"Authorization: Basic {S1}").texto == f"Authorization: Basic {SEGREDO}"
+    assert sanear_texto(f"Authorization: Bot {S1}").texto == f"Authorization: {SEGREDO}"
+
+
+def test_digest_malformado_e_linear() -> None:
+    for unidade in ('a="x"; ', "a?b=1, ", f"{'n' * 300}=v, ", f'a="{B}", '):
+        texto = "Authorization: Digest nonce=abc, " + unidade * (400_000 // len(unidade))
+        inicio = time.perf_counter()
+        sanear_texto(texto)
+        assert time.perf_counter() - inicio < 2 * ORCAMENTO_SEGUNDOS
+
+
+def test_digest_propriedade_nenhum_segredo_sobrevive_depois_do_primeiro_parametro() -> None:
+    sorteio = random.Random(20261221)
+    tchar = string.ascii_letters + string.digits + "!#$%&*+-.^_`|~"
+    # Sem espaço, vírgula nem `=` no nome: eles dividem a lista de verdade, e o que vem depois
+    # de um espaço sem vírgula já não pertence ao cabeçalho.
+    estranhos = tchar + "?@;:/<>()[]{}\\'\""
+    for _ in range(1500):
+        itens = []
+        segredos = []
+        for numero in range(sorteio.randint(1, 6)):
+            nome = "".join(sorteio.choices(estranhos, k=sorteio.randint(1, 70))).strip()
+            segredo = f"SEGREDOFIC{numero}X" + "".join(sorteio.choices(string.ascii_letters, k=6))
+            segredos.append(segredo)
+            forma = sorteio.choice(["{n}={s}", '{n}="{s}"', "{n}='{s}'", '{n}="{s}{b}{b}"'])
+            itens.append(forma.format(n=nome, s=segredo, b=B))
+        separador = sorteio.choice([", ", ",", " , ", ",\n ", "; ", " "])
+        cabecalho = sorteio.choice(CABECALHOS)
+        texto = f"{cabecalho}: Digest nonce=abc{separador}" + separador.join(itens)
+        saneado = sanear_texto(texto).texto
+        # O primeiro segredo só precisa sair se o item vem depois de uma vírgula; o separador
+        # `" "` ou `"; "` já ensina que a lista terminou ou que falhou, e a falha leva o resto.
+        if "," in separador:
+            for segredo in segredos:
+                assert segredo not in saneado, texto
+        else:
+            assert "nonce=abc" in saneado or SEGREDO in saneado
