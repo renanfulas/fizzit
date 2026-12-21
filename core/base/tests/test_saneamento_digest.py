@@ -161,6 +161,36 @@ def test_digest_com_quebra_logo_depois_do_esquema() -> None:
 
 
 @pytest.mark.parametrize(
+    "separador",
+    [" \r\n ", " \r\n", "\t\r\n\t", " \n ", "  \t\r\n \t", "\t\n\t", " \r\n\t"],
+)
+def test_digest_com_espaco_antes_da_dobra_de_linha(separador: str) -> None:
+    for cabecalho in ("Authorization", "authorization", "Proxy-Authorization"):
+        saneado = sanear_texto(f"{cabecalho}: Digest{separador}{_lista()}")
+
+        _nada_sobrevive(saneado.texto)
+        assert saneado.texto.count(SEGREDO) == 1
+        assert sanear_texto(saneado.texto).texto == saneado.texto
+
+
+def test_digest_com_espaco_antes_da_dobra_preserva_o_que_vem_depois() -> None:
+    saneado = sanear_texto(f"Authorization: Digest \r\n {_lista()}\r\nHost: localhost")
+
+    _nada_sobrevive(saneado.texto)
+    assert saneado.texto.endswith("\r\nHost: localhost")
+
+
+@pytest.mark.parametrize("separador", [" \r\n ", "\t\r\n\t"])
+def test_digest_com_espaco_antes_da_dobra_e_linear(separador: str) -> None:
+    texto = f"Authorization: Digest{separador}a=1, " * 20_000
+
+    inicio = time.perf_counter()
+    sanear_texto(texto)
+
+    assert time.perf_counter() - inicio < ORCAMENTO_SEGUNDOS
+
+
+@pytest.mark.parametrize(
     ("texto", "esperado"),
     [
         # A aspa de fora (repr de Python, JSON) não é parte do valor sem aspas.

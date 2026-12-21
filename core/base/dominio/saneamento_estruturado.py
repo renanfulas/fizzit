@@ -385,7 +385,7 @@ class _ScannerDigest:
 _AUTORIZACAO = (
     rf"(?ai:authorization)(?:[_\-][\w\-]{{0,16}}+)?{_SEPARADOR_DE_PAR}{_JA_MASCARADO}"
     rf"(?:{_valor_entre_aspas('_a')}"
-    r"|(?ai:digest)(?:[ \t]++|\r?\n[ \t]*+)(?P<inicio_digest>)(?=[^\s])"
+    r"|(?ai:digest)(?=[ \t\r\n])[ \t]*+(?:\r?\n[ \t]*+)?(?P<inicio_digest>)(?=[^\s])"
     rf"|{_ESQUEMAS}[ \t]++(?P<valor_esquema>{_VALOR_SEM_ASPAS})"
     rf"|(?P<valor_generico>{_VALOR_SEM_ASPAS}(?:[ \t]++{_VALOR_SEM_ASPAS})?))"
 )
