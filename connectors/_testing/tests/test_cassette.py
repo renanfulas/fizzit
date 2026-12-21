@@ -1693,4 +1693,3 @@ def test_repr_digest_acima_do_limite_falha_fechado_em_tempo_limitado(tamanho: in
     assert len(entrada) == tamanho
     assert resultado == "<redigido>"
     assert duracao < 3
-

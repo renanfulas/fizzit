@@ -2000,4 +2000,3 @@ def _sanitizar_resposta(resposta: RespostaGravada) -> RespostaGravada:
         cabecalhos=cabecalhos,
         corpo_resposta=sanitizar(resposta.corpo_resposta),
     )
-
