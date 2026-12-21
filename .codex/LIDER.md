@@ -89,8 +89,7 @@ de verificação e avance apenas na preparação que não dependa dele.
    vazia: o CI roda a suíte inteira, com os workflows de docs e de donos de pasta ativos. Rode
    `pytest` normalmente antes do PR; testes com marcador `banco` precisam de Postgres real.
 7. Cada entrega termina com o bloco de passagem do `AGENTS.md` e um registro no issue de sincronia.
-   Ao fim de cada onda, junte as linhas "Ajuste de prompt sugerido" e proponha a mudança no prompt
-   ou no guia num PR pequeno.
+   Ao fim de cada onda, reúna as linhas "Ajuste de prompt sugerido" e classifique rodadas de correção e trabalho repetido registrados na sincronia por causa observável (estado divergente, instrução ou aceite ambíguo, donos sobrepostos, dependência ou nova descoberta). Separe descoberta e revisão necessárias de retrabalho evitável; proponha ajuste de prompt ou guia quando a causa se repetir ou causar impacto claro. Não infira taxa ou percentual sem período e denominador comparáveis; registre mudanças em PR pequeno.
 
 ### Reduzir espera e retrabalho
 
