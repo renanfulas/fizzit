@@ -13,12 +13,12 @@ async function mono16(arquivo) {
   return pcm.buffer;
 }
 
-function configurarVoz({voz, sons, livre}, receber, avisar) {
+function configurarVoz({voz, sons, livre}, receber, avisar, cliente=false) {
   const el = id => document.getElementById(id);
   const botao = el("gravar"), titulo = el("acaoVoz"), dica = el("dica");
   if (!voz) {
     botao.hidden = el("arquivo").hidden = true;
-    titulo.textContent = "Atualizar por escrito";
+    titulo.textContent = cliente ? "Pedir por escrito" : "Atualizar por escrito";
     dica.textContent = livre ? "Escreva do seu jeito. A interpretação é local." :
       "Use o texto ou cole uma transcrição. Modelo de voz desligado.";
     return;
@@ -36,9 +36,9 @@ function configurarVoz({voz, sons, livre}, receber, avisar) {
     travar(false);
     botao.classList.remove("ativo");
     botao.setAttribute("aria-label","Gravar áudio");
-    titulo.textContent = livre ? "Fale do seu jeito" : "Gravar uma mudança";
+    titulo.textContent = livre ? "Fale do seu jeito" : cliente ? "Fale seu pedido" : "Gravar uma mudança";
     dica.textContent = livre ? "Toque para falar e de novo para terminar." :
-      "Fale o nome do produto e o que mudou.";
+      cliente ? "Diga o produto e a quantidade." : "Fale o nome do produto e o que mudou.";
   }
   async function transcrever(arquivo, amostra=false) {
     exemplo.pause();

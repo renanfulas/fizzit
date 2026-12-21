@@ -1,0 +1,101 @@
+"""Montagem local dos dois ensaios com o mesmo cardápio confirmado."""
+
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass, replace
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from threading import Lock, Thread
+
+from evals.packs.gerente.inferencia import Gerar
+from evals.packs.gerente.loja import Ensaio
+from evals.packs.gerente.servidor import Transcrever
+from evals.packs.gerente.servidor import criar_servidor as montar_gerente
+from evals.packs.vendas.atendimento import CARDAPIO, Produto
+from evals.packs.vendas.servidor import criar_servidor as montar_cliente
+
+
+@dataclass(frozen=True)
+class Enderecos:
+    gerente: str
+    cliente: str
+
+
+@contextmanager
+def _em_execucao(servidor: ThreadingHTTPServer) -> Iterator[None]:
+    thread = Thread(target=servidor.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        servidor.shutdown()
+        thread.join()
+
+
+@contextmanager
+def servir(
+    *,
+    gerar: Gerar | None = None,
+    transcrever: Transcrever | None = None,
+    exemplos_gerente: tuple[Path, ...] = (),
+    exemplos_cliente: tuple[Path, ...] = (),
+) -> Iterator[Enderecos]:
+    loja = Ensaio()
+    loja.itens = tuple(
+        item.model_copy(update={"centavos": CARDAPIO[item.id].centavos,
+                                "disponivel": CARDAPIO[item.id].disponivel})
+        for item in loja.itens
+    )
+    trava_loja = Lock()
+    fila_modelo = Lock()
+    fila_audio = Lock()
+
+    @contextmanager
+    def leitura() -> Iterator[dict[str, Produto]]:
+        with trava_loja:
+            yield {
+                item.id: replace(
+                    CARDAPIO[item.id], nome=item.nome, centavos=item.centavos,
+                    disponivel=item.disponivel,
+                )
+                for item in loja.itens if item.id in CARDAPIO
+            }
+
+    def inferir(sistema: str, dados: str, esquema: dict[str, object]) -> str:
+        assert gerar is not None
+        if not fila_modelo.acquire(blocking=False):
+            raise ValueError("Há outra fala em análise. Aguarde um instante.")
+        try:
+            return gerar(sistema, dados, esquema)
+        finally:
+            fila_modelo.release()
+
+    def ouvir(dados: bytes) -> str:
+        assert transcrever is not None
+        if not fila_audio.acquire(blocking=False):
+            raise ValueError("Há outro áudio em análise. Aguarde um instante.")
+        try:
+            return transcrever(dados)
+        finally:
+            fila_audio.release()
+
+    leitor = ouvir if transcrever else None
+    modelo = inferir if gerar else None
+    with ExitStack() as pilha:
+        gerente = pilha.enter_context(
+            montar_gerente(
+                loja, gerar=modelo, transcrever=leitor, exemplos=exemplos_gerente,
+                trava_loja=trava_loja,
+            )
+        )
+        cliente = pilha.enter_context(
+            montar_cliente(
+                gerar=modelo, transcrever=leitor, exemplos=exemplos_cliente, abrir_catalogo=leitura,
+            )
+        )
+        pilha.enter_context(_em_execucao(gerente))
+        pilha.enter_context(_em_execucao(cliente))
+        yield Enderecos(
+            gerente=f"http://127.0.0.1:{gerente.server_port}/conversa",
+            cliente=f"http://127.0.0.1:{cliente.server_port}/",
+        )

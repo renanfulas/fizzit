@@ -14,7 +14,7 @@ from contracts.privacidade import redigir_cartoes
 from evals.packs.gerente.inferencia import Gerar
 from evals.packs.gerente.servidor import Transcrever
 
-from .atendimento import Conversa, Entrada, vitrine
+from .atendimento import AbrirCatalogo, Conversa, Entrada, vitrine
 from .leitura import Pergunta
 
 PASTA = Path(__file__).parent
@@ -27,6 +27,7 @@ def criar_servidor(
     transcrever: Transcrever | None = None,
     exemplos: tuple[Path, ...] = (),
     porta: int = 0,
+    abrir_catalogo: AbrirCatalogo | None = None,
 ) -> ThreadingHTTPServer:
     arquivos = {
         "/": (PASTA / "index.html", "text/html"),
@@ -38,13 +39,20 @@ def criar_servidor(
     sons = []
     if transcrever:
         for i, caminho in enumerate(exemplos):
-            nome = f"/pedido-{i}.opus"
-            arquivos[nome] = (caminho, "audio/ogg")
+            extensao = caminho.suffix.lower()
+            nome = f"/pedido-{i}{extensao}"
+            arquivos[nome] = (caminho, "audio/wav" if extensao == ".wav" else "audio/ogg")
             sons.append(nome)
     sessoes: dict[str, Conversa] = {}
     trava = Lock()
     modelo = Lock()
     microfone = Lock()
+
+    def cardapio() -> list[dict[str, object]]:
+        if abrir_catalogo is None:
+            return vitrine()
+        with abrir_catalogo() as catalogo:
+            return vitrine(catalogo)
 
     def ler(sistema: str, dados: str, esquema: dict[str, object]) -> str:
         if not gerar or not modelo.acquire(blocking=False):
@@ -89,6 +97,8 @@ def criar_servidor(
         def do_GET(self) -> None:
             if not self._permitido():
                 self._json({}, 403)
+            elif self.path == "/cardapio":
+                self._json({"cardapio": cardapio()})
             elif self.path in arquivos:
                 arq, tipo = arquivos[self.path]
                 self._resposta(200, tipo, arq.read_bytes())
@@ -128,11 +138,11 @@ def criar_servidor(
                         self._json({"erro": "Limite de conversas do ensaio atingido."}, 429)
                         return
                     ident = token_hex(24)
-                    sessoes[ident] = Conversa(ler if gerar else None)
+                    sessoes[ident] = Conversa(ler if gerar else None, abrir_catalogo=abrir_catalogo)
                     self._json(
                         {
                             "sessao": ident,
-                            "cardapio": vitrine(),
+                            "cardapio": cardapio(),
                             "livre": bool(gerar),
                             "voz": bool(transcrever),
                             "sons": sons,

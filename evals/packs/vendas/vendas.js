@@ -3,6 +3,7 @@
 const el = id => document.getElementById(id);
 const chat = el("chat");
 let dados, versao = 0, enviando = false, terminou = false;
+let consultaCardapio = 0;
 
 function criar(pai, tag, texto, classe) {
   const no = document.createElement(tag);
@@ -35,15 +36,29 @@ function ajustar(pai, item, mais) {
   icone(b, mais ? "mais" : "menos");
 }
 function cardapio() {
+  el("produtos").replaceChildren();
   for (const item of dados.cardapio) {
     const bloco = criar(el("produtos"), "div", "", "produto" + (item.disponivel ? "" : " esgotado"));
     icone(bloco,item.id,"prato " + item.id);
     const info = criar(bloco,"div");
     criar(info,"h3",item.nome);
     criar(info,"p",item.descricao);
-    criar(info,"b",item.disponivel ? item.preco : "Esgotada hoje");
+    criar(info,"b",item.disponivel ? item.preco : "Indisponível");
     if (item.disponivel) ajustar(bloco,item,true);
   }
+}
+function mostrarCardapio(itens) {
+  if (JSON.stringify(itens) === JSON.stringify(dados.cardapio)) return;
+  dados.cardapio=itens;
+  cardapio();
+  if (enviando || terminou) travar(true);
+}
+async function atualizarCardapio() {
+  const consulta=++consultaCardapio;
+  const resposta=await fetch("/cardapio");
+  if (!resposta.ok) throw new Error();
+  const r=await resposta.json();
+  if (consulta===consultaCardapio) mostrarCardapio(r.cardapio);
 }
 function fim() { chat.scrollTop = chat.scrollHeight; }
 function erro(texto) { criar(chat, "article", texto); fim(); }
@@ -71,6 +86,9 @@ function resumo(balao, r) {
     if (item.id==="PQ") criar(nome,"small","Pacote com 6");
     if (r.fim) {
       criar(linha,"span","× "+item.qtd);
+    } else if (!item.disponivel) {
+      criar(nome,"small","Indisponível");
+      botao(linha,"Remover",()=>enviar({acao:"remover",alvo:item.id},"Remover "+item.nome));
     } else {
       const qtd = criar(linha,"div","","quantidade");
       ajustar(qtd,item,false);
@@ -80,12 +98,12 @@ function resumo(balao, r) {
     criar(linha,"b",item.valor);
   }
   const total = criar(caixa,"div","","rodape");
-  criar(total,"span","Total");
+  criar(total,"span",r.itens.some(i=>!i.disponivel) ? "Total da revisão" : "Total");
   criar(total,"span",r.total);
   if (r.fim) return;
   if (r.confirmar) {
     botao(caixa,"Confirmar pedido",()=>enviar({acao:"confirmar",alvo:r.confirmar},"Confirmar pedido"),"primario");
-  } else if (!r.escolha) {
+  } else if (!r.escolha && r.itens.every(i=>i.disponivel)) {
     botao(caixa,"Revisar de novo",()=>enviar({acao:"revisar"}),"primario");
   }
   const acoes = criar(caixa,"div","","acoes");
@@ -96,6 +114,8 @@ function resumo(balao, r) {
   botao(acoes,"Esvaziar pedido",()=>enviar({acao:"limpar"},"Esvaziar pedido"));
 }
 function responder(r) {
+  consultaCardapio++;
+  mostrarCardapio(r.cardapio);
   for (const grupo of chat.querySelectorAll(".escolha")) grupo.remove();
   for (const caixa of chat.querySelectorAll(".espelho")) {
     const anterior = caixa.parentElement;
@@ -160,21 +180,27 @@ async function iniciar() {
   dados=await r.json();
   if (!r.ok) return erro(dados.erro || "Teste indisponível.");
   cardapio();
-  el("abrirMenu").onclick=()=>{
+  el("abrirMenu").onclick=async()=>{
     el("gaveta").append(el("menu"));
     el("gaveta").showModal();
+    try {
+      await atualizarCardapio();
+    } catch {
+      erro("Não consegui atualizar o cardápio. Confira a conexão.");
+    }
   };
+  window.addEventListener("focus",()=>atualizarCardapio().catch(()=>{}));
   el("fecharMenu").onclick=()=>el("gaveta").close();
   el("gaveta").onclose=()=>el("lateral").append(el("menu"));
-  el("verPedido").onclick=()=>enviar({acao:"revisar"},"Conferir meu pedido");
+  el("verPedido").onclick=()=>enviar({acao:"ver"},"Conferir meu pedido");
   el("escrever").onsubmit=e=>{
     e.preventDefault();
     const texto=el("frase").value.trim();
     if (texto) enviar({acao:"falar",texto},texto);
   };
-  if (!dados.livre) el("ola").textContent="Escolha pelo cardápio. O modo de conversa livre está desligado.";
+  if (!dados.livre) el("ola").textContent="Escolha pelo cardápio ou diga o nome e a quantidade de um item.";
   else if (!dados.voz) el("ola").textContent="Escreva o que vai querer. Se mudar de ideia, é só me falar.";
-  configurarVoz(dados,(texto,amostra)=>enviar({acao:"falar",texto},texto,true,amostra),erro);
+  configurarVoz(dados,(texto,amostra)=>enviar({acao:"falar",texto},texto,true,amostra),erro,true);
   travar(false);
 }
 iniciar().catch(()=>erro("Não consegui abrir o atendimento. Confira o servidor local."));

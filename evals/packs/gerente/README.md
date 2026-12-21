@@ -81,6 +81,9 @@ O painel e a conversa compartilham a loja fictícia da sessão. Para duas instâ
 modelo na mesma máquina, `--camadas-gpu` permite reduzir a memória de vídeo usada pela
 segunda. A transcrição continua na CPU.
 
+Para ver uma mudança confirmada no cardápio do cliente, use o
+[ensaio integrado da loja](../loja_cliente/README.md).
+
 1. No clipe, anexe um áudio fictício salvo ou toque no microfone para gravar e de novo
    para enviar. Também dá para escrever. O comando aceita amostras `--exemplo` em WAV,
    OGG ou Opus. O teste local usou OGG com Opus mono, formato da

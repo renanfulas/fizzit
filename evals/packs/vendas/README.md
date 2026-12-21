@@ -31,6 +31,9 @@ Ctrl+C. Nunca exponha esta porta ou use dados reais de clientes.
 
 ## Roteiro para testar como cliente
 
+Para testar o pedido enquanto o gerente muda preços ou disponibilidade, abra o
+[ensaio com o cardápio compartilhado](../loja_cliente/README.md).
+
 1. Clique em **Enviar áudio de exemplo** ou diga “Quero dois cafés coados e um suco de
    laranja”. Confira R$ 17,50. Para gravar, toque no microfone e toque de novo para
    enviar. Também é possível anexar um áudio de até 6 MB e 30 segundos que o navegador

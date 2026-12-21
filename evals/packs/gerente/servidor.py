@@ -1,5 +1,7 @@
 """Adaptador HTTP efêmero e exclusivo do ensaio, limitado ao computador local."""
 
+from __future__ import annotations
+
 import json
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -67,8 +69,9 @@ def criar_servidor(
     gerar: Gerar | None = None,
     transcrever: Transcrever | None = None,
     exemplos: tuple[Path, ...] = (),
+    trava_loja: Lock | None = None,
 ) -> ThreadingHTTPServer:
-    trava = Lock()
+    trava = trava_loja if trava_loja is not None else Lock()
     voz = Lock()
     modelo = Lock()
     sons = (
