@@ -1170,7 +1170,19 @@ def _sanitizar_representacoes_cabecalho(texto: str) -> str:
 
         substituto = candidato
         try:
-            literal = ast.literal_eval(candidato)
+            # Objetos e listas JSON também podem ser literais Python. Manter
+            # o formato permite sanear cada campo antes de proteger o bloco.
+            try:
+                literal = json.loads(candidato)
+            except json.JSONDecodeError:
+                literal = ast.literal_eval(candidato)
+                eh_json = False
+            else:
+                try:
+                    _validar_json(literal)
+                except (TypeError, ValueError, RecursionError):
+                    return "<redigido>"
+                eh_json = True
             literal_seguro, tem_cabecalho = _sanitizar_literal_repr(literal)
         except (RecursionError, SyntaxError, TypeError, ValueError):
             if suspeito:
@@ -1178,7 +1190,11 @@ def _sanitizar_representacoes_cabecalho(texto: str) -> str:
         else:
             if tem_cabecalho:
                 encontrou_cabecalho = True
-                substituto = repr(literal_seguro)
+                substituto = (
+                    json.dumps(literal_seguro, ensure_ascii=False)
+                    if eh_json
+                    else repr(literal_seguro)
+                )
             elif suspeito:
                 substituto = "<redigido>"
 
@@ -1206,10 +1222,26 @@ def _sanitizar_representacoes_cabecalho(texto: str) -> str:
     return texto
 
 
-def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
+def _sanitizar_texto(valor: str, *, texto_livre: bool, camadas_json: int = 0) -> str:
     """Redige credenciais, e-mails e telefones em qualquer string."""
     if len(valor) >= _TAMANHO_MAXIMO_TEXTO:
         return "<redigido>"
+    # Em uma string JSON as aspas do par estão escapadas. Sanear o conteúdo
+    # decodificado evita perder o cabeçalho ou inserir aspas sem escape.
+    if valor.lstrip().startswith('"'):
+        try:
+            interior = json.loads(valor)
+        except json.JSONDecodeError:
+            pass  # Prosa ou literal Python começando com aspas.
+        except (TypeError, ValueError, RecursionError):
+            return "<redigido>"
+        else:
+            if camadas_json >= 3:
+                return "<redigido>"
+            seguro = _sanitizar_texto(
+                interior, texto_livre=texto_livre, camadas_json=camadas_json + 1
+            )
+            return valor if seguro == interior else json.dumps(seguro, ensure_ascii=False)
     valor = _redigir_cabecalhos_digest_dobrados(valor)
     valor = _sanitizar_representacoes_cabecalho(valor)
     sufixos_telefone_protegidos: dict[str, str] = {}

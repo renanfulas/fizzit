@@ -1627,6 +1627,59 @@ def test_cauda_incompleta_nao_restaura_credencial_ja_redigida(
     assert resposta.corpo_resposta["diagnostico"] == "<redigido>"
 
 
+@pytest.mark.parametrize("nome", ["Authorization", "Proxy-Authorization"])
+@pytest.mark.parametrize("camadas", [1, 2, 3])
+def test_par_em_json_serializado_preserva_camadas_sem_credencial(
+    nome: str, camadas: int, tmp_path: Path
+) -> None:
+    segredo = "opaco-ficticio-em-json"
+    texto = json.dumps([nome, f"Digest opaque={segredo}"])
+    for _ in range(camadas - 1):
+        texto = json.dumps(texto)
+
+    seguro = sanitizar(texto)
+    assert segredo not in seguro
+    assert sanitizar(seguro) == seguro
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="par-serializado",
+        metodo="GET",
+        url="https://example.com/events",
+        corpo_requisicao=None,
+        status=200,
+        cabecalhos={},
+        corpo_resposta={"diagnostico": texto},
+    )
+    caminho = tmp_path / "par-serializado.json"
+    cassete.salvar(caminho)
+    assert segredo not in caminho.read_text(encoding="utf-8")
+    resposta = CasseteHTTP.abrir(caminho).reproduzir(
+        contexto="par-serializado", metodo="GET", url="https://example.com/events"
+    )
+    resultado = resposta.corpo_resposta["diagnostico"]
+    assert resultado == seguro
+    for _ in range(camadas):
+        resultado = json.loads(resultado)
+    assert resultado == [nome, "<redigido>"]
+
+
+def test_json_com_pares_respeita_limite_das_camadas_de_string() -> None:
+    documento = {"ok": True, "pares": [["Authorization", "Digest opaque=opaco-ficticio"]]}
+    texto = json.dumps(documento)
+    for _ in range(3):
+        texto = json.dumps(texto)
+    seguro = sanitizar(texto)
+    for _ in range(3):
+        seguro = json.loads(seguro)
+    assert json.loads(seguro) == {"ok": True, "pares": [["Authorization", "<redigido>"]]}
+
+    excedente = sanitizar(json.dumps(texto))
+    assert sanitizar(excedente) == excedente
+    for _ in range(3):
+        excedente = json.loads(excedente)
+    assert excedente == "<redigido>"
+
+
 @pytest.mark.parametrize("tamanho", [200_000, 400_000])
 def test_repr_digest_acima_do_limite_falha_fechado_em_tempo_limitado(tamanho: int) -> None:
     prefixo = "('Authorization', 'Digest nonce="

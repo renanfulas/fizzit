@@ -80,6 +80,10 @@ removido, incluindo URLs de conexão de banco. O sanitizador processa todos os b
 sequenciais encontrados após texto, com até 256 tentativas; entradas que excedem os limites falham
 fechado.
 
+O saneador decodifica até três camadas externas de strings JSON antes de procurar um par de
+autorização. Se o conteúdo mudar, recompõe cada camada com as aspas escapadas. Listas e objetos
+JSON continuam em JSON. O excesso de camadas ou de profundidade resulta em redação.
+
 Se a leitura de literais parar por abertura incompleta, fechamento incompatível ou excesso de
 candidatos após um par de autorização, o campo inteiro vira `<redigido>`. Isso evita que uma
 cauda malformada faça reaparecer no arquivo ou no replay uma credencial já removida.
