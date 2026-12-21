@@ -115,8 +115,8 @@ tarefas:
     evidencias:
       - "PR #154 integrado; PR #174 compara CASOS e INTACTOS no saneador direto e no JSON serializado"
       - "CI do head 77d37d6: 3973 passed, 2 warnings; reauditoria encontrou colisões de sentinelas em JSON, autorização e IPv6"
-      - "Correção local: 544 testes passaram, 2 warnings; Ruff, mypy estrito, lint-imports e docs passaram; 10 mil IPv6 em 0,90 s; 21 mil em 1,85 s"
-      - "Aguardar rebase em main@1f6a4e3, revisão independente do delta e CI verde; #174 e #156 ficam abertas até integrar; #164 é independente e sem prazo"
+      - "Atualização local integra main@1f6a4e3 e fecha bypasses de esquemas Authorization, Digest opaco e obs-fold; 681 testes passaram, 2 warnings; Ruff, mypy estrito, lint-imports e docs passaram; 10 mil IPv6 em 0,90 s; 21 mil em 1,85 s"
+      - "Aguardar revisão independente do delta integrado e CI remoto verde; #174 e #156 ficam abertas até integrar; #164 é independente e sem prazo"
   X0.5:
     estado: concluida
     equipe: codex

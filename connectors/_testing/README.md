@@ -68,11 +68,29 @@ dados reais nesses campos; identificadores curtos ou formatos desconhecidos em t
 podem exigir anonimização manual.
 
 Nomes de chaves de objetos, parâmetros de query e cabeçalhos também passam pela redação textual.
-Em texto livre, `Authorization` e `Proxy-Authorization` preservam somente esquemas conhecidos e redigem o restante da linha, incluindo caudas malformadas e continuações dobradas. A única prosa mantida é o marcador público final `recusado` após um Bearer com forma de JWT de três segmentos, exigido pelo vetor compartilhado. A próxima linha sem indentação permanece como contexto. `Authentication-Info` e `Proxy-Authentication-Info` redigem o valor inteiro, incluindo continuações dobradas. Campos estruturados com esses nomes também são redigidos. `WWW-Authenticate: Digest` continua intacto, pois é desafio do servidor, não credencial do cliente. Se duas chaves resultarem no mesmo marcador, o registro falha fechado para não descartar um valor silenciosamente; ao abrir uma fixture, a mensagem não ecoa o conteúdo. URLs com esquemas `nome://` têm userinfo removido, incluindo URLs de conexão de banco.
+Em texto livre, `Authorization` e `Proxy-Authorization` preservam esquemas conhecidos e redigem o restante da linha, incluindo caudas malformadas e continuações dobradas. A forma sem `:` ou `=` também reconhece um esquema seguido de credencial e valores isolados, inclusive Negotiate, NTLM, Hawk e esquemas personalizados; prosa comum como `Authorization was approved.` continua intacta, e só frases públicas explícitas preservadas por teste ficam em claro. Cabeçalhos Digest redigem o valor inteiro quando há credencial ou valor opaco; obs-fold entre `=` e o valor também falha fechado. Frases públicas Digest explícitas, como `Digest is described in the documentation.`, permanecem intactas. A única prosa mantida após uma credencial é o marcador público final `recusado` após um Bearer com forma de JWT de três segmentos, exigido pelo vetor compartilhado. A próxima linha sem indentação permanece como contexto. `Authentication-Info` e `Proxy-Authentication-Info` redigem o valor inteiro, incluindo continuações dobradas. Campos estruturados com esses nomes também são redigidos. `WWW-Authenticate: Digest` continua intacto, pois é desafio do servidor, não credencial do cliente. Se duas chaves resultarem no mesmo marcador, o registro falha fechado para não descartar um valor silenciosamente; ao abrir uma fixture, a mensagem não ecoa o conteúdo. URLs com esquemas `nome://` têm userinfo removido, incluindo URLs de conexão de banco.
 Marcadores temporários de JSON, autorização e IPv6 não substituem trechos literais da entrada nem colidem entre si; a restauração mantém o texto público e a sanitização permanece idempotente.
+Representações Python de pares ou coleções com `Authorization`/`Proxy-Authorization` também têm
+o valor inteiro redigido. O kit reconhece o literal com `ast.literal_eval`, preserva listas,
+tuplas, conjuntos e dicionários e não executa código.
+Valores `bytes` continuam bytes; números mantêm o tipo com um valor substituto fixo. Formas como
+`frozenset(...)`, que não são aceitas por `ast.literal_eval`, falham fechado. Reprs aninhados em strings são reprocessados; chaves `Authorization` e `Proxy-Authorization` com escape hexadecimal, Unicode ou continuação de linha em qualquer posição são avaliadas antes da redação. Forma malformada com chave de cabeçalho entre aspas ou valor não suportado falha fechado, inclusive quando aparece ao lado de um par já redigido ou usa uma chave de cabeçalho escapada ou truncada. Escapes hexadecimais e Unicode truncados em qualquer posição da chave também falham fechado. A sondagem combina padding longo com escapes completos, continuações reais LF/CRLF/CR e sequências escapadas `\\n`/`\\r` no rótulo e redige as credenciais mesmo quando a repr fica aberta. Frases de documentação como `Authorization: Digest is described...` e `Proxy-Authorization: Digest is described...` permanecem intactas. A sondagem parte do início da chave para preservar prosa longa que apenas menciona Authorization mais adiante. A sanitização é idempotente, menção comum em prosa permanece intacta e o scanner limita o parse de rótulos a uma janela curta para manter custo linear quando há muitas aspas escapadas. Essa regra vale em texto livre e no cassete salvo/reproduzido.
 O sanitizador processa todos os blocos JSON
 sequenciais encontrados após texto, com até 256 tentativas; entradas que excedem os limites falham
 fechado.
+
+O saneador decodifica até três camadas externas de strings JSON antes de procurar um par de
+autorização. Se o conteúdo mudar, recompõe cada camada com as aspas escapadas. Listas e objetos
+JSON continuam em JSON. O excesso de camadas ou de profundidade resulta em redação.
+
+O mesmo limite vale quando uma string JSON aparece dentro de prosa, com texto antes ou depois.
+O conteúdo interno é saneado e recomposto; uma cauda incompleta após uma autorização já redigida
+não restaura a credencial nem no texto, nem no cassete nem no replay. Strings públicas contam entre
+os 256 candidatos; acima desse teto, o valor inteiro é redigido. Prosa pública dentro do limite fica intacta.
+
+Se a leitura de literais parar por abertura incompleta, fechamento incompatível ou excesso de
+candidatos após um par de autorização, o campo inteiro vira `<redigido>`. Isso evita que uma
+cauda malformada faça reaparecer no arquivo ou no replay uma credencial já removida.
 
 O cassete sanitizado tem limite de 1 MB em JSON compacto e 2 MB no arquivo formatado. Os limites
 são aplicados à entrada e ao resultado sanitizado antes de manter a resposta, para que substituições
@@ -134,9 +152,13 @@ decodificadas nem inspecionadas e precisam ser substituídas por valores sintét
 Chaves compactas de PII também são reconhecidas por fragmento, inclusive nomes juntos ou no plural.
 Somente as exceções de replay listadas acima são preservadas; outros campos estruturados podem ser
 redigidos por nome. Os padrões de e-mail URL-encoded têm limites de comprimento e fronteira de
-início; o JWT só pode começar fora de outro identificador. Digest limita a busca pelo parâmetro
-`response` a 256 caracteres da linha; multipart limita a busca do campo `name` ao cabeçalho de 256
-caracteres e nomes a 128. Cabeçalhos multipart `form-data` malformados ou grandes demais redigem a
+início; o JWT só pode começar fora de outro identificador. Em linhas com Digest, atributos de
+credencial como `username`, `nonce` e `response` são redigidos quando têm valor, inclusive após
+pontuação e padding longo; exemplos que apenas explicam `username= is the field name` permanecem
+intactos. Continuações de linha dobrada LF/CRLF/CR pertencem ao mesmo cabeçalho Digest; o próximo
+cabeçalho sem recuo fica separado. Multipart limita a busca do campo `name` ao cabeçalho de 256
+caracteres e nomes a 128.
+Cabeçalhos multipart `form-data` malformados ou grandes demais redigem a
 parte inteira. JSON embutido com mais de 1.000.000 de caracteres, texto com 200.000 caracteres ou
 mais, ou estrutura acima de 64 níveis, vira `<redigido>` sem derrubar o gravador. Valores escalares
 preservados para replay passam pela sanitização textual de credenciais, e-mails e telefones, mas
@@ -178,5 +200,3 @@ exige que a leitura falha resulte em `indeterminado`, sem propagar exceção. O 
 `test_channel_contract.py` exercita essa configuração contra `TransporteReconciliavelFalso`, sem
 rede. O conector pode passar os mesmos casos ao `verificar_contrato` com sua própria factory e
 cassete, garantindo o mesmo aceite para fake e implementação.
-
-

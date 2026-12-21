@@ -144,7 +144,7 @@ def test_proxy_authorization_digest_redige_texto_json_e_cassete(tmp_path: Path) 
     )
 
     resultado = sanitizar(texto)
-    assert resultado == "Proxy-Authorization: Digest <redigido>\r\nX-Next: contexto-publico"
+    assert resultado == "Proxy-Authorization: <redigido>\r\nX-Next: contexto-publico"
     resultado_json = json.loads(sanitizar(json.dumps({"text": texto})))
     assert resultado_json["text"] == resultado
 

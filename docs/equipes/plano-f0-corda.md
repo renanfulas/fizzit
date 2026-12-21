@@ -572,6 +572,36 @@ Regras:
 Formato de saída: regressões offline contra os vetores compartilhados, documentação dos limites e bloco de passagem com comandos e resultados.
 ```
 
+### `testador_contratos` · X0.3g · Credenciais Digest em repr no cassete
+
+```text
+Papel: agente testador de contratos da equipe Codex.
+
+Missão: fechar a #179 em `connectors/_testing/`, redigindo credenciais Digest quando cabeçalhos
+aparecem como repr Python em texto livre ou no cassete persistido.
+
+Regras:
+- Leia por inteiro o pacote de `python scripts/contexto.py X0.3g`; use ADR-106 e vetores sintéticos.
+- Reconheça literais apenas com `ast.literal_eval`; nunca use `eval` nem execute conteúdo.
+- Preserve listas, tuplas, conjuntos e pares; preserve bytes e outros tipos escalares ao redigir.
+- Redija todo valor de `Authorization` e `Proxy-Authorization`, inclusive em repr aninhado
+  em string e em nomes Authorization/Proxy-Authorization com escape hexadecimal ou Unicode em qualquer posição.
+- Cubra aspas escapadas, formas malformadas com chave de cabeçalho truncada/escapada ou adjacentes a repr seguro, idempotência, contexto em
+  texto livre, JSON salvo e replay sem rede; exercite aspas escapadas em 100 mil caracteres abaixo do teto;
+  menção comum em prosa continua intacta.
+- Use marcadores únicos quando conjuntos tiverem valores redigidos que colidiriam; forma não suportada
+  falha fechada. Entradas a partir de 200 mil caracteres devem ser redigidas sem exceção.
+- Não edite `core/`, `contracts/` ou `bootstrap/`.
+
+Aceite: os vetores da #179 passam; repr válido continua sendo aceito por `ast.literal_eval` com a
+estrutura/tipos preservados; nenhum valor sintético de usuário, nonce ou resposta aparece no cassete
+salvo; 200 mil e 400 mil caracteres ficam abaixo de três segundos. Rode scanner, suíte do kit, Ruff,
+mypy estrito, lint-imports e verificações de docs.
+
+Formato de saída: teste sem rede, README, cartão atualizado, docs regenerados e passagem com head,
+checks e gates; sem merge.
+```
+
 ### `dev_conectores` · X0.4 (Chatwoot como transporte)
 
 ```text
