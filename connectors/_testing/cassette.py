@@ -344,9 +344,30 @@ _ATRIBUICAO_SENSIVEL = re.compile(
     re.IGNORECASE,
 )
 _CABECALHOS_AUTORIZACAO_REPR = frozenset({"authorization", "proxy-authorization"})
+_VERBOS_DE_PROSA_DIGEST = (
+    "is|are|uses|use|means|denotes|refers|describes|described|specifies|"
+    "supports|provides|requires|allows|identifies|indicates"
+)
+_ATRIBUTOS_DE_CREDENCIAL_DIGEST = (
+    "username|nonce|response|realm|uri|algorithm|qop|nc|cnonce"
+)
+_ATRIBUTO_DIGEST_COM_VALOR = (
+    rf"\b(?:{_ATRIBUTOS_DE_CREDENCIAL_DIGEST})\s*="
+    r"(?![ \t]+is[ \t]+the[ \t]+field[ \t]+name\b)[ \t]*"
+    r"(?:\"[^\"\r\n]+\"|'[^'\r\n]+'|[^\s,;\r\n]+)"
+)
+_ATRIBUTO_DIGEST_EM_TEXTO = re.compile(
+    rf"(?i)(?P<prefix>\b(?:{_ATRIBUTOS_DE_CREDENCIAL_DIGEST})\s*="
+    r"(?![ \t]+is[ \t]+the[ \t]+field[ \t]+name\b)[ \t]*)"
+    r"(?:\"[^\"\r\n]+\"|'[^'\r\n]+'|[^\s,;\r\n]+)"
+)
+_CABECALHO_DIGEST_DOBRADO = re.compile(
+    r"(?i)(?P<prefix>(?<![A-Za-z0-9_-])(?:Proxy-)?Authorization\s*:\s*)Digest\b"
+)
 _CABECALHO_AUTORIZACAO = re.compile(
-    r"(?i)(?P<prefix>(?<![A-Za-z0-9_-])Authorization\s*:\s*)"
-    r"(?:Bearer|Basic|Token|Bot|OAuth)\s+[^\s,;]+"
+    rf"(?i)(?P<prefix>(?<![A-Za-z0-9_-])(?:Proxy-)?Authorization\s*:\s*)"
+    rf"(?:(?:Bearer|Basic|Token|Bot|OAuth)\s+[^\s,;]+|"
+    rf"Digest\s+(?=[^\r\n]{{0,512}}?{_ATRIBUTO_DIGEST_COM_VALOR})[^\r\n]*)"
 )
 _PROPRIEDADE_JSON_SENSIVEL = re.compile(
     r'(?P<chave>"(?:auth[_-]?code|oauth[_-]?code|authorization[_-]?code|verification[_-]?code|'
@@ -361,8 +382,8 @@ _MULTIPART_DISPOSITION = re.compile(
     re.IGNORECASE,
 )
 _DIGEST_RESPONSE = re.compile(
-    r"(?i)(\bDigest\b[^\r\n]{0,256}?\bresponse\s*=\s*)"
-    r"(?:\"[^\"\r\n]*\"|[^\s,;\r\n]+)"
+    r"(?i)(\bDigest\b[^\r\n]{0,512}?\bresponse\s*=(?:\s*(?=[\"']))?)"
+    r"(?:\"[^\"\r\n]+\"|'[^'\r\n]+'|[^\s,;\r\n]+)"
 )
 _CABECALHO_COOKIE = re.compile(r"(?im)(?P<prefix>\b(?:cookie|set-cookie)\s*:)\s*[^\r\n]*")
 _DISPOSICAO_FORM_DATA = re.compile(r"(?i)\A\s*content-disposition\s*:\s*form-data\b")
@@ -722,7 +743,7 @@ def _repr_valor_autorizacao_tem_credencial(valor: str) -> bool:
     valor = valor.lstrip(" \t\r\n'\"([{")
     valor = valor[:512]
     if re.match(r"digest\b", valor):
-        return re.search(r"\b(?:username|nonce|response)\s*=", valor) is not None
+        return re.search(_ATRIBUTO_DIGEST_COM_VALOR, valor) is not None
     return (
         re.match(
             r"(?:basic|bearer|token|bot|oauth)\s+[a-z0-9._~+/-=]{8,}(?:$|[\s,;)\]}])",
@@ -735,6 +756,20 @@ def _repr_valor_autorizacao_tem_credencial(valor: str) -> bool:
 def _repr_aberto_tem_credencial_autorizacao(texto: str) -> bool:
     """Detecta valor de credencial em chave aberta após padding ou escapes."""
     normalizado = _normalizar_escapes_repr_para_busca(texto).casefold()
+    if not any(
+        marcador in normalizado
+        for marcador in (
+            "username=",
+            "nonce=",
+            "response=",
+            "basic ",
+            "bearer ",
+            "token ",
+            "bot ",
+            "oauth ",
+        )
+    ):
+        return False
     por_inicio = _variantes_cabecalho_autorizacao_repr()
     indice = 0
     while indice < len(normalizado):
@@ -911,8 +946,15 @@ def _chave_autorizacao_repr_iniciada(texto: str, inicio: int) -> tuple[bool, int
 
 def _tem_chave_autorizacao_repr(texto: str) -> bool:
     indice = 0
+    barras_anteriores = 0
     while indice < len(texto):
-        if texto[indice] not in {"'", '"'}:
+        caractere = texto[indice]
+        if caractere not in {"'", '"'}:
+            barras_anteriores = barras_anteriores + 1 if caractere == "\\" else 0
+            indice += 1
+            continue
+        if barras_anteriores % 2 == 1:
+            barras_anteriores = 0
             indice += 1
             continue
         if _rotulo_autorizacao_repr_iniciado(texto, indice):
@@ -927,6 +969,7 @@ def _tem_chave_autorizacao_repr(texto: str) -> bool:
         if fim is None:
             break
         indice = fim
+        barras_anteriores = 0
     return _repr_aberto_tem_credencial_autorizacao(texto)
 
 
@@ -1090,16 +1133,22 @@ def _sanitizar_representacoes_cabecalho(texto: str) -> str:
     encontrou_cabecalho = False
     rotulo_nao_coberto = False
     alterou = False
+    barras_anteriores = 0
     while indice < len(texto):
-        if texto[indice] not in "([{" or (
+        caractere = texto[indice]
+        aspa_escapada = (
+            caractere in {"'", '"'} and barras_anteriores % 2 == 1
+        )
+        if caractere not in "([{" or (
             indice > 0
             and not texto[indice - 1].isspace()
             and texto[indice - 1] not in ":=,'\""
         ):
-            if texto[indice] in {"'", '"'}:
+            if caractere in {"'", '"'} and not aspa_escapada:
                 rotulo_nao_coberto = rotulo_nao_coberto or _rotulo_autorizacao_repr_iniciado(
                     texto, indice
                 )
+            barras_anteriores = barras_anteriores + 1 if caractere == "\\" else 0
             indice += 1
             continue
 
@@ -1131,6 +1180,7 @@ def _sanitizar_representacoes_cabecalho(texto: str) -> str:
             cursor = fim
             alterou = True
         indice = fim
+        barras_anteriores = 0
 
     if rotulo_nao_coberto:
         return "<redigido>"
@@ -1153,6 +1203,7 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
     """Redige credenciais, e-mails e telefones em qualquer string."""
     if len(valor) >= _TAMANHO_MAXIMO_TEXTO:
         return "<redigido>"
+    valor = _redigir_cabecalhos_digest_dobrados(valor)
     valor = _sanitizar_representacoes_cabecalho(valor)
     sufixos_telefone_protegidos: dict[str, str] = {}
 
@@ -1183,6 +1234,7 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
     texto = _sanitizar_multipart(valor)
     texto = _sanitizar_json_embutido(texto)
     texto = _PORTADOR.sub(_sanitizar_portador, texto)
+    texto = _redigir_cabecalhos_digest_dobrados(texto)
     texto = _CABECALHO_AUTORIZACAO.sub(
         lambda match: f"{match.group('prefix')}<redigido>", texto
     )
@@ -1191,6 +1243,7 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
         lambda match: f'{match.group("chave")}"<redigido>"', texto
     )
     texto = _DIGEST_RESPONSE.sub(r"\1<redigido>", texto)
+    texto = _redigir_atributos_digest_em_texto(texto)
     texto = _TOKENS_SECRET.sub("<redigido>", texto)
     texto = _URL_EM_TEXTO.sub(_sanitizar_url_embutida, texto)
     texto = _ATRIBUICAO_SENSIVEL.sub(_sanitizar_atribuicao, texto)
@@ -1208,6 +1261,58 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
         texto = _CEP_FORMATO.sub("<redigido>", texto)
         texto = _IPV4.sub("<redigido>", texto)
     return _restaurar_sufixos_telefone(texto)
+
+
+def _redigir_atributos_digest_em_texto(texto: str) -> str:
+    """Redige atributos Digest com valor em cada linha em uma única varredura."""
+    partes: list[str] = []
+    for linha in texto.splitlines(keepends=True):
+        if "digest" in linha.casefold():
+            linha = _ATRIBUTO_DIGEST_EM_TEXTO.sub(
+                lambda encontro: f"{encontro.group('prefix')}<redigido>", linha
+            )
+        partes.append(linha)
+    return "".join(partes)
+
+
+def _redigir_cabecalhos_digest_dobrados(texto: str) -> str:
+    """Redige Digest em header dobrado sem consumir o próximo header."""
+    linhas = texto.splitlines(keepends=True)
+    partes: list[str] = []
+    indice = 0
+    while indice < len(linhas):
+        linha = linhas[indice]
+        cabecalho = _CABECALHO_DIGEST_DOBRADO.search(linha)
+        if cabecalho is None:
+            partes.append(linha)
+            indice += 1
+            continue
+
+        fim = indice + 1
+        while fim < len(linhas) and linhas[fim].startswith((" ", "\t")):
+            fim += 1
+        if fim == indice + 1 or re.search(
+            _ATRIBUTO_DIGEST_COM_VALOR,
+            "".join(linhas[indice:fim]),
+            re.IGNORECASE,
+        ) is None:
+            partes.extend(linhas[indice:fim])
+            indice = fim
+            continue
+
+        ultima_linha = linhas[fim - 1]
+        terminador = (
+            "\r\n"
+            if ultima_linha.endswith("\r\n")
+            else ultima_linha[-1:]
+            if ultima_linha.endswith(("\r", "\n"))
+            else ""
+        )
+        partes.append(
+            f"{linha[: cabecalho.start()]}{cabecalho.group('prefix')}<redigido>{terminador}"
+        )
+        indice = fim
+    return "".join(partes)
 
 
 def _redigir_telefone_internacional(encontro: re.Match[str]) -> str:
@@ -1319,15 +1424,22 @@ def _sanitizar_atribuicao(encontro: re.Match[str]) -> str:
     """Redige atribuição sensível e deixa marcador já aplicado idempotente."""
     if unquote(encontro.group("valor")) == "<redigido>":
         return encontro.group(0)
+    restante = encontro.string[encontro.end() : encontro.end() + 512]
     if (
         _normalizar_chave(encontro.group("chave"))
         in {"authorization", "proxy_authorization"}
         and encontro.group("valor").casefold() == "digest"
         and re.match(
-            r"\s+is\s+described\b",
-            encontro.string[encontro.end() :],
+            rf"\s+(?:{_VERBOS_DE_PROSA_DIGEST})\b",
+            restante,
             re.IGNORECASE,
         )
+        and re.search(
+            _ATRIBUTO_DIGEST_COM_VALOR,
+            restante,
+            re.IGNORECASE,
+        )
+        is None
     ):
         return encontro.group(0)
     return (
@@ -1849,3 +1961,4 @@ def _sanitizar_resposta(resposta: RespostaGravada) -> RespostaGravada:
         cabecalhos=cabecalhos,
         corpo_resposta=sanitizar(resposta.corpo_resposta),
     )
+
