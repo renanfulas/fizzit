@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import import_module
 from pathlib import Path
@@ -33,6 +34,13 @@ ARQUIVOS = {
     "/revisao.js": (PASTA.parent / "revisao_cardapio" / "revisao.js", "text/javascript"),
 }
 type Transcrever = Callable[[bytes], str]
+
+
+@dataclass(frozen=True)
+class PainelPedidos:
+    pasta: Path
+    estado: Callable[[], dict[str, object]]
+    decidir: Callable[[bytes], dict[str, object]]
 
 
 def reconhecedor(pasta: Path) -> Transcrever:
@@ -70,6 +78,7 @@ def criar_servidor(
     transcrever: Transcrever | None = None,
     exemplos: tuple[Path, ...] = (),
     trava_loja: Lock | None = None,
+    pedidos: PainelPedidos | None = None,
 ) -> ThreadingHTTPServer:
     trava = trava_loja if trava_loja is not None else Lock()
     voz = Lock()
@@ -79,6 +88,15 @@ def criar_servidor(
         if transcrever
         else {}
     )
+    arquivos = dict(ARQUIVOS)
+    if pedidos is not None and loja.papel == "gerente":
+        arquivos.update(
+            {
+                "/pedidos": (pedidos.pasta / "pedidos.html", "text/html"),
+                "/pedidos.js": (pedidos.pasta / "pedidos.js", "text/javascript"),
+                "/pedidos.css": (pedidos.pasta / "pedidos.css", "text/css"),
+            }
+        )
 
     def fotografia() -> dict[str, object]:
         return {
@@ -160,11 +178,14 @@ def criar_servidor(
                         "voz": bool(transcrever and loja.papel == "gerente"),
                         "sons": list(sons) if loja.papel == "gerente" else [],
                         "livre": bool(gerar and loja.papel == "gerente"),
+                        "pedidos": bool(pedidos and loja.papel == "gerente"),
                         "menu": atual.model_dump(exclude_none=True) if atual else None,
                     }
                 )
-            elif self.path in ARQUIVOS:
-                arquivo, tipo = ARQUIVOS[self.path]
+            elif self.path == "/pedidos/estado" and pedidos and loja.papel == "gerente":
+                self._json(pedidos.estado())
+            elif self.path in arquivos:
+                arquivo, tipo = arquivos[self.path]
                 self._responder(200, tipo + "; charset=utf-8", arquivo.read_bytes())
             elif self.path in sons:
                 mime = "audio/wav" if self.path.endswith(".wav") else "audio/ogg"
@@ -173,7 +194,9 @@ def criar_servidor(
                 self._json({}, 404)
 
         def do_POST(self) -> None:
-            if not self._permitido() or self.path not in ("/acao", "/audio", "/conversa"):
+            if not self._permitido() or self.path not in (
+                "/acao", "/audio", "/conversa", "/pedidos/decisao",
+            ):
                 self._json({}, 403)
                 return
             audio = self.path == "/audio"
@@ -194,6 +217,18 @@ def criar_servidor(
                 self._json({}, 400)
             elif audio:
                 self._audio(corpo)
+            elif self.path == "/pedidos/decisao":
+                if pedidos is None or loja.papel != "gerente":
+                    self._json({}, 403)
+                    return
+                try:
+                    resposta_pedido = pedidos.decidir(corpo)
+                except ValidationError:
+                    self._json({"erro": "Confira a decisão do pedido."}, 400)
+                except ValueError as erro:
+                    self._json({"erro": str(erro)}, 409)
+                else:
+                    self._json(resposta_pedido)
             elif self.path == "/conversa":
                 if loja.papel != "gerente":
                     self._json({}, 403)

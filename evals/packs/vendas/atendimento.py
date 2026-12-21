@@ -98,6 +98,9 @@ class Revisao:
     linhas: tuple[tuple[str, int, Produto], ...]
 
 
+type RegistrarPedido = Callable[[Revisao], str]
+
+
 @dataclass(frozen=True)
 class Escolha:
     chave: str
@@ -113,10 +116,13 @@ class Conversa:
     def __init__(
         self, gerar: Gerar | None, catalogo: dict[str, Produto] | None = None, *,
         abrir_catalogo: AbrirCatalogo | None = None,
+        registrar_pedido: RegistrarPedido | None = None,
     ):
         self.gerar = gerar
         self.catalogo = CARDAPIO.copy() if catalogo is None else catalogo
         self.abrir_catalogo = abrir_catalogo
+        self.registrar_pedido = registrar_pedido
+        self.pedido: str | None = None
         self.carrinho: dict[str, int] = {}
         self.versao = 0
         self.revisao: Revisao | None = None
@@ -154,6 +160,7 @@ class Conversa:
             "versao": self.versao,
             "cardapio": vitrine(self.catalogo),
             "fim": self.fim,
+            "pedido": self.pedido,
             "itens": [
                 {
                     "id": k, "qtd": n, "nome": p.nome,
@@ -211,7 +218,11 @@ class Conversa:
                     raise Pergunta("Esta confirmação não vale mais. Confira o pedido atual.")
                 if any(not self._disponivel(k) for k, _, _ in r.linhas):
                     raise Pergunta("Um item esgotou. Remova esse item para continuar.")
+                if self.registrar_pedido is not None:
+                    self.pedido = self.registrar_pedido(r)
                 self.fim = "confirmado"
+                if self.pedido is not None:
+                    return "Pedido enviado à loja de teste. Aguarde o aceite."
                 return "Pedido confirmado na simulação. Sem cobrança ou envio à loja."
         if acao == "escolher":
             if not self.escolha or self.escolha.chave != alvo:

@@ -1,6 +1,7 @@
 """Servidor de ensaio exclusivo do consumidor, sem superfícies administrativas."""
 
 import json
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from secrets import token_hex
@@ -14,7 +15,7 @@ from contracts.privacidade import redigir_cartoes
 from evals.packs.gerente.inferencia import Gerar
 from evals.packs.gerente.servidor import Transcrever
 
-from .atendimento import AbrirCatalogo, Conversa, Entrada, vitrine
+from .atendimento import AbrirCatalogo, Conversa, Entrada, RegistrarPedido, vitrine
 from .leitura import Pergunta
 
 PASTA = Path(__file__).parent
@@ -28,6 +29,8 @@ def criar_servidor(
     exemplos: tuple[Path, ...] = (),
     porta: int = 0,
     abrir_catalogo: AbrirCatalogo | None = None,
+    registrar_pedido: RegistrarPedido | None = None,
+    consultar_pedido: Callable[[str], dict[str, object] | None] | None = None,
 ) -> ThreadingHTTPServer:
     arquivos = {
         "/": (PASTA / "index.html", "text/html"),
@@ -99,6 +102,8 @@ def criar_servidor(
                 self._json({}, 403)
             elif self.path == "/cardapio":
                 self._json({"cardapio": cardapio()})
+            elif self.path == "/meu-pedido" and consultar_pedido is not None:
+                self._pedido(consultar_pedido)
             elif self.path in arquivos:
                 arq, tipo = arquivos[self.path]
                 self._resposta(200, tipo, arq.read_bytes())
@@ -138,7 +143,10 @@ def criar_servidor(
                         self._json({"erro": "Limite de conversas do ensaio atingido."}, 429)
                         return
                     ident = token_hex(24)
-                    sessoes[ident] = Conversa(ler if gerar else None, abrir_catalogo=abrir_catalogo)
+                    sessoes[ident] = Conversa(
+                        ler if gerar else None, abrir_catalogo=abrir_catalogo,
+                        registrar_pedido=registrar_pedido,
+                    )
                     self._json(
                         {
                             "sessao": ident,
@@ -162,6 +170,21 @@ def criar_servidor(
                 self._json({"erro": "Esta revisão mudou. Confira o pedido atual."}, 409)
             else:
                 self._json(resposta)
+
+        def _pedido(self, consultar: Callable[[str], dict[str, object] | None]) -> None:
+            with trava:
+                conversa = sessoes.get(self.headers.get("X-Sessao", ""))
+            if conversa is None:
+                self._json({}, 403)
+                return
+            with conversa.trava:
+                ativo = monotonic() - conversa.ultimo_acesso <= 1800
+                numero = conversa.pedido if ativo else None
+            if numero is None:
+                self._json({}, 404)
+                return
+            pedido = consultar(numero)
+            self._json(pedido or {}, 200 if pedido else 404)
 
         def _audio(self, corpo: bytes) -> None:
             if not transcrever or len(corpo) < 8000 or len(corpo) % 2:

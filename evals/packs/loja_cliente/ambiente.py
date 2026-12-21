@@ -6,19 +6,26 @@ from dataclasses import dataclass, replace
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock, Thread
+from zoneinfo import ZoneInfo
 
 from evals.packs.gerente.inferencia import Gerar
 from evals.packs.gerente.loja import Ensaio
-from evals.packs.gerente.servidor import Transcrever
+from evals.packs.gerente.servidor import PainelPedidos, Transcrever
 from evals.packs.gerente.servidor import criar_servidor as montar_gerente
 from evals.packs.vendas.atendimento import CARDAPIO, Produto
 from evals.packs.vendas.servidor import criar_servidor as montar_cliente
+
+from .pedidos import Decisao, Fila
 
 
 @dataclass(frozen=True)
 class Enderecos:
     gerente: str
     cliente: str
+
+    @property
+    def pedidos(self) -> str:
+        return self.gerente.removesuffix("/conversa") + "/pedidos"
 
 
 @contextmanager
@@ -49,6 +56,8 @@ def servir(
     trava_loja = Lock()
     fila_modelo = Lock()
     fila_audio = Lock()
+    fuso = ZoneInfo(loja.fuso)
+    pedidos = Fila(lambda: loja.agora.astimezone(fuso))
 
     @contextmanager
     def leitura() -> Iterator[dict[str, Produto]]:
@@ -79,6 +88,20 @@ def servir(
         finally:
             fila_audio.release()
 
+    def listar_pedidos() -> dict[str, object]:
+        with trava_loja:
+            return pedidos.painel()
+
+    def decidir_pedido(dados: bytes) -> dict[str, object]:
+        decisao = Decisao.model_validate_json(dados)
+        with trava_loja:
+            disponiveis = {i.id for i in loja.itens if i.disponivel}
+            return pedidos.decidir(decisao, disponivel=disponiveis.__contains__)
+
+    def consultar_pedido(numero: str) -> dict[str, object] | None:
+        with trava_loja:
+            return pedidos.consultar(numero)
+
     leitor = ouvir if transcrever else None
     modelo = inferir if gerar else None
     with ExitStack() as pilha:
@@ -86,11 +109,13 @@ def servir(
             montar_gerente(
                 loja, gerar=modelo, transcrever=leitor, exemplos=exemplos_gerente,
                 trava_loja=trava_loja,
+                pedidos=PainelPedidos(Path(__file__).parent, listar_pedidos, decidir_pedido),
             )
         )
         cliente = pilha.enter_context(
             montar_cliente(
                 gerar=modelo, transcrever=leitor, exemplos=exemplos_cliente, abrir_catalogo=leitura,
+                registrar_pedido=pedidos.registrar, consultar_pedido=consultar_pedido,
             )
         )
         pilha.enter_context(_em_execucao(gerente))

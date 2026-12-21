@@ -141,9 +141,40 @@ function responder(r) {
     document.body.classList.add("terminou");
     el("escrever").hidden = el("status").hidden = el("amostras").hidden = true;
     balao.classList.add("confirmado");
+    if (r.pedido) {
+      const status=criar(balao,"p","Pedido "+r.pedido+" · Aguardando a loja");
+      status.setAttribute("role","status");
+      acompanhar(r.pedido,status);
+    }
     criar(balao,"a","Começar outro pedido","primario").href="/";
   }
   fim();
+}
+function acompanhar(numero, status) {
+  const rotulos={
+    aguardando:"Aguardando a loja",
+    aceito:"Aceito pela loja na simulação",
+    recusado:"Recusado pela loja",
+    expirado:"Prazo de resposta encerrado"
+  };
+  async function consultar() {
+    try {
+      const r=await fetch("/meu-pedido",{headers:{"X-Sessao":dados.sessao}});
+      if (r.status===403 || r.status===404) {
+        status.textContent="Pedido "+numero+" · Acompanhamento encerrado";
+        return;
+      }
+      if (!r.ok) throw new Error();
+      const pedido=await r.json();
+      const legenda="Pedido "+numero+" · "+rotulos[pedido.estado];
+      if (status.textContent!==legenda) status.textContent=legenda;
+      if (pedido.estado!=="aguardando") return;
+    } catch {
+      status.textContent="Pedido "+numero+" · Aguardando conexão para atualizar";
+    }
+    setTimeout(consultar,2500);
+  }
+  consultar();
 }
 async function enviar(campos, legenda="", audio=false, exemplo=false) {
   if (enviando || terminou) return;

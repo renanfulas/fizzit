@@ -44,6 +44,7 @@ def main() -> None:
             servir(gerar=gerar, transcrever=voz, exemplos_gerente=gerente, exemplos_cliente=cliente)
         )
         print("Gerente", urls.gerente, flush=True)
+        print("Pedidos", urls.pedidos, flush=True)
         print("Cliente", urls.cliente, flush=True)
         if args.abrir:
             webbrowser.open(urls.gerente)

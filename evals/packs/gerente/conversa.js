@@ -106,6 +106,7 @@ async function iniciar() {
     campo("inicio").textContent = "Escreva a mudança e confira antes de confirmar.";
     document.querySelector(".nota").textContent = "Use dados fictícios.";
   }
+  campo("pedidos-loja").hidden = !estado.pedidos;
   configurarVoz(estado, texto => enviar({origem:"audio", texto}), erro);
   if (estado.menu) responder(estado.menu);
   campo("escrever").onsubmit = e => {

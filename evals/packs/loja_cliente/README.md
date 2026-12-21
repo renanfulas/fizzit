@@ -23,6 +23,26 @@ python -m evals.packs.loja_cliente --abrir
    para verificar que o item voltou e confira a agenda do gerente.
 5. Faça uma consulta de preço antes de outro reajuste. Se tentar aceitar a oferta após
    o reajuste, o ensaio pede para consultar novamente antes de adicionar.
+6. Confirme um pedido no cliente. Na conversa da equipe, abra **Pedidos** e confira
+   os itens e o preço da revisão. Use **Aceitar** ou **Recusar**. O cliente acompanha
+   o resultado na mesma conversa sem enviar outra mensagem.
+
+## Aceite e contagem da semana
+
+O ensaio guarda uma solicitação por revisão confirmada. A precisão dos preços e a
+disponibilidade são verificadas antes de colocá-la na fila. A equipe vê o recorte do
+pedido e decide em até cinco minutos, prazo escolhido para a demonstração. O prazo
+é conferido na leitura ou em uma tentativa de decisão. Quando um item esgota antes
+do aceite, o pedido só pode ser aceito após o item voltar ou pode ser recusado.
+
+A fila usa o mesmo relógio fictício da loja para a semana de segunda a domingo.
+Ela conta solicitações pela data de entrada e mostra quantas estão aguardando,
+aceitas, recusadas ou expiradas. O valor e os itens dos aceitos são de pedidos
+simulados. O relatório de recebimentos do gerente continua usando sua própria amostra.
+
+A decisão leva versão e um identificador de evento. Repetir a mesma confirmação
+do cliente não cria outra solicitação. Repetir a decisão da equipe não muda a
+contagem. Cada página do cliente consulta só a solicitação da sua sessão de teste.
 
 O roteiro funciona com texto sem carregar pesos. Para voz e frases livres, use os
 [modelos locais](../gerente/README.md) e, opcionalmente, amostras fictícias.
@@ -41,7 +61,7 @@ disponibilidade antes da confirmação, conforme as ADR-64 e ADR-69 do
 turnos, ao voltar à aba do cliente e ao reabrir o cardápio. A prévia não envia atualizações
 por push.
 
-Use só dados fictícios. As portas são locais e sem login. A confirmação do cliente
-encerra a simulação, sem reserva, preparo, aceite da loja, cobrança ou venda real.
-Não publique nem exponha essas portas. A F1 ainda precisa do contrato de catálogo e
-do copiloto supervisionado. Pedido com efeitos pertence à F2.
+Use só dados fictícios. As portas são locais e sem login. O aceite é simulado.
+Reserva, preparo, cobrança e venda real ficam fora deste ambiente. A F1 ainda
+precisa do contrato de catálogo e do copiloto supervisionado. Pedido com efeitos
+segue os gates da F2.
