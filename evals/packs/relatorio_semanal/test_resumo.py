@@ -135,9 +135,11 @@ def test_estorno_futuro_nao_muda_semana_encerrada() -> None:
 
 
 def test_disponibilidade_parcial_cobre_apenas_os_dias_observados() -> None:
-    bolo = next(item for item in semana().itens if item.nome == "Bolo de fubá")
+    resumo = semana()
+    bolo = next(item for item in resumo.itens if item.nome == "Bolo de fubá")
     assert bolo.situacao == "Dados incompletos"
     assert (bolo.dias_disponivel, bolo.dias_observados) == (2, 2)
+    assert "2 de 7 observados" in renderizar(resumo)
 
 
 def test_html_preserva_nomes_como_texto() -> None:

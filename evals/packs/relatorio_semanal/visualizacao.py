@@ -29,6 +29,7 @@ table { width: 100%; border-collapse: collapse; font-size: .95rem; }
 th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #d6ded5; }
 td:nth-child(2), td:nth-child(3) { font-variant-numeric: tabular-nums; }
 tbody th { font-weight: 650; }
+td small { display: block; color: #465c51; }
 .alerta { color: #70430b; background: #f9eccc; padding: 12px 16px; border-radius: 10px; }
 footer { margin-top: 22px; }
 @media (max-width: 470px) {
@@ -111,11 +112,15 @@ def renderizar(resumo: Resumo) -> str:
     elif resumo.financeiro is None:
         alerta = '<p class="referencia">Prévia da equipe com indicadores de produto.</p>'
     valores = "" if resumo.financeiro is None else _valores(resumo.financeiro)
-    linhas = "".join(
-        f"<tr><th scope='row'>{escape(item.nome)}</th><td>{item.unidades}</td>"
-        f"<td>{item.dias_disponivel} de {item.dias_observados}</td><td>{item.situacao}</td></tr>"
-        for item in resumo.itens
-    )
+    linhas = []
+    for item in resumo.itens:
+        cobertura = ""
+        if item.dias_observados < 7:
+            cobertura = f"<small>{item.dias_observados} de 7 observados</small>"
+        linhas.append(
+            f"<tr><th scope='row'>{escape(item.nome)}</th><td>{item.unidades}</td>"
+            f"<td>{item.dias_disponivel}{cobertura}</td><td>{item.situacao}</td></tr>"
+        )
     return f"""<!doctype html>
 <html lang="pt-BR">
 <head>
@@ -140,11 +145,11 @@ def renderizar(resumo: Resumo) -> str:
   <section aria-labelledby="produtos">
     <h2 id="produtos">Produtos da semana</h2>
     <table aria-labelledby="produtos">
-      <thead><tr><th scope="col">Produto</th><th scope="col">Unidades</th>
-        <th scope="col">Dias com oferta*</th><th scope="col">Situação</th></tr></thead>
-      <tbody>{linhas}</tbody>
+      <thead><tr><th scope="col">Produto</th>
+        <th scope="col" aria-label="Unidades vendidas">Unid.</th>
+        <th scope="col">Dias com oferta</th><th scope="col">Situação</th></tr></thead>
+      <tbody>{"".join(linhas)}</tbody>
     </table>
-    <p class="referencia">* Dias em que o produto estava disponível, entre os dias observados.</p>
   </section>
   <footer>Prévia local com dados fictícios · Semana no fuso {escape(resumo.fuso)}</footer>
 </main>
