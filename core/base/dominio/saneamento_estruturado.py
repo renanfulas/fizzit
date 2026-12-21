@@ -264,12 +264,24 @@ class _ScannerDigest:
     def _fim_de_linha(self, p: int) -> bool:
         return p >= self.tamanho or self.texto[p] in _QUEBRAS
 
+    def _espaco_escapado(self, p: int) -> int:
+        """Tamanho de `\\t`, `\\n` ou `\\r` escritos como texto (repr, JSON) em `p`; 0 se não há."""
+        if p >= self.tamanho or self.texto[p] != "\\":
+            return 0
+        r = self._barras(p)
+        return r + 1 if self.texto[p + r : p + r + 1] in ("t", "n", "r") else 0
+
     def _pular_espacos(self, p: int) -> int:
-        """Pula espaço, tab e dobra de linha (quebra seguida de espaço, tab ou vírgula)."""
+        """Pula espaço, tab, o mesmo escapado como texto e dobra de linha."""
         texto = self.texto
         while p < self.tamanho:
             if texto[p] in _ESPACOS:
                 p += 1
+            elif texto[p] == "\\":
+                escapado = self._espaco_escapado(p)
+                if not escapado:
+                    break
+                p += escapado
             elif texto[p] in _QUEBRAS:
                 q = p + 2 if texto.startswith("\r\n", p) else p + 1
                 if q < self.tamanho and texto[q] in _CONTINUACAO:
@@ -440,12 +452,20 @@ class _ScannerDigest:
                 p = self._pular_espacos(p + 1)
 
 
+# Depois de `Digest`: espaço, tab ou o mesmo texto escapado (`\\t`, `\\n`, `\\r`, de repr e JSON,
+# com uma ou mais barras); dobras com recuo repetidas (obs-fold), `\r` solto como quebra; uma
+# quebra final sem recuo ainda vale (falha fechada), duas seguidas sem recuo encerram o cabeçalho.
+_QUEBRA_DIGEST = r"(?:\r\n|\r|\n)"
+_ESPACO_DIGEST = r"(?:[ \t]|\\+[tnr])"
+_DOBRAS_DIGEST = rf"(?:{_QUEBRA_DIGEST}{_ESPACO_DIGEST}++)*+(?:{_QUEBRA_DIGEST}{_ESPACO_DIGEST}*+)?"
+
 # `Authorization` leva esquema qualquer (`Token`, `Bot`, `ApiKey`): fora `Bearer`, `Basic` e
 # `Digest`, o esquema e a credencial saem juntos, até o fim do valor do cabeçalho (duas palavras).
 _AUTORIZACAO = (
     rf"(?ai:authorization)(?:[_\-][\w\-]{{0,16}}+)?{_SEPARADOR_DE_PAR}{_JA_MASCARADO}"
     rf"(?:{_valor_entre_aspas('_a')}"
-    r"|(?ai:digest)(?=[ \t\r\n])[ \t]*+(?:\r?\n[ \t]*+)?(?P<inicio_digest>)(?=[^\s])"
+    rf"|(?ai:digest)(?=[ \t\r\n]|\\+[tnr]){_ESPACO_DIGEST}*+{_DOBRAS_DIGEST}"
+    r"(?P<inicio_digest>)(?=[^\s])"
     rf"|{_ESQUEMAS}[ \t]++(?P<valor_esquema>{_VALOR_SEM_ASPAS})"
     rf"|(?P<valor_generico>{_VALOR_SEM_ASPAS}(?:[ \t]++{_VALOR_SEM_ASPAS})?))"
 )

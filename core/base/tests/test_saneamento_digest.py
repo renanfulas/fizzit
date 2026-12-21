@@ -541,3 +541,80 @@ def test_digest_p2_com_sementes_fixas() -> None:
         saneado = sanear_texto(texto).texto
         for segredo in segredos[:2]:
             assert segredo not in saneado, texto
+
+
+# --- espaço serializado e dobras repetidas (re-revisão do PR #171) ------------------------------
+
+_PARAMS = f'username="{USUARIO}", response="{RESPOSTA}", nonce="{NONCE}"'
+_ESPACOS_REAIS = ["\t", "\n ", "\r\n ", " \r\n ", "\t\r\n\t"]
+
+
+def _serializacoes(cru: str) -> list[str]:
+    import json
+
+    return [
+        repr({"h": cru}),
+        json.dumps({"h": cru}),
+        json.dumps([cru]),
+        json.dumps(json.dumps({"h": cru})),
+        repr([cru]),
+    ]
+
+
+@pytest.mark.parametrize("cabecalho", CABECALHOS)
+@pytest.mark.parametrize("espaco", _ESPACOS_REAIS)
+def test_digest_serializado_com_espaco_de_controle_mascara_a_lista(
+    cabecalho: str, espaco: str
+) -> None:
+    cru = f"{cabecalho}: Digest{espaco}{_PARAMS}"
+    for texto in _serializacoes(cru):
+        saneado = sanear_texto(texto).texto
+        _nada_sobrevive(saneado)
+        assert sanear_texto(saneado).texto == saneado
+
+
+@pytest.mark.parametrize("cabecalho", CABECALHOS)
+def test_digest_serializado_com_separador_de_controle_entre_parametros(cabecalho: str) -> None:
+    lista = f'username="{USUARIO}",\tresponse="{RESPOSTA}",\r\n nonce="{NONCE}"'
+    for texto in _serializacoes(f"{cabecalho}: Digest {lista}"):
+        _nada_sobrevive(sanear_texto(texto).texto)
+
+
+@pytest.mark.parametrize("cabecalho", CABECALHOS)
+@pytest.mark.parametrize(
+    "espaco",
+    [" \r\n \r\n ", "\r\n \n\t", "\r ", "\r \r\t", " \r \r\n "],
+)
+def test_digest_com_dobras_seguidas_e_cr_solto(cabecalho: str, espaco: str) -> None:
+    texto = f"{cabecalho}: Digest{espaco}{_PARAMS}"
+    saneado = sanear_texto(texto).texto
+    _nada_sobrevive(saneado)
+    assert sanear_texto(saneado).texto == saneado
+
+
+def test_digest_duas_quebras_sem_recuo_continuam_fora() -> None:
+    texto = f"Authorization: Digest\n\n{_PARAMS}"
+    assert USUARIO in sanear_texto(texto).texto
+
+
+def test_digest_espaco_serializado_preserva_o_que_vem_depois() -> None:
+    cru = f"Authorization: Digest\t{_PARAMS}"
+    saneado = sanear_texto(repr({"h": cru, "ok": "preservado"})).texto
+    _nada_sobrevive(saneado)
+    assert "preservado" in saneado
+
+
+def test_digest_espaco_serializado_e_linear() -> None:
+    razoes = []
+    for espaco in ("\\t", "\\r\\n ", " \r\n "):
+        tempos = []
+        for n in (2_000, 16_000):
+            texto = "Authorization: Digest" + (espaco + "\\t" * 3) * n + "username=u"
+            melhor = float("inf")
+            for _ in range(3):
+                inicio = time.perf_counter()
+                sanear_texto(texto)
+                melhor = min(melhor, time.perf_counter() - inicio)
+            tempos.append(melhor)
+        razoes.append(tempos[1] / max(tempos[0], 1e-6))
+    assert max(razoes) < 20, razoes

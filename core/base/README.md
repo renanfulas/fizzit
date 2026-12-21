@@ -144,7 +144,9 @@ Ordem de cada rodada: (1) normalização, uma vez; (2) cartão que as outras reg
   valor entre aspas (também escapadas, com quoted-pair: `\\X` consome dois caracteres) ou sem; o nome
   é o `token` completo do RFC 7230, sem teto de tamanho; a lista tolera `username*=UTF-8''...`,
   espaço em qualquer número, vírgula repetida e cabeçalho dobrado em várias linhas (também com
-  espaço ou tab antes da dobra: `Digest \r\n username=...`). Um scanner
+  espaço ou tab antes da dobra: `Digest \r\n username=...`, dobras seguidas e `\r` solto; duas
+  quebras sem recuo encerram o cabeçalho). Depois de `Digest` e entre parâmetros, tab e quebra
+  escritos como texto (`\t`, `\n`, `\r\n` de repr e `json.dumps`, também duplo) valem como espaço. Um scanner
   linear (`_ScannerDigest`) delimita a lista e falha fechado: item que não se delimita com
   certeza (nome fora de `token`, `;` ou letra colada ao fecho, aspa sem fecho) leva o resto do
   valor do cabeçalho, até a quebra de linha sem dobra ou a aspa de fora do repr, JSON ou curl;
