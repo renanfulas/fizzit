@@ -1,8 +1,11 @@
 """Prévia de campanha com três cenários navegáveis no mesmo arquivo."""
 
+from fractions import Fraction
 from html import escape
+from zoneinfo import ZoneInfo
 
 from .publico import Revisao, conferir
+from .resultado import Apuracao, Comparacao, Experimento
 
 ESTILO = """
 :root { color-scheme: light; font: 100%/1.5 system-ui, sans-serif; color: #202e27;
@@ -130,6 +133,110 @@ def pagina(base: Revisao, descadastro: Revisao, falta: Revisao) -> str:
        nos dois grupos durante a mesma janela, incluindo descontos e custos de mensagem.</p>
   </section>
   <footer>Ensaio local com dados fictícios. A página não envia mensagens.</footer>
+</main>
+</body>
+</html>
+"""
+
+
+def _percentual(taxa: Fraction) -> str:
+    inteiro, fracao = divmod(round(abs(taxa) * 10000), 100)
+    sinal = "−" if taxa < 0 else ""
+    return f"{sinal}{inteiro},{fracao:02d}"
+
+
+def _comparacao(comparacao: Comparacao) -> str:
+    oferta, controle = comparacao.oferta, comparacao.controle
+    linhas = (
+        ("Pessoas atribuídas", str(oferta.pessoas), str(controle.pessoas)),
+        ("Mensagens entregues", str(oferta.entregues), str(controle.entregues)),
+        ("Falhas de entrega", str(oferta.falharam), str(controle.falharam)),
+        ("Quem voltou a comprar", str(oferta.recompraram), str(controle.recompraram)),
+        ("Taxa de recompra", _percentual(oferta.taxa) + "%", _percentual(controle.taxa) + "%"),
+        ("Recebido após desconto", _brl(oferta.recebido), _brl(controle.recebido)),
+        ("Estornos", _brl(oferta.estornado), _brl(controle.estornado)),
+        ("Custo do produto", _brl(oferta.custo_produto), _brl(controle.custo_produto)),
+        ("Custo das mensagens", _brl(oferta.custo_mensagens), _brl(controle.custo_mensagens)),
+        ("Margem por pessoa", _brl(round(oferta.margem_por_pessoa)),
+         _brl(round(controle.margem_por_pessoa))),
+    )
+    ganho = comparacao.ganho_recompra
+    margem = comparacao.ganho_margem
+    texto = (
+        "Nesta amostra, o grupo da oferta recomprou mais e teve margem menor por pessoa."
+        if ganho > 0 and margem < 0
+        else "Diferenças observadas entre os grupos nesta amostra."
+    )
+    taxa_delta = ("+" if ganho > 0 else "") + _percentual(ganho) + " p.p."
+    margem_delta = ("+" if margem > 0 else "") + _brl(round(margem))
+    corpo = "".join(
+        f"<tr><th scope='row'>{label}</th><td>{a}</td><td>{b}</td></tr>"
+        for label, a, b in linhas
+    )
+    return f"""<p>{texto}</p>
+<dl class="variacao">
+  <div><dt>Diferença na recompra</dt><dd>{taxa_delta}</dd></div>
+  <div><dt>Diferença na margem por pessoa</dt><dd>{margem_delta}</dd></div>
+</dl>
+<table>
+  <thead><tr><th scope="col">Indicador</th><th scope="col">Oferta</th>
+  <th scope="col">Controle</th></tr></thead>
+  <tbody>{corpo}</tbody>
+</table>"""
+
+
+def pagina_resultado(experimento: Experimento, completa: Apuracao, incompleta: Apuracao) -> str:
+    fuso = ZoneInfo("America/Sao_Paulo")
+    formato = "%d/%m às %Hh%M"
+    inicio = experimento.janela.inicio.astimezone(fuso).strftime(formato)
+    fim = experimento.janela.fim.astimezone(fuso).strftime(formato)
+    bloqueios = "".join(f"<li>{escape(p)}</li>" for p in incompleta.pendencias)
+    medicao = _comparacao(completa.comparacao) if completa.comparacao else ""
+    return f"""<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Resultado da recompra · Fizzit</title>
+  <style>{ESTILO}
+  #final:checked ~ .paineis #apurada, #pendente:checked ~ .paineis #cobertura {{ display: block; }}
+  .variacao {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+  table {{ border-collapse: collapse; width: 100%; }}
+  .referencia {{ color: #495d51; font-size: .9rem; }}
+  th, td {{ padding: 8px 4px; border-bottom: 1px solid #d7ded4; text-align: left; }}
+  td {{ white-space: nowrap; }}
+  @media (max-width: 390px) {{ th, td {{ font-size: .9rem; }} }}
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="marca">Fizzit · Cafeteria Norte</p>
+    <h1>Resultado da campanha</h1>
+    <p>Suco de laranja · Compras de {inicio} até {fim}, horário da loja</p>
+  </header>
+  <fieldset>
+    <legend>Experimente um cenário</legend>
+    <input type="radio" name="apuracao" id="final" checked>
+    <label for="final">Apuração fechada</label>
+    <input type="radio" name="apuracao" id="pendente">
+    <label for="pendente">Estornos pendentes</label>
+    <div class="paineis">
+      <section class="cenario" id="apurada" aria-labelledby="apurado-titulo">
+        <h2 id="apurado-titulo">Oferta e controle</h2>
+        {medicao}
+        <p>O grupo da oferta inclui quem não recebeu a mensagem. Compras estornadas por
+           inteiro saem da contagem de recompra. O custo do produto continua na margem.</p>
+        <p class="referencia">As diferenças são calculadas antes de arredondar.</p>
+      </section>
+      <section class="cenario" id="cobertura" aria-labelledby="pendente-titulo">
+        <h2 id="pendente-titulo">Resultado ainda indisponível</h2>
+        <ul class="status bloqueado">{bloqueios}</ul>
+        <p>A comparação fica disponível após o fechamento da janela declarada.</p>
+      </section>
+    </div>
+  </fieldset>
+  <footer>Prévia com dados fictícios · Diferenças descritivas, sem inferência estatística</footer>
 </main>
 </body>
 </html>

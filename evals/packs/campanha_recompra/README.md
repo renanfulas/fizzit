@@ -38,10 +38,37 @@ pedido pago e estorno, custo, saldo, opt-out e frequência. Também depende de r
 vigente, template aprovado, autorização, deduplicação e admissão no envio via outbox.
 A página não valida o provedor, disponibilidade real, atribuição nem eficácia.
 
-Para avaliar a oferta, registrar previamente a janela de observação e o mínimo de
-amostra por hipótese, reter a atribuição original inclusive nos casos de falha de
-entrega, comparar recompra e margem por pessoa nos dois grupos e descontar estornos,
-descontos e mensagens. Treino e backtest ficam no Gate de Dados da F5.
+## Apurar o resultado fictício
+
+```sh
+python -m evals.packs.campanha_recompra --saida caminho/para/campanha.html --resultado caminho/para/resultado.html
+```
+
+A segunda prévia usa a atribuição inicial do primeiro cenário. As 18 pessoas da
+oferta continuam no denominador mesmo se a mensagem falhar ou nem for enviada. As
+seis pessoas do controle contam com a mesma janela e o mesmo recorte de produto e
+loja. A entrega da mensagem aparece como diagnóstico separado.
+
+- A compra é atribuída ao grupo original do contato se for paga dentro da janela
+  comum. É uma janela com início inclusivo e fim exclusivo, contada a partir da
+  atribuição, sem depender do horário do envio para cada pessoa. Todas as compras
+  pagas do produto nessa janela entram na margem, inclusive as orgânicas. Cada
+  pessoa conta no máximo uma vez na taxa de recompra.
+- Estornos vinculados à venda entram até o fechamento declarado, também exclusivo.
+  Uma venda estornada por inteiro deixa de contar para recompra, mas a amostra
+  preserva o custo do produto já consumido. O desconto já está no valor recebido.
+  A margem usa o recebido menos estornos, custo do produto e custo das mensagens.
+  As diferenças são calculadas antes de arredondar.
+- Reentregas idênticas não duplicam compras, mensagens ou estornos. A apuração
+  acusa origens divergentes, mensagens para o controle ou enviadas antes da janela,
+  múltiplos envios no mesmo experimento e estornos incompatíveis.
+- A comparação espera a cobertura declarada das fontes e o mínimo por grupo fixado
+  para a amostra. Com estornos pendentes, a prévia explica por que o resultado ainda
+  está indisponível.
+
+No exemplo fechado, a recompra subiu 11,11 pontos percentuais e a margem caiu
+R$ 0,38 por pessoa. São valores descritivos da amostra fictícia. Treino e
+backtest ficam no Gate de Dados da F5.
 
 ```sh
 python -m pytest -q evals/packs/campanha_recompra
