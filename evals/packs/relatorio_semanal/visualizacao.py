@@ -28,6 +28,7 @@ dt, .referencia, footer { color: #465c51; font-size: .9rem; }
 table { width: 100%; border-collapse: collapse; font-size: .95rem; }
 th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #d6ded5; }
 td:nth-child(2), td:nth-child(3) { font-variant-numeric: tabular-nums; }
+thead th:nth-child(2) { white-space: nowrap; }
 tbody th { font-weight: 650; }
 td small { display: block; color: #465c51; }
 .alerta { color: #70430b; background: #f9eccc; padding: 12px 16px; border-radius: 10px; }
