@@ -401,8 +401,7 @@ def test_digest_malformado_e_linear() -> None:
 def test_digest_propriedade_nenhum_segredo_sobrevive_depois_do_primeiro_parametro() -> None:
     sorteio = random.Random(20261221)
     tchar = string.ascii_letters + string.digits + "!#$%&*+-.^_`|~"
-    # Sem espaço, vírgula nem `=` no nome: eles dividem a lista de verdade, e o que vem depois
-    # de um espaço sem vírgula já não pertence ao cabeçalho.
+    # Sem espaço, vírgula nem `=` no nome: eles dividem a lista de verdade.
     estranhos = tchar + "?@;:/<>()[]{}\\'\""
     for _ in range(1500):
         itens = []
@@ -412,23 +411,21 @@ def test_digest_propriedade_nenhum_segredo_sobrevive_depois_do_primeiro_parametr
         # verdade (limite documentado no README); os outros caracteres estranhos seguem.
         proibidos = "\"'" if any(c in solto for c in "\"'") else ""
         alfabeto = "".join(c for c in estranhos if c not in proibidos)
+        separador = sorteio.choice([", ", ",", " , ", ",\n ", "; ", " "])
+        if "," not in separador:  # sem vírgula, só `nome=` de token continua a lista
+            alfabeto = tchar
         for numero in range(sorteio.randint(1, 6)):
             nome = "".join(sorteio.choices(alfabeto, k=sorteio.randint(1, 70))).strip()
             segredo = f"SEGREDOFIC{numero}X" + "".join(sorteio.choices(string.ascii_letters, k=6))
             segredos.append(segredo)
             forma = sorteio.choice(["{n}={s}", '{n}="{s}"', "{n}='{s}'", '{n}="{s}{b}{b}"'])
             itens.append(forma.format(n=nome, s=segredo, b=B))
-        separador = sorteio.choice([", ", ",", " , ", ",\n ", "; ", " "])
         cabecalho = sorteio.choice(CABECALHOS)
         texto = f"{solto}{cabecalho}: Digest nonce=abc{separador}" + separador.join(itens)
         saneado = sanear_texto(texto).texto
-        # O primeiro segredo só precisa sair se o item vem depois de uma vírgula; o separador
-        # `" "` ou `"; "` já ensina que a lista terminou ou que falhou, e a falha leva o resto.
-        if "," in separador:
-            for segredo in segredos:
-                assert segredo not in saneado, texto
-        else:
-            assert "nonce=abc" in saneado or SEGREDO in saneado
+        # Espaço sem vírgula entre `nome=valor` continua a lista; a falha leva o resto.
+        for segredo in segredos:
+            assert segredo not in saneado, texto
 
 
 Q = chr(34)
@@ -494,3 +491,53 @@ def test_digest_aspa_solta_e_linear() -> None:
         inicio = time.perf_counter()
         sanear_texto(texto)
         assert time.perf_counter() - inicio < 2 * ORCAMENTO_SEGUNDOS
+
+
+CASOS_P2 = [
+    'realm=" a", nonce="{s}"',
+    "realm=' a', nonce='{s}'",
+    'username=" segredo", nonce="{s}"',
+    'username=":", nonce="{s}"',
+    'username="<x", nonce="{s}"',
+    'realm="x"}}, nonce="{s}"',
+    'username="u" nonce="{s}", response="{s}"',
+    'username="u"\tnonce="{s}"',
+    "username='u' nonce='{s}', response='{s}'",
+]
+
+
+@pytest.mark.parametrize("cabecalho", CABECALHOS)
+@pytest.mark.parametrize("caso", CASOS_P2)
+@pytest.mark.parametrize("prefixo", ["", Q, "'", f"x{Q}"])
+def test_digest_aspa_de_abertura_e_parametros_so_com_espaco(
+    cabecalho: str, caso: str, prefixo: str
+) -> None:
+    lista = caso.format(s=S1)
+    cru = f"{prefixo}{cabecalho}: Digest {lista}"
+    for texto in (cru, f"{cru}\nHost: localhost", f"{{'h': {Q}{cru}{Q}}}"):
+        saneado = sanear_texto(texto).texto
+        assert S1 not in saneado, texto
+        assert sanear_texto(saneado).texto == saneado
+
+
+def test_digest_p2_com_sementes_fixas() -> None:
+    sorteio = random.Random(20261222)
+    for _ in range(300):
+        cabecalho = sorteio.choice(CABECALHOS)
+        prefixo = sorteio.choice(["", Q, "'", f"x{Q}", "[ '"])
+        aspa = sorteio.choice([Q, "'"])
+        abre = sorteio.choice([" a", ":", "<x", " ", "\t", "}", "]", ")", ";", "|", "&", "x"])
+        primeiro = f"realm={aspa}{abre}{aspa}"
+        segredos = [
+            f"SEGREDOFIC{i}" + "".join(sorteio.choices(string.ascii_letters, k=6)) for i in range(3)
+        ]
+        itens = [
+            primeiro,
+            f"nonce={aspa}{segredos[0]}{aspa}",
+            f"response={aspa}{segredos[1]}{aspa}",
+        ]
+        separador = sorteio.choice([", ", " ", ",", "\t"])
+        texto = f"{prefixo}{cabecalho}: Digest " + separador.join(itens)
+        saneado = sanear_texto(texto).texto
+        for segredo in segredos[:2]:
+            assert segredo not in saneado, texto

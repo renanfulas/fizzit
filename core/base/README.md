@@ -151,8 +151,14 @@ Ordem de cada rodada: (1) normalização, uma vez; (2) cartão que as outras reg
   a aspa de fora só vale como fecho se vier logo depois fim do texto, espaço, tab, `}` `]` `)` `:`
   `;` `<` `>` `|` `&`, ou vírgula seguida de chave de repr/JSON (aspa, barras e aspa, fecho); aspa
   solta antes do nome (`"Authorization: Digest username="x", ...`) não prova delimitador, e a lista
-  segue inteira. Limite: com aspa solta antes do cabeçalho, aspa dentro de nome de parâmetro, ou
-  valor vazio (`a=`) seguido de aspa e espaço, ainda pode ser lida como fecho e deixar a cauda;
+  segue inteira. Parâmetros separados só por espaço (`username="u" nonce="n"`) seguem a lista se
+  vier `nome` e `=`. Logo depois do `=`, a aspa sempre abre o valor, nunca é o fecho de fora; valor
+  que não fecha bem leva o resto do valor do cabeçalho. A aspa de fora também só vale como fecho se
+  nenhum `=` sobra depois dela no valor do cabeçalho (mascara a mais: `curl -H 'Authorization:
+  Digest ...' -d a=b` perde o fecho e a cauda; um token `Digest` com `=` de preenchimento também).
+  Limite: com aspa solta antes do cabeçalho, uma aspa dentro de nome de parâmetro seguida de
+  estrutura e de texto sem `=` (`..."&Z"`), ou outra aspa de outro tipo, ainda pode ser lida como
+  fecho e deixar a cauda (2 em 60 mil casos do fuzz da revisão, com perturbações ao acaso);
   qualquer outro
   esquema (`Token`, `Bot`, `ApiKey`) sai junto com a credencial (duas palavras). Valor entre aspas
   aceita aspa escapada (`senha="ab\"cd"`) e JSON escapado uma ou mais vezes; a senha de URL pode

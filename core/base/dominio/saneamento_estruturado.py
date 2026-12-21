@@ -170,11 +170,14 @@ _CHAVE_E_VALOR = (
 #   fim do texto ou o delimitador de fora; qualquer outra coisa (`;`, `?`, letra) é falha;
 # - valor sem aspas vai até espaço, vírgula ou o delimitador de fora, inclusive vazio;
 # - itens se separam por vírgulas (repetidas ou iniciais), com dobra de linha (quebra seguida de
-#   espaço ou tab); espaço sem vírgula, quebra sem dobra e o delimitador de fora encerram a lista;
+#   espaço ou tab); espaço sem vírgula só continua a lista se vier `tchar+`, OWS e `=`; senão,
+#   quebra sem dobra e o delimitador de fora encerram a lista;
 # - delimitador de fora: a aspa (com suas barras) que vem antes do nome do cabeçalho em repr, JSON
 #   e curl (`'Authorization: Digest ...'`); ele encerra a lista e o resto do valor da falha, mas só
 #   se vier fim do texto, espaço, tab ou `, } ] ) :` logo depois; aspa solta (`"Authorization:
-#   Digest username="x"...`) não prova delimitador, e então o valor segue o parse normal;
+#   Digest username="x"...`) não prova delimitador, e então o valor segue o parse normal; logo
+#   depois do `=` a aspa sempre abre o valor, e valor com aspa que não fecha bem leva o resto do
+#   valor do cabeçalho, ignorando o delimitador de fora;
 # - primeiro item sem `=` é a credencial solta (`Digest <token>`): só o token sai.
 _TCHAR = frozenset(string.ascii_letters + string.digits + "!#$%&'*+-.^_`|~")
 _ESPACOS = " \t"
@@ -193,6 +196,9 @@ class _ScannerDigest:
         self.tamanho = len(texto)
         self.barras_de_fora = 0
         self.aspa_de_fora = ""
+        self.abertura_falhou = False
+        self.inicio = inicio_do_cabecalho
+        self._ultimo_igual: int | None = None
         i = inicio_do_cabecalho
         limite = max(0, i - _LIMITE_PREFIXO_DO_CABECALHO)
         while i > limite and texto[i - 1] in _NOME_DE_CABECALHO:
@@ -216,6 +222,16 @@ class _ScannerDigest:
             return False
         r = self._barras(p)
         if r != self.barras_de_fora or self.texto[p + r : p + r + 1] != self.aspa_de_fora:
+            return False
+        # Falha fechada: com `=` adiante no valor do cabeçalho, a aspa pode ser solta e o que vem
+        # depois ainda é parâmetro; só vale como fecho se nenhum `nome=` sobra depois dela.
+        if self._tem_igual_depois(p + r):
+            return False
+        # Aspa logo depois de `=` abre valor; nunca é o fecho de fora.
+        antes = p - 1
+        while antes >= self.inicio and self.texto[antes] in _ESPACOS:
+            antes -= 1
+        if antes >= self.inicio and self.texto[antes] == "=":
             return False
         # Falha fechada: aspa solta antes do nome não prova delimitador. Só vale como fecho se o
         # que vem depois é fim de estrutura inequívoco; senão era a abertura ou o fecho de valor.
@@ -264,7 +280,23 @@ class _ScannerDigest:
                 break
         return p
 
-    def _fim_do_cabecalho(self, p: int) -> int:
+    def _tem_igual_depois(self, p: int) -> bool:
+        """Sobra `=` no valor do cabeçalho depois de `p`? (quebra sem dobra encerra o valor)"""
+        if self._ultimo_igual is None:
+            texto = self.texto
+            fim = self.inicio
+            while fim < self.tamanho:
+                if texto[fim] in _QUEBRAS:
+                    q = fim + 2 if texto.startswith("\r\n", fim) else fim + 1
+                    if q < self.tamanho and texto[q] in _CONTINUACAO:
+                        fim = q
+                        continue
+                    break
+                fim += 1
+            self._ultimo_igual = texto.rfind("=", self.inicio, fim)
+        return self._ultimo_igual > p
+
+    def _fim_do_cabecalho(self, p: int, ignora_fora: bool = False) -> int:
         """Onde o valor do cabeçalho acaba: quebra sem dobra ou delimitador de fora."""
         texto = self.texto
         while p < self.tamanho:
@@ -274,7 +306,7 @@ class _ScannerDigest:
                     p = q
                     continue
                 return p
-            if self._fecha_por_fora(p):
+            if not ignora_fora and self._fecha_por_fora(p):
                 return p
             if texto[p] == "\\":
                 r = self._barras(p)
@@ -321,24 +353,44 @@ class _ScannerDigest:
         return None
 
     def _valor(self, p: int) -> int | None:
-        """Fim do valor que começa em `p` (depois do `=`), ou `None` se for malformado."""
+        """Fim do valor que começa em `p` (depois do `=`), ou `None` se for malformado.
+
+        Logo depois do `=`, a aspa sempre abre o valor, nunca é o fecho de fora. Valor com aspa que
+        não fecha de forma válida marca `self.abertura_falhou`: o chamador mascara até o fim do
+        valor do cabeçalho, sem confiar no delimitador de fora.
+        """
         texto = self.texto
-        if p < self.tamanho and not self._fecha_por_fora(p):
+        if p < self.tamanho:
             r = self._barras(p) if texto[p] == "\\" else 0
             aspa = texto[p + r : p + r + 1]
             if aspa and aspa in "\"'":
                 fim = self._valor_entre_aspas(p + r + 1, r, aspa)
-                if fim is None:
-                    return None
-                ok = (
+                ok = fim is not None and (
                     fim >= self.tamanho
                     or texto[fim] in _ESPACOS
                     or texto[fim] in _QUEBRAS
                     or texto[fim] == ","
                     or self._fecha_por_fora(fim)
                 )
-                return fim if ok else None
+                if not ok:
+                    self.abertura_falhou = True
+                    return None
+                return fim
+            if self._fecha_por_fora(p):
+                return p
         return self._valor_sem_aspas(p)
+
+    def _comeca_item(self, p: int) -> bool:
+        """Depois de espaço sem vírgula: `tchar+` e OWS e `=` continuam a lista."""
+        texto = self.texto
+        q = p
+        while q < self.tamanho and texto[q] in _TCHAR:
+            q += 1
+        if q == p:
+            return False
+        while q < self.tamanho and texto[q] in _ESPACOS:
+            q += 1
+        return q < self.tamanho and texto[q] == "="
 
     def fim(self, inicio: int) -> int:
         """Fim da credencial `Digest` que começa em `inicio` (pode ser o próprio `inicio`)."""
@@ -371,9 +423,17 @@ class _ScannerDigest:
                 p += 1
             fim_do_valor = self._valor(p)
             if fim_do_valor is None:
-                return self._fim_do_cabecalho(comeco)
+                return self._fim_do_cabecalho(comeco, self.abertura_falhou)
             fim_valido = fim_do_valor
             p = self._pular_espacos(fim_do_valor)
+            if (
+                p < self.tamanho
+                and texto[p] != ","
+                and p > fim_do_valor
+                and not self._fecha_por_fora(p)
+                and self._comeca_item(p)
+            ):
+                continue  # parâmetros separados só por espaço seguem a lista
             if p >= self.tamanho or texto[p] != ",":
                 return fim_valido
             while p < self.tamanho and texto[p] == ",":
