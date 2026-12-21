@@ -402,6 +402,9 @@ def test_digest_malformado_e_linear() -> None:
     "unidade",
     [
         "'Authorization: Digest a=b' ",
+        "'Proxy-Authorization: Digest a=b' ",
+        "'Authorization\tDigest a=b' ",
+        "'Authorization\\tDigest a=b' ",
         '"Authorization: Digest a="b" ',
         '"Authorization: Digest username=u" status=200 ',
         "Authorization: Digest a=b ",
@@ -413,6 +416,13 @@ def test_digest_repetido_na_mesma_linha_e_linear(unidade: str) -> None:
     inicio = time.perf_counter()
     sanear_texto(texto)
     assert time.perf_counter() - inicio < 2 * ORCAMENTO_SEGUNDOS
+
+    tempos = []
+    for repeticoes in (1000, 4000):
+        inicio = time.perf_counter()
+        sanear_texto(unidade * repeticoes)
+        tempos.append(max(time.perf_counter() - inicio, 0.001))
+    assert tempos[1] / tempos[0] < 9
 
 
 def test_digest_propriedade_nenhum_segredo_sobrevive_depois_do_primeiro_parametro() -> None:
