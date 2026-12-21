@@ -15,7 +15,7 @@ from .indicadores import Cenario, Dados, projetar, semana_exemplo
 
 type Passo = Literal["comprou", "voltou", "adiou_compra", "adiou_entrega", "encerrou"]
 type Papel = Literal["gerente", "equipe"]
-type Origem = Literal["texto", "audio", "agenda", "compra"]
+type Origem = Literal["texto", "audio", "agenda", "compra", "planilha"]
 
 
 class Pedido(Dados):
@@ -124,7 +124,7 @@ class Ensaio:
             "comprado": self.comprado if gerente else 0,
         }
 
-    def _editar(self, pedido: Pedido, ident: str, novos: tuple[Item, ...]) -> Proposta:
+    def _editar(self, origem: Origem, ident: str, novos: tuple[Item, ...]) -> Proposta:
         agenda = {a.produto: a for a in self._agenda(self.eventos)}
         antes = {i.id: i for i in self.itens}
         fatos = []
@@ -144,7 +144,7 @@ class Ensaio:
                         produto=item.id, falta=agenda[item.id].falta, tipo="voltou", em=self.agora
                     )
                 )
-        return Proposta(ident, self.versao, pedido.origem, novos, tuple(fatos))
+        return Proposta(ident, self.versao, origem, novos, tuple(fatos))
 
     def _passo(self, pedido: Pedido, ident: str) -> Proposta:
         a = next((a for a in self._agenda(self.eventos) if a.falta == pedido.falta), None)
@@ -209,6 +209,32 @@ class Ensaio:
         self.historico[p.id] = recibo
         return {"recibo": recibo}
 
+    def importar_planilha(self, itens: tuple[Item, ...]) -> dict[str, object]:
+        if self.papel != "gerente":
+            raise ValueError("Apenas a gerência pode revisar a planilha da loja.")
+        atuais = {i.id: i for i in self.itens}
+        codigos = {i.id.casefold(): i.id for i in self.itens}
+        for i in itens:
+            if codigos.get(i.id.casefold(), i.id) != i.id:
+                raise ValueError(f"Use a grafia do código que já existe para {i.id}.")
+        if len(atuais.keys() | {i.id for i in itens}) > 100:
+            raise ValueError("A publicação ultrapassaria o limite de 100 itens do ensaio.")
+        alterados = tuple(i for i in itens if atuais.get(i.id) != i)
+        if not alterados:
+            raise ValueError("A planilha não traz mudanças em relação ao cardápio atual.")
+        proposta = self._editar("planilha", uuid4().hex, alterados)
+        return {**self._guardar(proposta), "linhas": len(itens)}
+
+    def _guardar(self, proposta: Proposta, substituir: str = "") -> dict[str, object]:
+        if substituir and substituir not in self.pendentes:
+            raise ValueError("Essa proposta já foi decidida.")
+        if len(self.pendentes) >= 20 and not substituir:
+            raise ValueError("Revise as pendências antes de continuar.")
+        if substituir:
+            del self.pendentes[substituir]
+        self.pendentes[proposta.id] = proposta
+        return {"revisar": proposta.id}
+
     def executar(
         self, pedido: Pedido, *, interpretados: tuple[Item, ...] | None = None
     ) -> dict[str, object]:
@@ -223,7 +249,7 @@ class Ensaio:
                 if interpretados is not None
                 else interpretar(pedido.texto, self.itens)
             )
-            p = self._editar(pedido, ident, novos)
+            p = self._editar(pedido.origem, ident, novos)
         elif pedido.acao == "agenda":
             p = self._passo(pedido, ident)
         elif pedido.cenario:
@@ -234,11 +260,4 @@ class Ensaio:
             p = Proposta(ident, self.versao, "compra", compra=pedido.cenario)
         else:
             raise ValueError("Confira a simulação.")
-        if pedido.id and pedido.id not in self.pendentes:
-            raise ValueError("Essa proposta já foi decidida.")
-        if len(self.pendentes) >= 20 and not pedido.id:
-            raise ValueError("Revise as pendências antes de continuar.")
-        if pedido.id:
-            del self.pendentes[pedido.id]
-        self.pendentes[ident] = p
-        return {"revisar": ident}
+        return self._guardar(p, pedido.id)

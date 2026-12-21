@@ -18,10 +18,14 @@ class Dados(BaseModel):
     model_config = ConfigDict(strict=True, frozen=True, extra="forbid", hide_input_in_errors=True)
 
 
-class Mudanca(Dados):
-    item: Codigo
+class Alteracao(Dados):
+    item: str = Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")
     acao: Operacao
     qtd: int = Field(ge=1, le=12)
+
+
+class Mudanca(Alteracao):
+    item: Codigo
 
 
 class Leitura(Dados):
@@ -149,7 +153,7 @@ def _checar(leitura: Leitura, frase: str, foco: str, numeros: list[int]) -> None
     permitidos = ids.copy()
     if (
         not ids
-        and foco
+        and foco in _PADROES
         and numeros
         and re.search(r"\b(so|apenas|mais|menos|deixa|quero|mesmo)\b", frase)
     ):
@@ -295,7 +299,7 @@ def interpretar(texto: str, carrinho: dict[str, int], foco: str, gerar: Gerar | 
         )
     if (
         not ids
-        and foco
+        and foco in _PADROES
         and re.fullmatch(
             r"(pensando bem[, ]+)?(deixa |quero )?(so |apenas |mais |menos )?(\w+)( mesmo)?",
             frase_curta,
@@ -308,7 +312,11 @@ def interpretar(texto: str, carrinho: dict[str, int], foco: str, gerar: Gerar | 
         )
     if not gerar:
         raise Pergunta("A leitura livre está desligada. Você pode escolher os itens pelo cardápio.")
-    entrada = json.dumps({"carrinho": carrinho, "foco": foco, "fala": frase}, ensure_ascii=False)
+    contexto = {k: n for k, n in carrinho.items() if k in _PADROES}
+    entrada = json.dumps(
+        {"carrinho": contexto, "foco": foco if foco in _PADROES else "", "fala": frase},
+        ensure_ascii=False,
+    )
     try:
         esquema = Leitura.model_json_schema()
         esquema["properties"]["itens"]["items"] = esquema.pop("$defs")["Mudanca"]

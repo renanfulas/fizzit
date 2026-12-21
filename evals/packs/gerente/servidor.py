@@ -20,6 +20,7 @@ from .fala import Item, interpretar
 from .inferencia import Gerar
 from .livre import Duvida, Indisponivel, interpretar_livre
 from .loja import Ensaio, Pedido
+from .planilha import LIMITE_CSV, ler_csv
 
 PASTA = Path(__file__).parent
 ARQUIVOS = {
@@ -89,6 +90,15 @@ def criar_servidor(
         else {}
     )
     arquivos = dict(ARQUIVOS)
+    if loja.papel == "gerente":
+        arquivos.update(
+            {
+                "/planilha": (PASTA / "planilha.html", "text/html"),
+                "/planilha.js": (PASTA / "planilha.js", "text/javascript"),
+                "/planilha.css": (PASTA / "planilha.css", "text/css"),
+                "/modelo-cardapio.csv": (PASTA / "modelo-cardapio.csv", "text/csv"),
+            }
+        )
     if pedidos is not None and loja.papel == "gerente":
         arquivos.update(
             {
@@ -195,12 +205,18 @@ def criar_servidor(
 
         def do_POST(self) -> None:
             if not self._permitido() or self.path not in (
-                "/acao", "/audio", "/conversa", "/pedidos/decisao",
+                "/acao", "/audio", "/conversa", "/pedidos/decisao", "/planilha/revisar",
             ):
                 self._json({}, 403)
                 return
             audio = self.path == "/audio"
-            tipo = "application/octet-stream" if audio else "application/json"
+            planilha = self.path == "/planilha/revisar"
+            if planilha and loja.papel != "gerente":
+                self._json({}, 403)
+                return
+            tipo = "text/csv" if planilha else "application/json"
+            if audio:
+                tipo = "application/octet-stream"
             if self.headers.get_content_type() != tipo or self.headers.get("Transfer-Encoding"):
                 self._json({}, 415)
                 return
@@ -208,15 +224,25 @@ def criar_servidor(
             if (
                 not tamanho.isdecimal()
                 or len(tamanho) > 7
-                or not 0 < int(tamanho) <= (960000 if audio else 4096)
+                or not 0 < int(tamanho) <= (960000 if audio else LIMITE_CSV if planilha else 4096)
             ):
-                self._json({"erro": "Use uma fala de até 30 segundos."}, 413)
+                erro = "Use um CSV de até 64 KB." if planilha else "Confira o tamanho da mensagem."
+                self._json({"erro": erro}, 413)
                 return
             corpo = self.rfile.read(int(tamanho))
             if len(corpo) != int(tamanho):
                 self._json({}, 400)
             elif audio:
                 self._audio(corpo)
+            elif planilha:
+                try:
+                    itens = ler_csv(corpo)
+                    with trava:
+                        dados_planilha = {**loja.importar_planilha(itens), "estado": fotografia()}
+                except ValueError as erro:
+                    self._json({"erro": str(erro)}, 422)
+                else:
+                    self._json(dados_planilha)
             elif self.path == "/pedidos/decisao":
                 if pedidos is None or loja.papel != "gerente":
                     self._json({}, 403)

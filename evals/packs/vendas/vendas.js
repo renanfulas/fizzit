@@ -39,7 +39,8 @@ function cardapio() {
   el("produtos").replaceChildren();
   for (const item of dados.cardapio) {
     const bloco = criar(el("produtos"), "div", "", "produto" + (item.disponivel ? "" : " esgotado"));
-    icone(bloco,item.id,"prato " + item.id);
+    const ilustracao=["CF","SL","P","G","PQ"].includes(item.id) ? item.id : "sacola";
+    icone(bloco,ilustracao,"prato " + ilustracao);
     const info = criar(bloco,"div");
     criar(info,"h3",item.nome);
     criar(info,"p",item.descricao);

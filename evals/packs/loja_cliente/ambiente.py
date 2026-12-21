@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock, Thread
@@ -63,11 +63,13 @@ def servir(
     def leitura() -> Iterator[dict[str, Produto]]:
         with trava_loja:
             yield {
-                item.id: replace(
-                    CARDAPIO[item.id], nome=item.nome, centavos=item.centavos,
-                    disponivel=item.disponivel,
+                item.id: Produto(
+                    item.nome,
+                    CARDAPIO[item.id].descricao if item.id in CARDAPIO else item.unidade,
+                    item.centavos,
+                    item.disponivel,
                 )
-                for item in loja.itens if item.id in CARDAPIO
+                for item in loja.itens
             }
 
     def inferir(sistema: str, dados: str, esquema: dict[str, object]) -> str:

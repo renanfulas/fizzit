@@ -84,6 +84,17 @@ segunda. A transcrição continua na CPU.
 Para ver uma mudança confirmada no cardápio do cliente, use o
 [ensaio integrado da loja](../loja_cliente/README.md).
 
+Na conversa da equipe, **Importar cardápio por CSV** abre a revisão de um arquivo
+exportado da planilha. O [modelo de CSV](modelo-cardapio.csv) mostra as cinco colunas.
+Aceita UTF-8, vírgula ou ponto e vírgula como separador de colunas, e preço em reais
+com até duas casas. Se o separador de colunas também for vírgula, use aspas nos
+valores que a contêm. O campo `disponivel` aceita sim/não ou true/false.
+
+Uma linha inválida impede a revisão do lote. Produtos ausentes do arquivo não são
+removidos. O servidor gera a revisão na versão atual e só aplica o lote por inteiro
+após confirmação, usando a mesma trilha das mudanças por voz. O ensaio não se
+conecta à planilha original. O sync de produção continua na F1.
+
 1. No clipe, anexe um áudio fictício salvo ou toque no microfone para gravar e de novo
    para enviar. Também dá para escrever. O comando aceita amostras `--exemplo` em WAV,
    OGG ou Opus. O teste local usou OGG com Opus mono, formato da

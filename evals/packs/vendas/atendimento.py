@@ -16,7 +16,7 @@ from contracts.privacidade import redigir_cartoes
 from evals.packs.gerente.fala import normalizar
 from evals.packs.gerente.inferencia import Gerar
 
-from .leitura import Dados, Leitura, Mudanca, Pergunta, citados, interpretar, quantidade_curta
+from .leitura import Alteracao, Dados, Leitura, Pergunta, citados, interpretar, quantidade_curta
 
 
 @dataclass(frozen=True)
@@ -81,7 +81,7 @@ class Entrada(Dados):
             if not self.texto.strip() or self.alvo or redigir_cartoes(self.texto) != self.texto:
                 raise ValueError("Mensagem inválida.")
         elif self.texto or (
-            self.alvo not in CARDAPIO
+            not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", self.alvo) or self.alvo == "T"
             if self.acao in {"mais", "menos", "remover"}
             else not re.fullmatch(r"[0-9a-f]{32}", self.alvo)
             if self.acao in {"escolher", "confirmar"}
@@ -106,7 +106,7 @@ class Escolha:
     chave: str
     pergunta: str
     rotulo: str
-    itens: tuple[Mudanca, ...]
+    itens: tuple[Alteracao, ...]
     consulta: bool
     alternativa: bool = True
     referencias: tuple[tuple[str, Produto], ...] = ()
@@ -240,7 +240,7 @@ class Conversa:
             return self._mostrar_pedido(recalcular=acao == "revisar")
         if acao in ("mais", "menos", "remover"):
             operacao = {"mais": "somar", "menos": "diminuir", "remover": "tirar"}[acao]
-            item = Mudanca.model_validate(
+            item = Alteracao.model_validate(
                 {"item": alvo, "acao": operacao, "qtd": 1}
             )
             return self._aplicar((item,))
@@ -325,7 +325,7 @@ class Conversa:
             return "Confira seu pedido para retirada."
 
     def _opcao(
-        self, pergunta: str, rotulo: str, itens: tuple[Mudanca, ...], *,
+        self, pergunta: str, rotulo: str, itens: tuple[Alteracao, ...], *,
         consulta: bool = False, alternativa: bool = False,
     ) -> None:
         self.escolha = Escolha(
@@ -340,7 +340,7 @@ class Conversa:
         for k in ordem:
             p = self.catalogo[k]
             if p.disponivel and k not in self.carrinho and k not in ids:
-                item = Mudanca.model_validate({"item": k, "acao": "somar", "qtd": 1})
+                item = Alteracao(item=k, acao="somar", qtd=1)
                 self._opcao("Quer incluir no pedido?", "Adicionar", (item,))
                 return (
                     f"Minha sugestão é {p.nome.lower()} · {p.descricao.lower()}, "
@@ -368,7 +368,8 @@ class Conversa:
         return self._aplicar(e.itens, e.consulta, escolha=e)
 
     def _aplicar(
-        self, itens: tuple[Mudanca, ...], consulta: bool = False, *, escolha: Escolha | None = None,
+        self, itens: tuple[Alteracao, ...], consulta: bool = False, *,
+        escolha: Escolha | None = None,
     ) -> str:
         with self._vitrine() as catalogo:
             self.catalogo = catalogo
@@ -377,7 +378,9 @@ class Conversa:
                 raise Pergunta("A oferta mudou. Consulte o item novamente para ver o preço atual.")
             return self._aplicar_vigente(itens, consulta)
 
-    def _aplicar_vigente(self, itens: tuple[Mudanca, ...], consulta: bool) -> str:
+    def _aplicar_vigente(self, itens: tuple[Alteracao, ...], consulta: bool) -> str:
+        if any(i.item != "T" and i.item not in self.catalogo for i in itens):
+            raise Pergunta("Não encontrei esse item. Confira o cardápio atual.")
         ajuste = tuple(
             com_item(i, "P")
             if i.item == "T" and "P" in self.carrinho and i.acao in ("tirar", "diminuir", "fixar")
@@ -466,5 +469,5 @@ class Conversa:
         )
 
 
-def com_item(i: Mudanca, codigo: str) -> Mudanca:
+def com_item(i: Alteracao, codigo: str) -> Alteracao:
     return i.model_copy(update={"item": codigo})

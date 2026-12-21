@@ -314,7 +314,7 @@ def test_sessoes_e_modo_sem_modelo() -> None:
         {"acao": "falar", "texto": ""},
         {"acao": "falar", "texto": "x" * 361},
         {"acao": "confirmar", "alvo": "sim"},
-        {"acao": "mais", "alvo": "inexistente"},
+        {"acao": "mais", "alvo": "código inválido"},
         {"acao": "mais", "alvo": "CF", "texto": "um"},
         {"acao": "falar", "texto": "oi", "preco": 0},
         {"acao": "aprovar", "alvo": "CF"},
@@ -323,6 +323,14 @@ def test_sessoes_e_modo_sem_modelo() -> None:
 def test_recusa_entrada_invalida(dados: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         Entrada.model_validate({"evento": uuid4().hex, "versao": 1, **dados})
+
+
+def test_tocar_codigo_ausente_do_catalogo_preserva_pedido() -> None:
+    c = Conversa(bloqueado)
+    tocar(c, "mais", "CF")
+    r = tocar(c, "mais", "inexistente")
+    assert "Confira o cardápio atual" in str(r["mensagem"])
+    assert c.carrinho == {"CF": 1}
 
 
 def test_http_sessoes_origem_midia_e_rotas_internas() -> None:

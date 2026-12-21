@@ -5,7 +5,7 @@ const seguro = valor => String(valor).replaceAll("&","&amp;").replaceAll("<","&l
   .replaceAll(">","&gt;").replaceAll('"',"&quot;");
 const moeda = Revisao.preco;
 const titulo = {inicio:"O que mudou na loja?", central:"Aprovações", estoque:"Estoque e validade", semana:"Resumo da semana"};
-const fontes = {texto:"Texto",audio:"Áudio",agenda:"Reposição",compra:"Compra simulada"};
+const fontes = {texto:"Texto",audio:"Áudio",agenda:"Reposição",compra:"Compra simulada",planilha:"Planilha"};
 const frases = [el("frase").value,"Cadastrar bolo de limão por dezesseis reais.","Acabou o café coado."];
 const imagens = {G:"🎂",P:"🍰",CF:"☕",SL:"🍊",PQ:"🥖"};
 const quando = a => new Date(a.data).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",

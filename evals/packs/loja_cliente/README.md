@@ -26,6 +26,10 @@ python -m evals.packs.loja_cliente --abrir
 6. Confirme um pedido no cliente. Na conversa da equipe, abra **Pedidos** e confira
    os itens e o preço da revisão. Use **Aceitar** ou **Recusar**. O cliente acompanha
    o resultado na mesma conversa sem enviar outra mensagem.
+7. Em **Importar cardápio por CSV**, baixe o modelo e anexe o arquivo. Confira o preço
+   novo do café, a pausa do suco e a inclusão do bolo. Publique. Abra o cardápio
+   do cliente e adicione o bolo pelo botão. Os cinco itens do vocabulário do ensaio
+   continuam disponíveis para interpretação de voz. Os itens novos entram pelo menu.
 
 ## Aceite e contagem da semana
 
