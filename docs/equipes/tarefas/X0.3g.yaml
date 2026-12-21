@@ -30,8 +30,8 @@ aceite:
     falham fechado sem redigir prosa longa que apenas menciona Authorization; uma chave malformada/truncada
     ou adjacente a repr já redigido também falha fechado
   - >-
-    Padding longo combinado com escapes completos e continuações reais LF/CRLF/CR em repr aberta
-    também falha fechado; frases públicas como Authorization: Digest is described... e
+    Padding longo combinado com escapes completos, sequências escapadas \\n/\\r e continuações reais
+    LF/CRLF/CR em repr aberta também falha fechado; frases públicas como Authorization: Digest is described... e
     Proxy-Authorization: Digest is described... permanecem intactas
   - >-
     Reprocessar conteúdo já redigido mantém o literal avaliável; menção pública em prosa, sem par

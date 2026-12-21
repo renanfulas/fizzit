@@ -696,7 +696,8 @@ def _normalizar_escapes_repr_para_busca(texto: str) -> str:
         if tipo_escape in "nrtvfb":
             continue
         partes.append(tipo_escape)
-    return "".join(partes)
+    normalizado = "".join(partes)
+    return normalizado.replace("\\n", "").replace("\\r", "")
 
 
 def _variantes_cabecalho_autorizacao_repr() -> dict[str, tuple[str, ...]]:
