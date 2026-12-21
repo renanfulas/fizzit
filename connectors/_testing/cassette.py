@@ -631,11 +631,15 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
         sufixos_telefone_protegidos.clear()
         return texto_sanitizado
 
-    texto = _proteger_ipv6(_sanitizar_multipart(valor), ipv6_protegidos)
+    texto = _sanitizar_multipart(valor)
     texto = _sanitizar_json_embutido(texto)
+    alocador_ipv6 = _AlocadorSentinelas(texto)
+    texto = _proteger_ipv6(texto, ipv6_protegidos, alocador_ipv6)
     json_protegidos: dict[str, str] = {}
-    texto = _proteger_json_embutido_sanitizado(texto, json_protegidos)
+    alocador_json = _AlocadorSentinelas(texto, ipv6_protegidos)
+    texto = _proteger_json_embutido_sanitizado(texto, json_protegidos, alocador_json)
     texto = _CHAVE_PRIVADA_PEM.sub("<redigido>", texto)
+    alocador_autorizacao = _AlocadorSentinelas(texto, ipv6_protegidos, json_protegidos)
 
     def proteger_autorizacao(encontro: re.Match[str]) -> str:
         valor = encontro.group("valor")
@@ -653,7 +657,7 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
             valor,
         ):
             sufixo_publico = " recusado"
-        marcador = f"ZZAUTORIZACAO{len(autorizacoes_protegidas)}ZZ"
+        marcador = alocador_autorizacao.novo("ZZAUTORIZACAO")
         autorizacoes_protegidas[marcador] = (
             f"{encontro.group('prefix')}{esquema_publico}<redigido>{sufixo_publico}"
         )
@@ -662,7 +666,7 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
     texto = _CABECALHO_AUTORIZACAO.sub(proteger_autorizacao, texto)
 
     def proteger_info_autenticacao(encontro: re.Match[str]) -> str:
-        marcador = f"ZZAUTORIZACAO{len(autorizacoes_protegidas)}ZZ"
+        marcador = alocador_autorizacao.novo("ZZAUTORIZACAO")
         autorizacoes_protegidas[marcador] = f"{encontro.group('prefix')}<redigido>"
         return marcador
 
@@ -690,12 +694,9 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool) -> str:
         texto = _CEP_FORMATO.sub("<redigido>", texto)
         texto = _IPV4.sub("<redigido>", texto)
     texto = _restaurar_sufixos_telefone(texto)
-    for marcador, cabecalho in autorizacoes_protegidas.items():
-        texto = texto.replace(marcador, cabecalho)
-    for marcador, json_seguro in json_protegidos.items():
-        texto = texto.replace(marcador, json_seguro)
-    for marcador, endereco in ipv6_protegidos.items():
-        texto = texto.replace(marcador, endereco)
+    texto = _restaurar_marcadores(texto, autorizacoes_protegidas)
+    texto = _restaurar_marcadores(texto, json_protegidos)
+    texto = _restaurar_marcadores(texto, ipv6_protegidos)
     return texto
 
 
@@ -805,8 +806,12 @@ def _sanitizar_json_com_prefixo(texto: str) -> str:
         busca = fim
 
 
-def _proteger_json_embutido_sanitizado(texto: str, protegidos: dict[str, str]) -> str:
+def _proteger_json_embutido_sanitizado(
+    texto: str, protegidos: dict[str, str], alocador: _AlocadorSentinelas | None = None
+) -> str:
     """Protege JSON já saneado das expressões que processam o texto ao redor."""
+    if alocador is None:
+        alocador = _AlocadorSentinelas(texto, protegidos)
     decodificador = json.JSONDecoder()
     cursor = 0
     busca = 0
@@ -833,7 +838,7 @@ def _proteger_json_embutido_sanitizado(texto: str, protegidos: dict[str, str]) -
         if not isinstance(documento, (dict, list)):
             busca = inicio + 1
             continue
-        marcador = f"ZZJSONSANITIZADO{len(protegidos)}ZZ"
+        marcador = alocador.novo("ZZJSONSANITIZADO")
         protegidos[marcador] = texto[inicio:fim]
         partes.extend((texto[cursor:inicio], marcador))
         cursor = fim
@@ -1174,10 +1179,103 @@ def _redigir_documentos(texto: str) -> str:
     )
 
 
-def _proteger_ipv6(texto: str, protegidos: dict[str, str]) -> str:
+class _AlocadorSentinelas:
+    """Aloca marcadores em uma família com namespace verificado uma vez por texto."""
+
+    _ALFABETO = "bcdfghijklmnopqr"
+
+    def __init__(self, texto: str, *protegidos: dict[str, str]) -> None:
+        while True:
+            entropia = secrets.token_hex(16)
+            namespace = "".join(self._ALFABETO[int(digito, 16)] for digito in entropia)
+            if namespace in texto:
+                continue
+            if any(
+                namespace in existente or existente in namespace
+                for colecao in protegidos
+                for existente in colecao
+            ):
+                continue
+            if any(
+                namespace in valor
+                for colecao in protegidos
+                for valor in colecao.values()
+            ):
+                continue
+            self._namespace = namespace
+            self._proximo = 0
+            return
+
+    def novo(self, prefixo: str) -> str:
+        """Retorna marcador único; o namespace não aparece no texto nem nos mapas."""
+        numero = self._proximo
+        self._proximo += 1
+        digitos: list[str] = []
+        while True:
+            numero, resto = divmod(numero, len(self._ALFABETO))
+            digitos.append(self._ALFABETO[resto])
+            if numero == 0:
+                break
+        sufixo = "".join(reversed(digitos))
+        return f"{prefixo}{self._namespace}{sufixo}ZZ"
+
+
+class _NoTrieSentinela:
+    def __init__(self) -> None:
+        self.filhos: dict[str, _NoTrieSentinela] = {}
+        self.valor: str | None = None
+
+
+def _restaurar_marcadores(texto: str, protegidos: dict[str, str]) -> str:
+    """Restaura marcadores em uma passada, sem uma busca completa por chave."""
+    if not protegidos:
+        return texto
+    raiz = _NoTrieSentinela()
+    for marcador, valor in protegidos.items():
+        no = raiz
+        for caractere in marcador:
+            proximo = no.filhos.get(caractere)
+            if proximo is None:
+                proximo = _NoTrieSentinela()
+                no.filhos[caractere] = proximo
+            no = proximo
+        no.valor = valor
+
+    partes: list[str] = []
+    cursor = 0
+    while cursor < len(texto):
+        no = raiz
+        indice = cursor
+        valor_encontrado: str | None = None
+        fim_encontrado = cursor
+        while indice < len(texto):
+            proximo = no.filhos.get(texto[indice])
+            if proximo is None:
+                break
+            no = proximo
+            indice += 1
+            if no.valor is not None:
+                valor_encontrado = no.valor
+                fim_encontrado = indice
+        if valor_encontrado is None:
+            partes.append(texto[cursor])
+            cursor += 1
+        else:
+            partes.append(valor_encontrado)
+            cursor = fim_encontrado
+    return "".join(partes)
+
+
+def _proteger_ipv6(
+    texto: str,
+    protegidos: dict[str, str],
+    alocador: _AlocadorSentinelas | None = None,
+) -> str:
     """Troca IPv6 por marcadores durante as demais regras para preservar o contexto adjacente."""
     if ":" not in texto:
         return texto
+    if alocador is None:
+        alocador = _AlocadorSentinelas(texto, protegidos)
 
     def trocar(encontro: re.Match[str]) -> str:
         bruto = encontro.group(0)
@@ -1191,23 +1289,19 @@ def _proteger_ipv6(texto: str, protegidos: dict[str, str]) -> str:
         depois = texto[encontro.end()] if encontro.end() < len(texto) else " "
         if antes.isalnum() or antes == "_" or depois.isalnum() or depois == "_":
             return bruto
-        marcador = f"ZZIPVSEGURO{chr(65 + len(protegidos) % 26)}ZZ"
+        marcador = alocador.novo("ZZIPVSEGURO")
         enquadrado = (
             encontro.start() > 0
             and texto[encontro.start() - 1] == "["
             and encontro.end() < len(texto)
             and texto[encontro.end()] == "]"
         )
-        protegidos[marcador] = "[<redigido>]" if enquadrado else "<redigido>"
+        protegidos[marcador] = "<redigido>"
         if enquadrado:
             return marcador
         return bruto[:inicio] + marcador + bruto[inicio + len(candidato) :]
 
-    protegido = _TRECHO_IPv6.sub(trocar, texto)
-    for marcador, endereco in protegidos.items():
-        if endereco.startswith("["):
-            protegido = protegido.replace(f"[{marcador}]", marcador)
-    return protegido
+    return _TRECHO_IPv6.sub(trocar, texto)
 
 
 def _canonico(valor: Any) -> str:

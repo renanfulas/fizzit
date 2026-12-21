@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import secrets
 from dataclasses import asdict
 from pathlib import Path
 
 import pytest
 
+import connectors._testing.cassette as cassette_module
 from connectors._testing import CasseteHTTP, RespostaGravada, sanitizar, sanitizar_url
 
 
@@ -671,6 +673,129 @@ def test_redige_bearer_curto_apenas_com_contexto_explicito_de_autorizacao() -> N
     assert com_contexto == "Authorization failed: Bearer <redigido>"
     assert prosa == "Basic information about the order; a bearer bond was mentioned."
     assert sanitizar("A bearer bond was mentioned.") == "A bearer bond was mentioned."
+
+
+def test_sentinelas_preservam_literais_e_nao_colidem_entre_alvos() -> None:
+    texto = (
+        "ZZJSONSANITIZADO0ZZ {} | ZZJSONSANITIZADO0ZZ [1, 2] | "
+        "ZZAUTORIZACAO0ZZ Authorization: Bearer token-ficticio\nZZAUTORIZACAO1ZZ "
+        "Proxy-Authorization: Bearer outro-token-ficticio"
+    )
+    esperado = (
+        "ZZJSONSANITIZADO0ZZ {} | ZZJSONSANITIZADO0ZZ [1, 2] | "
+        "ZZAUTORIZACAO0ZZ Authorization: Bearer <redigido>\nZZAUTORIZACAO1ZZ "
+        "Proxy-Authorization: Bearer <redigido>"
+    )
+
+    resultado = sanitizar(texto)
+
+    assert resultado == esperado
+    assert sanitizar(resultado) == resultado
+
+
+def test_alocador_tenta_namespace_ate_ser_distinto_do_texto_e_dos_mapas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prefixo = "ZZAUTORIZACAO"
+    namespace_no_texto = "b" * 32
+    namespace_em_chave = "c" * 32
+    namespace_em_valor = "d" * 32
+    valores = iter(("0" * 32, "1" * 32, "2" * 32, "3" * 32))
+    chamadas = 0
+
+    def token_hex(tamanho: int) -> str:
+        nonlocal chamadas
+        assert tamanho == 16
+        chamadas += 1
+        return next(valores)
+
+    monkeypatch.setattr(secrets, "token_hex", token_hex)
+    texto = f"texto público {namespace_no_texto}"
+    alocador = cassette_module._AlocadorSentinelas(
+        texto,
+        {f"marcador-{namespace_em_chave}": "valor existente"},
+        {"marcador": f"valor contém {namespace_em_valor}"},
+    )
+    marcador_autorizacao = alocador.novo(prefixo)
+    marcador_json = alocador.novo("ZZJSONSANITIZADO")
+
+    assert marcador_autorizacao == f"{prefixo}{'f' * 32}bZZ"
+    assert marcador_json == f"ZZJSONSANITIZADO{'f' * 32}cZZ"
+    assert marcador_autorizacao not in texto
+    assert marcador_json not in texto
+    assert marcador_autorizacao != marcador_json
+    assert chamadas == 4
+
+
+def test_sentinelas_ipv6_preservam_literal_e_mais_de_26_enderecos() -> None:
+    enderecos = [f"2001:db8::{indice:x}" for indice in range(1, 28)]
+    representacoes = [
+        f"[{endereco}]" if indice % 2 else endereco
+        for indice, endereco in enumerate(enderecos, start=1)
+    ]
+    texto = "ZZIPVSEGUROAZZ " + " | ".join(representacoes)
+    esperado = "ZZIPVSEGUROAZZ " + " | ".join(
+        "[<redigido>]" if indice % 2 else "<redigido>"
+        for indice in range(1, 28)
+    )
+
+    resultado = sanitizar(texto)
+
+    assert resultado == esperado
+    assert all(endereco not in resultado for endereco in enderecos)
+    assert sanitizar(resultado) == resultado
+
+
+def test_ipv6_em_json_e_21_mil_enderecos_nao_excedem_o_passe_json() -> None:
+    resultado_json = json.loads(sanitizar('{"mensagem":"IPv6 ::1"}'))
+    texto = " ".join(["::1"] * 21_000)
+
+    resultado = sanitizar(texto)
+
+    assert resultado_json == {"mensagem": "IPv6 <redigido>"}
+    assert len(texto) == 83_999
+    assert resultado.count("<redigido>") == 21_000
+    assert "::1" not in resultado
+
+
+def test_cassete_salva_abre_e_reproduz_texto_com_literais_de_sentinela(
+    tmp_path: Path,
+) -> None:
+    texto = (
+        "ZZJSONSANITIZADO0ZZ {} | ZZAUTORIZACAO0ZZ "
+        "Authorization: Bearer token-ficticio"
+    )
+    esperado = (
+        "ZZJSONSANITIZADO0ZZ {} | ZZAUTORIZACAO0ZZ "
+        "Authorization: Bearer <redigido>"
+    )
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="sentinelas",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"text": texto},
+        status=200,
+        cabecalhos={},
+        corpo_resposta={"message": texto},
+    )
+    caminho = tmp_path / "sentinelas.json"
+    cassete.salvar(caminho)
+
+    texto_salvo = caminho.read_text(encoding="utf-8")
+    assert "token-ficticio" not in texto_salvo
+    assert esperado in texto_salvo
+
+    replay = CasseteHTTP.abrir(caminho)
+    resposta = replay.reproduzir(
+        contexto="sentinelas",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"text": texto},
+    )
+    assert resposta.corpo_requisicao == {"text": esperado}
+    assert resposta.corpo_resposta == {"message": esperado}
+    replay.verificar_consumidas()
 
 
 def test_preserva_codigo_de_oito_digitos_e_redige_telefones_com_ddd() -> None:

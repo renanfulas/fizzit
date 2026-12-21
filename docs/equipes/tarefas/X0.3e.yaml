@@ -31,6 +31,9 @@ aceite:
     O cassete exercita a mesma fonte de casos compartilhada usada pelos testes do core, sem importar
     core/ em connectors/; qualquer divergência é corrigida no kit ou registrada como pedido concreto
     ao dono da pasta que define a política.
+  - >-
+    Marcadores internos de JSON, autorização e IPv6 não colidem com texto literal nem entre si;
+    o ciclo do cassete preserva essas strings e continua idempotente
   - O README do kit explica a cobertura compartilhada e os limites de escopo entre saneadores.
   - Scanner de dados sensíveis, testes do kit e suíte completa, Ruff, mypy estrito, lint-imports, docs e CI passam.
   - >-

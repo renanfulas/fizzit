@@ -113,9 +113,10 @@ tarefas:
     estado: em_andamento
     equipe: codex
     evidencias:
-      - "PR #174 no head 6f5f7c5: CASOS e INTACTOS exercitados no saneador direto e no JSON serializado; PR #154 integrado"
-      - "CI do head 6f5f7c5: 3973 passed, 2 warnings; qualidade, docs-vivos, donos de pasta, título e aprovacao-presa-ao-commit passam"
-      - "Revisão cruzada Claude e OK humano para merge pendentes; #156 e #164 permanecem abertas, #164 independente e sem prazo"
+      - "PR #154 integrado; PR #174 compara CASOS e INTACTOS no saneador direto e no JSON serializado"
+      - "CI do head 77d37d6: 3973 passed, 2 warnings; reauditoria encontrou colisões de sentinelas em JSON, autorização e IPv6"
+      - "Correção local: 544 testes passaram, 2 warnings; Ruff, mypy estrito, lint-imports e docs passaram; 10 mil IPv6 em 0,90 s; 21 mil em 1,85 s"
+      - "Aguardar rebase em main@1f6a4e3, revisão independente do delta e CI verde; #174 e #156 ficam abertas até integrar; #164 é independente e sem prazo"
   X0.5:
     estado: concluida
     equipe: codex

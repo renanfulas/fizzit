@@ -69,6 +69,7 @@ podem exigir anonimização manual.
 
 Nomes de chaves de objetos, parâmetros de query e cabeçalhos também passam pela redação textual.
 Em texto livre, `Authorization` e `Proxy-Authorization` preservam somente esquemas conhecidos e redigem o restante da linha, incluindo caudas malformadas e continuações dobradas. A única prosa mantida é o marcador público final `recusado` após um Bearer com forma de JWT de três segmentos, exigido pelo vetor compartilhado. A próxima linha sem indentação permanece como contexto. `Authentication-Info` e `Proxy-Authentication-Info` redigem o valor inteiro, incluindo continuações dobradas. Campos estruturados com esses nomes também são redigidos. `WWW-Authenticate: Digest` continua intacto, pois é desafio do servidor, não credencial do cliente. Se duas chaves resultarem no mesmo marcador, o registro falha fechado para não descartar um valor silenciosamente; ao abrir uma fixture, a mensagem não ecoa o conteúdo. URLs com esquemas `nome://` têm userinfo removido, incluindo URLs de conexão de banco.
+Marcadores temporários de JSON, autorização e IPv6 não substituem trechos literais da entrada nem colidem entre si; a restauração mantém o texto público e a sanitização permanece idempotente.
 O sanitizador processa todos os blocos JSON
 sequenciais encontrados após texto, com até 256 tentativas; entradas que excedem os limites falham
 fechado.
