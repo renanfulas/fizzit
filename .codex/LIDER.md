@@ -115,7 +115,7 @@ de verificação e avance apenas na preparação que não dependa dele.
 - Antes de solicitar revisão, reúna os casos de fronteira do cartão: outra conta com o mesmo ID,
   revisão obsoleta, efeito com resposta perdida, exceção sem conteúdo pessoal e alerta indisponível.
   Peça nova revisão do código alterado após aprovação de segurança, conforme o protocolo.
-- Quando a tarefa tocar credenciais ou cassetes, planeje casos para `Authorization`/`Proxy-Authorization`, repr e texto livre, escapes, aspas, padding, pontuação e cabeçalhos dobrados em LF/CRLF/CR. Cubra credenciais e prosa legítima, combinando as dimensões de maior risco. Meça separadamente o saneador e o ciclo gravar → salvar → abrir → reproduzir; inclua tempestades de aspas e menções repetidas nos tamanhos e limites do cartão, como 200 mil e 400 mil caracteres quando aplicável. Confirme o SHA remoto antes e depois da auditoria; se mudar, reaudite o novo head. Prenda a aprovação de segurança ao SHA revalidado.
+- Quando a tarefa tocar credenciais ou cassetes, planeje casos para `Authorization`/`Proxy-Authorization`, repr e texto livre, escapes, aspas, padding, pontuação e cabeçalhos dobrados em LF/CRLF/CR. Cubra credenciais e prosa legítima, combinando as dimensões de maior risco. Meça separadamente o saneador e o ciclo gravar → salvar → abrir → reproduzir; inclua tempestades de aspas e menções repetidas nos tamanhos e limites do cartão, como 200 mil e 400 mil caracteres quando aplicável. Confirme o SHA remoto antes e depois da auditoria; se mudar, reaudite o novo head. Se surgir um achado bloqueador após a aprovação, considere-a suspensa mesmo que o SHA não mude; depois de resolver, reaudite e publique nova aprovação vinculada ao SHA revalidado.
 
 ## Não faça
 
