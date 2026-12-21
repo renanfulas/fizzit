@@ -871,6 +871,66 @@ def test_repr_digest_numero_e_valor_aninhado_nao_sobrevivem() -> None:
     assert "nonce-chave-truncada-ficticio" not in sanitizar(entrada_chave_sem_aspa)
 
 
+def _reprs_com_escape_truncado_em_toda_posicao() -> list[str]:
+    entradas: list[str] = []
+    for nome in ("Authorization", "Proxy-Authorization"):
+        for indice, caractere in enumerate(nome):
+            for tipo_escape, largura in (("x", 1), ("u", 2)):
+                quantidade_hex = 2 if tipo_escape == "x" else 4
+                codigo = f"{ord(caractere):0{quantidade_hex}x}"[:largura]
+                chave = (
+                    nome[:indice]
+                    + f"\\{tipo_escape}{codigo}"
+                    + nome[indice + 1 :]
+                )
+                entradas.append(
+                    "('"
+                    + chave
+                    + ", Digest username=fixture-user-secret, "
+                    "nonce=fixture-nonce-secret, response=fixture-response-secret"
+                )
+    return entradas
+
+
+def _reprs_com_padding_e_chave_escapada() -> list[str]:
+    entradas: list[str] = []
+    segredo = (
+        "Digest username=fixture-user-secret, nonce=fixture-nonce-secret, "
+        "response=fixture-response-secret"
+    )
+    for nome in ("Authorization", "Proxy-Authorization"):
+        for padding in (240, 255, 256, 257, 300, 400):
+            prefixo = "('" + "x" * padding
+            for indice, caractere in enumerate(nome):
+                for tipo_escape in ("x", "u"):
+                    largura = 2 if tipo_escape == "x" else 4
+                    chave = (
+                        nome[:indice]
+                        + f"\\{tipo_escape}{ord(caractere):0{largura}x}"
+                        + nome[indice + 1 :]
+                    )
+                    entradas.append(prefixo + chave + ", " + segredo)
+            for indice in range(1, len(nome)):
+                for quebra in ("\n", "\r\n", "\r"):
+                    chave = nome[:indice] + "\\" + quebra + nome[indice:]
+                    entradas.append(prefixo + chave + ", " + segredo)
+    return entradas
+
+
+def test_repr_escape_hex_unicode_truncado_em_toda_posicao_da_chave_falha_fechado() -> None:
+    for entrada in _reprs_com_escape_truncado_em_toda_posicao():
+        assert sanitizar(entrada) == "<redigido>", entrada
+
+
+def test_repr_aberto_combina_padding_com_escapes_e_continuacoes() -> None:
+    for entrada in _reprs_com_padding_e_chave_escapada():
+        resultado = sanitizar(entrada)
+        assert resultado == "<redigido>", entrada
+        assert "fixture-user-secret" not in resultado
+        assert "fixture-nonce-secret" not in resultado
+        assert "fixture-response-secret" not in resultado
+
+
 @pytest.mark.parametrize(
     "entrada",
     [
@@ -954,11 +1014,41 @@ def test_repr_digest_truncado_e_prosa_citada_no_ciclo_do_cassete(tmp_path: Path)
         "response=fixture-response-secret"
     )
     prosa = "The field 'Authorization' is documented here."
+    prosa_longa = (
+        "Erro: 'The field "
+        + "x" * 220
+        + " Authorization is documented by the API; there is no header pair here'"
+    )
+    prosa_digest = "'Authorization: Digest is described in the documentation.'"
+    prosa_proxy_digest = "'Proxy-Authorization: Digest is described in the documentation.'"
+    padding_escapada = (
+        "('"
+        + "x" * 400
+        + "Autho"
+        + chr(92)
+        + "x72ization, Digest username=fixture-user-secret, "
+        "nonce=fixture-nonce-secret, response=fixture-response-secret"
+    )
+    padding_continuada = (
+        "('"
+        + "x" * 300
+        + "Autho"
+        + chr(92)
+        + "\nrization, Digest username=fixture-user-secret, "
+        "nonce=fixture-nonce-secret, response=fixture-response-secret"
+    )
+    escapadas = _reprs_com_escape_truncado_em_toda_posicao()
     assert sanitizar(truncado) == "<redigido>"
     assert sanitizar(continuado) == "<redigido>"
     assert sanitizar(proxy_continuado) == "<redigido>"
     assert sanitizar(continuacao_longa) == "<redigido>"
+    assert all(sanitizar(entrada) == "<redigido>" for entrada in escapadas)
     assert sanitizar(prosa) == prosa
+    assert sanitizar(prosa_longa) == prosa_longa
+    assert sanitizar(prosa_digest) == prosa_digest
+    assert sanitizar(prosa_proxy_digest) == prosa_proxy_digest
+    assert sanitizar(padding_escapada) == "<redigido>"
+    assert sanitizar(padding_continuada) == "<redigido>"
 
     corpo_resposta = {
         "diagnostico": truncado,
@@ -966,6 +1056,15 @@ def test_repr_digest_truncado_e_prosa_citada_no_ciclo_do_cassete(tmp_path: Path)
         "proxy_linha_continuada": proxy_continuado,
         "linha_continuada_longa": continuacao_longa,
         "documentacao": prosa,
+        "documentacao_longa": prosa_longa,
+        "documentacao_digest": prosa_digest,
+        "documentacao_proxy_digest": prosa_proxy_digest,
+        "padding_escapada": padding_escapada,
+        "padding_continuada": padding_continuada,
+        **{
+            f"chave_escapada_{indice}": entrada
+            for indice, entrada in enumerate(escapadas)
+        },
     }
     cassete = CasseteHTTP()
     cassete.registrar(
@@ -993,6 +1092,19 @@ def test_repr_digest_truncado_e_prosa_citada_no_ciclo_do_cassete(tmp_path: Path)
     assert documento["respostas"][0]["corpo_resposta"]["proxy_linha_continuada"] == "<redigido>"
     assert documento["respostas"][0]["corpo_resposta"]["linha_continuada_longa"] == "<redigido>"
     assert documento["respostas"][0]["corpo_resposta"]["documentacao"] == prosa
+    assert documento["respostas"][0]["corpo_resposta"]["documentacao_longa"] == prosa_longa
+    assert documento["respostas"][0]["corpo_resposta"]["documentacao_digest"] == prosa_digest
+    assert (
+        documento["respostas"][0]["corpo_resposta"]["documentacao_proxy_digest"]
+        == prosa_proxy_digest
+    )
+    assert documento["respostas"][0]["corpo_resposta"]["padding_escapada"] == "<redigido>"
+    assert documento["respostas"][0]["corpo_resposta"]["padding_continuada"] == "<redigido>"
+    for indice in range(len(escapadas)):
+        assert (
+            documento["respostas"][0]["corpo_resposta"][f"chave_escapada_{indice}"]
+            == "<redigido>"
+        )
 
     resposta = CasseteHTTP.abrir(caminho).reproduzir(
         contexto="repr-truncado-e-prosa-ficticios",
@@ -1003,6 +1115,9 @@ def test_repr_digest_truncado_e_prosa_citada_no_ciclo_do_cassete(tmp_path: Path)
     assert resposta.corpo_resposta["diagnostico"] == "<redigido>"
     assert resposta.corpo_resposta["linha_continuada_longa"] == "<redigido>"
     assert resposta.corpo_resposta["documentacao"] == prosa
+    assert resposta.corpo_resposta["documentacao_longa"] == prosa_longa
+    for indice in range(len(escapadas)):
+        assert resposta.corpo_resposta[f"chave_escapada_{indice}"] == "<redigido>"
 
 
 def test_repr_digest_em_bytes_invalidos_falha_fechado_e_replay_preserva_tipo(
@@ -1258,5 +1373,3 @@ def test_repr_digest_acima_do_limite_falha_fechado_em_tempo_limitado(tamanho: in
     assert len(entrada) == tamanho
     assert resultado == "<redigido>"
     assert duracao < 3
-
-

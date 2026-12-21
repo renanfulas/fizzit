@@ -654,6 +654,180 @@ def _normalizar_continuacoes_linha_repr(texto: str) -> str:
     return "".join(partes)
 
 
+def _normalizar_escapes_repr_para_busca(texto: str) -> str:
+    """Decodifica escapes Python comuns sem executar o repr."""
+    texto = _normalizar_continuacoes_linha_repr(texto)
+    partes: list[str] = []
+    indice = 0
+    while indice < len(texto):
+        if texto[indice] != "\\":
+            partes.append(texto[indice])
+            indice += 1
+            continue
+
+        inicio_barras = indice
+        while indice < len(texto) and texto[indice] == "\\":
+            indice += 1
+        barras = indice - inicio_barras
+        if indice >= len(texto):
+            partes.append("\\" * barras)
+            break
+        if barras % 2 == 0:
+            partes.append("\\" * (barras // 2))
+            continue
+
+        partes.append("\\" * (barras // 2))
+        tipo_escape = texto[indice]
+        indice += 1
+        if tipo_escape in {"x", "u", "U"}:
+            quantidade = {"x": 2, "u": 4, "U": 8}[tipo_escape]
+            inicio_hex = indice
+            while (
+                indice < len(texto)
+                and indice - inicio_hex < quantidade
+                and texto[indice] in "0123456789abcdefABCDEF"
+            ):
+                indice += 1
+            if indice - inicio_hex == quantidade:
+                codigo = int(texto[inicio_hex:indice], 16)
+                if codigo <= 0x10FFFF:
+                    partes.append(chr(codigo))
+            continue
+        if tipo_escape in "nrtvfb":
+            continue
+        partes.append(tipo_escape)
+    return "".join(partes)
+
+
+def _variantes_cabecalho_autorizacao_repr() -> dict[str, tuple[str, ...]]:
+    variantes: set[str] = set()
+    for nome in _CABECALHOS_AUTORIZACAO_REPR:
+        variantes.add(nome)
+        for primeiro in range(len(nome)):
+            uma_omissao = nome[:primeiro] + nome[primeiro + 1 :]
+            variantes.add(uma_omissao)
+            for segundo in range(primeiro + 1, len(nome)):
+                variantes.add(uma_omissao[: segundo - 1] + uma_omissao[segundo:])
+    por_inicio: dict[str, list[str]] = {}
+    for variante in variantes:
+        por_inicio.setdefault(variante[0], []).append(variante)
+    return {
+        inicio: tuple(sorted(nomes, key=len, reverse=True))
+        for inicio, nomes in por_inicio.items()
+    }
+
+
+def _repr_valor_autorizacao_tem_credencial(valor: str) -> bool:
+    valor = valor.lstrip(" \t\r\n'\"([{")
+    valor = valor[:512]
+    if re.match(r"digest\b", valor):
+        return re.search(r"\b(?:username|nonce|response)\s*=", valor) is not None
+    return (
+        re.match(
+            r"(?:basic|bearer|token|bot|oauth)\s+[a-z0-9._~+/-=]{8,}(?:$|[\s,;)\]}])",
+            valor,
+        )
+        is not None
+    )
+
+
+def _repr_aberto_tem_credencial_autorizacao(texto: str) -> bool:
+    """Detecta valor de credencial em chave aberta após padding ou escapes."""
+    normalizado = _normalizar_escapes_repr_para_busca(texto).casefold()
+    por_inicio = _variantes_cabecalho_autorizacao_repr()
+    indice = 0
+    while indice < len(normalizado):
+        for nome in por_inicio.get(normalizado[indice], ()):
+            if not normalizado.startswith(nome, indice):
+                continue
+            cursor = indice + len(nome)
+            while cursor < len(normalizado) and normalizado[cursor].isspace():
+                cursor += 1
+            if cursor >= len(normalizado) or normalizado[cursor] not in {",", ":"}:
+                continue
+            if _repr_valor_autorizacao_tem_credencial(normalizado[cursor + 1 :]):
+                return True
+        indice += 1
+    return False
+
+
+def _chave_repr_escape_aproxima_cabecalho(prefixo: str) -> bool:
+    """Reconhece chave de cabeçalho truncada ou quase completa após escape hex/Unicode."""
+    # Um escape malformado pode consumir letras seguintes e ocultar uma ou duas
+    # posições do nome; as alternativas continuam ancoradas no prefixo do cabeçalho.
+    partes: list[str] = []
+    tem_escape_hex_unicode = False
+    indice = 0
+    while indice < len(prefixo):
+        if prefixo[indice] != "\\" or indice + 1 >= len(prefixo):
+            partes.append(prefixo[indice])
+            indice += 1
+            continue
+
+        tipo_escape = prefixo[indice + 1]
+        if tipo_escape in {"x", "u", "U"}:
+            tem_escape_hex_unicode = True
+            quantidade = {"x": 2, "u": 4, "U": 8}[tipo_escape]
+            inicio_digitos = indice + 2
+            fim_digitos = inicio_digitos
+            while (
+                fim_digitos < len(prefixo)
+                and fim_digitos - inicio_digitos < quantidade
+                and prefixo[fim_digitos] in "0123456789abcdefABCDEF"
+            ):
+                fim_digitos += 1
+
+            if fim_digitos - inicio_digitos == quantidade:
+                codigo = int(prefixo[inicio_digitos:fim_digitos], 16)
+                if codigo <= 0x10FFFF:
+                    partes.append(chr(codigo))
+                indice = fim_digitos
+                continue
+
+            indice = fim_digitos
+            continue
+
+        if tipo_escape in "nrtvfb":
+            partes.append(
+                {"n": "\n", "r": "\r", "t": "\t", "v": "\v", "f": "\f", "b": "\b"}[
+                    tipo_escape
+                ]
+            )
+            indice += 2
+            continue
+        if tipo_escape in {"\\", "'", '"'}:
+            partes.append(tipo_escape)
+            indice += 2
+            continue
+
+        partes.extend(("\\", tipo_escape))
+        indice += 2
+
+    if not tem_escape_hex_unicode:
+        return False
+
+    sem_escapes = re.sub(
+        r"\\(?:x[0-9a-fA-F]{0,2}|u[0-9a-fA-F]{0,4}|U[0-9a-fA-F]{0,8})",
+        "",
+        prefixo,
+    )
+    candidatos = (partes, sem_escapes)
+    for partes_candidato in candidatos:
+        parcial = "".join("".join(partes_candidato).split()).casefold()
+        if not parcial:
+            continue
+        for nome in _CABECALHOS_AUTORIZACAO_REPR:
+            formas = {nome}
+            for indice_omitido in range(len(nome)):
+                uma_omissao = nome[:indice_omitido] + nome[indice_omitido + 1 :]
+                formas.add(uma_omissao)
+                for segundo in range(indice_omitido + 1, len(nome)):
+                    formas.add(uma_omissao[: segundo - 1] + uma_omissao[segundo:])
+            if any(forma.startswith(parcial) for forma in formas):
+                return True
+    return False
+
+
 def _chave_autorizacao_repr_iniciada(texto: str, inicio: int) -> tuple[bool, int | None]:
     fim = _fim_cadeia_repr(texto, inicio)
     if fim is None:
@@ -673,11 +847,16 @@ def _chave_autorizacao_repr_iniciada(texto: str, inicio: int) -> tuple[bool, int
             chave_incompleta = ast.literal_eval(aspa + prefixo + aspa)
         except (RecursionError, SyntaxError, TypeError, ValueError):
             prefixo_sem_barras = prefixo.rstrip("\\")
-            if not prefixo_sem_barras or prefixo_sem_barras == prefixo:
-                return False, None
-            try:
-                chave_incompleta = ast.literal_eval(aspa + prefixo_sem_barras + aspa)
-            except (RecursionError, SyntaxError, TypeError, ValueError):
+            if prefixo_sem_barras and prefixo_sem_barras != prefixo:
+                try:
+                    chave_incompleta = ast.literal_eval(aspa + prefixo_sem_barras + aspa)
+                except (RecursionError, SyntaxError, TypeError, ValueError):
+                    if _chave_repr_escape_aproxima_cabecalho(prefixo_sem_barras):
+                        return True, None
+                    return False, None
+            elif _chave_repr_escape_aproxima_cabecalho(prefixo):
+                return True, None
+            else:
                 return False, None
         if _eh_cabecalho_autorizacao_repr(chave_incompleta):
             return True, None
@@ -688,9 +867,11 @@ def _chave_autorizacao_repr_iniciada(texto: str, inicio: int) -> tuple[bool, int
                 .replace("\\r", "")
             )
             parcial = "".join(parcial.split()).rstrip("\\").casefold()
-            if not parcial:
-                return False, None
-            return any(nome.startswith(parcial) for nome in _CABECALHOS_AUTORIZACAO_REPR), None
+            if parcial and any(
+                nome.startswith(parcial) for nome in _CABECALHOS_AUTORIZACAO_REPR
+            ):
+                return True, None
+            return _chave_repr_escape_aproxima_cabecalho(prefixo), None
         if isinstance(chave_incompleta, bytes):
             parcial_bytes = (
                 chave_incompleta.replace(b"\\r\\n", b"")
@@ -716,6 +897,8 @@ def _chave_autorizacao_repr_iniciada(texto: str, inicio: int) -> tuple[bool, int
         return False, fim
     if _eh_cabecalho_autorizacao_repr(chave):
         return True, fim
+    if _chave_repr_escape_aproxima_cabecalho(trecho[1:-1]):
+        return True, fim
     if isinstance(chave, str):
         parcial = chave.rstrip(" \t\r\n,;:")
         return _eh_cabecalho_autorizacao_repr(parcial), fim
@@ -734,12 +917,16 @@ def _tem_chave_autorizacao_repr(texto: str) -> bool:
         if _rotulo_autorizacao_repr_iniciado(texto, indice):
             return True
         encontrou, fim = _chave_autorizacao_repr_iniciada(texto, indice)
-        if encontrou and fim is None:
+        if (
+            encontrou
+            and fim is None
+            and _repr_aberto_tem_credencial_autorizacao(texto[indice + 1 : indice + 257])
+        ):
             return True
         if fim is None:
-            return False
+            break
         indice = fim
-    return False
+    return _repr_aberto_tem_credencial_autorizacao(texto)
 
 
 def _valor_redigido_repr(valor: object, indice: int | None = None) -> object:
@@ -843,19 +1030,27 @@ def _rotulo_autorizacao_repr_iniciado(texto: str, inicio: int) -> bool:
     if inicio >= len(texto) or texto[inicio] not in {"'", '"'}:
         return False
     trecho = texto[inicio : inicio + 256]
-    normalizado = trecho.casefold()
-    tem_nome = (
-        "authorization" in normalizado
-        or "uthorization" in normalizado
-        or ("auth" in normalizado and "tion" in normalizado and "\\" in normalizado)
-    )
-    if not tem_nome:
+    cursor = 1
+    while cursor < len(trecho) and trecho[cursor].isspace():
+        cursor += 1
+    if cursor >= len(trecho):
         return False
+    primeiro = trecho[cursor]
+    comeca_escape_unicode = (
+        primeiro == "\\"
+        and cursor + 1 < len(trecho)
+        and trecho[cursor + 1] in {"x", "u", "U", "N", "n"}
+    )
+    if primeiro.casefold() not in {"a", "p"} and not comeca_escape_unicode:
+        return False
+
     encontrou, fim = _chave_autorizacao_repr_iniciada(trecho, 0)
     if fim is None:
-        return encontrou or tem_nome
+        return encontrou and _repr_aberto_tem_credencial_autorizacao(trecho[1:])
 
     conteudo_chave = trecho[1 : fim - 1].rstrip()
+    if not encontrou and not _chave_repr_escape_aproxima_cabecalho(conteudo_chave):
+        return False
     separador_antes_do_fim = conteudo_chave.endswith((",", ":"))
     if separador_antes_do_fim:
         return True
@@ -1122,6 +1317,17 @@ def _sanitizar_json_com_prefixo(texto: str) -> str:
 def _sanitizar_atribuicao(encontro: re.Match[str]) -> str:
     """Redige atribuição sensível e deixa marcador já aplicado idempotente."""
     if unquote(encontro.group("valor")) == "<redigido>":
+        return encontro.group(0)
+    if (
+        _normalizar_chave(encontro.group("chave"))
+        in {"authorization", "proxy_authorization"}
+        and encontro.group("valor").casefold() == "digest"
+        and re.match(
+            r"\s+is\s+described\b",
+            encontro.string[encontro.end() :],
+            re.IGNORECASE,
+        )
+    ):
         return encontro.group(0)
     return (
         f"{encontro.group('chave')}{encontro.group('sep')}"

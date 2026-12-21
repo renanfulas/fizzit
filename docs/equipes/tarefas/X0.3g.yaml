@@ -26,8 +26,13 @@ aceite:
     Repr aninhado em string também é redigido; forma não literal ou não suportada falha fechado
   - >-
     Chaves Authorization/Proxy-Authorization com escapes hexadecimais, Unicode ou continuação de linha em qualquer posição são reconhecidas pelo
-    literal, sem deixar username, nonce ou response; uma chave malformada/truncada ou adjacente a repr
-    já redigido também falha fechado
+    literal, sem deixar username, nonce ou response; escapes hexadecimais/Unicode truncados em cada posição
+    falham fechado sem redigir prosa longa que apenas menciona Authorization; uma chave malformada/truncada
+    ou adjacente a repr já redigido também falha fechado
+  - >-
+    Padding longo combinado com escapes completos e continuações reais LF/CRLF/CR em repr aberta
+    também falha fechado; frases públicas como Authorization: Digest is described... e
+    Proxy-Authorization: Digest is described... permanecem intactas
   - >-
     Reprocessar conteúdo já redigido mantém o literal avaliável; menção pública em prosa, sem par
     de cabeçalho, permanece intacta
