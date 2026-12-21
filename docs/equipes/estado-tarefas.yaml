@@ -113,11 +113,9 @@ tarefas:
     estado: em_andamento
     equipe: codex
     evidencias:
-      - "PR #174 no head 89ed60b: CASOS e INTACTOS exercitados no saneador direto e no JSON serializado; PR #154 integrado"
-      - "pytest connectors/_testing -q: 386 passed; scanner tests/test_sem_dados_sensiveis.py: 120 passed; Ruff, mypy --strict e lint-imports passam"
-      - "CI do head 89ed60b: 3942 passed, 2 warnings; qualidade, docs-vivos, donos de pasta e título passam"
-      - "Contexto X0.3e e contexto estrutural passaram no head anterior; a alteração final só ajusta a montagem do vetor PEM truncado"
-      - "Aprovação formal de segurança presa ao SHA, revisão cruzada e OK humano para merge pendentes; #156 e #164 permanecem abertas, #164 independente e sem prazo"
+      - "PR #174 no head 6f5f7c5: CASOS e INTACTOS exercitados no saneador direto e no JSON serializado; PR #154 integrado"
+      - "CI do head 6f5f7c5: 3973 passed, 2 warnings; qualidade, docs-vivos, donos de pasta, título e aprovacao-presa-ao-commit passam"
+      - "Revisão cruzada Claude e OK humano para merge pendentes; #156 e #164 permanecem abertas, #164 independente e sem prazo"
   X0.5:
     estado: concluida
     equipe: codex
