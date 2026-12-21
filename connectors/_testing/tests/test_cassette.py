@@ -1343,6 +1343,239 @@ def test_repr_sem_cabecalho_com_aspas_escapadas_tem_custo_linear() -> None:
     assert time.perf_counter() - inicio < 3
 
 
+def test_repr_publico_com_rotulos_em_aspas_escapadas_tem_custo_linear_e_replay(
+    tmp_path: Path,
+) -> None:
+    entrada = "'" + ((chr(92) + "'Authorization, Digest is public. ") * 5_000) + "'"
+    assert 175_000 <= len(entrada) <= 200_000
+
+    inicio = time.perf_counter()
+    resultado = sanitizar(entrada)
+    duracao_sanitizar = time.perf_counter() - inicio
+    assert resultado == entrada
+    assert duracao_sanitizar < 3
+
+    inicio = time.perf_counter()
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="digest-prosa-aspas-ficticio",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"evento": "teste"},
+        status=200,
+        cabecalhos={},
+        corpo_resposta={"diagnostico": entrada},
+    )
+    caminho = tmp_path / "digest-prosa-aspas-escapadas.json"
+    cassete.salvar(caminho)
+    resposta = CasseteHTTP.abrir(caminho).reproduzir(
+        contexto="digest-prosa-aspas-ficticio",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"evento": "teste"},
+    )
+    duracao_roundtrip = time.perf_counter() - inicio
+
+    assert resposta.corpo_resposta["diagnostico"] == entrada
+    assert duracao_roundtrip < 3
+
+
+@pytest.mark.parametrize("repeticoes", (250, 500, 1_000))
+def test_mencoes_digest_publicas_repetidas_tem_custo_linear_e_replay(
+    tmp_path: Path, repeticoes: int
+) -> None:
+    entrada = "Authorization: Digest is described in documentation. " * repeticoes
+
+    inicio = time.perf_counter()
+    resultado = sanitizar(entrada)
+    duracao_sanitizar = time.perf_counter() - inicio
+    assert resultado == entrada
+    assert duracao_sanitizar < 3
+
+    inicio = time.perf_counter()
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto=f"digest-prosa-repetida-{repeticoes}",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"evento": "teste"},
+        status=200,
+        cabecalhos={},
+        corpo_resposta={"diagnostico": entrada},
+    )
+    caminho = tmp_path / f"digest-prosa-repetida-{repeticoes}.json"
+    cassete.salvar(caminho)
+    resposta = CasseteHTTP.abrir(caminho).reproduzir(
+        contexto=f"digest-prosa-repetida-{repeticoes}",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"evento": "teste"},
+    )
+    duracao_roundtrip = time.perf_counter() - inicio
+
+    assert resposta.corpo_resposta["diagnostico"] == entrada
+    assert duracao_roundtrip < 3
+
+
+@pytest.mark.parametrize("cabecalho", ("Authorization", "Proxy-Authorization"))
+@pytest.mark.parametrize(
+    "prosa",
+    (
+        "is a challenge response scheme.",
+        "uses username and nonce fields.",
+        "is described in the documentation.",
+        "provides a way to authenticate requests.",
+    ),
+)
+def test_cabecalho_digest_em_prosa_publica_nao_redige(cabecalho: str, prosa: str) -> None:
+    texto = f"{cabecalho}: Digest {prosa}"
+
+    assert sanitizar(texto) == texto
+
+
+@pytest.mark.parametrize("cabecalho", ("Authorization", "Proxy-Authorization"))
+@pytest.mark.parametrize("atributo", ("username=", "response="))
+def test_explicacao_publica_de_atributo_digest_nao_redige(
+    cabecalho: str, atributo: str
+) -> None:
+    texto = f"{cabecalho}: Digest is described; {atributo} is the field name."
+
+    assert sanitizar(texto) == texto
+
+
+@pytest.mark.parametrize("cabecalho", ("Authorization", "Proxy-Authorization"))
+@pytest.mark.parametrize("pontuacao", (";", "."))
+@pytest.mark.parametrize(
+    "atributo",
+    (
+        "username=segredo-sintetico",
+        "username= segredo-sintetico",
+        "response=segredo-sintetico",
+        'response= "segredo-sintetico"',
+    ),
+)
+def test_credencial_digest_real_apos_pontuacao_publica_redige(
+    cabecalho: str, pontuacao: str, atributo: str
+) -> None:
+    texto = f"{cabecalho}: Digest is described{pontuacao} {atributo}"
+
+    assert sanitizar(texto) == f"{cabecalho}: <redigido>"
+
+
+def test_credenciais_digest_apos_padding_superior_a_512_sao_redigidas_no_ciclo(
+    tmp_path: Path,
+) -> None:
+    casos = [
+        f"{cabecalho}: Digest is described{pontuacao}"
+        + "x" * 513
+        + f"; {atributo}"
+        for cabecalho in ("Authorization", "Proxy-Authorization")
+        for pontuacao in (";", ".")
+        for atributo in (
+            "username=segredo-sintetico",
+            "username= segredo-sintetico",
+            "response=segredo-sintetico",
+            'response= "segredo-sintetico"',
+        )
+    ]
+    entrada = "\n".join(casos)
+    resultado = sanitizar(entrada)
+    assert "segredo-sintetico" not in resultado
+
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="digest-padding-longo-ficticio",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"evento": "teste"},
+        status=200,
+        cabecalhos={},
+        corpo_resposta={"diagnostico": entrada},
+    )
+    caminho = tmp_path / "digest-padding-longo.json"
+    cassete.salvar(caminho)
+    persistido = caminho.read_text(encoding="utf-8")
+    assert "segredo-sintetico" not in persistido
+
+    resposta = CasseteHTTP.abrir(caminho).reproduzir(
+        contexto="digest-padding-longo-ficticio",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"evento": "teste"},
+    )
+    assert resposta.corpo_resposta["diagnostico"] == resultado
+    assert "segredo-sintetico" not in resposta.corpo_resposta["diagnostico"]
+
+
+@pytest.mark.parametrize("cabecalho", ("Authorization", "Proxy-Authorization"))
+@pytest.mark.parametrize("continuacao", ("\n", "\r\n", "\r"))
+@pytest.mark.parametrize("prefixo", ("", "Erro: "))
+def test_digest_dobrado_redige_bloco_e_preserva_proximo_cabecalho_no_ciclo(
+    tmp_path: Path, cabecalho: str, continuacao: str, prefixo: str
+) -> None:
+    entrada = (
+        f"{prefixo}{cabecalho}: Digest username=segredo-usuario,nonce=segredo-nonce,"
+        f"{continuacao} response=segredo-resposta{continuacao}"
+        "X-Next-Header: preservado"
+    )
+    resultado = sanitizar(entrada)
+    for segredo in ("segredo-usuario", "segredo-nonce", "segredo-resposta"):
+        assert segredo not in resultado
+    assert "X-Next-Header: preservado" in resultado
+    assert resultado.startswith(f"{prefixo}{cabecalho}: <redigido>{continuacao}")
+
+    prosa_publica = (
+        f"{prefixo}{cabecalho}: Digest is described{continuacao}"
+        f" username= is the field name{continuacao}"
+        "X-Next-Header: preservado"
+    )
+    assert sanitizar(prosa_publica) == prosa_publica
+
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="digest-dobrado-ficticio",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"evento": "teste"},
+        status=200,
+        cabecalhos={},
+        corpo_resposta={"diagnostico": entrada},
+    )
+    caminho = tmp_path / "digest-dobrado.json"
+    cassete.salvar(caminho)
+    persistido = caminho.read_text(encoding="utf-8")
+    for segredo in ("segredo-usuario", "segredo-nonce", "segredo-resposta"):
+        assert segredo not in persistido
+    assert "X-Next-Header: preservado" in persistido
+
+    resposta = CasseteHTTP.abrir(caminho).reproduzir(
+        contexto="digest-dobrado-ficticio",
+        metodo="POST",
+        url="https://example.com/events",
+        corpo_requisicao={"evento": "teste"},
+    )
+    assert resposta.corpo_resposta["diagnostico"] == resultado
+    assert "X-Next-Header: preservado" in resposta.corpo_resposta["diagnostico"]
+
+
+@pytest.mark.parametrize("cabecalho", ("Authorization", "Proxy-Authorization"))
+def test_cabecalho_digest_com_atributos_redige_toda_a_credencial(cabecalho: str) -> None:
+    for prefixo in ("Digest ", "Digest uses "):
+        texto = (
+            f"{cabecalho}: {prefixo}username=fixture-storm-user, "
+            "nonce=fixture-storm-nonce, response=fixture-storm-response"
+        )
+        resultado = sanitizar(texto)
+
+        assert resultado == f"{cabecalho}: <redigido>"
+        for segredo in (
+            "fixture-storm-user",
+            "fixture-storm-nonce",
+            "fixture-storm-response",
+        ):
+            assert segredo not in resultado
+
+
 @pytest.mark.parametrize(
     "caractere,redige",
     [("(", False), ("[", True)],
@@ -1373,3 +1606,4 @@ def test_repr_digest_acima_do_limite_falha_fechado_em_tempo_limitado(tamanho: in
     assert len(entrada) == tamanho
     assert resultado == "<redigido>"
     assert duracao < 3
+
