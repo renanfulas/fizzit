@@ -12,6 +12,8 @@ from pydantic import ValidationError
 
 from contracts.privacidade import redigir_cartoes
 
+from .inferencia import Gerar
+from .livre import Duvida, Indisponivel, interpretar_livre
 from .loja import Ensaio, Pedido
 
 PASTA = Path(__file__).parent
@@ -57,15 +59,39 @@ def criar_servidor(
     loja: Ensaio,
     *,
     porta: int = 0,
+    gerar: Gerar | None = None,
     transcrever: Transcrever | None = None,
     exemplos: tuple[Path, ...] = (),
 ) -> ThreadingHTTPServer:
     trava = Lock()
     voz = Lock()
+    modelo = Lock()
     sons = {f"/exemplo-{i}.wav": p for i, p in enumerate(exemplos)} if transcrever else {}
 
     def fotografia() -> dict[str, object]:
-        return {**loja.estado(), "voz": bool(transcrever), "sons": list(sons)}
+        return {
+            **loja.estado(),
+            "voz": bool(transcrever),
+            "sons": list(sons),
+            "livre": bool(gerar and loja.papel == "gerente"),
+        }
+
+    def processar(pedido: Pedido) -> dict[str, object]:
+        # O modelo nunca recebe o objeto da loja nem impede outra aba de decidir.
+        with trava:
+            if not gerar or pedido.acao != "revisar" or pedido.simples or loja.papel != "gerente":
+                return {**loja.executar(pedido), "estado": fotografia()}
+            versao, itens = loja.versao, loja.itens
+        if not modelo.acquire(blocking=False):
+            raise Duvida("Há outra fala em análise. Aguarde um instante.")
+        try:
+            novos = interpretar_livre(pedido.texto, itens, gerar)
+        finally:
+            modelo.release()
+        with trava:
+            if loja.versao != versao:
+                raise ValueError("O cardápio mudou durante a leitura. Confira e tente novamente.")
+            return {**loja.executar(pedido, interpretados=novos), "estado": fotografia()}
 
     class Local(BaseHTTPRequestHandler):
         server: ThreadingHTTPServer
@@ -140,8 +166,14 @@ def criar_servidor(
             else:
                 try:
                     pedido = Pedido.model_validate_json(corpo)
-                    with trava:
-                        dados = {**loja.executar(pedido), "estado": fotografia()}
+                    dados = processar(pedido)
+                except Duvida as duvida:
+                    self._json(duvida.dados, 422)
+                except Indisponivel:
+                    self._json(
+                        {"erro": "Leitura livre indisponível. Tente o modo simples."},
+                        503,
+                    )
                 except ValidationError:
                     self._json({"erro": "Confira os campos da proposta."}, 400)
                 except ValueError as erro:

@@ -13,13 +13,14 @@ async function mono16(arquivo) {
   return pcm.buffer;
 }
 
-function configurarVoz({voz, sons}, receber, avisar) {
+function configurarVoz({voz, sons, livre}, receber, avisar) {
   const el = id => document.getElementById(id);
   const botao = el("gravar"), titulo = el("acaoVoz"), dica = el("dica");
   if (!voz) {
     botao.hidden = el("arquivo").hidden = true;
     titulo.textContent = "Atualizar por escrito";
-    dica.textContent = "Use o texto ou cole uma transcrição. Modelo local desligado.";
+    dica.textContent = livre ? "Escreva do seu jeito. A interpretação é local." :
+      "Use o texto ou cole uma transcrição. Modelo de voz desligado.";
     return;
   }
   let gravador, tempo, contador;
@@ -28,16 +29,18 @@ function configurarVoz({voz, sons}, receber, avisar) {
     for (const id of ["gravar","arquivo","enviar","frase","testar","ouvir","tipoExemplo"]) {
       el(id).disabled = ocupado;
     }
-    document.querySelectorAll("[data-frase],nav button").forEach(b => b.disabled = ocupado);
+    document.querySelectorAll("[data-frase],nav button,#esclarecer button,#esclarecer input")
+      .forEach(b => b.disabled = ocupado);
   };
   function pronto() {
     travar(false);
     botao.classList.remove("ativo");
     botao.setAttribute("aria-label","Gravar áudio");
-    titulo.textContent = "Gravar uma mudança";
-    dica.textContent = "Fale o nome do produto e o que mudou.";
+    titulo.textContent = livre ? "Fale do seu jeito" : "Gravar uma mudança";
+    dica.textContent = livre ? "Toque para falar e de novo para terminar." :
+      "Fale o nome do produto e o que mudou.";
   }
-  async function transcrever(arquivo) {
+  async function transcrever(arquivo, amostra=false) {
     exemplo.pause();
     travar(true);
     titulo.textContent = "Transcrevendo…";
@@ -48,7 +51,8 @@ function configurarVoz({voz, sons}, receber, avisar) {
         headers:{"Content-Type":"application/octet-stream"}});
       const dados = await r.json();
       if (!r.ok) throw Error(dados.erro);
-      await receber(dados.texto);
+      titulo.textContent = "Conferindo a fala…";
+      await receber(dados.texto,amostra);
     } catch (e) {
       avisar(e instanceof DOMException ? "Não consegui ler o áudio. Tente WAV ou digite a frase." : e.message);
     } finally { pronto(); }
@@ -95,8 +99,10 @@ function configurarVoz({voz, sons}, receber, avisar) {
       avisar("Microfone indisponível. Escolha um arquivo ou digite a frase.");
     }
   };
+  pronto();
   if (!sons.length) return;
   el("amostras").hidden = false;
+  if (livre) el("testar").textContent = "Testar voz";
   el("onda").innerHTML = Array.from({length:45},(_,i) =>
     '<i class="barra' + Math.round(Math.abs(Math.sin(i*1.6)*Math.cos(i*.23))*5) + '"></i>').join("");
   const selecionar = () => { exemplo.src = sons[el("tipoExemplo").selectedIndex]; };
@@ -111,7 +117,7 @@ function configurarVoz({voz, sons}, receber, avisar) {
   exemplo.onpause = () => el("ouvir").querySelector("use").setAttribute("href","#play");
   el("testar").onclick = async () => {
     travar(true);
-    try { await transcrever(await (await fetch(exemplo.src)).blob()); }
+    try { await transcrever(await (await fetch(exemplo.src)).blob(),true); }
     catch { pronto(); avisar("Não consegui carregar o exemplo."); }
   };
 }

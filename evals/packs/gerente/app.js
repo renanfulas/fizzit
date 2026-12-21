@@ -133,11 +133,12 @@ function abrir(id,transcricao) {
   };
 }
 function preencher(texto,via="texto",id="") {
+  el("esclarecer").hidden=true;
   editando = id;
   origem = via;
   el("frase").value = texto;
   el("legenda").textContent = via==="audio" ? "Confira a transcrição" : id ? "Corrija a proposta pendente" : "Ou escreva aqui";
-  el("frase").focus();
+  if(via==="texto") el("frase").focus();
 }
 
 function cenario() {
@@ -199,13 +200,81 @@ function semana() {
 function pintar() {
   catalogo(); agenda(); central(); semana();
 }
+function esclarecer(d, pedido, status) {
+  el("aviso").hidden=true;
+  const caixa = el("esclarecer");
+  caixa.replaceChildren();
+  caixa.hidden = false;
+  const pergunta = document.createElement("b");
+  pergunta.textContent = d.erro;
+  caixa.append(pergunta);
+  const grupo = document.createElement("div");
+  grupo.className = "grupo";
+  caixa.append(grupo);
+  const botao = (label,acao) => {
+    const b=document.createElement("button");
+    b.textContent=label;
+    b.type="button";
+    b.onclick=acao;
+    grupo.append(b);
+  };
+  const ajustar=texto=>{
+    preencher(texto,"texto",pedido.id);
+    el("frase").blur();
+    enviar({...pedido,origem:"texto",texto});
+  };
+  const mensagem=pedido.texto.trim().split(/\s+/).join(" ");
+  const indice=mensagem.toLowerCase().indexOf(d.trecho?.toLowerCase());
+  if (status===503) {
+    botao("Usar modo simples",()=>enviar({...pedido,simples:true}));
+  } else if (d.opcoes?.length && d.trecho && indice>=0) {
+    for (const nome of d.opcoes) {
+      botao(nome,()=>ajustar(mensagem.slice(0,indice)+nome+mensagem.slice(indice+d.trecho.length)));
+    }
+  } else if (d.preco) {
+    const campo=document.createElement("input");
+    campo.setAttribute("aria-label","Preço final em reais");
+    campo.inputMode="decimal";
+    campo.placeholder="Ex. 12,50";
+    campo.maxLength=7;
+    grupo.append(campo);
+    const responder=()=>{
+      const preco=campo.value.trim().replace(".",",");
+      if (!/^\d{1,4}(,\d{1,2})?$/.test(preco) || !/[1-9]/.test(preco)) {
+        pergunta.textContent="Digite o preço em reais, como 12,50.";
+        campo.focus();
+        return;
+      }
+      ajustar(mensagem.replace(/[.!]+$/,"")+". Preço final de "+preco+".");
+    };
+    campo.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();responder();}};
+    botao("Conferir",responder);
+    if(estado.voz) {
+      const dica=document.createElement("p");
+      dica.textContent="Se preferir, toque no microfone e diga só o preço.";
+      caixa.append(dica);
+    }
+  } else {
+    botao("Editar mensagem",()=>el("frase").focus());
+  }
+  caixa.scrollIntoView({block:"nearest"});
+}
 async function enviar(pedido) {
   if (ocupada) return;
   ocupada=true;
+  const leitura=pedido.acao==="revisar";
+  const controles=Array.from(document.querySelectorAll("#comando button, #frase, nav button")).filter(b=>!b.disabled);
+  if (leitura) {
+    el("esclarecer").hidden=true;
+    el("processo").hidden=false;
+    el("comando").setAttribute("aria-busy","true");
+    controles.forEach(b=>b.disabled=true);
+  }
   try {
     const r=await fetch("/acao",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(pedido)});
     const d=await r.json();
     if (!r.ok) {
+      if (leitura && [422,503].includes(r.status)) return esclarecer(d,pedido,r.status);
       if(r.status===409) {
         estado=await (await fetch("/estado")).json();
         pintar();
@@ -230,20 +299,50 @@ async function enviar(pedido) {
       avisar(d.recibo.aprovado ? "Decisão registrada na simulação." : "Proposta descartada. Nada mudou.");
     }
   } catch { avisar("Sem resposta. Recarregue para conferir o estado antes de repetir."); }
-  finally { ocupada=false; }
+  finally {
+    if (leitura) {
+      el("processo").hidden=true;
+      el("comando").removeAttribute("aria-busy");
+      controles.forEach(b=>b.disabled=false);
+    }
+    ocupada=false;
+  }
 }
 async function iniciar() {
   estado=await (await fetch("/estado")).json();
   if (estado.gerente) {
-    configurarVoz(estado,async texto=>{
+    if (estado.livre) {
+      const selo=document.createElement("p");
+      selo.id="livre";
+      selo.textContent="IA neste computador · Você confere antes de mudar";
+      el("comando").append(selo);
+      frases[0]="Ó, o cafezinho agora vai sair por sete e cinquenta. E o suco de laranja já era, acabou tudo.";
+      frases[1]="Ah, coloca aí no cardápio também um bolo de limão por dezesseis reais, por favor.";
+      el("frase").value=frases[0];
+      const duvida=document.createElement("button");
+      duvida.type="button";
+      duvida.textContent="Torta sem tamanho";
+      duvida.dataset.frase=String(frases.push("Põe a torta por quinze reais, por gentileza.")-1);
+      el("comando").querySelector(".exemplos").append(duvida);
+    }
+    configurarVoz(estado,async (transcricao,exemplo)=>{
+      const complementar = !exemplo && !el("esclarecer").hidden &&
+        el("esclarecer").querySelector("input");
+      const texto = complementar ?
+        el("frase").value.trim().replace(/[.!]+$/,"")+". Preço final de "+transcricao : transcricao;
+      if (texto.length>360) return avisar("A fala ficou longa. Encurte a mensagem antes de revisar.");
       preencher(texto,"audio");
       await enviar({acao:"revisar",texto,origem:"audio",id:editando});
     },avisar);
     el("revisar").onsubmit = e => {
       e.preventDefault();
+      if(!el("esclarecer").hidden && el("esclarecer").querySelector("input")?.value) {
+        el("esclarecer").querySelector("button").click();
+        return;
+      }
       enviar({acao:"revisar",origem,texto:el("frase").value,id:editando});
     };
-    el("frase").oninput = () => {origem="texto";};
+    el("frase").oninput = () => {origem="texto";el("esclarecer").hidden=true;};
     el("simular").onsubmit=e=>{e.preventDefault();enviar({acao:"projetar",cenario:cenario()});};
     el("simular").oninput=()=>{
       el("media").value=el("ritmo").value;

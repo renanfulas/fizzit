@@ -5,6 +5,7 @@ import contextlib
 import webbrowser
 from pathlib import Path
 
+from .inferencia import motor
 from .loja import Ensaio
 from .servidor import criar_servidor, reconhecedor
 
@@ -16,7 +17,11 @@ def main() -> None:
     parser.add_argument("--abrir", action="store_true")
     parser.add_argument("--porta", type=int, default=0)
     parser.add_argument("--consulta", action="store_true")
+    parser.add_argument("--llm", type=Path, help="Pesos GGUF do Qwen3 Instruct 2507")
+    parser.add_argument("--runtime", type=Path, help="Executável local do llama-server")
     args = parser.parse_args()
+    if bool(args.llm) != bool(args.runtime):
+        parser.error("Informe --llm e --runtime juntos.")
     loja = Ensaio("equipe" if args.consulta else "gerente")
     leitor = reconhecedor(args.modelo) if args.modelo and not args.consulta else None
     if any(
@@ -24,9 +29,19 @@ def main() -> None:
         for p in args.exemplo
     ):
         parser.error("Use apenas exemplos WAV fictícios de até 6 MB.")
-    with criar_servidor(
-        loja, porta=args.porta, transcrever=leitor, exemplos=tuple(args.exemplo)
-    ) as servidor:
+    with contextlib.ExitStack() as pilha:
+        gerar = None
+        if args.llm and not args.consulta:
+            gerar = pilha.enter_context(motor(args.runtime, args.llm))
+        servidor = pilha.enter_context(
+            criar_servidor(
+                loja,
+                porta=args.porta,
+                gerar=gerar,
+                transcrever=leitor,
+                exemplos=tuple(args.exemplo),
+            )
+        )
         url = f"http://127.0.0.1:{servidor.server_port}/"
         print(url, flush=True)
         if args.abrir:

@@ -22,6 +22,7 @@ class Pedido(Dados):
     acao: Literal["revisar", "aprovar", "recusar", "agenda", "projetar", "compra"]
     texto: str = Field(default="", max_length=360)
     origem: Literal["texto", "audio"] = "texto"
+    simples: bool = False
     id: str = Field(default="", max_length=40)
     falta: str = Field(default="", max_length=40)
     passo: Passo | None = None
@@ -120,8 +121,7 @@ class Ensaio:
             "comprado": self.comprado if gerente else 0,
         }
 
-    def _editar(self, pedido: Pedido, ident: str) -> Proposta:
-        novos = interpretar(pedido.texto, self.itens)
+    def _editar(self, pedido: Pedido, ident: str, novos: tuple[Item, ...]) -> Proposta:
         agenda = {a.produto: a for a in self._agenda(self.eventos)}
         antes = {i.id: i for i in self.itens}
         fatos = []
@@ -206,14 +206,21 @@ class Ensaio:
         self.historico[p.id] = recibo
         return {"recibo": recibo}
 
-    def executar(self, pedido: Pedido) -> dict[str, object]:
+    def executar(
+        self, pedido: Pedido, *, interpretados: tuple[Item, ...] | None = None
+    ) -> dict[str, object]:
         if self.papel != "gerente":
             raise ValueError("O perfil de consulta não pode alterar a loja ou ver custos.")
         if pedido.acao in ("aprovar", "recusar"):
             return self._decidir(pedido)
         ident = uuid4().hex
         if pedido.acao == "revisar":
-            p = self._editar(pedido, ident)
+            novos = (
+                interpretados
+                if interpretados is not None
+                else interpretar(pedido.texto, self.itens)
+            )
+            p = self._editar(pedido, ident, novos)
         elif pedido.acao == "agenda":
             p = self._passo(pedido, ident)
         elif pedido.cenario:

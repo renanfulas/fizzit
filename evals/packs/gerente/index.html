@@ -61,6 +61,8 @@
             <label for="frase" id="legenda">Ou escreva aqui</label>
             <textarea id="frase" maxlength="360" rows="3" required placeholder="Ex.: Acabou o café coado.">A torta pequena foi pra treze e cinquenta e acabou a grande. Me lembra de comprar na segunda.</textarea>
             <div class="exemplos"><button type="button" data-frase="0">Preço e falta</button><button type="button" data-frase="1">Novo produto</button><button type="button" data-frase="2">Item crítico</button></div>
+            <div id="esclarecer" hidden aria-live="polite"></div>
+            <p id="processo" hidden role="status">Conferindo o que mudou…</p>
             <button class="principal" id="enviar">Revisar mudanças<svg><use href="#seta"/></svg></button>
           </form>
         </article>
