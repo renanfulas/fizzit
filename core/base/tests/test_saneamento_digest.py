@@ -398,6 +398,23 @@ def test_digest_malformado_e_linear() -> None:
         assert time.perf_counter() - inicio < 2 * ORCAMENTO_SEGUNDOS
 
 
+@pytest.mark.parametrize(
+    "unidade",
+    [
+        "'Authorization: Digest a=b' ",
+        '"Authorization: Digest a="b" ',
+        '"Authorization: Digest username=u" status=200 ',
+        "Authorization: Digest a=b ",
+    ],
+)
+def test_digest_repetido_na_mesma_linha_e_linear(unidade: str) -> None:
+    """Cada cabeçalho repetido não pode reler a linha inteira (era quadrático no 6fb0924)."""
+    texto = unidade * (400_000 // len(unidade))
+    inicio = time.perf_counter()
+    sanear_texto(texto)
+    assert time.perf_counter() - inicio < 2 * ORCAMENTO_SEGUNDOS
+
+
 def test_digest_propriedade_nenhum_segredo_sobrevive_depois_do_primeiro_parametro() -> None:
     sorteio = random.Random(20261221)
     tchar = string.ascii_letters + string.digits + "!#$%&*+-.^_`|~"

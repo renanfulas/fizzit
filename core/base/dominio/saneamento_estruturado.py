@@ -190,8 +190,25 @@ _DEPOIS_DE_FECHO = frozenset(" \t,)]}:;\r\n")
 _COMECO_DE_CHAVE = frozenset("\"'")
 
 
+class _FimDaLinha:
+    """Último valor de cabeçalho medido numa chamada: os scanners da mesma linha o reaproveitam.
+
+    Sem isso, cada `Authorization: Digest` repetido na mesma linha relê a linha até o fim
+    (custo quadrático)."""
+
+    __slots__ = ("inicio", "fim", "ultimo_igual")
+
+    def __init__(self) -> None:
+        self.inicio = -1
+        self.fim = -1
+        self.ultimo_igual = -1
+
+
 class _ScannerDigest:
-    def __init__(self, texto: str, inicio_do_cabecalho: int) -> None:
+    def __init__(
+        self, texto: str, inicio_do_cabecalho: int, linha: _FimDaLinha | None = None
+    ) -> None:
+        self._linha = linha if linha is not None else _FimDaLinha()
         self.texto = texto
         self.tamanho = len(texto)
         self.barras_de_fora = 0
@@ -294,6 +311,11 @@ class _ScannerDigest:
 
     def _tem_igual_depois(self, p: int) -> bool:
         """Sobra `=` no valor do cabeçalho depois de `p`? (quebra sem dobra encerra o valor)"""
+        linha = self._linha
+        if self._ultimo_igual is None and linha.inicio <= self.inicio <= linha.fim:
+            # Mesma linha de um scanner anterior: o fim é o mesmo, e o último `=` dela vale se
+            # estiver depois do início deste cabeçalho.
+            self._ultimo_igual = linha.ultimo_igual if linha.ultimo_igual >= self.inicio else -1
         if self._ultimo_igual is None:
             texto = self.texto
             fim = self.inicio
@@ -306,6 +328,7 @@ class _ScannerDigest:
                     break
                 fim += 1
             self._ultimo_igual = texto.rfind("=", self.inicio, fim)
+            linha.inicio, linha.fim, linha.ultimo_igual = self.inicio, fim, self._ultimo_igual
         return self._ultimo_igual > p
 
     def _fim_do_cabecalho(self, p: int, ignora_fora: bool = False) -> int:
@@ -483,11 +506,12 @@ def _mascarar_segredos(texto: str) -> tuple[str, int]:
     partes: list[str] = []
     posicao = 0
     copiado = 0
+    linha = _FimDaLinha()
     while (achado := _SEGREDO.search(texto, posicao)) is not None:
         posicao = achado.end()
         if achado.start("inicio_digest") != -1:
             inicio = achado.end("inicio_digest")
-            fim = _ScannerDigest(texto, achado.start()).fim(inicio)
+            fim = _ScannerDigest(texto, achado.start(), linha).fim(inicio)
             posicao = max(posicao, fim)
         else:
             for grupo in _GRUPOS_DO_VALOR:
