@@ -1,0 +1,403 @@
+"""Uma conversa fictícia por sessão. O pedido só existe na memória deste processo."""
+
+import re
+from dataclasses import dataclass
+from hashlib import sha256
+from secrets import token_hex
+from threading import Lock
+from time import monotonic
+from typing import Literal, Self
+
+from pydantic import Field, model_validator
+
+from contracts.privacidade import redigir_cartoes
+from evals.packs.gerente.fala import normalizar
+from evals.packs.gerente.inferencia import Gerar
+
+from .leitura import Dados, Leitura, Mudanca, Pergunta, citados, interpretar, quantidade_curta
+
+
+@dataclass(frozen=True)
+class Produto:
+    nome: str
+    descricao: str
+    centavos: int
+    disponivel: bool = True
+    moeda: str = "BRL"
+
+
+CARDAPIO = {
+    "P": Produto("Torta pequena", "Porção individual", 1350),
+    "G": Produto("Torta grande", "Torta inteira", 4200, False),
+    "CF": Produto("Café coado", "Xícara de 150 ml", 500),
+    "SL": Produto("Suco de laranja", "Copo de 300 ml", 750),
+    "PQ": Produto("Pão de queijo", "Pacote com 6", 650),
+}
+
+
+def dinheiro(valor: int) -> str:
+    return f"R$ {valor // 100},{valor % 100:02d}"
+
+
+def vitrine() -> list[dict[str, object]]:
+    return [
+        dict(
+            id=k,
+            nome=p.nome,
+            descricao=p.descricao,
+            preco=dinheiro(p.centavos),
+            disponivel=p.disponivel,
+        )
+        for k, p in CARDAPIO.items()
+    ]
+
+
+class Entrada(Dados):
+    evento: str = Field(pattern=r"^[0-9a-f]{32}$")
+    versao: int = Field(ge=0)
+    acao: Literal["falar", "mais", "menos", "escolher", "voltar", "revisar", "confirmar", "limpar"]
+    texto: str = Field(default="", max_length=360)
+    alvo: str = Field(default="", max_length=64)
+
+    @model_validator(mode="after")
+    def conferir(self) -> Self:
+        if self.acao == "falar":
+            if not self.texto.strip() or self.alvo or redigir_cartoes(self.texto) != self.texto:
+                raise ValueError("Mensagem inválida.")
+        elif self.texto or (
+            self.alvo not in CARDAPIO
+            if self.acao in {"mais", "menos"}
+            else not re.fullmatch(r"[0-9a-f]{32}", self.alvo)
+            if self.acao in {"escolher", "confirmar"}
+            else bool(self.alvo)
+        ):
+            raise ValueError("Ação inválida.")
+        return self
+
+
+@dataclass(frozen=True)
+class Revisao:
+    chave: str
+    limite: float
+    linhas: tuple[tuple[str, int, Produto], ...]
+
+
+@dataclass(frozen=True)
+class Escolha:
+    chave: str
+    pergunta: str
+    rotulo: str
+    itens: tuple[Mudanca, ...]
+    consulta: bool
+    alternativa: bool = True
+
+
+class Conversa:
+    def __init__(self, gerar: Gerar | None, catalogo: dict[str, Produto] | None = None):
+        self.gerar = gerar
+        self.catalogo = CARDAPIO.copy() if catalogo is None else catalogo
+        self.carrinho: dict[str, int] = {}
+        self.versao = 0
+        self.revisao: Revisao | None = None
+        self.escolha: Escolha | None = None
+        self.foco = ""
+        self.fim: Literal["", "confirmado", "humano"] = ""
+        self.trava = Lock()
+        self.vistos: dict[str, tuple[bytes, dict[str, object]]] = {}
+        self.ultimo_acesso = monotonic()
+
+    def _revisar(self) -> None:
+        if not self.carrinho:
+            self.revisao = None
+            return
+        if any(not self.catalogo[k].disponivel for k in self.carrinho):
+            raise Pergunta("Um item do pedido esgotou. Remova esse item antes de revisar.")
+        self.revisao = Revisao(
+            token_hex(16),
+            monotonic() + 600,
+            tuple((k, n, self.catalogo[k]) for k, n in self.carrinho.items()),
+        )
+
+    def estado(self, mensagem: str = "") -> dict[str, object]:
+        r = self.revisao
+        linhas = r.linhas if r else ()
+        total = sum(n * p.centavos for _, n, p in linhas)
+        e = self.escolha
+        return {
+            "mensagem": mensagem,
+            "versao": self.versao,
+            "fim": self.fim,
+            "itens": [
+                {"id": k, "qtd": n, "nome": p.nome, "valor": dinheiro(n * p.centavos)}
+                for k, n, p in linhas
+            ],
+            "total": dinheiro(total),
+            "confirmar": r.chave
+            if r
+            and not (self.fim or e)
+            and monotonic() < r.limite
+            and all(self.catalogo.get(k) == p for k, _, p in linhas)
+            else "",
+            "escolha": {"chave": e.chave, "rotulo": e.rotulo, "pergunta": e.pergunta}
+            if e
+            else None,
+        }
+
+    def responder(self, entrada: Entrada) -> dict[str, object]:
+        if not self.trava.acquire(blocking=False):
+            raise ValueError("O atendimento ainda está ocupado.")
+        try:
+            self.ultimo_acesso = monotonic()
+            resumo = sha256(entrada.model_dump_json().encode()).digest()
+            anterior = self.vistos.get(entrada.evento)
+            if anterior:
+                if resumo != anterior[0]:
+                    raise ValueError("Evento divergente.")
+                return anterior[1]
+            if self.fim or entrada.versao != self.versao:
+                raise ValueError("Revisão encerrada ou antiga.")
+            try:
+                texto = self._executar(entrada)
+            except Pergunta as erro:
+                texto = str(erro)
+            self.versao += 1
+            resposta = self.estado(texto)
+            if len(self.vistos) >= 64:
+                del self.vistos[next(iter(self.vistos))]
+            self.vistos[entrada.evento] = (resumo, resposta)
+            return resposta
+        finally:
+            self.trava.release()
+
+    def _executar(self, entrada: Entrada) -> str:
+        acao, alvo = entrada.acao, entrada.alvo
+        if acao == "confirmar":
+            r = self.revisao
+            if not r or self.escolha or alvo != r.chave or monotonic() >= r.limite:
+                raise Pergunta("Esta confirmação não vale mais. Confira o pedido atual.")
+            if any(
+                self.catalogo.get(k) != produto or not produto.disponivel
+                for k, _, produto in r.linhas
+            ):
+                raise Pergunta("O cardápio mudou. Confira os itens e peça uma nova revisão.")
+            self.fim = "confirmado"
+            return "Pedido confirmado na simulação. Sem cobrança ou envio à loja."
+        if acao == "escolher":
+            if not self.escolha or self.escolha.chave != alvo:
+                raise Pergunta("A opção mudou. Confira a última mensagem.")
+            return self._escolher()
+        if acao == "voltar":
+            self.escolha = None
+            return "Tudo bem, mantive o pedido como estava."
+        if acao == "limpar":
+            self.carrinho = {}
+            self.escolha = self.revisao = None
+            self.foco = ""
+            return "Esvaziei o pedido. O que você gostaria de pedir agora?"
+        if acao == "revisar":
+            self._revisar()
+            return (
+                "Confira seu pedido para retirada."
+                if self.revisao
+                else "Ainda não há itens no pedido."
+            )
+        if acao in ("mais", "menos"):
+            item = Mudanca.model_validate(
+                {"item": alvo, "acao": "somar" if acao == "mais" else "diminuir", "qtd": 1}
+            )
+            return self._aplicar((item,))
+        frase = normalizar(entrada.texto).strip(" !.,?")
+        if re.search(
+            r"\b(falar com (?:uma? )?(?:pessoa|atendente|humano|alguem)|"
+            r"atendimento humano|chama (?:um )?atendente)\b",
+            frase,
+        ):
+            self.fim = "humano"
+            self.escolha = None
+            return "Parei o atendimento automático. Este teste não tem uma equipe conectada."
+        if frase in {
+            "cancela tudo",
+            "cancelar pedido",
+            "cancela o pedido",
+            "esvaziar",
+            "limpar pedido",
+        }:
+            return "Para remover todos os itens, toque em Esvaziar pedido."
+        if self.escolha:
+            if not self.escolha.alternativa and len(self.escolha.itens) == 1:
+                corrigir = quantidade_curta(frase)
+                if corrigir:
+                    item = self.escolha.itens[0].model_copy(update={"qtd": corrigir})
+                    return self._aplicar((item,), consulta=True)
+            tamanho = re.fullmatch(
+                r"(?:(?:pode ser|quero|prefiro) )?(?:a |as |(\w+) )?"
+                r"(?:tortas? )?(?:pequenas?|menor|pequeninha)(?: mesmo)?",
+                frase,
+            )
+            if self.escolha.alternativa and tamanho:
+                if tamanho[1]:
+                    qtd = quantidade_curta(tamanho[1])
+                    if not qtd:
+                        raise Pergunta("Quantas tortas pequenas você quer?")
+                    alterados = tuple(
+                        i.model_copy(update={"qtd": qtd}) if i.item == "P" else i
+                        for i in self.escolha.itens
+                    )
+                    return self._aplicar(alterados, self.escolha.consulta)
+                return self._escolher()
+            if not self.escolha.alternativa and re.fullmatch(
+                r"(?:sim[, ]+)?(?:pode )?(?:colocar|incluir|adicionar|adiciona|coloca|quero)"
+                r"(?: sim| por favor)?",
+                frase,
+            ):
+                return self._escolher()
+            if frase in {"nao", "nao quero", "deixa pra la", "cancelar"}:
+                self.escolha = None
+                return "Tudo bem. Mantive o pedido anterior."
+            if frase in {"sim", "ok", "confirmar", "pode ser"}:
+                return "Confira a opção abaixo. Seu pedido ainda não mudou."
+        if re.fullmatch(
+            r"(?:(?:oi|ola)[, ]+)?(?:o que (?:voce )?(?:recomenda|sugere|indica|combina)|"
+            r"(?:tem )?alguma sugestao|algo (?:pra|para) acompanhar)"
+            r"(?: (?:pra acompanhar|para acompanhar|com)(?: (?:o |a |meu )?"
+            r"(?:cafe|suco|torta|pao de queijo))?)?",
+            frase,
+        ):
+            return self._sugerir(frase)
+        foco = self.foco
+        varios = [k for k, n in self.carrinho.items() if n > 1]
+        if len(varios) == 1 and re.search(r"\b(so|apenas) (um|uma|1)\b", frase):
+            foco = varios[0]
+        leitura = interpretar(entrada.texto, self.carrinho.copy(), foco, self.gerar)
+        return self._responder_leitura(leitura)
+
+    def _sugerir(self, frase: str) -> str:
+        """Combinações desta cafeteria, só quando o cliente pede uma sugestão."""
+        ids = citados(frase) or set(self.carrinho)
+        ordem = ("PQ", "P", "SL", "CF") if ids & {"CF", "SL"} else ("CF", "SL", "PQ", "P")
+        for k in ordem:
+            p = self.catalogo[k]
+            if p.disponivel and k not in self.carrinho and k not in ids:
+                item = Mudanca.model_validate({"item": k, "acao": "somar", "qtd": 1})
+                self.escolha = Escolha(
+                    token_hex(16), "Quer incluir no pedido?", "Adicionar", (item,), False, False
+                )
+                return (
+                    f"Minha sugestão é {p.nome.lower()} · {p.descricao.lower()}, "
+                    f"por {dinheiro(p.centavos)}."
+                )
+        return "Você já escolheu todas as opções disponíveis."
+
+    def _responder_leitura(self, leitura: Leitura) -> str:
+        if leitura.tipo == "menu":
+            return (
+                "Hoje temos "
+                + ", ".join(p.nome.lower() for p in self.catalogo.values() if p.disponivel)
+                + ". O que você prefere?"
+            )
+        if leitura.tipo == "resumo":
+            self.escolha = None
+            self._revisar()
+            return (
+                "Aqui está seu pedido. Confira e toque em Confirmar pedido quando estiver pronto."
+                if self.revisao
+                else "Seu pedido ainda está vazio. O que vai querer?"
+            )
+        if leitura.tipo == "duvida":
+            return "Pode me dizer o produto e a quantidade? Mantive seu pedido como estava."
+        return self._aplicar(tuple(leitura.itens), leitura.tipo == "consulta")
+
+    def _escolher(self) -> str:
+        e = self.escolha
+        assert e
+        return self._aplicar(e.itens, e.consulta)
+
+    def _aplicar(self, itens: tuple[Mudanca, ...], consulta: bool = False) -> str:
+        ajuste = tuple(
+            com_item(i, "P")
+            if i.item == "T" and "P" in self.carrinho and i.acao in ("tirar", "diminuir", "fixar")
+            else i
+            for i in itens
+        )
+        if len({i.item for i in ajuste}) != len(ajuste):
+            raise Pergunta("Quantas unidades de cada item você quer no final?")
+        if (
+            consulta
+            and {i.item for i in ajuste} == {"G", "P"}
+            and not self.catalogo["G"].disponivel
+        ):
+            pequenas = tuple(i for i in ajuste if i.item == "P")
+            return "A torta grande esgotou.\n" + self._aplicar(pequenas, consulta=True)
+        for i in ajuste:
+            if i.item == "T" or (i.item == "G" and not self.catalogo["G"].disponivel):
+                if i.acao in ("tirar", "diminuir"):
+                    raise Pergunta("Essa torta não está no pedido. Mantive os outros itens.")
+                if not self.catalogo["P"].disponivel or any(j.item == "P" for j in ajuste):
+                    raise Pergunta("A grande esgotou. Prefere outro produto? Nada mudou.")
+                rotulo = "Ver a pequena" if consulta else "Usar a pequena"
+                pergunta = ("Qual tamanho você prefere? " if i.item == "T" else "") + (
+                    "A torta grande esgotou. Temos a pequena por "
+                    + dinheiro(self.catalogo["P"].centavos)
+                    + ". Pode ser?"
+                )
+                novos = tuple(com_item(j, "P") if j.item == i.item else j for j in ajuste)
+                self.escolha = Escolha(token_hex(16), pergunta, rotulo, novos, consulta)
+                return "Mantive o pedido anterior." if self.carrinho else ""
+        if consulta:
+            valores = [(self.catalogo[i.item], i.qtd) for i in ajuste]
+            linhas = [
+                f"{n} × {p.nome} · {dinheiro(p.centavos * n)}"
+                if p.disponivel
+                else p.nome + " esgotado"
+                for p, n in valores
+            ]
+            if len(linhas) > 1 and all(p.disponivel for p, n in valores):
+                linhas.append("Total de " + dinheiro(sum(p.centavos * n for p, n in valores)))
+            self.escolha = None
+            if all(p.disponivel for p, _ in valores):
+                incluir = tuple(i.model_copy(update={"acao": "somar"}) for i in ajuste)
+                self.escolha = Escolha(
+                    token_hex(16), "Quer adicionar ao pedido?", "Adicionar", incluir, False, False
+                )
+            return "\n".join(linhas)
+        novos_itens = self.carrinho.copy()
+        for i in ajuste:
+            k = i.item
+            antes = novos_itens.get(k, 0)
+            if not antes and i.acao in ("tirar", "diminuir"):
+                raise Pergunta(
+                    f"{self.catalogo[k].nome} não está no pedido. Não mudei os outros itens."
+                )
+            depois = {
+                "somar": antes + i.qtd,
+                "tirar": 0,
+                "fixar": i.qtd,
+                "diminuir": antes - i.qtd,
+            }[i.acao]
+            if not 0 <= depois <= 12:
+                raise Pergunta("Confira as quantidades. O limite do teste é 12 por produto.")
+            if depois:
+                novos_itens[k] = depois
+            else:
+                del novos_itens[k]
+        if any(not self.catalogo[k].disponivel for k in novos_itens):
+            raise Pergunta("Um item esgotou. Confira o cardápio antes de continuar.")
+        tinha = bool(self.carrinho)
+        self.carrinho = novos_itens
+        self.foco = next(
+            (i.item for i in reversed(ajuste) if i.item in novos_itens),
+            next(iter(novos_itens), "") if len(novos_itens) == 1 else "",
+        )
+        self.escolha = None
+        self._revisar()
+        if not self.carrinho:
+            return "Removi o último item. O que você gostaria de pedir?"
+        return (
+            "Atualizei seu pedido. Ficou assim."
+            if tinha
+            else "Combinado! Confira se entendi direitinho."
+        )
+
+
+def com_item(i: Mudanca, codigo: str) -> Mudanca:
+    return i.model_copy(update={"item": codigo})

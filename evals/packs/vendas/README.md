@@ -1,0 +1,87 @@
+# Cliente da cafeteria · ensaio de vendas
+
+Uma conversa local permite pedir por áudio ou texto, consultar o preço, mudar de ideia e
+conferir uma única revisão para retirada. O cardápio e os saldos de disponibilidade são
+fictícios. O ensaio termina na confirmação simulada. Não envia mensagens, cria pedidos
+reais, reserva estoque, cobra, aciona cozinha nem altera o catálogo do gerente.
+
+## Abrir
+
+Na raiz, com Python 3.12 e o ambiente de desenvolvimento, use o cardápio sem modelos.
+
+```sh
+python -m evals.packs.vendas --abrir
+```
+
+Para fala livre, use os mesmos [modelos locais do gerente](../gerente/README.md).
+O reconhecimento usa Whisper Small com `faster-whisper` no ambiente de ensaio. A leitura
+de falas abertas usa o modelo Qwen3 4B Instruct 2507 com llama.cpp. Preços, disponibilidade,
+respostas sobre o pedido e decisões ficam no código. Os pesos e os áudios não entram no Git.
+
+```sh
+python -m evals.packs.vendas --abrir --modelo PASTA_WHISPER --runtime LLAMA_SERVER --llm MODELO_GGUF --exemplo PEDIDO.opus --exemplo TROCA.opus
+```
+
+Os dois exemplos opcionais são áudios OGG/Opus fictícios na ordem do roteiro abaixo.
+Em máquinas com outras instâncias do modelo, ajuste `--camadas-gpu` para dividir a carga
+com a CPU. O programa imprime o endereço em uma porta livre de `127.0.0.1`. Feche com
+Ctrl+C. Nunca exponha esta porta ou use dados reais de clientes.
+
+## Roteiro para testar como cliente
+
+1. Clique em **Enviar áudio de exemplo** ou diga “Quero dois cafés coados e um suco de
+   laranja”. Confira R$ 17,50. Para gravar, toque no microfone e toque de novo para
+   enviar. Também é possível anexar um áudio de até 6 MB e 30 segundos que o navegador
+   consiga decodificar. A transcrição aparece junto à mensagem.
+2. Antes de confirmar, toque em **Testar mudança por áudio** ou diga “Pensando bem,
+   deixa só um café e tira o suco. Coloca um pão de queijo no lugar”. Confira um café
+   e um pacote com seis pães de queijo, total de R$ 11,50. Abra o pedido anterior para
+   comparar. Só a revisão mais recente pode ser confirmada.
+3. Experimente “Quanto deu?”, “Mais um café”, “O que recomenda?” e os botões de quantidade.
+   A sugestão é uma combinação simples da cafeteria. Uma consulta ou sugestão exige uma
+   escolha para adicionar o item. Dizer “sim” não confirma a compra.
+4. Em **Novo pedido**, tente “Quero uma torta grande e um café”. A grande esgotou. Diga
+   “Pode ser a pequena” para manter o café e trocar a torta. O total deve ser R$ 18,50.
+   Recusar a alternativa preserva o pedido anterior. Outro caso de consulta é “Queria
+   uma torta grande pra retirar. Se não tiver, dá pra levar duas pequenas?” seguido de
+   “Pensando bem, só uma. Quanto fica?”.
+5. Tente pedir desconto, prazo de entrega ou confirmação de ingredientes. O ensaio
+   não autoriza essas promessas. Pedir uma pessoa encerra a simulação automática e
+   avisa que não há atendente conectado.
+6. Toque em **Confirmar pedido**. O recibo encerra a simulação. Para recomeçar,
+   abra uma página nova ou recarregue. Cada carregamento cria uma conversa vazia.
+
+## Limites e integração
+
+O navegador reutiliza a captura de áudio do [ensaio do gerente](../gerente/README.md).
+O servidor do cliente expõe somente os arquivos do ensaio, transcrição, início e turnos
+da conversa. O modelo recebe a fala, IDs e quantidades do pedido, sem ferramentas de
+execução. O servidor confere os itens e as quantidades, trata omissão do tamanho da
+torta, rejeita trocas incompletas e soma centavos inteiros em BRL. Os botões de
+confirmação apontam para uma revisão opaca com validade de dez minutos. Uma correção
+invalida a revisão anterior. Uma transcrição ou interpretação errada ainda pode parecer
+plausível. Confira itens e quantidades antes de decidir.
+
+A sessão por página é efêmera, sem login. Há até 32 sessões por processo, expiração
+por inatividade de 30 minutos e deduplicação dos últimos 64 eventos por sessão em
+memória. O microfone e a leitura livre são opcionais. Se o modelo falhar, use o
+cardápio e os botões. Um navegador fechado ou servidor reiniciado perde o pedido.
+
+Este material antecipa cenários do [plano da F1](../../../docs/equipes/plano-f1-corda.md).
+Não é o pack de produção, um transporte WhatsApp ou uma liberação de fase. A F1 prevê
+o copiloto em nota privada e a medição com atendimento humano. Em produção, o agente
+receberá consultas autorizadas por conta e loja. A revisão, confirmação, reserva, aceite
+da loja e Pix dependem do kernel e dos contratos do [plano técnico](../../../docs/plano.md).
+O exercício local não valida esses componentes.
+
+## Verificações
+
+```sh
+python -m pytest -q evals/packs/vendas
+python -m ruff check evals/packs/vendas
+python -m mypy --strict --explicit-package-bases evals/packs/vendas
+node --check evals/packs/vendas/vendas.js
+```
+
+Os testes usam respostas injetadas e HTTP local. Para verificar o reconhecimento e o
+modelo em conjunto, execute também o roteiro com os modelos e amostras indicados.

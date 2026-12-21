@@ -1,0 +1,180 @@
+"use strict";
+
+const el = id => document.getElementById(id);
+const chat = el("chat");
+let dados, versao = 0, enviando = false, terminou = false;
+
+function criar(pai, tag, texto, classe) {
+  const no = document.createElement(tag);
+  if (classe) no.className = classe;
+  if (texto) no.textContent = texto;
+  pai.append(no);
+  return no;
+}
+function icone(pai, nome, classe) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const uso = document.createElementNS(svg.namespaceURI, "use");
+  svg.setAttribute("aria-hidden", "true");
+  uso.setAttribute("href", "#" + nome);
+  svg.append(uso);
+  if (classe) svg.setAttribute("class", classe);
+  pai.append(svg);
+}
+function botao(pai, texto, acao, classe) {
+  const b = criar(pai, "button", texto, classe);
+  b.type = "button";
+  b.onclick = acao;
+  return b;
+}
+function ajustar(pai, item, mais) {
+  const b = botao(pai, "", () => {
+    if (el("gaveta").open) el("gaveta").close();
+    enviar({acao: mais ? "mais" : "menos", alvo:item.id});
+  });
+  b.setAttribute("aria-label", (mais ? "Adicionar " : "Remover ") + item.nome);
+  icone(b, mais ? "mais" : "menos");
+}
+function cardapio() {
+  for (const item of dados.cardapio) {
+    const bloco = criar(el("produtos"), "div", "", "produto" + (item.disponivel ? "" : " esgotado"));
+    icone(bloco,item.id,"prato " + item.id);
+    const info = criar(bloco,"div");
+    criar(info,"h3",item.nome);
+    criar(info,"p",item.descricao);
+    criar(info,"b",item.disponivel ? item.preco : "Esgotada hoje");
+    if (item.disponivel) ajustar(bloco,item,true);
+  }
+}
+function fim() { chat.scrollTop = chat.scrollHeight; }
+function erro(texto) { criar(chat, "article", texto); fim(); }
+function mensagem(texto, audio) {
+  const balao = criar(chat,"article","","eu");
+  if (audio) {
+    const rotulo = criar(balao,"small");
+    icone(rotulo,"mic");
+    rotulo.append("Áudio transcrito");
+  }
+  criar(balao,"p",texto);
+  fim();
+}
+function travar(valor) {
+  document.querySelectorAll("main button, input, select, #produtos button").forEach(b => b.disabled = valor);
+}
+function resumo(balao, r) {
+  balao.classList.add("resumo");
+  const caixa = criar(balao, "div", "", "espelho");
+  caixa.dataset.anterior = r.itens.map(i => i.qtd + " × " + i.nome.toLowerCase()).join(", ");
+  criar(caixa,"p","Retirada na Loja Norte","etiqueta");
+  for (const item of r.itens) {
+    const linha = criar(caixa,"div","","linhaItem");
+    const nome = criar(linha,"span",item.nome);
+    if (item.id==="PQ") criar(nome,"small","Pacote com 6");
+    if (r.fim) {
+      criar(linha,"span","× "+item.qtd);
+    } else {
+      const qtd = criar(linha,"div","","quantidade");
+      ajustar(qtd,item,false);
+      criar(qtd,"span",String(item.qtd));
+      ajustar(qtd,item,true);
+    }
+    criar(linha,"b",item.valor);
+  }
+  const total = criar(caixa,"div","","rodape");
+  criar(total,"span","Total");
+  criar(total,"span",r.total);
+  if (r.fim) return;
+  if (r.confirmar) {
+    botao(caixa,"Confirmar pedido",()=>enviar({acao:"confirmar",alvo:r.confirmar},"Confirmar pedido"),"primario");
+  } else if (!r.escolha) {
+    botao(caixa,"Revisar de novo",()=>enviar({acao:"revisar"}),"primario");
+  }
+  const acoes = criar(caixa,"div","","acoes");
+  if (el("tipoExemplo").selectedIndex === 1 && !el("amostras").hidden && !r.escolha) {
+    const b=botao(acoes,"Testar mudança por áudio",()=>el("testar").click(),"continuar");
+    icone(b,"mic");
+  }
+  botao(acoes,"Esvaziar pedido",()=>enviar({acao:"limpar"},"Esvaziar pedido"));
+}
+function responder(r) {
+  for (const grupo of chat.querySelectorAll(".escolha")) grupo.remove();
+  for (const caixa of chat.querySelectorAll(".espelho")) {
+    const anterior = caixa.parentElement;
+    anterior.classList.add("antigo");
+    const registro=document.createElement("details");
+    criar(registro,"summary","Pedido anterior · "+caixa.querySelector(".rodape").lastChild.textContent,"etiqueta");
+    criar(registro,"span",caixa.dataset.anterior);
+    caixa.replaceWith(registro);
+  }
+  versao=r.versao;
+  el("saldo").textContent = r.itens.length ? r.total : "Meu pedido";
+  const balao = criar(chat,"article","","opcoes");
+  criar(balao,"p",r.mensagem);
+  if (r.escolha) {
+    criar(balao,"p",r.escolha.pergunta,"pergunta");
+    const grupo = criar(balao,"div","","acoes escolha");
+    botao(grupo,r.escolha.rotulo,()=>enviar({acao:"escolher",alvo:r.escolha.chave},r.escolha.rotulo));
+    botao(grupo,"Agora não",()=>enviar({acao:"voltar"},"Agora não"));
+  }
+  if (r.itens.length && r.fim!=="humano") resumo(balao,r);
+  if (r.fim) {
+    terminou=true;
+    document.body.classList.add("terminou");
+    el("escrever").hidden = el("status").hidden = el("amostras").hidden = true;
+    balao.classList.add("confirmado");
+    criar(balao,"a","Começar outro pedido","primario").href="/";
+  }
+  fim();
+}
+async function enviar(campos, legenda="", audio=false, exemplo=false) {
+  if (enviando || terminou) return;
+  enviando=true;
+  travar(true);
+  if (audio) mensagem(legenda,true);
+  const espera=criar(chat,"article",campos.acao==="falar" ? "Conferindo seu pedido…" : "Um instante…","espera");
+  fim();
+  try {
+    const resposta = await fetch("/turno",{method:"POST",
+      headers:{"Content-Type":"application/json","X-Sessao":dados.sessao},
+      body:JSON.stringify({...campos,versao,evento:crypto.randomUUID().replaceAll("-","")})});
+    const r=await resposta.json();
+    espera.remove();
+    if (!resposta.ok) return erro(r.erro || "Não consegui conferir a mensagem.");
+    if (legenda && !audio) mensagem(legenda,false);
+    if (campos.acao==="falar" && !audio) el("frase").value="";
+    if (exemplo && dados.sons.length===2 && r.itens.length) {
+      el("tipoExemplo").selectedIndex=1-el("tipoExemplo").selectedIndex;
+      el("tipoExemplo").onchange();
+    }
+    responder(r);
+  } catch {
+    espera.remove();
+    erro("Perdi a conexão com o teste local. Recomece em Novo pedido.");
+  } finally {
+    enviando=false;
+    travar(terminou);
+  }
+}
+async function iniciar() {
+  travar(true);
+  const r = await fetch("/iniciar",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  dados=await r.json();
+  if (!r.ok) return erro(dados.erro || "Teste indisponível.");
+  cardapio();
+  el("abrirMenu").onclick=()=>{
+    el("gaveta").append(el("menu"));
+    el("gaveta").showModal();
+  };
+  el("fecharMenu").onclick=()=>el("gaveta").close();
+  el("gaveta").onclose=()=>el("lateral").append(el("menu"));
+  el("verPedido").onclick=()=>enviar({acao:"revisar"},"Conferir meu pedido");
+  el("escrever").onsubmit=e=>{
+    e.preventDefault();
+    const texto=el("frase").value.trim();
+    if (texto) enviar({acao:"falar",texto},texto);
+  };
+  if (!dados.livre) el("ola").textContent="Escolha pelo cardápio. O modo de conversa livre está desligado.";
+  else if (!dados.voz) el("ola").textContent="Escreva o que vai querer. Se mudar de ideia, é só me falar.";
+  configurarVoz(dados,(texto,amostra)=>enviar({acao:"falar",texto},texto,true,amostra),erro);
+  travar(false);
+}
+iniciar().catch(()=>erro("Não consegui abrir o atendimento. Confira o servidor local."));
