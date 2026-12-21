@@ -142,9 +142,13 @@ decodificadas nem inspecionadas e precisam ser substituídas por valores sintét
 Chaves compactas de PII também são reconhecidas por fragmento, inclusive nomes juntos ou no plural.
 Somente as exceções de replay listadas acima são preservadas; outros campos estruturados podem ser
 redigidos por nome. Os padrões de e-mail URL-encoded têm limites de comprimento e fronteira de
-início; o JWT só pode começar fora de outro identificador. Digest limita a busca pelo parâmetro
-`response` a 256 caracteres da linha; multipart limita a busca do campo `name` ao cabeçalho de 256
-caracteres e nomes a 128. Cabeçalhos multipart `form-data` malformados ou grandes demais redigem a
+início; o JWT só pode começar fora de outro identificador. Em linhas com Digest, atributos de
+credencial como `username`, `nonce` e `response` são redigidos quando têm valor, inclusive após
+pontuação e padding longo; exemplos que apenas explicam `username= is the field name` permanecem
+intactos. Continuações de linha dobrada LF/CRLF/CR pertencem ao mesmo cabeçalho Digest; o próximo
+cabeçalho sem recuo fica separado. Multipart limita a busca do campo `name` ao cabeçalho de 256
+caracteres e nomes a 128.
+Cabeçalhos multipart `form-data` malformados ou grandes demais redigem a
 parte inteira. JSON embutido com mais de 1.000.000 de caracteres, texto com 200.000 caracteres ou
 mais, ou estrutura acima de 64 níveis, vira `<redigido>` sem derrubar o gravador. Valores escalares
 preservados para replay passam pela sanitização textual de credenciais, e-mails e telefones, mas
