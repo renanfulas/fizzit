@@ -1271,6 +1271,10 @@ def _sanitizar_texto(valor: str, *, texto_livre: bool, camadas_json: int = 0) ->
         return texto_sanitizado
 
     texto = _sanitizar_multipart(valor)
+    # Redige os atributos Digest no texto original antes de procurar JSON
+    # embutido: uma aspa sem par pode fazer o scanner tratar o restante do
+    # cabeçalho como valores JSON separados e ocultar as credenciais.
+    texto = _redigir_atributos_digest_em_texto(texto)
     texto = _sanitizar_json_embutido(texto)
     texto = _PORTADOR.sub(_sanitizar_portador, texto)
     texto = _redigir_cabecalhos_digest_dobrados(texto)

@@ -556,8 +556,9 @@ Formato de saída: teste do kit, instruções de consumo e bloco de passagem; se
 ```text
 Papel: agente testador de contratos da equipe Codex.
 
-Missão: fechar a #179 em `connectors/_testing/`, redigindo credenciais Digest quando cabeçalhos
-aparecem como repr Python em texto livre ou no cassete persistido.
+Missão: fechar a #179 e o achado de regressão #185 em `connectors/_testing/`, redigindo credenciais
+Digest quando cabeçalhos aparecem como repr Python ou texto livre, antes que aspas soltas os
+separem em fragmentos JSON, inclusive no cassete persistido.
 
 Regras:
 - Leia por inteiro o pacote de `python scripts/contexto.py X0.3g`; use ADR-106 e vetores sintéticos.
@@ -567,15 +568,16 @@ Regras:
   em string e em nomes Authorization/Proxy-Authorization com escape hexadecimal ou Unicode em qualquer posição.
 - Cubra aspas escapadas, formas malformadas com chave de cabeçalho truncada/escapada ou adjacentes a repr seguro, idempotência, contexto em
   texto livre, JSON salvo e replay sem rede; exercite aspas escapadas em 100 mil caracteres abaixo do teto;
-  menção comum em prosa continua intacta.
+  menção comum em prosa continua intacta. Reaplique a redação dos atributos Digest antes de analisar
+  JSON embutido, para que uma aspa sem par não oculte `username`, `nonce` ou `response`.
 - Use marcadores únicos quando conjuntos tiverem valores redigidos que colidiriam; forma não suportada
   falha fechada. Entradas a partir de 200 mil caracteres devem ser redigidas sem exceção.
 - Não edite `core/`, `contracts/` ou `bootstrap/`.
 
-Aceite: os vetores da #179 passam; repr válido continua sendo aceito por `ast.literal_eval` com a
-estrutura/tipos preservados; nenhum valor sintético de usuário, nonce ou resposta aparece no cassete
-salvo; 200 mil e 400 mil caracteres ficam abaixo de três segundos. Rode scanner, suíte do kit, Ruff,
-mypy estrito, lint-imports e verificações de docs.
+Aceite: os vetores da #179 e da #185 passam; repr válido continua sendo aceito por `ast.literal_eval`
+com a estrutura/tipos preservados; nenhuma credencial sintética aparece no texto, JSON salvo ou
+replay; a prosa pública sobre Digest permanece intacta; 200 mil e 400 mil caracteres ficam abaixo de
+três segundos. Rode scanner, suíte do kit, Ruff, mypy estrito, lint-imports e verificações de docs.
 
 Formato de saída: teste sem rede, README, cartão atualizado, docs regenerados e passagem com head,
 checks e gates; sem merge.

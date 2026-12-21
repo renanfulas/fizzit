@@ -158,7 +158,9 @@ redigidos por nome. Os padrões de e-mail URL-encoded têm limites de compriment
 início; o JWT só pode começar fora de outro identificador. Em linhas com Digest, atributos de
 credencial como `username`, `nonce` e `response` são redigidos quando têm valor, inclusive após
 pontuação e padding longo; exemplos que apenas explicam `username= is the field name` permanecem
-intactos. Continuações de linha dobrada LF/CRLF/CR pertencem ao mesmo cabeçalho Digest; o próximo
+intactos. Os atributos Digest também são redigidos antes de analisar JSON embutido: uma aspa dupla
+sem par antes de `Authorization` ou `Proxy-Authorization` não pode separar os parâmetros e expor
+credenciais no cassete. Continuações de linha dobrada LF/CRLF/CR pertencem ao mesmo cabeçalho Digest; o próximo
 cabeçalho sem recuo fica separado. Multipart limita a busca do campo `name` ao cabeçalho de 256
 caracteres e nomes a 128.
 Cabeçalhos multipart `form-data` malformados ou grandes demais redigem a

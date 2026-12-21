@@ -6,7 +6,7 @@ agente: testador_contratos
 modelo: padrao
 risco: alto
 depende_de: []
-prompt: "`testador_contratos` · X0.3g · Credenciais Digest em repr no cassete"
+prompt: "`testador_contratos` · X0.3g · Credenciais Digest em repr e texto com aspas soltas"
 pode_editar:
   - connectors/_testing/
   - docs/equipes/tarefas/X0.3g.yaml
@@ -47,6 +47,10 @@ aceite:
   - >-
     String JSON serializada dentro de prosa, com prefixo ou cauda incompleta, não mantém credenciais
     no texto, no objeto do cassete, no arquivo nem no replay; prosa pública permanece intacta
+  - >-
+    Aspa dupla sem par antes de Authorization/Proxy-Authorization Digest não separa `username`,
+    `nonce` e `response` em fragmentos; os valores somem do texto, do JSON salvo e do replay, e a
+    prosa pública `Authorization: Digest is described...` continua intacta (#185)
   - >-
     256 strings JSON públicas embutidas permanecem intactas; a 257ª excede o orçamento e redige o
     campo inteiro
