@@ -5,6 +5,7 @@ Resumo persistente para orientar sessões futuras do Codex. Revisado em 2026-12-
 ## Produto e arquitetura
 
 - Fizzit é um núcleo multicanal de atendimento e vendas, WhatsApp primeiro, operado para vários negócios e segmentos.
+- O [plano do gerente da loja por conversa](../docs/spikes/plano-gerente.md) complementa o [plano técnico](../docs/plano.md) com propostas de cadastro por voz, reposição, prevenção de perdas, campanhas e decisões de compra. O primeiro ensaio liga revisão de cardápio e lembretes com dados fictícios. A proposta preserva o escopo da F0 e os critérios do piloto.
 - Arquitetura: monólito modular com banco da aplicação e RLS por conta, plano de controle em banco próprio; empresas, marcas, lojas e locais de estoque ficam dentro da conta. Agência é uma relação com vigência, sem coluna nos dados. Plugins hospedados são de lista fechada; terceiros usam HTTP/webhook ou instalação própria.
 - Princípio central: o modelo interpreta e propõe; o kernel decide e executa; o registro de decisão mantém o histórico. O modelo não define preço, disponibilidade, horário ou política e não executa ações com efeito.
 - Mensagens entram de forma durável e são processadas por worker. A confirmação de ação aponta para a revisão vigente do rascunho. Fluxos de venda também devem funcionar sem LLM.
