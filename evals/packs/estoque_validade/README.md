@@ -4,6 +4,24 @@ Abra [index.html](index.html) em um navegador. A página usa apenas lotes fictí
 na memória da aba e não compra nada. Ela ensaia a extensão de estoque por lote descrita
 no plano de produto, sem mudar o catálogo da loja nem os contratos atuais.
 
+## Por descrição ou áudio
+
+Cole a descrição em **Conte o que chegou**. O ensaio reconhece referência, custo explícito
+por caixa, caixas por lote e validades absolutas com ano. A ordem dos campos pode variar.
+Informações incertas ficam em branco. Uma soma divergente pede conferência explícita.
+Quando os dados estiverem completos, aparece a revisão para aprovar. Até esse toque,
+nenhuma unidade entra no saldo.
+
+Para gravar ou anexar um WAV de teste, use o reconhecedor local já reutilizado pelo gerente.
+
+```sh
+python -m evals.packs.gerente --lotes --abrir --modelo PASTA_WHISPER
+```
+
+A fala passa pelo Whisper no computador e por extração local de campos. A tela mostra a
+transcrição. O ensaio usa o cadastro fictício de água com gás em lata e até dois lotes por
+descrição. Datas relativas, custo sem unidade e códigos ambíguos exigem conferência humana.
+
 ## Roteiro
 
 1. Sem confirmar a entrada, a loja tem 66 latas livres, 6 reservadas e 24 a caminho.
@@ -47,5 +65,5 @@ estoque disponível, reservas, identidade, fonte e revisão vigentes. Ela segue 
 e efeitos externos.
 
 ```sh
-node --test evals/packs/estoque_validade/validade.test.js
+node --test evals/packs/estoque_validade/validade.test.js evals/packs/estoque_validade/fala.test.js
 ```

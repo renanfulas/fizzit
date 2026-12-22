@@ -9,12 +9,18 @@ from .inferencia import motor
 from .loja import Ensaio
 from .servidor import criar_servidor, reconhecedor
 
+CONTEXTO_LOTES = (
+    "Recebimento de água com gás. Referência da entrega, caixas, lote, validade e custo."
+)
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--modelo", type=Path, help="Pasta local de um modelo faster-whisper")
     parser.add_argument("--exemplo", action="append", type=Path, default=[], help="Áudio fictício")
-    parser.add_argument("--conversa", action="store_true", help="Iniciar pelo ensaio de conversa")
+    tela = parser.add_mutually_exclusive_group()
+    tela.add_argument("--conversa", action="store_true", help="Iniciar pelo ensaio de conversa")
+    tela.add_argument("--lotes", action="store_true", help="Iniciar pela conferência por lote")
     parser.add_argument("--abrir", action="store_true")
     parser.add_argument("--porta", type=int, default=0)
     parser.add_argument("--consulta", action="store_true")
@@ -27,7 +33,11 @@ def main() -> None:
     if bool(args.llm) != bool(args.runtime):
         parser.error("Informe --llm e --runtime juntos.")
     loja = Ensaio("equipe" if args.consulta else "gerente")
-    leitor = reconhecedor(args.modelo) if args.modelo and not args.consulta else None
+    leitor = (
+        reconhecedor(args.modelo, contexto=CONTEXTO_LOTES if args.lotes else None)
+        if args.modelo and not args.consulta
+        else None
+    )
     if any(
         p.suffix.lower() not in (".wav", ".ogg", ".opus")
         or not p.is_file()
@@ -51,6 +61,8 @@ def main() -> None:
         url = f"http://127.0.0.1:{servidor.server_port}/"
         if args.conversa:
             url += "conversa"
+        elif args.lotes:
+            url += "lotes"
         print(url, flush=True)
         if args.abrir:
             webbrowser.open(url)

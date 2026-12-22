@@ -84,9 +84,10 @@ function projetar() {
   }
 }
 
-el("dividir").onchange=()=>{
+function mostrarSegundo() {
   el("segundo").hidden=el("segundo").disabled=!el("dividir").checked;
-};
+}
+el("dividir").onchange=mostrarSegundo;
 
 el("recebimento").oninput=()=>{
   if(pendente) {
@@ -133,6 +134,46 @@ el("confirmar").onclick=()=>{
     projetar();
   } catch(erro) {
     aviso(erro.message,true);
+  }
+};
+
+function conferirDescricao() {
+  pendente=null;
+  el("revisao").hidden=true;
+  const texto=el("fala").value.trim();
+  if(!texto) return aviso("Conte em texto ou anexe um áudio para preencher a entrega.",true);
+  try {
+    const relato=FalaEntrega.descrever(texto);
+    el("ref").value=relato.referencia ?? "";
+    el("embalagem").value=relato.embalagem ?? "";
+    el("custo").value=relato.custoCaixa ?? "";
+    for(let i=1;i<=2;i++){
+      const lote=relato.linhas[i-1];
+      el("codigo-"+i).value=lote?.codigo ?? "";
+      el("caixas-"+i).value=lote?.caixas ?? "";
+      el("validade-"+i).value=lote?.validade ?? "";
+    }
+    el("dividir").checked=relato.linhas.length===2;
+    mostrarSegundo();
+    el("confirmar-produto").hidden=el("produto-verificado").disabled=relato.produto;
+    el("produto-verificado").checked=false;
+    el("confirmar-caixas").hidden=el("caixas-verificadas").disabled=!relato.divergente;
+    el("caixas-verificadas").checked=false;
+    if(relato.pendencias.length){
+      aviso("Ainda falta conferir "+relato.pendencias.join(", ") + ".");
+    } else {
+      el("recebimento").requestSubmit();
+    }
+  } catch(erro) {
+    aviso(erro.message,true);
+  }
+}
+el("interpretar").onclick=conferirDescricao;
+el("fala").oninput=()=>{
+  if(pendente) {
+    pendente=null;
+    el("revisao").hidden=true;
+    aviso("A descrição mudou. Preencha a revisão novamente.");
   }
 };
 

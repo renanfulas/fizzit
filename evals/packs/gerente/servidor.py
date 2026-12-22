@@ -44,7 +44,7 @@ class PainelPedidos:
     decidir: Callable[[bytes], dict[str, object]]
 
 
-def reconhecedor(pasta: Path) -> Transcrever:
+def reconhecedor(pasta: Path, *, contexto: str | None = None) -> Transcrever:
     """Carregamento opcional. Sem baixar modelos e sem mandar áudio para fora."""
     np = import_module("numpy")
     modelo = import_module("faster_whisper").WhisperModel(
@@ -63,8 +63,10 @@ def reconhecedor(pasta: Path) -> Transcrever:
             sinal,
             language="pt",
             beam_size=3,
-            initial_prompt="Cardápio. Torta pequena, torta grande, café coado, "
-            "suco de laranja, pão de queijo.",
+            initial_prompt=contexto or (
+                "Cardápio. Torta pequena, torta grande, café coado, "
+                "suco de laranja, pão de queijo."
+            ),
         )
         return " ".join(s.text.strip() for s in segmentos if s.no_speech_prob < 0.65)
 
@@ -91,12 +93,20 @@ def criar_servidor(
     )
     arquivos = dict(ARQUIVOS)
     if loja.papel == "gerente":
+        lotes = PASTA.parent / "estoque_validade"
         arquivos.update(
             {
                 "/planilha": (PASTA / "planilha.html", "text/html"),
                 "/planilha.js": (PASTA / "planilha.js", "text/javascript"),
                 "/planilha.css": (PASTA / "planilha.css", "text/css"),
                 "/modelo-cardapio.csv": (PASTA / "modelo-cardapio.csv", "text/csv"),
+                "/lotes": (lotes / "index.html", "text/html"),
+                "/estilos-lotes.css": (lotes / "estilos-lotes.css", "text/css"),
+                "/gerente/voz.js": (PASTA / "voz.js", "text/javascript"),
+                "/validade.js": (lotes / "validade.js", "text/javascript"),
+                "/fala.js": (lotes / "fala.js", "text/javascript"),
+                "/tela.js": (lotes / "tela.js", "text/javascript"),
+                "/voz-estoque.js": (lotes / "voz-estoque.js", "text/javascript"),
             }
         )
     if pedidos is not None and loja.papel == "gerente":
