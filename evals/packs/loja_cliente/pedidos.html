@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pedidos da loja · Fizzit</title>
+  <link rel="icon" href="/marca.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/pedidos.css">
+  <script defer src="/pedidos.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div><p class="marca">Fizzit · Loja Norte</p><h1>Pedidos da loja</h1></div>
+      <a href="/conversa">Voltar à conversa</a>
+    </header>
+    <p class="limite">Simulação de aceite. Os botões registram a decisão sem autorizar preparo ou cobrança.</p>
+    <p id="mensagem" role="status"></p>
+    <div class="grade">
+      <section aria-labelledby="titulo-fila">
+        <div class="cabecalho"><h2 id="titulo-fila">Fila de pedidos</h2><button id="atualizar">Atualizar</button></div>
+        <div id="fila"></div>
+      </section>
+      <section class="semana" aria-labelledby="titulo-semana">
+        <h2 id="titulo-semana">Pedidos da semana</h2>
+        <div id="semana"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

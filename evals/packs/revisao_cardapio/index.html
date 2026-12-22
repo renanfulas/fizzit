@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Revisar cardápio · Fizzit</title>
+  <link rel="stylesheet" href="estilos.css">
+  <script defer src="revisao.js"></script>
+  <script defer src="lote.js"></script>
+  <script defer src="tela.js"></script>
+  <script defer src="local.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="biblioteca" aria-hidden="true">
+    <symbol id="loja" viewBox="0 0 24 24">
+      <path d="M4,12v9h16v-9 M9,21v-6h6v6"/>
+      <path d="M3,9l2,-6h14l2,6 a3,3 0 0 1 -6,0 a3,3 0 0 1 -6,0 a3,3 0 0 1 -6,0Z M9,9l1,-6 m5,6l-1,-6"/>
+    </symbol>
+    <symbol id="abrir" viewBox="0 0 24 24"><path d="M4 15v5h16v-5M12 15V3m-5 5 5-5 5 5"/></symbol>
+    <symbol id="baixar" viewBox="0 0 24 24"><path d="M4 15v5h16v-5M12 3v12m-5-5 5 5 5-5"/></symbol>
+    <symbol id="seta" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="ok" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
+    <symbol id="risco" viewBox="0 0 24 24"><path d="M10.3 4a2 2 0 0 1 3.4 0L22 18a2 2 0 0 1-1.7 3H3.7A2 2 0 0 1 2 18ZM12 9v4m0 4h.01"/></symbol>
+    <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5m0-3h.01"/></symbol>
+    <symbol id="lupa" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="produto" viewBox="0 0 24 24"><path d="m3 7 9-5 9 5v10l-9 5-9-5Zm0 0 9 5 9-5M12 12v10M7.5 4.5l9 5"/></symbol>
+    <symbol id="torta" viewBox="0 0 64 64">
+      <ellipse cx="32" cy="50" rx="25" ry="6" fill="#dfbfac"/>
+      <path d="M8 31 55 21v23L9 51Z" fill="#c67a46"/><path d="M8 32 52 25v17L9 49Z" fill="#fff5d6"/>
+      <path d="M8 38 52 31v5L9 43Z" fill="#c24948"/><path d="M8 31 38 13q13 1 18 12L9 36Z" fill="#ffe0ac"/>
+      <path d="M8 30 38 12q14 1 18 11L9 34Z" fill="#e66a60"/>
+      <g fill="#fff9e5"><circle cx="36" cy="16" r="5"/><circle cx="43" cy="17" r="6"/><circle cx="48" cy="21" r="5"/></g>
+      <path d="M26 17Q34 10 40 17q2 6-9 12-9-7-5-12" fill="#be343c"/><path d="M32 17Q21 15 24 9q7 1 8 8M32 17q6-13 10-8-1 6-10 8" fill="#398366"/>
+      <circle cx="30" cy="20" r="1.4" fill="#ffd1b4"/>
+    </symbol>
+    <symbol id="inteira" viewBox="0 0 64 64">
+      <ellipse cx="32" cy="50" rx="26" ry="6" fill="#dbb5ac"/>
+      <path d="M7 22v19a25 12 0 0 0 50 0V22" fill="#b67852"/>
+      <path d="M8 25v11a24 12 0 0 0 48 0V25" fill="#fff2c6"/>
+      <path d="M8 29v5a24 11 0 0 0 48 0v-5a24 11 0 0 1-48 0" fill="#ae493f"/>
+      <ellipse cx="32" cy="23" rx="25" ry="12" fill="#ffe7c5"/><ellipse cx="32" cy="23" rx="20" ry="9" fill="#d86260"/>
+      <g fill="#ad343d"><circle cx="24" cy="17" r="6"/><circle cx="35" cy="14" r="6"/><circle cx="42" cy="21" r="6"/><circle cx="29" cy="24" r="6"/></g>
+      <path d="M30 18Q15 13 19 7q8 0 11 11m0 0Q34 3 40 6q-1 8-10 12" fill="#417f52"/>
+    </symbol>
+    <symbol id="limao" viewBox="0 0 64 64">
+      <ellipse cx="31" cy="49" rx="25" ry="6" fill="#ced3a5"/>
+      <polygon points="9,24 39,14 56,21 54,44 26,53 10,46" fill="#c98b37"/>
+      <path d="M10 27 27 33 55 24 54 41 27 49 10 43Z" fill="#ffdc86"/>
+      <path d="M9 25 37 15Q48 12 56 21L27 33 9 28Z" fill="#fff9df"/>
+      <path d="M10 27 27 33 54 22v4l-17 7v7q-3 4-5 0v-5l-5 2-17-7Z" fill="#fff9df"/>
+      <path d="M22 14a12 12 0 0 0 23 4Z" fill="#fcfbb1" stroke="#87a842" stroke-width="3"/>
+      <path d="m32 16-4 7m5-6 2 9m-1-9 6 5" fill="none" stroke="#ded557" stroke-width="2"/>
+      <path d="M30 16Q12 15 16 8q10-2 14 8" fill="#55824a"/>
+    </symbol>
+    <symbol id="suco" viewBox="0 0 64 64">
+      <ellipse cx="32" cy="54" rx="18" ry="4" fill="#e1c09d"/>
+      <path d="M16 12h32l-4 40q-11 6-23 0Z" fill="#fff5d4"/>
+      <path d="M19 21h26l-4 29q-7 4-17 0Z" fill="#f99c21"/><ellipse cx="32" cy="21" rx="13" ry="4" fill="#ffc94f"/>
+      <path d="m35 22 6-15 9-3" fill="none" stroke="#50886b" stroke-width="3"/>
+      <circle cx="19" cy="18" r="10" fill="#ffdc68" stroke="#ec8724" stroke-width="3"/>
+      <path d="m19 10v16m-8-8h16m-14-6 12 12m0-12L13 24" stroke="#fffae4" stroke-width="2"/>
+      <path d="m26 32 1 12" stroke="#fff4ac" stroke-width="3"/>
+    </symbol>
+    <symbol id="cafe" viewBox="0 0 64 64">
+      <ellipse cx="32" cy="48" rx="27" ry="8" fill="#c8baa8"/><ellipse cx="32" cy="46" rx="26" ry="7" fill="#fffdf8"/>
+      <circle cx="46" cy="32" r="10" fill="none" stroke="#faf3e4" stroke-width="6"/>
+      <path d="M10 22h37q0 26-18 26T10 22" fill="#d3aa78"/><path d="M10 22h34q0 23-16 23T10 22" fill="#fffbf1"/>
+      <ellipse cx="28" cy="22" rx="19" ry="8" fill="#fff"/><ellipse cx="28" cy="22" rx="16" ry="6" fill="#80492c"/><ellipse cx="28" cy="23" rx="14" ry="4" fill="#503323"/>
+      <path d="M23 14q5-3 0-8m10 8q5-3 0-8" stroke="#ba927c" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="pao" viewBox="0 0 64 64">
+      <ellipse cx="32" cy="49" rx="26" ry="7" fill="#dcc4a0"/>
+      <g fill="#b77537"><circle cx="32" cy="25" r="16"/><circle cx="21" cy="38" r="15"/><circle cx="44" cy="38" r="14"/></g>
+      <g fill="#f5c366"><circle cx="31" cy="22" r="14"/><circle cx="20" cy="35" r="14"/><circle cx="43" cy="35" r="13"/></g>
+      <path d="M22 16q7-7 14-3m-23 19q3-7 10-6m14 6q2-6 9-4" stroke="#ffe7a5" fill="none" stroke-width="4" stroke-linecap="round"/>
+    </symbol>
+  </svg>
+  <header>
+    <div class="limite barra">
+      <div class="marca"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="#086955"/><path d="M12 25V13q0-6 6-6h3m-13 9h10" stroke="#fff" fill="none" stroke-width="4" stroke-linecap="round"/><circle cx="24" cy="23" r="3" fill="#b5eea3"/></svg>Fizzit</div>
+      <span class="area">Catálogo</span>
+      <span class="local"><svg class="icone"><use href="#loja"/></svg><span id="filial"></span></span>
+    </div>
+  </header>
+  <main class="limite">
+    <div class="topo">
+      <div>
+        <div class="sobretitulo"><span></span>Revisão local</div>
+        <h1>Revisar cardápio</h1>
+        <p id="contexto"></p>
+      </div>
+      <div class="arquivos" id="arquivos" hidden>
+        <button id="baixarExemplo" class="leve"><svg class="icone"><use href="#baixar"/></svg>Baixar exemplo</button>
+        <button id="abrirArquivo"><svg class="icone"><use href="#abrir"/></svg>Abrir lote JSON</button>
+        <input id="arquivo" type="file" accept=".json,application/json" hidden>
+      </div>
+    </div>
+    <p id="aviso" role="alert" hidden></p>
+    <div class="colunas" id="edicao">
+      <section class="lista painel" aria-label="Produtos do lote">
+        <div class="progresso">
+          <div class="linha"><h2>Produtos</h2><span id="contagem"></span><button id="explorar" aria-controls="navegacao produtos" aria-expanded="false">Ver lista</button></div>
+          <progress id="barra" aria-label="Progresso da revisão"></progress>
+          <div id="navegacao">
+          <label class="busca"><svg class="icone"><use href="#lupa"/></svg><input type="search" id="busca" placeholder="Buscar nome ou código" aria-label="Buscar nome ou código"></label>
+          <div id="filtros" class="linha" role="group" aria-label="Filtrar produtos">
+            <button data-filtro="todos" aria-pressed="true">Todos</button>
+            <button data-filtro="pendentes" aria-pressed="false">Pendentes</button>
+            <button data-filtro="prontos" aria-pressed="false">Conferidos</button>
+          </div>
+          </div>
+        </div>
+        <div id="produtos"></div>
+      </section>
+      <section id="detalhe" class="painel" aria-label="Produto em revisão"></section>
+    </div>
+    <section id="resumo" class="painel" aria-label="Resumo da revisão" hidden></section>
+    <div class="rodape"><svg class="icone"><use href="#info"/></svg><span>Ambiente de teste. A revisão fica neste dispositivo e não altera o cardápio da loja.</span></div>
+    <div class="sr" aria-live="polite" id="mensagem"></div>
+  </main>
+</body>
+</html>

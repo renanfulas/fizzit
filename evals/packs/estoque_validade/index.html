@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Validade e reposição · Fizzit</title>
+  <link rel="stylesheet" href="estilos-lotes.css">
+  <script defer src="validade.js"></script>
+  <script defer src="compras.js"></script>
+  <script defer src="campanha.js"></script>
+  <script defer src="fala.js"></script>
+  <script defer src="../gerente/voz.js"></script>
+  <script defer src="tela.js"></script>
+  <script defer src="voz-estoque.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <p class="marca">Fizzit · Loja Norte</p>
+    <h1>Validade e reposição</h1>
+    <p>Água com gás em lata · Simulação de 21/12/2026</p>
+  </header>
+  <div class="grade">
+    <section class="cartao" aria-labelledby="entrega">
+      <h2 id="entrega">Conferir entrega</h2>
+      <div class="relato">
+        <label for="fala">Conte o que chegou</label>
+        <textarea id="fala" maxlength="800" rows="3"
+          placeholder="Ex. Chegaram duas caixas de água com gás do lote C..."></textarea>
+        <div class="acoes-voz">
+          <button id="interpretar" type="button">Preencher pela descrição</button>
+          <button id="gravar-lote" type="button" hidden>Gravar entrega</button>
+          <button id="anexar-lote" type="button" hidden>Anexar áudio</button>
+          <input id="arquivo-lote" type="file" accept="audio/*,.opus,.ogg" hidden>
+        </div>
+        <p id="voz-lote" class="dica" role="status"></p>
+      </div>
+      <form id="recebimento">
+        <div class="campos">
+          <label>Referência da entrega<input id="ref" value="ENTREGA-DEMO" maxlength="24" required></label>
+          <label>Unidades por caixa<input type="number" id="embalagem" value="12" min="1" max="100" required></label>
+          <label>Custo por caixa em reais<input id="custo" inputmode="decimal" value="50,00" required></label>
+        </div>
+        <p class="dica">O cadastro de água com gás tem 12 latas por caixa.</p>
+        <label id="confirmar-produto" class="selecao" hidden>
+          <input id="produto-verificado" type="checkbox" disabled required> Estou conferindo água com gás em lata
+        </label>
+        <label id="confirmar-caixas" class="selecao" hidden>
+          <input id="caixas-verificadas" type="checkbox" disabled required> Conferi a soma das caixas dos lotes
+        </label>
+        <fieldset>
+          <legend>Primeiro lote</legend>
+          <div class="lote">
+            <label>Código<input id="codigo-1" value="C" maxlength="24" required></label>
+            <label>Caixas<input type="number" min="1" max="50" id="caixas-1" value="2" required></label>
+            <label>Validade<input type="date" id="validade-1" value="2026-12-30" required></label>
+          </div>
+        </fieldset>
+        <label class="selecao"><input id="dividir" type="checkbox" checked> Segunda validade na mesma entrega</label>
+        <fieldset id="segundo">
+          <legend>Segundo lote</legend>
+          <div class="lote">
+            <label>Código<input id="codigo-2" value="D" maxlength="24" required></label>
+            <label>Caixas<input type="number" min="1" max="50" id="caixas-2" value="3" required></label>
+            <label>Validade<input type="date" id="validade-2" value="2027-01-10" required></label>
+          </div>
+        </fieldset>
+        <button id="revisar" class="principal">Revisar entrada</button>
+      </form>
+      <p id="mensagem" role="status"></p>
+      <div id="revisao" class="revisao" hidden>
+        <h3>Entrada para confirmar</h3>
+        <p id="recebido"></p>
+        <ul id="lotes-revisados"></ul>
+        <button id="confirmar" type="button" class="principal">Confirmar entrada simulada</button>
+      </div>
+    </section>
+    <section class="cartao" aria-labelledby="titulo-plano">
+      <h2 id="titulo-plano">Sugestão de reposição</h2>
+      <dl id="saldo"></dl>
+      <div class="hipoteses">
+        <label>Saídas por dia
+          <select id="ritmo">
+            <option value="1">1 · Muito lento</option>
+            <option value="3">3 · Lento</option>
+            <option value="5">5 · Moderado</option>
+            <option value="6" selected>6 · Habitual</option>
+            <option value="9">9 · Acelerado</option>
+          </select>
+        </label>
+        <label class="selecao"><input type="checkbox" id="cobertura" checked> Saídas registradas por completo</label>
+      </div>
+      <div class="decisao" id="decisao" aria-live="polite"></div>
+      <h3>Validade dos lotes</h3>
+      <div id="riscos"></div>
+    </section>
+  </div>
+  <section class="cartao" id="campanhas" aria-labelledby="titulo-campanhas">
+    <h2 id="titulo-campanhas">Campanha por validade</h2>
+    <div class="cotacoes" id="ofertas-validade"></div>
+    <div class="revisao" id="revisao-campanha" hidden>
+      <h3>Revisão da campanha simulada</h3>
+      <p id="resumo-campanha"></p>
+      <p id="prazo-campanha"></p>
+      <button id="aprovar-campanha" type="button" class="principal">Aprovar oferta simulada</button>
+    </div>
+    <p id="mensagem-campanha" role="status"></p>
+    <div id="andamento-campanha"></div>
+  </section>
+  <section class="cartao" id="cotacoes" aria-labelledby="titulo-cotacoes">
+    <h2 id="titulo-cotacoes">Comparar fornecedores</h2>
+    <p>Preços fictícios. Só a quantidade que cabe na validade e no ritmo da loja pode virar pedido.</p>
+    <div class="cotacoes" id="fornecedores"></div>
+    <p id="mensagem-compra" role="status"></p>
+    <div class="revisao" id="revisao-compra" hidden>
+      <h3>Revisão da compra simulada</h3>
+      <p id="resumo-compra"></p>
+      <p id="impacto-compra"></p>
+      <button type="button" class="principal" id="aprovar-compra">Aprovar pedido simulado</button>
+    </div>
+    <div id="compras-previstas" hidden>
+      <h3>Pedidos simulados</h3>
+      <div id="compras-lista"></div>
+    </div>
+  </section>
+  <footer>Dados fictícios · Compras, campanhas e retiradas ficam na aba da simulação.</footer>
+</main>
+</body>
+</html>
