@@ -218,6 +218,22 @@ class Conversa:
         finally:
             self.trava.release()
 
+    def retomar(self, limite_inativo: float) -> dict[str, object] | None:
+        if not self.trava.acquire(blocking=False):
+            raise ValueError("O atendimento ainda está ocupado.")
+        try:
+            agora = monotonic()
+            if agora - self.ultimo_acesso > limite_inativo:
+                return None
+            with self._vitrine() as catalogo:
+                self.catalogo = catalogo
+            self.ultimo_acesso = agora
+            evento = next(reversed(self.vistos), None)
+            mensagem = str(self.vistos[evento][1]["mensagem"]) if evento is not None else ""
+            return {**self.estado(mensagem), "ultimo_evento": evento}
+        finally:
+            self.trava.release()
+
     def _executar(self, entrada: Entrada) -> str:
         acao, alvo = entrada.acao, entrada.alvo
         if acao == "confirmar":

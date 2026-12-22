@@ -20,6 +20,7 @@ from .leitura import Pergunta
 
 PASTA = Path(__file__).parent
 COMUM = PASTA.parent / "gerente"
+PRAZO_SESSAO = 1800
 
 
 def criar_servidor(
@@ -34,6 +35,7 @@ def criar_servidor(
 ) -> ThreadingHTTPServer:
     arquivos = {
         "/": (PASTA / "index.html", "text/html"),
+        "/novo": (PASTA / "index.html", "text/html"),
         "/vendas.css": (PASTA / "vendas.css", "text/css"),
         "/vendas.js": (PASTA / "vendas.js", "text/javascript"),
         "/voz.js": (COMUM / "voz.js", "text/javascript"),
@@ -102,6 +104,8 @@ def criar_servidor(
                 self._json({}, 403)
             elif self.path == "/cardapio":
                 self._json({"cardapio": cardapio()})
+            elif self.path == "/retomar":
+                self._retomar()
             elif self.path == "/meu-pedido" and consultar_pedido is not None:
                 self._pedido(consultar_pedido)
             elif self.path in arquivos:
@@ -133,7 +137,7 @@ def criar_servidor(
             with trava:
                 agora = monotonic()
                 for chave, c in tuple(sessoes.items()):
-                    if agora - c.ultimo_acesso > 1800 and not c.trava.locked():
+                    if agora - c.ultimo_acesso > PRAZO_SESSAO and not c.trava.locked():
                         del sessoes[chave]
                 if self.path == "/iniciar" and corpo != b"{}":
                     self._json({}, 400)
@@ -171,6 +175,29 @@ def criar_servidor(
             else:
                 self._json(resposta)
 
+        def _retomar(self) -> None:
+            ident = self.headers.get("X-Sessao", "")
+            with trava:
+                conversa = sessoes.get(ident)
+            try:
+                estado = conversa.retomar(PRAZO_SESSAO) if conversa is not None else None
+            except ValueError:
+                self._json({"erro": "O pedido ainda está sendo conferido."}, 409)
+                return
+            if estado is None:
+                self._json({"erro": "Sessão encerrada. Comece um novo pedido."}, 403)
+                return
+            self._json(
+                {
+                    "sessao": ident,
+                    "cardapio": estado["cardapio"],
+                    "livre": bool(gerar),
+                    "voz": bool(transcrever),
+                    "sons": sons,
+                    "estado": estado,
+                }
+            )
+
         def _pedido(self, consultar: Callable[[str], dict[str, object] | None]) -> None:
             with trava:
                 conversa = sessoes.get(self.headers.get("X-Sessao", ""))
@@ -178,7 +205,7 @@ def criar_servidor(
                 self._json({}, 403)
                 return
             with conversa.trava:
-                ativo = monotonic() - conversa.ultimo_acesso <= 1800
+                ativo = monotonic() - conversa.ultimo_acesso <= PRAZO_SESSAO
                 numero = conversa.pedido if ativo else None
             if numero is None:
                 self._json({}, 404)

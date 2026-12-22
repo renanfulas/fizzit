@@ -60,8 +60,9 @@ muda. Nomes incompletos ou muito parecidos podem exigir consulta ao cardápio.
 5. Tente pedir desconto, prazo de entrega ou confirmação de ingredientes. O ensaio
    não autoriza essas promessas. Pedir uma pessoa encerra a simulação automática e
    avisa que não há atendente conectado.
-6. Toque em **Confirmar pedido**. O recibo encerra a simulação. Para recomeçar,
-   abra uma página nova ou recarregue. Cada carregamento cria uma conversa vazia.
+6. Recarregue antes de confirmar. A página recupera a revisão vigente no servidor.
+   Confirme, recarregue mais uma vez e confira o mesmo recibo do pedido. Para começar
+   outra conversa, toque em **Novo pedido**.
 
 ## Limites e integração
 
@@ -74,10 +75,15 @@ confirmação apontam para uma revisão opaca com validade de dez minutos. Uma c
 invalida a revisão anterior. Uma transcrição ou interpretação errada ainda pode parecer
 plausível. Confira itens e quantidades antes de decidir.
 
-A sessão por página é efêmera, sem login. Há até 32 sessões por processo, expiração
+A sessão do ensaio é efêmera, sem login. Há até 32 sessões por processo, expiração
 por inatividade de 30 minutos e deduplicação dos últimos 64 eventos por sessão em
-memória. O microfone e a leitura livre são opcionais. Se o modelo falhar, use o
-cardápio e os botões. Um navegador fechado ou servidor reiniciado perde o pedido.
+memória. O histórico desta página guarda somente a referência opaca da sessão.
+Ao recarregar ou perder uma resposta, a aba consulta a revisão e o recibo no
+servidor, sem reenviar o último comando. O cardápio é lido na retomada, e o preço
+guardado da revisão fica preservado dentro da sua validade. Durante um turno já
+em análise, a aba aguarda nova conferência antes de liberar ações. Áudios e o
+histórico de balões ficam fora do estado guardado no navegador. Uma sessão
+expirada ou um servidor reiniciado exige começar outro pedido.
 
 Este material antecipa cenários do [plano da F1](../../../docs/equipes/plano-f1-corda.md).
 Não é o pack de produção, um transporte WhatsApp ou uma liberação de fase. A F1 prevê

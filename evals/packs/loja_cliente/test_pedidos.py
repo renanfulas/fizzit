@@ -31,6 +31,10 @@ def test_confirmacao_repetida_so_cria_um_pedido_e_aceite_atualiza_cliente() -> N
         recibo = http(urls.cliente, "/turno", comando, sessao=sessao)
         assert http(urls.cliente, "/turno", comando, sessao=sessao) == recibo
         assert "Aguarde o aceite" in recibo["mensagem"]
+        retomado = http(urls.cliente, "/retomar", sessao=sessao)["estado"]
+        assert retomado["pedido"] == recibo["pedido"]
+        assert retomado["fim"] == "confirmado" and not retomado["confirmar"]
+        assert retomado["total"] == "R$ 10,00"
         fila = http(urls.gerente, "/pedidos/estado")
         pedido, = fila["pedidos"]
         assert pedido["estado"] == "aguardando" and pedido["centavos"] == 1000
@@ -45,6 +49,7 @@ def test_confirmacao_repetida_so_cria_um_pedido_e_aceite_atualiza_cliente() -> N
         assert http(urls.gerente, "/pedidos/decisao", decisao)["repetido"]
         cliente = http(urls.cliente, "/meu-pedido", sessao=sessao)
         assert cliente == {"numero": pedido["numero"], "estado": "aceito"}
+        assert http(urls.cliente, "/retomar", sessao=sessao)["estado"]["pedido"] == pedido["numero"]
         resumo = http(urls.gerente, "/pedidos/estado")["semana"]
         assert resumo["aceitos"] == 1
         assert resumo["aceitos_centavos"] == 1000

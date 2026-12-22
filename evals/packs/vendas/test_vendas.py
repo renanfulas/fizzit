@@ -297,6 +297,27 @@ def test_expiracao_e_mudanca_no_catalogo() -> None:
     assert not c.fim
 
 
+def test_retomar_consulta_disponibilidade_sem_reprecificar_a_revisao() -> None:
+    c = Conversa(None)
+    evento = entrada(c, "mais", "CF")
+    antes = c.responder(evento)
+    c.catalogo["CF"] = replace(c.catalogo["CF"], centavos=700, disponivel=False)
+    atual = c.retomar(1800)
+    assert atual is not None
+    assert atual["total"] == antes["total"] == "R$ 5,00"
+    assert not atual["confirmar"] and atual["versao"] == antes["versao"]
+    assert atual["mensagem"] == antes["mensagem"]
+    assert atual["ultimo_evento"] == evento.evento
+
+
+def test_retomar_recusa_leitura_durante_turno_e_sessao_expirada() -> None:
+    c = Conversa(None)
+    with c.trava, pytest.raises(ValueError, match="ocupado"):
+        c.retomar(1800)
+    c.ultimo_acesso -= 1801
+    assert c.retomar(1800) is None
+
+
 def test_sessoes_e_modo_sem_modelo() -> None:
     a, b = Conversa(None), Conversa(None)
     r = tocar(a, "mais", "SL")
@@ -375,6 +396,17 @@ def test_http_sessoes_origem_midia_e_rotas_internas() -> None:
             e2 = entrada(Conversa(None), "revisar").model_dump_json().encode()
             assert post("/turno", e2, sessao=s2)["total"] == "R$ 0,00"
             post("/turno", b"{}", sessao=s2, esperado=400)
+            casos = ((s1, 200, "R$ 5,00"), (s2, 200, "R$ 0,00"), ("", 403, ""))
+            for sessao, codigo, total in casos:
+                http.request("GET", "/retomar", headers={"X-Sessao": sessao})
+                r = http.getresponse()
+                estado = json.loads(r.read())
+                assert r.status == codigo and r.getheader("Cache-Control") == "no-store"
+                if codigo == 200:
+                    assert estado["estado"]["total"] == total
+                    assert estado["sessao"] == sessao
+                else:
+                    assert "estado" not in estado
         finally:
             http.close()
             servidor.shutdown()

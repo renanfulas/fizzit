@@ -13,7 +13,7 @@ async function mono16(arquivo) {
   return pcm.buffer;
 }
 
-function configurarVoz({voz, sons, livre}, receber, avisar, cliente=false) {
+function configurarVoz({voz, sons, livre}, receber, avisar, cliente=false, podeInteragir=()=>true) {
   const el = id => document.getElementById(id);
   const botao = el("gravar"), titulo = el("acaoVoz"), dica = el("dica");
   if (!voz) {
@@ -29,11 +29,11 @@ function configurarVoz({voz, sons, livre}, receber, avisar, cliente=false) {
     for (const id of ["gravar","arquivo","enviar","frase","testar","ouvir","tipoExemplo"]) {
       el(id).disabled = ocupado;
     }
-    document.querySelectorAll("[data-frase],nav button,#esclarecer button,#esclarecer input,.opcoes button")
+    document.querySelectorAll("[data-frase],nav button,#esclarecer button,#esclarecer input,.opcoes button:not(.reconectar)")
       .forEach(b => b.disabled = ocupado);
   };
   function pronto() {
-    travar(false);
+    travar(!podeInteragir());
     botao.classList.remove("ativo");
     botao.setAttribute("aria-label","Gravar áudio");
     titulo.textContent = livre ? "Fale do seu jeito" : cliente ? "Fale seu pedido" : "Gravar uma mudança";

@@ -3,6 +3,7 @@
 const el = id => document.getElementById(id);
 const chat = el("chat");
 let dados, versao = 0, enviando = false, terminou = false;
+let verificando = false;
 let consultaCardapio = 0;
 
 function criar(pai, tag, texto, classe) {
@@ -52,7 +53,7 @@ function mostrarCardapio(itens) {
   if (JSON.stringify(itens) === JSON.stringify(dados.cardapio)) return;
   dados.cardapio=itens;
   cardapio();
-  if (enviando || terminou) travar(true);
+  if (enviando || terminou || verificando) travar(true);
 }
 async function atualizarCardapio() {
   const consulta=++consultaCardapio;
@@ -74,7 +75,8 @@ function mensagem(texto, audio) {
   fim();
 }
 function travar(valor) {
-  document.querySelectorAll("main button, input, select, #produtos button").forEach(b => b.disabled = valor);
+  document.querySelectorAll("main button:not(.reconectar), input, select, #produtos button")
+    .forEach(b => b.disabled = valor);
 }
 function resumo(balao, r) {
   balao.classList.add("resumo");
@@ -147,7 +149,7 @@ function responder(r) {
       status.setAttribute("role","status");
       acompanhar(r.pedido,status);
     }
-    criar(balao,"a","Começar outro pedido","primario").href="/";
+    criar(balao,"a","Começar outro pedido","primario").href="/novo";
   }
   fim();
 }
@@ -177,8 +179,53 @@ function acompanhar(numero, status) {
   }
   consultar();
 }
+
+function limparAviso() {
+  el("recuperacao")?.remove();
+}
+function avisoRetomada(texto, tentar) {
+  limparAviso();
+  const aviso=criar(chat,"article","","opcoes");
+  aviso.id="recuperacao";
+  criar(aviso,"p",texto);
+  if (tentar) botao(aviso,"Tentar novamente",tentar,"primario reconectar");
+  else criar(aviso,"a","Novo pedido","primario").href="/novo";
+  fim();
+}
+async function consultarSessao(sessao) {
+  const r=await fetch("/retomar",{headers:{"X-Sessao":sessao}});
+  if (r.status===403) return null;
+  if (!r.ok) throw new Error();
+  return r.json();
+}
+async function conferirEstado(eventoTexto) {
+  verificando=true;
+  travar(true);
+  limparAviso();
+  try {
+    const atual=await consultarSessao(dados.sessao);
+    if (!atual) {
+      avisoRetomada("Essa conversa expirou. Abra um novo pedido.");
+      return;
+    }
+    if (eventoTexto && atual.estado.ultimo_evento===eventoTexto) el("frase").value="";
+    if (atual.estado.versao===versao) chat.querySelector(".espelho")?.parentElement.remove();
+    if (atual.estado.versao) responder(atual.estado);
+    else mostrarCardapio(atual.cardapio);
+    verificando=false;
+    erro(atual.estado.fim ? "Situação do pedido conferida." : "Revise o pedido atual antes de continuar.");
+  } catch {
+    avisoRetomada("Ainda não consegui conferir o pedido. Tente novamente em instantes.",
+      ()=>conferirEstado(eventoTexto));
+  } finally {
+    travar(terminou || verificando);
+  }
+}
+
 async function enviar(campos, legenda="", audio=false, exemplo=false) {
-  if (enviando || terminou) return;
+  if (enviando || terminou || verificando) return;
+  const evento=crypto.randomUUID().replaceAll("-","");
+  const retomar=()=>conferirEstado(campos.acao==="falar" && !audio ? evento : null);
   enviando=true;
   travar(true);
   if (audio) mensagem(legenda,true);
@@ -187,9 +234,13 @@ async function enviar(campos, legenda="", audio=false, exemplo=false) {
   try {
     const resposta = await fetch("/turno",{method:"POST",
       headers:{"Content-Type":"application/json","X-Sessao":dados.sessao},
-      body:JSON.stringify({...campos,versao,evento:crypto.randomUUID().replaceAll("-","")})});
+      body:JSON.stringify({...campos,versao,evento})});
     const r=await resposta.json();
     espera.remove();
+    if (resposta.status===403 || resposta.status===409 || resposta.status>=500) {
+      await retomar();
+      return;
+    }
     if (!resposta.ok) return erro(r.erro || "Não consegui conferir a mensagem.");
     if (legenda && !audio) mensagem(legenda,false);
     if (campos.acao==="falar" && !audio) el("frase").value="";
@@ -200,17 +251,14 @@ async function enviar(campos, legenda="", audio=false, exemplo=false) {
     responder(r);
   } catch {
     espera.remove();
-    erro("Perdi a conexão com o teste local. Recomece em Novo pedido.");
+    await retomar();
   } finally {
     enviando=false;
-    travar(terminou);
+    travar(terminou || verificando);
   }
 }
-async function iniciar() {
-  travar(true);
-  const r = await fetch("/iniciar",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
-  dados=await r.json();
-  if (!r.ok) return erro(dados.erro || "Teste indisponível.");
+
+function preparar() {
   cardapio();
   el("abrirMenu").onclick=async()=>{
     el("gaveta").append(el("menu"));
@@ -232,7 +280,38 @@ async function iniciar() {
   };
   if (!dados.livre) el("ola").textContent="Escolha pelo cardápio ou diga o nome e a quantidade de um item.";
   else if (!dados.voz) el("ola").textContent="Escreva o que vai querer. Se mudar de ideia, é só me falar.";
-  configurarVoz(dados,(texto,amostra)=>enviar({acao:"falar",texto},texto,true,amostra),erro,true);
-  travar(false);
+  configurarVoz(dados,(texto,amostra)=>enviar({acao:"falar",texto},texto,true,amostra),erro,true,
+    ()=>!terminou && !verificando);
 }
-iniciar().catch(()=>erro("Não consegui abrir o atendimento. Confira o servidor local."));
+
+async function iniciar() {
+  limparAviso();
+  travar(true);
+  try {
+    const anterior=location.pathname==="/" ? history.state?.sessaoFizzit : null;
+    if (anterior) {
+      dados=await consultarSessao(anterior);
+      if (!dados) {
+        avisoRetomada("Essa conversa expirou. Abra um novo pedido.");
+        return;
+      }
+    } else {
+      const r=await fetch("/iniciar",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+      if (!r.ok) throw new Error();
+      dados=await r.json();
+      history.replaceState({sessaoFizzit:dados.sessao},"","/");
+    }
+    preparar();
+    if (dados.estado?.versao) {
+      if (dados.sons.length===2 && dados.estado.itens.length) {
+        el("tipoExemplo").selectedIndex=1;
+        el("tipoExemplo").onchange();
+      }
+      responder(dados.estado);
+    }
+    travar(terminou);
+  } catch {
+    avisoRetomada("Não consegui abrir o atendimento. Tente novamente.",iniciar);
+  }
+}
+iniciar();
