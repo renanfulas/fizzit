@@ -29,6 +29,7 @@ from core.entrada.api import (
     RefConversa,
     VersoesDoIndice,
     capturas_pendentes,
+    devolver_a_fila,
     marcar_consumidos,
     ultima_vista,
 )
@@ -119,6 +120,7 @@ def nova_cena(
 
 def test_aviso_perdido_a_varredura_acha(cena: Cena) -> None:
     cena.provedor.escrever("m-1")
+    cena.provedor.definir(CONVERSA, cena.relogio(), None)  # só a lista de alteradas a mostra
     resultado = cena.varrer()
     assert (resultado.mensagens, resultado.completa) == (1, True)
     assert cena.fila() == ["m-1"]
@@ -309,6 +311,20 @@ def test_conversa_que_sempre_falha_alerta_uma_vez_e_nao_segura_as_outras(cena: C
     assert "m-ruim" in cena.fila()
 
 
+def test_falha_passageira_nao_poe_a_conversa_no_rodizio(nova_cena: Callable[..., Cena]) -> None:
+    cena = nova_cena(repescagem_por_rodada=1)
+    for n in range(4):
+        cena.provedor.escrever(f"m-{n}", conversa=f"conversa-{n}")
+    guardadas = dict(cena.provedor.leitor.mensagens)
+    for conversa in guardadas:
+        cena.provedor.leitor.mensagens[conversa] = [
+            mensagem("m-ruim", cena.relogio(), conversa="outra-conversa")
+        ]
+    assert cena.varrer().mensagens == 0
+    cena.provedor.leitor.mensagens.update(guardadas)
+    assert cena.varrer().mensagens == 4
+
+
 def test_gravacao_que_falha_numa_conversa_nao_desfaz_as_outras(
     cena: Cena, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -416,6 +432,53 @@ def test_humano_que_responde_tira_da_fila_tudo_o_que_veio_antes(cena: Cena) -> N
     cena.provedor.escrever("m-7")
     cena.avisar()
     assert cena.fila() == ["de-outra", "m-7"]
+
+
+def test_resposta_atrasada_do_celular_nao_tira_da_fila_o_que_o_humano_nao_viu(cena: Cena) -> None:
+    for n in range(1, 5):
+        cena.provedor.escrever(f"m-{n}")
+        cena.relogio.avancar(timedelta(seconds=1))
+    cena.varrer()
+    # Escrita entre a m-2 e a m-3, registrada só agora. A página lida traz ela e a m-4.
+    cena.provedor.escrever("m-5", HUMANO, ha=timedelta(seconds=2, milliseconds=500))
+    cena.varrer()
+    assert cena.vista() == "m-5"
+    assert cena.fila() == ["m-3", "m-4"]
+
+
+def test_ilegivel_que_um_humano_respondeu_nao_volta_a_fila(cena: Cena) -> None:
+    from core.base.api import transacao
+
+    cena.provedor.escrever("m-1")
+    cena.varrer()
+    [envelope] = pendentes(cena.engine, cena.chaves, A)
+    with cena.admin.begin() as con:
+        con.execute(text("UPDATE core.entrada_envelope SET ilegivel_em = now()"))
+    cena.provedor.escrever("m-2", HUMANO)
+    cena.varrer()
+    with transacao(cena.engine, A) as tx:
+        devolver_a_fila(tx, [envelope.id])
+    assert cena.fila() == []
+
+
+def test_respondida_que_o_worker_segura_nao_deixa_a_vista_avancar(
+    cena: Cena, novo_engine: Callable[[], Engine]
+) -> None:
+    from core.base.api import transacao
+
+    cena.provedor.escrever("m-1")
+    cena.varrer()
+    [envelope] = pendentes(cena.engine, cena.chaves, A)
+    cena.provedor.escrever("m-2", HUMANO)
+    with pytest.raises(Falha), transacao(novo_engine(), A) as do_worker:
+        assert marcar_consumidos(do_worker, [envelope.id]) == 1
+        assert not cena.varrer().completa
+        assert cena.vista() == "m-1"
+        raise Falha  # o worker cai: a mensagem volta a pendente
+    assert cena.fila() == ["m-1"]
+    assert cena.varrer().completa
+    assert cena.vista() == "m-2"
+    assert cena.fila() == []
 
 
 def test_leitura_velha_nao_tira_da_fila_o_que_entrou_depois_dela(cena: Cena) -> None:

@@ -36,7 +36,8 @@ class LimitesDaLeitura:
     - `falhas_da_conversa`: leituras seguidas com falha até o alerta `leitura_falhou`.
     - `conversas_por_rodada` e `duracao_da_rodada`: no primeiro que vencer, a rodada para de ler; o
       que faltou fica devido e é lido antes de tudo na rodada seguinte.
-    - `repescagem_por_rodada`: conversas com falha relidas por rodada, em rodízio.
+    - `repescagem_por_rodada`: conversas que já alertaram `leitura_falhou` relidas por rodada, em
+      rodízio, depois das outras.
     - `paginas_por_listagem`: acima disso a listagem conta como falha (a marca não avança).
     - `paginas_por_conversa`: acima disso a leitura para, com alerta: o que está mais atrás não é
       lido.
@@ -244,7 +245,7 @@ def alcancou(pagina: Sequence[MensagemLida], alvo: Alvo, partida: datetime) -> b
 
 @dataclass(frozen=True, repr=False)
 class MensagemDoCliente:
-    """Mensagem de cliente a gravar. `respondida`: um humano escreveu depois dela, então ela entra
+    """Mensagem de cliente a gravar. `respondida`: um humano respondeu depois dela, então ela entra
     no histórico e não na fila do bot."""
 
     lida: MensagemLida
@@ -259,22 +260,26 @@ class MensagemDoCliente:
 def do_cliente(mensagens: Sequence[MensagemLida], partida: datetime) -> list[MensagemDoCliente]:
     """As mensagens de cliente que contam, da mais antiga para a mais nova.
 
-    `mensagens` vem da mais nova para a mais antiga, na ordem em que o provedor as registrou, que
-    é a que diz quem falou depois. Histórico (escrito antes de `partida`) e repetida entre páginas
-    ficam de fora. Mensagem do bot depois da do cliente **não** conta como resposta: ela pode ter
+    `mensagens` vem da mais nova para a mais antiga, na ordem em que o provedor as registrou.
+    Histórico (escrito antes de `partida`) e repetida entre páginas ficam de fora.
+
+    Só responde a um cliente o humano que foi registrado **e** escreveu depois dele. A resposta dada
+    pelo celular pode ser registrada atrasada, atrás de uma mensagem que ele não viu: tratá-la como
+    resposta deixaria o cliente sem resposta e sem alerta. Mensagem do bot não conta: ela pode ter
     sido escrita sem ver a do cliente."""
-    respondida = False
+    humano_ate: datetime | None = None
     vistas: set[str] = set()
     saida: list[MensagemDoCliente] = []
     for mensagem in mensagens:
         if mensagem.autor is AutorDaMensagem.HUMANO:
-            respondida = True
+            humano_ate = max(humano_ate or mensagem.escrita_em, mensagem.escrita_em)
         elif (
             mensagem.autor is AutorDaMensagem.CLIENTE
             and mensagem.escrita_em >= partida
             and mensagem.id not in vistas
         ):
             vistas.add(mensagem.id)
+            respondida = humano_ate is not None and humano_ate >= mensagem.escrita_em
             saida.append(MensagemDoCliente(mensagem, respondida))
     saida.reverse()
     return saida

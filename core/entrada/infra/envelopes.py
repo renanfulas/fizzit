@@ -202,36 +202,49 @@ def dispensar(
     respondidas: Sequence[str],
     abertas: Sequence[str],
     admitidas_antes_de: datetime,
-) -> int:
-    """Tira da fila os pendentes da conversa que um humano já respondeu; devolve quantos.
+    escritas_ate: datetime,
+) -> bool:
+    """Tira da fila o que um humano já respondeu na conversa; `False` se sobrou algum, porque outra
+    transação o está mudando agora.
 
-    `respondidas` e `abertas` são os índices das mensagens lidas antes e depois da última do humano.
-    Pendente que não está em nenhuma das duas e entrou antes de a leitura começar
-    (`admitidas_antes_de`, relógio do banco) é mais antigo que tudo o que foi lido: também está
-    respondido. O que entrou depois pode ser mais novo que a leitura, e fica.
+    `respondidas` e `abertas` são os índices das mensagens lidas, com e sem resposta. O que não está
+    em nenhuma das duas e entrou antes de a leitura começar (`admitidas_antes_de`, relógio do banco)
+    é mais antigo que tudo o que foi lido: está respondido se foi escrito até `escritas_ate`, a hora
+    do último humano. O que entrou depois pode ser mais novo que a leitura, e fica.
 
-    O que outra transação está mudando agora é pulado, sem esperar: é o worker consumindo o
-    mesmo envelope, e quem cancela a resposta dele é a conferência antes do envio."""
-    resultado: Any = tx.execute(
-        text(
-            "UPDATE core.entrada_envelope SET consumido_em = clock_timestamp() "
-            "WHERE tenant_id = :t AND id IN (SELECT id FROM core.entrada_envelope "
-            "WHERE tenant_id = :t AND namespace = :n AND canal_id = :c AND conversa = :v "
-            f"AND {_PENDENTE} AND (id_evento_indice = ANY(:r) "
-            "OR (admitido_em < :p AND id_evento_indice <> ALL(:a))) "
-            "FOR UPDATE SKIP LOCKED)"
-        ).bindparams(bindparam("r", type_=ARRAY(Text)), bindparam("a", type_=ARRAY(Text))),
-        {
-            "t": conta,
-            "n": namespace,
-            "c": canal_id,
-            "v": conversa,
-            "r": list(respondidas),
-            "a": list(abertas),
-            "p": admitidas_antes_de,
-        },
+    O ilegível sai junto: senão o operador o devolveria à fila e o bot falaria depois do humano. Não
+    espera a outra transação, que pode ser o worker esperando uma linha daqui."""
+    condicao = (
+        "tenant_id = :t AND namespace = :n AND canal_id = :c AND conversa = :v "
+        "AND consumido_em IS NULL AND (id_evento_indice = ANY(:r) "
+        "OR (admitido_em < :p AND recebido_em <= :h AND id_evento_indice <> ALL(:a)))"
     )
-    return int(resultado.rowcount)
+    arrays = (bindparam("r", type_=ARRAY(Text)), bindparam("a", type_=ARRAY(Text)))
+    parametros = {
+        "t": conta,
+        "n": namespace,
+        "c": canal_id,
+        "v": conversa,
+        "r": list(respondidas),
+        "a": list(abertas),
+        "p": admitidas_antes_de,
+        "h": escritas_ate,
+    }
+    tx.execute(
+        text(
+            "UPDATE core.entrada_envelope SET consumido_em = clock_timestamp(), ilegivel_em = NULL "
+            "WHERE tenant_id = :t AND id IN (SELECT id FROM core.entrada_envelope "
+            f"WHERE {condicao} FOR UPDATE SKIP LOCKED)"
+        ).bindparams(*arrays),
+        parametros,
+    )
+    sobrou = tx.execute(
+        text(f"SELECT EXISTS (SELECT 1 FROM core.entrada_envelope WHERE {condicao})").bindparams(
+            *arrays
+        ),
+        parametros,
+    ).scalar_one()
+    return not sobrou
 
 
 _IDS = bindparam("ids", type_=ARRAY(UUID(as_uuid=True)))

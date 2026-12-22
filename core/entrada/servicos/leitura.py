@@ -90,6 +90,10 @@ __all__ = ["LeituraDoCanal", "ultima_vista"]
 _TABELA_DO_EVENTO = b"core.entrada_evento"
 
 
+class _FilaEmUso(Exception):
+    """Um envelope a tirar da fila está sendo mudado por outra transação."""
+
+
 def _alertar(tx: Connection, motivo: MotivoDoAlertaDuravel, referencia: uuid.UUID) -> None:
     registrar_alerta(tx, modulo=MODULO_DO_ALERTA, motivo=motivo.value, referencia=referencia)
 
@@ -167,22 +171,28 @@ class LeituraDoCanal:
                 )
 
         def listada(conversa: ConversaLida) -> None:
-            # A que vem falhando entra só pelo rodízio: não gasta o tempo das outras.
+            # A que falha sempre entra só pelo rodízio: não gasta o tempo das outras. Uma falha
+            # passageira não a tira do caminho normal.
             estado = estados.get(conversa.conversa.id)
-            if estado is None or not estado["falhas"]:
+            if estado is None or estado["falhas"] < limites.falhas_da_conversa:
                 incluir(conversa.conversa.id)
 
-        def devidas(*, com_falha: bool, limite: int) -> None:
+        def devidas(*, em_rodizio: bool, limite: int) -> None:
             for linha in repositorio.devidas(
-                tx, conta, canal.id, com_falha=com_falha, limite=limite
+                tx,
+                conta,
+                canal.id,
+                falhas=limites.falhas_da_conversa,
+                em_rodizio=em_rodizio,
+                limite=limite,
             ):
                 estados[str(linha["conversa"])] = linha
                 incluir(str(linha["conversa"]))
 
-        devidas(com_falha=False, limite=limites.conversas_por_rodada)
+        devidas(em_rodizio=False, limite=limites.conversas_por_rodada)
         for conversa in reversed(listagem.alteradas):
             listada(conversa)
-        devidas(com_falha=True, limite=limites.repescagem_por_rodada)
+        devidas(em_rodizio=True, limite=limites.repescagem_por_rodada)
         for conversa in listagem.em_espera:
             # A espera já alertada tem quem olhe por ela; relê-la a cada minuto não acha nada novo.
             desde = espera_que_conta(conversa, varredura.partida)
@@ -395,17 +405,21 @@ class LeituraDoCanal:
                     dispensado=mensagem.respondida,
                 )
                 novas += 1
-        if any(m.autor is AutorDaMensagem.HUMANO for m in leitura.mensagens):
-            fila.dispensar(
-                tx,
-                conta,
-                namespace,
-                canal_id,
-                conversa,
-                respondidas=[i for m, ids in mensagens if m.respondida for i in ids.vivos],
-                abertas=[i for m, ids in mensagens if not m.respondida for i in ids.vivos],
-                admitidas_antes_de=plano.planejado_em,
-            )
+        humanas = [m.escrita_em for m in leitura.mensagens if m.autor is AutorDaMensagem.HUMANO]
+        if humanas and not fila.dispensar(
+            tx,
+            conta,
+            namespace,
+            canal_id,
+            conversa,
+            respondidas=[i for m, ids in mensagens if m.respondida for i in ids.vivos],
+            abertas=[i for m, ids in mensagens if not m.respondida for i in ids.vivos],
+            admitidas_antes_de=plano.planejado_em,
+            escritas_ate=max(humanas),
+        ):
+            # A última vista não pode avançar com uma respondida ainda na fila: o bot falaria por
+            # cima do humano. Desfaz só esta conversa, que é lida de novo.
+            raise _FilaEmUso("outra transação está com um envelope já respondido")
         ident = repositorio.garantir_conversa(tx, conta, canal_id, conversa)
         if leitura.mensagens:
             vista = repositorio.cifrar_vista(chave, ident, leitura.mensagens[0].id)

@@ -168,11 +168,14 @@ transação:
 - **Marca.** Avança só na transação que grava as mensagens, até o maior `alterada_em` da primeira
   página, e a rodada seguinte ainda volta `folga` atrás. Se duas rodadas do mesmo canal se cruzam,
   a que grava depois é descartada (`superada`).
-- **Falha de uma conversa não segura as outras.** Ela fica devida (`devida_em`), é relida em
-  rodízio e, depois de `falhas_da_conversa` seguidas, alerta. O que não coube na rodada também
-  fica devido. De uma leitura que falhou no meio, nada se grava.
-- **Humano respondeu.** A mensagem que veio antes da resposta dele entra no histórico, fora da fila,
-  e as pendentes mais antigas da conversa saem dela. Um turno que já as tinha reivindicado não
+- **Falha de uma conversa não segura as outras.** Ela fica devida (`devida_em`) e é relida na rodada
+  seguinte; depois de `falhas_da_conversa` seguidas, alerta e passa a ser relida em rodízio. O que
+  não coube na rodada também fica devido. De uma leitura que falhou no meio, nada se grava.
+- **Humano respondeu.** Conta como respondida a mensagem registrada **e** escrita antes da dele: a
+  resposta do celular pode ser registrada atrasada, atrás de uma mensagem que ele não viu, e essa
+  continua na fila. A respondida entra no histórico, fora da fila, e as pendentes mais antigas da
+  conversa saem dela, inclusive a ilegível. Se o worker está com uma delas na mão, a conversa inteira
+  é relida na rodada seguinte e a última vista não avança. Um turno que já as tinha reivindicado não
   conclui (`EnvelopeJaConsumido`). Mensagem do bot não conta: ele pode não ter visto a do cliente.
 - **`recebido_em`** é a hora em que o cliente escreveu; `atrasado` conta a partir dela.
 - **`contato`** é o id para responder, cifrado como o remetente.

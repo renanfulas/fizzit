@@ -82,14 +82,24 @@ def test_so_mensagem_de_cliente_depois_da_partida_conta_da_mais_antiga_para_a_ma
     assert [(m.lida.id, m.respondida) for m in saida] == [("m-2", False), ("m-4", False)]
 
 
-def test_quem_responde_e_a_ordem_do_provedor_e_nao_a_hora_escrita() -> None:
+def test_humano_responde_ao_que_foi_registrado_e_escrito_antes_dele() -> None:
+    lidas = [
+        mensagem("m-3", INICIO + 3 * MINUTO),
+        mensagem("m-2", INICIO + 2 * MINUTO, HUMANO),
+        mensagem("m-1", INICIO + MINUTO),
+    ]
+    saida = do_cliente(lidas, INICIO)
+    assert [(m.lida.id, m.respondida) for m in saida] == [("m-1", True), ("m-3", False)]
+
+
+def test_resposta_atrasada_do_celular_nao_responde_ao_que_o_humano_nao_viu() -> None:
     lidas = [
         mensagem("m-3", INICIO + 2 * MINUTO),
         mensagem("m-2", INICIO, HUMANO),  # escrita antes da m-1, registrada depois
         mensagem("m-1", INICIO + MINUTO),
     ]
     saida = do_cliente(lidas, INICIO)
-    assert [(m.lida.id, m.respondida) for m in saida] == [("m-1", True), ("m-3", False)]
+    assert [(m.lida.id, m.respondida) for m in saida] == [("m-1", False), ("m-3", False)]
 
 
 def test_leitura_volta_ate_a_ultima_tratada_e_nao_ate_uma_hora() -> None:
