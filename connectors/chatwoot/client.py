@@ -18,6 +18,8 @@ from urllib.parse import urlsplit
 import aiohttp
 
 MAX_RESPOSTA_BYTES = 1_048_576
+CAMPO_DO_MARCADOR = "fizzit_marcador"
+"""Chave do marcador de reconciliação dentro de ``content_attributes`` da mensagem."""
 
 
 class RespostaHTTP(Protocol):
@@ -183,7 +185,12 @@ class ChatwootClient:
         data = self._request("GET", f"/api/v1/accounts/{self._account}/conversations/{cid}")
         return data if isinstance(data, dict) else {}
 
-    def criar_mensagem(self, conversation_id: str, content: str, source_id: str) -> dict[str, Any]:
+    def criar_mensagem(self, conversation_id: str, content: str, marcador: str) -> dict[str, Any]:
+        """Cria a mensagem de saída, que o Chatwoot entrega ao canal.
+
+        O marcador nunca vai em ``source_id``: com ele preenchido, o Chatwoot entende que a
+        mensagem já veio do canal, responde 200 e não a entrega ao cliente (issue #194).
+        """
         cid = urllib.parse.quote(conversation_id, safe="")
         data = self._request(
             "POST",
@@ -192,7 +199,7 @@ class ChatwootClient:
                 "content": content,
                 "message_type": "outgoing",
                 "private": False,
-                "source_id": source_id,
+                "content_attributes": {CAMPO_DO_MARCADOR: marcador},
             },
         )
         return data if isinstance(data, dict) else {}

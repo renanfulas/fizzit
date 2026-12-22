@@ -32,7 +32,7 @@ from contracts.reconciliacao import (
     ResultadoDaReconciliacao,
 )
 
-from .client import ChatwootClient, ErroChatwoot
+from .client import CAMPO_DO_MARCADOR, ChatwootClient, ErroChatwoot
 
 
 class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
@@ -114,10 +114,8 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
                 else:
                     self._locks_idempotencia[chave] = (lock, usos - 1)
 
-    def _source_id(self, envio: Envio) -> str:
-        return self._source_id_da_chave(str(envio.chave_idempotencia))
-
-    def _source_id_da_chave(self, chave: str) -> str:
+    def _marcador(self, chave: str) -> str:
+        """Marcador opaco da chave de idempotência; vai em ``content_attributes`` da mensagem."""
         digest = hmac.new(self._hmac_key, chave.encode(), hashlib.sha256).digest()
         return "fz-" + base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
@@ -179,7 +177,7 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
                 if conversa is None:
                     raise RecusadoPeloProvedor(CODIGO_CONVERSA_INEXISTENTE, definitivo=True)
                 try:
-                    data = self.client.criar_mensagem(conversa.id, conteudo, self._source_id(envio))
+                    data = self.client.criar_mensagem(conversa.id, conteudo, self._marcador(chave))
                 except ErroChatwoot:
                     # A documentação do POST lista alguns estados, mas não prova não admissão.
                     # Falhar fechado: só a conferência prévia pode recusar sem ambiguidade.
@@ -215,6 +213,7 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
             return ResultadoDaReconciliacao.indeterminado()
         if consulta.conversa.canal != self._descricao.canal:
             return ResultadoDaReconciliacao.indeterminado()
+        marcador = self._marcador(str(consulta.chave_idempotencia))
         try:
             if not self._conversa_na_inbox_configurada(consulta.conversa.id):
                 return ResultadoDaReconciliacao.indeterminado()
@@ -227,14 +226,11 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
                 parsed = self._parsear_pagina(page, cursor)
                 if parsed is None:
                     return ResultadoDaReconciliacao.indeterminado()
-                payload, fingerprint = parsed
-                pages.append((cursor, fingerprint))
-                for item in payload:
-                    if item.get("source_id") == self._source_id_from_key(consulta):
-                        found.append(str(item["id"]))
-                if not payload or len(payload) < 20:
+                pages.append((cursor, parsed))
+                found += [str(message_id) for message_id, lido in parsed if lido == marcador]
+                if len(parsed) < 20:
                     break
-                next_cursor = min(item["id"] for item in payload)
+                next_cursor = min(message_id for message_id, _ in parsed)
                 if next_cursor in seen:
                     return ResultadoDaReconciliacao.indeterminado()
                 seen.add(next_cursor)
@@ -248,7 +244,7 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
             for page_cursor, original in pages:
                 repeated = self.client.listar_mensagens(consulta.conversa.id, before=page_cursor)
                 parsed = self._parsear_pagina(repeated, page_cursor)
-                if parsed is None or parsed[1] != original:
+                if parsed is None or parsed != original:
                     return ResultadoDaReconciliacao.indeterminado()
             if not self._conversa_na_inbox_configurada(consulta.conversa.id):
                 return ResultadoDaReconciliacao.indeterminado()
@@ -268,29 +264,36 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
     @staticmethod
     def _parsear_pagina(
         page: dict[str, Any], cursor: int | None
-    ) -> tuple[list[dict[str, Any]], tuple[tuple[int, str | None], ...]] | None:
+    ) -> tuple[tuple[int, str | None], ...] | None:
+        """``(id, marcador)`` de cada mensagem, ou ``None`` se a página não é confiável.
+
+        O ``source_id`` fica de fora: o Chatwoot grava ali o id do canal quando a entrega
+        termina, e isso não é mudança na lista de mensagens.
+        """
         payload = page.get("payload")
         if not isinstance(payload, list) or len(payload) > 20:
             return None
-        fingerprint: list[tuple[int, str | None]] = []
+        lidas: list[tuple[int, str | None]] = []
         ids: set[int] = set()
         for item in payload:
             if not isinstance(item, dict):
                 return None
             message_id = item.get("id")
-            source_id = item.get("source_id")
+            atributos = item.get("content_attributes")
+            if atributos is None:
+                atributos = {}
+            if not isinstance(atributos, dict):
+                return None
+            marcador = atributos.get(CAMPO_DO_MARCADOR)
             if (
                 type(message_id) is not int
                 or message_id <= 0
                 or (cursor is not None and message_id >= cursor)
                 or message_id in ids
-                or (source_id is not None and not isinstance(source_id, str))
+                or (marcador is not None and not isinstance(marcador, str))
             ):
                 return None
             ids.add(message_id)
-            fingerprint.append((message_id, source_id))
-        return payload, tuple(fingerprint)
-
-    def _source_id_from_key(self, consulta: ConsultaDeReconciliacao) -> str:
-        return self._source_id_da_chave(str(consulta.chave_idempotencia))
+            lidas.append((message_id, marcador))
+        return tuple(lidas)
 

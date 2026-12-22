@@ -11,7 +11,7 @@ from typing import Any, cast
 
 import pytest
 
-from connectors.chatwoot.client import ChatwootClient, ErroChatwoot
+from connectors.chatwoot.client import CAMPO_DO_MARCADOR, ChatwootClient, ErroChatwoot
 from connectors.chatwoot.transport import TransporteChatwoot
 from contracts.canal import (
     CODIGO_CONVERSA_DE_OUTRO_CONTATO,
@@ -32,6 +32,19 @@ from contracts.reconciliacao import (
     ResultadoDaReconciliacao,
     SituacaoDoEnvio,
 )
+
+
+def mensagem(message_id: Any, marcador: Any = None) -> dict[str, Any]:
+    """Mensagem como a leitura do Chatwoot a devolve, já entregue ao canal.
+
+    O marcador fica em ``content_attributes``; o ``source_id`` é do provedor, com o id do canal.
+    """
+    atributos = {} if marcador is None else {CAMPO_DO_MARCADOR: marcador}
+    return {"id": message_id, "source_id": "wamid.ficticio-0001", "content_attributes": atributos}
+
+
+def marcador_de(connector: TransporteChatwoot, origem: Envio | ConsultaDeReconciliacao) -> str:
+    return connector._marcador(str(origem.chave_idempotencia))
 
 
 class ClientFake:
@@ -77,8 +90,8 @@ class ClientFake:
             raise ErroChatwoot(404, definitiva=True)
         return self.conversas[conversation_id]
 
-    def criar_mensagem(self, conversation_id: str, content: str, source_id: str) -> dict[str, Any]:
-        self.posts.append((conversation_id, content, source_id))
+    def criar_mensagem(self, conversation_id: str, content: str, marcador: str) -> dict[str, Any]:
+        self.posts.append((conversation_id, content, marcador))
         with self.post_guard:
             self.active_posts += 1
             self.max_active_posts = max(self.max_active_posts, self.active_posts)
@@ -91,9 +104,7 @@ class ClientFake:
             raise error
         message_id = self.proximo_id if self.id_resposta is None else self.id_resposta
         self.proximo_id += 1
-        self.mensagens.setdefault(conversation_id, []).append(
-            {"id": message_id, "source_id": source_id}
-        )
+        self.mensagens.setdefault(conversation_id, []).append(mensagem(message_id, marcador))
         return {"id": message_id}
 
     def listar_mensagens(
@@ -118,21 +129,20 @@ class ClientFake:
     def programar_falha_de_leitura(self) -> None:
         self.page_error = ErroChatwoot(503)
 
-    def duplicar_mensagem(self, conversation_id: str, source_id: str) -> None:
+    def duplicar_mensagem(self, conversation_id: str, marcador: str) -> None:
         for message in self.mensagens.get(conversation_id, []):
-            if message.get("source_id") == source_id:
-                duplicate = dict(message)
-                duplicate["id"] = self.proximo_id
+            if message["content_attributes"].get(CAMPO_DO_MARCADOR) == marcador:
+                self.mensagens[conversation_id].append(mensagem(self.proximo_id, marcador))
                 self.proximo_id += 1
-                self.mensagens[conversation_id].append(duplicate)
                 return
-        raise AssertionError("mensagem do source_id de contrato não encontrada")
+        raise AssertionError("mensagem do marcador de contrato não encontrada")
 
     def sobrescrever_marcador(self, message_id: str) -> None:
+        """Como o painel ao apagar a mensagem: os atributos dela são trocados."""
         for messages in self.mensagens.values():
             for message in messages:
                 if str(message.get("id")) == message_id:
-                    message["source_id"] = "wamid.ficticio-0001"
+                    message["content_attributes"] = {"deleted": True}
                     return
         raise AssertionError("id de mensagem de contrato não encontrado")
 
@@ -173,7 +183,7 @@ def casos_de_contrato_chatwoot() -> list[Any]:
         conversa = message.conversa
         if conversa is None:
             raise ValueError("caso de contrato exige Envio.conversa")
-        cast(ClientFake, impl.client).duplicar_mensagem(conversa.id, impl._source_id(message))
+        cast(ClientFake, impl.client).duplicar_mensagem(conversa.id, marcador_de(impl, message))
 
     return casos_canal(
         relogio=lambda: INSTANTE_PADRAO,
@@ -278,14 +288,14 @@ def test_reutilizacao_da_chave_com_outro_envio_e_recusada() -> None:
     assert len(client.posts) == 1
 
 
-def test_source_id_opaco_deriva_da_chave_sem_pii() -> None:
+def test_marcador_opaco_deriva_da_chave_sem_pii() -> None:
     connector, _ = transporte()
-    source_id = connector._source_id(envio())
-    assert source_id.startswith("fz-")
-    assert len(source_id) == 46
-    assert len(base64.urlsafe_b64decode(source_id[3:] + "==")) == 32
-    assert "contato-ficticio" not in source_id
-    assert "outbox-0001" not in source_id
+    marcador = marcador_de(connector, envio())
+    assert marcador.startswith("fz-")
+    assert len(marcador) == 46
+    assert len(base64.urlsafe_b64decode(marcador[3:] + "==")) == 32
+    assert "contato-ficticio" not in marcador
+    assert "outbox-0001" not in marcador
 
 
 def test_capacidades_nao_verificadas_ficam_sem_suporte() -> None:
@@ -416,9 +426,9 @@ def test_reconciliacao_sem_marcador_verificado_e_indeterminada() -> None:
 def test_reconciliacao_percorre_todas_as_paginas() -> None:
     connector, client = transporte(marker=True)
     message = envio()
-    source_id = connector._source_id(message)
-    first_page = [{"id": message_id, "source_id": "outro"} for message_id in range(40, 20, -1)]
-    second_page = [{"id": 20, "source_id": source_id}]
+    marcador = marcador_de(connector, message)
+    first_page = [mensagem(message_id, "outro") for message_id in range(40, 20, -1)]
+    second_page = [mensagem(20, marcador)]
     client.pages = [
         {"payload": first_page},
         {"payload": second_page},
@@ -444,14 +454,14 @@ def test_reconciliacao_percorre_todas_as_paginas() -> None:
 def test_mensagem_unica_recompoe_recibo_e_multiplas_falham_fechado() -> None:
     connector, client = transporte(marker=True)
     consulta = ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA)
-    source_id = connector._source_id_from_key(consulta)
-    client.mensagens["4217"] = [{"id": 17, "source_id": source_id}]
+    marcador = marcador_de(connector, consulta)
+    client.mensagens["4217"] = [mensagem(17, marcador)]
 
     recibo = connector.reconciliar(consulta)
     assert recibo.situacao is SituacaoDoEnvio.EFETIVADO
     assert recibo.id_externo == "17"
 
-    client.mensagens["4217"].append({"id": 18, "source_id": source_id})
+    client.mensagens["4217"].append(mensagem(18, marcador))
     assert connector.reconciliar(consulta) == ResultadoDaReconciliacao.indeterminado()
 
 
@@ -473,11 +483,11 @@ def test_reconciliacao_lista_vazia_fica_indeterminada() -> None:
 @pytest.mark.parametrize("count", [0, 20, 21])
 def test_paginacao_varre_zero_vinte_e_vinte_e_uma_mensagens(count: int) -> None:
     connector, client = transporte(marker=True)
-    source_id = connector._source_id_from_key(
-        ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA)
+    marcador = marcador_de(
+        connector, ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA)
     )
     client.mensagens["4217"] = [
-        {"id": message_id, "source_id": source_id if message_id == 1 else "outro"}
+        mensagem(message_id, marcador if message_id == 1 else "outro")
         for message_id in range(1, count + 1)
     ]
     result = connector.reconciliar(ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA))
@@ -497,26 +507,26 @@ def test_paginacao_varre_zero_vinte_e_vinte_e_uma_mensagens(count: int) -> None:
 @pytest.mark.parametrize("bad_id", [0, -1, True, "17", 1.5])
 def test_id_de_mensagem_invalido_falha_fechado(bad_id: Any) -> None:
     connector, client = transporte(marker=True)
-    client.pages = [{"payload": [{"id": bad_id, "source_id": "marker"}]}]
+    client.pages = [{"payload": [mensagem(bad_id, "marker")]}]
     result = connector.reconciliar(ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA))
     assert result == ResultadoDaReconciliacao.indeterminado()
 
 
 def test_pagina_com_mais_de_vinte_mensagens_falha_fechado() -> None:
     connector, client = transporte(marker=True)
-    client.pages = [{"payload": [{"id": i, "source_id": None} for i in range(1, 22)]}]
+    client.pages = [{"payload": [mensagem(i) for i in range(1, 22)]}]
     result = connector.reconciliar(ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA))
     assert result == ResultadoDaReconciliacao.indeterminado()
 
 
 def test_lista_que_muda_entre_leituras_fica_indeterminada() -> None:
     connector, client = transporte(marker=True)
-    source_id = connector._source_id_from_key(
-        ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA)
+    marcador = marcador_de(
+        connector, ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA)
     )
     client.pages = [
-        {"payload": [{"id": 17, "source_id": source_id}]},
-        {"payload": [{"id": 17, "source_id": "marcador-alterado"}]},
+        {"payload": [mensagem(17, marcador)]},
+        {"payload": [mensagem(17, "marcador-alterado")]},
     ]
     result = connector.reconciliar(ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA))
     assert result == ResultadoDaReconciliacao.indeterminado()
@@ -528,8 +538,8 @@ def test_marcador_em_conversa_de_outra_inbox_nao_e_efetivado() -> None:
         CONSULTA_COM_CONVERSA
         | {"conversa": CONSULTA_COM_CONVERSA["conversa"] | {"id": "conversa-outra-inbox"}}
     )
-    source_id = connector._source_id_from_key(consulta)
-    client.mensagens["conversa-outra-inbox"] = [{"id": 17, "source_id": source_id}]
+    marcador = marcador_de(connector, consulta)
+    client.mensagens["conversa-outra-inbox"] = [mensagem(17, marcador)]
     result = connector.reconciliar(consulta)
     assert result == ResultadoDaReconciliacao.indeterminado()
     assert client.page_requests == []
@@ -559,25 +569,25 @@ def test_falha_de_leitura_fica_indeterminada() -> None:
 @pytest.mark.parametrize(
     "messages",
     [
-        lambda source_id: [
-            {"id": 17, "source_id": source_id},
-            {"id": 18, "source_id": source_id},
+        lambda marcador: [
+            mensagem(17, marcador),
+            mensagem(18, marcador),
         ],
-        lambda source_id: [{"id": 17, "source_id": "marcador-sobrescrito"}],
+        lambda marcador: [mensagem(17, "marcador-sobrescrito")],
     ],
     ids=["marcador-duplicado", "marcador-sobrescrito"],
 )
 def test_marcador_duplicado_ou_sobrescrito_fica_indeterminado(messages: Any) -> None:
     connector, client = transporte(marker=True)
-    source_id = connector._source_id(envio())
-    client.mensagens["4217"] = messages(source_id)
+    marcador = marcador_de(connector, envio())
+    client.mensagens["4217"] = messages(marcador)
     result = connector.reconciliar(ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA))
     assert result == ResultadoDaReconciliacao.indeterminado()
 
 
 def test_cursor_repetido_fica_indeterminado() -> None:
     connector, client = transporte(marker=True)
-    page = [{"id": message_id, "source_id": None} for message_id in range(20, 0, -1)]
+    page = [mensagem(message_id) for message_id in range(20, 0, -1)]
     client.pages = [{"payload": page}, {"payload": page}]
     result = connector.reconciliar(ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA))
     assert result == ResultadoDaReconciliacao.indeterminado()
@@ -587,7 +597,7 @@ def test_cursor_repetido_fica_indeterminado() -> None:
 def test_limite_de_paginas_fica_indeterminado() -> None:
     connector, client = transporte(marker=True)
     client.mensagens["4217"] = [
-        {"id": message_id, "source_id": None} for message_id in range(1, 2002)
+        mensagem(message_id) for message_id in range(1, 2002)
     ]
     result = connector.reconciliar(ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA))
     assert result == ResultadoDaReconciliacao.indeterminado()
@@ -646,7 +656,7 @@ def test_resultado_desconhecido_nao_memoriza_chave_de_tentativa_autorizada() -> 
 def test_reconciliacao_efetivada_nao_registra_chave_no_transporte() -> None:
     connector, client = transporte(marker=True)
     message = envio()
-    client.mensagens["4217"] = [{"id": 17, "source_id": connector._source_id(message)}]
+    client.mensagens["4217"] = [mensagem(17, marcador_de(connector, message))]
     client.proximo_id = 18
     query_data = CONSULTA | {
         "chave_idempotencia": message.chave_idempotencia,
