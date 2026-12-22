@@ -34,6 +34,13 @@ Ctrl+C. Nunca exponha esta porta ou use dados reais de clientes.
 Para testar o pedido enquanto o gerente muda preços ou disponibilidade, abra o
 [ensaio com o cardápio compartilhado](../loja_cliente/README.md).
 
+Itens novos publicados por CSV entram na conversa pelo nome da loja. Com dois
+bolos no cardápio, **Quero dois bolos** pede o sabor antes de criar a revisão.
+**O de limão** completa a escolha preservando a quantidade. A consulta de preço
+continua separada da inclusão e o modelo só recebe os nomes e códigos citados,
+sem preços. Apelidos da cafeteria original valem enquanto o nome do item não
+muda. Nomes incompletos ou muito parecidos podem exigir consulta ao cardápio.
+
 1. Clique em **Enviar áudio de exemplo** ou diga “Quero dois cafés coados e um suco de
    laranja”. Confira R$ 17,50. Para gravar, toque no microfone e toque de novo para
    enviar. Também é possível anexar um áudio de até 6 MB e 30 segundos que o navegador

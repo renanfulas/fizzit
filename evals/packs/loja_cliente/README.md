@@ -1,8 +1,8 @@
 # Loja e cliente no mesmo ensaio
 
 Abre a conversa da equipe e o atendimento do cliente em duas portas locais. A loja
-fictícia mantém um cardápio em memória. O cliente só consulta os cinco itens do
-vocabulário do ensaio. O servidor do cliente não serve o painel nem as ações da equipe.
+fictícia mantém um cardápio em memória. O cliente consulta os itens publicados,
+inclusive os da planilha. O servidor do cliente não serve o painel nem as ações da equipe.
 
 ```sh
 python -m evals.packs.loja_cliente --abrir
@@ -28,8 +28,9 @@ python -m evals.packs.loja_cliente --abrir
    o resultado na mesma conversa sem enviar outra mensagem.
 7. Em **Importar cardápio por CSV**, baixe o modelo e anexe o arquivo. Confira o preço
    novo do café, a pausa do suco e a inclusão do bolo. Publique. Abra o cardápio
-   do cliente e adicione o bolo pelo botão. Os cinco itens do vocabulário do ensaio
-   continuam disponíveis para interpretação de voz. Os itens novos entram pelo menu.
+   do cliente e adicione o bolo pelo botão ou diga **Quero uma fatia de bolo de limão**.
+   Se também publicar um bolo de chocolate, experimente **Quero dois bolos** e
+   responda **O de limão**. A quantidade fica pendente até a escolha.
 
 ## Aceite e contagem da semana
 

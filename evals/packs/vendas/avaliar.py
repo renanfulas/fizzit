@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from evals.packs.gerente.inferencia import Gerar, motor
 from evals.packs.gerente.servidor import reconhecedor
 
-from .atendimento import Conversa, Entrada
+from .atendimento import CARDAPIO, Conversa, Entrada, Produto
 
 
 @dataclass(frozen=True)
@@ -34,6 +34,7 @@ class Passo:
 class Caso:
     id: str
     passos: tuple[Passo, ...]
+    catalogo: dict[str, Produto] | None = None
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,11 @@ COMPRA = Caso(
         ),
     ),
 )
+CATALOGO_IMPORTADO = {
+    **CARDAPIO,
+    "BL": Produto("Bolo de limão", "Fatia", 1600),
+    "BC": Produto("Bolo de chocolate", "Fatia", 1800),
+}
 CASOS = (
     COMPRA,
     Caso(
@@ -145,6 +151,25 @@ CASOS = (
             ),
         ),
     ),
+    Caso(
+        "produto-importado-em-pedido-misto",
+        (
+            Passo(
+                "Separa duas fatias de bolo de limão e um café pra mim, por favor.",
+                (("BL", 2), ("CF", 1)), "R$ 37,00",
+            ),
+            Passo("Troca o café por um suco.", (("BL", 2), ("SL", 1)), "R$ 39,50"),
+        ),
+        CATALOGO_IMPORTADO,
+    ),
+    Caso(
+        "escolher-sabor-do-produto-importado",
+        (
+            Passo("Quero dois bolos.", (), "R$ 0,00", confirmar=False, trecho="bolo de limão"),
+            Passo("O de limão.", (("BL", 2),), "R$ 32,00"),
+        ),
+        CATALOGO_IMPORTADO,
+    ),
 )
 
 
@@ -171,7 +196,7 @@ def _falhas(esperado: Passo, estado: Estado) -> tuple[str, ...]:
 
 
 def executar(caso: Caso, gerar: Gerar) -> tuple[Afericao, ...]:
-    conversa = Conversa(gerar)
+    conversa = Conversa(gerar, caso.catalogo)
     estado = Estado.model_validate(conversa.estado())
     chaves: list[str] = []
     afericoes = []

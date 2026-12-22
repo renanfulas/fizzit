@@ -16,7 +16,16 @@ from contracts.privacidade import redigir_cartoes
 from evals.packs.gerente.fala import normalizar
 from evals.packs.gerente.inferencia import Gerar
 
-from .leitura import Alteracao, Dados, Leitura, Pergunta, citados, interpretar, quantidade_curta
+from .leitura import (
+    Alteracao,
+    Ambiguidade,
+    Dados,
+    Leitura,
+    Pergunta,
+    citados,
+    interpretar,
+    quantidade_curta,
+)
 
 
 @dataclass(frozen=True)
@@ -127,6 +136,7 @@ class Conversa:
         self.versao = 0
         self.revisao: Revisao | None = None
         self.escolha: Escolha | None = None
+        self.ambiguidade: Ambiguidade | None = None
         self.foco = ""
         self.fim: Literal["", "confirmado", "humano"] = ""
         self.trava = Lock()
@@ -210,6 +220,7 @@ class Conversa:
 
     def _executar(self, entrada: Entrada) -> str:
         acao, alvo = entrada.acao, entrada.alvo
+        pendencia, self.ambiguidade = self.ambiguidade, None
         if acao == "confirmar":
             with self._vitrine() as catalogo:
                 self.catalogo = catalogo
@@ -307,8 +318,26 @@ class Conversa:
         varios = [k for k, n in self.carrinho.items() if n > 1]
         if len(varios) == 1 and re.search(r"\b(so|apenas) (um|uma|1)\b", frase):
             foco = varios[0]
-        leitura = interpretar(entrada.texto, self.carrinho.copy(), foco, self.gerar)
-        return self._responder_leitura(leitura)
+        nomes = {k: p.nome for k, p in self.catalogo.items()}
+        aliases = {
+            k for k, original in CARDAPIO.items() if k in nomes and nomes[k] == original.nome
+        }
+        texto = entrada.texto
+        if pendencia is not None:
+            resolvido = pendencia.resolver(frase, nomes)
+            if resolvido is not None:
+                texto = resolvido
+            elif re.fullmatch(r"(?:sim|ok|pode ser|o primeiro|o segundo)", frase):
+                self.ambiguidade = pendencia
+                return str(pendencia)
+        try:
+            leitura = interpretar(
+                texto, self.carrinho.copy(), foco, self.gerar, nomes=nomes, aliases=aliases,
+            )
+        except Ambiguidade as ambiguidade:
+            self.ambiguidade = ambiguidade
+            raise
+        return self._responder_leitura(leitura, nomes)
 
     def _mostrar_pedido(self, *, recalcular: bool) -> str:
         with self._vitrine() as catalogo:
@@ -348,7 +377,7 @@ class Conversa:
                 )
         return "Você já escolheu todas as opções disponíveis."
 
-    def _responder_leitura(self, leitura: Leitura) -> str:
+    def _responder_leitura(self, leitura: Leitura, nomes: dict[str, str]) -> str:
         if leitura.tipo == "menu":
             self.escolha = None
             return (
@@ -360,7 +389,7 @@ class Conversa:
             return self._mostrar_pedido(recalcular=False)
         if leitura.tipo == "duvida":
             return "Pode me dizer o produto e a quantidade? Mantive seu pedido como estava."
-        return self._aplicar(tuple(leitura.itens), leitura.tipo == "consulta")
+        return self._aplicar(tuple(leitura.itens), leitura.tipo == "consulta", nomes_lidos=nomes)
 
     def _escolher(self) -> str:
         e = self.escolha
@@ -370,12 +399,18 @@ class Conversa:
     def _aplicar(
         self, itens: tuple[Alteracao, ...], consulta: bool = False, *,
         escolha: Escolha | None = None,
+        nomes_lidos: dict[str, str] | None = None,
     ) -> str:
         with self._vitrine() as catalogo:
             self.catalogo = catalogo
             if escolha and any(catalogo.get(k) != p for k, p in escolha.referencias):
                 self.escolha = None
                 raise Pergunta("A oferta mudou. Consulte o item novamente para ver o preço atual.")
+            if nomes_lidos is not None and any(
+                i.item in catalogo and nomes_lidos.get(i.item) != catalogo[i.item].nome
+                for i in itens
+            ):
+                raise Pergunta("O nome de um item mudou. Confira o cardápio e diga de novo.")
             return self._aplicar_vigente(itens, consulta)
 
     def _aplicar_vigente(self, itens: tuple[Alteracao, ...], consulta: bool) -> str:

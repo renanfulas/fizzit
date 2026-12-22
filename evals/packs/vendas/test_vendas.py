@@ -300,7 +300,8 @@ def test_expiracao_e_mudanca_no_catalogo() -> None:
 def test_sessoes_e_modo_sem_modelo() -> None:
     a, b = Conversa(None), Conversa(None)
     r = tocar(a, "mais", "SL")
-    assert not pedir(b, "Quero um suco e um pão de queijo")["itens"]
+    livre = pedir(b, "Pode anotar um suco e um pão de queijo?")
+    assert not livre["itens"] and "leitura livre está desligada" in str(livre["mensagem"])
     assert pedir(b, "Quero um suco")["total"] == "R$ 7,50"
     assert not tocar(b, "confirmar", str(r["confirmar"]))["fim"]
     tocar(b, "limpar")
