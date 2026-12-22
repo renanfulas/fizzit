@@ -175,6 +175,26 @@ class _ConfereUmaVezPorChave(TransporteFalso):
             conferidas.add(envio.chave_idempotencia)
 
 
+class _LembraAChaveAntesDeConferir(TransporteFalso):
+    """A leitura falha, um humano responde, e a nova tentativa da chave envia sem conferir."""
+
+    def _conferir_ultima_vista(self, envio: Envio) -> None:
+        vistas: set[str] = self.__dict__.setdefault("vistas", set())
+        if envio.chave_idempotencia not in vistas:
+            vistas.add(envio.chave_idempotencia)
+            super()._conferir_ultima_vista(envio)
+
+
+class _SoLeAPaginaQuandoPrecisa(TransporteFalso):
+    """Correto: se a mais nova é a própria última vista, nada mudou e não há o que ler."""
+
+    def _conferir_ultima_vista(self, envio: Envio) -> None:
+        assert envio.conversa is not None
+        mensagens = self.mensagens.get(envio.conversa.id, [])
+        if not mensagens or mensagens[-1][0] != envio.ultima_vista:
+            super()._conferir_ultima_vista(envio)
+
+
 class _FalhaAoConferirVirouNaoMudou(TransporteFalso):
     def _conferir_ultima_vista(self, envio: Envio) -> None:
         try:
@@ -236,6 +256,7 @@ class _EnviaERecusa(TransporteFalso):
         (_RecusaTransitoria, CASO_CONFERE_ANTES_DE_ENVIAR),
         (_EnviaERecusa, CASO_CONFERE_ANTES_DE_ENVIAR),
         (_ConfereUmaVezPorChave, CASO_CONFERE_A_CADA_TENTATIVA),
+        (_LembraAChaveAntesDeConferir, CASO_FALHA_AO_CONFERIR),
         (_FalhaAoConferirVirouNaoMudou, CASO_FALHA_AO_CONFERIR),
         (_FalhaDeLeituraEscapa, CASO_FALHA_AO_CONFERIR),
         (_ConfereAntesDaChave, CASO_ULTIMA_VISTA_NA_CHAVE),
@@ -247,6 +268,21 @@ class _EnviaERecusa(TransporteFalso):
 def test_casos_da_conferencia_reprovam(quebrado: type[TransporteFalso], caso: str) -> None:
     assert _reprovacao(_casos()[caso], TransporteFalso(descricao=CONFERE)) is None
     assert _reprovacao(_casos()[caso], quebrado(descricao=CONFERE))
+
+
+def test_quem_so_le_a_pagina_quando_precisa_passa() -> None:
+    for caso in _casos().values():
+        assert _reprovacao(caso, _SoLeAPaginaQuandoPrecisa(descricao=CONFERE)) is None
+
+
+def test_reprovacao_mostra_o_tipo_da_saida_e_nao_o_valor() -> None:
+    class PoeOIdNoCodigo(TransporteFalso):
+        def _conferir_ultima_vista(self, envio: Envio) -> None:
+            raise RecusadoPeloProvedor(f"mudou depois de {envio.ultima_vista}", definitivo=True)
+
+    motivo = _reprovacao(_casos()[CASO_CONFERE_ANTES_DE_ENVIAR], PoeOIdNoCodigo(descricao=CONFERE))
+    assert motivo is not None and "recusa definitiva" in motivo
+    assert "mensagem-0001" not in motivo
 
 
 def test_canal_que_so_admite_template_tambem_e_conferido() -> None:

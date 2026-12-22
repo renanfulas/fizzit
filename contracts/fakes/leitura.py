@@ -401,7 +401,8 @@ def casos_de_contrato(
     ``provocar_falha(impl)`` arma a implementação para a próxima chamada de leitura falhar no
     provedor (no conector, resposta 503, corpo truncado ou acima do limite), quantas tentativas
     internas ele fizer. O padrão serve só ao ``LeitorFalso``; leitor sem ``programar_falha`` e sem
-    o gancho reprova. Rode a lista uma vez por tipo de falha do provedor.
+    o gancho reprova. Rode a lista uma vez por tipo de falha do provedor e por requisição que a
+    leitura faz: se ela consulta a conversa e depois a página, a falha da segunda também conta.
 
     O que os casos não provam: ``definitiva`` de cada falha, nem mudança no provedor no meio da
     listagem. São testes de cada conector.

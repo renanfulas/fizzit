@@ -88,6 +88,9 @@ class MensagemLida(ModeloImutavel):
     - ``recebida``: o conteúdo, presente se e só se o autor é ``cliente``, com ``conversa`` igual à
       conversa lida. Mensagem do cliente que não tem texto nem mídia que o contrato represente
       (localização, por exemplo) vem com ``texto`` ``None`` e sem mídias; nunca é omitida.
+
+    Não é formato de gravação: o JSON de uma mensagem de cliente não volta pelo
+    ``model_validate_json``, porque ``midias`` só aceita ``tuple``.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)

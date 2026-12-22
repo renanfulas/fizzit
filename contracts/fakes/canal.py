@@ -469,9 +469,15 @@ def _confere_a_cada_tentativa(r: _Roteiro) -> None:
 
 def _falha_ao_conferir(r: _Roteiro) -> None:
     vista = r.chega(AutorDaMensagem.CLIENTE)
+    # Com a automática por cima, quem começa pela mais nova também precisa ler as posteriores.
+    r.chega(AutorDaMensagem.AUTOMATICA)
     r.ganchos.provocar_falha_ao_conferir(r.impl)
     r.envia("1", vista, _TRANSITORIA, "falha ao conferir")
     r.envia("1", vista, _RECIBO, "nova tentativa depois da falha ao conferir")
+    r.ganchos.provocar_falha_ao_conferir(r.impl)
+    r.envia("2", vista, _TRANSITORIA, "falha ao conferir, outra chave")
+    r.chega(AutorDaMensagem.HUMANO)
+    r.envia("2", vista, _MUDOU, "humano respondeu depois da falha ao conferir")
 
 
 def _ultima_vista_na_chave(r: _Roteiro) -> None:
@@ -535,6 +541,13 @@ def _casos_da_conferencia(
     ]
 
 
+def _sem_conteudo(saida: Any) -> str:
+    """O tipo da saída, sem o valor: um conector errado pode pôr id ou texto nela."""
+    if isinstance(saida, RecusadoPeloProvedor):
+        return f"recusa {'definitiva' if saida.definitivo else 'não definitiva'}"
+    return type(saida).__name__
+
+
 def _verificar_conferencia(resultado: Any) -> None:
     if resultado is None:
         return
@@ -552,7 +565,7 @@ def _verificar_conferencia(resultado: Any) -> None:
         )
         _exigir(
             _cumpre(passo.espera, passo.saida),
-            f"{passo.situacao}: esperava {passo.espera}, veio {passo.saida!r}",
+            f"{passo.situacao}: esperava {passo.espera}, veio {_sem_conteudo(passo.saida)}",
         )
         if isinstance(passo.saida, Recibo):
             _exigir(
@@ -603,10 +616,12 @@ def casos_de_contrato(
     capacidade precisa dos ganchos; sem um deles, o caso reprova e diz qual falta:
 
     - ``chegar_mensagem(impl, conversa, autor)``: põe no provedor a mensagem mais nova da
-      conversa, do autor dado, e devolve o id que a leitura mostra (``MensagemLida.id``).
+      conversa, do autor dado, e devolve o id que a leitura mostra (``MensagemLida.id``). A de
+      humano é a mais difícil de reconhecer: saída cuja origem o provedor não informa.
     - ``provocar_falha_ao_conferir(impl)``: só a próxima leitura das mensagens posteriores à
       última vista falha no provedor (item 8c), não a da conversa (item 7).
-    - ``contar_enviadas(impl)``: quantas mensagens chegaram ao provedor (no conector, os POSTs).
+    - ``contar_enviadas(impl)``: quantas mensagens o provedor aceitou (no conector, os POSTs
+      aceitos; um 429 não conta).
       É o que reprova quem envia e depois recusa.
     - ``provocar_recusa_transitoria``, o mesmo de ``CASO_DEPOIS_DA_RECUSA``.
 

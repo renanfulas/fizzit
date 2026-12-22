@@ -20,6 +20,8 @@ aceite:
   - Cada mensagem lida traz id, hora em que foi escrita e autor (cliente, humano, bot ou automática)
   - Mensagem de cliente ou de humano depois da última vista recusa o envio sem nenhum POST
   - Saudação automática depois da última vista não recusa o envio
+  - A conferência do envio usa a mesma ordem e a mesma classificação de autor da leitura
+  - Mensagem de regra de automação é automática; resposta pelo celular, mesmo sem remetente, é de humano
   - Testes próprios cobrem conversa inexistente, `definitiva` de cada falha de leitura e falha ao conferir
   - O construtor fixa `confere_antes_de_enviar`, sem repassar o valor da descrição recebida
   - Com o id do contato no Chatwoot, a resposta vai para a conversa certa; o telefone não é usado como id do contato
