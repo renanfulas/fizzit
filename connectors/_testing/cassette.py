@@ -414,6 +414,9 @@ _ATRIBUTO_DIGEST_EM_TEXTO = re.compile(
     r"(?P<ows>(?:[ \t]+|(?:\r\n|\r|\n)[ \t]+)*)"
     r"(?:\"[^\"\r\n]+\"|'[^'\r\n]+'|[^\s,;\r\n]+))"
 )
+_ATRIBUTO_DIGEST_NOME = re.compile(
+    rf"(?i)\b(?:{_ATRIBUTOS_DE_CREDENCIAL_DIGEST})\b"
+)
 _CABECALHO_DIGEST_DOBRADO = re.compile(
     r"(?i)(?P<prefix>(?<![A-Za-z0-9_-])(?:Proxy-)?Authorization\s*:\s*)Digest\b"
 )
@@ -1599,6 +1602,8 @@ def _proxima_aspa_json_nao_escapada(texto: str, cursor: int) -> int:
 def _sanitizar_json_com_prefixo(texto: str, *, profundidade: int = 0) -> str:
     """Sanitiza valores JSON embutidos, inclusive strings serializadas, com orçamento fixo."""
     decodificador = json.JSONDecoder()
+    if _digest_credencial_em_string_json_aberta(texto):
+        return "<redigido>"
     cursor = 0  # início do texto ainda não consumido pela saída
     busca = 0  # posição onde procurar o próximo candidato JSON
     tentativas = 0
@@ -2142,6 +2147,45 @@ def _restaurar_marcadores(texto: str, protegidos: dict[str, str]) -> str:
             partes.append(valor_encontrado)
             cursor = fim_encontrado
     return "".join(partes)
+
+
+def _digest_credencial_em_string_json_aberta(texto: str) -> bool:
+    """Falha fechado para Digest credencial em JSON malformado, numa varredura linear."""
+    if texto.lstrip()[:1] not in {'"', "{", "["}:
+        return False
+    if _CABECALHO_AUTORIZACAO.search(texto) is None:
+        return False
+    if re.search(r"(?i)\bdigest\b", texto) is None:
+        return False
+
+    for atributo in _ATRIBUTO_DIGEST_NOME.finditer(texto):
+        cursor = atributo.end()
+        while cursor < len(texto) and texto[cursor].isspace():
+            cursor += 1
+        if cursor >= len(texto) or texto[cursor] != "=":
+            continue
+        cursor += 1
+        while cursor < len(texto) and texto[cursor].isspace():
+            cursor += 1
+        if cursor >= len(texto):
+            continue
+
+        valor = texto[cursor]
+        if valor in {"'", '"'}:
+            # Aspas vazias são só uma menção ao campo; qualquer conteúdo é credencial.
+            if cursor + 1 < len(texto) and texto[cursor + 1] != valor:
+                return True
+            continue
+        if valor not in {",", ";"}:
+            if not texto.startswith("is the field name", cursor):
+                return True
+            fim_frase = cursor + len("is the field name")
+            if fim_frase == len(texto) or not (
+                texto[fim_frase].isalnum() or texto[fim_frase] == "_"
+            ):
+                continue
+            return True
+    return False
 
 
 def _proteger_ipv6(

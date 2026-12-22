@@ -2000,6 +2000,231 @@ def test_cabecalho_digest_com_atributos_redige_toda_a_credencial(cabecalho: str)
             assert segredo not in resultado
 
 
+def test_digest_apos_aspa_solte_redige_texto_dict_repr_e_cassete(
+    tmp_path: Path,
+) -> None:
+    credencial = (
+        'Digest username="usuario-aspas-ficticio", '
+        'nonce="nonce-aspas-ficticio", response="resposta-aspas-ficticia"'
+    )
+    entradas = [
+        '"Authorization: ' + credencial,
+        'x" Authorization: ' + credencial,
+        {"headers": '" Proxy-Authorization: ' + credencial},
+        repr({"headers": '" Proxy-Authorization: ' + credencial}),
+        '"Authorization: Digest username="usuario-linha-ficticio",\n'
+        'nonce="nonce-linha-ficticio", response="resposta-linha-ficticia"',
+        '"Proxy-Authorization: Digest username="usuario-linha-ficticio",\n'
+        'nonce="nonce-linha-ficticio", response="resposta-linha-ficticia"',
+    ]
+    valores_sensiveis = (
+        "usuario-aspas-ficticio",
+        "nonce-aspas-ficticio",
+        "resposta-aspas-ficticia",
+        "usuario-linha-ficticio",
+        "nonce-linha-ficticio",
+        "resposta-linha-ficticia",
+    )
+
+    resultado = sanitizar(entradas)
+
+    for valor in valores_sensiveis:
+        assert valor not in repr(resultado)
+    assert sanitizar(resultado) == resultado
+
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="digest-aspas-soltas-ficticio",
+        metodo="GET",
+        url="https://example.com/events",
+        corpo_requisicao=None,
+        status=200,
+        cabecalhos={},
+        corpo_resposta={"diagnostico": entradas},
+    )
+    caminho = tmp_path / "digest-aspas-soltas.json"
+    cassete.salvar(caminho)
+    serializado = caminho.read_text(encoding="utf-8")
+    for valor in valores_sensiveis:
+        assert valor not in serializado
+
+    resposta = CasseteHTTP.abrir(caminho).reproduzir(
+        contexto="digest-aspas-soltas-ficticio",
+        metodo="GET",
+        url="https://example.com/events",
+    )
+    assert resposta.corpo_resposta["diagnostico"] == resultado
+
+
+@pytest.mark.parametrize(
+    "delimitador",
+    ['"', "[", "]", "\n", "\r", "\r\n"],
+    ids=["aspa", "colchete-aberto", "colchete-fechado", "lf", "cr", "crlf"],
+)
+@pytest.mark.parametrize("cabecalho", ("Authorization", "Proxy-Authorization"))
+def test_digest_apos_delimitador_solto_falha_fechado(
+    delimitador: str, cabecalho: str
+) -> None:
+    credencial = (
+        'Digest username="usuario-delimitador-ficticio", '
+        'nonce="nonce-delimitador-ficticio", '
+        'response="resposta-delimitador-ficticia"'
+    )
+    entrada = f"antes{delimitador}{cabecalho}: {credencial}"
+
+    resultado = sanitizar(entrada)
+
+    for valor in (
+        "usuario-delimitador-ficticio",
+        "nonce-delimitador-ficticio",
+        "resposta-delimitador-ficticia",
+    ):
+        assert valor not in resultado
+
+
+@pytest.mark.parametrize("cabecalho", ("Authorization", "Proxy-Authorization"))
+def test_digest_com_linha_sem_dobra_no_meio_da_credencial_redige_tudo(
+    cabecalho: str,
+) -> None:
+    entrada = (
+        f'"{cabecalho}: Digest username="usuario-linha-ficticio",\n'
+        'nonce="nonce-linha-ficticio", response="resposta-linha-ficticia"'
+    )
+
+    resultado = sanitizar(entrada)
+
+    for valor in (
+        "usuario-linha-ficticio",
+        "nonce-linha-ficticio",
+        "resposta-linha-ficticia",
+    ):
+        assert valor not in resultado
+
+
+@pytest.mark.parametrize("cabecalho_digest", ("Authorization", "Proxy-Authorization"))
+@pytest.mark.parametrize("quebra_atributos", ("\n", "\r\n"), ids=["lf", "crlf"])
+def test_basic_seguido_de_digest_dobrado_redige_texto_e_replay(
+    cabecalho_digest: str, quebra_atributos: str, tmp_path: Path
+) -> None:
+    valores_sensiveis = (
+        "usuario-multicabecalho-ficticio",
+        "nonce-multicabecalho-ficticio",
+        "resposta-multicabecalho-ficticia",
+    )
+    digest = (
+        f'Digest username="{valores_sensiveis[0]}",{quebra_atributos}'
+        f'nonce="{valores_sensiveis[1]}", '
+        f'response="{valores_sensiveis[2]}"'
+    )
+    entrada = (
+        '"Authorization: Basic basic-credencial-ficticia\r\n'
+        f"{cabecalho_digest}: {digest}"
+    )
+
+    resultado = sanitizar(entrada)
+    for valor in valores_sensiveis:
+        assert valor not in resultado
+
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="cenario-http-185",
+        metodo="GET",
+        url="https://example.com/events",
+        corpo_requisicao=None,
+        status=200,
+        cabecalhos={},
+        corpo_resposta={"diagnostico": entrada},
+    )
+    sufixo_quebra = "crlf" if quebra_atributos == "\r\n" else "lf"
+    caminho = tmp_path / f"basic-digest-{cabecalho_digest.casefold()}-{sufixo_quebra}.json"
+    cassete.salvar(caminho)
+    serializado = caminho.read_text(encoding="utf-8")
+    for valor in valores_sensiveis:
+        assert valor not in serializado
+
+    resposta = CasseteHTTP.abrir(caminho).reproduzir(
+        contexto="cenario-http-185",
+        metodo="GET",
+        url="https://example.com/events",
+    )
+    assert resposta.corpo_resposta["diagnostico"] == resultado
+    for valor in valores_sensiveis:
+        assert valor not in resposta.corpo_resposta["diagnostico"]
+
+
+@pytest.mark.parametrize(
+    "prefixo_cabecalho",
+    (
+        "Authorization: ",
+        "Authorization=",
+        "Authorization ",
+        "Proxy-Authorization: ",
+        "Proxy-Authorization=",
+        "Proxy-Authorization ",
+    ),
+)
+def test_digest_apos_aspa_fechada_e_atributos_em_multiplas_linhas_falha_fechado(
+    prefixo_cabecalho: str, tmp_path: Path
+) -> None:
+    entrada = (
+        '"prefixo sem credencial"\r\n'
+        f"{prefixo_cabecalho}Digest\nusername\n=\n\"usuario-malformado-ficticio\", "
+        'nonce = "nonce-malformado-ficticio", response= resposta-malformada-ficticia'
+    )
+
+    resultado = sanitizar(entrada)
+
+    assert resultado == "<redigido>"
+    for segredo in (
+        "usuario-malformado-ficticio",
+        "nonce-malformado-ficticio",
+        "resposta-malformada-ficticia",
+    ):
+        assert segredo not in resultado
+
+    cassete = CasseteHTTP()
+    cassete.registrar(
+        contexto="http-caso-malformado-ficticio",
+        metodo="GET",
+        url="https://example.com/events",
+        corpo_requisicao=None,
+        status=200,
+        cabecalhos={},
+        corpo_resposta={"diagnostico": entrada},
+    )
+    caminho = tmp_path / "digest-prefixo-malformado.json"
+    cassete.salvar(caminho)
+    assert all(segredo not in caminho.read_text(encoding="utf-8") for segredo in (
+        "usuario-malformado-ficticio",
+        "nonce-malformado-ficticio",
+        "resposta-malformada-ficticia",
+    ))
+
+    resposta = CasseteHTTP.abrir(caminho).reproduzir(
+        contexto="http-caso-malformado-ficticio",
+        metodo="GET",
+        url="https://example.com/events",
+    )
+    assert resposta.corpo_resposta["diagnostico"] == "<redigido>"
+
+
+def test_prosa_publica_de_digest_em_prefixo_malformado_permanece_intacta() -> None:
+    entrada = '"Authorization: Digest is described; username= is the field name.'
+
+    assert sanitizar(entrada) == entrada
+
+
+def test_prefixo_digest_malformado_com_muitos_cabecalhos_tem_custo_linear() -> None:
+    entrada = '"' + ("Authorization: Digest public. " * 5_000) + "username=segredo-ficticio"
+    assert 150_000 <= len(entrada) <= 200_000
+
+    inicio = time.perf_counter()
+    resultado = sanitizar(entrada)
+
+    assert resultado == "<redigido>"
+    assert time.perf_counter() - inicio < 3
+
+
 @pytest.mark.parametrize(
     "caractere,redige",
     [("(", False), ("[", True)],

@@ -41,9 +41,10 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   entrada durável, worker por conversa e controle bot/humano (C0.6, com a ADR-100), observabilidade
   mínima com OpenTelemetry (C0.7a) e a fatia do projeto base, divisor de texto e saneamento (C0.1b).
 - Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato com cassete HTTP (X0.3,
-  X0.3a e X0.3b integradas; X0.3e compara o saneamento com vetores compartilhados no PR #174, com
-  merge local sobre main@1f6a4e3 aguardando revisão independente e CI remoto; X0.3g foi integrada
-  no PR #180 e a issue #179 foi fechada, além do levantamento de canais (X0.5).
+  X0.3a e X0.3b integradas; X0.3e compara o saneamento com vetores compartilhados no PR #174,
+  baseado em main@1f6a4e3. O CI anterior passou, mas o novo head inclui a correção da issue #185
+  e aguarda CI e revisão de segurança; #156 e #185 continuam abertas. X0.3g foi integrada no PR #180
+  e a issue #179 foi fechada, além do levantamento de canais (X0.5).
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **O que ainda não existe:** nada está ligado no `bootstrap/`, e a primeira conversa ponta a ponta
