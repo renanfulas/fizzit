@@ -83,13 +83,15 @@ Como o texto livre é lido para achar cartão
   depois do último grupo; antes do primeiro, 3, 4 ou 6 a 10, ou o ano de ``12/27``. Um ou dois
   dígitos a mais antes do primeiro grupo não valem: é a forma de celular ao lado de fixo, de campo
   de boleto e de lista de ids de 6 dígitos.
-* Quando um achado corta uma sequência colada por invisíveis, o que sobra dela é lido de novo como
-  sequência colada e forma impressa: redigir duas vezes dá o mesmo que redigir uma.
+* Invisível não separa os grupos de um cartão, mas pode estar entre dois números: a sequência colada
+  e a forma impressa são lidas com e sem ele, e dois cartões que só ele separa saem os dois. Quando
+  um achado corta uma sequência dessas, o que sobra é lido de novo: redigir duas vezes dá o mesmo
+  que redigir uma.
 
 Formatos ambíguos e como ficam
 ------------------------------
 
-* 24 dígitos ou mais sem separador são identificador, não cartão. Cartão seguido de dígitos
+* 24 dígitos ou mais sem nada entre eles são identificador, não cartão. Cartão seguido de dígitos
   colados (CVV, validade ou os dois, até 23 dígitos no total) é achado inteiro; com separador antes
   do CVV, o cartão é achado e o CVV, grupo à parte, em geral fica no texto.
 * Fora da forma impressa, vírgula e dois-pontos não juntam grupos: preservam valores
@@ -131,7 +133,8 @@ Formatos ambíguos e como ficam
   espaço já eram 37%); dois carimbos ``AAAAMMDD HHMMSS`` separados só por espaço, de 0% a 2,5%;
   IPv6, de 0% a 0,03%. Sem mudança pela forma impressa: três preços, valores com centavos, horários,
   datas, anos, CEP, CPF, CNPJ, EAN, telefones (sozinhos ou em par), listas de ids de 5 ou 6 dígitos,
-  boleto, NF-e, UUID e todas as categorias dos itens anteriores.
+  boleto, NF-e, UUID e todas as categorias dos itens anteriores. Número com caractere invisível no
+  meio é lido também trecho a trecho, com a taxa que os trechos teriam separados.
 
 Limites aceitos (ADR-111, pela pessoa que orienta o projeto, 2026-12-22)
 ------------------------------------------------------------------------
@@ -139,7 +142,7 @@ Limites aceitos (ADR-111, pela pessoa que orienta o projeto, 2026-12-22)
 Continuam passando, não bloqueiam entrega e não viram issue; cada um tem teste que o documenta:
 
 * cartão dividido por palavras (oito dígitos, ``e depois``, os outros oito);
-* dois cartões colados (32 dígitos sem separador);
+* dois cartões colados (32 dígitos sem nada entre eles, nem invisível);
 * dígitos colados antes do número inteiro (CVV ou validade e, sem separador, o cartão).
 
 E um falso positivo: lista de quatro preços de 4 dígitos separados por vírgula é redigida às vezes
@@ -738,8 +741,8 @@ def _janelas_validas(corrida: list[_Grupo]) -> list[AchadoDeCartao]:
 
 
 class _Bloco(NamedTuple):
-    """Dígitos sem separador visível entre eles: a sequência colada (ADR-103) e a unidade da forma
-    impressa (ADR-111). Pode juntar vários grupos, porque invisível não separa."""
+    """Unidade da sequência colada (ADR-103) e da forma impressa (ADR-111): um grupo de dígitos, ou
+    vários colados por invisíveis."""
 
     inicio: int
     fim: int
@@ -747,7 +750,8 @@ class _Bloco(NamedTuple):
     separador: str | None  # visíveis antes do bloco; None no primeiro ou acima do máximo
 
 
-def _blocos(texto: str) -> list[_Bloco]:
+def _grupos_como_blocos(texto: str) -> list[_Bloco]:
+    """Um bloco por grupo de dígitos; separador vazio se só um invisível o separa do anterior."""
     blocos: list[_Bloco] = []
     for achado in _DIGITOS.finditer(texto):
         inicio, fim = achado.span()
@@ -757,11 +761,19 @@ def _blocos(texto: str) -> list[_Bloco]:
             if blocos
             else None
         )
-        if separador == "":
-            anterior = blocos.pop()
-            inicio, separador = anterior.inicio, anterior.separador
-            digitos = (anterior.digitos + digitos)[:_BLOCO_LONGO]
         blocos.append(_Bloco(inicio, fim, digitos, separador))
+    return blocos
+
+
+def _juntar_colados(grupos: list[_Bloco]) -> list[_Bloco]:
+    """Junta os grupos que só caracteres invisíveis separam."""
+    blocos: list[_Bloco] = []
+    for grupo in grupos:
+        if grupo.separador == "":
+            anterior = blocos.pop()
+            digitos = (anterior.digitos + grupo.digitos)[:_BLOCO_LONGO]
+            grupo = _Bloco(anterior.inicio, grupo.fim, digitos, anterior.separador)
+        blocos.append(grupo)
     return blocos
 
 
@@ -862,8 +874,12 @@ def achar_cartoes(texto: str) -> list[AchadoDeCartao]:
     Só para texto livre: nunca aplique a id, telefone, ``wa_id`` ou campo estruturado de payload
     (cerca de 1 em 10 telefones com DDI 55 tem forma de cartão; veja o docstring do módulo).
     """
-    blocos = _blocos(texto)
+    grupos = _grupos_como_blocos(texto)
+    blocos = _juntar_colados(grupos)
     janelas = _janelas_coladas(blocos) + _janelas_impressas(blocos)
+    if len(blocos) < len(grupos):
+        # Dois números que só um invisível separa: juntos passam do tamanho, um a um não.
+        janelas += _janelas_coladas(grupos) + _janelas_impressas(grupos)
     for corrida in _corridas(texto):
         janelas += _janelas_validas(corrida)
     achados = _unir(janelas)
@@ -875,7 +891,7 @@ def achar_cartoes(texto: str) -> list[AchadoDeCartao]:
     letras = list(texto)
     for inicio, fim in achados:
         letras[inicio:fim] = "x" * (fim - inicio)
-    blocos = _blocos("".join(letras))
+    blocos = _juntar_colados(_grupos_como_blocos("".join(letras)))
     return _unir(achados + _janelas_coladas(blocos) + _janelas_impressas(blocos))
 
 

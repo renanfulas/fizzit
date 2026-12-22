@@ -823,22 +823,35 @@ def cartao_pela_referencia(digitos: str) -> bool:
     )
 
 
+def _sem_invisiveis(trecho: list[str]) -> str:
+    return "".join(c for c in trecho if c not in INVISIVEIS_DO_TESTE)
+
+
 def janelas_da_forma_impressa(texto: str) -> list[tuple[int, int]]:
-    """Trechos na forma do cartão impresso, com o que estiver colado antes e depois dos grupos."""
-    visiveis = [(i, c) for i, c in enumerate(texto) if c not in INVISIVEIS_DO_TESTE]
-    letras = [c for _, c in visiveis]
+    """Trechos na forma do cartão impresso, com o que estiver colado antes e depois dos grupos.
+
+    Lê o texto duas vezes: sem os invisíveis (que não separam) e com eles (dois números que só um
+    invisível separa continuam sendo dois números)."""
+    todos = list(enumerate(texto))
+    visiveis = [(i, c) for i, c in todos if c not in INVISIVEIS_DO_TESTE]
+    leituras = [visiveis] if len(visiveis) == len(todos) else [visiveis, todos]
+    return [janela for leitura in leituras for janela in _formas_impressas(leitura)]
+
+
+def _formas_impressas(leitura: list[tuple[int, str]]) -> list[tuple[int, int]]:
+    letras = [c for _, c in leitura]
     e_digito = [c.isdecimal() for c in letras]
     janelas = []
     for comeco in range(len(letras)):
         for forma in ([4, 4, 4, 4], [4, 6, 5], [4, 6, 4]):
-            posicao, digitos, separadores = comeco, "", []
+            posicao, digitos, separadores, separados = comeco, "", [], True
             for tamanho in forma:
                 if digitos:
-                    separador = ""
-                    while posicao < len(letras) and not e_digito[posicao] and len(separador) < 7:
-                        separador += letras[posicao]
+                    antes = posicao
+                    while posicao < len(letras) and not e_digito[posicao]:
                         posicao += 1
-                    separadores.append(separador)
+                    separados = separados and posicao > antes
+                    separadores.append(_sem_invisiveis(letras[antes:posicao]))
                 if not all((e_digito[posicao : posicao + tamanho] + [False] * tamanho)[:tamanho]):
                     break
                 digitos += "".join(str(int(c)) for c in letras[posicao : posicao + tamanho])
@@ -852,22 +865,22 @@ def janelas_da_forma_impressa(texto: str) -> list[tuple[int, int]]:
                 iguais = len(set(separadores)) == 1 and len(separadores[0]) <= 6
                 comuns = all(len(s) <= 3 and set(s) <= set(COMUNS_DO_TESTE) for s in separadores)
                 if (
-                    all(separadores)
+                    separados
                     and (iguais or comuns)
                     and _colado_antes_vale(letras, inicio, comeco - inicio)
                     and fim - posicao <= 10
                     and cartao_pela_referencia(digitos)
                 ):
-                    janelas.append((visiveis[inicio][0], visiveis[fim - 1][0] + 1))
+                    janelas.append((leitura[inicio][0], leitura[fim - 1][0] + 1))
     return janelas
 
 
 def _colado_antes_vale(letras: list[str], inicio: int, quantos: int) -> bool:
     """CVV (3, 4), validade (4, 6), os dois (7 a 10); ou o ano de ``12/27`` (2), com CVV (5)."""
     if quantos in (2, 5):
-        do_fim = letras[:inicio][::-1]
-        mes = len(list(itertools.takewhile(str.isdecimal, do_fim[1:])))
-        return bool(do_fim) and do_fim[0] in "/-." and mes in (1, 2)
+        vao = list(itertools.takewhile(lambda c: not c.isdecimal(), letras[:inicio][::-1]))
+        mes = list(itertools.takewhile(str.isdecimal, letras[: inicio - len(vao)][::-1]))
+        return _sem_invisiveis(vao) in ("/", "-", ".") and len(mes) in (1, 2)
     return quantos in (0, 3, 4, 6, 7, 8, 9, 10)
 
 
@@ -1139,8 +1152,19 @@ def _texto_com_forma_visual(sorteio: random.Random) -> str:
 
 
 def referencia_do_texto(texto: str) -> list[tuple[int, int]]:
-    """As três regras lidas do texto cru: janelas da C0.17, sequência colada (ADR-103) e forma
-    impressa (ADR-111). Não usa nada de ``contracts.privacidade`` além da tabela de faixas."""
+    """As três regras lidas do texto cru, de novo com os achados encobertos até não achar mais nada:
+    é o que garante que redigir outra vez não muda o texto."""
+    achados: list[tuple[int, int]] = []
+    while novos := _uma_leitura_do_texto(texto):
+        achados += novos
+        for inicio, fim in novos:
+            texto = texto[:inicio] + "~" * (fim - inicio) + texto[fim:]
+    return unir(achados)
+
+
+def _uma_leitura_do_texto(texto: str) -> list[tuple[int, int]]:
+    """Janelas da C0.17, sequência colada (ADR-103) e forma impressa (ADR-111). Não usa nada de
+    ``contracts.privacidade`` além da tabela de faixas."""
     grupos: list[tuple[int, int]] = []
     for i, caractere in enumerate(texto):
         if caractere.isdecimal():
@@ -1150,7 +1174,7 @@ def referencia_do_texto(texto: str) -> list[tuple[int, int]]:
                 grupos.append((i, i + 1))
     juntam, colam = [], []
     for (_, fim), (inicio, _) in itertools.pairwise(grupos):
-        visiveis = [c for c in texto[fim:inicio] if c not in INVISIVEIS_DO_TESTE]
+        visiveis = _sem_invisiveis(list(texto[fim:inicio]))
         juntam.append(len(visiveis) <= 3 and all(c in COMUNS_DO_TESTE for c in visiveis))
         colam.append(not visiveis)
     janelas = janelas_da_forma_impressa(texto)
@@ -1162,16 +1186,17 @@ def referencia_do_texto(texto: str) -> list[tuple[int, int]]:
             digitos += texto[slice(*grupos[j])]
             if 13 <= len(digitos) <= 19 and cartao_pela_referencia(digitos):
                 janelas.append((grupos[i][0], grupos[j][1]))
-        if i and colam[i - 1]:
-            continue
         j = i
         while j < len(colam) and colam[j]:
             j += 1
-        digitos = "".join(texto[slice(*g)] for g in grupos[i : j + 1])
-        if 14 <= len(digitos) <= 23 and any(
-            cartao_pela_referencia(digitos[:p]) for p in range(13, min(len(digitos), 19) + 1)
-        ):
-            janelas.append((grupos[i][0], grupos[j][1]))
+        # A sequência inteira colada por invisíveis (só do começo dela) e cada trecho sozinho.
+        inteira = [] if i and colam[i - 1] else [(i, j)]
+        for primeiro, ultimo in [*inteira, (i, i)]:
+            digitos = "".join(texto[slice(*g)] for g in grupos[primeiro : ultimo + 1])
+            if 14 <= len(digitos) <= 23 and any(
+                cartao_pela_referencia(digitos[:p]) for p in range(13, min(len(digitos), 19) + 1)
+            ):
+                janelas.append((grupos[primeiro][0], grupos[ultimo][1]))
     return unir(janelas)
 
 
@@ -1208,6 +1233,61 @@ def test_redigir_de_novo_nao_muda_cadeia_longa_com_invisiveis(semente: int) -> N
         assert redigir_cartoes(redigido) == redigido, repr(texto)
         restos += redigido.count(MARCADOR_CARTAO) > 1
     assert restos > 100
+
+
+def test_dois_cartoes_separados_so_por_invisivel_saem_os_dois() -> None:
+    """Invisível não separa os grupos de um cartão, mas dois números que ele separa são lidos também
+    um a um: o limite "dois cartões colados" (ADR-111) é só o de dígitos sem nada no meio."""
+    colados = ("", "123", "1227", "1227123")
+    for invisivel in ("\u200b", "\u2060\ufeff", "\u200b" * 7):
+        for sep_a, sep_b in itertools.product(("", " ", "|", "    ", "<br>"), repeat=2):
+            for dado_a, dado_b in itertools.product(colados, repeat=2):
+                for a, b in ((VISA_TESTE, AMEX_TESTE), (AMEX_TESTE, MASTERCARD_TESTE)):
+                    um, outro = impresso(a, sep_a) + dado_a, impresso(b, sep_b) + dado_b
+                    redigido = redigir_cartoes(f"x {um}{invisivel}{outro} y")
+                    assert not any(c.isdecimal() for c in redigido), (um, outro)
+                    assert redigir_cartoes(redigido) == redigido
+
+
+def test_cartao_com_cvv_seguido_de_invisivel_e_outro_numero_sai() -> None:
+    """Cartão com CVV colado, um invisível e um telefone somam mais de 23 dígitos, mas o cartão é um
+    trecho à parte; o telefone fica."""
+    telefone = "55" + "11" + "900000000"
+    for numero in PANS_DE_TESTE_PUBLICADOS:
+        for cartao in (numero + "1227", impresso(numero) + "1227", impresso(numero, "*") + "1227"):
+            assert redigir_cartoes(f"x {cartao}\u200b{telefone} y") == (
+                f"x {MARCADOR_CARTAO}\u200b{telefone} y"
+            ), cartao
+
+
+def _pedaco_qualquer(sorteio: random.Random) -> str:
+    """Número solto, separador repetido, palavra curta ou cartão, para juntar sem critério."""
+    separadores = (*SEPARADORES_DO_FUZZ_VISUAL, "\u2060", "\u200b" * 7, "|", "\t", ";", "\u2013")
+    escolha = sorteio.random()
+    if escolha < 0.3:
+        return digitos_sorteados(sorteio, sorteio.randint(1, 24))
+    if escolha < 0.65:
+        return sorteio.choice(separadores) * sorteio.randint(1, 4)
+    if escolha < 0.75:
+        return sorteio.choice(("cvv ", "x", "R$ ", "tel +55 ", "é "))
+    faixa = sorteio.choice(FAIXAS_DE_BANDEIRA)
+    pan = pan_da_faixa(faixa, sorteio.choice(sorted(faixa.comprimentos)), sorteio)
+    if len(pan) in GRUPOS_IMPRESSOS and sorteio.random() < 0.7:
+        return impresso(pan, sorteio.choice(separadores))
+    return pan
+
+
+@pytest.mark.parametrize("semente", range(6))
+def test_redigir_de_novo_nao_muda_texto_com_separadores_misturados(semente: int) -> None:
+    """Fuzz de idempotência com separadores invisíveis, repetidos e mistos; de quebra, o achado é o
+    da referência independente."""
+    sorteio = random.Random(333_000 + semente)
+    for _ in range(2500):
+        texto = "".join(_pedaco_qualquer(sorteio) for _ in range(sorteio.randint(1, 7)))
+        redigido = redigir_cartoes(texto)
+        assert redigir_cartoes(redigido) == redigido, ascii(texto)
+        achados = [(a.inicio, a.fim) for a in achar_cartoes(texto)]
+        assert achados == referencia_do_texto(texto), ascii(texto)
 
 
 # --- Campo estruturado fica fora da redação (revisão do PR #27, achado 1) --------------------
