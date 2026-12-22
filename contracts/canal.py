@@ -135,9 +135,10 @@ CODIGO_CONVERSA_INEXISTENTE = "conversa-inexistente"
 CODIGO_CONVERSA_DE_OUTRO_CONTATO = "conversa-de-outro-contato"
 """``RecusadoPeloProvedor.codigo`` da conversa de outro contato ou de outra inbox (ADR-108)."""
 
-CODIGO_CONVERSA_MUDOU = "conversa-mudou"
+CODIGO_CONVERSA_MUDOU = "conversa_mudou"
 """``RecusadoPeloProvedor.codigo``, sempre definitivo: a conversa mudou depois de
-``Envio.ultima_vista`` e nada foi enviado (``ChannelTransport.enviar``, item 8; ADR-110)."""
+``Envio.ultima_vista`` e nada foi enviado (``ChannelTransport.enviar``, item 8; ADR-110). Só
+minúsculas e ``_``, a forma que a outbox guarda sem trocar."""
 
 
 class ResultadoDesconhecido(ErroDeCanal):
@@ -568,7 +569,10 @@ class Envio(ModeloImutavel):
     - A ``ConsultaDeReconciliacao`` de um envio usa o mesmo canal, o mesmo destinatário e a mesma
       ``conversa`` do envio original (``None`` se o envio não tinha), com a mesma chave.
     - Template enviado porque a janela fechou depois do registro é operação nova, com chave nova;
-      nunca a mesma chave com outro conteúdo.
+      nunca a mesma chave com outro conteúdo. Ele leva a mesma ``ultima_vista`` do texto que
+      substitui: sem ela, sairia por cima de um humano que já respondeu.
+    - Em canal que confere, envio sem ``ultima_vista`` é só o de efeito não conversacional
+      (aviso transacional, ADR-58).
 
     Imutável e sem extras (``ModeloImutavel``): ``model_copy(update=...)`` e ``model_construct``
     validam como o construtor, inclusive a conversa do mesmo canal. O ``ValidationError`` não
@@ -687,9 +691,10 @@ class ChannelTransport(Protocol):
            Chatwoot, porque o id de uma conversa pode voltar a valer para outro contato.
            A conversa entra na impressão do envio: a mesma chave com outra conversa, ou sem
            conversa, é ``ChaveDeIdempotenciaReutilizada``.
-        8. Com ``envio.ultima_vista`` (ADR-110), depois dos itens 1 a 3 e 7, antes do POST e sem
-           nada sair, o transporte olha as mensagens posteriores a ela na conversa, na ordem de
-           ``LeitorDeConversas.ler_mensagens``:
+        8. Com ``envio.ultima_vista`` (ADR-110), seja texto ou template, depois dos itens 1 a 3
+           e 7, antes do POST e sem nada sair, o transporte olha as mensagens posteriores a ela
+           na conversa. "Posterior" é pela ordem em que o provedor registrou as mensagens, a de
+           ``LeitorDeConversas.ler_mensagens``, nunca pela hora em que foram escritas:
            a. Alguma é de cliente ou de humano, ou a conversa não tem mais a mensagem
               ``ultima_vista``: ``RecusadoPeloProvedor`` com ``CODIGO_CONVERSA_MUDOU`` e
               ``definitivo=True``. Olhar só a mais nova não basta: uma saudação automática
@@ -697,11 +702,16 @@ class ChannelTransport(Protocol):
            b. Só há mensagem automática ou do próprio bot (``AutorDaMensagem``), ou nenhuma: envia.
            c. Falha ao conferir (tempo esgotado, erro do provedor, página truncada):
               ``RecusadoPeloProvedor`` com ``definitivo=False``, nunca "não mudou".
-           Sem cache: cada tentativa confere de novo, o mais perto possível do POST. A chave já
-           concluída devolve o recibo sem conferir (item 2). ``ultima_vista`` entra na impressão
-           do envio, como a conversa. Canal que não declara ``confere_antes_de_enviar`` recusa com
-           ``ConteudoNaoSuportado`` (item 3). Mensagem que chega entre a conferência e o POST não
-           é vista: é o limite aceito na ADR-110.
+              ``FalhaDeLeitura`` não sai de ``enviar``: quem chama a tomaria por resultado
+              desconhecido, e aqui nada foi enviado.
+           Sem cache, nem por chave: cada tentativa confere de novo, o mais perto possível do
+           POST, porque um humano pode ter respondido depois de uma recusa transitória. A chave
+           já concluída devolve o recibo sem conferir (item 2). ``ultima_vista`` entra na
+           impressão do envio, como a conversa. Canal que não declara
+           ``confere_antes_de_enviar`` recusa com ``ConteudoNaoSuportado`` (item 3).
+           Limites aceitos: mensagem que chega entre a conferência e o POST não é vista
+           (ADR-110), nem a que fica visível atrás da ``ultima_vista`` (chegou atrasada ao
+           provedor); a varredura recupera as duas.
 
         Memória do transporte: a chave só é memorizada depois do sucesso, com o recibo. Memorizar
         ou reservar a chave antes do POST é proibido, porque recusaria a nova tentativa legítima
