@@ -195,8 +195,8 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   nos campos de replay; rejeita fixtures contaminadas; e falha fechado nos limites de tamanho e
   profundidade. O PR #105 corrigiu os dois P1 do scanner M7 (#74), e a Codex revalidou X0.3b na `main`; a issue #25 foi fechada. O PR #111 registrou R3 em `estado-tarefas.yaml`. #46, #88 e #94 são gates/follow-ups operacionais da entrada C0.6, separados do aceite do cassete; a migração de `id_evento` da #54 foi concluída.
 - **X0.3d (#157) integrada:** o PR #153 integrou o caso compartilhado de reenvio seguro e o
-  PR #168 integrou a implementação, depois que o PR #155 registrou a X0.3c como concluída. A
-  issue #121 permanece aberta até os gates do contrato e do kit.
+  PR #168 integrou a implementação, depois que o PR #155 registrou a X0.3c como concluída. Os
+  ganchos de falha passaram a ser obrigatórios nos casos de contrato (#121).
 - **X0.4 entregue no PR #146:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; R3 foi concluída pelo PR #111. A ADR-108 do PR #139 fornece `Envio.conversa` e a referência para reconciliação; o PR #145 alinhou o fake comum e a suíte completa do canal passou sem filtros. Permanecem os gates de sandbox P0.2 e o limite do atraso assíncrono do provedor. A documentação pública do Chatwoot não publica um prazo máximo; no código v4.17.1, o POST agenda `SendReplyJob`, e a espera de 2 s para anexos não é um teto. Até medição autorizada na versão implantada, ausência do marcador segue `indeterminado` e não permite reenvio.
 
 #### Passagem Codex para fechar a F0 · 2026-12-11
@@ -237,7 +237,7 @@ ela depende da X0.4 (conector do Chatwoot, equipe Codex), da P0.2 e dos gates ab
   a P0.2.
 - **X0.3c concluída em 2026-12-18:** PR #128 integrado em `67c907d`; a issue #127 fechou com
   o merge. O caso de falha de leitura resulta em `indeterminado`; reenvio após `nao_efetivado`
-  continua fora do recorte, na issue #121.
+  ficou fora do recorte e entrou depois, pela X0.3d e pela issue #121.
 - **Gates antes de ligar a entrada da C0.6:** #46 (itens 1 a 9 e B5), #64, #69 (A2/A3), #70 (A5/A8 e
   versão de controle), #88 (B5/I1/I3) e #94. Ao ligar, o `bootstrap/` precisa de
   `limites_da_conta` por conta, job de `descartar_vencidas_da_conta`, entrega dos alertas duráveis

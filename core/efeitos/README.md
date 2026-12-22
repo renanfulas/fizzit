@@ -278,8 +278,8 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
 
 ## Limites e pendências
 
-- Sem consulta confiável no provedor (o Chatwoot no modo transporte, enquanto `source_id` e
-  `echo_id` não forem ensaiados, ADR-96 condição 1), o conector deve responder `INDETERMINADO`: a
+- Sem consulta confiável no provedor (o Chatwoot no modo transporte, enquanto o marcador
+  da mensagem não for ensaiado com WhatsApp de teste, ADR-96 condição 1), o conector deve responder `INDETERMINADO`: a
   operação escala no prazo e nunca é reenviada sozinha.
 - **Alertas de outros módulos (issue #63, pendência da tarefa de ligação):** o `alertar` de
   `core.conversas.Turnos` (C0.6, M3) ainda roda dentro da transação com a linha travada, e os
