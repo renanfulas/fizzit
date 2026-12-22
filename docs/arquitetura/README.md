@@ -318,6 +318,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 - conectores independentes entre si
 - packs independentes entre si
 - kit de contrato só é importado pelos testes
+- fakes de contracts só são importados pelos testes
 - código de aplicação não importa suítes de teste
 - aprendizado só importa contracts
 - cli monta pelo bootstrap, sem importar conectores, packs ou aprendizado direto

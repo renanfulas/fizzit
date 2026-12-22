@@ -165,6 +165,12 @@ protected_modules = ["connectors._testing"]
 allowed_importers = ["connectors.*.tests", "packs.*.tests"]
 
 [[tool.importlinter.contracts]]
+name = "fakes de contracts só são importados pelos testes"
+type = "protected"
+protected_modules = ["contracts.fakes"]
+allowed_importers = ["**.tests"]
+
+[[tool.importlinter.contracts]]
 name = "código de aplicação não importa suítes de teste"
 type = "protected"
 protected_modules = ["**.tests"]

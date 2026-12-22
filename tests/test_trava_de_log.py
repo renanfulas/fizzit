@@ -3,30 +3,40 @@
 Reconhecer todo dado pessoal num texto não tem fim; não deixar o texto sair é verificável. Por isso
 a trava não procura palavra nem formato: ela lê a árvore do código de produção e proíbe os caminhos
 de saída. Quem precisa registrar algo usa `core.observabilidade.api.iniciar_span`, com atributo por
-lista de permissão e o id no lugar do texto. O `cli` fala com quem opera e pode usar `print`.
+lista de permissão e o id no lugar do texto; o conector usa a API do OpenTelemetry (ADR-85). O
+`cli` fala com quem opera e pode usar `print`.
 
 O que reprova, com o motivo em cada achado:
 
-- módulo que escreve log, aviso ou traceback, e o OpenTelemetry fora do ponto de montagem;
+- módulo que escreve log, aviso ou traceback, e chamada com nome de método de log
+  (`x.warning(...)`): o logger pode vir pronto de uma biblioteca ou por parâmetro;
+- o SDK do OpenTelemetry fora do ponto de montagem, e a API dele fora de quem a ADR-85 autoriza;
 - `print`, `breakpoint` e os canais de saída do processo, inclusive com outro nome ou por `getattr`;
-- o conteúdo de uma exceção, capturada ou recebida como parâmetro: a mensagem do provedor, do banco
-  ou do Pydantic traz o que o cliente escreveu. Sai o tipo e o atributo de `ATRIBUTOS_LIBERADOS`;
-  atributo novo entra lá, à vista da revisão;
+- o conteúdo de uma exceção capturada, recebida como parâmetro ou reconhecida por `isinstance`: a
+  mensagem do provedor, do banco ou do Pydantic traz o que o cliente escreveu. Sai o tipo e o
+  atributo de `ATRIBUTOS_LIBERADOS`; atributo novo entra lá, à vista da revisão;
 - motor do SQLAlchemy fora de `core/base/infra/sessao.py` e `echo`: sem `hide_parameters`, o erro do
   banco mostra os valores.
 
-O que ela não vê: a mensagem que o próprio código monta ao levantar um erro
-(`raise X(f"... {valor}")`), porque a árvore não diz se `valor` é nome de campo ou texto de cliente,
-e a exceção que ninguém captura, que o Python imprime ao encerrar o processo. A primeira é da
-revisão; a segunda, de quem monta o processo (C0.9). Ela protege contra esquecimento, não contra
-quem quer burlar: escrita direta no descritor 2 e exceção escondida numa lista passam.
+O que ela não vê, e quem cuida:
+
+- a mensagem que o próprio código monta (`raise X(f"... {valor}")`, `assert x, texto`), porque a
+  árvore não diz se `valor` é nome de campo ou texto de cliente: revisão;
+- texto gravado em arquivo: revisão;
+- a exceção que ninguém captura e o log das bibliotecas. O Python, o asyncio e o servidor web
+  escrevem a mensagem no stderr com o processo vivo: thread que levanta, tarefa esquecida e rota que
+  levanta. É de quem monta o processo (C0.9), que libera aqui só o arquivo onde instalar isso.
+
+Ela protege contra esquecimento, não contra quem quer burlar.
 """
 
 from __future__ import annotations
 
 import ast
+import builtins
+import re
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
@@ -35,8 +45,8 @@ RAIZ = Path(__file__).resolve().parents[1]
 
 PASTAS = ("contracts", "core", "bootstrap", "controle", "connectors", "packs", "learning")
 LIBERADAS = {"cli"}
-# O módulo que registra, e os dois kits que só os testes importam (contrato no pyproject.toml).
-FORA_DA_TRAVA = ("core/observabilidade/", "contracts/fakes/", "connectors/_testing/")
+# Os dois kits que só os testes importam (contratos `protected` no pyproject.toml).
+FORA_DA_TRAVA = ("contracts/fakes/", "connectors/_testing/")
 
 MODULOS_DE_SAIDA = frozenset(
     {
@@ -45,6 +55,7 @@ MODULOS_DE_SAIDA = frozenset(
         "logging",
         "loguru",
         "pdb",
+        "pprint",
         "rich",
         "sentry_sdk",
         "structlog",
@@ -53,7 +64,13 @@ MODULOS_DE_SAIDA = frozenset(
         "warnings",
     }
 )
+# Loggers prontos de biblioteca; os demais caem na chamada do método.
+LOGGERS_DE_BIBLIOTECA = frozenset({"aiohttp.log", "asyncio.log"})
+METODOS_DE_LOG = frozenset({"critical", "debug", "error", "exception", "info", "warning"})
 MONTAGEM_DO_TRACE = "bootstrap/observabilidade.py"
+# No core, só o módulo de observabilidade; no conector, a API direto (ADR-85). O que o span leva
+# passa de novo pela lista de permissão antes de sair (`ProcessadorSaneador`).
+USAM_A_API_DO_TRACE = (MONTAGEM_DO_TRACE, "core/observabilidade/", "connectors/")
 SAIDAS_DO_PROCESSO = frozenset(
     {
         "breakpoint",
@@ -79,11 +96,21 @@ CRIAM_MOTOR = frozenset(
     {"create_async_engine", "create_engine", "create_mock_engine", "engine_from_config"}
 )
 DONO_DO_MOTOR = "core/base/infra/sessao.py"
-VIRAM_TEXTO = frozenset({"ascii", "format", "repr", "str"})
+VIRAM_TEXTO = frozenset({"SystemExit", "ascii", "exit", "format", "repr", "str"})
 # O que se pode ler de uma exceção: código de vocabulário fechado, número ou booleano. Nunca `args`,
 # `msg`, `orig`, `doc`, `params` nem `errors()` com a entrada.
 ATRIBUTOS_LIBERADOS = frozenset(
-    {"campo", "close", "code", "codigo", "definitiva", "definitivo", "status"}
+    {
+        "campo",
+        "close",
+        "code",
+        "codigo",
+        "definitiva",
+        "definitivo",
+        "errno",
+        "sqlstate",
+        "status",
+    }
 )
 
 Achado = tuple[int, str]
@@ -147,23 +174,33 @@ def nomes_citados(no: ast.AST, nomes: dict[str, str]) -> list[tuple[int, str]]:
     return []
 
 
+def usa_o_sdk(nome: str) -> bool:
+    return nome.startswith(("opentelemetry.sdk", "opentelemetry.exporter"))
+
+
 def saidas_proibidas(arvore: ast.AST, relativo: str) -> Iterator[Achado]:
     nomes = apelidos(arvore)
     for no in ast.walk(arvore):
         for modulo in modulos_importados(no, nomes):
             pacote = modulo.split(".")[0]
-            if pacote in MODULOS_DE_SAIDA:
-                yield no.lineno, f"importa {pacote}"  # type: ignore[attr-defined]
-            if pacote == "opentelemetry" and relativo != MONTAGEM_DO_TRACE:
+            if pacote in MODULOS_DE_SAIDA or modulo in LOGGERS_DE_BIBLIOTECA:
+                yield no.lineno, f"importa {modulo}"  # type: ignore[attr-defined]
+            if pacote == "opentelemetry" and not relativo.startswith(USAM_A_API_DO_TRACE):
                 yield no.lineno, "usa o OpenTelemetry direto"  # type: ignore[attr-defined]
+            if usa_o_sdk(modulo) and relativo != MONTAGEM_DO_TRACE:
+                yield no.lineno, f"importa {modulo}"  # type: ignore[attr-defined]
         for linha, nome in nomes_citados(no, nomes):
             if nome in SAIDAS_DO_PROCESSO:
+                yield linha, f"usa {nome}"
+            if usa_o_sdk(nome) and relativo != MONTAGEM_DO_TRACE:
                 yield linha, f"usa {nome}"
             partes = nome.split(".")
             cria_motor = partes[0] == "sqlalchemy" and partes[-1] in CRIAM_MOTOR
             if cria_motor and relativo != DONO_DO_MOTOR:
                 yield linha, f"cria o motor do banco fora de {DONO_DO_MOTOR}"
         if isinstance(no, ast.Call):
+            if isinstance(no.func, ast.Attribute) and no.func.attr in METODOS_DE_LOG:
+                yield no.lineno, f"chama .{no.func.attr}()"
             for argumento in no.keywords:
                 desligado = isinstance(argumento.value, ast.Constant) and not argumento.value.value
                 if argumento.arg in {"echo", "echo_pool"} and not desligado:
@@ -174,32 +211,111 @@ def saidas_proibidas(arvore: ast.AST, relativo: str) -> Iterator[Achado]:
 
 def vira_texto(funcao: ast.expr) -> bool:
     if isinstance(funcao, ast.Attribute):
-        return funcao.attr == "format"
+        return funcao.attr in {"exit", "format"}
     return isinstance(funcao, ast.Name) and funcao.id in VIRAM_TEXTO
 
 
-def tipo_de_excecao(anotacao: ast.expr | None) -> bool:
-    """`Exception`, `BaseException` ou nome que termina em `Error`, sozinho ou numa união."""
-    return anotacao is not None and any(
-        nome.endswith(("Exception", "Error"))
-        for no in ast.walk(anotacao)
-        for nome in [getattr(no, "id", None) or getattr(no, "attr", None) or ""]
+def nomes_na_expressao(expressao: ast.expr | None) -> set[str]:
+    if expressao is None:
+        return set()
+    nomes: set[str] = set()
+    for no in ast.walk(expressao):
+        if isinstance(no, ast.Name):
+            nomes.add(no.id)
+        elif isinstance(no, ast.Attribute):
+            nomes.add(no.attr)
+        elif isinstance(no, ast.Constant) and isinstance(no.value, str):
+            nomes.update(re.findall(r"\w+", no.value))
+    return nomes
+
+
+def excecoes_conhecidas(arvores: list[ast.Module]) -> set[str]:
+    """As embutidas e as que o projeto declara, por herança: aqui o nome delas é em português."""
+    bases = {
+        no.name: {nome for base in no.bases for nome in nomes_na_expressao(base)}
+        for arvore in arvores
+        for no in ast.walk(arvore)
+        if isinstance(no, ast.ClassDef)
+    }
+    excecoes = {
+        nome
+        for nome, valor in vars(builtins).items()
+        if isinstance(valor, type) and issubclass(valor, BaseException)
+    }
+    while novas := {
+        nome
+        for nome, de in bases.items()
+        if nome not in excecoes and any(tem_nome_de_excecao(b, excecoes) for b in de)
+    }:
+        excecoes |= novas
+    return excecoes
+
+
+def tem_nome_de_excecao(nome: str, excecoes: set[str]) -> bool:
+    return nome in excecoes or nome.endswith(("Exception", "Error"))
+
+
+def tipo_de_excecao(expressao: ast.expr | None, excecoes: set[str]) -> bool:
+    return any(tem_nome_de_excecao(nome, excecoes) for nome in nomes_na_expressao(expressao))
+
+
+def reconhecidas(teste: ast.expr, excecoes: set[str]) -> list[str]:
+    """Os nomes que `isinstance(nome, <exceção>)` prova serem exceção, sozinho ou num `and`."""
+    termos = (
+        teste.values if isinstance(teste, ast.BoolOp) and isinstance(teste.op, ast.And) else [teste]
     )
+    return [
+        termo.args[0].id
+        for termo in termos
+        if isinstance(termo, ast.Call)
+        and isinstance(termo.func, ast.Name)
+        and termo.func.id == "isinstance"
+        and len(termo.args) == 2
+        and isinstance(termo.args[0], ast.Name)
+        and tipo_de_excecao(termo.args[1], excecoes)
+    ]
 
 
-def excecoes_no_escopo(arvore: ast.AST) -> Iterator[tuple[str, list[ast.stmt]]]:
-    """Cada exceção que o código tem na mão: o nome dela e os comandos em que vale."""
+def excecoes_no_escopo(
+    arvore: ast.AST, excecoes: set[str]
+) -> Iterator[tuple[str, Sequence[ast.AST]]]:
+    """Cada exceção que o código tem na mão: o nome dela e o trecho em que vale."""
     for no in ast.walk(arvore):
         if isinstance(no, ast.ExceptHandler) and no.name:
             yield no.name, no.body
         elif isinstance(no, ast.FunctionDef | ast.AsyncFunctionDef):
             for parametro in (*no.args.posonlyargs, *no.args.args, *no.args.kwonlyargs):
-                if tipo_de_excecao(parametro.annotation):
+                if tipo_de_excecao(parametro.annotation, excecoes):
                     yield parametro.arg, no.body
+        elif isinstance(no, ast.match_case):
+            for padrao in ast.walk(no.pattern):
+                if (
+                    isinstance(padrao, ast.MatchAs)
+                    and padrao.name
+                    and isinstance(padrao.pattern, ast.MatchClass)
+                    and tipo_de_excecao(padrao.pattern.cls, excecoes)
+                ):
+                    yield padrao.name, no.body
+        elif isinstance(no, ast.If):
+            for nome in reconhecidas(no.test, excecoes):
+                yield nome, no.body
+        elif isinstance(no, ast.IfExp):
+            for nome in reconhecidas(no.test, excecoes):
+                yield nome, [no.body]
+        elif isinstance(no, ast.ListComp | ast.SetComp | ast.GeneratorExp | ast.DictComp):
+            itens = [no.key, no.value] if isinstance(no, ast.DictComp) else [no.elt]
+            for gerador in no.generators:
+                for teste in gerador.ifs:
+                    for nome in reconhecidas(teste, excecoes):
+                        yield nome, itens
 
 
 def erros_sem_a_entrada(no: ast.AST) -> bool:
-    """`erro.errors(include_input=False)`, a forma do Pydantic que não devolve o valor recebido."""
+    """`erro.errors(include_input=False)`, a forma do Pydantic que não devolve a entrada.
+
+    Ainda traz nome de campo extra, chave de `dict` e tag de união, que vêm de fora: quem lê `loc`
+    filtra por lista fechada, como `contracts.interpretacao` faz.
+    """
     return isinstance(no, ast.Call) and any(
         argumento.arg == "include_input"
         and isinstance(argumento.value, ast.Constant)
@@ -208,7 +324,7 @@ def erros_sem_a_entrada(no: ast.AST) -> bool:
     )
 
 
-def usos_da_excecao(erro: str, corpo: list[ast.stmt]) -> Iterator[Achado]:
+def usos_da_excecao(erro: str, corpo: Sequence[ast.AST]) -> Iterator[Achado]:
     def e_o_erro(no: ast.AST) -> bool:
         return isinstance(no, ast.Name) and no.id == erro
 
@@ -222,7 +338,11 @@ def usos_da_excecao(erro: str, corpo: list[ast.stmt]) -> Iterator[Achado]:
             if no.attr not in ATRIBUTOS_LIBERADOS and not sem_a_entrada:
                 yield no.lineno, f"lê {no.attr} da exceção"
         elif isinstance(no, ast.BinOp) and isinstance(no.op, ast.Mod):
-            valores = no.right.elts if isinstance(no.right, ast.Tuple) else [no.right]
+            valores: list[ast.expr] = [no.right]
+            if isinstance(no.right, ast.Tuple):
+                valores = no.right.elts
+            elif isinstance(no.right, ast.Dict):
+                valores = no.right.values
             if any(e_o_erro(valor) for valor in valores):
                 yield no.lineno, "formata a exceção com %"
         elif isinstance(no, ast.Raise) and isinstance(no.exc, ast.Call):
@@ -243,9 +363,9 @@ def usos_da_excecao(erro: str, corpo: list[ast.stmt]) -> Iterator[Achado]:
                     yield no.lineno, f"lê {atributo} da exceção"
 
 
-def excecao_como_texto(arvore: ast.AST) -> Iterator[Achado]:
+def excecao_como_texto(arvore: ast.AST, excecoes: set[str]) -> Iterator[Achado]:
     """O conteúdo de uma exceção virando texto. O tipo e os atributos liberados podem sair."""
-    for erro, corpo in excecoes_no_escopo(arvore):
+    for erro, corpo in excecoes_no_escopo(arvore, excecoes):
         yield from usos_da_excecao(erro, corpo)
 
 
@@ -261,11 +381,17 @@ def fontes(raiz: Path) -> list[Path]:
 
 
 def texto_que_pode_sair(raiz: Path) -> list[str]:
+    arvores = {
+        arquivo.relative_to(raiz).as_posix(): ast.parse(arquivo.read_text(encoding="utf-8"))
+        for arquivo in fontes(raiz)
+    }
+    excecoes = excecoes_conhecidas(list(arvores.values()))
     achados: set[tuple[str, int, str]] = set()
-    for arquivo in fontes(raiz):
-        relativo = arquivo.relative_to(raiz).as_posix()
-        arvore = ast.parse(arquivo.read_text(encoding="utf-8"), filename=relativo)
-        for linha, motivo in (*saidas_proibidas(arvore, relativo), *excecao_como_texto(arvore)):
+    for relativo, arvore in arvores.items():
+        for linha, motivo in (
+            *saidas_proibidas(arvore, relativo),
+            *excecao_como_texto(arvore, excecoes),
+        ):
             achados.add((relativo, linha, motivo))
     return [f"{relativo}:{linha}: {motivo}" for relativo, linha, motivo in sorted(achados)]
 
@@ -273,8 +399,9 @@ def texto_que_pode_sair(raiz: Path) -> list[str]:
 def test_texto_livre_nao_sai_por_log_trace_nem_erro() -> None:
     achados = texto_que_pode_sair(RAIZ)
     assert not achados, (
-        "Caminho por onde texto livre pode sair (ADR-112). Registre o id por "
-        "core.observabilidade.api.iniciar_span:\n" + "\n".join(achados)
+        "Caminho por onde texto livre pode sair (ADR-112). Registre o id num span: no core, por "
+        "core.observabilidade.api.iniciar_span; no conector, pela API do OpenTelemetry:\n"
+        + "\n".join(achados)
     )
 
 
@@ -290,6 +417,13 @@ CAPTURA = "def f():\n    try:\n        g()\n    except ValueError as erro:\n    
 REPROVA = {
     "print": "def f(texto):\n    print(texto)\n",
     "print com outro nome": "mostrar = print\n",
+    "pprint": "from pprint import pprint\n\npprint({})\n",
+    "logger da biblioteca web": "def f(pedido, texto):\n    pedido.app.logger.warning(texto)\n",
+    "logger pronto importado": "from aiohttp.log import server_logger\n",
+    "logger do asyncio": "from asyncio.log import logger\n",
+    "logger recebido": "def f(registro, texto):\n    registro.info('corpo %s', texto)\n",
+    "exceção da tarefa": "def f(tarefa):\n    return f'falhou: {tarefa.exception()}'\n",
+    "SDK do OpenTelemetry": "from opentelemetry import sdk\n",
     "print de builtins": "from builtins import print as mostrar\n\nmostrar('x')\n",
     "breakpoint": "def f(texto):\n    breakpoint()\n",
     "logging": "import logging\n",
@@ -320,6 +454,11 @@ REPROVA = {
     "format da exceção": CAPTURA.format("return 'falhou: {}'.format(erro)"),
     "porcento com a exceção": CAPTURA.format("return 'falhou: %s' % erro"),
     "porcento com tupla": CAPTURA.format("return '%s: %s' % ('x', erro)"),
+    "porcento com dicionário": CAPTURA.format("return '%(e)s' % {'e': erro}"),
+    "exceção em match": (
+        "def f(saida: object) -> str:\n    match saida:\n"
+        "        case ValueError() as erro:\n            return str(erro)\n    return ''\n"
+    ),
     "args da exceção": CAPTURA.format("return erro.args[0]"),
     "documento do JSON": CAPTURA.format("return erro.doc"),
     "mensagem do JSON": CAPTURA.format("return erro.msg"),
@@ -332,6 +471,23 @@ REPROVA = {
         "from pydantic import ValidationError\n\n\n"
         "def f(*, e: ValidationError | None) -> str:\n    return f'{e}'\n"
     ),
+    "exceção do projeto recebida": (
+        "class Recusa(Exception): ...\n\n\nclass RecusaFinal(Recusa): ...\n\n\n"
+        "def f(recusa: RecusaFinal) -> str:\n    return str(recusa)\n"
+    ),
+    "anotação entre aspas": "def f(erro: 'ValueError') -> str:\n    return str(erro)\n",
+    "resultado de gather": (
+        "def f(r: object) -> str | None:\n"
+        "    if isinstance(r, Exception):\n        return str(r)\n    return None\n"
+    ),
+    "resultado de gather em lista": (
+        "def f(rs: list[object]) -> list[str]:\n"
+        "    return [repr(r) for r in rs if isinstance(r, Exception)]\n"
+    ),
+    "condicional com isinstance": (
+        "def f(r: object) -> str:\n    return str(r) if isinstance(r, OSError) else ''\n"
+    ),
+    "encerra com a exceção": "import sys\n\n\n" + CAPTURA.format("sys.exit(erro)"),
     "nota na exceção": CAPTURA.format("erro.add_note('x')"),
     "exceção como mensagem de outra": CAPTURA.format("raise RuntimeError(erro) from None"),
     "exceção dentro de laço": CAPTURA.format("return [str(erro) for _ in range(1)]"),
@@ -344,6 +500,11 @@ ACEITA = {
     "código da exceção": CAPTURA.format("return erro.codigo"),
     "código por getattr": CAPTURA.format("return getattr(erro, 'codigo', None)"),
     "erros do Pydantic sem a entrada": CAPTURA.format("return erro.errors(include_input=False)"),
+    "isinstance de outro tipo": (
+        "def f(r: object) -> str:\n    return str(r) if isinstance(r, int) else ''\n"
+    ),
+    "número do erro do sistema": CAPTURA.format("return erro.errno"),
+    "atributo com nome de log": "def f(conexao):\n    return conexao.info\n",
     "tipo da exceção recebida": "def f(erro: Exception) -> str:\n    return type(erro).__name__\n",
     "encadeia sem mensagem": CAPTURA.format("raise RuntimeError('falhou') from erro"),
     "passa a exceção adiante": CAPTURA.format("return classificar(erro)"),
@@ -387,7 +548,7 @@ def test_trava_aceita(tmp_path: Path, nome: str) -> None:
         ("contracts/canal.py", True),
         ("packs/exemplo/regras.py", True),
         ("learning/eventos.py", True),
-        ("core/observabilidade/api.py", False),
+        ("core/observabilidade/api.py", True),
         ("contracts/fakes/canal.py", False),
         ("connectors/_testing/contract.py", False),
         ("core/kernel/tests/test_turno.py", False),
@@ -404,7 +565,12 @@ def test_onde_a_trava_vale(tmp_path: Path, caminho: str, reprova: bool) -> None:
     ("caminho", "codigo", "reprova"),
     [
         (MONTAGEM_DO_TRACE, REPROVA["OpenTelemetry direto"], False),
+        ("core/observabilidade/api.py", REPROVA["OpenTelemetry direto"], False),
+        ("connectors/chatwoot/client.py", REPROVA["OpenTelemetry direto"], False),
         ("bootstrap/outro.py", REPROVA["OpenTelemetry direto"], True),
+        (MONTAGEM_DO_TRACE, "from opentelemetry.sdk.trace import TracerProvider\n", False),
+        ("connectors/chatwoot/client.py", REPROVA["SDK do OpenTelemetry"], True),
+        ("connectors/chatwoot/client.py", "import opentelemetry.sdk.trace\n", True),
         (MONTAGEM_DO_TRACE, REPROVA["print"], True),
         (DONO_DO_MOTOR, REPROVA["motor sem hide_parameters"], False),
         ("core/base/infra/migracoes.py", REPROVA["motor sem hide_parameters"], True),
