@@ -26,6 +26,7 @@ aceite:
   - Cliente que escreve sem parar não deixa a conversa em laço; depois do limite de refazer, gera alerta
   - Queda entre encerrar a velha e registrar a nova não perde a mensagem do cliente
   - Aviso transacional não passa pela conferência (ADR-58)
+  - Os três códigos de recusa de conversa (inexistente, de outro contato e que mudou) chegam distintos à operação
   - Canal que não declara a conferência continua funcionando como hoje
 comandos:
   - pytest core/envio core/conversas core/efeitos -q
