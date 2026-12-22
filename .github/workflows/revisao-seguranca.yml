@@ -1,10 +1,15 @@
 name: revisao-seguranca
 
-# Só leitura, sem segredos: usa o GITHUB_TOKEN de leitura para listar os comentários do PR.
-# Depois de comentar `revisao-seguranca: aprovado @ <sha>`, rode o job de novo ("Re-run jobs").
+# Sem segredos: usa o GITHUB_TOKEN para listar os comentários do PR.
+# O estado vale pela última linha `revisao-seguranca: aprovado @ <sha>` ou
+# `revisao-seguranca: bloqueado @ <sha>` (issue #183). Comentário que cita `revisao-seguranca`
+# (criado, editado ou apagado), de OWNER, MEMBER ou COLLABORATOR, reexecuta o check do head do PR;
+# o verde não fica velho. Editar um comentário para tirar a linha de estado também reexecuta.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
+  issue_comment:
+    types: [created, edited, deleted]
 
 permissions:
   contents: read
@@ -12,6 +17,7 @@ permissions:
 
 jobs:
   aprovacao-presa-ao-commit:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,3 +43,47 @@ jobs:
           --head ${{ github.event.pull_request.head.sha }}
           --rotulos "$ROTULOS"
           --comentarios comentarios.jsonl
+
+  # Roda com o código da main (issue_comment não usa o código do PR). Só reexecuta o check já
+  # existente do head; não lê nem executa nada do PR.
+  reexecuta-ao-comentar:
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+      (contains(github.event.comment.body, 'revisao-seguranca') ||
+       contains(github.event.changes.body.from, 'revisao-seguranca'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Reexecuta o check do head do PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+        run: |
+          head=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)
+          run=$(gh run list --repo "$REPO" --workflow revisao-seguranca.yml \
+            --event pull_request --commit "$head" --limit 1 --json databaseId \
+            --jq '.[0].databaseId // empty')
+          if [ -z "$run" ]; then
+            echo "Nenhum check do head $head para reexecutar."
+            exit 0
+          fi
+          # Se o check do head ainda roda, ele pode ter listado os comentários antes deste: espera
+          # terminar e reexecuta. Falha visível (job vermelho) se não conseguir reexecutar.
+          estado=$(gh run view "$run" --repo "$REPO" --json status --jq .status)
+          if [ "$estado" != "completed" ]; then
+            gh run watch "$run" --repo "$REPO" > /dev/null || true
+          fi
+          for tentativa in 1 2 3 4 5; do
+            if gh run rerun "$run" --repo "$REPO"; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::não consegui reexecutar o check $run do head $head; rode 'Re-run jobs'."
+          exit 1
