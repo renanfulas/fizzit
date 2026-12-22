@@ -81,6 +81,9 @@ class ChatwootSimulado:
             "id": len(self.mensagens) + 1,
             "source_id": corpo.get("source_id"),
             "content_attributes": corpo.get("content_attributes") or {},
+            "message_type": 1 if corpo.get("message_type", "outgoing") == "outgoing" else 0,
+            "private": corpo.get("private", False),
+            "status": "sent",
         }
         self.mensagens.append(mensagem)
         if self.entrega_so_na_leitura is None:
@@ -276,3 +279,30 @@ def test_leitura_inteira_tem_prazo_e_vence_como_indeterminado(
     chatwoot.demora = 2.0
     assert ler(transporte, envio) == ResultadoDaReconciliacao.indeterminado()
     assert chatwoot.prazos == [5.0, 3.0, 1.0]
+
+
+@pytest.mark.parametrize(
+    ("campo", "valor"),
+    [
+        ("status", "failed"),
+        ("status", None),
+        ("private", True),
+        ("private", None),
+        ("message_type", 0),
+        ("message_type", None),
+    ],
+)
+def test_registro_que_nao_chegou_ao_cliente_nao_e_efetivado(
+    chatwoot: ChatwootSimulado,
+    transporte: TransporteChatwoot,
+    envio: Envio,
+    campo: str,
+    valor: object,
+) -> None:
+    """A mensagem e o marcador ficam no Chatwoot, mas isso não prova que o cliente recebeu."""
+    chatwoot.tempo_esgotado_depois_de_entregar = True
+    with pytest.raises(ResultadoDesconhecido):
+        transporte.enviar(envio)
+    assert ler(transporte, envio).situacao is SituacaoDoEnvio.EFETIVADO
+    chatwoot.mensagens[0][campo] = valor
+    assert ler(transporte, envio) == ResultadoDaReconciliacao.indeterminado()

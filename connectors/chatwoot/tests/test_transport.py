@@ -41,7 +41,14 @@ def mensagem(message_id: Any, marcador: Any = None) -> dict[str, Any]:
     O marcador fica em ``content_attributes``; o ``source_id`` é do provedor, com o id do canal.
     """
     atributos = {} if marcador is None else {CAMPO_DO_MARCADOR: marcador}
-    return {"id": message_id, "source_id": "wamid.ficticio-0001", "content_attributes": atributos}
+    return {
+        "id": message_id,
+        "source_id": "wamid.ficticio-0001",
+        "content_attributes": atributos,
+        "message_type": 1,
+        "private": False,
+        "status": "sent",
+    }
 
 
 def marcador_de(connector: TransporteChatwoot, origem: Envio | ConsultaDeReconciliacao) -> str:
@@ -83,9 +90,12 @@ class ClientFake:
         self.post_iniciado = threading.Event()
         self.liberar_post = threading.Event()
         self.liberar_post.set()
+        self.liberar_conversa = threading.Event()
+        self.liberar_conversa.set()
 
     def obter_conversa(self, conversation_id: str, *, prazo: float | None = None) -> dict[str, Any]:
         self.conversation_reads += 1
+        assert self.liberar_conversa.wait(timeout=5)
         if self.conversa_error is not None:
             error = self.conversa_error
             self.conversa_error = None
@@ -750,3 +760,70 @@ def test_impressao_do_envio_depende_do_segredo() -> None:
 def test_tempo_limite_invalido_e_recusado(limite: float) -> None:
     with pytest.raises(ValueError, match="tempo-limite"):
         transporte(tempo_limite_do_envio=limite)
+
+
+def esperar_usos(connector: TransporteChatwoot, usos: int) -> None:
+    """Espera ``usos`` chamadas da chave padrão estarem dentro de ``enviar``."""
+    limite = time.monotonic() + 2
+    while (vez := connector._locks_idempotencia.get("outbox-0001")) is None or vez.usos < usos:
+        assert time.monotonic() < limite
+        time.sleep(0.001)
+
+
+@pytest.mark.parametrize("conferencia_falha", [False, True], ids=["conferiria", "falharia"])
+def test_quem_espera_a_mesma_chave_herda_o_resultado_desconhecido(conferencia_falha: bool) -> None:
+    """A primeira pode ter enviado: a segunda não faz outro POST nem diz que nada saiu."""
+    connector, client = transporte()
+    client.liberar_post.clear()
+    client.post_error = ErroChatwoot(None)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        primeira = pool.submit(connector.enviar, envio())
+        try:
+            assert client.post_iniciado.wait(timeout=5)
+            segunda = pool.submit(connector.enviar, envio())
+            esperar_usos(connector, 2)
+            if conferencia_falha:
+                client.conversa_error = ErroChatwoot(503)
+        finally:
+            client.liberar_post.set()
+        for chamada in (primeira, segunda):
+            with pytest.raises(ResultadoDesconhecido):
+                chamada.result()
+    assert len(client.posts) == 1
+    assert connector._locks_idempotencia == {}
+    client.conversa_error = None
+    assert connector.enviar(envio()).id_externo == "17"  # sozinha, depois da leitura, é tentada
+
+
+@pytest.mark.parametrize("falta", ["inbox", "contato"])
+def test_id_que_nao_bate_prova_conversa_trocada_sem_o_outro(falta: str) -> None:
+    connector, client = transporte()
+    if falta == "inbox":
+        client.conversa.update(inbox_id=None, meta={"sender": {"id": "contato-ficticio-0002"}})
+    else:
+        client.conversa.update(inbox_id="inbox-02", meta={"sender": {}})
+    with pytest.raises(RecusadoPeloProvedor) as error:
+        connector.enviar(envio())
+    assert error.value.codigo == CODIGO_CONVERSA_DE_OUTRO_CONTATO
+    assert error.value.definitivo
+
+
+def test_quem_espera_a_mesma_chave_tenta_depois_de_uma_recusa() -> None:
+    """A primeira foi recusada antes do POST: nada saiu, e a segunda segue normal."""
+    connector, client = transporte()
+    client.liberar_conversa.clear()
+    client.conversa_error = ErroChatwoot(503)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        primeira = pool.submit(connector.enviar, envio())
+        try:
+            esperar_usos(connector, 1)
+            segunda = pool.submit(connector.enviar, envio())
+            esperar_usos(connector, 2)
+        finally:
+            client.liberar_conversa.set()
+        resultados = [chamada.exception() or chamada.result() for chamada in (primeira, segunda)]
+    assert sorted(type(resultado).__name__ for resultado in resultados) == [
+        "Recibo",
+        "RecusadoPeloProvedor",
+    ]
+    assert len(client.posts) == 1
