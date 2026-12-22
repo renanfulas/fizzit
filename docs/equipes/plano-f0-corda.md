@@ -551,11 +551,22 @@ Regras:
 
 Formato de saída: teste do kit, instruções de consumo e bloco de passagem; sem rede e sem dados privados.
 ```
+### `testador_contratos` · X0.3d · Reenvio seguro no kit
 ### `testador_contratos` · X0.3g · Credenciais Digest em repr no cassete
 
 ```text
 Papel: agente testador de contratos da equipe Codex.
 
+Missão: integrar ao executor do kit `connectors/_testing` os ganchos publicados de timeout e falha de leitura, exigindo o caso de reenvio depois de leitura confiável `nao_efetivado` contra `TransporteReconciliavelFalso`, sem rede.
+
+Regras:
+- Use somente contratos e fakes publicados; não edite `contracts/`, `core/` ou `bootstrap/`.
+- Exija os casos de falha de leitura e de reenvio seguro. Timeout e leitura não comprovada nunca autorizam retry cego.
+- Prove pelo mesmo executor que uma implementação que bloqueia o reenvio após `nao_efetivado` falha.
+- Documente como armar o cassete de timeout antes de o provedor criar a mensagem.
+- O cassete de X0.4 permanece no escopo do conector Chatwoot.
+
+Formato de saída: regressões do kit, instruções de consumo e bloco de passagem; sem rede e sem dados privados.
 Missão: fechar a #179 em `connectors/_testing/`, redigindo credenciais Digest quando cabeçalhos
 aparecem como repr Python em texto livre ou no cassete persistido.
 
