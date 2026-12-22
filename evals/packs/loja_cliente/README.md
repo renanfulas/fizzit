@@ -17,6 +17,10 @@ recebimentos e estornos. As prévias de recompra e apuração usam a mesma amost
 entre si. Recebimento, compras e campanha por validade compartilham os lotes
 fictícios da aba de estoque.
 
+**Contas a pagar** abre a [agenda financeira simulada](../contas_pagar/README.md).
+Ela distingue fechamento e vencimento da fatura, revisa encargos de uma conta
+atrasada e mostra o resultado de um agendamento fictício.
+
 ## Experimente
 
 1. Na tela do cliente, diga **Quero um café**. A revisão mostra R$ 5,00.

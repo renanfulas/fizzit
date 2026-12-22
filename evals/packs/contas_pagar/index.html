@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contas a pagar · Fizzit</title>
+  <link rel="stylesheet" href="/roteiro.css">
+  <link rel="stylesheet" href="contas.css">
+  <script defer src="contas.js"></script>
+  <script defer src="contas-tela.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <p class="marca">Fizzit · Ensaio local</p>
+    <h1>Contas a pagar</h1>
+    <p>Agenda simulada em 21/12/2026. Use os fornecedores e documentos de exemplo.</p>
+  </header>
+  <nav id="voltar-ensaio"><a href="/ensaio">Início do ensaio</a></nav>
+  <div class="grade contas-grade">
+    <section class="cartao" aria-labelledby="titulo-agenda">
+      <h2 id="titulo-agenda">Vencimentos</h2>
+      <p id="alertas-contas" class="contas-nota"></p>
+      <div id="lista-contas"></div>
+    </section>
+    <div>
+      <section class="cartao" aria-labelledby="titulo-registrar">
+        <h2 id="titulo-registrar">Registrar conta</h2>
+        <form id="registrar-conta">
+          <label>Fornecedor<select id="fornecedor" required></select></label>
+          <label>Referência do documento
+            <input id="documento" required maxlength="24" placeholder="FAT-COPA">
+          </label>
+          <div class="contas-campos">
+            <label>Valor informado em reais<input id="valor" required inputmode="decimal" maxlength="8"></label>
+            <label>Vencimento<input id="vencimento" type="date" required></label>
+          </div>
+          <div class="contas-acoes">
+            <button class="principal" type="submit">Registrar na agenda</button>
+            <button type="button" id="conta-exemplo">Usar exemplo</button>
+          </div>
+        </form>
+      </section>
+      <section class="cartao contas-revisao" id="revisao-conta" aria-labelledby="titulo-revisao" hidden>
+        <h2 id="titulo-revisao">Revisão da conta</h2>
+        <p id="empresa-revisao"></p>
+        <dl id="valores-revisao"></dl>
+        <p id="destino-revisao"></p>
+        <button type="button" class="principal" id="aprovar-conta">Aprovar agendamento simulado</button>
+        <div id="ajuste-revisao"></div>
+      </section>
+      <p id="status-contas" class="contas-status" role="status"></p>
+    </div>
+  </div>
+  <footer>O ensaio registra a aprovação e o retorno de uma fonte fictícia nesta aba.</footer>
+</main>
+</body>
+</html>

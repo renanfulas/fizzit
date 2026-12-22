@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from datetime import date
 from html import escape
+from pathlib import Path
 
 from evals.packs.campanha_recompra import tela as campanhas
 from evals.packs.campanha_recompra.amostra_resultado import exemplo_resultado
@@ -99,6 +100,7 @@ def _roteiro(cliente: str, *, voz: bool) -> str:
     <section class="cartao">
       <h2>Resumo da loja</h2>
       <div class="links">
+        <a href="/contas-pagar">Contas a pagar</a>
         <a href="/semana-do-ensaio">Pedidos desta semana no ensaio</a>
         <a href="/resumo-semanal">Resumo de vendas conciliadas · Amostra</a>
       </div>
@@ -140,6 +142,7 @@ def _semana(resumo: SemanaFila) -> str:
 def paginas(cliente: str, semana: Callable[[], SemanaFila], *, voz: bool) -> dict[str, PaginaLocal]:
     escolhas = exemplo()
     resumo = montar(LOJA, VENDAS, ESTORNOS, inicio=INICIO, agora=AGORA, mostrar_valores=True)
+    contas = Path(__file__).parent.parent / "contas_pagar"
     return {
         "/ensaio": ("text/html", _roteiro(cliente, voz=voz)),
         "/roteiro.css": ("text/css", ESTILO),
@@ -152,4 +155,8 @@ def paginas(cliente: str, semana: Callable[[], SemanaFila], *, voz: bool) -> dic
             "text/html", campanhas.pagina_resultado(*exemplo_resultado(escolhas[0]), servida=True),
         ),
         "/resultado-campanha.css": ("text/css", campanhas.ESTILO_RESULTADO),
+        "/contas-pagar": ("text/html", (contas / "index.html").read_text(encoding="utf-8")),
+        "/contas.css": ("text/css", (contas / "contas.css").read_text(encoding="utf-8")),
+        "/contas.js": ("text/javascript", (contas / "contas.js").read_text(encoding="utf-8")),
+        "/contas-tela.js": ("text/javascript", (contas / "tela.js").read_text(encoding="utf-8")),
     }

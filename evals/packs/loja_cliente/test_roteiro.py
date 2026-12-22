@@ -33,15 +33,19 @@ def test_portal_lista_paginas_com_estilos_e_reserva_rotas_para_a_equipe() -> Non
             ("/resumo-semanal", "/resumo-semanal.css", "Líquido após estornos"),
             ("/campanha-recompra", "/campanha-recompra.css", "Cliente se descadastra"),
             ("/resultado-campanha", "/resultado-campanha.css", "Estornos pendentes"),
+            ("/contas-pagar", "/contas.css", "Vencimentos"),
         )
         for rota, estilo, trecho in rotas:
             assert f'href="{rota}"' in inicio
             pagina = _ler(urls.gerente, rota)
             assert trecho in pagina
-            assert f'href="{estilo}"' in pagina and "<style>" not in pagina
+            assert any(f'href="{href}"' in pagina for href in (estilo, estilo.lstrip("/")))
+            assert "<style>" not in pagina
             assert _ler(urls.gerente, estilo, tipo="text/css").strip()
             _ler(urls.cliente, rota, codigo=404, tipo="application/json")
         _ler(urls.cliente, "/ensaio", codigo=404, tipo="application/json")
+        assert "ContasPagar" in _ler(urls.gerente, "/contas.js", tipo="text/javascript")
+        _ler(urls.cliente, "/contas.js", codigo=404, tipo="application/json")
         assert "Campanha por validade" in _ler(urls.gerente, "/lotes")
 
 
