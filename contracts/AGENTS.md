@@ -70,3 +70,23 @@ mudanças; não edita.
   `conversa-inexistente` (inclui a invisível à conta) e `conversa-de-outro-contato` (visível,
   de outro contato ou inbox; alerta próprio). Cache: negativa pode; positiva só por minutos,
   esvaziado ao reiniciar e depois de restore do Chatwoot.
+
+## Leitura de conversas e conferência antes do envio (`contracts.leitura`, ADR-110)
+
+- O conector implementa `LeitorDeConversas` (só consulta) e roda os casos de
+  `contracts.fakes.leitura`, uma vez por tipo de falha; o docstring de `CenarioDeLeitura` diz o
+  que o provedor de teste precisa ter.
+- Erro, página truncada ou acima do limite é `FalhaDeLeitura`, nunca página vazia nem mais curta,
+  levantada fora do `except`. Loga-se só o tipo e o `codigo`: `errors()` do Pydantic repete o
+  valor. Conversa inexistente ou de outra caixa do provedor também é falha, e não é listada.
+- `MensagemLida.id` reconhece a mensagem já lida e vai em `Envio.ultima_vista`. A ordem é a de
+  registro no provedor, nunca a de `escrita_em`. Id de mensagem, `contato` e cursor de mensagens
+  são dado pessoal.
+- Na dúvida, saída é de `humano`. Mensagem de cliente sem conteúdo representável vem com `texto`
+  `None`, nunca é omitida. Mensagem automática não encerra a espera.
+- A marca de quem varre sai do maior `alterada_em` da primeira página, com folga para trás.
+- `Envio.ultima_vista` só vale em canal que declara `confere_antes_de_enviar`. Conversa que mudou
+  é recusa definitiva `conversa_mudou`, com nada enviado; a resposta nova usa chave nova. Falha ao
+  conferir não é definitiva. Cada tentativa confere de novo, inclusive de template.
+- Quem declara a capacidade passa os ganchos dos `CASOS_DA_CONFERENCIA`; sem um, o caso reprova.
+- `MensagemRecebida.contato` é o id para responder; a identidade do cliente segue em `remetente`.
