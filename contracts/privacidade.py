@@ -106,10 +106,10 @@ Formatos ambíguos e como ficam
 * O número de um **identificador de transação do Pix** (E2E) completo nunca é sequência colada:
   ``E`` (``D`` na devolução), 8 dígitos, ``AAAAMMDDHHMM`` de data que existe e 11 alfanuméricos, sem
   letra nem dígito dos lados. Sem a exceção, de 9% a cerca de metade dos E2E de instituição com
-  prefixo de bandeira saíam como cartão (15% com código sorteado); com ela, 0%, como antes da ADR-103.
-  Qualquer desvio (um caractere a mais ou a menos, invisível no meio) volta à regra comum, então
-  ``E`` colado em cartão com validade continua achado. O preço é o cartão com ``E`` antes e validade
-  depois que complete os 32 caracteres e forme uma data: cerca de 1 em 5 mil dos que têm esse
+  prefixo de bandeira saíam como cartão (15% com código sorteado); com ela, 0%, como antes da
+  ADR-103. Qualquer desvio (um caractere a mais ou a menos, invisível no meio) volta à regra comum,
+  então ``E`` colado em cartão com validade continua achado. O preço é o cartão com ``E`` antes e
+  validade depois que complete os 32 caracteres e forme uma data: cerca de 1 em 5 mil dos que têm esse
   tamanho exato, nenhum dos outros. As demais regras valem também dentro do E2E.
 * EAN brasileiro (começa por 7), CPF (11 dígitos), datas e versões curtas ficam de fora pelo
   tamanho ou pelo prefixo. UUID quase sempre fica de fora pelas letras entre os grupos, mas
