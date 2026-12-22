@@ -109,14 +109,17 @@ def conversas_pendentes(
     excluir_canais: Sequence[str] = (),
     excluir_conversas: Sequence[str] = (),
 ) -> Sequence[RowMapping]:
-    """`canal_id` e `conversa` com envelope pendente, pela ordem do pendente mais antigo, sem as
-    conversas excluídas (pares `(canal, conversa)`), filtradas **antes** do limite."""
+    """`canal_id` e `conversa` com envelope pendente, pela ordem do pendente mais antigo. As que
+    esperam releitura e as excluídas (pares `(canal, conversa)`) saem **antes** do limite."""
     return (
         tx.execute(
             text(
                 "SELECT canal_id, conversa FROM (SELECT DISTINCT ON (canal_id, conversa) "
-                "canal_id, conversa, admitido_em, id FROM core.entrada_envelope "
+                "canal_id, conversa, admitido_em, id FROM core.entrada_envelope e "
                 f"WHERE tenant_id = :t AND {_PENDENTE} "
+                "AND NOT EXISTS (SELECT 1 FROM core.entrada_leitura l "
+                "WHERE l.tenant_id = e.tenant_id AND l.canal_id = e.canal_id "
+                "AND l.conversa = e.conversa AND l.reler_desde IS NOT NULL) "
                 "AND (canal_id, conversa) NOT IN "
                 "(SELECT c, v FROM unnest(CAST(:ec AS text[]), CAST(:ev AS text[])) AS x(c, v)) "
                 "ORDER BY canal_id, conversa, admitido_em, id) AS mais_antigo "
@@ -301,6 +304,20 @@ def devolver_a_fila(tx: Connection, conta: str, ids: Sequence[uuid.UUID]) -> int
             "WHERE tenant_id = :t AND id = ANY(:ids) AND ilegivel_em IS NOT NULL"
         ).bindparams(_IDS),
         {"t": conta, "ids": list(ids)},
+    )
+    return int(resultado.rowcount)
+
+
+def devolver_consumidos(
+    tx: Connection, conta: str, canal_id: str, conversa: str, ids: Sequence[uuid.UUID]
+) -> int:
+    """Devolve à fila, no lugar que tinham, os consumidos da lista que são da conversa."""
+    resultado: Any = tx.execute(
+        text(
+            "UPDATE core.entrada_envelope SET consumido_em = NULL WHERE tenant_id = :t "
+            "AND canal_id = :c AND conversa = :v AND id = ANY(:ids) AND consumido_em IS NOT NULL"
+        ).bindparams(_IDS),
+        {"t": conta, "c": canal_id, "v": conversa, "ids": list(ids)},
     )
     return int(resultado.rowcount)
 

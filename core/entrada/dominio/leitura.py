@@ -109,10 +109,12 @@ class Listagem:
 @dataclass(frozen=True, repr=False)
 class Alvo:
     """Conversa a ler. `ate`: id da última mensagem já tratada; a leitura volta até a página que a
-    contém. `None` na conversa que nunca foi lida: volta até o ponto de partida."""
+    contém. `None` na conversa que nunca foi lida: volta até o ponto de partida. `releitura`: a
+    exigência de releitura que já existia no plano, a única que esta leitura cumpre."""
 
     conversa: ConversaNoCanal
     ate: str | None = None
+    releitura: datetime | None = None
 
     def __repr__(self) -> str:
         return "Alvo(<oculto>)"
