@@ -118,7 +118,8 @@ tarefas:
       - "Head eeef7c3 integra main@1f6a4e3; CI remoto passou com 4115 testes/2 warnings e o gate de aprovação presa ao commit ficou verde"
       - "Reauditoria posterior reproduziu issue #185 no head eeef7c3: aspa solta e LF no Digest deixam nonce/response em claro"
       - "Delta #185: correção fail-closed e regressões para texto, dict, repr e ciclo do cassete; connectors/_testing passou com 588 testes/2 warnings e o scanner de dados sensíveis com 120; Ruff, mypy estrito, lint-imports e docs passaram"
-      - "Revisão independente do delta não encontrou bloqueios; CI e novo gate de segurança do head atualizado pendentes, além da revisão cruzada Claude; manter PR #174, #156 e #185 abertos até validação e OK humano; #164 segue independente e sem prazo"
+      - "No head de código bc3ccb5, CI remoto passou com 4142 testes/2 warnings e o gate formal de segurança passou; revisão independente sem bloqueios"
+      - "Sincronização documental seguinte aguarda os checks do novo head; revisão cruzada Claude e OK humano pendentes; manter PR #174, #156 e #185 abertos até integrar; #164 segue independente e sem prazo"
   X0.5:
     estado: concluida
     equipe: codex
