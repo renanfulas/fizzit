@@ -37,6 +37,25 @@ descrição. Datas relativas, custo sem unidade e códigos ambíguos exigem conf
 5. Desmarque **Saídas registradas por completo**. A estimativa de sobra e a sugestão
    deixam de ser exibidas enquanto a cobertura estiver incompleta.
 
+## Comparar cotações e revisar compras
+
+Com seis saídas por dia, a tela compara duas ofertas fictícias. A primeira tem caixa
+a R$ 50,00 e frete de R$ 8,00, com duas caixas por R$ 108,00. A segunda tem caixa a
+R$ 42,00, mas exige três caixas quando só duas cabem no giro seguro. Ao mudar o
+ritmo para nove saídas diárias, confira os totais e o efeito da compra na falta
+projetada de cada opção.
+
+O botão **Revisar compra** guarda fornecedor, quantidade, prazo, validade e o preço
+total. Se o estoque, o cenário ou a cotação mudar, é preciso abrir outra revisão.
+**Aprovar pedido simulado** registra apenas a chegada prevista na mesma aba.
+
+Para conciliar a entrega de um pedido aprovado, use a referência mostrada nessa
+lista. A quantidade e o custo da mercadoria precisam corresponder ao que foi
+aprovado. O frete aparece na revisão de compra e fica separado do custo da
+mercadoria neste ensaio. A confirmação remove a previsão e registra os lotes reais
+da amostra na mesma operação. Se quantidade ou custo divergirem, o saldo fica como
+estava. Se a validade recebida for menor, a tela destaca a diferença na revisão.
+
 ## Premissas
 
 - A data do ensaio é 21/12/2026. A validade informada é o último dia permitido para
@@ -65,5 +84,5 @@ estoque disponível, reservas, identidade, fonte e revisão vigentes. Ela segue 
 e efeitos externos.
 
 ```sh
-node --test evals/packs/estoque_validade/validade.test.js evals/packs/estoque_validade/fala.test.js
+node --test evals/packs/estoque_validade/validade.test.js evals/packs/estoque_validade/fala.test.js evals/packs/estoque_validade/compras.test.js
 ```

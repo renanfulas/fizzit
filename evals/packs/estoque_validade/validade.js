@@ -59,6 +59,7 @@ const Validade = (() => {
     let saldo = [...lotes];
     const confirmadas = new Map();
     const rascunhos = new Map();
+    const previsoes = new Map();
 
     function preparar({referencia, embalagem, custoCaixa, linhas}) {
       const ref = codigo(referencia, "Informe a referência da entrega, como NF-EXEMPLO.");
@@ -85,11 +86,18 @@ const Validade = (() => {
         return {...anterior.resultado, repetido:true};
       }
       exigir(!saldo.some(i => usados.has(i.codigo)), "Um lote já consta no estoque desta loja.");
+      const unidades = novos.reduce((s,i)=>s+i.unidades,0);
+      const custo = novos.reduce((s,i)=>s+i.custo,0);
+      const prevista = previsoes.get(ref);
+      if (prevista) {
+        exigir(prevista.unidades === unidades && prevista.custo === custo,
+          "As caixas ou o custo da mercadoria divergem do pedido previsto. Confira a entrega.");
+      }
       const id = proximo++;
       const resultado = Object.freeze({
         id, referencia:ref, revisao, lotes:Object.freeze(novos),
-        unidades:novos.reduce((s,i)=>s+i.unidades,0),
-        custo:novos.reduce((s,i)=>s+i.custo,0)
+        unidades, custo, prevista:Boolean(prevista),
+        validadeMenor:Boolean(prevista && novos.some(i=>i.vence<prevista.vence))
       });
       rascunhos.set(id, {assinatura, resultado});
       return resultado;
@@ -105,13 +113,35 @@ const Validade = (() => {
         return {...anterior.resultado, repetido:true};
       }
       exigir(resultado.revisao === revisao, "O estoque mudou. Revise a entrega de novo.");
-      saldo = [...saldo, ...resultado.lotes];
+      const prevista = previsoes.get(resultado.referencia);
+      saldo = [...saldo.filter(l=>l.codigo !== prevista?.codigo), ...resultado.lotes];
+      previsoes.delete(resultado.referencia);
       confirmadas.set(resultado.referencia, rascunho);
       revisao++;
       return {...resultado, confirmado:true, repetido:false};
     }
 
-    return Object.freeze({preparar, confirmar, saldo:()=>saldo.slice()});
+    function registrarPrevisao({referencia, caixas, custo, chegada, validade}, esperada) {
+      exigir(esperada === revisao, "O estoque mudou. Confira a cotação de novo.");
+      const ref = codigo(referencia, "Confira a referência do pedido simulado.");
+      exigir(!previsoes.has(ref) && !confirmadas.has(ref), "A referência já foi usada.");
+      const unidades = inteiro(caixas, 1, 100, "Confira a quantidade da compra.") * CAIXA;
+      inteiro(custo, 1, 100000000, "Confira o valor da mercadoria.");
+      exigir(dia(chegada) > agora && dia(chegada) <= dia(validade),
+        "Confira a data prevista e a validade da compra.");
+      const item = lote("PREV-"+ref, unidades, 0, chegada, validade, custo);
+      exigir(!saldo.some(l=>l.codigo===item.codigo), "A referência da previsão já consta no estoque.");
+      previsoes.set(ref, item);
+      saldo = [...saldo,item];
+      revisao++;
+    }
+
+    return Object.freeze({
+      preparar, confirmar, registrarPrevisao, versao:()=>revisao,
+      previsto:ref=>previsoes.has(ref),
+      referenciaOcupada:ref=>previsoes.has(ref) || confirmadas.has(ref),
+      saldo:()=>saldo.slice()
+    });
   }
 
   function saldoProjetado(lotes, ritmo, hoje, chegada, revisao, horizonte) {
@@ -193,7 +223,10 @@ const Validade = (() => {
       situacao:recomendada ? "repor" : limite > 0 ? "negociar" : "esperar",
       risco, perda:risco.reduce((s,l) => s+l.custo,0), antes:base.antes,
       falta:base.falta, depois:melhorFalta, limite, minimo,
-      compra:recomendada ? {caixas:recomendada, unidades:recomendada*CAIXA, custo:recomendada*custo} : null
+      compra:recomendada ? {
+        caixas:recomendada, unidades:recomendada*CAIXA, custo:recomendada*custo,
+        chegada:formato(chegada), validade:formato(vence)
+      } : null
     };
   }
 

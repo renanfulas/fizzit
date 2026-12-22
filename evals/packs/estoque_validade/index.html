@@ -6,6 +6,7 @@
   <title>Validade e reposição · Fizzit</title>
   <link rel="stylesheet" href="estilos-lotes.css">
   <script defer src="validade.js"></script>
+  <script defer src="compras.js"></script>
   <script defer src="fala.js"></script>
   <script defer src="../gerente/voz.js"></script>
   <script defer src="tela.js"></script>
@@ -93,7 +94,23 @@
       <div id="riscos"></div>
     </section>
   </div>
-  <footer>Dados fictícios · Os lotes não alteram o cardápio, o caixa ou os pedidos da loja.</footer>
+  <section class="cartao" id="cotacoes" aria-labelledby="titulo-cotacoes">
+    <h2 id="titulo-cotacoes">Comparar fornecedores</h2>
+    <p>Preços fictícios. Só a quantidade que cabe na validade e no ritmo da loja pode virar pedido.</p>
+    <div class="cotacoes" id="fornecedores"></div>
+    <p id="mensagem-compra" role="status"></p>
+    <div class="revisao" id="revisao-compra" hidden>
+      <h3>Revisão da compra simulada</h3>
+      <p id="resumo-compra"></p>
+      <p id="impacto-compra"></p>
+      <button type="button" class="principal" id="aprovar-compra">Aprovar pedido simulado</button>
+    </div>
+    <div id="compras-previstas" hidden>
+      <h3>Pedidos simulados</h3>
+      <div id="compras-lista"></div>
+    </div>
+  </section>
+  <footer>Dados fictícios · A aprovação registra uma previsão na aba, sem enviar pedido ou pagamento.</footer>
 </main>
 </body>
 </html>

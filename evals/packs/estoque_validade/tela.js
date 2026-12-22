@@ -2,10 +2,12 @@
 
 const el=id=>document.getElementById(id);
 const estoque=Validade.montarEstoque();
+const compras=Compras.criar(estoque);
 const brl=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
 const moeda=n=>brl.format(n/100);
 const data=iso=>iso.slice(8,10)+"/"+iso.slice(5,7)+"/"+iso.slice(0,4);
 let pendente=null;
+let compraPendente=null;
 
 function criar(pai,tag,texto) {
   const no=document.createElement(tag);
@@ -39,6 +41,7 @@ function mostrarSaldo(lotes) {
 function projetar() {
   const lotes=estoque.saldo();
   mostrarSaldo(lotes);
+  mostrarCotacoes();
   const plano=Validade.planejar(lotes,{ritmo:Number(el("ritmo").value),cobertura:el("cobertura").checked});
   const quadro=el("decisao"), riscos=el("riscos");
   quadro.replaceChildren();
@@ -84,6 +87,86 @@ function projetar() {
   }
 }
 
+function avisoCompra(texto,erro=false) {
+  el("mensagem-compra").textContent=texto;
+  el("mensagem-compra").classList.toggle("erro",erro);
+}
+
+function parametros() {
+  return [Number(el("ritmo").value),el("cobertura").checked];
+}
+
+function mostrarCotacoes() {
+  const quadro=el("fornecedores"), historico=el("compras-lista");
+  quadro.replaceChildren();
+  historico.replaceChildren();
+  for(const oferta of compras.comparar(...parametros())) {
+    const c=oferta.condicoes, ficha=criar(quadro,"article","");
+    ficha.className="cotacao";
+    criar(ficha,"h3",oferta.nome);
+    criar(ficha,"p",moeda(c.custoCaixa)+"/caixa · Frete "+moeda(oferta.frete));
+    const condicoes=criar(ficha,"p","Entrega em "+c.diasEntrega+" dia(s) · "+
+      c.duracao+" dias de validade na chegada.");
+    condicoes.className="dica";
+    criar(ficha,"p","Mínimo de "+c.minimoCaixas+" caixas · "+moeda(oferta.totalMinimo)+" com frete.");
+    if(oferta.compra) {
+      criar(ficha,"p",oferta.compra.caixas+" caixas por "+moeda(oferta.compra.total)+" com frete.");
+      const botao=criar(ficha,"button","Revisar compra");
+      botao.type="button";
+      botao.className="principal";
+      botao.onclick=()=>revisarCompra(oferta.id);
+    } else {
+      const motivos={
+        negociar:"O mínimo excede o giro seguro de "+oferta.limite+" caixa(s).",
+        esperar:"Não há volume seguro para este cenário.",
+        incompleto:"Complete os registros de saídas antes de cotar.",
+        expirada:"A cotação venceu."
+      };
+      criar(ficha,"p",motivos[oferta.situacao]);
+    }
+  }
+  const pedidos=compras.historico();
+  el("compras-previstas").hidden=!pedidos.length;
+  for(const pedido of pedidos) {
+    const ficha=criar(historico,"article","");
+    ficha.className="pedido-compra";
+    criar(ficha,"strong",pedido.referencia+" · "+pedido.fornecedor);
+    criar(ficha,"p",pedido.caixas+" caixas · "+moeda(pedido.total)+" com frete · "+
+      (pedido.pendente ? "A caminho" : "Entrada conferida"));
+    if(pedido.pendente) criar(ficha,"p","Use a referência "+pedido.referencia+" ao receber a entrega.");
+  }
+}
+
+function revisarCompra(id) {
+  try {
+    compraPendente=compras.revisar(id,...parametros());
+    const o=compraPendente.oferta, p=o.compra;
+    el("resumo-compra").textContent=o.nome+" · "+p.caixas+" caixas ("+p.unidades+" latas) · "+
+      moeda(p.custo)+" em mercadoria + "+moeda(o.frete)+" de frete = "+moeda(p.total)+".";
+    el("impacto-compra").textContent="Chegada prevista para "+data(p.chegada)+
+      ". Falta projetada até a revisão · "+o.falta+" → "+o.depois+" latas.";
+    el("revisao-compra").hidden=false;
+    avisoCompra("Confira a quantidade e o total da compra fictícia.");
+  } catch(erro) {
+    avisoCompra(erro.message,true);
+  }
+}
+
+el("aprovar-compra").onclick=()=>{
+  if(!compraPendente) return;
+  try {
+    const p=compras.aprovar(compraPendente.id,...parametros());
+    avisoCompra("Pedido "+p.referencia+" registrado. A quantidade entrou apenas como prevista.");
+    compraPendente=null;
+    el("revisao-compra").hidden=true;
+    projetar();
+  } catch(erro) {
+    compraPendente=null;
+    el("revisao-compra").hidden=true;
+    avisoCompra(erro.message,true);
+  }
+};
+
 function mostrarSegundo() {
   el("segundo").hidden=el("segundo").disabled=!el("dividir").checked;
 }
@@ -114,11 +197,14 @@ el("recebimento").onsubmit=evento=>{
     }
     pendente=resultado;
     el("recebido").textContent=resultado.unidades+" latas · "+moeda(resultado.custo)+" · "+resultado.referencia;
+    if(resultado.prevista) el("recebido").textContent+=". A entrada substitui a previsão deste pedido.";
     const lista=el("lotes-revisados");
     lista.replaceChildren();
     for(const l of resultado.lotes) criar(lista,"li",l.codigo+" · "+l.unidades+" latas · "+data(l.vence));
     el("revisao").hidden=false;
-    aviso("Conferência pronta. A entrega só entra no saldo após a confirmação.");
+    aviso(resultado.validadeMenor ?
+      "Um lote vence antes do previsto na compra. Confira a validade antes de confirmar." :
+      "Conferência pronta. A entrega só entra no saldo após a confirmação.");
   } catch(erro) {
     aviso(erro.message,true);
   }

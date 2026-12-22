@@ -32,6 +32,9 @@ textarea{width:100%;min-height:76px;resize:vertical;border:1px solid #a7baad;bor
 #mensagem{color:#245744}
 #mensagem:empty{display:none}
 #mensagem.erro{color:#813f15}
+#mensagem-compra{color:#245744}
+#mensagem-compra:empty{display:none}
+#mensagem-compra.erro{color:#813f15}
 .revisao,.decisao{background:#edf5ed;border-radius:9px;padding:11px;margin:12px 0}
 .decisao{background:#eef3e7}
 .decisao.atencao{background:#faefd9}
@@ -42,5 +45,11 @@ ul{margin:4px 0 10px;padding-left:20px}
 .risco{border-top:1px solid #d5e4da;padding:8px 0}
 .risco p{margin:3px 0;font-size:.88rem}
 footer{margin-top:13px}
+#cotacoes{margin-top:16px}
+.cotacoes{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.cotacao{border:1px solid #d5e4da;border-radius:10px;padding:10px}
+.cotacao .dica{min-height:2.7em}
+.pedido-compra{border-top:1px solid #d5e4da;padding:9px 0}
 @media(max-width:760px){.grade{grid-template-columns:1fr}main{margin-top:21px}}
+@media(max-width:540px){.cotacoes{grid-template-columns:1fr}.cotacao .dica{min-height:0}}
 @media(max-width:380px){.lote{grid-template-columns:1fr 1fr}.lote label:last-child{grid-column:1/-1}}
