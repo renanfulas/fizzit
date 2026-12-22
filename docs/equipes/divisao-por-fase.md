@@ -236,9 +236,9 @@ ela depende da X0.4 (conector do Chatwoot, equipe Codex), da P0.2 e dos gates ab
   ADR-87 cumprida), C0.2, C0.10, C0.13, C0.16, C0.17 (PRs #27 e #31), C0.18, C0.4a a C0.4d
   (C0.4d: PRs #62, #66 e #72) e C0.6 (PRs #71, #76, #77, #80, #84, #87 e #93; ADR-100 aceita nos
   PRs #85 e #86). C0.14 dispensada pela ADR-96.
-- **Ressalvas que seguem abertas** sem reabrir as tarefas: #13 (observabilidade), #20 (saneamento),
+- **Ressalvas que seguem abertas** sem reabrir as tarefas: #13 (observabilidade),
   #38 (cifra por conta) e o risco de cartão colado a
-  CVV/validade, fora do aceite da C0.16.
+  CVV/validade, fora do aceite da C0.16. A #20 era do saneador, removido na C0.22 (ADR-112).
 - **R3 (fecha as ondas 1 e 2) concluída em 2026-12-15:** os dois P1 do scanner foram corrigidos
   no PR #105 (#74), a Codex revalidou a X0.3b em `main@422c648` (PR #100, #25 fechada) e o
   integrador registrou o marco em `estado-tarefas.yaml`. A X0.4 fica liberada; a X0.6 ainda espera
