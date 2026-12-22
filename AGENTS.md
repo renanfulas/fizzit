@@ -165,7 +165,7 @@ parceiro ou pessoa:
   não substitui autenticação do navegador (ADR-92; guia, regra 13).
 - Webhook é aviso, não verdade: consulte o recurso na API do provedor antes de mudar estado.
 - Nada de segredo no código, no repo do tenant ou em log. Variável nova entra no `.env.example`.
-- Telefone, nome, endereço e dado de saúde nunca crus em log, evento de aprendizado ou trace.
+- Telefone, nome, endereço, saúde e texto livre nunca crus em log, trace, erro ou aprendizado.
 - Número de cartão (Luhn válido e comprimento da bandeira do prefixo pela tabela IIN
   `FAIXAS_DE_BANDEIRA`, colado ou em grupos com até três separadores, sem vírgula nem dois-pontos)
   nunca é gravado, logado nem enviado ao modelo: campo de texto livre passa por

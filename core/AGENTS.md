@@ -59,8 +59,8 @@ nunca responde preço nem disponibilidade; o `agente` só lê.
   dado nela precisa ser retido (ADR-49).
 - Identificador pessoal buscado por igualdade (telefone, e-mail, documento) tem coluna cifrada e
   coluna de índice cego (`contracts.privacidade.indice_cego`), com chave de índice derivada da chave
-  da conta. Campo de texto livre (corpo de mensagem, nota, legenda) de entrada, log, trace,
-  cassette e provedor passa por `redigir_cartoes` antes de gravar; número de cartão nunca persiste.
+  da conta. Texto livre (corpo de mensagem, nota, legenda) não vai a log, trace nem erro (ADR-112);
+  o de entrada, cassette e provedor passa por `redigir_cartoes` antes de gravar; cartão nunca persiste.
   A redação **nunca** se aplica a id, telefone, `wa_id` ou campo estruturado de payload (redigir o
   payload inteiro perderia o `from` do cliente sem alerta, critério 6 do `AGENTS.md`). Detalhe
   (comprimento por bandeira, taxa de falso positivo): `contracts/AGENTS.md`, "Privacidade" (ADR-95).
