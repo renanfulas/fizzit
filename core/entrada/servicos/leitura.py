@@ -33,10 +33,10 @@ from __future__ import annotations
 
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 
-from sqlalchemy import Connection
+from sqlalchemy import Connection, RowMapping
 
 from contracts.canal import CODIGO_CONVERSA_INEXISTENTE, CanalRef, ConversaNoCanal
 from contracts.leitura import (
@@ -82,12 +82,20 @@ from core.entrada.infra import leitura as repositorio
 from core.entrada.infra import repositorio as eventos
 from core.entrada.infra.id_evento import cifrar_id, indices
 from core.entrada.infra.resumo import resumo_do_corpo
-from core.entrada.servicos.envelopes import gravar_envelope
+from core.entrada.servicos.envelopes import exigir_ids, gravar_envelope
 from core.entrada.servicos.quarentena import exigir_conta
 
-__all__ = ["LeituraDoCanal", "ultima_vista"]
+__all__ = [
+    "LeituraDoCanal",
+    "conversas_a_reler",
+    "devolver_para_releitura",
+    "espera_releitura",
+    "fixar_vista",
+    "ultima_vista",
+]
 
 _TABELA_DO_EVENTO = b"core.entrada_evento"
+_SEMPRE = datetime.max.replace(tzinfo=UTC)
 
 
 class _FilaEmUso(Exception):
@@ -165,9 +173,8 @@ class LeituraDoCanal:
 
         def incluir(conversa: str) -> None:
             if conversa not in alvos:
-                alvos[conversa] = Alvo(
-                    conversa=ConversaNoCanal(canal=canal, id=conversa),
-                    ate=repositorio.abrir_vista(chave, estados.get(conversa)),
+                alvos[conversa] = _alvo(
+                    chave, ConversaNoCanal(canal=canal, id=conversa), estados.get(conversa)
                 )
 
         def listada(conversa: ConversaLida) -> None:
@@ -216,12 +223,11 @@ class LeituraDoCanal:
         chave = self._chave(tx, conta)
         linha = repositorio.garantir_varredura(tx, conta, canal.id, self._agora())
         estado = repositorio.estados(tx, conta, canal.id, (conversa.id,)).get(conversa.id)
-        alvo = Alvo(conversa=conversa, ate=repositorio.abrir_vista(chave, estado))
         return PlanoDeLeitura(
             canal=canal,
             partida=linha["partida"],
             planejado_em=repositorio.hora_do_banco(tx),
-            alvos=(alvo,),
+            alvos=(_alvo(chave, conversa, estado),),
         )
 
     # -- ler: rede, sem transação -------------------------------------------------------------
@@ -331,7 +337,10 @@ class LeituraDoCanal:
                 completa = False
                 if listagem is not None:
                     self._anotar_falha(tx, conta, canal_id, leitura.conversa.id, agora)
-            elif listagem is not None:
+                continue
+            if desfecho is Desfecho.INEXISTENTE:
+                self._cumprir_releitura(tx, plano, leitura.conversa.id)
+            if listagem is not None:
                 repositorio.deixar_em_dia(tx, conta, canal_id, leitura.conversa.id)
         if listagem is not None:
             sobras = [alvo.conversa.id for alvo in feita.sobras]
@@ -406,6 +415,13 @@ class LeituraDoCanal:
                 )
                 novas += 1
         humanas = [m.escrita_em for m in leitura.mensagens if m.autor is AutorDaMensagem.HUMANO]
+        if (
+            leitura.desfecho is Desfecho.TRUNCADA
+            and _releitura_do_plano(plano, conversa) is not None
+        ):
+            # O humano que respondeu pode estar no trecho que não foi lido. O que ficou para trás
+            # sai da fila, com o alerta da leitura truncada: melhor que falar por cima dele.
+            humanas.append(_SEMPRE)
         if humanas and not fila.dispensar(
             tx,
             conta,
@@ -421,6 +437,7 @@ class LeituraDoCanal:
             # cima do humano. Desfaz só esta conversa, que é lida de novo.
             raise _FilaEmUso("outra transação está com um envelope já respondido")
         ident = repositorio.garantir_conversa(tx, conta, canal_id, conversa)
+        self._cumprir_releitura(tx, plano, conversa)
         if leitura.mensagens:
             vista = repositorio.cifrar_vista(chave, ident, leitura.mensagens[0].id)
             repositorio.anotar_vista(tx, conta, ident, vista)
@@ -431,6 +448,16 @@ class LeituraDoCanal:
         ):
             _alertar(tx, MotivoDoAlertaDuravel.COLISAO, ident)
         return novas
+
+    @staticmethod
+    def _cumprir_releitura(tx: Connection, plano: PlanoDeLeitura, conversa: str) -> None:
+        """Só vale a exigência que já estava confirmada no plano: a leitura voltou até onde ela
+        pede, ou até o limite de páginas, e as mensagens devolvidas já estavam na fila quando as
+        respondidas saíram."""
+        exigida = _releitura_do_plano(plano, conversa)
+        if exigida is not None:
+            canal = plano.canal
+            repositorio.cumprir_releitura(tx, canal.tenant_id, canal.id, conversa, exigida)
 
     def _anotar_falha(
         self, tx: Connection, conta: str, canal_id: str, conversa: str, agora: datetime
@@ -480,6 +507,70 @@ class LeituraDoCanal:
             return False
         _alertar(tx, MotivoDoAlertaDuravel.VARREDURA_PARADA, parada)
         return True
+
+
+def _releitura_do_plano(plano: PlanoDeLeitura, conversa: str) -> datetime | None:
+    return next((a.releitura for a in plano.alvos if a.conversa.id == conversa), None)
+
+
+def _alvo(chave: ChaveDaConta, conversa: ConversaNoCanal, estado: RowMapping | None) -> Alvo:
+    return Alvo(
+        conversa=conversa,
+        ate=repositorio.abrir_vista(chave, estado),
+        releitura=None if estado is None else estado["reler_desde"],
+    )
+
+
+def devolver_para_releitura(
+    tx: Connection, conversa: RefConversa, envelope_ids: Sequence[uuid.UUID]
+) -> int:
+    """Devolve à fila as mensagens de uma resposta encerrada sem envio, porque a conversa mudou, e
+    exige uma leitura nova antes do próximo turno: é ela que tira da fila o que um humano respondeu.
+    Devolve quantas voltaram. Conversa de outra conta não muda nada."""
+    ids = exigir_ids(envelope_ids)
+    conta = conta_da_transacao(tx)
+    if conversa.canal.tenant_id != conta or not ids:
+        return 0
+    canal_id = conversa.canal.id
+    # A fila antes da linha da leitura, como em `gravar`: as duas transações não se travam.
+    voltaram = fila.devolver_consumidos(tx, conta, canal_id, conversa.conversa, ids)
+    ident = repositorio.garantir_conversa(tx, conta, canal_id, conversa.conversa)
+    repositorio.exigir_releitura(tx, conta, ident)
+    return voltaram
+
+
+def conversas_a_reler(tx: Connection, *, limite: int) -> list[ConversaNoCanal]:
+    """Conversas da conta que esperam a leitura exigida por `devolver_para_releitura`, para o worker
+    lê-las já, com `planejar_aviso`. Sem isso o cliente espera a varredura, que as lê do mesmo jeito
+    e cuida das que falham."""
+    conta = conta_da_transacao(tx)
+    return [
+        ConversaNoCanal(
+            canal=CanalRef(tenant_id=conta, id=str(linha["canal_id"])), id=str(linha["conversa"])
+        )
+        for linha in repositorio.a_reler(tx, conta, limite)
+    ]
+
+
+def espera_releitura(tx: Connection, conversa: RefConversa) -> bool:
+    """A conversa espera a leitura que `devolver_para_releitura` exigiu: ainda não vai a turno."""
+    conta = conta_da_transacao(tx)
+    return (
+        conversa.canal.tenant_id == conta
+        and repositorio.releitura_exigida(tx, conta, conversa.canal.id, conversa.conversa)
+        is not None
+    )
+
+
+def fixar_vista(
+    tx: Connection, chave: ChaveDaConta, conversa: RefConversa, id_mensagem: str
+) -> None:
+    """Guarda a última mensagem que o turno viu (a de `ultima_vista`, lida antes da fila). Se a
+    resposta dele cair, a releitura volta até ela e acha o humano que respondeu no meio, mesmo que
+    outra leitura já tenha passado dele. Chame depois de mexer na fila."""
+    conta = exigir_conta(tx, conversa.canal.tenant_id)
+    ident = repositorio.garantir_conversa(tx, conta, conversa.canal.id, conversa.conversa)
+    repositorio.fixar_vista(tx, conta, ident, repositorio.cifrar_vista(chave, ident, id_mensagem))
 
 
 def ultima_vista(tx: Connection, chave: ChaveDaConta, conversa: RefConversa) -> str | None:

@@ -13,14 +13,18 @@ Nada aqui loga.
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 from sqlalchemy import Connection
 
+from contracts.canal import CapacidadesDoCanal, Conteudo, ConversaNoCanal, IdentidadeNoCanal
 from core.base.api import ChaveDaConta, conta_da_transacao
 from core.efeitos import api as efeitos
+from core.envio.dominio.carga import carga_do_envio
 from core.envio.dominio.controle import (
     ACAO_RESPOSTA,
     AGREGADO_CONVERSA,
+    CONFERE_A_CONVERSA,
     Controle,
     EstadoDoControle,
     PedidoDeResposta,
@@ -32,9 +36,12 @@ from core.envio.infra import repositorio
 __all__ = [
     "ConferenteDoControle",
     "assumir",
+    "conversas_com_resposta_em_aberto",
     "devolver_ao_bot",
     "estado_do_controle",
+    "montar_resposta",
     "responder",
+    "resposta_em_aberto",
 ]
 
 _REVISAO_DA_CONVERSA = 0
@@ -78,6 +85,64 @@ def devolver_ao_bot(tx: Connection, conversa_id: uuid.UUID) -> EstadoDoControle:
     return _trocar(tx, conversa_id, Controle.BOT)
 
 
+def montar_resposta(
+    *,
+    conversa_id: uuid.UUID,
+    origem: str,
+    destinatario: uuid.UUID,
+    versao_controle: int,
+    capacidades: CapacidadesDoCanal,
+    para: IdentidadeNoCanal,
+    conteudo: Conteudo,
+    ultima_entrada_em: datetime | None,
+    conversa: ConversaNoCanal | None,
+    ultima_vista: str | None,
+) -> PedidoDeResposta:
+    """O pedido da resposta do bot, com a última mensagem vista fixada na carga (ADR-110).
+
+    `ultima_vista` é a lida na etapa 1 do turno (`Reivindicacao.ultima_vista`). Canal que declara a
+    conferência a exige: sem ela a resposta sairia por cima de um humano, e o pedido não se monta
+    (`ValueError`). Canal que não declara recusaria um envio com ela, então ela fica de fora."""
+    confere = capacidades.confere_antes_de_enviar is True
+    if confere and (ultima_vista is None or conversa is None):
+        raise ValueError("canal que confere exige a conversa e a última mensagem vista")
+    return PedidoDeResposta(
+        conversa_id=conversa_id,
+        origem=origem,
+        destinatario=destinatario,
+        versao_controle=versao_controle,
+        carga=carga_do_envio(
+            para=para,
+            conteudo=conteudo,
+            ultima_entrada_em=ultima_entrada_em,
+            conversa=conversa,
+            ultima_vista=ultima_vista if confere else None,
+        ),
+        confere=confere,
+    )
+
+
+def conversas_com_resposta_em_aberto(tx: Connection, *, limite: int = 1000) -> list[uuid.UUID]:
+    """Conversas da conta com resposta que confere a conversa e ainda não terminou. Um turno novo
+    espera por ela: se ela cair porque o cliente escreveu, uma resposta só considera tudo."""
+    return efeitos.agregados_em_aberto(
+        tx, tipo=AGREGADO_CONVERSA, precondicao=CONFERE_A_CONVERSA, limite=limite
+    )
+
+
+def resposta_em_aberto(tx: Connection, conversa_id: uuid.UUID) -> bool:
+    """Como `conversas_com_resposta_em_aberto`, para uma conversa."""
+    return bool(
+        efeitos.agregados_em_aberto(
+            tx,
+            tipo=AGREGADO_CONVERSA,
+            precondicao=CONFERE_A_CONVERSA,
+            agregado_id=_id(conversa_id),
+            limite=1,
+        )
+    )
+
+
 def responder(
     tx: Connection, chave: ChaveDaConta, pedido: PedidoDeResposta
 ) -> RespostaRegistrada | RespostaRecusada:
@@ -105,7 +170,7 @@ def responder(
             agregado=efeitos.RefAgregado(tipo=AGREGADO_CONVERSA, id=pedido.conversa_id),
             revisao=_REVISAO_DA_CONVERSA,
             versao=pedido.versao_controle,
-            precondicoes={},
+            precondicoes={CONFERE_A_CONVERSA: True} if pedido.confere else {},
             versao_controle=pedido.versao_controle,
             destinatario=pedido.destinatario,
             carga=pedido.carga,

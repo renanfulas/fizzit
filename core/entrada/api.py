@@ -31,8 +31,11 @@ e o job de retenção chama `Entrada.descartar_vencidas_da_conta` na transação
 Entrada por leitura (C0.20, ADR-110): `LeituraDoCanal` lê as conversas pela porta
 `contracts.leitura.LeitorDeConversas` e grava cada mensagem de cliente uma vez, na mesma fila. As
 etapas de rede (`listar`, `ler`) e as de transação (`iniciar`, `planejar`, `planejar_aviso`,
-`gravar`, `vigiar`) são separadas; quem as alterna é o `bootstrap/`. `ultima_vista` dá o que o
-envio confere antes de sair.
+`gravar`, `vigiar`) são separadas; quem as alterna é o `bootstrap/`. `ultima_vista` dá o que o envio
+confere antes de sair, e `fixar_vista` guarda o que o turno viu. `devolver_para_releitura` devolve à
+fila as mensagens da resposta que caiu porque a conversa mudou; `espera_releitura` diz se a leitura
+exigida ainda não veio, e `conversas_a_reler` lista as que a esperam, para o worker lê-las já
+(C0.21).
 """
 
 from __future__ import annotations
@@ -115,7 +118,14 @@ from core.entrada.servicos.envelopes import (
     marcar_consumidos,
     registrar_leitura,
 )
-from core.entrada.servicos.leitura import LeituraDoCanal, ultima_vista
+from core.entrada.servicos.leitura import (
+    LeituraDoCanal,
+    conversas_a_reler,
+    devolver_para_releitura,
+    espera_releitura,
+    fixar_vista,
+    ultima_vista,
+)
 
 __all__ = [
     "FALHAS_DE_LEITURA_PADRAO",
@@ -177,11 +187,15 @@ __all__ = [
     "capturas_pendentes",
     "codigo_http",
     "conta_da_quarentena",
+    "conversas_a_reler",
     "conversas_pendentes",
     "conversas_sem_resposta",
     "devolver_a_fila",
+    "devolver_para_releitura",
     "envelopes_ilegiveis",
     "envelopes_pendentes",
+    "espera_releitura",
+    "fixar_vista",
     "ler_envelope",
     "ler_pendentes",
     "marcar_consumidos",

@@ -1,7 +1,8 @@
 """SQL da entrada por leitura (C0.20). Recebe a transação de quem chama; nunca confirma nem desfaz
 (ADR-82).
 
-Tabelas em `migrations/core/202612221000_claude_entrada_leitura.sql`: `core.entrada_varredura` (uma
+Tabelas em `migrations/core/202612221000_claude_entrada_leitura.sql` (e `reler_desde`, em
+`202612221300_claude_entrada_releitura.sql`): `core.entrada_varredura` (uma
 linha por canal) e `core.entrada_leitura` (uma por conversa). O id da última mensagem vista só entra
 cifrado. O `tenant_id` gravado é sempre a conta da transação (lida por quem chama com
 `conta_da_transacao`).
@@ -21,7 +22,7 @@ from sqlalchemy.types import Text
 from core.base.api import ChaveDaConta, CifraIlegivel, cifrar, decifrar, novo_id
 
 _SEPARADOR = b"\x1f"
-_ESTADO = "id, conversa, devida_em, falhas, espera_alertada, ultima_vista_cifrada"
+_ESTADO = "id, conversa, devida_em, falhas, espera_alertada, ultima_vista_cifrada, reler_desde"
 
 
 def hora_do_banco(tx: Connection) -> datetime:
@@ -166,21 +167,24 @@ def garantir_conversa(tx: Connection, conta: str, canal_id: str, conversa: str) 
 
 
 def anotar_vista(tx: Connection, conta: str, ident: uuid.UUID, vista: bytes) -> None:
-    """Grava a última mensagem vista, já cifrada para esta linha."""
+    """Grava a última mensagem vista, já cifrada para esta linha. A conversa que espera releitura
+    mantém a do turno, que é até onde a releitura volta."""
     tx.execute(
         text(
             "UPDATE core.entrada_leitura SET ultima_vista_cifrada = :u "
-            "WHERE tenant_id = :t AND id = :i"
+            "WHERE tenant_id = :t AND id = :i AND reler_desde IS NULL"
         ),
         {"t": conta, "i": ident, "u": vista},
     )
 
 
 def deixar_em_dia(tx: Connection, conta: str, canal_id: str, conversa: str) -> None:
-    """A conversa não está mais devida, e as falhas dela zeram."""
+    """As falhas da conversa zeram, e ela não está mais devida, salvo se espera uma releitura que
+    esta leitura, começada antes, não cumpriu."""
     tx.execute(
         text(
-            "UPDATE core.entrada_leitura SET devida_em = NULL, falhas = 0 "
+            "UPDATE core.entrada_leitura SET falhas = 0, "
+            "devida_em = CASE WHEN reler_desde IS NOT NULL THEN devida_em END "
             "WHERE tenant_id = :t AND canal_id = :c AND conversa = :v AND devida_em IS NOT NULL"
         ),
         {"t": conta, "c": canal_id, "v": conversa},
@@ -200,6 +204,72 @@ def deixar_devidas(
             "SET devida_em = COALESCE(entrada_leitura.devida_em, EXCLUDED.devida_em)"
         ),
         [{"t": conta, "i": novo_id(), "c": canal_id, "v": v, "a": agora} for v in conversas],
+    )
+
+
+def fixar_vista(tx: Connection, conta: str, ident: uuid.UUID, vista: bytes) -> None:
+    """Guarda o que o turno viu: é até onde volta a releitura, se a resposta dele cair."""
+    tx.execute(
+        text(
+            "UPDATE core.entrada_leitura SET vista_do_turno_cifrada = :v "
+            "WHERE tenant_id = :t AND id = :i"
+        ),
+        {"t": conta, "i": ident, "v": vista},
+    )
+
+
+def exigir_releitura(tx: Connection, conta: str, ident: uuid.UUID) -> None:
+    """A conversa fica devida e só volta a um turno depois de uma leitura planejada a partir daqui,
+    que volta até o que o último turno viu."""
+    tx.execute(
+        text(
+            "UPDATE core.entrada_leitura SET reler_desde = clock_timestamp(), "
+            "devida_em = COALESCE(devida_em, clock_timestamp()), "
+            "ultima_vista_cifrada = COALESCE(vista_do_turno_cifrada, ultima_vista_cifrada) "
+            "WHERE tenant_id = :t AND id = :i"
+        ),
+        {"t": conta, "i": ident},
+    )
+
+
+def releitura_exigida(tx: Connection, conta: str, canal_id: str, conversa: str) -> datetime | None:
+    """Desde quando a conversa espera uma releitura; `None` se não espera."""
+    valor = tx.execute(
+        text(
+            "SELECT reler_desde FROM core.entrada_leitura WHERE tenant_id = :t "
+            "AND canal_id = :c AND conversa = :v"
+        ),
+        {"t": conta, "c": canal_id, "v": conversa},
+    ).scalar_one_or_none()
+    return valor if isinstance(valor, datetime) else None
+
+
+def cumprir_releitura(
+    tx: Connection, conta: str, canal_id: str, conversa: str, exigida: datetime
+) -> None:
+    """Cumpre só a releitura `exigida`, a que a leitura viu no plano; a exigida depois segue de
+    pé."""
+    tx.execute(
+        text(
+            "UPDATE core.entrada_leitura SET reler_desde = NULL WHERE tenant_id = :t "
+            "AND canal_id = :c AND conversa = :v AND reler_desde = :e"
+        ),
+        {"t": conta, "c": canal_id, "v": conversa, "e": exigida},
+    )
+
+
+def a_reler(tx: Connection, conta: str, limite: int) -> Sequence[RowMapping]:
+    """`canal_id` e `conversa` das que esperam releitura e ainda não falharam desde então."""
+    return (
+        tx.execute(
+            text(
+                "SELECT canal_id, conversa FROM core.entrada_leitura WHERE tenant_id = :t "
+                "AND reler_desde IS NOT NULL AND falhas = 0 ORDER BY reler_desde, id LIMIT :l"
+            ),
+            {"t": conta, "l": limite},
+        )
+        .mappings()
+        .all()
     )
 
 

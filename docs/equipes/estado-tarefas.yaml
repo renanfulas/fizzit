@@ -79,6 +79,17 @@ tarefas:
     evidencias:
       - "PR #196 integrado em d3b378f: porta LeitorDeConversas, campo contato, Envio.ultima_vista e a conferência antes do envio (ADR-110), com fake e casos de contrato"
       - "aprovação do revisor-seguranca presa ao commit 723bfda; o plano entrou pelo PR #195 (004b6f9)"
+  C0.20:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #200 integrado em d6d6024: a mensagem lida do canal vira envelope uma vez, com varredura, marca durável e alerta de varredura parada e de cliente sem resposta (ADR-110)"
+      - "duas passadas do revisor-seguranca, aprovação presa ao commit 6eba71d; testes de banco verdes no CI"
+  C0.22:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #197 integrado em 238c05e: trava de estrutura contra texto livre em log, trace e erro, e remoção do saneador (ADR-112)"
   C0.17:
     estado: concluida
     equipe: claude

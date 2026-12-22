@@ -14,6 +14,8 @@ from enum import StrEnum
 from types import MappingProxyType
 from uuid import UUID
 
+from contracts.canal import CODIGO_CONVERSA_MUDOU
+
 ORIGEM = re.compile(r"[a-z0-9:._-]{1,256}")
 ACAO = re.compile(r"[a-z_]{1,64}")
 CODIGO = re.compile(r"[a-z_]{1,64}")
@@ -25,6 +27,9 @@ MAXIMO_DE_USOS = 16
 MAXIMO_DA_CARGA = 1024 * 1024
 MAXIMO_ID_EXTERNO = 512
 MAXIMO_BIGINT = 2**63 - 1
+
+MOTIVO_CONVERSA_MUDOU = CODIGO_CONVERSA_MUDOU
+"""Motivo da operação encerrada sem envio porque a conversa mudou (ADR-110)."""
 
 AGREGADO_DA_CONVERSA = "conversa"
 """Único tipo de agregado de uma operação conversacional (ADR-54, ADR-58; achado A3 do #69): a
@@ -83,6 +88,9 @@ class Reconciliacao(StrEnum):
 class MotivoDoAlerta(StrEnum):
     PRECONDICAO_INVALIDA = "precondicao_invalida"
     RECUSADO = "recusado"
+    # A conversa do envio é de outro contato ou de outra inbox: erro de montagem com risco de mandar
+    # dado pessoal à pessoa errada, por isso separado de `recusado` (`ChannelTransport.enviar`, 7b).
+    CONVERSA_DE_OUTRO_CONTATO = "conversa_de_outro_contato"
     RESULTADO_DESCONHECIDO = "resultado_desconhecido"
     PRAZO_DE_RECONCILIACAO = "prazo_de_reconciliacao"
     RECUSAS_ESGOTADAS = "recusas_esgotadas"
@@ -465,9 +473,11 @@ class EntregaDeAlertas:
 
 
 def codigo_seguro(valor: object, padrao: str) -> str:
-    """Código curto `[a-z_]` vindo de fora (conferente, provedor); fora disso, o padrão."""
-    if type(valor) is str and CODIGO.fullmatch(valor):
-        return valor
+    """Código curto `[a-z_]` vindo de fora (conferente, provedor); fora disso, o padrão. O hífen dos
+    códigos de `contracts.canal` (`conversa-inexistente`) vira `_`, para cada recusa chegar com o
+    próprio nome a quem opera."""
+    if type(valor) is str and CODIGO.fullmatch(codigo := valor.replace("-", "_")):
+        return codigo
     return padrao
 
 

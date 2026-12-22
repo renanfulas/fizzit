@@ -6,9 +6,10 @@ Camada 1 do core (ADR-78): worker do turno, histórico, handoff e aguardando hum
 ## Worker do turno (C0.6; ADR-02, ADR-82, ADR-89)
 
 `Turnos(chaves=..., relogio=..., limites=LimitesDoTurno(reivindicacao, lote, varredura=100,
-espera=1 min, tentativas=5, sem_resposta=5 min, falhas_de_leitura=3), alertar=...)` não guarda conexão, engine nem trava
-entre chamadas: dois processos do worker disputam pelo banco. O `bootstrap/` abre cada transação;
-aqui só se recebe a da etapa.
+espera=1 min, tentativas=5, sem_resposta=5 min, falhas_de_leitura=3, refeitas=5,
+pausa_ao_refazer=5 s), alertar=...)` não guarda conexão, engine nem trava entre chamadas: dois
+processos do worker disputam pelo banco. O `bootstrap/` abre cada transação; aqui só se recebe a da
+etapa.
 
 1. `reivindicar(tx)`, transação curta da conta: percorre `core.entrada.api.conversas_pendentes`
    (pendente mais antigo primeiro, até `varredura` conversas, **sem** as conversas com
@@ -21,15 +22,40 @@ aqui só se recebe a da etapa.
 2. Modelo e rede, fora de qualquer transação: F1 e C0.9. Nesta tarefa o turno só é registrado.
 3. `concluir(tx, reivindicacao)`, transação curta de escrita: trava a conversa e revalida a mesma
    geração com prazo em vigor; se perdeu, `None` e nada muda. Se vale, registra o turno (único por
-   conversa e geração), liga cada envelope ao turno (chave primária pelo envelope: um envelope em
-   um turno só), tira-os da fila por `core.entrada.api.marcar_consumidos` (se algum já tinha saído,
-   `EnvelopeJaConsumido` desfaz tudo), libera a conversa e zera as tentativas. Repetir o mesmo
-   `concluir` dá `None`.
+   conversa e geração), liga cada envelope ao turno (um envelope em um só turno que vale), tira-os
+   da fila por `core.entrada.api.marcar_consumidos`, libera a conversa e zera as tentativas. Se
+   algum já tinha saído, porque um humano respondeu durante a etapa 2, devolve `None` sem turno e
+   sem resposta, e libera a conversa na hora. Repetir o mesmo `concluir` dá `None`.
 
 `vigiar(tx)` (tarefa agendada, transação curta da conta) emite `AlertaDoTurno(sem_resposta, conta,
 conversa_id)` para cada conversa (até `varredura`) cujo envelope pendente mais antigo chegou
 (`recebido_em`) há mais de `sem_resposta`, e devolve quantas. `rearmar(tx, conversa_id)` é a ação
-do operador que zera as tentativas e libera a conversa parada (`False` se não é da conta).
+do operador que zera as tentativas e as refeitas e libera a conversa parada (`False` se não é da
+conta).
+
+### Conversa que mudou antes do envio (C0.21; ADR-110)
+
+Em canal que confere antes de enviar, a resposta só sai se ninguém escreveu depois da última
+mensagem que o turno viu.
+
+- **Na etapa 1**, `Reivindicacao.ultima_vista` traz essa mensagem. **Na etapa 3**, na mesma
+  transação do `concluir`, registre a resposta com
+  `core.envio.api.montar_resposta(origem=origem_da_resposta(turno_id), ultima_vista=...)` e
+  `responder`.
+- **Uma resposta por vez.** Enquanto a resposta não termina, inclusive com resultado desconhecido, a
+  conversa não vai a outro turno. O que chegar espera na fila.
+- **`refazer(tx, origem)`** é a porta `core.efeitos.api.RefazResposta`; o `bootstrap/` passa o
+  `Turnos` ao `Despachante(refaz=...)`. Na transação que encerra a resposta velha sem envio, as
+  mensagens dela voltam à fila e a conversa pede releitura. Uma queda não separa as duas coisas.
+- **O turno seguinte** só começa depois da releitura e de `pausa_ao_refazer` vezes o número de
+  refeitas. Ele vê tudo o que o cliente escreveu, e nada do que um humano já respondeu. A resposta
+  dele tem turno, origem e chave próprios.
+- **Limite.** Mensagem refeita `refeitas` vezes para a conversa, com o alerta durável
+  `refeitas_esgotadas` (módulo `conversas`, referência no id da conversa), repetido pelo `alertar` a
+  cada recuo. Ela volta quando um humano responde ou o operador chama `rearmar`. As mensagens
+  continuam na fila.
+- **Para a C0.9:** depois da volta do despachante, leia já as conversas de
+  `core.entrada.api.conversas_a_reler`. Sem isso o cliente espera a varredura, de um minuto.
 
 `listar_turnos(tx, conversa_id)` devolve `TurnoRegistrado(turno_id, conversa_id, envelopes)` na
 ordem do registro. `conversa_id` é o id estável da conversa no core para a mesma `RefConversa`; é
@@ -70,13 +96,13 @@ Decisões desta tarefa:
 - Cota de turnos por conta (ADR-06) e destino durável dos alertas (issue #63) entram com a ligação
   no `bootstrap/`.
 
-### Tabelas (`migrations/core/202612101210_claude_conversas_turno.sql` e `202612101420_claude_conversas_tentativas.sql`)
+### Tabelas (`migrations/core/202612101210_claude_conversas_turno.sql`, `202612101420_claude_conversas_tentativas.sql` e `202612221310_claude_conversas_refeitas.sql`)
 
 | Tabela | Colunas | Observação |
 | --- | --- | --- |
 | `core.conversas_conversa` | `tenant_id`, `id`, `canal_id`, `conversa`, `geracao`, `reivindicada_ate`, `criada_em`, `tentativas` | Única por `(tenant_id, canal_id, conversa)` |
 | `core.conversas_turno` | `tenant_id`, `id`, `conversa_id`, `geracao`, `registrado_em` | Único por `(tenant_id, conversa_id, geracao)` |
-| `core.conversas_turno_envelope` | `tenant_id`, `envelope_id`, `turno_id`, `posicao` | Chave `(tenant_id, envelope_id)`: um envelope, um turno |
+| `core.conversas_turno_envelope` | `tenant_id`, `turno_id`, `envelope_id`, `posicao`, `refeitas` | Chave `(tenant_id, turno_id, envelope_id)`. `refeitas` nulo: o turno vale para o envelope, e só um pode valer (índice único parcial) |
 
 Todas com RLS forçada pela política de `core/base` e classe `interna` em cada coluna; nenhuma
 guarda texto, remetente ou id de mensagem do cliente. A conversa do provedor (`conversa`) fica em

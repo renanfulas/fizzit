@@ -234,6 +234,29 @@ def situacao(tx: Connection, operacao_id: UUID) -> SituacaoDaOperacao | None:
     return None if linha is None else situacao_da_linha(linha)
 
 
+def agregados_em_aberto(
+    tx: Connection,
+    *,
+    tipo: str,
+    precondicao: str,
+    agregado_id: UUID | None = None,
+    limite: int = 1000,
+) -> list[UUID]:
+    """Agregados do `tipo` com operação ainda não terminada que registrou `precondicao` verdadeira,
+    na conta da transação. Com `agregado_id`, só ele."""
+    filtro = "" if agregado_id is None else "AND agregado_id = :a "
+    linhas = tx.execute(
+        text(
+            f"SELECT DISTINCT agregado_id FROM {TABELA} WHERE agregado_tipo = :t "
+            "AND estado IN ('pendente', 'em_voo', 'desconhecida') "
+            f"AND precondicoes ->> CAST(:p AS text) = 'true' {filtro}LIMIT :l"
+        ),
+        {"t": tipo, "p": precondicao, "l": limite}
+        | ({} if agregado_id is None else {"a": agregado_id}),
+    ).all()
+    return [linha.agregado_id for linha in linhas]
+
+
 def listar_pendencias(tx: Connection) -> list[SituacaoDaOperacao]:
     """Operações com resultado desconhecido ou escaladas na conta da transação (ADR-68)."""
     linhas = tx.execute(
