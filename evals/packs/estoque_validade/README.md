@@ -56,6 +56,30 @@ mercadoria neste ensaio. A confirmação remove a previsão e registra os lotes 
 da amostra na mesma operação. Se quantidade ou custo divergirem, o saldo fica como
 estava. Se a validade recebida for menor, a tela destaca a diferença na revisão.
 
+## Transformar a sobra prevista em campanha
+
+Com **3 · Lento** e sem lançar uma entrada nova, o cenário projeta 12 latas em
+risco no lote A. Abra **Revisar oferta do lote A**. A revisão indica até 12 latas
+por R$ 4,50 cada, com retirada até 31/12, véspera do vencimento. Ao aprovar, as
+66 latas livres continuam no estoque.
+
+Em **Latas retiradas**, registre quatro. A sobra projetada cai de 12 para 8,
+o saldo livre vai a 62 e a campanha soma R$ 18 de receita e R$ 5,20 de margem
+bruta dos itens. Registrar a mesma referência pela simulação devolve o mesmo
+recibo. A ação de encerrar mantém os resultados registrados.
+
+A amostra usa preço habitual de R$ 6,00 e olha lotes já recebidos com validade
+nos próximos 30 dias. A oferta precisa cobrir o custo por unidade, e a data
+limite de retirada fica um dia antes do vencimento. Estoque reservado, vencido
+ou ainda a caminho fica fora. Antes de cada retirada, o ensaio confere a sobra
+projetada atual e o teto da revisão aprovada. A margem exibida cobre receita
+menos custo dos itens e não estima o efeito causal da campanha.
+
+Para levar o fluxo à loja, o catálogo fornece o preço, e o saldo da operação
+confirma lote, reserva e retirada. A campanha comercial usa consentimento,
+atribuição e guardas de envio da F4. Público, disparo, pagamentos e vendas
+reais ficam a cargo das respectivas integrações desse fluxo.
+
 ## Premissas
 
 - A data do ensaio é 21/12/2026. A validade informada é o último dia permitido para
@@ -84,5 +108,5 @@ estoque disponível, reservas, identidade, fonte e revisão vigentes. Ela segue 
 e efeitos externos.
 
 ```sh
-node --test evals/packs/estoque_validade/validade.test.js evals/packs/estoque_validade/fala.test.js evals/packs/estoque_validade/compras.test.js
+node --test evals/packs/estoque_validade/*.test.js
 ```

@@ -136,8 +136,22 @@ const Validade = (() => {
       revisao++;
     }
 
+    function baixarLote(cod, quantidade, esperada) {
+      exigir(esperada === revisao, "O estoque mudou. Confira a retirada novamente.");
+      const item = saldo.find(l=>l.codigo===cod);
+      exigir(item && item.chegada <= hoje && hoje <= item.vence, "Lote indisponível para retirada.");
+      const unidades = inteiro(quantidade, 1, item.unidades-item.reservas,
+        "A retirada excede as unidades livres do lote.");
+      const custo = custoDaSobra({...item, livre:unidades});
+      const restante = lote(cod, item.unidades-unidades, item.reservas,
+        item.chegada, item.vence, item.custo-custo);
+      saldo = saldo.map(l=>l===item ? restante : l);
+      revisao++;
+      return Object.freeze({unidades, custo, moeda:"BRL"});
+    }
+
     return Object.freeze({
-      preparar, confirmar, registrarPrevisao, versao:()=>revisao,
+      preparar, confirmar, registrarPrevisao, baixarLote, versao:()=>revisao,
       previsto:ref=>previsoes.has(ref),
       referenciaOcupada:ref=>previsoes.has(ref) || confirmadas.has(ref),
       saldo:()=>saldo.slice()

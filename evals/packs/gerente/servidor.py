@@ -105,6 +105,7 @@ def criar_servidor(
                 "/gerente/voz.js": (PASTA / "voz.js", "text/javascript"),
                 "/validade.js": (lotes / "validade.js", "text/javascript"),
                 "/compras.js": (lotes / "compras.js", "text/javascript"),
+                "/campanha.js": (lotes / "campanha.js", "text/javascript"),
                 "/fala.js": (lotes / "fala.js", "text/javascript"),
                 "/tela.js": (lotes / "tela.js", "text/javascript"),
                 "/voz-estoque.js": (lotes / "voz-estoque.js", "text/javascript"),

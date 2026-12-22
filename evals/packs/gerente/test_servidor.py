@@ -61,6 +61,19 @@ def test_audio_falha_sem_expor_entrada(acesso: tuple[HTTPConnection, str]) -> No
         assert b"dado que nunca" not in resposta.read()
 
 
+def test_tela_de_lotes_carrega_motor_da_campanha(acesso: tuple[HTTPConnection, str]) -> None:
+    http, _ = acesso
+    http.request("GET", "/lotes")
+    pagina = http.getresponse()
+    assert pagina.status == 200
+    assert b'src="campanha.js"' in pagina.read()
+    http.request("GET", "/campanha.js")
+    script = http.getresponse()
+    assert script.status == 200
+    assert script.getheader("Content-Type") == "text/javascript; charset=utf-8"
+    assert b"const CampanhaValidade" in script.read()
+
+
 def test_limites_de_origem_tamanho_e_arquivo(acesso: tuple[HTTPConnection, str]) -> None:
     http, local = acesso
     for caminho in ["/../loja.py", "/app.js?frase=exemplo", "/exemplo-5.wav"]:

@@ -3,11 +3,14 @@
 const el=id=>document.getElementById(id);
 const estoque=Validade.montarEstoque();
 const compras=Compras.criar(estoque);
+const campanhas=CampanhaValidade.criar(estoque);
 const brl=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
 const moeda=n=>brl.format(n/100);
 const data=iso=>iso.slice(8,10)+"/"+iso.slice(5,7)+"/"+iso.slice(0,4);
 let pendente=null;
 let compraPendente=null;
+let campanhaPendente=null;
+let retirada=1;
 
 function criar(pai,tag,texto) {
   const no=document.createElement(tag);
@@ -42,6 +45,7 @@ function projetar() {
   const lotes=estoque.saldo();
   mostrarSaldo(lotes);
   mostrarCotacoes();
+  mostrarCampanhas();
   const plano=Validade.planejar(lotes,{ritmo:Number(el("ritmo").value),cobertura:el("cobertura").checked});
   const quadro=el("decisao"), riscos=el("riscos");
   quadro.replaceChildren();
@@ -95,6 +99,110 @@ function avisoCompra(texto,erro=false) {
 function parametros() {
   return [Number(el("ritmo").value),el("cobertura").checked];
 }
+
+function avisoCampanha(texto, erro=false) {
+  el("mensagem-campanha").textContent=texto;
+  el("mensagem-campanha").classList.toggle("erro",erro);
+}
+
+function mostrarCampanhas() {
+  const ofertas=el("ofertas-validade"), andamento=el("andamento-campanha");
+  ofertas.replaceChildren();
+  andamento.replaceChildren();
+  const historico=campanhas.historico(), [ritmo,cobertura]=parametros();
+  const abertas=new Set(historico.filter(c=>!c.encerrada).map(c=>c.oferta.lote));
+  const oportunidades=campanhas.oportunidades(ritmo,cobertura);
+  const novas=oportunidades.filter(o=>!abertas.has(o.lote));
+  if(!novas.length && !abertas.size) {
+    criar(ofertas,"p",cobertura ? "Nenhuma sobra elegível projetada para os próximos 30 dias." :
+      "Complete o histórico de saídas para avaliar uma campanha.");
+  }
+  for(const o of novas) {
+    const ficha=criar(ofertas,"article","");
+    ficha.className="cotacao";
+    criar(ficha,"h3","Lote "+o.lote+" · "+o.limite+" latas em risco");
+    criar(ficha,"p","Vence em "+data(o.validade)+" · "+moeda(o.riscoCentavos)+" a custo.");
+    const botao=criar(ficha,"button","Revisar oferta do lote "+o.lote);
+    botao.type="button";
+    botao.className="principal";
+    botao.onclick=()=>revisarCampanha(o.lote);
+  }
+  for(const c of historico) {
+    const ficha=criar(andamento,"article","");
+    ficha.className="pedido-compra";
+    criar(ficha,"h3",c.id+" · Lote "+c.oferta.lote+" · "+(c.encerrada?"Encerrada":"Aprovada"));
+    criar(ficha,"p",c.unidades+" de "+c.oferta.limite+" latas retiradas · Receita "+
+      moeda(c.receita)+" · Margem bruta dos itens "+moeda(c.receita-c.custo)+".");
+    if(!c.encerrada) {
+      const atual=oportunidades.find(o=>o.lote===c.oferta.lote);
+      const limite=Math.min(atual?.limite ?? 0,c.oferta.limite-c.unidades);
+      criar(ficha,"p",moeda(c.oferta.precoOferta)+" por lata · Retirada até "+data(c.oferta.retiradaAte)+".");
+      if(!atual) criar(ficha,"p",cobertura ? "A projeção atual não libera mais retiradas." :
+        "Complete o histórico de saídas antes de registrar a retirada.");
+      if(limite) formularioRetirada(ficha,c.id,limite);
+      const encerrar=criar(ficha,"button","Encerrar campanha");
+      encerrar.type="button";
+      encerrar.onclick=()=>{
+        campanhas.encerrar(c.id);
+        avisoCampanha("Campanha encerrada. As retiradas registradas seguem no histórico.");
+        projetar();
+      };
+    }
+  }
+}
+
+function formularioRetirada(ficha, id, limite) {
+  const form=criar(ficha,"form","");
+  form.className="registrar-retirada";
+  const rotulo=criar(form,"label","Latas retiradas");
+  const campo=criar(rotulo,"input","");
+  campo.type="number";
+  campo.min="1";
+  campo.max=String(limite);
+  campo.required=true;
+  const botao=criar(form,"button","Registrar retirada simulada");
+  botao.className="principal";
+  form.onsubmit=evento=>{
+    evento.preventDefault();
+    try {
+      const r=campanhas.registrar(id,"RET-"+retirada,Number(campo.value),...parametros());
+      retirada++;
+      avisoCampanha(r.unidades+" latas retiradas do estoque · "+moeda(r.receita)+" de receita simulada.");
+      projetar();
+    } catch(erro) {
+      avisoCampanha(erro.message,true);
+    }
+  };
+}
+
+function revisarCampanha(lote) {
+  try {
+    campanhaPendente=campanhas.revisar(lote,...parametros());
+    const o=campanhaPendente.oferta;
+    el("resumo-campanha").textContent="Lote "+lote+" · Até "+o.limite+" latas por "+
+      moeda(o.precoOferta)+" cada. Preço habitual de "+moeda(o.precoNormal)+".";
+    el("prazo-campanha").textContent="Retirada até "+data(o.retiradaAte)+". Validade do lote em "+
+      data(o.validade)+". A aprovação registra a oferta só nesta aba.";
+    el("revisao-campanha").hidden=false;
+    avisoCampanha("");
+  } catch(erro) {
+    avisoCampanha(erro.message,true);
+  }
+}
+
+el("aprovar-campanha").onclick=()=>{
+  if(!campanhaPendente) return;
+  try {
+    campanhas.aprovar(campanhaPendente.id,...parametros());
+    avisoCampanha("Oferta aprovada. Registre as retiradas para ver o saldo e a margem.");
+    projetar();
+  } catch(erro) {
+    avisoCampanha(erro.message,true);
+  } finally {
+    campanhaPendente=null;
+    el("revisao-campanha").hidden=true;
+  }
+};
 
 function mostrarCotacoes() {
   const quadro=el("fornecedores"), historico=el("compras-lista");
