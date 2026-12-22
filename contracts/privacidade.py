@@ -85,8 +85,8 @@ Como o texto livre é lido para achar cartão
   de boleto e de lista de ids de 6 dígitos.
 * Invisível não separa os grupos de um cartão, mas pode estar entre dois números: a sequência colada
   e a forma impressa são lidas com e sem ele, e dois cartões que só ele separa saem os dois. Quando
-  um achado corta uma sequência dessas, o que sobra é lido de novo: redigir duas vezes dá o mesmo
-  que redigir uma.
+  um achado corta uma sequência dessas ou um E2E do Pix (abaixo), o que sobra é lido de novo:
+  redigir duas vezes dá o mesmo que redigir uma.
 
 Formatos ambíguos e como ficam
 ------------------------------
@@ -103,6 +103,14 @@ Formatos ambíguos e como ficam
   redigida (``NN.NNN.NNN/NNNN-NN NN``: 5,7% dos CNPJs com vizinho de dois dígitos); os mesmos 14
   dígitos sem a máscara são tratados como cartão quando eles, ou os 13 primeiros, têm forma de
   cartão.
+* O número de um **identificador de transação do Pix** (E2E) completo nunca é sequência colada:
+  ``E`` (``D`` na devolução), 8 dígitos, ``AAAAMMDDHHMM`` de data que existe e 11 alfanuméricos, sem
+  letra nem dígito dos lados. Sem a exceção, 9% a 49% dos E2E de códigos de instituição com prefixo
+  de bandeira saíam como cartão (15% com código sorteado); com ela, 0%, como antes da ADR-103.
+  Qualquer desvio (um caractere a mais ou a menos, invisível no meio) volta à regra comum, então
+  ``E`` colado em cartão com validade continua achado. O preço é o cartão com ``E`` antes e validade
+  depois que complete os 32 caracteres e forme uma data: cerca de 1 em 5 mil dos que têm esse
+  tamanho exato, nenhum dos outros. As demais regras valem também dentro do E2E.
 * EAN brasileiro (começa por 7), CPF (11 dígitos), datas e versões curtas ficam de fora pelo
   tamanho ou pelo prefixo. UUID quase sempre fica de fora pelas letras entre os grupos, mas
   cerca de 0,1% tem dígitos vizinhos que formam candidato e é redigido em parte.
@@ -192,6 +200,7 @@ import hashlib
 import hmac
 import re
 import unicodedata
+from datetime import datetime
 from enum import StrEnum
 from itertools import accumulate
 from typing import Final, NamedTuple
@@ -397,6 +406,12 @@ _SEPARADORES_VISIVEIS: Final = frozenset("-./_" + "\u2212\u3164\u115f\u2800")
 # keycap) não aparecem como separação e não podem esconder o cartão.
 _CATEGORIAS_INVISIVEIS: Final = frozenset({"Cf", "Mn", "Me"})
 _MASCARA_DO_CNPJ: Final = ((2, 3, 3, 4, 2), (".", ".", "/", "-"))
+# Identificador de transação do Pix (E2E): ``E`` (``D`` na devolução), código da instituição de 8
+# dígitos, ``AAAAMMDDHHMM`` e 11 alfanuméricos. Só vale inteiro, sem letra nem dígito dos lados.
+_E2E_DO_PIX: Final = re.compile(
+    r"(?<![^\W_])[ED][0-9]{8}(20[0-9]{2})([0-9]{2})([0-9]{2})([0-9]{2})([0-9]{2})"
+    r"[0-9A-Za-z]{11}(?![^\W_])"
+)
 # ADR-111: grupos do cartão impresso depois do primeiro, que é sempre de 4: os do meio e o último.
 _FORMAS_IMPRESSAS: Final = (([4, 4], 4), ([6], 5), ([6], 4))
 _SEPARADOR_REPETIDO_MAXIMO: Final = 6
@@ -777,17 +792,31 @@ def _juntar_colados(grupos: list[_Bloco]) -> list[_Bloco]:
     return blocos
 
 
-def _janelas_coladas(blocos: list[_Bloco]) -> list[AchadoDeCartao]:
+def _e_numero_de_e2e(texto: str, inicio: int) -> bool:
+    """O número que começa em ``inicio`` é o de um E2E do Pix completo, com data e hora válidas."""
+    e2e = _E2E_DO_PIX.match(texto, max(inicio - 1, 0))
+    if e2e is None:
+        return False
+    ano, mes, dia, hora, minuto = map(int, e2e.groups())
+    try:
+        datetime(ano, mes, dia, hora, minuto)
+    except ValueError:
+        return False
+    return True
+
+
+def _janelas_coladas(texto: str, blocos: list[_Bloco]) -> list[AchadoDeCartao]:
     """Sequências coladas de 14 a 23 dígitos cujo prefixo de 13 a 19 tem forma de cartão (ADR-103).
 
-    O achado é a sequência inteira: o CVV ou a validade colados saem junto. Custo constante por
-    sequência (no máximo 23 dígitos e sete prefixos).
+    O achado é a sequência inteira: o CVV ou a validade colados saem junto. O número de um E2E do
+    Pix completo não conta. Custo constante por sequência (no máximo 23 dígitos e sete prefixos).
     """
     return [
         AchadoDeCartao(bloco.inicio, bloco.fim)
         for bloco in blocos
         if _COLADA_MINIMA <= len(bloco.digitos) <= _COLADA_MAXIMA
         and any(parece_numero_de_cartao(bloco.digitos[:p]) for p in _DIGITOS_DE_CARTAO)
+        and not _e_numero_de_e2e(texto, bloco.inicio)
     ]
 
 
@@ -848,8 +877,14 @@ def _unir(janelas: list[AchadoDeCartao]) -> list[AchadoDeCartao]:
     return achados
 
 
-def _corta_sequencia(texto: str, achado: AchadoDeCartao) -> bool:
-    """O achado começa ou termina no meio de dígitos colados por caracteres invisíveis."""
+def _deixa_resto(texto: str, achado: AchadoDeCartao) -> bool:
+    """O achado pode ter cortado um número ou um E2E do Pix, e o que sobrou precisa ser relido.
+
+    Corta um número quando começa ou termina no meio de dígitos colados por invisíveis; pode cortar
+    um E2E quando começa logo depois de uma letra, nos 11 alfanuméricos do fim dele.
+    """
+    if texto[max(achado.inicio - 1, 0) : achado.inicio].isalpha():
+        return True
     for posicoes in (range(achado.fim, len(texto)), range(achado.inicio - 1, -1, -1)):
         for posicao in posicoes:
             if texto[posicao].isdecimal():
@@ -876,23 +911,26 @@ def achar_cartoes(texto: str) -> list[AchadoDeCartao]:
     """
     grupos = _grupos_como_blocos(texto)
     blocos = _juntar_colados(grupos)
-    janelas = _janelas_coladas(blocos) + _janelas_impressas(blocos)
+    janelas = _janelas_coladas(texto, blocos) + _janelas_impressas(blocos)
     if len(blocos) < len(grupos):
         # Dois números que só um invisível separa: juntos passam do tamanho, um a um não.
-        janelas += _janelas_coladas(grupos) + _janelas_impressas(grupos)
+        janelas += _janelas_coladas(texto, grupos) + _janelas_impressas(grupos)
     for corrida in _corridas(texto):
         janelas += _janelas_validas(corrida)
-    achados = _unir(janelas)
-    if not any(_corta_sequencia(texto, achado) for achado in achados):
-        return achados
-    # O resto de uma sequência cortada ficou mais curto e pode ter forma de cartão sozinho; sem esta
-    # segunda leitura, com os achados encobertos, ele só sairia ao redigir de novo. Basta uma: ela
-    # só tira sequências inteiras, e janela de grupos nova não aparece ao encobrir.
-    letras = list(texto)
-    for inicio, fim in achados:
-        letras[inicio:fim] = "x" * (fim - inicio)
-    blocos = _juntar_colados(_grupos_como_blocos("".join(letras)))
-    return _unir(achados + _janelas_coladas(blocos) + _janelas_impressas(blocos))
+    achados = novos = _unir(janelas)
+    # O resto de um número cortado ficou mais curto e pode ter forma de cartão sozinho, e um E2E
+    # cortado deixa de ser E2E; sem reler com os achados encobertos, eles só sairiam ao redigir de
+    # novo. São no máximo três releituras: a primeira só tira números inteiros, a segunda só o de
+    # E2E que a primeira cortou, e a terceira não acha nada.
+    while any(_deixa_resto(texto, achado) for achado in novos):
+        letras = list(texto)
+        for inicio, fim in achados:
+            letras[inicio:fim] = "x" * (fim - inicio)
+        encoberto = "".join(letras)
+        blocos = _juntar_colados(_grupos_como_blocos(encoberto))
+        novos = _janelas_coladas(encoberto, blocos) + _janelas_impressas(blocos)
+        achados = _unir(achados + novos)
+    return achados
 
 
 def contem_cartao(texto: str) -> bool:

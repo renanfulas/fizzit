@@ -1162,6 +1162,26 @@ def referencia_do_texto(texto: str) -> list[tuple[int, int]]:
     return unir(achados)
 
 
+def dentro_de_e2e(texto: str, inicio: int) -> bool:
+    """O número que começa em ``inicio`` é o de um E2E do Pix completo: ``E`` ou ``D``, 8 dígitos,
+    data e hora que existem, 11 alfanuméricos ASCII, e nem letra nem dígito dos lados."""
+    letra, corpo = texto[max(inicio - 1, 0) : inicio], texto[inicio : inicio + 31]
+    vizinhos = texto[max(inicio - 2, 0) : max(inicio - 1, 0)] + texto[inicio + 31 : inicio + 32]
+    if letra not in ("E", "D") or any(c.isalnum() for c in vizinhos):
+        return False
+    if len(corpo) != 31 or not (corpo.isascii() and corpo.isalnum() and corpo[:20].isdecimal()):
+        return False
+    ano, mes, dia, hora, minuto = (int(corpo[a:b]) for a, b in itertools.pairwise(range(10, 21, 2)))
+    dias = [31, 29 if ano % 4 == 0 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    return (
+        corpo[8:10] == "20"
+        and 1 <= mes <= 12
+        and 1 <= dia <= dias[mes - 1]
+        and hora <= 23
+        and minuto <= 59
+    )
+
+
 def _uma_leitura_do_texto(texto: str) -> list[tuple[int, int]]:
     """Janelas da C0.17, sequência colada (ADR-103) e forma impressa (ADR-111). Não usa nada de
     ``contracts.privacidade`` além da tabela de faixas."""
@@ -1193,8 +1213,13 @@ def _uma_leitura_do_texto(texto: str) -> list[tuple[int, int]]:
         inteira = [] if i and colam[i - 1] else [(i, j)]
         for primeiro, ultimo in [*inteira, (i, i)]:
             digitos = "".join(texto[slice(*g)] for g in grupos[primeiro : ultimo + 1])
-            if 14 <= len(digitos) <= 23 and any(
-                cartao_pela_referencia(digitos[:p]) for p in range(13, min(len(digitos), 19) + 1)
+            if (
+                14 <= len(digitos) <= 23
+                and any(
+                    cartao_pela_referencia(digitos[:p])
+                    for p in range(13, min(len(digitos), 19) + 1)
+                )
+                and not dentro_de_e2e(texto, grupos[primeiro][0])
             ):
                 janelas.append((grupos[primeiro][0], grupos[ultimo][1]))
     return unir(janelas)
@@ -1260,6 +1285,143 @@ def test_cartao_com_cvv_seguido_de_invisivel_e_outro_numero_sai() -> None:
             ), cartao
 
 
+# --- Identificador de transação do Pix (E2E): não é cartão -------------------------------------
+
+
+ALFANUMERICOS = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+# Códigos de instituição (ISPB) com e sem prefixo de bandeira; nenhum identifica cliente.
+ISPBS = ("60701190", "60746948", "18236120", "31872495", "10573521", "00000000", "90400888")
+
+
+def e2e_do_pix(sorteio: random.Random, ispb: str, letra: str = "E") -> str:
+    data = (
+        f"20{sorteio.randint(24, 39)}{sorteio.randint(1, 12):02d}{sorteio.randint(1, 28):02d}"
+        f"{sorteio.randint(0, 23):02d}{sorteio.randint(0, 59):02d}"
+    )
+    return letra + ispb + data + "".join(sorteio.choices(ALFANUMERICOS, k=11))
+
+
+@pytest.mark.parametrize("letra", ["E", "D"])
+@pytest.mark.parametrize("ispb", [*ISPBS, "sorteado"])
+def test_e2e_do_pix_fica_intacto(ispb: str, letra: str) -> None:
+    """Sem a exceção, até metade dos E2E de alguns códigos saía como cartão (sequência colada)."""
+    sorteio = random.Random(f"{ispb}{letra}")
+    teriam_saido = 0
+    for _ in range(1000):
+        codigo = digitos_sorteados(sorteio, 8) if ispb == "sorteado" else ispb
+        e2e = e2e_do_pix(sorteio, codigo, letra)
+        for texto in (e2e, f"ID da transação: {e2e}\nObrigado", f"({e2e}).", f"\u200b{e2e}\u200b"):
+            assert redigir_cartoes(texto) == texto, texto
+        teriam_saido += contem_cartao(e2e[1:])
+    # O mesmo número sem a letra continua com a regra da sequência colada.
+    assert teriam_saido > 0 or ispb in ("00000000", "90400888")
+
+
+def e2e_com_forma_de_cartao(sorteio: random.Random) -> str:
+    """E2E completo cujos primeiros 16 dígitos têm forma de cartão."""
+    while True:
+        e2e = e2e_do_pix(sorteio, "60701190")
+        if parece_numero_de_cartao(e2e[1:17]) and e2e[21].isalpha():
+            return e2e
+
+
+def test_quase_e2e_com_forma_de_cartao_continua_redigido() -> None:
+    """A exceção vale só para o E2E inteiro; qualquer desvio volta à regra da sequência colada."""
+    sorteio = random.Random(32)
+    for _ in range(50):
+        e2e = e2e_com_forma_de_cartao(sorteio)
+        assert redigir_cartoes(e2e) == e2e
+        redigido = e2e[0] + MARCADOR_CARTAO + e2e[21:]
+        for texto, esperado in (
+            (e2e[:-1], redigido[:-1]),  # um caractere a menos
+            (e2e + "a", redigido + "a"),  # um a mais
+            (e2e + "é", redigido + "é"),
+            ("x" + e2e, "x" + redigido),  # letra ou dígito antes
+            ("7" + e2e, "7" + redigido),
+            ("e" + e2e[1:], "e" + redigido[1:]),  # outra letra
+            ("F" + e2e[1:], "F" + redigido[1:]),
+            (e2e[:-1] + "-", redigido[:-1] + "-"),  # sufixo fora de alfanumérico
+            (e2e[:-1] + "é", redigido[:-1] + "é"),
+            (e2e[1:], redigido[1:]),  # sem a letra
+        ):
+            assert redigir_cartoes(texto) == esperado, texto
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        "209913011230",
+        "209900101230",
+        "209902301230",
+        "209912322359",
+        "209912012460",
+        "199912011230",
+        "210012011230",
+    ],
+)
+def test_e2e_com_data_que_nao_existe_continua_redigido(data: str) -> None:
+    for ispb in range(60_000_000, 60_000_100):
+        if parece_numero_de_cartao(f"{ispb}{data[:8]}"):
+            assert contem_cartao(f"ID E{ispb}{data}abcdefghijk")
+            break
+    else:
+        raise AssertionError("sempre existe um código que fecha o Luhn")
+
+
+@pytest.mark.parametrize("numero", PANS_DE_TESTE_PUBLICADOS)
+def test_letra_colada_ao_cartao_com_validade_nao_vira_e2e(numero: str) -> None:
+    for letra in "ED":
+        for colado in ("1227", "1227123", "123"):
+            for depois in (" ok", "", ".", " clienteteste"):
+                texto = f"cartão {letra}{numero}{colado}{depois}"
+                esperado = f"cartão {letra}{MARCADOR_CARTAO}{depois}"
+                assert redigir_cartoes(texto) == esperado, texto
+
+
+def test_e2e_cortado_por_outro_achado_perde_a_excecao_na_primeira_redacao() -> None:
+    """Se o fim do E2E forma cartão com os grupos seguintes, o que sobra já não é um E2E completo:
+    sai na primeira redação, para redigir de novo não mudar o texto."""
+    sorteio = random.Random(33)
+    for separador in (" ", "*", "<br>"):
+        for _ in range(20):
+            e2e = e2e_com_forma_de_cartao(sorteio)[:-5] + "z" + VISA_TESTE[:4]
+            texto = e2e + separador + separador.join((VISA_TESTE[4:8],) * 3)
+            redigido = redigir_cartoes(texto)
+            assert redigido == f"E{MARCADOR_CARTAO}{e2e[21:-4]}{MARCADOR_CARTAO}", texto
+            assert redigir_cartoes(redigido) == redigido
+
+
+def test_e2e_cortado_so_na_releitura_tambem_sai_na_primeira_redacao() -> None:
+    """O cartão em grupos corta uma cadeia de 24 dígitos; o resto dela, achado ao reler, entra no
+    fim do E2E, e só uma segunda releitura vê o número que ficou sem a exceção."""
+    sorteio = random.Random(34)
+    invisivel = "\u200b"
+    for _ in range(20):
+        e2e = e2e_com_forma_de_cartao(sorteio)[:-11] + "z" + VISA_TESTE[:10]
+        cadeia = e2e + invisivel + VISA_TESTE[10:] + "1227" + invisivel
+        assert redigir_cartoes(e2e) == e2e
+        redigido = redigir_cartoes(cadeia + agrupado(VISA_TESTE))
+        assert redigido == f"E{MARCADOR_CARTAO}z{MARCADOR_CARTAO}{invisivel}{MARCADOR_CARTAO}"
+        assert redigir_cartoes(redigido) == redigido
+
+
+def _e2e_ou_quase(sorteio: random.Random) -> str:
+    """E2E inteiro ou com um caractere tirado, posto ou trocado, para o fuzz."""
+    e2e = e2e_do_pix(sorteio, sorteio.choice(ISPBS[:5]), sorteio.choice("ED"))
+    posicao = sorteio.randrange(len(e2e))
+    novo = sorteio.choice(ALFANUMERICOS + "\u200b ")
+    return sorteio.choice(
+        (
+            e2e,
+            e2e,
+            e2e[:28] + VISA_TESTE[:4],
+            e2e[:posicao] + e2e[posicao + 1 :],
+            e2e[:posicao] + novo + e2e[posicao:],
+            e2e[:posicao] + novo + e2e[posicao + 1 :],
+        )
+    )
+
+
 def _pedaco_qualquer(sorteio: random.Random) -> str:
     """Número solto, separador repetido, palavra curta ou cartão, para juntar sem critério."""
     separadores = (*SEPARADORES_DO_FUZZ_VISUAL, "\u2060", "\u200b" * 7, "|", "\t", ";", "\u2013")
@@ -1270,6 +1432,8 @@ def _pedaco_qualquer(sorteio: random.Random) -> str:
         return sorteio.choice(separadores) * sorteio.randint(1, 4)
     if escolha < 0.75:
         return sorteio.choice(("cvv ", "x", "R$ ", "tel +55 ", "é "))
+    if escolha < 0.82:
+        return _e2e_ou_quase(sorteio)
     faixa = sorteio.choice(FAIXAS_DE_BANDEIRA)
     pan = pan_da_faixa(faixa, sorteio.choice(sorted(faixa.comprimentos)), sorteio)
     if len(pan) in GRUPOS_IMPRESSOS and sorteio.random() < 0.7:
@@ -1484,6 +1648,10 @@ ENTRADAS_GRANDES = {
     + "0" * 15,
     "asteriscos": "*" * 200_000,
     "dois dígitos longe um do outro": "4" + "\u200b" * 199_998 + "4",
+    "E2E do Pix": ("E60701190" + "202612011230" + "abcdefg" + "4111 ") * 6_060 + "0" * 20,
+    "E2E cortado por cartão": (
+        ("E60701190" + "202612011230" + "abcdefg" + "4111 1111 1111 1111 ") * 4_166 + "0" * 32
+    ),
     "misturado": "".join(random.Random(111).choices("41 -*,\u200b\n<é", k=200_000)),
 }
 
