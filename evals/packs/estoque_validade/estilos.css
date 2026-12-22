@@ -1,0 +1,42 @@
+:root{color-scheme:light;font:100%/1.52 system-ui,sans-serif;color:#1d332b;background:#edf3ee;--verde:#196b54}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0}
+main{width:min(970px,calc(100% - 32px));margin:32px auto 24px}
+.marca{font-weight:750;color:var(--verde);margin:0}
+h1{font-size:clamp(2rem,6vw,3rem);letter-spacing:-.036em;line-height:1.06;margin:8px 0}
+h2{font-size:1.22rem;margin:0 0 .55rem}
+h3{font-size:1rem;margin:0}
+p{margin:.46rem 0}
+.grade{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px;align-items:start}
+.cartao{background:#fff;border:1px solid #d5e4da;border-radius:15px;padding:16px;min-width:0}
+.campos,.lote{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.campos label:first-child{grid-column:1/-1}
+.lote{grid-template-columns:1fr .72fr 1.18fr}
+fieldset{border:1px solid #d5e4da;border-radius:9px;margin:8px 0;padding:8px;min-width:0}
+legend{font-weight:700;padding:0 5px}
+label{display:block;font-weight:600;font-size:.9rem}
+input,select,button{font:inherit;color:inherit}
+input:not([type=checkbox]),select{width:100%;min-height:40px;border:1px solid #a7baad;border-radius:8px;
+  padding:5px 8px;margin:3px 0 0;background:#fff;min-width:0}
+.selecao{display:flex;gap:6px;align-items:flex-start;margin:8px 0;font-weight:500}
+input[type=checkbox]{margin-top:4px;accent-color:var(--verde)}
+button{cursor:pointer;border:0;min-height:42px;border-radius:9px;padding:8px 13px;font-weight:700}
+.principal{background:var(--verde);color:white}
+:focus-visible{outline:3px solid #27836b;outline-offset:2px}
+.dica,footer{color:#455d50;font-size:.88rem}
+#mensagem{color:#245744}
+#mensagem:empty{display:none}
+#mensagem.erro{color:#813f15}
+.revisao,.decisao{background:#edf5ed;border-radius:9px;padding:11px;margin:12px 0}
+.decisao{background:#eef3e7}
+.decisao.atencao{background:#faefd9}
+.hipoteses{margin-top:10px}
+dl{display:grid;grid-template-columns:1fr auto;gap:4px 9px;margin:5px 0 10px}
+dd{font-weight:750;margin:0;text-align:right}
+ul{margin:4px 0 10px;padding-left:20px}
+.risco{border-top:1px solid #d5e4da;padding:8px 0}
+.risco p{margin:3px 0;font-size:.88rem}
+footer{margin-top:13px}
+@media(max-width:760px){.grade{grid-template-columns:1fr}main{margin-top:21px}}
+@media(max-width:380px){.lote{grid-template-columns:1fr 1fr}.lote label:last-child{grid-column:1/-1}}
