@@ -22,7 +22,8 @@ O que ela não vê, e quem cuida:
 
 - a mensagem que o próprio código monta (`raise X(f"... {valor}")`, `assert x, texto`), porque a
   árvore não diz se `valor` é nome de campo ou texto de cliente: revisão;
-- texto gravado em arquivo: revisão;
+- texto gravado em arquivo, e a exceção reconhecida pela negação (`if not isinstance(r, Exception):
+  continue` e o que vem depois): revisão;
 - a exceção que ninguém captura e o log das bibliotecas. O Python, o asyncio e o servidor web
   escrevem a mensagem no stderr com o processo vivo: thread que levanta, tarefa esquecida e rota que
   levanta. É de quem monta o processo (C0.9), que libera aqui só o arquivo onde instalar isso.
@@ -330,12 +331,16 @@ def usos_da_excecao(erro: str, corpo: Sequence[ast.AST]) -> Iterator[Achado]:
 
     nos = [filho for comando in corpo for filho in ast.walk(comando)]
     liberados = {id(no.func) for no in nos if isinstance(no, ast.Call) and erros_sem_a_entrada(no)}
+    # `erro.orig.sqlstate`: do erro do driver, embrulhado pelo SQLAlchemy, só o código.
+    liberados |= {
+        id(no.value) for no in nos if isinstance(no, ast.Attribute) and no.attr == "sqlstate"
+    }
     for no in nos:
         if isinstance(no, ast.FormattedValue) and e_o_erro(no.value):
             yield no.lineno, "põe a exceção numa f-string"
         elif isinstance(no, ast.Attribute) and e_o_erro(no.value):
-            sem_a_entrada = no.attr == "errors" and id(no) in liberados
-            if no.attr not in ATRIBUTOS_LIBERADOS and not sem_a_entrada:
+            so_o_codigo = no.attr in {"errors", "orig"} and id(no) in liberados
+            if no.attr not in ATRIBUTOS_LIBERADOS and not so_o_codigo:
                 yield no.lineno, f"lê {no.attr} da exceção"
         elif isinstance(no, ast.BinOp) and isinstance(no.op, ast.Mod):
             valores: list[ast.expr] = [no.right]
@@ -462,6 +467,7 @@ REPROVA = {
     "args da exceção": CAPTURA.format("return erro.args[0]"),
     "documento do JSON": CAPTURA.format("return erro.doc"),
     "mensagem do JSON": CAPTURA.format("return erro.msg"),
+    "detalhe do driver": CAPTURA.format("return erro.orig.diag.message_detail"),
     "erro do driver": CAPTURA.format("return str(erro.orig)"),
     "erros do Pydantic com a entrada": CAPTURA.format("return erro.errors()"),
     "atributo por getattr": CAPTURA.format("return getattr(erro, 'args')"),
@@ -503,6 +509,7 @@ ACEITA = {
     "isinstance de outro tipo": (
         "def f(r: object) -> str:\n    return str(r) if isinstance(r, int) else ''\n"
     ),
+    "código do erro do banco": CAPTURA.format("return erro.orig.sqlstate"),
     "número do erro do sistema": CAPTURA.format("return erro.errno"),
     "atributo com nome de log": "def f(conexao):\n    return conexao.info\n",
     "tipo da exceção recebida": "def f(erro: Exception) -> str:\n    return type(erro).__name__\n",
