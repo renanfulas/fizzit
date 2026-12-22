@@ -91,13 +91,13 @@ Texto completo na ADR (`docs/decisoes.md`); resumo no `core/AGENTS.md` e no guia
 
 | Assunto | ADRs |
 | --- | --- |
-| Entrada, webhooks, limites antes da conta e quarentena | ADR-02, ADR-55, ADR-57, ADR-71, ADR-97 |
+| Entrada, webhooks, limites antes da conta e quarentena | ADR-02, ADR-55, ADR-57, ADR-71, ADR-97, ADR-110 |
 | Canais, capacidades e identidade por canal | ADR-07 |
 | Números de WhatsApp e canal da equipe | ADR-72, ADR-74, ADR-84, ADR-107 |
 | Comandos do operador com resolução segura de conta | ADR-91 |
 | Entrega de mensagem, templates e ordem por destinatário | ADR-32, ADR-62, ADR-79 |
 | Início do preparo, idempotência e estado atual do pedido | ADR-90 |
-| Handoff, controle no envio e aguardando humano | ADR-54, ADR-58, ADR-66 |
+| Handoff, controle no envio e aguardando humano | ADR-54, ADR-58, ADR-66, ADR-110 |
 | Rascunho, revisão, reserva e preço guardado | ADR-20, ADR-51, ADR-54, ADR-69 |
 | Aceite da loja e Pix no piloto | ADR-62, ADR-67, ADR-73 |
 | Preço decomposto, pagamento e estorno | ADR-09, ADR-10, ADR-25, ADR-63 |
@@ -123,8 +123,8 @@ Texto completo na ADR (`docs/decisoes.md`); resumo no `core/AGENTS.md` e no guia
 | Testes, CI e verificações adiadas | ADR-29, ADR-83, ADR-87 |
 | Escopo, avanço e congelamento de decisões | ADR-36, ADR-61, ADR-70, ADR-77 |
 | Contexto obrigatório, manifesto de decisões e orçamento | ADR-93 |
-| Índice cego, cartão, WAMID, saneador e PII (LGPD) | ADR-11, ADR-37, ADR-95, ADR-98, ADR-102, ADR-103, ADR-106 |
-| Dono do canal e transporte | ADR-01 (recusada), ADR-96 |
+| Índice cego, cartão, WAMID e saneador | ADR-11, ADR-37, ADR-95, ADR-98, ADR-102, ADR-103, ADR-106, ADR-111 |
+| Canal e transporte | ADR-96, ADR-110 |
 
 ## Repositório aberto
 
