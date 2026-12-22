@@ -92,7 +92,7 @@ cenário. Com as cinco proteções, só sobra a fresta aceita; sem qualquer uma 
 - Apagar a quarentena: ela serve a canal que só manda webhook.
 - Reenviar porque a leitura não achou o marcador. Sem prova de ausência, alerta (ADR-108).
 - Usar o status do Chatwoot para decidir quem está no controle (ADR-96, condição 4).
-- Corrigir mais um caso do saneador ou do cassete enquanto a ADR-112 espera decisão.
+- Corrigir mais um caso do saneador ou do cassete: a ADR-112 remove os dois.
 
 ## A · Ações
 
@@ -115,8 +115,8 @@ X0.4a e C0.19 começam já, em paralelo. Depois, X0.7 e C0.20 em paralelo. C0.21
 | ID | Tarefa | Quem | Depende de | Aceite resumido |
 | --- | --- | --- | --- | --- |
 | C0.23 | Cartão pela forma visual (ADR-111, #116) | `arquiteto-contratos` | — | CVV e validade colados não vazam; limites aceitos têm teste que os documenta |
-| C0.22 | Trava de log e remoção do saneador (ADR-112) | `dev-core` | ADR-112 aceita | A trava reprova log com texto livre; suíte verde sem o saneador |
-| X0.8 | Remover o cassete (ADR-112) | `testador_contratos` (Codex) | ADR-112 aceita | Suíte de conectores verde só com resposta sintética |
+| C0.22 | Trava de log e remoção do saneador (ADR-112) | `dev-core` | — (ADR-112 aceita em 2026-12-22) | A trava reprova log com texto livre; suíte verde sem o saneador |
+| X0.8 | Remover o cassete (ADR-112) | `testador_contratos` (Codex) | — (ADR-112 aceita em 2026-12-22) | Suíte de conectores verde só com resposta sintética |
 
 A C0.22 e a X0.8 não têm ordem entre si: o cassete não importa o saneador do core. O arquivo de casos
 compartilhados (`contracts/examples/saneamento.py`) só é usado pelo core e sai na C0.22.
@@ -159,8 +159,8 @@ Fechar é ato da pessoa que orienta o projeto, quando a tarefa da coluna entrar 
 | #88 | B5 deixa de bloquear o Chatwoot; I3 (exclusão e exportação de conta) antes do primeiro cliente real |
 | #94 | O alerta `colisao` falso sai com o corpo canônico da C0.20; o resto não bloqueia |
 | #116 | Resolvida pela C0.23; a mensagem fixa de segurança e o eval dela entram com a primeira resposta em texto livre |
-| #20, #160, #161, #162, #163, #176, #177, #178, #187, #188 | Encerradas pela C0.22, se a ADR-112 for aceita |
-| #156, #164, #172, #185 e PRs #173, #174, #186 | Encerrados pela X0.8, se a ADR-112 for aceita |
+| #20, #160, #161, #162, #163, #176, #177, #178, #187, #188 | Encerradas pela C0.22 |
+| #156, #164, #172, #185 e PRs #173, #174, #186 | Encerrados pela X0.8 |
 | PR #184 | Independente deste plano; só espera o merge |
 
 ### Antes de produção: ensaio com WhatsApp de teste (X0.6, depende de P0.2)
@@ -266,7 +266,7 @@ Formato de saída: trava, remoção, docs vivos e lista das issues que a pessoa 
 Critério de qualidade: suíte inteira verde, com os testes `banco`; nenhuma citação a `sanear_texto`
 fora de decisões e changelog.
 
-Se faltar algo: ADR-112 ainda proposta ou consumidor novo do saneador bloqueia a tarefa.
+Se faltar algo: consumidor novo do saneador bloqueia a tarefa.
 ```
 
 ### `testador_contratos` · remoção do cassete (X0.8)
@@ -289,7 +289,7 @@ pessoa pode encerrar.
 
 Critério de qualidade: suíte de connectors verde, sem rede e sem arquivo de gravação.
 
-Se faltar algo: ADR-112 ainda proposta ou ensaio que dependa de gravação real bloqueia a tarefa.
+Se faltar algo: ensaio que dependa de gravação real bloqueia a tarefa.
 ```
 
 ## Failure checks

@@ -5,7 +5,7 @@ equipe: codex
 agente: testador_contratos
 modelo: padrao
 risco: normal
-# Bloqueado enquanto a ADR-112 estiver como proposta. Não bloqueia a C0.9.
+# Não bloqueia a C0.9.
 depende_de: []
 prompt: "`testador_contratos` · remoção do cassete (X0.8)"
 pode_editar:
@@ -24,5 +24,4 @@ comandos:
   - ruff check . && mypy && lint-imports
   - python scripts/check_docs.py
 pare_se:
-  - A ADR-112 ainda é proposta
   - Um ensaio em andamento depender de gravação real

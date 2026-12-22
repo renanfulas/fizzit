@@ -416,7 +416,7 @@ corrigido antes de a situação ser considerada liberada.
 | --- | --- | --- |
 | Licença | ADR-30 proposta | Tornar o repositório público |
 | Hospedagem do Langfuse | Adiada e desligada (ADR-94); decidir com custo, região e retenção antes de enviar conteúdo (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
-| Saneador de texto livre e cassete HTTP | ADR-112 proposta: remover os dois e travar log com texto livre | C0.22 e X0.8; não corrigir mais casos deles até a decisão |
+| Saneador de texto livre e cassete HTTP | ADR-112 aceita: remover os dois e travar log com texto livre | C0.22 e X0.8; não corrigir mais casos deles |
 | Catálogo de tools do agente | Regras fixadas na ADR-86; quais tools existem e o formato de cada uma ficam para a F1a | Agente do copiloto (F1a) |
 
 ## 8. Como manter este guia

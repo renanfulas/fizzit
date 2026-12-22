@@ -154,7 +154,7 @@ Gate Operação Estável; aprovação técnica não substitui esses critérios c
 | C0.19 | Contrato de leitura de conversas e conferência antes do envio (ADR-110): id do contato para responder, última mensagem vista, recusa "conversa mudou", capacidade declarada e porta de leitura | `arquiteto-contratos` | Compatível com o v1; os casos reprovam leitor que pula mensagem ou esconde falha |
 | C0.20 | Entrada por leitura (ADR-110): mensagem lida do canal vira envelope, com varredura, marca durável e alerta de varredura parada e de cliente sem resposta | `dev-core` | Aviso perdido, repetido ou fora de ordem dá um envelope por mensagem |
 | C0.21 | Conferência antes do envio e nova resposta quando a conversa mudou (ADR-110) | `dev-core` | Resposta velha é encerrada sem envio; resultado desconhecido nunca vira resposta nova |
-| C0.22 | Trava de log com texto livre e remoção do saneador; espera a ADR-112 ser aceita | `dev-core` | A trava reprova log com texto livre; suíte verde sem o saneador |
+| C0.22 | Trava de log com texto livre e remoção do saneador (ADR-112) | `dev-core` | A trava reprova log com texto livre; suíte verde sem o saneador |
 | C0.23 | Cartão pela forma visual (ADR-111, #116) | `arquiteto-contratos` | CVV e validade colados não vazam; limites aceitos documentados em teste |
 
 ### Fatias do modelo de dados da F0
@@ -186,7 +186,7 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 | X0.4 | Pela ADR-96, implementar `ChannelTransport` v1 sobre Chatwoot, sem espelhamento Meta, `HumanInbox` ou C0.14. Não confundir status do inbox com entrega ao cliente | `dev-conectores` | Testes de contrato sem rede; idempotência por chave; reconciliação comprovada antes de reenvio após resultado desconhecido; status mapeado só com evidência; revisão cruzada Claude aprova |
 | X0.4a (#194) | Tirar o marcador do `source_id`, que impede a entrega ao WhatsApp, e pôr em `content_attributes` | `dev-conectores` | Timeout depois da entrega é achado pelo marcador, com uma entrega só |
 | X0.7 | Chatwoot por aviso e leitura (ADR-110): autenticar o aviso, ler conversas e conferir antes do POST | `dev-conectores` | Passa nos casos do contrato da C0.19, sem rede |
-| X0.8 | Remover o cassete HTTP; espera a ADR-112 ser aceita | `testador-contratos` | Suíte de conectores verde só com resposta sintética |
+| X0.8 | Remover o cassete HTTP (ADR-112) | `testador-contratos` | Suíte de conectores verde só com resposta sintética |
 
 #### Estado da onda 1 Codex · 2026-12-08
 

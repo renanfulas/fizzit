@@ -5,7 +5,7 @@ equipe: claude
 agente: dev-core
 modelo: padrao
 risco: alto
-# Bloqueado enquanto a ADR-112 estiver como proposta. Não bloqueia a C0.9.
+# Não bloqueia a C0.9.
 depende_de: [C0.4a]
 requer_decisoes_de: [C0.13]
 prompt: "`dev-core` · trava de log e remoção do saneador (C0.22)"
@@ -29,5 +29,4 @@ comandos:
   - ruff check . && ruff format --check . && mypy && lint-imports
   - python scripts/check_docs.py --write && python scripts/check_docs.py
 pare_se:
-  - A ADR-112 ainda é proposta
   - Aparecer consumidor do saneador em produção
