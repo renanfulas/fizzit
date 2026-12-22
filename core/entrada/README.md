@@ -176,11 +176,19 @@ transação:
   continua na fila. A respondida entra no histórico, fora da fila, e as pendentes mais antigas da
   conversa saem dela, inclusive a ilegível. Se o worker está com uma delas na mão, a conversa inteira
   é relida na rodada seguinte e a última vista não avança. Um turno que já as tinha reivindicado não
-  conclui (`EnvelopeJaConsumido`). Mensagem do bot não conta: ele pode não ter visto a do cliente.
+  se registra. Mensagem do bot não conta: ele pode não ter visto a do cliente.
 - **`recebido_em`** é a hora em que o cliente escreveu; `atrasado` conta a partir dela.
 - **`contato`** é o id para responder, cifrado como o remetente.
 - **`ultima_vista(tx, chave, conversa)`** é o que o envio confere (C0.21). No turno, leia-a **antes**
-  da fila, na mesma transação.
+  da fila, na mesma transação, e guarde-a com `fixar_vista` depois de mexer na fila.
+- **Releitura (C0.21).** `devolver_para_releitura(tx, conversa, ids)` devolve à fila as mensagens da
+  resposta que caiu porque a conversa mudou. A conversa só volta a um turno depois de uma leitura
+  planejada com essa exigência já gravada, que volta até a mensagem fixada: assim ela acha o humano
+  que respondeu no meio, mesmo que outra leitura já tenha passado dele. A leitura que falha mantém a
+  conversa segura; a conversa que o provedor não tem mais é solta. Se ela para em
+  `paginas_por_conversa` antes de chegar lá, o que não foi alcançado sai da fila, com o alerta
+  `leitura_falhou`, porque o humano pode estar no trecho não lido. `conversas_a_reler(tx, limite=)`
+  dá ao worker as que ele deve ler já; as que falharam ficam com a varredura.
 - **Colisão.** O resumo cobre só conversa, id e hora de escrita. Texto, mídia, contato e remetente
   mudam sozinhos no provedor e não disparam o alerta.
 

@@ -204,10 +204,12 @@ sequenceDiagram
 Sem conta conhecida ou com rota vencida, o envelope vai para a quarentena, no schema `core` sob a
 pseudo-conta reservada `quarentena-<celula>`, cifrado e com prazo curto (ADR-57, ADR-71, ADR-97). Se o
 modelo falhar, estiver lento ou o teto de gasto acabar, o turno segue por botões e listas (ADR-04).
-No Chatwoot, o webhook só avisa (ADR-110; ainda por construir: C0.21 e X0.7): o Fizzit lê a conversa
+No Chatwoot, o webhook só avisa (ADR-110; falta o conector, X0.7, e a ligação, C0.9): o Fizzit lê a conversa
 pela API, e a mensagem lida é que vira envelope. Uma varredura por minuto cobre aviso perdido, e a
 lista de conversas sem resposta do Chatwoot recupera e alerta o que escapou. Antes de enviar, o
-conector confere se a conversa mudou; se mudou, nada sai e o core decide de novo.
+conector confere se a conversa mudou; se mudou, nada sai, as mensagens voltam à fila, a conversa é
+relida e o core decide de novo. Há uma resposta por vez em cada conversa, com limite de refeitas e
+alerta.
 Durante o turno, o agente consulta tools só de leitura; conta, loja e crachá vêm do servidor, e
 todo ID que o modelo devolve é conferido contra esse escopo (ADR-86).
 As consultas usam portas segregadas e transações curtas somente leitura. O modelo não recebe uma
@@ -274,7 +276,7 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Webhook repetido ou fora de ordem | Deduplica pela origem; estado do provedor só avança | ADR-02, ADR-71 |
 | Webhook do Chatwoot perdido | A varredura lê a conversa; passado o prazo sem resposta, alerta | ADR-110 |
 | Varredura parada (credencial recusada, Chatwoot fora) | Marca não avança; alerta fora do WhatsApp; retoma de onde parou | ADR-84, ADR-110 |
-| Cliente ou humano escreve antes de a resposta sair | Conferência recusa sem enviar; o core relê e decide de novo | ADR-110 |
+| Cliente ou humano escreve antes de a resposta sair | Conferência recusa sem enviar; o core relê e decide de novo, até o limite; depois, alerta | ADR-110 |
 | Queda entre gravar e chamar o provedor | A outbox retoma a operação com a mesma chave | ADR-50 |
 | Timeout depois de chamar o provedor | Resultado desconhecido; consulta antes de repetir; alerta se não der | ADR-50 |
 | Modelo fora, lento ou sem orçamento | Modo sem LLM por botões e listas | ADR-04 |

@@ -109,6 +109,7 @@ cenário. Com as cinco proteções, só sobra a fresta aceita; sem qualquer uma 
 | E3 | Evals de integridade | `engenheiro-evals` | C0.9 | Os cenários do modelo rodam contra o código real |
 
 X0.4a e C0.19 começam já, em paralelo. Depois, X0.7 e C0.20 em paralelo. C0.21 vem depois da C0.20.
+A C0.19 e a C0.20 estão na `main` (PRs #196 e #200); com a C0.21, falta X0.4a e X0.7 para a C0.9.
 
 ### Frente B · Fim do ciclo do saneador (não bloqueia a C0.9)
 
@@ -118,7 +119,7 @@ X0.4a e C0.19 começam já, em paralelo. Depois, X0.7 e C0.20 em paralelo. C0.21
 | C0.22 | Trava de log e remoção do saneador (ADR-112) | `dev-core` | — (ADR-112 aceita em 2026-12-22) | A trava reprova log com texto livre; suíte verde sem o saneador |
 | X0.8 | Remover o cassete (ADR-112) | `testador_contratos` (Codex) | — (ADR-112 aceita em 2026-12-22) | Suíte de conectores verde só com resposta sintética |
 
-A C0.22 e a X0.8 não têm ordem entre si: o cassete não importa o saneador do core. O arquivo de casos
+A C0.22 está na `main` (PR #197). A C0.22 e a X0.8 não têm ordem entre si: o cassete não importa o saneador do core. O arquivo de casos
 compartilhados (`contracts/examples/saneamento.py`) só é usado pelo core e sai na C0.22.
 
 ### O que o contrato acrescenta (C0.19)
@@ -146,8 +147,13 @@ Tudo opcional e compatível com o v1; o nome final é do `arquiteto-contratos`:
 4. **Última vista, não última tratada.** Comparar com a última tratada gera laço sem fim.
 5. **Relê a página inteira.** Uma mensagem pode ficar visível depois de outra mais nova.
 6. **Humano esvazia a fila.** A leitura tira dela o que ele já respondeu, e o turno em andamento
-   encontra `EnvelopeJaConsumido` ao concluir: na C0.21, isso é rotina, não erro. Leia `ultima_vista`
-   antes da fila; ao contrário, a resposta do humano contaria como vista.
+   encontra a mensagem fora da fila ao concluir: é rotina, não erro. Leia `ultima_vista` antes da
+   fila; ao contrário, a resposta do humano contaria como vista.
+7. **Releia antes de refazer.** A mensagem devolvida à fila pode já ter resposta de humano, vista por
+   uma leitura anterior. A releitura volta até a última mensagem que o turno viu, não até a última
+   leitura.
+8. **Releia logo.** Na C0.9, leia `conversas_a_reler` depois de cada volta do despachante; a varredura
+   sozinha faria o cliente esperar até um minuto.
 
 ### Destino das issues e dos PRs
 

@@ -13,6 +13,7 @@ pode_editar:
   - core/envio/
   - core/conversas/
   - core/efeitos/
+  - core/entrada/
   - migrations/core/
   - docs/equipes/
 adrs: [ADR-50, ADR-54, ADR-58, ADR-110]

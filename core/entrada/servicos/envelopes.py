@@ -392,7 +392,7 @@ FALHAS_DE_LEITURA_PADRAO = 3
 """Falhas seguidas de leitura antes de o envelope sair da fila como ilegível (M3)."""
 
 
-def _ids(envelope_ids: Sequence[uuid.UUID]) -> list[uuid.UUID]:
+def exigir_ids(envelope_ids: Sequence[uuid.UUID]) -> list[uuid.UUID]:
     ids = list(envelope_ids)
     if not all(isinstance(i, uuid.UUID) for i in ids):
         raise TypeError("envelope_ids precisa ser sequência de UUID")
@@ -428,7 +428,7 @@ def devolver_a_fila(tx: Connection, envelope_ids: Sequence[uuid.UUID]) -> int:
     """Ação do operador: devolve à fila os envelopes marcados ilegíveis (depois de corrigir a
     chave, por exemplo), com as falhas zeradas; devolve quantos voltaram. Id de outra conta, ou
     de envelope que não está ilegível, não muda nada (mesma checagem de conta do `rearmar`)."""
-    ids = _ids(envelope_ids)
+    ids = exigir_ids(envelope_ids)
     if not ids:
         return 0
     return repositorio.devolver_a_fila(tx, conta_da_transacao(tx), ids)
@@ -446,9 +446,7 @@ def marcar_consumidos(tx: Connection, envelope_ids: Sequence[uuid.UUID]) -> int:
 
     Id de outra conta não muda nada (RLS e `tenant_id` da transação).
     """
-    ids = list(envelope_ids)
-    if not all(isinstance(i, uuid.UUID) for i in ids):
-        raise TypeError("envelope_ids precisa ser sequência de UUID")
+    ids = exigir_ids(envelope_ids)
     if not ids:
         return 0
     return repositorio.marcar_consumidos(tx, conta_da_transacao(tx), ids)

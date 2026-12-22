@@ -17,6 +17,9 @@ AGREGADO_CONVERSA = "conversa"
 ACAO_RESPOSTA = "enviar_mensagem"
 """Ação registrada na outbox para a resposta do bot."""
 
+CONFERE_A_CONVERSA = "confere_a_conversa"
+"""Precondição da resposta que só sai se a conversa não mudou (ADR-110)."""
+
 MotivoDaRecusa = Literal["controle_mudou", "humano_no_controle"]
 
 
@@ -38,6 +41,9 @@ class PedidoDeResposta:
 
     `origem` é a chave da origem na outbox (`conversas:turno:<uuid>`): só ids opacos, nunca dado
     do cliente. `versao_controle` é a versão lida na etapa 1 do turno. `repr` sem `carga`.
+
+    `confere`: a carga leva a última mensagem vista, e o canal recusa o envio se a conversa mudou
+    depois dela (ADR-110). `montar_resposta` preenche os dois juntos.
     """
 
     conversa_id: uuid.UUID
@@ -45,6 +51,7 @@ class PedidoDeResposta:
     destinatario: uuid.UUID
     versao_controle: int
     carga: bytes = field(repr=False)
+    confere: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.conversa_id, uuid.UUID):
@@ -56,6 +63,8 @@ class PedidoDeResposta:
             raise ValueError("versao_controle precisa ser inteiro não negativo")
         if type(self.origem) is not str or type(self.carga) is not bytes:
             raise ValueError("origem precisa ser str e carga, bytes")
+        if type(self.confere) is not bool:
+            raise ValueError("confere precisa ser bool")
 
 
 @dataclass(frozen=True)
