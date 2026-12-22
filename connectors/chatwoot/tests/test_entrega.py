@@ -1,4 +1,4 @@
-"""A resposta chega ao canal, uma vez, e o timeout se resolve por leitura (issue #194).
+"""A resposta chega ao canal uma vez, dentro do prazo, e o timeout se resolve por leitura (#194).
 
 O cliente é o real; só o HTTP é falso. ``ChatwootSimulado`` segue as duas regras do código público
 do Chatwoot (v4.17.1 e v4.20.3) que o transporte precisa respeitar:
@@ -21,7 +21,12 @@ import pytest
 
 from connectors.chatwoot.client import CAMPO_DO_MARCADOR, ChatwootClient
 from connectors.chatwoot.transport import TransporteChatwoot
-from contracts.canal import DescricaoDoCanal, Envio, ResultadoDesconhecido
+from contracts.canal import (
+    DescricaoDoCanal,
+    Envio,
+    RecusadoPeloProvedor,
+    ResultadoDesconhecido,
+)
 from contracts.examples.canal import DESCRICAO, ENVIO_TEXTO
 from contracts.examples.reconciliacao import CONSULTA, CONSULTA_COM_CONVERSA
 from contracts.fakes.canal import INSTANTE_PADRAO
@@ -47,8 +52,13 @@ class ChatwootSimulado:
         self.tempo_esgotado_antes_de_criar = False
         self.tempo_esgotado_depois_de_entregar = False
         self.entrega_so_na_leitura: int | None = None
+        self.agora = 0.0
+        self.demora = 0.0
+        self.prazos: list[float] = []
 
     def __call__(self, request: urllib.request.Request, timeout: float) -> Resposta:
+        self.prazos.append(timeout)
+        self.agora += self.demora
         url = urlsplit(request.full_url)
         if not url.path.endswith("/messages"):
             assert url.path.endswith(f"/conversations/{CONVERSA}")
@@ -106,7 +116,7 @@ def cliente(chatwoot: ChatwootSimulado) -> ChatwootClient:
 
 
 @pytest.fixture
-def transporte(cliente: ChatwootClient) -> TransporteChatwoot:
+def transporte(chatwoot: ChatwootSimulado, cliente: ChatwootClient) -> TransporteChatwoot:
     return TransporteChatwoot(
         cliente,
         DescricaoDoCanal.model_validate(DESCRICAO),
@@ -114,6 +124,9 @@ def transporte(cliente: ChatwootClient) -> TransporteChatwoot:
         chave_marcador=b"marcador-sintetico-" * 3,
         marcador_verificado=True,
         relogio=lambda: INSTANTE_PADRAO,
+        tempo_limite_do_envio=4.0,
+        tempo_limite_da_leitura=5.0,
+        cronometro=lambda: chatwoot.agora,
     )
 
 
@@ -234,3 +247,32 @@ def test_atributos_ilegiveis_de_outra_mensagem_invalidam_a_leitura(
     transporte.enviar(envio)
     chatwoot.mensagens.append({"id": 2, "source_id": None, "content_attributes": atributos})
     assert ler(transporte, envio) == ResultadoDaReconciliacao.indeterminado()
+
+
+def test_conferencia_e_envio_repartem_um_prazo_so(
+    chatwoot: ChatwootSimulado, transporte: TransporteChatwoot, envio: Envio
+) -> None:
+    chatwoot.demora = 1.0
+    transporte.enviar(envio)
+    assert chatwoot.prazos == [2.0, 3.0]  # metade para conferir; o que resta para o POST
+
+
+def test_prazo_vencido_antes_do_post_e_recusa_sem_enviar(
+    chatwoot: ChatwootSimulado, transporte: TransporteChatwoot, envio: Envio
+) -> None:
+    chatwoot.demora = 4.0
+    with pytest.raises(RecusadoPeloProvedor) as error:
+        transporte.enviar(envio)
+    assert not error.value.definitivo
+    assert chatwoot.corpos == []
+
+
+def test_leitura_inteira_tem_prazo_e_vence_como_indeterminado(
+    chatwoot: ChatwootSimulado, transporte: TransporteChatwoot, envio: Envio
+) -> None:
+    transporte.enviar(envio)
+    assert ler(transporte, envio).situacao is SituacaoDoEnvio.EFETIVADO
+    chatwoot.prazos.clear()
+    chatwoot.demora = 2.0
+    assert ler(transporte, envio) == ResultadoDaReconciliacao.indeterminado()
+    assert chatwoot.prazos == [5.0, 3.0, 1.0]

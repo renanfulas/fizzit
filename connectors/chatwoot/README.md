@@ -4,6 +4,13 @@ Este pacote implementa `ChannelTransport` e `ReconciliadorDeEnvio` para uma inbo
 
 O cliente HTTP não segue redirecionamentos. Qualquer resposta 3xx é devolvida como erro, sem encaminhar o token a outra origem nem repetir o POST. O prazo total configurado cobre conexão, envio e leitura da resposta, usando o [timeout total do `aiohttp`](https://docs.aiohttp.org/en/v3.12.9/client_quickstart.html#timeouts) e DNS assíncrono. A conexão é direta: variáveis de proxy do ambiente não são usadas; HTTP só é aceito para IP literal de loopback (IPv4 `127.0.0.0/8` ou IPv6 `::1`), nunca para `localhost` resolvido por DNS. Um 3xx, timeout ou resposta ilegível no POST deixa o resultado desconhecido: não há retry interno, e a outbox só pode chamar `enviar` novamente depois de provar `nao_efetivado` por leitura e cumprir a carência. Com `marcador_verificado` desligado ou sem limite medido para aplicação assíncrona, a reconciliação não produz essa prova.
 
+### Prazos
+
+- `tempo_limite_do_envio` (padrão 5 s) vale para `enviar` inteiro: esperar a vez, conferir a conversa e criar a mensagem. Espera e conferência usam no máximo a metade; o POST fica com o resto, sempre pelo menos a outra metade. O `timeout` do cliente continua sendo o teto de cada chamada.
+- Prazo vencido antes do POST é recusa transitória, porque nada saiu. A exceção é a espera por outra chamada com a **mesma chave**, que pode ter enviado: resultado desconhecido.
+- `tempo_limite_da_leitura` (padrão 15 s) vale para `reconciliar` inteiro. Vencido, a resposta é `indeterminado`.
+- Quem monta o despacho usa `em_voo` maior que `tempo_limite_do_envio` mais a margem de relógio (contrato, item f), e tempo-limite da leitura maior que `tempo_limite_da_leitura`.
+
 O corpo de cada resposta 2xx é limitado a 1 MiB e lido em blocos; uma resposta maior é fechada sem parse e vira erro, sem guardar ou registrar o corpo. Respostas não 2xx são classificadas pelo status sem ler o corpo.
 
 ### Respostas do POST
@@ -16,9 +23,9 @@ O corpo de cada resposta 2xx é limitado a 1 MiB e lido em blocos; uma resposta 
 
 A X0.4 exige que ids numéricos de nove dígitos falhem fechado, sem memorizar recibo. Valores acima de oito dígitos ou fora do formato opaco aceito resultam em estado desconhecido/indeterminado.
 
-Uma falha na conferência da conversa, antes de iniciar o POST, é recusa transitória sem admissão: a mesma chave pode ser tentada novamente. O cliente não guarda uma chave após resultado desconhecido; quem impede a repetição cega é a outbox.
+Uma falha na conferência da conversa, antes de iniciar o POST, é recusa transitória sem admissão: a mesma chave pode ser tentada novamente. Resposta sem `inbox_id` ou sem id do contato também: sem os dois não há prova de conversa trocada, que é o código que alerta sobre dado pessoal. O 401 fica nesse grupo, porque o Chatwoot responde o mesmo status para token inválido e para conversa que o usuário do token não pode ver ([código da v4.20.3](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/controllers/concerns/request_exception_handler.rb)); o 404 é conversa inexistente. O cliente não guarda uma chave após resultado desconhecido; quem impede a repetição cega é a outbox.
 
-Depois de um POST bem-sucedido, a mesma chave com o mesmo envio devolve o recibo já conhecido antes de conferir a janela de resposta. Uma chave reutilizada com outro envio é recusada. Essa memória é apenas do processo: a outbox mantém a idempotência durável, e a reconciliação não grava recibo nem reserva chave.
+Depois de um POST bem-sucedido, a mesma chave com o mesmo envio devolve o recibo já conhecido antes de conferir a janela de resposta. Uma chave reutilizada com outro envio é recusada. Essa memória é apenas do processo, guarda uma impressão com segredo em vez do texto e tem teto de 10 mil recibos: a outbox mantém a idempotência durável, e a reconciliação não grava recibo nem reserva chave.
 
 Chamadas concorrentes com a mesma chave são serializadas pelo transporte, mesmo se divergirem no destinatário; no máximo uma delas chega ao POST. A serialização por destinatário protege envios com chaves distintas dentro deste processo, e os locks são removidos quando não há chamada ativa para aquele destinatário. A serialização durável e entre processos continua sendo responsabilidade da outbox.
 
@@ -41,6 +48,18 @@ Isso é leitura de código e teste com servidor falso que segue as mesmas regras
 O valor é o HMAC-SHA256 inteiro da chave de idempotência em base64url sem preenchimento, com prefixo `fz-` (46 caracteres), usando `chave_marcador` aleatória de pelo menos 32 bytes fornecida pelo cofre da instalação. O digest não é truncado e a chave não pode ser derivada de IDs públicos. A flag `marcador_verificado` permanece desligada por padrão; sem ensaio aprovado, a reconciliação sempre retorna `indeterminado`, sem autorizar retry. A API retorna até 20 mensagens por leitura; o conector usa `before` como ID inteiro da mensagem mais antiga da página, rejeita IDs/páginas inválidos e relê as mesmas páginas para detectar mudanças observáveis. A API não documenta um snapshot de paginação: leituras repetidas iguais não provam que a coleção ficou imutável entre chamadas. Qualquer diferença observada resulta em `indeterminado`; `nao_efetivado` não é emitido por esta implementação. A consulta não altera a memória de recibos nem reserva a chave para um envio futuro; a outbox usa o resultado `efetivado` diretamente.
 
 A paginação segue a referência oficial [Get messages do Chatwoot](https://developers.chatwoot.com/api-reference/messages/get-messages): `before` recebe o ID inteiro de uma mensagem e cada resposta contém no máximo 20 mensagens. O ensaio funcional com 21 mensagens e o uso de `before` estão registrados em `docs/spikes/chatwoot.md` (pergunta 7d).
+
+## O que ainda não está aqui
+
+| Falta | Onde entra |
+| --- | --- |
+| `build_chatwoot(tenant_config, secrets)`, aviso autenticado, leitura de conversas e OpenTelemetry (ADR-85) | Equipe Codex, junto da entrada do Chatwoot por aviso e leitura |
+| Circuit breaker por provedor e por conta (regra 2 do [`connectors/AGENTS.md`](../AGENTS.md)) | Equipe Codex, antes de produção |
+| Id de correlação nas chamadas (regra 2) e desligamento por conta sem redeploy (regra 8) | C0.9, que liga o conector no `bootstrap/` |
+| Modo sandbox (regra 3) | P0.2 e X0.6 |
+| Conversa que muda de contato entre a conferência e o POST | Limite do Chatwoot. Antes de produção: procedimento que pare os envios da conta durante fusão de contatos ou restore |
+
+Cada empresa usa a própria instalação do Chatwoot até o isolamento entre contas ser comprovado (ADR-96, condição 3).
 
 ## Limites ainda não verificados
 

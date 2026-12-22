@@ -8,6 +8,8 @@ import socket
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -323,3 +325,36 @@ def test_resposta_http_grande_falha_fechado_durante_leitura() -> None:
         servidor.shutdown()
         servidor.server_close()
         thread.join(timeout=2)
+
+
+@pytest.mark.parametrize(("prazo", "esperado"), [(None, 5.0), (2.0, 2.0), (9.0, 5.0)])
+def test_chamada_usa_o_menor_prazo(prazo: float | None, esperado: float) -> None:
+    usados: list[float] = []
+
+    def abrir(request: urllib.request.Request, timeout: float) -> Response:
+        usados.append(timeout)
+        return Response(200, b"{}")
+
+    client = ChatwootClient("https://chatwoot.example", "1", "token", abrir=abrir)
+    client.obter_conversa("1", prazo=prazo)
+    assert usados == [esperado]
+
+
+def test_prazo_vencido_nao_abre_conexao() -> None:
+    """Zero desligaria o limite do ``aiohttp``."""
+
+    def abrir(request: urllib.request.Request, timeout: float) -> Response:
+        raise AssertionError("abriu conexão sem prazo")
+
+    client = ChatwootClient("https://chatwoot.example", "1", "token", abrir=abrir)
+    with pytest.raises(ErroChatwoot):
+        client.obter_conversa("1", prazo=0.0)
+
+
+def test_erro_atravessa_gerenciador_de_contexto() -> None:
+    @contextmanager
+    def em_volta() -> Iterator[None]:
+        yield
+
+    with pytest.raises(ErroChatwoot), em_volta():
+        raise ErroChatwoot(503)

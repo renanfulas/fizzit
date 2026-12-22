@@ -11,6 +11,7 @@ from typing import Any, cast
 
 import pytest
 
+from connectors.chatwoot import transport as modulo_do_transporte
 from connectors.chatwoot.client import CAMPO_DO_MARCADOR, ChatwootClient, ErroChatwoot
 from connectors.chatwoot.transport import TransporteChatwoot
 from contracts.canal import (
@@ -79,8 +80,11 @@ class ClientFake:
         self.active_posts = 0
         self.max_active_posts = 0
         self.post_guard = threading.Lock()
+        self.post_iniciado = threading.Event()
+        self.liberar_post = threading.Event()
+        self.liberar_post.set()
 
-    def obter_conversa(self, conversation_id: str) -> dict[str, Any]:
+    def obter_conversa(self, conversation_id: str, *, prazo: float | None = None) -> dict[str, Any]:
         self.conversation_reads += 1
         if self.conversa_error is not None:
             error = self.conversa_error
@@ -90,8 +94,12 @@ class ClientFake:
             raise ErroChatwoot(404, definitiva=True)
         return self.conversas[conversation_id]
 
-    def criar_mensagem(self, conversation_id: str, content: str, marcador: str) -> dict[str, Any]:
+    def criar_mensagem(
+        self, conversation_id: str, content: str, marcador: str, *, prazo: float | None = None
+    ) -> dict[str, Any]:
         self.posts.append((conversation_id, content, marcador))
+        self.post_iniciado.set()
+        assert self.liberar_post.wait(timeout=5)
         with self.post_guard:
             self.active_posts += 1
             self.max_active_posts = max(self.max_active_posts, self.active_posts)
@@ -108,7 +116,7 @@ class ClientFake:
         return {"id": message_id}
 
     def listar_mensagens(
-        self, conversation_id: str, *, before: int | None = None
+        self, conversation_id: str, *, before: int | None = None, prazo: float | None = None
     ) -> dict[str, Any]:
         self.page_requests.append((conversation_id, before))
         if self.page_error is not None:
@@ -153,7 +161,9 @@ class ClientFake:
         return conversation_id
 
 
-def transporte(*, marker: bool = False) -> tuple[TransporteChatwoot, ClientFake]:
+def transporte(
+    *, marker: bool = False, tempo_limite_do_envio: float = 5.0
+) -> tuple[TransporteChatwoot, ClientFake]:
     client = ClientFake()
     channel = TransporteChatwoot(
         cast(ChatwootClient, client),
@@ -164,6 +174,7 @@ def transporte(*, marker: bool = False) -> tuple[TransporteChatwoot, ClientFake]
         chave_marcador=b"marcador-sintetico-" * 3,
         marcador_verificado=marker,
         relogio=lambda: INSTANTE_PADRAO,
+        tempo_limite_do_envio=tempo_limite_do_envio,
     )
     return channel, client
 
@@ -359,9 +370,7 @@ def test_locks_de_destinatarios_inativos_sao_removidos() -> None:
         message = original.model_copy(
             update={
                 "chave_idempotencia": f"outbox-{numero:04d}",
-                "destinatario": original.destinatario.model_copy(
-                    update={"id_no_canal": contato}
-                ),
+                "destinatario": original.destinatario.model_copy(update={"id_no_canal": contato}),
                 "conversa": original.conversa.model_copy(update={"id": conversa}),
             }
         )
@@ -483,9 +492,7 @@ def test_reconciliacao_lista_vazia_fica_indeterminada() -> None:
 @pytest.mark.parametrize("count", [0, 20, 21])
 def test_paginacao_varre_zero_vinte_e_vinte_e_uma_mensagens(count: int) -> None:
     connector, client = transporte(marker=True)
-    marcador = marcador_de(
-        connector, ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA)
-    )
+    marcador = marcador_de(connector, ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA))
     client.mensagens["4217"] = [
         mensagem(message_id, marcador if message_id == 1 else "outro")
         for message_id in range(1, count + 1)
@@ -521,9 +528,7 @@ def test_pagina_com_mais_de_vinte_mensagens_falha_fechado() -> None:
 
 def test_lista_que_muda_entre_leituras_fica_indeterminada() -> None:
     connector, client = transporte(marker=True)
-    marcador = marcador_de(
-        connector, ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA)
-    )
+    marcador = marcador_de(connector, ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA))
     client.pages = [
         {"payload": [mensagem(17, marcador)]},
         {"payload": [mensagem(17, "marcador-alterado")]},
@@ -596,9 +601,7 @@ def test_cursor_repetido_fica_indeterminado() -> None:
 
 def test_limite_de_paginas_fica_indeterminado() -> None:
     connector, client = transporte(marker=True)
-    client.mensagens["4217"] = [
-        mensagem(message_id) for message_id in range(1, 2002)
-    ]
+    client.mensagens["4217"] = [mensagem(message_id) for message_id in range(1, 2002)]
     result = connector.reconciliar(ConsultaDeReconciliacao.model_validate(CONSULTA_COM_CONVERSA))
     assert result == ResultadoDaReconciliacao.indeterminado()
     assert len(client.page_requests) == 100
@@ -681,3 +684,69 @@ def test_passa_todos_os_casos_do_contrato_sem_rede(marker: bool) -> None:
         casos_de_contrato_chatwoot(),
     )
 
+
+@pytest.mark.parametrize("ilegivel", [None, "", True, {}], ids=["nulo", "vazio", "bool", "objeto"])
+@pytest.mark.parametrize("campo", ["inbox", "contato"])
+def test_conferencia_sem_id_legivel_e_recusa_transitoria(campo: str, ilegivel: Any) -> None:
+    """Sem o id não há prova de conversa trocada, que é o código de alerta de dado pessoal."""
+    connector, client = transporte()
+    if campo == "inbox":
+        client.conversa["inbox_id"] = ilegivel
+    else:
+        client.conversa["meta"]["sender"]["id"] = ilegivel
+    with pytest.raises(RecusadoPeloProvedor) as error:
+        connector.enviar(envio())
+    assert error.value.codigo == "conferencia-indeterminada"
+    assert not error.value.definitivo
+    assert client.posts == []
+
+
+@pytest.mark.parametrize("mesma_chave", [True, False], ids=["mesma-chave", "mesmo-destinatario"])
+def test_espera_pela_vez_tem_prazo(mesma_chave: bool) -> None:
+    """Mesma chave: a outra chamada pode ter enviado. Outra chave: nada desta saiu."""
+    connector, client = transporte(tempo_limite_do_envio=0.2)
+    first = envio()
+    second = (
+        first if mesma_chave else first.model_copy(update={"chave_idempotencia": "outbox-0002"})
+    )
+    client.liberar_post.clear()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        em_andamento = pool.submit(connector.enviar, first)
+        try:
+            assert client.post_iniciado.wait(timeout=5)
+            inicio = time.monotonic()
+            with pytest.raises((ResultadoDesconhecido, RecusadoPeloProvedor)) as error:
+                connector.enviar(second)
+            assert time.monotonic() - inicio < 2
+        finally:
+            client.liberar_post.set()
+        em_andamento.result()
+    if mesma_chave:
+        assert isinstance(error.value, ResultadoDesconhecido)
+    else:
+        assert isinstance(error.value, RecusadoPeloProvedor)
+        assert not error.value.definitivo
+    assert len(client.posts) == 1
+    assert connector._locks == {}
+    assert connector._locks_idempotencia == {}
+
+
+def test_memoria_de_recibos_tem_teto(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(modulo_do_transporte, "MAX_RECIBOS", 2)
+    connector, _ = transporte()
+    for numero in range(1, 5):
+        connector.enviar(envio().model_copy(update={"chave_idempotencia": f"outbox-{numero:04d}"}))
+    assert list(connector._recibos) == ["outbox-0003", "outbox-0004"]
+
+
+def test_impressao_do_envio_depende_do_segredo() -> None:
+    connector, _ = transporte()
+    outro, _ = transporte()
+    outro._hmac_key = b"outro-segredo-sintetico-" * 2
+    assert connector._impressao(envio()) != outro._impressao(envio())
+
+
+@pytest.mark.parametrize("limite", [0.0, -1.0, float("inf"), float("nan")])
+def test_tempo_limite_invalido_e_recusado(limite: float) -> None:
+    with pytest.raises(ValueError, match="tempo-limite"):
+        transporte(tempo_limite_do_envio=limite)

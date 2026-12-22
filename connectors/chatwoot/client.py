@@ -32,7 +32,9 @@ class AbrirURL(Protocol):
     def __call__(self, request: urllib.request.Request, timeout: float) -> RespostaHTTP: ...
 
 
-@dataclass(frozen=True, slots=True)
+# Sem ``frozen``: um gerenciador de contexto em volta da chamada (um span, por exemplo) grava o
+# traceback na exceção, e a classe congelada trocaria o erro por ``TypeError``.
+@dataclass(eq=False, slots=True)
 class ErroChatwoot(Exception):
     status: int | None
     definitiva: bool = False
@@ -62,9 +64,7 @@ class ChatwootClient:
         if parsed.hostname is not None:
             with suppress(ValueError):
                 loopback_literal = ipaddress.ip_address(parsed.hostname).is_loopback
-        if parsed.scheme != "https" and not (
-            parsed.scheme == "http" and loopback_literal
-        ):
+        if parsed.scheme != "https" and not (parsed.scheme == "http" and loopback_literal):
             raise ValueError("Chatwoot exige HTTPS fora de loopback")
         if not parsed.netloc or parsed.username or parsed.password or not token:
             raise ValueError("configuração inválida do cliente Chatwoot")
@@ -137,7 +137,17 @@ class ChatwootClient:
             raise falha[0]
         return resultado[0]
 
-    def _request(self, method: str, path: str, payload: dict[str, object] | None = None) -> Any:
+    def _request(
+        self,
+        method: str,
+        path: str,
+        payload: dict[str, object] | None = None,
+        prazo: float | None = None,
+    ) -> Any:
+        """``prazo`` é o que resta do limite de quem chama; vale o menor entre ele e ``timeout``."""
+        limite = self._timeout if prazo is None else min(self._timeout, prazo)
+        if limite <= 0:  # no aiohttp, zero desliga o limite
+            raise ErroChatwoot(None)
         body = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
         request = urllib.request.Request(
             f"{self._base}{path}",
@@ -150,7 +160,7 @@ class ChatwootClient:
             },
         )
         try:
-            response = self._abrir(request, self._timeout)
+            response = self._abrir(request, limite)
             try:
                 status = response.status
                 raw = response.read() if 200 <= status < 300 else b""
@@ -180,12 +190,16 @@ class ChatwootClient:
             raise ErroChatwoot(status) from None
         return parsed_body
 
-    def obter_conversa(self, conversation_id: str) -> dict[str, Any]:
+    def obter_conversa(self, conversation_id: str, *, prazo: float | None = None) -> dict[str, Any]:
         cid = urllib.parse.quote(conversation_id, safe="")
-        data = self._request("GET", f"/api/v1/accounts/{self._account}/conversations/{cid}")
+        data = self._request(
+            "GET", f"/api/v1/accounts/{self._account}/conversations/{cid}", prazo=prazo
+        )
         return data if isinstance(data, dict) else {}
 
-    def criar_mensagem(self, conversation_id: str, content: str, marcador: str) -> dict[str, Any]:
+    def criar_mensagem(
+        self, conversation_id: str, content: str, marcador: str, *, prazo: float | None = None
+    ) -> dict[str, Any]:
         """Cria a mensagem de saída, que o Chatwoot entrega ao canal.
 
         O marcador nunca vai em ``source_id``: com ele preenchido, o Chatwoot entende que a
@@ -201,17 +215,20 @@ class ChatwootClient:
                 "private": False,
                 "content_attributes": {CAMPO_DO_MARCADOR: marcador},
             },
+            prazo=prazo,
         )
         return data if isinstance(data, dict) else {}
 
     def listar_mensagens(
-        self, conversation_id: str, *, before: int | None = None
+        self, conversation_id: str, *, before: int | None = None, prazo: float | None = None
     ) -> dict[str, Any]:
         if before is not None and (type(before) is not int or before <= 0):
             raise ValueError("cursor Chatwoot deve ser um ID inteiro positivo")
         cid = urllib.parse.quote(conversation_id, safe="")
         query = "" if before is None else f"?before={before}"
         data = self._request(
-            "GET", f"/api/v1/accounts/{self._account}/conversations/{cid}/messages{query}"
+            "GET",
+            f"/api/v1/accounts/{self._account}/conversations/{cid}/messages{query}",
+            prazo=prazo,
         )
         return data if isinstance(data, dict) else {}

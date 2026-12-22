@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import math
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -18,9 +20,11 @@ from contracts.canal import (
     ChannelTransport,
     ChaveDeIdempotenciaReutilizada,
     ConteudoNaoSuportado,
+    ConversaNoCanal,
     DeliveryStatus,
     DescricaoDoCanal,
     Envio,
+    ErroDeCanal,
     Recibo,
     RecusadoPeloProvedor,
     ResultadoDesconhecido,
@@ -34,9 +38,36 @@ from contracts.reconciliacao import (
 
 from .client import CAMPO_DO_MARCADOR, ChatwootClient, ErroChatwoot
 
+MAX_RECIBOS = 10_000
+"""Recibos lembrados por processo. Esquecer é seguro: a idempotência durável é da outbox."""
+
+
+class _Prazo:
+    """Limite único, repartido entre as esperas e as chamadas de uma operação."""
+
+    def __init__(self, segundos: float, cronometro: Callable[[], float]) -> None:
+        self._cronometro = cronometro
+        self._fim = cronometro() + segundos
+
+    def resta(self) -> float:
+        return max(0.0, self._fim - self._cronometro())
+
+
+def _id_legivel(valor: object) -> str | None:
+    """Id que o Chatwoot devolveu, ou ``None`` se veio nulo, vazio ou de outro tipo."""
+    if isinstance(valor, bool) or not isinstance(valor, (int, str)):
+        return None
+    return str(valor) or None
+
 
 class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
-    """Transporte por inbox, sempre fixado à conversa gravada no Envio."""
+    """Transporte por inbox, sempre fixado à conversa gravada no Envio.
+
+    ``tempo_limite_do_envio`` vale para ``enviar`` inteiro. Esperar a vez e conferir a conversa
+    usam no máximo metade dele, para o POST sempre ter a outra metade: POST sem tempo vira
+    resultado desconhecido, que custa uma reconciliação. ``tempo_limite_da_leitura`` vale para
+    ``reconciliar`` inteiro.
+    """
 
     def __init__(
         self,
@@ -47,7 +78,13 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         chave_marcador: bytes,
         marcador_verificado: bool = False,
         relogio: Callable[[], datetime] = lambda: datetime.now(UTC),
+        tempo_limite_do_envio: float = 5.0,
+        tempo_limite_da_leitura: float = 15.0,
+        cronometro: Callable[[], float] = time.monotonic,
     ) -> None:
+        for limite in (tempo_limite_do_envio, tempo_limite_da_leitura):
+            if not math.isfinite(limite) or limite <= 0:
+                raise ValueError("tempo-limite do transporte Chatwoot inválido")
         self.client = client
         self._descricao = descricao.model_copy(
             update={
@@ -68,6 +105,9 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         self._hmac_key = bytes(chave_marcador)
         self._marcador_verificado = marcador_verificado
         self._relogio = relogio
+        self._tempo_limite_do_envio = tempo_limite_do_envio
+        self._tempo_limite_da_leitura = tempo_limite_da_leitura
+        self._cronometro = cronometro
         self._recibos: dict[str, tuple[str, Recibo]] = {}
         self._locks: dict[str, tuple[threading.Lock, int]] = {}
         self._locks_idempotencia: dict[str, tuple[threading.Lock, int]] = {}
@@ -77,42 +117,32 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         return self._descricao
 
     @contextmanager
-    def _lock_destinatario(self, ident: str) -> Iterator[None]:
+    def _exclusivo(
+        self,
+        locks: dict[str, tuple[threading.Lock, int]],
+        ident: str,
+        prazo: _Prazo,
+        ao_vencer: ErroDeCanal,
+    ) -> Iterator[None]:
+        """Uma chamada por vez para ``ident``; sem a vez dentro do prazo, levanta ``ao_vencer``."""
         with self._lock_guard:
-            entry = self._locks.get(ident)
-            if entry is None:
-                entry = (threading.Lock(), 0)
-            lock, usos = entry
-            self._locks[ident] = (lock, usos + 1)
+            lock, usos = locks.get(ident, (threading.Lock(), 0))
+            locks[ident] = (lock, usos + 1)
+        obtido = False
         try:
-            with lock:
-                yield
+            obtido = lock.acquire(timeout=prazo.resta())
+            if not obtido:
+                raise ao_vencer
+            yield
         finally:
+            if obtido:
+                lock.release()
             with self._lock_guard:
-                lock, usos = self._locks[ident]
+                lock, usos = locks[ident]
                 if usos == 1:
-                    del self._locks[ident]
+                    del locks[ident]
                 else:
-                    self._locks[ident] = (lock, usos - 1)
-
-    @contextmanager
-    def _lock_idempotencia(self, chave: str) -> Iterator[None]:
-        with self._lock_guard:
-            entry = self._locks_idempotencia.get(chave)
-            if entry is None:
-                entry = (threading.Lock(), 0)
-            lock, usos = entry
-            self._locks_idempotencia[chave] = (lock, usos + 1)
-        try:
-            with lock:
-                yield
-        finally:
-            with self._lock_guard:
-                lock, usos = self._locks_idempotencia[chave]
-                if usos == 1:
-                    del self._locks_idempotencia[chave]
-                else:
-                    self._locks_idempotencia[chave] = (lock, usos - 1)
+                    locks[ident] = (lock, usos - 1)
 
     def _marcador(self, chave: str) -> str:
         """Marcador opaco da chave de idempotência; vai em ``content_attributes`` da mensagem."""
@@ -125,59 +155,71 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
             raise ConteudoNaoSuportado("conteudo-nao-suportado")
         return envio.conteudo.corpo
 
-    def _conferir_conversa(self, envio: Envio) -> None:
+    def _conferir_conversa(self, envio: Envio, prazo: _Prazo) -> ConversaNoCanal:
+        """A conversa do envio, conferida no Chatwoot; toda recusa daqui é antes de algo sair."""
         conversa = envio.conversa
         if conversa is None:
             raise RecusadoPeloProvedor(CODIGO_CONVERSA_INEXISTENTE, definitivo=True)
-        if (
-            conversa.canal != self._descricao.canal
-            or envio.destinatario.canal != self._descricao.canal
-        ):
-            raise CanalDivergente("conversa ou destinatário de outro canal")
         try:
-            data = self.client.obter_conversa(conversa.id)
+            data = self.client.obter_conversa(conversa.id, prazo=prazo.resta())
         except ErroChatwoot as exc:
             if exc.status == 404:
                 raise RecusadoPeloProvedor(CODIGO_CONVERSA_INEXISTENTE, definitivo=True) from None
             raise RecusadoPeloProvedor("conferencia-indisponivel", definitivo=False) from None
-        if not isinstance(data, dict):
-            raise RecusadoPeloProvedor("conferencia-indeterminada", definitivo=False)
         raw_meta = data.get("meta")
         meta = raw_meta if isinstance(raw_meta, dict) else {}
         raw_sender = meta.get("sender")
         sender = raw_sender if isinstance(raw_sender, dict) else {}
-        contact_id = str(sender.get("id", ""))
-        inbox_id = str(data.get("inbox_id", ""))
-        expected_inbox = self._inbox_id
-        if not data or not contact_id or not inbox_id:
+        contact_id = _id_legivel(sender.get("id"))
+        inbox_id = _id_legivel(data.get("inbox_id"))
+        if contact_id is None or inbox_id is None:
             raise RecusadoPeloProvedor("conferencia-indeterminada", definitivo=False)
-        if contact_id != envio.destinatario.id_no_canal or inbox_id != expected_inbox:
+        if contact_id != envio.destinatario.id_no_canal or inbox_id != self._inbox_id:
             raise RecusadoPeloProvedor(CODIGO_CONVERSA_DE_OUTRO_CONTATO, definitivo=True)
+        return conversa
+
+    def _recibo_anterior(self, chave: str, impressao: str) -> Recibo | None:
+        anterior = self._recibos.get(chave)
+        if anterior is None:
+            return None
+        if anterior[0] != impressao:
+            raise ChaveDeIdempotenciaReutilizada("chave reutilizada com outro envio")
+        return anterior[1]
+
+    def _lembrar(self, chave: str, impressao: str, recibo: Recibo) -> None:
+        with self._lock_guard:
+            self._recibos[chave] = (impressao, recibo)
+            if len(self._recibos) > MAX_RECIBOS:
+                del self._recibos[next(iter(self._recibos))]
+
     def enviar(self, envio: Envio) -> Recibo:
+        prazo = _Prazo(self._tempo_limite_do_envio, self._cronometro)
+        preparo = _Prazo(self._tempo_limite_do_envio / 2, self._cronometro)
+        # ``Envio`` só existe com a conversa no canal do destinatário.
         if envio.destinatario.canal != self._descricao.canal:
             raise CanalDivergente("destinatário de outro canal")
         chave = str(envio.chave_idempotencia)
         impressao = self._impressao(envio)
-        anterior = self._recibos.get(chave)
-        if anterior:
-            if anterior[0] != impressao:
-                raise ChaveDeIdempotenciaReutilizada("chave reutilizada com outro envio")
-            return anterior[1]
-        with self._lock_idempotencia(chave):
-            anterior = self._recibos.get(chave)
-            if anterior:
-                if anterior[0] != impressao:
-                    raise ChaveDeIdempotenciaReutilizada("chave reutilizada com outro envio")
-                return anterior[1]
+        if (anterior := self._recibo_anterior(chave, impressao)) is not None:
+            return anterior
+        # Outra chamada com a mesma chave ainda corre e pode ter enviado: o resultado é
+        # desconhecido, não recusa.
+        mesma_chave = ResultadoDesconhecido("outra tentativa da mesma chave em andamento")
+        with self._exclusivo(self._locks_idempotencia, chave, preparo, mesma_chave):
+            if (anterior := self._recibo_anterior(chave, impressao)) is not None:
+                return anterior
             conteudo = self._conteudo(envio)
             self._descricao.capacidades.conferir_envio(envio, self._relogio())
-            with self._lock_destinatario(envio.destinatario.id_no_canal):
-                self._conferir_conversa(envio)
-                conversa = envio.conversa
-                if conversa is None:
-                    raise RecusadoPeloProvedor(CODIGO_CONVERSA_INEXISTENTE, definitivo=True)
+            ocupado = RecusadoPeloProvedor("destinatario-ocupado", definitivo=False)
+            destinatario = envio.destinatario.id_no_canal
+            with self._exclusivo(self._locks, destinatario, preparo, ocupado):
+                conversa = self._conferir_conversa(envio, preparo)
+                if (resta := prazo.resta()) <= 0:
+                    raise RecusadoPeloProvedor("prazo-esgotado", definitivo=False)
                 try:
-                    data = self.client.criar_mensagem(conversa.id, conteudo, self._marcador(chave))
+                    data = self.client.criar_mensagem(
+                        conversa.id, conteudo, self._marcador(chave), prazo=resta
+                    )
                 except ErroChatwoot:
                     # A documentação do POST lista alguns estados, mas não prova não admissão.
                     # Falhar fechado: só a conferência prévia pode recusar sem ambiguidade.
@@ -195,13 +237,13 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
                     status=DeliveryStatus.ENVIADA,
                     atualizado_em=self._relogio().astimezone(UTC),
                 )
-                self._recibos[chave] = (impressao, recibo)
+                self._lembrar(chave, impressao, recibo)
                 return recibo
 
-    @staticmethod
-    def _impressao(envio: Envio) -> str:
+    def _impressao(self, envio: Envio) -> str:
+        """Com segredo: sem ele, o texto curto de um cliente sairia da impressão por tentativa."""
         serializado = envio.model_dump_json(exclude_none=False).encode()
-        return hashlib.sha256(serializado).hexdigest()
+        return hmac.new(self._hmac_key, serializado, hashlib.sha256).hexdigest()
 
     def reconciliar(self, consulta: ConsultaDeReconciliacao) -> ResultadoDaReconciliacao:
         if (
@@ -214,15 +256,18 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         if consulta.conversa.canal != self._descricao.canal:
             return ResultadoDaReconciliacao.indeterminado()
         marcador = self._marcador(str(consulta.chave_idempotencia))
+        prazo = _Prazo(self._tempo_limite_da_leitura, self._cronometro)
         try:
-            if not self._conversa_na_inbox_configurada(consulta.conversa.id):
+            if not self._conversa_na_inbox_configurada(consulta.conversa.id, prazo):
                 return ResultadoDaReconciliacao.indeterminado()
             cursor: int | None = None
             seen: set[int] = set()
             found: list[str] = []
             pages: list[tuple[int | None, tuple[tuple[int, str | None], ...]]] = []
             for _ in range(100):
-                page = self.client.listar_mensagens(consulta.conversa.id, before=cursor)
+                page = self.client.listar_mensagens(
+                    consulta.conversa.id, before=cursor, prazo=prazo.resta()
+                )
                 parsed = self._parsear_pagina(page, cursor)
                 if parsed is None:
                     return ResultadoDaReconciliacao.indeterminado()
@@ -242,11 +287,13 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
             # aceite somente se a sequência observada permanecer igual; qualquer movimento falha
             # fechado. Isto detecta mudanças observáveis, sem alegar consistência transacional.
             for page_cursor, original in pages:
-                repeated = self.client.listar_mensagens(consulta.conversa.id, before=page_cursor)
+                repeated = self.client.listar_mensagens(
+                    consulta.conversa.id, before=page_cursor, prazo=prazo.resta()
+                )
                 parsed = self._parsear_pagina(repeated, page_cursor)
                 if parsed is None or parsed != original:
                     return ResultadoDaReconciliacao.indeterminado()
-            if not self._conversa_na_inbox_configurada(consulta.conversa.id):
+            if not self._conversa_na_inbox_configurada(consulta.conversa.id, prazo):
                 return ResultadoDaReconciliacao.indeterminado()
             if len(found) != 1:
                 return ResultadoDaReconciliacao.indeterminado()
@@ -257,9 +304,9 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         except Exception:
             return ResultadoDaReconciliacao.indeterminado()
 
-    def _conversa_na_inbox_configurada(self, conversation_id: str) -> bool:
-        data = self.client.obter_conversa(conversation_id)
-        return isinstance(data, dict) and str(data.get("inbox_id", "")) == self._inbox_id
+    def _conversa_na_inbox_configurada(self, conversation_id: str, prazo: _Prazo) -> bool:
+        data = self.client.obter_conversa(conversation_id, prazo=prazo.resta())
+        return _id_legivel(data.get("inbox_id")) == self._inbox_id
 
     @staticmethod
     def _parsear_pagina(
@@ -296,4 +343,3 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
             ids.add(message_id)
             lidas.append((message_id, marcador))
         return tuple(lidas)
-
