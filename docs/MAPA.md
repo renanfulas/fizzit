@@ -50,9 +50,12 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 **O que ainda não existe:** nada está ligado no `bootstrap/`, e a primeira conversa ponta a ponta
 (C0.9) depende do conector do Chatwoot (X0.4). As ondas 1 e 2 estão fechadas (R3 concluída em
 2026-12-15, depois da correção do scanner no #74 e da revalidação Codex da X0.3b), então o caminho
-crítico agora é concluir a X0.4, depois a C0.9 e os evals de integridade (E3).
-Antes de ligar a entrada no `bootstrap/` fecham os gates técnicos #46, #64, #69, #70, #88 e #94
-(seção "Antes de ligar a entrada no `bootstrap/`" de
+crítico agora é o plano da ADR-110, depois a C0.9 e os evals de integridade (E3).
+Pela ADR-110, a entrada do Chatwoot passa a ser por aviso e leitura: faltam X0.4a, C0.19, X0.7, C0.20 e
+C0.21, na ordem de [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
+O transporte da X0.4 tem um defeito que impede a entrega ao WhatsApp (#194, X0.4a).
+O mesmo plano diz o que cada gate técnico (#46, #69, #70, #88 e #94) ainda bloqueia (detalhe na
+seção "Antes de ligar a entrada no `bootstrap/`" de
 [`../core/entrada/README.md`](../core/entrada/README.md)). Os ensaios com a Meta, a X0.6 e
 a C0.15 esperam a sandbox (P0.2); a C0.15 também espera a aprovação de Tech Provider, porque o número
 da loja piloto entra por coexistência (ADR-107). As decisões da D3 estão nas ADR-101 a ADR-106.
@@ -70,7 +73,8 @@ da ADR-101.
   [`equipes/criterios-piloto.md`](equipes/criterios-piloto.md). Meta documentada não é medição feita.
 - Prompts e ordem das ondas da F0 (entrada do gerador de contexto):
   [`equipes/plano-f0-corda.md`](equipes/plano-f0-corda.md) e
-  [`equipes/plano-f0-onda3.md`](equipes/plano-f0-onda3.md).
+  [`equipes/plano-f0-onda3.md`](equipes/plano-f0-onda3.md), com o complemento
+  [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
 - Preparação da F1, que depende do gate da F0: [`equipes/plano-f1-corda.md`](equipes/plano-f1-corda.md),
   com o [procedimento de passagem](equipes/pedidos-claude-fechamento-f0.md) e a
   [revisão do ritmo](equipes/revisao-ritmo-f1.md).
@@ -152,7 +156,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 109 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-109.
+- Total: 112 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-112.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

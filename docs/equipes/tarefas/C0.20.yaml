@@ -1,0 +1,38 @@
+id: C0.20
+titulo: "Entrada por leitura: mensagens lidas do canal viram envelope, com varredura e marca durável"
+onda: 3
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+depende_de: [C0.19, C0.6]
+requer_decisoes_de: [C0.13]
+prompt: "`dev-core` · entrada por leitura e conferência (C0.20, C0.21)"
+anexos: ["### Regras comuns da onda 3", "### Cuidados que já custaram erro"]
+pode_editar:
+  - core/entrada/
+  - migrations/core/
+  - docs/equipes/
+adrs: [ADR-49, ADR-89, ADR-110]
+guia: ["Receber webhook de um provedor", "Criar tabela"]
+aceite:
+  - Aviso perdido, a varredura acha a mensagem e ela vira um envelope
+  - Aviso repetido, varredura repetida e os dois juntos dão um único envelope por mensagem
+  - Mensagem que fica visível depois de outra mais nova também é lida
+  - Queda no meio da varredura não avança a marca, e a rodada seguinte lê tudo de novo
+  - Falha de leitura não avança a marca e, passado o prazo, gera alerta de varredura parada
+  - Conversa sem resposta há mais tempo que o prazo gera alerta, mesmo que nunca tenha entrado envelope dela
+  - A primeira varredura parte de um ponto gravado e não responde ao histórico
+  - A hora do envelope é a hora em que o cliente escreveu
+  - Reler a mesma mensagem com outros campos do provedor alterados não gera alerta de colisão
+  - Duas contas não veem marca, conversa nem mensagem uma da outra
+comandos:
+  - pytest core/entrada -q
+  - pytest -m banco -rs
+  - pytest tests/test_modelo_entrada_por_leitura.py -q
+  - ruff check . && ruff format --check . && mypy && lint-imports
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+  - A C0.19 não está em main
+  - A tarefa exigir chamada de rede dentro da transação
+  - Algum teste banco é pulado

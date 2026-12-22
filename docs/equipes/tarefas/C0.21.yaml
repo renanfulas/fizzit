@@ -1,0 +1,38 @@
+id: C0.21
+titulo: "Conferência antes do envio e nova resposta quando a conversa mudou"
+onda: 3
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+depende_de: [C0.19, C0.20, C0.4d]
+requer_decisoes_de: [C0.13]
+prompt: "`dev-core` · entrada por leitura e conferência (C0.20, C0.21)"
+anexos: ["### Regras comuns da onda 3", "### Cuidados que já custaram erro"]
+pode_editar:
+  - core/envio/
+  - core/conversas/
+  - core/efeitos/
+  - migrations/core/
+  - docs/equipes/
+adrs: [ADR-50, ADR-54, ADR-58, ADR-110]
+guia: ["Chamar um provedor com efeito", "Tratar handoff ou espera por humano"]
+aceite:
+  - A última mensagem vista é gravada com a resposta e não muda nas tentativas seguintes
+  - Cliente escreve antes do envio, a resposta velha é encerrada sem envio e sai uma só, com as duas mensagens consideradas
+  - Humano responde antes do envio, a resposta do bot é encerrada e nenhuma outra sai para aquelas mensagens
+  - Resultado desconhecido nunca vira resposta nova; reconcilia ou alerta
+  - Resposta nova tem chave e origem próprias e só existe depois de a anterior estar encerrada sem envio
+  - Cliente que escreve sem parar não deixa a conversa em laço; depois do limite de refazer, gera alerta
+  - Queda entre encerrar a velha e registrar a nova não perde a mensagem do cliente
+  - Aviso transacional não passa pela conferência (ADR-58)
+  - Canal que não declara a conferência continua funcionando como hoje
+comandos:
+  - pytest core/envio core/conversas core/efeitos -q
+  - pytest -m banco -rs
+  - ruff check . && ruff format --check . && mypy && lint-imports
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+  - A C0.19 ou a C0.20 não estão em main
+  - Refazer a resposta exigir reusar chave ou origem já registrada
+  - Algum teste banco é pulado

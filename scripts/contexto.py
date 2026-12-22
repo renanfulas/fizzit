@@ -41,6 +41,7 @@ TAREFAS = RAIZ / "docs" / "equipes" / "tarefas"
 PLANOS = (
     RAIZ / "docs" / "equipes" / "plano-f0-corda.md",
     RAIZ / "docs" / "equipes" / "plano-f0-onda3.md",
+    RAIZ / "docs" / "equipes" / "plano-f0-entrada-por-leitura.md",
 )
 GUIA = RAIZ / "docs" / "arquitetura" / "README.md"
 DECISOES = RAIZ / "docs" / "decisoes.md"
@@ -459,6 +460,11 @@ def bloco_regras_da_pasta(caminhos: list[str], adrs: set[str]) -> str:
     return "## Regras da pasta\n\n" + "\n\n".join(partes)
 
 
+def cita(texto: str, termo: str) -> bool:
+    """Termo inteiro: ADR-11 não casa com ADR-112, nem X0.4 com X0.4a."""
+    return re.search(rf"(?<![A-Za-z0-9]){re.escape(termo)}(?![A-Za-z0-9])", texto) is not None
+
+
 def bloco_guia(d: dict[str, Any], adrs: set[str]) -> str:
     guia = GUIA.read_text(encoding="utf-8")
     partes = []
@@ -474,7 +480,7 @@ def bloco_guia(d: dict[str, Any], adrs: set[str]) -> str:
         partes.append("### Camadas do core\n\n" + tabela)
     termos = {d["id"], *d["depende_de"], *(d.get("modulos") or []), *adrs}
     abertos = [linha for linha in linhas_de_tabela(secao_por_prefixo(guia, "## 7. "))
-               if any(termo in " ".join(linha) for termo in termos)]
+               if any(cita(" ".join(linha), termo) for termo in termos)]
     if abertos:
         partes.append("### Pontos em aberto que tocam a tarefa (não construa em cima)\n\n"
                       + "\n".join(f"- {a[0]}: {a[1]} Bloqueia: {a[2]}." for a in abertos))
@@ -620,8 +626,7 @@ def situacao(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao]
     for linha in linhas_de_tabela(secao_por_prefixo(guia, "## 7. ")):
         conteudo = " ".join(linha)
         bloqueia = linha[2] if len(linha) > 2 else ""
-        if not any(re.search(rf"(?<![A-Za-z0-9]){re.escape(t)}(?![A-Za-z0-9])", bloqueia)
-                   for t in alvos):
+        if not any(cita(bloqueia, alvo) for alvo in alvos):
             continue
         situacao_ponto = linha[1] if len(linha) > 1 else ""
         citadas = [f"ADR-{int(numero):02d}" for numero in ADR.findall(situacao_ponto)]
