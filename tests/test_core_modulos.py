@@ -228,14 +228,14 @@ def escrever(raiz: Path, caminho: str, conteudo: str) -> None:
         ("core/kernel/servicos/confirmar.py", "from ..dominio import rascunho\n", 0),
         ("core/kernel/servicos/confirmar.py", "from core.kernel.infra import sql\n", 0),
         ("core/kernel/servicos/confirmar.py", "from core import recursos\n", 1),
-        # O saneador de texto livre mora em `base` e pode ser importado pela api (ADR-106).
-        ("core/kernel/servicos/log.py", "from core.base.api import sanear_texto\n", 0),
-        ("core/efeitos/infra/log.py", "from core.base.api import sanear_texto\n", 0),
-        ("core/observabilidade/api.py", "from core.base.api import sanear_texto\n", 0),
-        ("core/conversas/servicos/log.py", "from core.base.api import sanear_texto\n", 0),
+        # Camada de cima importa `base` pela api; o `dominio` de `base` não (ADR-78).
+        ("core/kernel/servicos/log.py", "from core.base.api import novo_id\n", 0),
+        ("core/efeitos/infra/log.py", "from core.base.api import novo_id\n", 0),
+        ("core/observabilidade/api.py", "from core.base.api import novo_id\n", 0),
+        ("core/conversas/servicos/log.py", "from core.base.api import novo_id\n", 0),
         (
             "core/kernel/servicos/log.py",
-            "from core.base.dominio.saneamento import sanear_texto\n",
+            "from core.base.dominio.ids import novo_id\n",
             1,
         ),
     ],

@@ -40,7 +40,8 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
   entrada durável, worker por conversa e controle bot/humano (C0.6, com a ADR-100), observabilidade
-  mínima com OpenTelemetry (C0.7a) e a fatia do projeto base, divisor de texto e saneamento (C0.1b).
+  mínima com OpenTelemetry (C0.7a), o divisor de texto trazido do projeto base (C0.1b) e a trava que
+  impede texto livre em log, trace e erro (C0.22; o saneador de texto saiu pela ADR-112).
 - Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato com cassete HTTP
   (X0.3, X0.3a, X0.3b, X0.3c e X0.3d, PRs #128 e #168), levantamento de canais (X0.5),
   follow-up de segurança para repr de cabeçalhos Digest (X0.3g, #179) e transporte Chatwoot
@@ -93,8 +94,8 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 43 | `AGENTS.md` |
-| `core/` | claude | 149 | `AGENTS.md` |
+| `contracts/` | claude | 42 | `AGENTS.md` |
+| `core/` | claude | 141 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 8 | — |
 | `cli/` | claude | 1 | — |

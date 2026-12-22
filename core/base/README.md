@@ -1,7 +1,7 @@
 # core/base
 
 Camada 12 do core (ADR-78): sessão de banco com `SET LOCAL`, UUIDv7, executor de migrations, cifra
-por conta, varredura da classe de dado das colunas e saneador de texto livre (ADR-106).
+por conta e varredura da classe de dado das colunas.
 Não instrumenta: fica abaixo de `observabilidade` (ADR-85). Regras gerais em
 [`core/AGENTS.md`](../AGENTS.md).
 
@@ -17,7 +17,6 @@ Não instrumenta: fica abaixo de `observabilidade` (ADR-85). Regras gerais em
 | `aplicar_migracoes(conexao, diretorio)` | Executor de SQL puro (ADR-94), com o papel dono e conexão em `AUTOCOMMIT` sem transação aberta (senão levanta `MigracaoInvalida`). |
 | `novo_id()` | UUIDv7, crescente dentro do processo. |
 | `exigir_chave_da_transacao(conexao, chave)` | Devolve a conta da transação; levanta `ChaveDeOutraConta` se a chave é de outra conta ou não é exatamente `ChaveDaConta` (subclasse e imitação recusadas). Só lê `current_setting`: a `api` de quem cifra chama antes de tocar nas próprias tabelas. |
-| `sanear_texto(texto)` | Saneador de texto livre (ADR-106): devolve `TextoSaneado` com marcas e contagem por `TipoDado`; função pura. Seção "Saneador de texto livre" abaixo. Acompanham `TipoDado`, `cpf_valido`, `cnpj_valido` e `cnpj_alfanumerico_valido`. |
 | `classes_das_colunas(conexao)` | `(tabela, coluna) -> ClasseDeDado` de toda coluna do schema `core` (tabela, particionada, view, view materializada, externa) com comentário `classe:<classe>` válido. |
 | `colunas_sem_classe(conexao)` | `core.<tabela>.<coluna>` de cada coluna sem comentário, fora do formato ou com classe fora das cinco da ADR-37, em ordem. Só lê o catálogo; serve ao papel da aplicação e ao dono, dentro ou fora de transação. |
 
@@ -94,191 +93,13 @@ Limites e pendências:
   rotação gradual fica como issue futura.
 - **Chave de retenção legal (ADR-39):** separada da chave da conta, é tarefa futura.
 
-## Saneador de texto livre (`dominio/saneamento.py`, ADR-11, ADR-85, ADR-106)
+## Texto livre fora de log, trace e erro (ADR-112)
 
-`core.base.api.sanear_texto(texto)` devolve `TextoSaneado(texto, achados)`: o texto com marcas e a
-contagem por `TipoDado`, nunca os valores. Função pura (sem banco, rede, relógio nem chave; um teste
-confere os imports), na camada 12 para `conversas`, `kernel`, `efeitos` e `observabilidade` a
-importarem sem violar as camadas (ADR-78; provado em `tests/test_core_modulos.py` e
-`tests/test_architecture_guards.py`). Serve a texto livre que vai a log, trace ou exibição; o
-registro de decisão não passa por aqui, porque a ADR-34 manda guardá-lo cifrado, não saneado. Hoje
-nenhum chamador de produção o usa: `kernel` não tem código, `efeitos` e `observabilidade` já não
-põem texto livre em log nem em span (alerta e span sem carga, atributo só por lista de permissão),
-e a ADR-106 não manda ligá-lo antes de haver um ponto assim.
-
-| Tipo (`TipoDado`) | Marca | O que acha |
-| --- | --- | --- |
-| `EMAIL`, `CNPJ`, `CPF`, `TELEFONE`, `NUMERO_LONGO` | `[email]`, `[cnpj]`, `[cpf]`, `[telefone]`, `[numero]` | Regras abaixo (as mesmas do projeto base, sem mudança de comportamento) |
-| `SEGREDO` | `[segredo]` | Chave privada PEM; token de fornecedor (`ghp_`, `AKIA`, `xox`, `sk-`, `EAA`, `APP_USR-`, `AIza`, `sk_live_`, JWT `eyJ`); `Bearer <token>`; valor de `senha`, `password`, `secret`, `token`, `api_key`, `authorization`, `credencial` com `:` ou `=` (só o valor, a chave fica; com aspas, até a aspa igual) |
-| `IP` | `[ip]` | IP v4 (quatro octetos de 0 a 255, zero à esquerda aceito) e v6 (formas comprimida, completa e com IPv4 embutido), só entre fronteiras de palavra |
-| `URL` | nenhuma | A URL (`esquema://...` ou `www....`) perde a credencial (`usuario:senha@`), a query e o fragmento; endereço e caminho ficam e o tipo só entra na contagem. Dado no endereço ou no caminho segue pelas outras regras |
-| `CARTAO` | `[cartao]` | `achar_cartoes` do contrato (ADR-95) no que as regras numéricas não uniriam ou cortariam, por exemplo grupos separados por preenchimento hangul; cartão comum segue como `[numero]` ou `[telefone]` |
-
-Ordem de cada rodada: (1) normalização, uma vez; (2) cartão que as outras regras cortariam,
-(3) segredo, URL e IP v4 (`dominio/saneamento_estruturado.py`, passadas lineares sem retrocesso, também com milhares de
-`Authorization: Digest` na mesma linha: o fim da linha e o último `=` dela se medem uma vez),
-(4) as regras numéricas e de e-mail, (5) IP v6.
-
-- **Cartão primeiro (2):** `achar_cartoes` do contrato, só nos trechos com 13 dígitos ou mais. Cartão
-  que as regras numéricas já esconderiam inteiro como um só número continua `[numero]`, `[telefone]`
-  (e CPF ou CNPJ com forma de cartão continua `[cpf]`/`[cnpj]`), como no saneador anterior. Cartão
-  com separador que elas não unem (preenchimento hangul, braille em branco, combinante, traço
-  Unicode) ou que um IP, um segredo ou um número vizinho cortaria sai como `[cartao]`, junto da cadeia
-  de dígitos colada a ele, antes de qualquer outra regra: sem isso um `::` no fim comia o último grupo
-  e deixava doze dígitos legíveis (revisão de segurança do #115).
-- **IP v6 por último (5):** `...0000::` é IPv6 válido e, antes das regras numéricas, cortaria um
-  telefone deixando sete dígitos crus. O IP v4 dentro de um IP v6 (`::ffff:192.0.2.1`) só cede ao
-  passe de v6 quando ele de fato o mascara (mesma fronteira de palavra); com letra colada antes
-  (`addr::ffff:192.0.2.1`) o v4 sai `[ip]` e o prefixo fica.
-- Como uma marca pode expor um IP ou um cartão, a rodada se repete enquanto o texto mudar (até
-  quatro): o resultado é idempotente e a contagem soma as rodadas.
-
-**Limites do escopo novo (de propósito, para não mascarar mais que o necessário):**
-
-- Token opaco sem prefixo conhecido, fora de par `chave=valor`, e token no caminho da URL não são
-  achados: nada de entropia. Senha dita em frase ("minha senha é X") também não. Quem emite link com
-  token (ADR-92) põe o token em cabeçalho ou query (que a URL perde) ou usa prefixo conhecido.
-- A chave do par só vale com `:` ou `=` logo depois, e sufixo só com `_` ou `-` (`token_type`,
-  `access_token`); `tokens:` e `tokenizer=` ficam. `token_type=bearer` mascara `bearer`.
-  Depois de `Authorization`, `Bearer`, `Basic` e `Digest` ficam e só a credencial sai; no `Digest` a
-  credencial é a lista inteira de parâmetros (`username`, `nonce`, `uri`, `response`, `opaque`), com
-  valor entre aspas (também escapadas, com quoted-pair: `\\X` consome dois caracteres) ou sem; o nome
-  é o `token` completo do RFC 7230, sem teto de tamanho; a lista tolera `username*=UTF-8''...`,
-  espaço em qualquer número, vírgula repetida e cabeçalho dobrado em várias linhas (também com
-  espaço ou tab antes da dobra: `Digest \r\n username=...`, dobras seguidas e `\r` solto; duas
-  quebras sem recuo encerram o cabeçalho). Depois de `Digest`, entre parâmetros e entre o nome do cabeçalho e o
-  esquema, tab, quebra, VT, FF e NBSP, crus ou escritos como texto (`\t`, `\n`, `\r\n`, `\x0b`,
-  `\u0009`, `\u00a0` de repr e `json.dumps`, também duplo), valem como espaço; o nome também aceita
-  dobra de linha antes do esquema (`Authorization:\r\n Digest`) e, sem `:` nem `=`, só com tab,
-  quebra ou o escrito (`Authorization\tDigest`), nunca só espaço comum (prosa). Limite: depois de
-  vírgula, quebra sem recuo encerra o cabeçalho (`username="u",\nnonce="n"` deixa o `nonce`). Um scanner
-  linear (`_ScannerDigest`) delimita a lista e falha fechado: item que não se delimita com
-  certeza (nome fora de `token`, `;` ou letra colada ao fecho, aspa sem fecho) leva o resto do
-  valor do cabeçalho, até a quebra de linha sem dobra ou a aspa de fora do repr, JSON ou curl;
-  a aspa de fora só vale como fecho se vier logo depois fim do texto, espaço, tab, `}` `]` `)` `:`
-  `;` `<` `>` `|` `&`, ou vírgula seguida de chave de repr/JSON (aspa, barras e aspa, fecho); aspa
-  solta antes do nome (`"Authorization: Digest username="x", ...`) não prova delimitador, e a lista
-  segue inteira. Parâmetros separados só por espaço (`username="u" nonce="n"`) seguem a lista se
-  vier `nome` e `=`. Logo depois do `=`, a aspa sempre abre o valor, nunca é o fecho de fora; valor
-  que não fecha bem leva o resto do valor do cabeçalho. A aspa de fora também só vale como fecho se
-  nenhum `=` sobra depois dela no valor do cabeçalho (mascara a mais: `curl -H 'Authorization:
-  Digest ...' -d 'a=b' http://localhost/x` perde o fecho e a cauda: limite conhecido, escolhido de
-  propósito; um token `Digest` com `=` de preenchimento também).
-  Limite: com aspa solta antes do cabeçalho, uma aspa dentro de nome de parâmetro seguida de
-  estrutura e de texto sem `=` (`..."&Z"`), ou outra aspa de outro tipo, ainda pode ser lida como
-  fecho e deixar a cauda (2 em 60 mil casos do fuzz da revisão, com perturbações ao acaso);
-  qualquer outro
-  esquema (`Token`, `Bot`, `ApiKey`) sai junto com a credencial (duas palavras). Valor entre aspas
-  aceita aspa escapada (`senha="ab\"cd"`) e JSON escapado uma ou mais vezes; a senha de URL pode
-  ter `#` e `?` crus (o `@` vale até a primeira `/`).
-- Falsos negativos conhecidos, sem correção nesta tarefa (issues de acompanhamento): `Cookie` e
-  `Set-Cookie` com `sessionid=`; palavra-chave em largura total (a normalização não aplica NFKC);
-  `Basic` solto, fora de `Authorization`; IP colado a letras; valor sem aspas com espaço (só a
-  primeira palavra sai); token no caminho da URL (ADR-92).
-- IP: `v1.2.3.4`, `2001:db8::1zzz` e `std::fmt` ficam (fronteira de palavra). Falso positivo
-  conhecido: versão de software com quatro números (`versão 1.2.3.4` vira `versão [ip]`), e hex
-  com `::` solto (`fab::bad`). Zona de IPv6 (`%eth0`) fica.
-- URL: só reconhece esquema com `://` e `www.`; `mailto:` segue pela regra de e-mail. Parêntese e
-  colchete finais ficam fora da URL se ela não os abriu.
-- Texto cheio de grupos de dígitos separados por preenchimento hangul custa cerca de 9
-  microssegundos por grupo (custo do contrato de cartão, linear): 100 mil grupos levam pouco mais
-  de 1 s.
-
-**Falso positivo medido** (5 mil textos sintéticos por linha, semente fixa, em
-`tests/test_saneamento_propriedades.py`; "alterado" é o texto que as regras novas mudam em relação ao
-saneador anterior):
-
-| Texto | Alterado pelas regras novas |
-| --- | --- |
-| Data `dd/mm/aaaa`, `dd.mm.aaaa`, ISO com hora, preço `R$ 1.234,56`, número de pedido, hora `hh:mm:ss`, versão de dois ou três números | 0% |
-| Versão de software com quatro números de 0 a 99 | 100% (vira `[ip]`) |
-| Número com milhar em quatro grupos (`1.000.000.000`), já mascarado como telefone antes | 0,5% (vira `[ip]` em vez de `[telefone]`, quando os quatro grupos fecham em 255) |
-
-Custo: cada gatilho ou prefixo das regras novas, repetido sem o resto (`eyJ`, `sk-`, `senha="`,
-`authorization: Token `, `://`, `::`, `1.`, `4111` com braille, e as variações com letra antes, depois,
-espaço e `1`), em 200 mil caracteres, termina abaixo de 1 s (`tests/test_saneamento_revisao.py`). A
-varredura da revisão mediu, por família, no máximo: token e JWT 0,55 s, `authorization` 0,66 s,
-`chave=valor` 0,53 s, URL 0,63 s, IP v6 0,56 s, IP v4 cedido ao v6 0,79 s, cartão com número
-comum ou vizinho 0,52 s e cartão com preenchimento hangul 0,85 s (`1` e U+3164 repetidos, custo do
-contrato `achar_cartoes`, cerca de 9 microssegundos por grupo); a entrada de 200 mil letras sozinha
-custa 0,3 s. O JWT sem `lookbehind` levava 2,6 s a 100 mil caracteres e 13 s a 200 mil, e foi
-corrigido. O contrato de cartão só é consultado nos trechos que as regras numéricas não cobrem
-inteiros.
-
-Os casos de dado pessoal comuns a este saneador e ao do cassete HTTP da equipe Codex ficam em
-`contracts/examples/saneamento.py` (`CASOS` e `INTACTOS`): para cada caso, o que não pode sobreviver
-e o que precisa ficar; o marcador é de cada saneador. `core/base/tests/saneador_v1_congelado.py` é a
-cópia do saneador anterior, só para o teste diferencial.
-
-### Regras numéricas e de e-mail (herdadas)
-
-CPF e CNPJ sem pontuação só são mascarados se os dígitos verificadores fecham; qualquer outra
-sequência de oito dígitos ou mais vira telefone, mesmo colada em letra, `_` ou `+`. Antes das
-regras somem os caracteres invisíveis de formato (Unicode `Cf`) e traços tipográficos viram `-`.
-As regras rodam numa só varredura com repetições limitadas: custo linear, resultado idempotente.
-Falsos positivos conhecidos (mascarar a mais é melhor que vazar): `R$ 12.345.678,90`, datas
-completas, CEP, código EAN, números de pedido longos e listas de números separados por vírgula.
-CNPJ alfanumérico (formato em vigor) também vira `[cnpj]`, sempre com letra e verificadores certos,
-em três formas:
-
-- máscara canônica `12.ABC.345/01DE-35` (separadores nas posições exatas, mesmo colada a dígitos ou
-  letras antes ou depois);
-- com um espaço entre os grupos (`12 ABC 345 01DE 35`), com dígito na raiz;
-- sem pontuação, com dígito na raiz, dentro de uma sequência alfanumérica (letras e dígitos
-  seguidos): a sequência inteira vira `[cnpj]`, sem sobra parcial (decisão fail-closed da revisão
-  do PR #35), quando antes do CNPJ só há `letras + dígitos` ou depois dele só `dígitos + letras`
-  (basta um lado). `cnpj<cnpj>`, `<cnpj>obrigado`, `oi<cnpj>`, `9<cnpj>`, `<telefone><cnpj>`,
-  `<cnpj>1468857984010x`, `1x<cnpj>`, `<cnpj>z2w`, `cnpj:<cnpj>obrigado2` e dois CNPJs colados
-  viram um só `[cnpj]`. Caractere invisível entre os dois some na normalização e eles ficam
-  colados: o resultado é o mesmo `[cnpj]` inteiro.
-
-Número, CPF ou CNPJ numérico que engoliria o começo de um CNPJ é cortado antes dele, e a sobra até o
-último dígito continua mascarada com o tipo original, mesmo com menos de oito dígitos:
-`(DD) NNNNN-NNNN<cnpj>` vira `[telefone]-[cnpj]`, e `<telefone>/<cnpj>` vira `[telefone]/[cnpj]`.
-CNPJ que começa dentro do domínio de um e-mail (`<email>12.ABC.345/01DE-35`) estende o `[email]`
-até o fim do CNPJ. Outra pontuação não é CNPJ: `ingredientes-12`, `CAMISETAAZUL-01` e
-`NF-e 1234ABCD5678-12` passam intactos. `cnpj_alfanumerico_valido` aceita só `0-9A-Za-z` e a
-pontuação `./-`, e reprova catorze caracteres iguais.
-
-Ids técnicos (issue #28, item 3): id técnico (hash, UUID, txid, trace id) deve ir em atributo
-estruturado com lista de permissão (ADR-85), não em texto livre saneado. Em texto livre ele pode ser
-alterado: oito dígitos seguidos viram `[telefone]`, e um trecho que fecha como CNPJ junto da borda
-do id vira `[cnpj]` com o id inteiro. Medição com fuzz (20 mil ids aleatórios cada, `id <id> fim`):
-taxa de id alterado (qualquer alteração) e, entre parênteses, a parte com `[cnpj]`. A regra de hoje
-("basta um lado", decisão da segunda revisão do PR #35) troca cerca de 3 pontos de id alterado por
-nenhum vazamento com trecho misto de um lado só.
-
-| Id | `main` antes do PR | Um lado e outro (revisão anterior) | Agora (basta um lado) |
-| --- | --- | --- | --- |
-| Hash hexadecimal de 40 caracteres | 29,1% (1,7%) | 27,8% (0,7%) | 29,8% (4,9%) |
-| UUID sem hífen (32 hexadecimais) | 23,6% (1,3%) | 22,5% (0,6%) | 24,7% (4,1%) |
-| Txid de 35 caracteres `[A-Za-z0-9]` | 0,3% (0,3%) | 0,01% (0,01%) | 0,3% (0,3%) |
-| SKU isolado de 14 caracteres terminado em dois dígitos | 1,1% (1,1%) | 1,1% (1,1%) | 1,1% (1,1%) |
-
-No fuzz de vazamento (2 mil CNPJs por caso), nenhum pedaço de CNPJ, telefone ou CPF ficou visível
-nos casos do issue #28 e da revisão do PR #35: depois de domínio, `_` ou `@`; depois de telefone com
-`/`, `_`, hífen, espaço, colado ou com espaço invisível (todos os formatos de telefone dos testes);
-CPF formatado colado; `9` ou `7` colado; colado a palavra; com espaços; com três caracteres
-aleatórios `[a-z0-9]` colados de um lado (antes 39% de vazamento).
-
-Limites conhecidos: CNPJ sem pontuação entre trechos que misturam letras e dígitos dos dois lados
-ao mesmo tempo (`x1y<cnpj>z2w`, como no meio de um hash) fica visível, de propósito, para não
-apagar todo id técnico. O vazamento sobe com o contexto colado: com caracteres aleatórios `[a-z0-9]` de cada lado, 4% com 2, 16% com 3, 59% com 6 e 87% com 10 (`[A-Za-z0-9]`: 1,8%, 7,3%, 32% e 62%; hexadecimal: 6%, 25%, 77% e 94,5%); dois caracteres de cada lado já bastam (`1A<cnpj>A1`) e no meio de um hash de 10 a 20 caracteres de cada lado fica visível em 80% a 98%. Quem ligar `sanear_texto` a log, trace ou exibição deve citar este limite no cartão, mandar id técnico só em atributo estruturado (ADR-85), nunca colado a texto livre do cliente, e ter teste de aceite que prove isso. SKU isolado de 14 caracteres com verificador certo por acaso vira `[cnpj]`, porque não se
-distingue de um CNPJ; separadores fora das formas acima (tabulação, dois espaços, mistura de `.` e
-espaço) não são reconhecidos.
-
-E-mail é mascarado inteiro mesmo com parte local acima de 64 caracteres ou com caracteres `atext`
-da RFC 5322 (`!#$%&'*+/=?^_`{|}~-`, como o apóstrofo de `o'hara`; issue #20, item 6): o início
-recua até o começo da sequência de caracteres de parte local e absorve telefone, CPF ou CNPJ colado
-nela (`joao<telefone>xxx@dominio` vira só `[email]`; como `/` é desses caracteres, um CNPJ canônico
-colado antes do e-mail também), em custo linear; número colado a um `@dominio` também vira só
-`[email]`, e um `@dominio` colado logo depois de um e-mail entra na mesma marca. Ficam inteiros,
-sem máscara, e-mails fora da forma comum: parte local entre aspas (`"a b"@dominio`), comentário
-entre parênteses, literal de IP no domínio (`usuario@[192.0.2.1]` só perde o IP: `usuario@[[ip]]`), `@` e `.` de largura total e
-domínio com mais de dez rótulos ou rótulo acima de 63 caracteres. Nome e endereço não são
-detectados. Detalhes e limites no docstring de
-`dominio/saneamento.py`. Complementa o filtro de atributo de `observabilidade`, que
-não limpa texto livre.
+Texto livre não chega a log, trace nem mensagem de erro: registra-se o id, por
+`core.observabilidade.api.iniciar_span`, com atributo por lista de permissão. Não há saneador de
+texto: o de `dominio/` e as exportações dele saíram com a ADR-112. A trava é
+`tests/test_trava_de_log.py`, que lê a árvore do código de produção; o que ela não vê está no
+docstring dela. Cartão continua com `contracts.privacidade.redigir_cartoes` antes de gravar.
 
 ## Migrations (`migrations/core/`)
 

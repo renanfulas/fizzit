@@ -130,6 +130,10 @@ flowchart TB
   conta permite (ADR-06, ADR-85).
   Regras de código do core para a observabilidade (detalhe movido de `core/AGENTS.md`; teste
   em `core/observabilidade/tests/`):
+  - Texto livre não sai do código para log, trace nem mensagem de erro: registra-se o id (ADR-112).
+    A trava é `tests/test_trava_de_log.py`, que lê a árvore do código de produção e reprova log,
+    `print`, traceback e o conteúdo de exceção; o que ela não vê está no docstring dela. Não há
+    saneador de texto livre.
   - Instrumente só por `core.observabilidade.api.iniciar_span(nome, atributos)`, que entrega um
     `SpanSeguro` (só `definir_atributo`, `definir_atributos` e `esta_gravando`); nunca o `Span` cru
     do OpenTelemetry, `record_exception`, `add_event` nem `update_name`. Nome do span em
@@ -314,6 +318,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 - conectores independentes entre si
 - packs independentes entre si
 - kit de contrato só é importado pelos testes
+- fakes de contracts só são importados pelos testes
 - código de aplicação não importa suítes de teste
 - aprendizado só importa contracts
 - cli monta pelo bootstrap, sem importar conectores, packs ou aprendizado direto
@@ -416,7 +421,7 @@ corrigido antes de a situação ser considerada liberada.
 | --- | --- | --- |
 | Licença | ADR-30 proposta | Tornar o repositório público |
 | Hospedagem do Langfuse | Adiada e desligada (ADR-94); decidir com custo, região e retenção antes de enviar conteúdo (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
-| Saneador de texto livre e cassete HTTP | ADR-112 aceita: remover os dois e travar log com texto livre | C0.22 e X0.8; não corrigir mais casos deles |
+| Cassete HTTP | ADR-112 aceita: remover; teste de conector usa resposta sintética escrita à mão | X0.8; não corrigir mais casos dele |
 | Catálogo de tools do agente | Regras fixadas na ADR-86; quais tools existem e o formato de cada uma ficam para a F1a | Agente do copiloto (F1a) |
 
 ## 8. Como manter este guia
