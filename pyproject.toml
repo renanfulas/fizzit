@@ -14,7 +14,7 @@ classifiers = [
 ]
 # Versões ficam no lockfile gerado na primeira instalação (tarefa C0.1).
 dependencies = [
-  "pydantic",
+  "pydantic>=2.12",
   "pyyaml",
   "sqlalchemy>=2.0",
   "psycopg[binary]>=3.2",
