@@ -115,6 +115,13 @@ tarefas:
     evidencias:
       - "PR #128 integrado em 67c907d (2026-12-18): casos do ReconciliadorDeEnvio v1 exercitados no kit; falha de leitura resulta em indeterminado, sem rede"
       - "CI do PR #128 no head 327104e passou; issue #127 fechada. O reenvio depois de nao_efetivado permanece no escopo da issue #121"
+  X0.3d:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #168 integrado em 0f6f911 (2026-12-22): o kit passa os ganchos de falha de leitura e de tempo esgotado e exercita o reenvio depois de nao_efetivado; contrato publicado pelo PR #153 (3576261)"
+      - "connectors/_testing/tests/test_channel_contract.py: test_casos_de_reconciliacao_exercitam_reenvio_seguro e test_casos_de_reconciliacao_reprovam_transporte_que_bloqueia_reenvio"
+      - "CI do PR #168 no head a2bb986 passou. Tornar os ganchos obrigatórios no contrato fica na issue #121"
   X0.5:
     estado: concluida
     equipe: codex

@@ -33,6 +33,10 @@ espelhamento paralelo pela Meta e sem `HumanInbox`; a C0.14 não será executada
 condicionada à reconciliação por leitura antes de qualquer reenvio após timeout e à ausência de retry
 cego. A consulta por `source_id` e a deduplicação por `echo_id` não foram exploradas neste spike.
 
+O ensaio 7d rodou numa inbox de API, sem WhatsApp. Numa inbox de WhatsApp, mensagem de saída criada
+com `source_id` não é entregue ao cliente (#194); por isso o marcador do conector fica em
+`content_attributes` ([README do conector](../../connectors/chatwoot/README.md)).
+
 As perguntas 1–5 e 4b continuam não verificadas sem sandbox da Meta; a pergunta 6a foi parcial e não
 comprova isolamento abrangente. A ADR-96 limita o piloto a uma instalação Chatwoot por empresa e exige
 ensaios antes de produção. O cartão X0.4 e o alinhamento da seção 7 do guia arquitetural já estão em
