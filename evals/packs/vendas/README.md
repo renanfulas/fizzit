@@ -120,3 +120,28 @@ python -m evals.packs.vendas.avaliar --runtime LLAMA_SERVER --llm MODELO_GGUF --
 As durações de transcrição e de diálogo são medidas separadas. Este conjunto curto
 verifica regressões do protótipo com as amostras escolhidas. Voz espontânea, sotaques,
 ruído, Chatwoot e copiloto supervisionado precisam de ensaio próprio.
+
+### Ensaiar o contrato de canal antes do teste no WhatsApp
+
+O roteiro usa duas falas fictícias em WAV PCM de 16 bits, mono e 16 kHz. A primeira faz
+o pedido de dois cafés e um suco. A segunda deixa um café, remove o suco e inclui um
+pacote de pão de queijo. O teste liga o áudio de cada mensagem à referência de mídia
+de uma `MensagemRecebida`. O Whisper transcreve, o modelo interpreta e o servidor
+monta a revisão de R$ 17,50 seguida da de R$ 11,50. A saída percorre `Envio`,
+`Escolha` e `Opcao` no transporte fictício.
+
+```sh
+python -m evals.packs.vendas.avaliar --canal --runtime LLAMA_SERVER --llm MODELO_GGUF --camadas-gpu 0 --whisper PASTA_WHISPER --wav PEDIDO.wav ALTERACAO.wav
+```
+
+O ensaio repete todos os eventos, testa o botão antigo e verifica que dizer “sim”
+preserva a revisão aberta. Só o botão da revisão vigente confirma. Quando o áudio
+falha, o cliente pode repetir, escrever ou reabrir a revisão com **Ver pedido**. Se o
+pedido já estava aberto e uma alteração deixa uma dúvida, como qual sabor de bolo
+incluir, o botão anterior fica indisponível até o esclarecimento ou uma nova revisão.
+
+As mensagens representam a entrada depois de normalizada pelo conector, com a mídia
+já acessível. A resposta de botão é uma fixture separada de texto e mídia. Cada
+execução usa uma conversa e um transporte em memória. O teste real, com o número de
+sandbox e o Chatwoot, precisa comprovar captura do áudio, retorno do ID da opção e
+renderização dos botões. O roteiro local não exige credenciais nem publica mensagens.

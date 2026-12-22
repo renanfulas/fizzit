@@ -11,10 +11,14 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from contracts.canal import Escolha, Texto
+from contracts.fakes.canal import CONTATO_FICTICIO, CONVERSA_FICTICIA
+from contracts.interpretacao import MensagemRecebida
 from evals.packs.gerente.inferencia import Gerar, motor
 from evals.packs.gerente.servidor import reconhecedor
 
 from .atendimento import CARDAPIO, Conversa, Entrada, Produto
+from .canal import CanalFicticio
 
 
 @dataclass(frozen=True)
@@ -248,6 +252,49 @@ def _voz(dupla: list[Path], ler: Callable[[bytes], str]) -> tuple[Caso, list[flo
     return Caso("pedido-e-revisao-por-voz", (*novos, *COMPRA.passos[2:])), tempos
 
 
+def executar_canal(
+    gerar: Gerar, ler: Callable[[bytes], str], dupla: list[Path],
+) -> tuple[Afericao, ...]:
+    """Pedido, alteração, botão antigo, fala de aceite e botão vigente no transporte falso."""
+    ids = ("audio-ficticio-pedido", "audio-ficticio-alteracao")
+    audios = {midia: _pcm(caminho) for midia, caminho in zip(ids, dupla, strict=True)}
+    canal = CanalFicticio(Conversa(gerar), lambda midia: ler(audios[midia]))
+    botoes: list[str] = []
+    afericoes = []
+    for n, passo in enumerate(COMPRA.passos, 1):
+        audio = n <= len(ids)
+        opcao = None
+        if passo.acao == "confirmar":
+            opcao = botoes[0] if passo.revisao_anterior else botoes[-1]
+        entrada = MensagemRecebida(
+            conversa=CONVERSA_FICTICIA, remetente=CONTATO_FICTICIO,
+            id_mensagem=f"wamid.ficticio-{n:04}",
+            texto=None if audio or opcao else passo.fala,
+            midias=(ids[n - 1],) if audio else (),
+        )
+        inicio = monotonic()
+        recibo = canal.receber(entrada, opcao=opcao)
+        envio = canal.transporte.enviadas[-1].envio
+        conteudo = envio.conteudo
+        assert isinstance(conteudo, Texto | Escolha)
+        estado = Estado.model_validate(canal.conversa.estado(conteudo.corpo))
+        falhas = _falhas(passo, estado)
+        if passo.confirmar and (
+            not isinstance(conteudo, Escolha) or not conteudo.opcoes[0].id.startswith("confirmar:")
+        ):
+            falhas += ("botão de revisão",)
+        elif isinstance(conteudo, Escolha) and passo.confirmar:
+            botoes.append(conteudo.opcoes[0].id)
+        if passo.total not in conteudo.corpo or envio.conversa != canal.referencia:
+            falhas += ("conteúdo ou roteamento do envio",)
+        if canal.receber(entrada, opcao=opcao) != recibo or len(canal.transporte.enviadas) != n:
+            falhas += ("reentrega",)
+        afericoes.append(Afericao("venda-pelo-canal-ficticio", n, monotonic() - inicio, falhas))
+        if falhas:
+            break
+    return tuple(afericoes)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", required=True, type=Path)
@@ -255,10 +302,25 @@ def main() -> None:
     parser.add_argument("--camadas-gpu", type=int, default=99)
     parser.add_argument("--whisper", type=Path)
     parser.add_argument("--wav", type=Path, nargs=2, metavar=("PEDIDO", "ALTERACAO"))
+    parser.add_argument("--canal", action="store_true", help="Roda somente o ensaio de canal.")
     parser.add_argument("--caso", action="append", choices=[caso.id for caso in CASOS])
     args = parser.parse_args()
     if bool(args.whisper) != bool(args.wav):
         parser.error("Use --whisper e --wav juntos para o caso de voz.")
+    if args.canal and (not args.wav or args.caso):
+        parser.error("Para o canal, use --whisper e --wav, sem --caso.")
+    if args.canal:
+        try:
+            with motor(args.runtime, args.llm, camadas_gpu=args.camadas_gpu) as gerar:
+                resultado = executar_canal(gerar, reconhecedor(args.whisper), args.wav)
+        except (OSError, ValueError, EOFError, wave.Error) as erro:
+            raise SystemExit(f"Falha no ensaio de canal ({type(erro).__name__}).") from None
+        for passo in resultado:
+            saida = ", ".join(passo.falhas) or "OK"
+            print(f"{passo.caso} · turno {passo.turno} · {saida} · {passo.tempo:.2f}s", flush=True)
+        if resultado[-1].falhas:
+            raise SystemExit(1)
+        return
 
     casos = [caso for caso in CASOS if not args.caso or caso.id in args.caso]
     if args.wav:

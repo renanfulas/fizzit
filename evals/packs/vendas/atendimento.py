@@ -181,7 +181,7 @@ class Conversa:
             "total": dinheiro(total),
             "confirmar": r.chave
             if r
-            and not (self.fim or e)
+            and not (self.fim or e or self.ambiguidade)
             and monotonic() < r.limite
             and all(self._disponivel(k) for k, _, _ in linhas)
             else "",
@@ -220,12 +220,14 @@ class Conversa:
 
     def _executar(self, entrada: Entrada) -> str:
         acao, alvo = entrada.acao, entrada.alvo
-        pendencia, self.ambiguidade = self.ambiguidade, None
         if acao == "confirmar":
             with self._vitrine() as catalogo:
                 self.catalogo = catalogo
                 r = self.revisao
-                if not r or self.escolha or alvo != r.chave or monotonic() >= r.limite:
+                if (
+                    not r or self.escolha or self.ambiguidade
+                    or alvo != r.chave or monotonic() >= r.limite
+                ):
                     raise Pergunta("Esta confirmação não vale mais. Confira o pedido atual.")
                 if any(not self._disponivel(k) for k, _, _ in r.linhas):
                     raise Pergunta("Um item esgotou. Remova esse item para continuar.")
@@ -235,6 +237,7 @@ class Conversa:
                 if self.pedido is not None:
                     return "Pedido enviado à loja de teste. Aguarde o aceite."
                 return "Pedido confirmado na simulação. Sem cobrança ou envio à loja."
+        pendencia, self.ambiguidade = self.ambiguidade, None
         if acao == "escolher":
             if not self.escolha or self.escolha.chave != alvo:
                 raise Pergunta("A opção mudou. Confira a última mensagem.")
