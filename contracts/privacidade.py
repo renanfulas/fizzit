@@ -129,20 +129,26 @@ Formatos ambíguos e como ficam
   23, de 0% a cerca de 16%; id numérico de 15 a 19 dígitos, de 3,3% a 13,2%; id de 18 ou 19
   começando por 1, de 0% a 10%; CNPJ sem máscara, de 1,8% a 3,9%; EAN-14, de 1,9% a 4,2%; epoch em
   microssegundos ou nanossegundos, de 0,1% a cerca de 6,7%; linha digitável de boleto, de 18,8% a
-  20,8%; ``wa_id`` brasileiro colado a ramal, de 3,4% a 6,7%. Sem mudança: ``wa_id`` (0%), carimbo
+  20,8%; ``wa_id`` brasileiro colado a ramal, de 3,4% a 6,7%; Pix copia e cola com chave aleatória,
+  de 0,04% a 5,5% com valor e a 12% sem valor. Sem mudança: ``wa_id`` (0%), carimbo
   ``AAAAMMDDHHMMSS`` (0%, prefixo ``20`` fora da tabela), número de 24 dígitos ou mais e tudo o que
   já vem em grupos curtos (chave da NF-e em grupos, lista de ids, UUID, telefone de 13 dígitos).
-* A forma impressa (ADR-111) só aumenta o falso positivo de **lista de números de 4 dígitos com o
-  mesmo separador**, que antes só era redigida com separador comum. Medido com amostra sintética
+* A forma impressa (ADR-111) aumenta o falso positivo de números que caem nos mesmos grupos. O
+  principal é a **lista de números de 4 dígitos com o mesmo separador**, que antes só era redigida
+  com separador comum. Medido com amostra sintética
   (20 mil casos por categoria, semente fixa, ``main`` antes e depois): quatro preços com vírgula, de
   0% a 4,4% (4,1% se os valores baixos são mais frequentes); o mesmo com ``;``, ``R$`` por linha
   ou ``SKU`` antes do número, cerca de 4,4%; oito preços com vírgula, de 0% a 20% (com espaço já
   eram 20%); quatro números seguidos de pedido com vírgula, de 0% a 9%, e oito, de 0% a 37% (com
   espaço já eram 37%); dois carimbos ``AAAAMMDD HHMMSS`` separados só por espaço, de 0% a 2,5%;
-  IPv6, de 0% a 0,03%. Sem mudança pela forma impressa: três preços, valores com centavos, horários,
-  datas, anos, CEP, CPF, CNPJ, EAN, telefones (sozinhos ou em par), listas de ids de 5 ou 6 dígitos,
-  boleto, NF-e, UUID e todas as categorias dos itens anteriores. Número com caractere invisível no
-  meio é lido também trecho a trecho, com a taxa que os trechos teriam separados.
+  IPv6, de 0% a 0,03%. Também sobe quando um número maior ocupa o lugar do primeiro ou do último
+  grupo: agência, conta e CPF sem máscara (4-6-11), de 1,9% a 6,4%; CPF sem máscara seguido de três
+  códigos de 4, de 6,1% a 9,8%, e celular sem máscara, de 10% a 13,5%; CEP sem hífen ou EAN seguido
+  de três códigos de 4 com vírgula, de 0% a 4%. Sem mudança pela forma impressa: três preços,
+  valores com centavos, horários, datas, anos, CEP, CPF, CNPJ, EAN e telefones (sozinhos ou entre
+  si), listas de ids de 5 ou 6 dígitos, boleto, NF-e, UUID e as categorias dos itens anteriores.
+  Número com caractere invisível no meio é lido também trecho a trecho, com a taxa que os trechos
+  teriam separados.
 
 Limites aceitos (ADR-111, pela pessoa que orienta o projeto, 2026-12-22)
 ------------------------------------------------------------------------
@@ -171,6 +177,9 @@ Risco residual medido (não detectado no v1)
 * Grupos impressos com separador de mais de seis caracteres (``</td><td>``, JSON com recuo), com
   separadores incomuns diferentes entre si, com dígito no separador (``%20``, ``&#32;``) ou com um
   dígito, ou dois que não sejam o ano de ``12/27``, colados antes do primeiro grupo.
+* Outros agrupamentos (8-8, 4-12, 6-10, 4-4-8, 12-4; Amex em 4-4-4-3, Diners em 4-4-4-2) com CVV
+  ou validade colados ou com vírgula; grupos impressos com um separador diferente no meio, como
+  linha em branco com espaços entre as metades; mais de 10 dígitos colados depois do último grupo.
 
 Decisões resolvidas (pela pessoa que orienta o projeto, 2026-12-15)
 -------------------------------------------------------------------
@@ -907,7 +916,8 @@ def achar_cartoes(texto: str) -> list[AchadoDeCartao]:
     Função pura, custo linear no tamanho do texto.
 
     Só para texto livre: nunca aplique a id, telefone, ``wa_id`` ou campo estruturado de payload
-    (cerca de 1 em 10 telefones com DDI 55 tem forma de cartão; veja o docstring do módulo).
+    (cerca de 1 em 10 telefones estrangeiros de 13 dígitos começando por 4 ou 6 tem forma de cartão;
+    o brasileiro, nenhum; veja o docstring do módulo).
     """
     grupos = _grupos_como_blocos(texto)
     blocos = _juntar_colados(grupos)
@@ -944,7 +954,7 @@ def redigir_cartoes(texto: str, marcador: str = MARCADOR_CARTAO) -> str:
     Idempotente com o marcador padrão: redigir de novo não muda o texto. Só para campo de
     texto livre (corpo de mensagem, nota, legenda): nunca aplique a id, telefone, ``wa_id`` ou campo
     estruturado de payload do provedor, que perderia o ``from`` de cerca de 1 em 10 clientes com
-    DDI 55, sem alerta.
+    telefone estrangeiro de 13 dígitos começando por 4 ou 6, sem alerta.
     """
     partes: list[str] = []
     cursor = 0

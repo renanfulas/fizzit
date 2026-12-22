@@ -584,14 +584,22 @@ RISCOS_RESIDUAIS = {
         com_digito_verificador("62" + "3" * 16), "*"
     ),
     "um dígito colado antes do primeiro grupo": "9" + agrupado(VISA_TESTE),
+    "8-8 com CVV colado": agrupado(VISA_TESTE, " ", 8) + _cvv_que_vaza(),
+    "8-8 com vírgula": agrupado(VISA_TESTE, ", ", 8),
+    "Amex em 4-4-4-3 com CVV colado": agrupado(AMEX_TESTE) + "1234",
+    "linha em branco com espaços entre as metades": (
+        agrupado(VISA_TESTE[:8]) + " \n\n " + agrupado(VISA_TESTE[8:])
+    ),
+    "mais de dez dígitos colados depois do último grupo": agrupado(VISA_TESTE) + "12271234567",
 }
 
 
 @pytest.mark.parametrize("texto", RISCOS_RESIDUAIS.values(), ids=RISCOS_RESIDUAIS.keys())
 def test_riscos_residuais_documentados_continuam_sem_deteccao(texto: str) -> None:
     assert not contem_cartao(texto)
-    assert "Risco residual" in _doc_do_modulo()
-    assert "bandeira desconhecida" in _doc_do_modulo()
+    riscos = _doc_do_modulo().split("Risco residual")[1]
+    for trecho in ("bandeira desconhecida", "8-8", "4-4-4-3", "linha em branco"):
+        assert trecho in riscos
 
 
 def _doc_do_modulo() -> str:
@@ -1475,6 +1483,7 @@ def test_docstrings_restringem_a_redacao_a_texto_livre() -> None:
         assert "texto livre" in doc
         assert "wa_id" in doc
         assert "nunca" in doc.lower()
+        assert "DDI 55" not in doc  # 13 dígitos começando por 55 nunca têm forma de cartão
 
 
 def test_exemplo_de_payload_redige_so_o_texto_livre() -> None:
