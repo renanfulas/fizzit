@@ -173,6 +173,17 @@ class _NegaNaLeitura(TransporteReconciliavelFalso):
         return ResultadoDaReconciliacao.nao_efetivado() if self.lidas in self.quais else resultado
 
 
+@pytest.mark.parametrize("esgotar", [_esgotar, None], ids=["com_gancho", "sem_gancho"])
+def test_negar_nas_releituras_depois_do_recibo_reprova(
+    esgotar: Callable[[Any], None] | None,
+) -> None:
+    """As três leituras depois do envio são iguais entre si, mas negam o recibo."""
+    (caso,) = [c for c in _casos(esgotar) if c.nome == "leitura é estável e sem efeito"]
+    resultado = caso.executar(_NegaNaLeitura(quais=range(4, 7)))
+    with pytest.raises(AssertionError, match="releitura depois do recibo"):
+        caso.verificar(resultado)
+
+
 def _caso_de_reenvio(casos: Iterable[CasoDeContrato]) -> CasoDeContrato:
     (caso,) = [c for c in casos if c.nome == CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO]
     return caso
@@ -641,8 +652,9 @@ def test_fake_por_conversa_sem_leitura_confiavel_passa_sem_o_gancho_de_tempo_esg
 def test_sem_o_gancho_nao_efetivado_em_qualquer_leitura_reprova(caso: CasoDeContrato) -> None:
     sem_negar = _NegaNaLeitura()
     caso.verificar(caso.executar(sem_negar))
-    todas = range(1, sem_negar.lidas + 1)
-    for quais in [*(range(n, n + 1) for n in todas), *([todas] if todas else [])]:
+    fim = sem_negar.lidas + 1
+    blocos = [range(de, ate) for de in range(1, fim) for ate in range(de + 1, fim + 1)]
+    for quais in blocos:
         resultado = caso.executar(_NegaNaLeitura(quais=quais))
         with pytest.raises(AssertionError):
             caso.verificar(resultado)

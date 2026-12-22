@@ -229,7 +229,9 @@ def casos_de_contrato(
     (``provocar_duplicata``, ``provocar_marcador_sobrescrito``, ``provocar_nova_conversa`` e
     ``conversas_de_outra_inbox``) e a falta de qualquer um levanta ``ValueError`` com os nomes:
     sem eles não rodam os casos que reprovam ``nao_efetivado`` falso (conversa errada, marcador
-    sobrescrito, duplicata). Sem ``conversa`` esses casos não entram:
+    sobrescrito, duplicata). Sem ``conversa`` esses casos não entram, e quem lê por conversa
+    precisa passá-la: sem ela, toda leitura dá ``indeterminado`` e, sem
+    ``provocar_tempo_esgotado``, a lista passa sem provar nada da leitura. Os argumentos:
 
     - ``conversa``: id fictício de uma conversa que a implementação aceita. Envios e consultas
       dos casos passam a levá-la, e entra o caso "sem a conversa a leitura é indeterminada".
@@ -263,9 +265,14 @@ def casos_de_contrato(
     ``provocar_tempo_esgotado`` é obrigatório para quem responde ``nao_efetivado``, porque é essa
     resposta que autoriza o reenvio: sem o gancho, qualquer ``nao_efetivado`` lido nos casos
     reprova. Quem nunca o responde (o Chatwoot, que não publica limite para o atraso de um POST
-    aceito) nunca autoriza reenvio e passa sem o gancho. Limite: sem ele, os casos não criam um
-    tempo esgotado, e quem só responde ``nao_efetivado`` depois de um passa sem ser pego. Rode a
-    lista em toda configuração que muda a resposta da leitura.
+    aceito) nunca autoriza reenvio e passa sem o gancho. Rode a lista em toda configuração que
+    muda a resposta da leitura.
+
+    Limites do tempo esgotado: sem o gancho, os casos não criam nenhum, e quem só responde
+    ``nao_efetivado`` depois de um passa sem ser pego. Com ou sem o gancho, nenhum caso cobre o
+    tempo esgotado em que a mensagem **saiu**: quem nega toda chave terminada em
+    ``ResultadoDesconhecido``, ou decide pelo recibo em memória, passa, e o reenvio duplicaria a
+    mensagem.
     """
     if conversa is not None:
         faltam = [
@@ -377,6 +384,10 @@ def _casos_de_contrato(
         _exigir(len(set(antes)) == 1, "leitura repetida antes do envio mudou")
         _exigir(len(set(depois)) == 1, "leitura repetida depois do envio mudou")
         _exigir(antes[0].situacao is not SituacaoDoEnvio.EFETIVADO, "leitura criou o envio")
+        _exigir(
+            depois[0].situacao is not SituacaoDoEnvio.NAO_EFETIVADO,
+            "releitura depois do recibo respondeu não efetivado: autorizaria reenvio duplicado",
+        )
         _exigir(
             isinstance(resultado["primeiro"], Recibo),
             "enviar depois da leitura falhou: a leitura registrou a chave",
