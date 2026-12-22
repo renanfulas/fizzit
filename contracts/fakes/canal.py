@@ -1,8 +1,9 @@
 """Fake do ``ChannelTransport`` v1 e casos de contrato compartilhados. Contrato: canal v1.
 
 ``TransporteFalso`` cumpre o contrato em memória, inclusive os erros: confere canal, chave de
-idempotência, capacidades e política de envio, nesta ordem, e só então "envia". Falhas do provedor
-são programadas com ``programar_falha``; avisos de status, com ``simular_status``.
+idempotência, capacidades, política de envio, conversa e última vista, nesta ordem, e só então
+"envia". Falhas do provedor são programadas com ``programar_falha``; avisos de status, com
+``simular_status``; mensagens que chegam à conversa, com ``chega_mensagem``.
 
 Como o contrato pede, o fake guarda as chaves só em memória, numa instância (um processo): uma
 instância nova não lembra chave nenhuma. A associação durável entre chave e envio é da outbox do
@@ -27,6 +28,7 @@ from typing import Any
 from contracts.canal import (
     CODIGO_CONVERSA_DE_OUTRO_CONTATO,
     CODIGO_CONVERSA_INEXISTENTE,
+    CODIGO_CONVERSA_MUDOU,
     CanalDivergente,
     CanalRef,
     CapacidadesDoCanal,
@@ -53,6 +55,7 @@ from contracts.canal import (
     TipoDeIdentidade,
 )
 from contracts.conta import MarcaRef
+from contracts.leitura import AutorDaMensagem
 from contracts.midia import MidiaRef, TipoDeMidia
 
 _ESPACO_DOS_IDS = uuid.UUID("5d2c8f0a-7b1e-4c3d-9a6f-2e4b6c8d0f1a")
@@ -70,6 +73,8 @@ CONVERSA_DE_OUTRA_INBOX = "conversa-alheia-0001"
 como ``conversa-inexistente``, sem revelar que existe noutro lugar (ADR-45)."""
 CONVERSAS_ALHEIAS = (CONVERSA_DE_OUTRO_CONTATO, CONVERSA_DE_OUTRA_INBOX)
 
+_AUTORES_QUE_MUDAM = frozenset({AutorDaMensagem.CLIENTE, AutorDaMensagem.HUMANO})
+
 
 def conversas_ficticias() -> dict[str, str]:
     """Conversas que o "provedor" do fake conhece, com o contato de cada uma."""
@@ -81,8 +86,9 @@ def conversas_ficticias() -> dict[str, str]:
 
 
 def capacidades_completas() -> CapacidadesDoCanal:
-    """Canal fictício com tudo verificado: 3 botões, lista de 10, janela de 24 h, só template
-    fora dela e no envio proativo, as quatro mídias e todos os status."""
+    """Canal fictício com 3 botões, lista de 10, janela de 24 h, só template fora dela e no envio
+    proativo, as quatro mídias e todos os status. Não declara a conferência antes do envio: quem a
+    testa acrescenta ``confere_antes_de_enviar=True``."""
     return CapacidadesDoCanal(
         identidade=TipoDeIdentidade.TELEFONE,
         politica=PoliticaDeEnvio(
@@ -145,16 +151,22 @@ class TransporteFalso:
       ``conversa-inexistente``. Envio com ``conversa`` fora delas, ou de outro
       contato, é ``RecusadoPeloProvedor(definitivo=True)`` sem sair (item 7 do contrato).
       ``nova_conversa`` abre outra, mais recente, para um contato.
+    - ``mensagens`` são as mensagens de cada conversa, da mais antiga para a mais nova, como
+      ``(id, autor)``. Envio feito numa conversa entra nela como mensagem do bot. É o que a
+      conferência do item 8 olha quando as capacidades declaram ``confere_antes_de_enviar``.
+      ``programar_falha_ao_conferir`` faz a próxima conferência falhar (item 8c).
     """
 
     descricao: DescricaoDoCanal = field(default_factory=descricao_ficticia)
     conversas: dict[str, str] = field(default_factory=conversas_ficticias)
     relogio: Callable[[], datetime] = lambda: INSTANTE_PADRAO
     enviadas: list[MensagemEnviada] = field(default_factory=list)
+    mensagens: dict[str, list[tuple[str, AutorDaMensagem]]] = field(default_factory=dict)
     _recibos: dict[str, tuple[str, Recibo]] = field(default_factory=dict)
     _segredo: bytes = field(default_factory=lambda: secrets.token_bytes(32), repr=False)
     _por_id_externo: dict[str, str] = field(default_factory=dict)
     _falhas: list[_FalhaProgramada] = field(default_factory=list)
+    _falhas_ao_conferir: int = 0
 
     def descrever(self) -> DescricaoDoCanal:
         return self.descricao
@@ -173,11 +185,12 @@ class TransporteFalso:
         agora = self.relogio()
         self.descricao.capacidades.conferir_envio(envio, agora)
         self._conferir_conversa(envio)
+        self._conferir_ultima_vista(envio)
         id_externo = self._novo_id_externo()
         if self._falhas:
             falha = self._falhas.pop(0)
             if falha.saiu_mesmo_assim:
-                self.enviadas.append(MensagemEnviada(envio, id_externo, confirmada=False))
+                self._entregar(MensagemEnviada(envio, id_externo, confirmada=False))
             raise falha.erro
         recibo = Recibo(
             chave_idempotencia=envio.chave_idempotencia,
@@ -186,7 +199,7 @@ class TransporteFalso:
             status=DeliveryStatus.ENVIADA,
             atualizado_em=agora.astimezone(UTC),
         )
-        self.enviadas.append(MensagemEnviada(envio, id_externo, confirmada=True))
+        self._entregar(MensagemEnviada(envio, id_externo, confirmada=True))
         self._recibos[envio.chave_idempotencia] = (self._impressao(envio), recibo)
         self._por_id_externo[id_externo] = envio.chave_idempotencia
         return recibo
@@ -201,6 +214,36 @@ class TransporteFalso:
         """A conversa mais recente do contato, ou ``None`` (só para imitar conector errado)."""
         do_contato = [c for c, contato in self.conversas.items() if contato == id_no_canal]
         return do_contato[-1] if do_contato else None
+
+    def chega_mensagem(self, conversa: str, autor: AutorDaMensagem) -> str:
+        """Acrescenta à conversa a mensagem mais nova, de ``autor``. Devolve o id dela."""
+        ordem = sum(len(mensagens) for mensagens in self.mensagens.values()) + 1
+        id_mensagem = f"mensagem-{ordem:04d}"
+        self.mensagens.setdefault(conversa, []).append((id_mensagem, autor))
+        return id_mensagem
+
+    def _entregar(self, mensagem: MensagemEnviada) -> None:
+        self.enviadas.append(mensagem)
+        conversa = mensagem.envio.conversa
+        if conversa is not None:
+            self.mensagens.setdefault(conversa.id, []).append(
+                (mensagem.id_externo, AutorDaMensagem.BOT)
+            )
+
+    def _conferir_ultima_vista(self, envio: Envio) -> None:
+        """Item 8: recusa se a conversa mudou depois de ``envio.ultima_vista``."""
+        if envio.ultima_vista is None or envio.conversa is None:
+            return
+        if self._falhas_ao_conferir:
+            self._falhas_ao_conferir -= 1
+            raise RecusadoPeloProvedor("conferencia_indisponivel", definitivo=False)
+        mensagens = self.mensagens.get(envio.conversa.id, [])
+        ids = [id_mensagem for id_mensagem, _ in mensagens]
+        if envio.ultima_vista in ids:
+            posteriores = mensagens[ids.index(envio.ultima_vista) + 1 :]
+            if not any(autor in _AUTORES_QUE_MUDAM for _, autor in posteriores):
+                return
+        raise RecusadoPeloProvedor(CODIGO_CONVERSA_MUDOU, definitivo=True)
 
     def _conferir_conversa(self, envio: Envio) -> None:
         conversa = envio.conversa
@@ -221,6 +264,10 @@ class TransporteFalso:
         if saiu_mesmo_assim and not isinstance(erro, ResultadoDesconhecido):
             raise ValueError("só ResultadoDesconhecido pode ter saído mesmo assim")
         self._falhas.append(_FalhaProgramada(erro, saiu_mesmo_assim))
+
+    def programar_falha_ao_conferir(self) -> None:
+        """A próxima conferência da última vista falha no "provedor": nada sai (item 8c)."""
+        self._falhas_ao_conferir += 1
 
     def simular_status(
         self,
@@ -283,6 +330,249 @@ def _tentar(acao: Callable[[], Any]) -> Any:
         return erro
 
 
+# ---------------------------------------------------------------------------------------------
+# Casos da conferência antes do envio (item 8 de ``enviar``)
+# ---------------------------------------------------------------------------------------------
+
+CASO_CONFERE_ANTES_DE_ENVIAR = "confere a conversa antes de enviar"
+CASO_CONFERE_A_CADA_TENTATIVA = "confere de novo a cada tentativa da mesma chave"
+CASO_FALHA_AO_CONFERIR = "falha ao conferir é recusa não definitiva, sem envio"
+CASO_ULTIMA_VISTA_NA_CHAVE = "a última vista faz parte da chave já concluída"
+CASO_CONFERE_TEMPLATE = "confere também antes de enviar template"
+CASO_CONVERSA_ALHEIA_COM_VISTA = "recusa a conversa alheia antes de conferir a última vista"
+CASO_SEM_CONFERENCIA_DECLARADA = "recusa última vista em canal que não a confere"
+
+_TEMPLATE_DA_CONFERENCIA = Template(nome="aviso_ficticio", idioma="pt_BR")
+
+# O que cada envio de um roteiro precisa devolver.
+_RECIBO = "recibo"
+_MUDOU = f"recusa definitiva {CODIGO_CONVERSA_MUDOU}"
+_ALHEIA = "recusa definitiva da conversa alheia"
+_TRANSITORIA = "recusa não definitiva"
+_REUTILIZADA = "ChaveDeIdempotenciaReutilizada"
+
+
+def _cumpre(espera: str, saida: Any) -> bool:
+    if espera == _RECIBO:
+        return isinstance(saida, Recibo)
+    if espera == _REUTILIZADA:
+        return isinstance(saida, ChaveDeIdempotenciaReutilizada)
+    if not isinstance(saida, RecusadoPeloProvedor):
+        return False
+    if espera == _TRANSITORIA:
+        return not saida.definitivo
+    codigos = (
+        {CODIGO_CONVERSA_MUDOU}
+        if espera == _MUDOU
+        else {CODIGO_CONVERSA_INEXISTENTE, CODIGO_CONVERSA_DE_OUTRO_CONTATO}
+    )
+    return saida.definitivo and saida.codigo in codigos
+
+
+class _GanchoFaltando(Exception):
+    """Quem declara a conferência não passou um gancho de que o caso precisa."""
+
+
+def _falhar_ao_conferir_no_fake(impl: Any) -> None:
+    if not hasattr(impl, "programar_falha_ao_conferir"):
+        raise _GanchoFaltando("provocar_falha_ao_conferir")
+    impl.programar_falha_ao_conferir()
+
+
+def _contar_enviadas_no_fake(impl: Any) -> int:
+    if not hasattr(impl, "enviadas"):
+        raise _GanchoFaltando("contar_enviadas")
+    return len(impl.enviadas)
+
+
+@dataclass(frozen=True, slots=True)
+class _GanchosDaConferencia:
+    chegar_mensagem: Callable[[Any, str, AutorDaMensagem], str] | None
+    provocar_recusa_transitoria: Callable[[Any], None] | None
+    provocar_falha_ao_conferir: Callable[[Any], None]
+    contar_enviadas: Callable[[Any], int]
+
+
+@dataclass(frozen=True, slots=True)
+class _Passo:
+    situacao: str
+    chave: str
+    espera: str
+    saida: Any
+
+
+@dataclass
+class _Roteiro:
+    """Mensagens que chegam e envios com última vista, em sequência, na mesma implementação.
+
+    ``base`` é o envio na conversa padrão; cada passo muda só a chave, a última vista e, quando o
+    caso pede, o conteúdo ou a conversa.
+    """
+
+    impl: ChannelTransport
+    base: Envio
+    outra_conversa: str
+    conversas_alheias: tuple[str, ...]
+    ganchos: _GanchosDaConferencia
+    passos: list[_Passo] = field(default_factory=list)
+
+    def chega(self, autor: AutorDaMensagem, conversa: str | None = None) -> str:
+        if self.ganchos.chegar_mensagem is None:
+            raise _GanchoFaltando("chegar_mensagem")
+        assert self.base.conversa is not None  # garantido por ``casos_de_contrato``
+        return self.ganchos.chegar_mensagem(self.impl, conversa or self.base.conversa.id, autor)
+
+    def recusa_transitoria(self) -> None:
+        if self.ganchos.provocar_recusa_transitoria is None:
+            raise _GanchoFaltando("provocar_recusa_transitoria")
+        self.ganchos.provocar_recusa_transitoria(self.impl)
+
+    def envia(
+        self, chave: str, vista: str | None, espera: str, situacao: str, **mudancas: Any
+    ) -> None:
+        novo = {"chave_idempotencia": f"caso-conferencia-{chave}", "ultima_vista": vista}
+        envio = self.base.model_copy(update=novo | mudancas)
+        saida = _tentar(lambda: self.impl.enviar(envio))
+        self.passos.append(_Passo(situacao, chave, espera, saida))
+
+
+def _confere_antes_de_enviar(r: _Roteiro) -> None:
+    vista = r.chega(AutorDaMensagem.CLIENTE)
+    r.envia("1", vista, _RECIBO, "nada mudou")
+    r.chega(AutorDaMensagem.AUTOMATICA)
+    r.envia("2", vista, _RECIBO, "só chegou mensagem automática")
+    r.chega(AutorDaMensagem.BOT)
+    r.envia("3", vista, _RECIBO, "só chegou mensagem do próprio bot")
+    nova = r.chega(AutorDaMensagem.CLIENTE)
+    r.chega(AutorDaMensagem.AUTOMATICA)  # a saudação não esconde a mensagem do cliente
+    r.envia("4", vista, _MUDOU, "mensagem nova de cliente")
+    r.chega(AutorDaMensagem.HUMANO)
+    r.chega(AutorDaMensagem.AUTOMATICA)
+    r.envia("5", nova, _MUDOU, "mensagem nova de humano")
+    ausente = r.chega(AutorDaMensagem.CLIENTE, r.outra_conversa)
+    r.envia("6", ausente, _MUDOU, "última vista que não está na conversa")
+
+
+def _confere_a_cada_tentativa(r: _Roteiro) -> None:
+    vista = r.chega(AutorDaMensagem.CLIENTE)
+    r.recusa_transitoria()
+    r.envia("1", vista, _TRANSITORIA, "conferência passa e o provedor recusa por ora")
+    r.chega(AutorDaMensagem.HUMANO)
+    r.envia("1", vista, _MUDOU, "humano respondeu entre as duas tentativas da mesma chave")
+
+
+def _falha_ao_conferir(r: _Roteiro) -> None:
+    vista = r.chega(AutorDaMensagem.CLIENTE)
+    # Com a automática por cima, quem começa pela mais nova também precisa ler as posteriores.
+    r.chega(AutorDaMensagem.AUTOMATICA)
+    r.ganchos.provocar_falha_ao_conferir(r.impl)
+    r.envia("1", vista, _TRANSITORIA, "falha ao conferir")
+    r.envia("1", vista, _RECIBO, "nova tentativa depois da falha ao conferir")
+    r.ganchos.provocar_falha_ao_conferir(r.impl)
+    r.envia("2", vista, _TRANSITORIA, "falha ao conferir, outra chave")
+    r.chega(AutorDaMensagem.HUMANO)
+    r.envia("2", vista, _MUDOU, "humano respondeu depois da falha ao conferir")
+
+
+def _ultima_vista_na_chave(r: _Roteiro) -> None:
+    vista = r.chega(AutorDaMensagem.CLIENTE)
+    r.envia("1", vista, _RECIBO, "nada mudou")
+    nova = r.chega(AutorDaMensagem.CLIENTE)
+    r.envia("1", vista, _RECIBO, "repetição da chave concluída depois de a conversa mudar")
+    r.envia("1", nova, _REUTILIZADA, "chave concluída com outra última vista")
+    r.envia("1", None, _REUTILIZADA, "chave concluída sem última vista")
+
+
+def _confere_template(r: _Roteiro) -> None:
+    if not r.impl.descrever().capacidades.templates:
+        return
+    vista = r.chega(AutorDaMensagem.CLIENTE)
+    template = _TEMPLATE_DA_CONFERENCIA
+    r.envia("1", vista, _RECIBO, "template, nada mudou", conteudo=template)
+    r.chega(AutorDaMensagem.HUMANO)
+    r.envia("2", vista, _MUDOU, "template depois de o humano responder", conteudo=template)
+
+
+def _conversa_alheia_com_vista(r: _Roteiro) -> None:
+    vista = r.chega(AutorDaMensagem.CLIENTE)
+    canal = r.impl.descrever().canal
+    for indice, alheia in enumerate(r.conversas_alheias):
+        conversa = ConversaNoCanal(canal=canal, id=alheia)
+        r.envia(str(indice), vista, _ALHEIA, "conversa que não é do contato", conversa=conversa)
+
+
+CASOS_DA_CONFERENCIA: dict[str, Callable[[_Roteiro], None]] = {
+    CASO_CONFERE_ANTES_DE_ENVIAR: _confere_antes_de_enviar,
+    CASO_CONFERE_A_CADA_TENTATIVA: _confere_a_cada_tentativa,
+    CASO_FALHA_AO_CONFERIR: _falha_ao_conferir,
+    CASO_ULTIMA_VISTA_NA_CHAVE: _ultima_vista_na_chave,
+    CASO_CONFERE_TEMPLATE: _confere_template,
+    CASO_CONVERSA_ALHEIA_COM_VISTA: _conversa_alheia_com_vista,
+}
+"""Casos que só valem para quem declara ``confere_antes_de_enviar``, com o roteiro de cada um."""
+
+
+def _casos_da_conferencia(
+    novo_roteiro: Callable[[ChannelTransport], _Roteiro],
+) -> list[CasoDeContrato]:
+    def executar(seguir: Callable[[_Roteiro], None]) -> Callable[[ChannelTransport], Any]:
+        def executar_caso(impl: ChannelTransport) -> Any:
+            if not impl.descrever().capacidades.confere_antes_de_enviar:
+                return None
+            r = novo_roteiro(impl)
+            try:
+                antes = r.ganchos.contar_enviadas(impl)
+                seguir(r)
+                return r.passos, r.ganchos.contar_enviadas(impl) - antes
+            except _GanchoFaltando as falta:
+                return falta
+
+        return executar_caso
+
+    return [
+        CasoDeContrato(nome, executar(seguir), _verificar_conferencia)
+        for nome, seguir in CASOS_DA_CONFERENCIA.items()
+    ]
+
+
+def _sem_conteudo(saida: Any) -> str:
+    """O tipo da saída, sem o valor: um conector errado pode pôr id ou texto nela."""
+    if isinstance(saida, RecusadoPeloProvedor):
+        return f"recusa {'definitiva' if saida.definitivo else 'não definitiva'}"
+    return type(saida).__name__
+
+
+def _verificar_conferencia(resultado: Any) -> None:
+    if resultado is None:
+        return
+    if isinstance(resultado, _GanchoFaltando):
+        raise AssertionError(
+            f"o canal declara confere_antes_de_enviar e falta o gancho {resultado}: a conferência "
+            "não foi exercitada"
+        )
+    passos, enviadas = resultado
+    recibos: dict[str, Recibo] = {}
+    for passo in passos:
+        _exigir(
+            not isinstance(passo.saida, ForaDaJanela),
+            "conferência não exercitada: o canal não admite texto nem template agora",
+        )
+        _exigir(
+            _cumpre(passo.espera, passo.saida),
+            f"{passo.situacao}: esperava {passo.espera}, veio {_sem_conteudo(passo.saida)}",
+        )
+        if isinstance(passo.saida, Recibo):
+            _exigir(
+                recibos.setdefault(passo.chave, passo.saida) == passo.saida,
+                f"{passo.situacao}: a mesma chave devolveu outro recibo",
+            )
+    _exigir(
+        enviadas == len(recibos),
+        f"{enviadas} mensagens chegaram ao provedor para {len(recibos)} envios aceitos: recusa "
+        "não pode enviar, e repetição não reenvia",
+    )
+
+
 def casos_de_contrato(
     id_no_canal: str = "contato-ficticio-0001",
     relogio: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -291,6 +581,9 @@ def casos_de_contrato(
     conversa: str | None = None,
     outra_conversa: str | None = None,
     conversas_alheias: tuple[str, ...] = (),
+    chegar_mensagem: Callable[[Any, str, AutorDaMensagem], str] | None = None,
+    provocar_falha_ao_conferir: Callable[[Any], None] = _falhar_ao_conferir_no_fake,
+    contar_enviadas: Callable[[Any], int] = _contar_enviadas_no_fake,
 ) -> list[CasoDeContrato]:
     """Verificações do ``ChannelTransport`` v1 que valem para qualquer implementação.
 
@@ -309,6 +602,25 @@ def casos_de_contrato(
       "recusa conversa que não é do contato":
       ``RecusadoPeloProvedor`` definitivo antes do POST, com ``CODIGO_CONVERSA_INEXISTENTE`` e
       ``CODIGO_CONVERSA_DE_OUTRO_CONTATO`` (os dois precisam aparecer).
+
+    Conferência antes do envio (ADR-110, item 8 de ``enviar``), também só com ``conversa``. Os
+    casos de ``CASOS_DA_CONFERENCIA`` valem para quem declara ``confere_antes_de_enviar``; para os
+    outros não se aplicam e passam, e vale ``CASO_SEM_CONFERENCIA_DECLARADA``: envio com
+    ``ultima_vista`` é ``ConteudoNaoSuportado``, nunca enviado sem conferir. Quem declara a
+    capacidade precisa dos ganchos; sem um deles, o caso reprova e diz qual falta:
+
+    - ``chegar_mensagem(impl, conversa, autor)``: põe no provedor a mensagem mais nova da
+      conversa, do autor dado, e devolve o id que a leitura mostra (``MensagemLida.id``). A de
+      humano é a mais difícil de reconhecer: saída cuja origem o provedor não informa.
+    - ``provocar_falha_ao_conferir(impl)``: só a próxima leitura das mensagens posteriores à
+      última vista falha no provedor (item 8c), não a da conversa (item 7).
+    - ``contar_enviadas(impl)``: quantas mensagens o provedor aceitou (no conector, os POSTs
+      aceitos; um 429 não conta).
+      É o que reprova quem envia e depois recusa.
+    - ``provocar_recusa_transitoria``, o mesmo de ``CASO_DEPOIS_DA_RECUSA``.
+
+    Os padrões de ``provocar_falha_ao_conferir`` e ``contar_enviadas`` servem só ao
+    ``TransporteFalso``.
 
     ``id_no_canal`` é o contato fictício que a implementação aceita (no conector real, o do
     cassete). ``relogio`` precisa andar junto com o da implementação; o padrão é o relógio real,
@@ -614,6 +926,30 @@ def casos_de_contrato(
             f"com códigos distintos; vieram {sorted(vistos)}",
         )
 
+    def roteiro(impl: ChannelTransport) -> _Roteiro:
+        politica = impl.descrever().capacidades.politica
+        so_template = politica.modo(recente(), relogio()) is ModoDeEnvio.SO_TEMPLATE
+        conteudo = _TEMPLATE_DA_CONFERENCIA if so_template else Texto(corpo="Mensagem de teste.")
+        return _Roteiro(
+            impl=impl,
+            base=envio(impl, conteudo, "caso-conferencia"),
+            outra_conversa=outra_conversa or "",
+            conversas_alheias=conversas_alheias,
+            ganchos=_GanchosDaConferencia(
+                chegar_mensagem,
+                provocar_recusa_transitoria,
+                provocar_falha_ao_conferir,
+                contar_enviadas,
+            ),
+        )
+
+    def sem_conferencia(impl: ChannelTransport) -> Any:
+        if impl.descrever().capacidades.confere_antes_de_enviar:
+            return None
+        e = envio(impl, Texto(corpo="Mensagem de teste."), "caso-sem-conferencia-1")
+        com_vista = e.model_copy(update={"ultima_vista": "mensagem-0001"})
+        return _tentar(lambda: impl.enviar(com_vista))
+
     def descricao(impl: ChannelTransport) -> tuple[DescricaoDoCanal, DescricaoDoCanal]:
         return impl.descrever(), impl.descrever()
 
@@ -647,6 +983,10 @@ def casos_de_contrato(
                 verificar_chave_em_outra_conversa,
             )
         )
+        casos.append(
+            CasoDeContrato(CASO_SEM_CONFERENCIA_DECLARADA, sem_conferencia, verificar_midia)
+        )
+        casos.extend(_casos_da_conferencia(roteiro))
     if conversas_alheias:
         casos.append(
             CasoDeContrato(

@@ -151,6 +151,11 @@ Gate Operação Estável; aprovação técnica não substitui esses critérios c
 | C0.7b | Segunda fatia da C0.7 (onda 3): id de correlação da entrada ao recibo gravado no envelope, na fila e na outbox; tempo-limite em chamada de conector. A C0.7a entregou a observabilidade mínima | `dev-core` | Um trace liga entrada, fila, turno, outbox e envio, sem telefone, nome ou texto do cliente |
 | D3 | Decisões pendentes da onda 3, tomadas pela pessoa que orienta o projeto e registradas pelo integrador: provedor e orçamento do Postgres, bandeiras 7 a 9 e CVV (ADR-95), dono da amostragem na cauda e formato do id de conta, camada do saneamento | integrador | Cada decisão vira ADR ou issue fechado; o cartão publica as ADRs em `decisoes_produzidas` e libera a C0.8 |
 | E3 | Evals e testes de integridade da conversa de teste: duplicidade, concorrência, queda, atraso, cancelamento e resultado desconhecido, depois da C0.9 | `engenheiro-evals` | Zero violações dos seis critérios bloqueadores; falha gera resposta ou alerta recuperável |
+| C0.19 | Contrato de leitura de conversas e conferência antes do envio (ADR-110): id do contato para responder, última mensagem vista, recusa "conversa mudou", capacidade declarada e porta de leitura | `arquiteto-contratos` | Compatível com o v1; os casos reprovam leitor que pula mensagem ou esconde falha |
+| C0.20 | Entrada por leitura (ADR-110): mensagem lida do canal vira envelope, com varredura, marca durável e alerta de varredura parada e de cliente sem resposta | `dev-core` | Aviso perdido, repetido ou fora de ordem dá um envelope por mensagem |
+| C0.21 | Conferência antes do envio e nova resposta quando a conversa mudou (ADR-110) | `dev-core` | Resposta velha é encerrada sem envio; resultado desconhecido nunca vira resposta nova |
+| C0.22 | Trava de log com texto livre e remoção do saneador (ADR-112) | `dev-core` | A trava reprova log com texto livre; suíte verde sem o saneador |
+| C0.23 | Cartão pela forma visual (ADR-111, #116) | `arquiteto-contratos` | CVV e validade colados não vazam; limites aceitos documentados em teste |
 
 ### Fatias do modelo de dados da F0
 
@@ -179,6 +184,9 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 | X0.3g (#179) | Redigir credenciais Digest em representações Python de pares de cabeçalho no cassete | `testador-contratos` | Repr de lista/tupla preserva a estrutura via `ast.literal_eval`; credenciais não sobrevivem em texto, JSON salvo ou replay; limites de 200 mil e 400 mil caracteres falham fechado |
 | X0.5 | Levantamento de canais: capacidades, tipos de mídia aceitos, janela de resposta, regras de envio proativo, identidade e exigências de aprovação de WhatsApp, site e Instagram, para validar o C0.2; confirmar se a API do WhatsApp envia para grupos e como templates de serviço são aprovados (ADR-62); verificar se um número em uso no app WhatsApp Business pode seguir no app junto com a API, e o caminho para conectar o número de outra empresa antes e depois de virar Tech Provider (ADR-72) | `dev_conectores` | `docs/spikes/canais.md` entregue antes do merge do C0.2; o que não foi verificado fica marcado; resposta sobre o número da loja piloto antes da C0.15 |
 | X0.4 | Pela ADR-96, implementar `ChannelTransport` v1 sobre Chatwoot, sem espelhamento Meta, `HumanInbox` ou C0.14. Não confundir status do inbox com entrega ao cliente | `dev-conectores` | Testes de contrato sem rede; idempotência por chave; reconciliação comprovada antes de reenvio após resultado desconhecido; status mapeado só com evidência; revisão cruzada Claude aprova |
+| X0.4a (#194) | Tirar o marcador do `source_id`, que impede a entrega ao WhatsApp, e pôr em `content_attributes` | `dev-conectores` | Timeout depois da entrega é achado pelo marcador, com uma entrega só |
+| X0.7 | Chatwoot por aviso e leitura (ADR-110): autenticar o aviso, ler conversas e conferir antes do POST | `dev-conectores` | Passa nos casos do contrato da C0.19, sem rede |
+| X0.8 | Remover o cassete HTTP (ADR-112) | `testador-contratos` | Suíte de conectores verde só com resposta sintética |
 
 #### Estado da onda 1 Codex · 2026-12-08
 

@@ -618,7 +618,7 @@ Regras obrigatórias:
 - Derive um marcador opaco, namespaced e sem PII da chave de idempotência; consulte e percorra todas
   as páginas antes de enviar ou reconciliar. Uma correspondência recompõe o recibo; várias falham
   fechado.
-- Separe o marcador `source_id` do `Recibo.id_externo`: conforme ADR-100, o id externo do recibo
+- Marcador em `content_attributes`, nunca em `source_id` (X0.4a, #194). O `Recibo.id_externo`
   deve ser curto e opaco, sem forma de WAMID nem de telefone. Cubra isso no teste do conector; se o
   contrato não permitir cumprir a regra, pare e peça suporte à equipe Claude.
 - O controle bot/humano e a validade atual da operação são responsabilidade do core/outbox;
