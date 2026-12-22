@@ -105,8 +105,8 @@ Formatos ambíguos e como ficam
   cartão.
 * O número de um **identificador de transação do Pix** (E2E) completo nunca é sequência colada:
   ``E`` (``D`` na devolução), 8 dígitos, ``AAAAMMDDHHMM`` de data que existe e 11 alfanuméricos, sem
-  letra nem dígito dos lados. Sem a exceção, 9% a 49% dos E2E de códigos de instituição com prefixo
-  de bandeira saíam como cartão (15% com código sorteado); com ela, 0%, como antes da ADR-103.
+  letra nem dígito dos lados. Sem a exceção, de 9% a cerca de metade dos E2E de instituição com
+  prefixo de bandeira saíam como cartão (15% com código sorteado); com ela, 0%, como antes da ADR-103.
   Qualquer desvio (um caractere a mais ou a menos, invisível no meio) volta à regra comum, então
   ``E`` colado em cartão com validade continua achado. O preço é o cartão com ``E`` antes e validade
   depois que complete os 32 caracteres e forme uma data: cerca de 1 em 5 mil dos que têm esse
@@ -178,8 +178,9 @@ Risco residual medido (não detectado no v1)
   separadores incomuns diferentes entre si, com dígito no separador (``%20``, ``&#32;``) ou com um
   dígito, ou dois que não sejam o ano de ``12/27``, colados antes do primeiro grupo.
 * Outros agrupamentos (8-8, 4-12, 6-10, 4-4-8, 12-4; Amex em 4-4-4-3, Diners em 4-4-4-2) com CVV
-  ou validade colados ou com vírgula; grupos impressos com um separador diferente no meio, como
-  linha em branco com espaços entre as metades; mais de 10 dígitos colados depois do último grupo.
+  ou validade colados ou com vírgula; dígitos um a um ou de dois em dois com vírgula; grupos
+  impressos com um separador incomum, ou de mais de três caracteres, só no meio (linha em branco com
+  espaços entre as metades); mais de 10 dígitos colados depois do último grupo.
 
 Decisões resolvidas (pela pessoa que orienta o projeto, 2026-12-15)
 -------------------------------------------------------------------
