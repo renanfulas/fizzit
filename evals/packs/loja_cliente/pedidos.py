@@ -5,13 +5,30 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from time import monotonic
-from typing import Literal
+from typing import Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from evals.packs.vendas.atendimento import Produto, Revisao
 
 Estado = Literal["aguardando", "aceito", "recusado", "expirado"]
+
+
+class ItemDaSemana(TypedDict):
+    nome: str
+    qtd: int
+
+
+class SemanaFila(TypedDict):
+    inicio: str
+    fim: str
+    solicitados: int
+    aguardando: int
+    aceitos: int
+    recusados: int
+    expirados: int
+    aceitos_centavos: int
+    itens_aceitos: list[ItemDaSemana]
 
 
 class Decisao(BaseModel):
@@ -106,11 +123,13 @@ class Fila:
             self._decisoes[decisao.evento] = decisao
         return {"pedido": pedido.painel(), "repetido": anterior is not None}
 
-    def painel(self) -> dict[str, object]:
+    def _listar(self) -> list[Pedido]:
+        return [p for k in reversed(self._pedidos) if (p := self._atual(k))]
+
+    def _semana(self, pedidos: list[Pedido]) -> SemanaFila:
         dia = self._agora().date()
         inicio = dia - timedelta(days=dia.weekday())
         fim = inicio + timedelta(days=7)
-        pedidos = [p for k in reversed(self._pedidos) if (p := self._atual(k))]
         semana = [p for p in pedidos if inicio <= p.criado.date() < fim]
         contagem = Counter(p.estado for p in semana)
         aceitos = [p for p in semana if p.estado == "aceito"]
@@ -119,19 +138,23 @@ class Fila:
             for _, qtd, item in pedido.linhas:
                 itens[item.nome] += qtd
         return {
-            "pedidos": [p.painel() for p in pedidos],
-            "semana": {
-                "inicio": inicio.isoformat(),
-                "fim": (fim - timedelta(days=1)).isoformat(),
-                "solicitados": len(semana),
-                "aguardando": contagem["aguardando"],
-                "aceitos": contagem["aceito"],
-                "recusados": contagem["recusado"],
-                "expirados": contagem["expirado"],
-                "aceitos_centavos": sum(p.total for p in aceitos),
-                "itens_aceitos": [
-                    {"nome": nome, "qtd": qtd}
-                    for nome, qtd in sorted(itens.items(), key=lambda i: (-i[1], i[0]))
-                ],
-            },
+            "inicio": inicio.isoformat(),
+            "fim": (fim - timedelta(days=1)).isoformat(),
+            "solicitados": len(semana),
+            "aguardando": contagem["aguardando"],
+            "aceitos": contagem["aceito"],
+            "recusados": contagem["recusado"],
+            "expirados": contagem["expirado"],
+            "aceitos_centavos": sum(p.total for p in aceitos),
+            "itens_aceitos": [
+                {"nome": nome, "qtd": qtd}
+                for nome, qtd in sorted(itens.items(), key=lambda i: (-i[1], i[0]))
+            ],
         }
+
+    def semana(self) -> SemanaFila:
+        return self._semana(self._listar())
+
+    def painel(self) -> dict[str, object]:
+        pedidos = self._listar()
+        return {"pedidos": [p.painel() for p in pedidos], "semana": self._semana(pedidos)}

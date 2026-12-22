@@ -43,12 +43,12 @@ def main() -> None:
         urls = pilha.enter_context(
             servir(gerar=gerar, transcrever=voz, exemplos_gerente=gerente, exemplos_cliente=cliente)
         )
+        print("Início do ensaio", urls.roteiro, flush=True)
         print("Gerente", urls.gerente, flush=True)
         print("Pedidos", urls.pedidos, flush=True)
         print("Cliente", urls.cliente, flush=True)
         if args.abrir:
-            webbrowser.open(urls.gerente)
-            webbrowser.open(urls.cliente)
+            webbrowser.open(urls.roteiro)
         with contextlib.suppress(KeyboardInterrupt):
             Event().wait()
 

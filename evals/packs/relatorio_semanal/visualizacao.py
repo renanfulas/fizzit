@@ -97,7 +97,7 @@ def _destaques(itens: tuple[Item, ...], dias_conciliados: int) -> str:
     return "".join(f"<li>{nota}</li>" for nota in notas)
 
 
-def renderizar(resumo: Resumo) -> str:
+def renderizar(resumo: Resumo, *, servida: bool = False) -> str:
     inicio = resumo.inicio.strftime("%d/%m")
     fim = resumo.fim.strftime("%d/%m/%Y")
     unidades = sum(item.unidades for item in resumo.itens)
@@ -113,6 +113,9 @@ def renderizar(resumo: Resumo) -> str:
     elif resumo.financeiro is None:
         alerta = '<p class="referencia">Prévia da equipe com indicadores de produto.</p>'
     valores = "" if resumo.financeiro is None else _valores(resumo.financeiro)
+    estilo = '<link rel="stylesheet" href="/resumo-semanal.css">' if servida else (
+        f"<style>{ESTILO}</style>"
+    )
     linhas = []
     for item in resumo.itens:
         cobertura = ""
@@ -128,7 +131,7 @@ def renderizar(resumo: Resumo) -> str:
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Resumo semanal · Fizzit</title>
-  <style>{ESTILO}</style>
+  {estilo}
 </head>
 <body>
 <main>

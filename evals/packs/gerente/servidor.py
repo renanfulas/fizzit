@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import import_module
@@ -35,6 +35,7 @@ ARQUIVOS = {
     "/revisao.js": (PASTA.parent / "revisao_cardapio" / "revisao.js", "text/javascript"),
 }
 type Transcrever = Callable[[bytes], str]
+type PaginaLocal = tuple[str, str | Callable[[], str]]
 
 
 @dataclass(frozen=True)
@@ -82,6 +83,7 @@ def criar_servidor(
     exemplos: tuple[Path, ...] = (),
     trava_loja: Lock | None = None,
     pedidos: PainelPedidos | None = None,
+    paginas: Mapping[str, PaginaLocal] | None = None,
 ) -> ThreadingHTTPServer:
     trava = trava_loja if trava_loja is not None else Lock()
     voz = Lock()
@@ -209,6 +211,10 @@ def criar_servidor(
             elif self.path in arquivos:
                 arquivo, tipo = arquivos[self.path]
                 self._responder(200, tipo + "; charset=utf-8", arquivo.read_bytes())
+            elif paginas and self.path in paginas and loja.papel == "gerente":
+                tipo, conteudo = paginas[self.path]
+                texto = conteudo() if callable(conteudo) else conteudo
+                self._responder(200, tipo + "; charset=utf-8", texto.encode("utf-8"))
             elif self.path in sons:
                 mime = "audio/wav" if self.path.endswith(".wav") else "audio/ogg"
                 self._responder(200, mime, sons[self.path].read_bytes())

@@ -15,7 +15,8 @@ from evals.packs.gerente.servidor import criar_servidor as montar_gerente
 from evals.packs.vendas.atendimento import CARDAPIO, Produto
 from evals.packs.vendas.servidor import criar_servidor as montar_cliente
 
-from .pedidos import Decisao, Fila
+from .pedidos import Decisao, Fila, SemanaFila
+from .roteiro import paginas
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,10 @@ class Enderecos:
     @property
     def pedidos(self) -> str:
         return self.gerente.removesuffix("/conversa") + "/pedidos"
+
+    @property
+    def roteiro(self) -> str:
+        return self.gerente.removesuffix("/conversa") + "/ensaio"
 
 
 @contextmanager
@@ -94,6 +99,10 @@ def servir(
         with trava_loja:
             return pedidos.painel()
 
+    def semana() -> SemanaFila:
+        with trava_loja:
+            return pedidos.semana()
+
     def decidir_pedido(dados: bytes) -> dict[str, object]:
         decisao = Decisao.model_validate_json(dados)
         with trava_loja:
@@ -107,22 +116,24 @@ def servir(
     leitor = ouvir if transcrever else None
     modelo = inferir if gerar else None
     with ExitStack() as pilha:
-        gerente = pilha.enter_context(
-            montar_gerente(
-                loja, gerar=modelo, transcrever=leitor, exemplos=exemplos_gerente,
-                trava_loja=trava_loja,
-                pedidos=PainelPedidos(Path(__file__).parent, listar_pedidos, decidir_pedido),
-            )
-        )
         cliente = pilha.enter_context(
             montar_cliente(
                 gerar=modelo, transcrever=leitor, exemplos=exemplos_cliente, abrir_catalogo=leitura,
                 registrar_pedido=pedidos.registrar, consultar_pedido=consultar_pedido,
             )
         )
+        endereco_cliente = f"http://127.0.0.1:{cliente.server_port}/"
+        gerente = pilha.enter_context(
+            montar_gerente(
+                loja, gerar=modelo, transcrever=leitor, exemplos=exemplos_gerente,
+                trava_loja=trava_loja,
+                pedidos=PainelPedidos(Path(__file__).parent, listar_pedidos, decidir_pedido),
+                paginas=paginas(endereco_cliente, semana, voz=bool(transcrever)),
+            )
+        )
         pilha.enter_context(_em_execucao(gerente))
         pilha.enter_context(_em_execucao(cliente))
         yield Enderecos(
             gerente=f"http://127.0.0.1:{gerente.server_port}/conversa",
-            cliente=f"http://127.0.0.1:{cliente.server_port}/",
+            cliente=endereco_cliente,
         )

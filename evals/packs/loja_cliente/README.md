@@ -1,12 +1,21 @@
 # Loja e cliente no mesmo ensaio
 
-Abre a conversa da equipe e o atendimento do cliente em duas portas locais. A loja
-fictícia mantém um cardápio em memória. O cliente consulta os itens publicados,
-inclusive os da planilha. O servidor do cliente não serve o painel nem as ações da equipe.
+Abre uma página inicial para a conversa da equipe, o atendimento do cliente, o
+estoque, as campanhas e os relatórios. A loja fictícia mantém um cardápio em
+memória e o cliente consulta o que foi publicado, inclusive pela planilha. São
+duas portas locais. O endereço do cliente serve apenas a conversa e o estado da
+própria solicitação.
 
 ```sh
 python -m evals.packs.loja_cliente --abrir
 ```
+
+Abra **Cliente** ou **Gerente** a partir do início do ensaio. **Pedidos desta
+semana no ensaio** reflete a fila desta execução, inclusive o valor das revisões
+aceitas e seus itens. O resumo de vendas conciliadas tem uma amostra própria de
+recebimentos e estornos. As prévias de recompra e apuração usam a mesma amostra
+entre si. Recebimento, compras e campanha por validade compartilham os lotes
+fictícios da aba de estoque.
 
 ## Experimente
 
@@ -43,7 +52,8 @@ do aceite, o pedido só pode ser aceito após o item voltar ou pode ser recusado
 A fila usa o mesmo relógio fictício da loja para a semana de segunda a domingo.
 Ela conta solicitações pela data de entrada e mostra quantas estão aguardando,
 aceitas, recusadas ou expiradas. O valor e os itens dos aceitos são de pedidos
-simulados. O relatório de recebimentos do gerente continua usando sua própria amostra.
+simulados. Eles aparecem na página **Pedidos desta semana no ensaio** quando ela
+é aberta ou atualizada.
 
 A decisão leva versão e um identificador de evento. Repetir a mesma confirmação
 do cliente não cria outra solicitação. Repetir a decisão da equipe não muda a

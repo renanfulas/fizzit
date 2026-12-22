@@ -44,6 +44,16 @@ footer { margin-top: 16px; }
 }
 """
 
+ESTILO_RESULTADO = ESTILO + """
+#final:checked ~ .paineis #apurada, #pendente:checked ~ .paineis #cobertura { display: block; }
+.variacao { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+table { border-collapse: collapse; width: 100%; }
+.referencia { color: #495d51; font-size: .9rem; }
+th, td { padding: 8px 4px; border-bottom: 1px solid #d7ded4; text-align: left; }
+td { white-space: nowrap; }
+@media (max-width: 390px) { th, td { font-size: .9rem; } }
+"""
+
 
 def _brl(centavos: int) -> str:
     inteiro, valor = divmod(abs(centavos), 100)
@@ -75,7 +85,7 @@ def _painel(id_html: str, titulo: str, revisao: Revisao, *, aviso: str, alerta: 
 </section>"""
 
 
-def pagina(base: Revisao, descadastro: Revisao, falta: Revisao) -> str:
+def pagina(base: Revisao, descadastro: Revisao, falta: Revisao, *, servida: bool = False) -> str:
     oferta = base.campanha
     produto = escape(oferta.nome_produto)
     primeira = _painel(
@@ -98,13 +108,16 @@ def pagina(base: Revisao, descadastro: Revisao, falta: Revisao) -> str:
         aviso="Campanha bloqueada." if falta.bloqueios else "Estoque revalidado.",
         alerta=bool(falta.bloqueios),
     )
+    estilo = '<link rel="stylesheet" href="/campanha-recompra.css">' if servida else (
+        f"<style>{ESTILO}</style>"
+    )
     return f"""<!doctype html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Campanha de recompra · Fizzit</title>
-  <style>{ESTILO}</style>
+  {estilo}
 </head>
 <body>
 <main>
@@ -185,28 +198,25 @@ def _comparacao(comparacao: Comparacao) -> str:
 </table>"""
 
 
-def pagina_resultado(experimento: Experimento, completa: Apuracao, incompleta: Apuracao) -> str:
+def pagina_resultado(
+    experimento: Experimento, completa: Apuracao, incompleta: Apuracao, *, servida: bool = False,
+) -> str:
     fuso = ZoneInfo("America/Sao_Paulo")
     formato = "%d/%m às %Hh%M"
     inicio = experimento.janela.inicio.astimezone(fuso).strftime(formato)
     fim = experimento.janela.fim.astimezone(fuso).strftime(formato)
     bloqueios = "".join(f"<li>{escape(p)}</li>" for p in incompleta.pendencias)
     medicao = _comparacao(completa.comparacao) if completa.comparacao else ""
+    estilo = '<link rel="stylesheet" href="/resultado-campanha.css">' if servida else (
+        f"<style>{ESTILO_RESULTADO}</style>"
+    )
     return f"""<!doctype html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Resultado da recompra · Fizzit</title>
-  <style>{ESTILO}
-  #final:checked ~ .paineis #apurada, #pendente:checked ~ .paineis #cobertura {{ display: block; }}
-  .variacao {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-  table {{ border-collapse: collapse; width: 100%; }}
-  .referencia {{ color: #495d51; font-size: .9rem; }}
-  th, td {{ padding: 8px 4px; border-bottom: 1px solid #d7ded4; text-align: left; }}
-  td {{ white-space: nowrap; }}
-  @media (max-width: 390px) {{ th, td {{ font-size: .9rem; }} }}
-  </style>
+  {estilo}
 </head>
 <body>
 <main>
