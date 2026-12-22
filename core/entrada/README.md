@@ -400,6 +400,11 @@ for mantido.
 
 ## Antes de ligar a entrada no `bootstrap/` (issue #46, ADR-97)
 
+Pela ADR-110, o Chatwoot entra por aviso e leitura, e parte desta lista deixa de bloqueá-lo. O que
+vale para cada issue está em
+[`plano-f0-entrada-por-leitura.md`](../../docs/equipes/plano-f0-entrada-por-leitura.md#destino-das-issues-e-dos-prs).
+A lista inteira segue valendo para canal que só manda webhook.
+
 - Cota e backlog por namespace, com orçamento separado da célula, na entrada sem conta (hoje as
   cotas são por origem e por célula, em memória por processo: com vários processos, o limite
   efetivo é por processo). A quarentena de interpretação na conta já tem backlog e taxa por conta

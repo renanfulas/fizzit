@@ -1,0 +1,28 @@
+id: X0.8
+titulo: "Remover o cassete HTTP do kit de testes"
+onda: 3
+equipe: codex
+agente: testador_contratos
+modelo: padrao
+risco: normal
+# Bloqueado enquanto a ADR-112 estiver como proposta. Não bloqueia a C0.9.
+depende_de: []
+prompt: "`testador_contratos` · remoção do cassete (X0.8)"
+pode_editar:
+  - connectors/_testing/
+  - connectors/chatwoot/tests/
+  - docs/equipes/
+  - docs/MAPA.md
+adrs: [ADR-112]
+guia: ["Integrar um canal novo"]
+aceite:
+  - verificar_contrato e verificar_interpretador ficam iguais, e a suíte de connectors passa sem rede
+  - Nenhum arquivo do repositório importa CasseteHTTP, sanitizar ou sanitizar_url
+  - Teste que usava gravação usa resposta sintética com dado fictício
+comandos:
+  - pytest connectors -q
+  - ruff check . && mypy && lint-imports
+  - python scripts/check_docs.py
+pare_se:
+  - A ADR-112 ainda é proposta
+  - Um ensaio em andamento depender de gravação real

@@ -41,6 +41,7 @@ TAREFAS = RAIZ / "docs" / "equipes" / "tarefas"
 PLANOS = (
     RAIZ / "docs" / "equipes" / "plano-f0-corda.md",
     RAIZ / "docs" / "equipes" / "plano-f0-onda3.md",
+    RAIZ / "docs" / "equipes" / "plano-f0-entrada-por-leitura.md",
 )
 GUIA = RAIZ / "docs" / "arquitetura" / "README.md"
 DECISOES = RAIZ / "docs" / "decisoes.md"

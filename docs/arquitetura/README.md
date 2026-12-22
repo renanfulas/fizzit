@@ -200,6 +200,10 @@ sequenceDiagram
 Sem conta conhecida ou com rota vencida, o envelope vai para a quarentena, no schema `core` sob a
 pseudo-conta reservada `quarentena-<celula>`, cifrado e com prazo curto (ADR-57, ADR-71, ADR-97). Se o
 modelo falhar, estiver lento ou o teto de gasto acabar, o turno segue por botões e listas (ADR-04).
+No Chatwoot, o webhook só avisa (ADR-110; ainda por construir: C0.20, C0.21 e X0.7): o Fizzit lê a conversa
+pela API, e a mensagem lida é que vira envelope. Uma varredura por minuto cobre aviso perdido, e a
+lista de conversas sem resposta do Chatwoot recupera e alerta o que escapou. Antes de enviar, o
+conector confere se a conversa mudou; se mudou, nada sai e o core decide de novo.
 Durante o turno, o agente consulta tools só de leitura; conta, loja e crachá vêm do servidor, e
 todo ID que o modelo devolve é conferido contra esse escopo (ADR-86).
 As consultas usam portas segregadas e transações curtas somente leitura. O modelo não recebe uma
@@ -264,6 +268,9 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Falha | Comportamento | Decisão |
 | --- | --- | --- |
 | Webhook repetido ou fora de ordem | Deduplica pela origem; estado do provedor só avança | ADR-02, ADR-71 |
+| Webhook do Chatwoot perdido | A varredura lê a conversa; passado o prazo sem resposta, alerta | ADR-110 |
+| Varredura parada (credencial recusada, Chatwoot fora) | Marca não avança; alerta fora do WhatsApp; retoma de onde parou | ADR-84, ADR-110 |
+| Cliente ou humano escreve antes de a resposta sair | Conferência recusa sem enviar; o core relê e decide de novo | ADR-110 |
 | Queda entre gravar e chamar o provedor | A outbox retoma a operação com a mesma chave | ADR-50 |
 | Timeout depois de chamar o provedor | Resultado desconhecido; consulta antes de repetir; alerta se não der | ADR-50 |
 | Modelo fora, lento ou sem orçamento | Modo sem LLM por botões e listas | ADR-04 |
@@ -366,7 +373,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | Mexer em cobrança ou estorno | `core/pagamentos/` | ADR-25, ADR-51, ADR-63 |
 | Mandar mensagem à equipe da loja | `core/envio/`, por template e com dado mínimo; comando tem referência assinada e autorização atual, e aviso não libera preparo sozinho | ADR-62, ADR-72, ADR-73, ADR-74, ADR-90, ADR-91, ADR-92 |
 | Tratar handoff ou espera por humano | `core/conversas/`, tomada pela `api` de `core/envio/` | ADR-54, ADR-66 |
-| Receber webhook de um provedor | `core/entrada/` | ADR-02, ADR-55, ADR-71 |
+| Receber webhook de um provedor | `core/entrada/` | ADR-02, ADR-55, ADR-71, ADR-110 |
 | Guardar dado pessoal | Classe de dado, cifra por conta, em `core/contatos/` quando for do consumidor; busca por igualdade por índice cego, cartão nunca gravado, WAMID cifrado e nunca cru em log | ADR-11, ADR-37, ADR-95, ADR-98 |
 | Decidir quem vê o quê | `core/autorizacao/` (`pode()`, `escopos_visiveis()`) | ADR-21, ADR-47 |
 | Mudar configuração ou dado operacional | `core/configuracao/` ou `core/catalogo/` | ADR-22, ADR-64 |
@@ -409,6 +416,7 @@ corrigido antes de a situação ser considerada liberada.
 | --- | --- | --- |
 | Licença | ADR-30 proposta | Tornar o repositório público |
 | Hospedagem do Langfuse | Adiada e desligada (ADR-94); decidir com custo, região e retenção antes de enviar conteúdo (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
+| Saneador de texto livre e cassete HTTP | ADR-112 proposta: remover os dois e travar log com texto livre | C0.22 e X0.8; não corrigir mais casos deles até a decisão |
 | Catálogo de tools do agente | Regras fixadas na ADR-86; quais tools existem e o formato de cada uma ficam para a F1a | Agente do copiloto (F1a) |
 
 ## 8. Como manter este guia

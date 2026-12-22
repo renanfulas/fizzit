@@ -16,6 +16,9 @@ DOCUMENTOS PAIS:
 - [criterios-piloto.md](criterios-piloto.md)
 - [../MAPA.md](../MAPA.md)
 
+COMPLEMENTO:
+- [plano-f0-entrada-por-leitura.md](plano-f0-entrada-por-leitura.md): o que falta até a C0.9 (ADR-110)
+
 QUANDO USAR:
 - para planejar e delegar qualquer tarefa da onda 3
 - para saber o que a onda 3 não faz
@@ -165,7 +168,7 @@ que orienta o projeto e dos prazos externos.
 
 | ID | Tarefa | Quem | Depende de | Tam. | Aceite |
 | --- | --- | --- | --- | --- | --- |
-| C0.9 | Integrar o transporte ao ingress e à outbox com uma resposta fixa montada pelo servidor | integrador | C0.2, X0.4, C0.6, C0.4d | M | Uma mensagem de teste entra pelo Chatwoot e recebe a resposta fixa uma vez; duas contas fictícias não se veem |
+| C0.9 | Integrar o transporte ao ingress e à outbox com uma resposta fixa montada pelo servidor | integrador | C0.2, X0.4, C0.6, C0.4d e, pela ADR-110, X0.4a, X0.7, C0.20 e C0.21 | M | Uma mensagem de teste entra pelo Chatwoot e recebe a resposta fixa uma vez; duas contas fictícias não se veem |
 | E3 | Evals e testes de integridade da conversa de teste: duplicidade, concorrência, queda, atraso, cancelamento, resultado desconhecido | `engenheiro-evals` | C0.9 | M | Zero violações dos seis critérios bloqueadores; falha gera resposta ou alerta recuperável |
 | C0.8 | PITR e backup base, restauração ensaiada, diário de exclusões; outbox recuperada fica desconhecida até a reconciliação | integrador | C0.4d, C0.7b, D3 (provedor) | M | RPO e RTO medidos e comparados a `criterios-piloto.md`; restaurar antes do envio não repete efeito |
 
