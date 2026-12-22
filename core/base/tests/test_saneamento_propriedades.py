@@ -27,6 +27,7 @@ MARCAS = re.compile(r"\[(?:email|cnpj|cpf|telefone|numero|segredo|ip|cartao)\]")
 
 FRAGMENTOS = [
     "token=", "senha: ", "password=", "api_key=", '"senha": "', "Authorization: Bearer ", "Bearer ",
+    "Authorization: Digest ", 'nonce="', 'response=\\"', ", ", '"',
     "https://", "http://", "www.", "ftp://", "example.com", "/a", "/b/c", "?x=1", "?", "#f", "#",
     "@", "a" + "@b" + ".cc", "cliente.teste" + "@example.com", "user:pass@", "192.0.2.1",
     "1.2.3.4", "255.255",
@@ -107,7 +108,8 @@ def _email_gerado(g: random.Random) -> str:
 
 
 CONTEXTOS_DO_DIFERENCIAL = [
-    "token=", "senha: ", "password=", "Bearer ", "Authorization: Token ", "http://h.example.com/",
+    "token=", "senha: ", "password=", "Bearer ", "Authorization: Token ", "Authorization: Digest ",
+    "http://h.example.com/",
     "https://h.example.com/p?", "?x=", "#", "www.", "www.x.com/", ":", "::", ":a:b:", ".", "@",
     "=", "/", "[", "]", "192.0.2.1", "1.2.3.4", "::1", "fe80::", "a", "ff", "x", "1", "12", " ",
     "-", "_", '"', "'", "\\", "\u3164", "sk-", "eyJ", "AIza", "ghp_", ",", ";", "&",

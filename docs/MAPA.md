@@ -41,10 +41,10 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
   entrada durável, worker por conversa e controle bot/humano (C0.6, com a ADR-100), observabilidade
   mínima com OpenTelemetry (C0.7a) e a fatia do projeto base, divisor de texto e saneamento (C0.1b).
-- Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato com cassete HTTP (X0.3,
-  X0.3a; a implementação da X0.3b também está integrada), levantamento de canais (X0.5),
-  follow-up de segurança do cassete (X0.3g, concluído no #180) e transporte Chatwoot em
-  revisão (X0.4, #146).
+- Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato com cassete HTTP
+  (X0.3, X0.3a, X0.3b, X0.3c e X0.3d, PRs #128 e #168), levantamento de canais (X0.5),
+  follow-up de segurança para repr de cabeçalhos Digest (X0.3g, #179) e transporte Chatwoot
+  (X0.4, #146).
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **O que ainda não existe:** nada está ligado no `bootstrap/`, e a primeira conversa ponta a ponta
@@ -74,6 +74,9 @@ da ADR-101.
 - Preparação da F1, que depende do gate da F0: [`equipes/plano-f1-corda.md`](equipes/plano-f1-corda.md),
   com o [procedimento de passagem](equipes/pedidos-claude-fechamento-f0.md) e a
   [revisão do ritmo](equipes/revisao-ritmo-f1.md).
+- Proposta candidata de planejamento da F2, sem cartões oficiais nem autorização de execução:
+  [`.codex/PLANO_F2_CANDIDATO.md`](../.codex/PLANO_F2_CANDIDATO.md), subordinada ao prompt
+  [`.codex/PROMPT_PLANEJAMENTO_F2.md`](../.codex/PROMPT_PLANEJAMENTO_F2.md) e aos gates atuais.
 - Registros históricos (correção de arquitetura e higiene anteriores ao primeiro commit, kit de
   partida): [`equipes/arquivo/`](equipes/arquivo/README.md).
 
@@ -87,7 +90,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 36 | `AGENTS.md` |
-| `core/` | claude | 142 | `AGENTS.md` |
+| `core/` | claude | 143 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 8 | — |
 | `cli/` | claude | 1 | — |

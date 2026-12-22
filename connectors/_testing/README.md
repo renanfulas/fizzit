@@ -195,3 +195,13 @@ exige que a leitura falha resulte em `indeterminado`, sem propagar exceção. O 
 `test_channel_contract.py` exercita essa configuração contra `TransporteReconciliavelFalso`, sem
 rede. O conector pode passar os mesmos casos ao `verificar_contrato` com sua própria factory e
 cassete, garantindo o mesmo aceite para fake e implementação.
+
+Para exercitar o reenvio seguro, também passe `provocar_tempo_esgotado`. A callback arma a
+tentativa de envio seguinte para terminar em `ResultadoDesconhecido`; no fake, use
+`impl.programar_falha(ResultadoDesconhecido(...), saiu_mesmo_assim=False)`. No conector, selecione
+um cassete cuja resposta de timeout representa uma falha antes de o provedor criar a mensagem.
+Arme esse cassete antes da chamada que envia: ele precisa garantir que o timeout do caso não deixou
+mensagem no provedor. O executor então lê a situação; só uma leitura confiável e completa que
+prove `nao_efetivado` autoriza repetir o mesmo envio com a mesma chave. Timeout ou leitura
+`indeterminado` nunca autorizam retry cego. O mesmo teste exige o caso
+`reenvia depois de leitura não efetivada` e pode rodar contra o fake e a implementação do conector.
