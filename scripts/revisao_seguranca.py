@@ -12,8 +12,13 @@ Achado bloqueador depois da aprovação, no mesmo sha ou não, se registra com a
     revisao-seguranca: bloqueado @ <sha>
 
 e o check reprova até uma aprovação posterior. Só comentário de OWNER, MEMBER ou COLLABORATOR
-vale; vale a última linha de estado (aprovado ou bloqueado), na ordem dos comentários. Prosa
-livre não muda o estado: só as duas linhas no formato exato.
+vale; vale a última linha de estado (aprovado ou bloqueado), na ordem dos comentários.
+
+Os dois lados leem de formas diferentes, porque o erro custa diferente. A aprovação é estrita:
+só a linha no formato exato, em minúsculas (aprovação que não casa deixa o check vermelho, que é o
+lado seguro). O bloqueio é tolerante: qualquer linha com `revisao-seguranca: bloqueado`, em
+qualquer posição, com recuo, crases, marcador de lista ou maiúsculas, vale como bloqueio, com ou
+sem sha. Fim de linha CRLF é normalizado. Prosa que não cita `revisao-seguranca` não muda o estado.
 
 Uso (o workflow `.github/workflows/revisao-seguranca.yml` chama; não precisa de segredo):
     python scripts/revisao_seguranca.py --base origin/main --head <sha> \\
@@ -36,7 +41,10 @@ from dataclasses import dataclass
 ROTULO = "seguranca"
 PREFIXOS_SENSIVEIS = ("core/", "contracts/", "controle/", "migrations/")
 ASSOCIACOES_VALIDAS = {"OWNER", "MEMBER", "COLLABORATOR"}
-_ESTADO = re.compile(r"^revisao-seguranca: (aprovado|bloqueado) @ ([0-9a-f]{7,40})[ \t]*$", re.M)
+_APROVADO = re.compile(r"^revisao-seguranca: aprovado @ ([0-9a-f]{7,40})[ \t]*$")
+_BLOQUEADO = re.compile(
+    r"revisao-seguranca[ \t]*:[ \t]*bloqueado\b(?:[ \t]*@[ \t]*([0-9a-f]{7,40}))?", re.I
+)
 
 
 @dataclass(frozen=True)
@@ -57,8 +65,12 @@ def ultimo_estado(comentarios: list[dict[str, str]]) -> Estado | None:
     for c in comentarios:
         if c.get("author_association") not in ASSOCIACOES_VALIDAS:
             continue
-        for m in _ESTADO.finditer(c.get("body", "")):
-            estado = Estado(m.group(1), m.group(2))
+        corpo = c.get("body", "").replace("\r\n", "\n").replace("\r", "\n")
+        for linha in corpo.split("\n"):
+            if (m := _APROVADO.match(linha)) is not None:
+                estado = Estado("aprovado", m.group(1))
+            elif (b := _BLOQUEADO.search(linha)) is not None:
+                estado = Estado("bloqueado", (b.group(1) or "").lower())
     return estado
 
 
@@ -92,8 +104,8 @@ def avaliar(
     if estado is not None and estado.situacao == "bloqueado":
         return Resultado(
             False,
-            f"bloqueio do revisor-seguranca registrado em {estado.sha[:7]} depois da última "
-            "aprovação: corrija, peça nova revisão e comente "
+            f"bloqueio do revisor-seguranca registrado ({estado.sha[:7] or 'sem sha'}) depois da "
+            "última aprovação: corrija, peça nova revisão e comente "
             "`revisao-seguranca: aprovado @ <sha revisado>`",
         )
     aprovado = estado.sha if estado is not None else None

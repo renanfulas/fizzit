@@ -161,6 +161,81 @@ def test_ordem_dentro_do_mesmo_comentario() -> None:
     )
 
 
+def _estado(corpo: str, assoc: str = "MEMBER") -> dict[str, str]:
+    return {"body": corpo, "author_association": assoc}
+
+
+@pytest.mark.parametrize("fim", ["\r\n", "\r"])
+def test_bloqueio_com_fim_de_linha_crlf_vale(fim: str) -> None:
+    bloqueio = _estado(f"P1{fim}revisao-seguranca: bloqueado @ {SHA}{fim}mais{fim}")
+    r = rs.avaliar(["seguranca"], SHA, [_aprovacao(), bloqueio], True, [])
+    assert not r.ok and "bloqueio" in r.motivo
+
+
+@pytest.mark.parametrize("fim", ["\r\n", "\r"])
+def test_aprovacao_com_fim_de_linha_crlf_vale(fim: str) -> None:
+    aprovacao = _estado(f"ok{fim}revisao-seguranca: aprovado @ {SHA}{fim}")
+    assert rs.avaliar(["seguranca"], SHA, [aprovacao], True, []).ok
+
+
+@pytest.mark.parametrize(
+    "linha",
+    [
+        f"`revisao-seguranca: bloqueado @ {SHA}`",
+        f"    revisao-seguranca: bloqueado @ {SHA}",
+        f"- revisao-seguranca: bloqueado @ {SHA}",
+        f"> revisao-seguranca: bloqueado @ {SHA}",
+        f"REVISAO-SEGURANCA: BLOQUEADO @ {SHA.upper()}",
+        f"Resultado: revisao-seguranca: bloqueado @ {SHA}.",
+        "revisao-seguranca: bloqueado @ <sha revisado>",
+        "revisao-seguranca: bloqueado",
+        f"revisao-seguranca:bloqueado @{SHA}",
+    ],
+)
+def test_bloqueio_tolerante_ao_formato_reprova(linha: str) -> None:
+    r = rs.avaliar(["seguranca"], SHA, [_aprovacao(), _estado(linha)], True, [])
+    assert not r.ok and "bloqueio" in r.motivo
+
+
+def test_bloqueio_sem_sha_nao_quebra_a_mensagem() -> None:
+    r = rs.avaliar(
+        ["seguranca"], SHA, [_aprovacao(), _estado("revisao-seguranca: bloqueado")], True, []
+    )
+    assert not r.ok and "sem sha" in r.motivo
+
+
+@pytest.mark.parametrize(
+    "linha",
+    [
+        f"`revisao-seguranca: aprovado @ {SHA}`",
+        f"    revisao-seguranca: aprovado @ {SHA}",
+        f"revisao-seguranca: aprovado @ {SHA.upper()}",
+        "revisao-seguranca: aprovado @ <sha>",
+    ],
+)
+def test_aprovacao_continua_estrita(linha: str) -> None:
+    assert not rs.avaliar(["seguranca"], SHA, [_estado(linha)], True, []).ok
+
+
+def test_bloqueio_de_quem_nao_e_da_equipe_continua_ignorado_na_forma_tolerante() -> None:
+    comentarios = [_aprovacao(), _estado("`revisao-seguranca: bloqueado`", assoc="NONE")]
+    assert rs.avaliar(["seguranca"], SHA, comentarios, True, []).ok
+
+
+def test_nova_aprovacao_estrita_depois_de_bloqueio_tolerante_libera() -> None:
+    novo = "c" * 40
+    comentarios = [_aprovacao(), _estado("`revisao-seguranca: bloqueado`"), _aprovacao(novo)]
+    assert rs.avaliar(["seguranca"], novo, comentarios, True, []).ok
+
+
+def test_workflow_reexecuta_tambem_quando_a_edicao_tira_a_linha() -> None:
+    """Edição que apaga a linha de estado traz o corpo antigo em `changes.body.from`."""
+    wf = (RAIZ / ".github" / "workflows" / "revisao-seguranca.yml").read_text(encoding="utf-8")
+    assert "github.event.changes.body.from" in wf
+    assert "gh run watch" in wf  # espera o check em andamento antes do rerun
+    assert "exit 1" in wf.split("reexecuta-ao-comentar:")[1]  # falha visível, não só aviso
+
+
 def test_ciclo_completo_pelo_main(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Aprovação no head, bloqueio no mesmo head, correção e nova aprovação no head novo."""
 

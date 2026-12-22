@@ -78,16 +78,21 @@ revisao-seguranca: bloqueado @ <sha>
 ```
 
 O workflow `revisao-seguranca` (sem segredos) lê a última linha de estado, `aprovado` ou
-`bloqueado`, na ordem dos comentários; prosa livre não muda o estado. Com `bloqueado` por último, o
+`bloqueado`, na ordem dos comentários. A aprovação é estrita: só o formato exato, em minúsculas
+(o que não casa deixa o check vermelho, que é o lado seguro). O bloqueio é tolerante: qualquer
+linha com `revisao-seguranca: bloqueado`, com recuo, crases, marcador de lista, maiúsculas ou sem
+sha, vale como bloqueio. Fim de linha CRLF (comentário escrito pela web ou `gh --body-file` no
+Windows) é normalizado. Prosa que não cita `revisao-seguranca` não muda o estado. Com `bloqueado` por último, o
 check reprova até uma aprovação posterior. Com `aprovado`, reprova se depois desse sha entrou commit
 do PR que mude arquivo de `core/`, `contracts/`, `controle/` ou `migrations/`. Não contam merge de
 main, commit que já está em main e mudança fora dessas pastas (como `docs/MAPA.md`). Só vale
 comentário de quem tem associação OWNER, MEMBER ou COLLABORATOR com o repositório. Se o histórico
 for reescrito (force push) e o sha aprovado sumir, o check reprova.
 
-Comentário com uma linha de estado reexecuta sozinho o check do head do PR (job
-`reexecuta-ao-comentar`, que roda com o código da main). Se o check ainda estiver em andamento, o
-job avisa e é preciso rodar "Re-run jobs" quando ele terminar. Um check verde não supera um bloqueio
+Comentário que cita `revisao-seguranca` (criado, editado, inclusive para tirar a linha, ou apagado)
+reexecuta sozinho o check do head do PR (job `reexecuta-ao-comentar`, que roda com o código da
+main). Se o check ainda estiver em andamento, o job espera ele terminar e então reexecuta; se não
+conseguir reexecutar, o job fica vermelho e é preciso rodar "Re-run jobs". Um check verde não supera um bloqueio
 posterior: confira a última linha de estado antes de integrar. Depois da correção e de nova revisão,
 comente `revisao-seguranca: aprovado @ <sha do head revisado>`. Limites: o check ignora resolução de
 conflito feita dentro de commit de merge e não protege contra autor que altere o próprio script; a
