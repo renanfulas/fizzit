@@ -1191,6 +1191,25 @@ def test_forma_visual_concorda_com_a_referencia_independente(semente: int) -> No
     assert achou > 300  # o gerador exercita a regra nova de verdade
 
 
+@pytest.mark.parametrize("semente", range(4))
+def test_redigir_de_novo_nao_muda_cadeia_longa_com_invisiveis(semente: int) -> None:
+    """Cadeia de 24 dígitos ou mais cortada por invisíveis: a janela achada no meio deixa um resto
+    mais curto, que sozinho teria forma de cartão. Ele sai na primeira redação, não na segunda."""
+    sorteio = random.Random(222_000 + semente)
+    restos = 0
+    for _ in range(4000):
+        cadeia = digitos_sorteados(sorteio, sorteio.randint(0, 6))
+        for _ in range(2):
+            faixa = sorteio.choice(FAIXAS_DE_BANDEIRA)
+            cadeia += pan_da_faixa(faixa, sorteio.choice(sorted(faixa.comprimentos)), sorteio)
+            cadeia += sorteio.choice(("", "\u200b")) + digitos_sorteados(sorteio, 3)
+        texto = "x " + agrupado(cadeia, "\u200b", sorteio.choice((4, 16, 19))) + " y"
+        redigido = redigir_cartoes(texto)
+        assert redigir_cartoes(redigido) == redigido, repr(texto)
+        restos += redigido.count(MARCADOR_CARTAO) > 1
+    assert restos > 100
+
+
 # --- Campo estruturado fica fora da redação (revisão do PR #27, achado 1) --------------------
 
 
@@ -1378,6 +1397,11 @@ ENTRADAS_GRANDES = {
     "impresso 4-6-5": "3782*822463*" * 16_666 + "0" * 8,
     "impresso com CVV colado": (agrupado(VISA_TESTE) + "123\n") * 8_695 + "0" * 15,
     "impresso com invisível": "4111*\u200b1111\u2060" * 18_181 + "0" * 9,
+    "cadeia com invisível e cartão no meio": (
+        "\u200b".join((VISA_TESTE, "1" * 9)) + "\u200b9\u200b8" * 5 + " "
+    )
+    * 4_255
+    + "0" * 15,
     "asteriscos": "*" * 200_000,
     "dois dígitos longe um do outro": "4" + "\u200b" * 199_998 + "4",
     "misturado": "".join(random.Random(111).choices("41 -*,\u200b\n<é", k=200_000)),

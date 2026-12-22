@@ -83,6 +83,8 @@ Como o texto livre é lido para achar cartão
   depois do último grupo; antes do primeiro, 3, 4 ou 6 a 10, ou o ano de ``12/27``. Um ou dois
   dígitos a mais antes do primeiro grupo não valem: é a forma de celular ao lado de fixo, de campo
   de boleto e de lista de ids de 6 dígitos.
+* Quando um achado corta uma sequência colada por invisíveis, o que sobra dela é lido de novo como
+  sequência colada e forma impressa: redigir duas vezes dá o mesmo que redigir uma.
 
 Formatos ambíguos e como ficam
 ------------------------------
@@ -834,6 +836,17 @@ def _unir(janelas: list[AchadoDeCartao]) -> list[AchadoDeCartao]:
     return achados
 
 
+def _corta_sequencia(texto: str, achado: AchadoDeCartao) -> bool:
+    """O achado começa ou termina no meio de dígitos colados por caracteres invisíveis."""
+    for posicoes in (range(achado.fim, len(texto)), range(achado.inicio - 1, -1, -1)):
+        for posicao in posicoes:
+            if texto[posicao].isdecimal():
+                return True
+            if unicodedata.category(texto[posicao]) not in _CATEGORIAS_INVISIVEIS:
+                break
+    return False
+
+
 def achar_cartoes(texto: str) -> list[AchadoDeCartao]:
     """Trechos com número de cartão em texto livre, sem sobreposição, em ordem.
 
@@ -853,7 +866,17 @@ def achar_cartoes(texto: str) -> list[AchadoDeCartao]:
     janelas = _janelas_coladas(blocos) + _janelas_impressas(blocos)
     for corrida in _corridas(texto):
         janelas += _janelas_validas(corrida)
-    return _unir(janelas)
+    achados = _unir(janelas)
+    if not any(_corta_sequencia(texto, achado) for achado in achados):
+        return achados
+    # O resto de uma sequência cortada ficou mais curto e pode ter forma de cartão sozinho; sem esta
+    # segunda leitura, com os achados encobertos, ele só sairia ao redigir de novo. Basta uma: ela
+    # só tira sequências inteiras, e janela de grupos nova não aparece ao encobrir.
+    letras = list(texto)
+    for inicio, fim in achados:
+        letras[inicio:fim] = "x" * (fim - inicio)
+    blocos = _blocos("".join(letras))
+    return _unir(achados + _janelas_coladas(blocos) + _janelas_impressas(blocos))
 
 
 def contem_cartao(texto: str) -> bool:
