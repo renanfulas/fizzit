@@ -49,7 +49,7 @@ O marcador vai em `content_attributes.fizzit_marcador`, **nunca em `source_id`**
 
 Na v4.17.1, tentar de novo uma mensagem que falhou também apaga o marcador.
 
-O registro existir não prova entrega. A leitura só responde `efetivado` para mensagem de saída, não privada e com `status` `sent`, `delivered` ou `read`; `failed` ou campo ausente é `indeterminado`, e uma pessoa decide.
+O registro existir não prova entrega. A leitura só responde `efetivado` para mensagem de saída, não privada e com `status` `sent`, `delivered` ou `read`; `failed` ou campo ausente é `indeterminado`, e uma pessoa decide. O Chatwoot grava `sent` já na criação, antes de entregar: `efetivado` com `sent` prova que ele aceitou a mensagem, e uma recusa posterior do canal não é vista.
 
 Isso é leitura de código e teste com servidor falso que segue as mesmas regras (`tests/test_entrega.py`). O primeiro item do ensaio com WhatsApp de teste (P0.2) é ver a resposta chegar e o marcador continuar lá; o segundo, ver `{{agent.email}}` chegar como texto.
 
@@ -65,6 +65,7 @@ A paginação segue a referência oficial [Get messages do Chatwoot](https://dev
 | Circuit breaker por provedor e por conta (regra 2 do [`connectors/AGENTS.md`](../AGENTS.md)) | Equipe Codex, antes de produção |
 | Id de correlação nas chamadas (regra 2) e desligamento por conta sem redeploy (regra 8) | C0.9, que liga o conector no `bootstrap/` |
 | Aviso de falha depois do 200: o recibo diz `enviada` quando o Chatwoot aceita, e a recusa do WhatsApp chega depois, só no `status` da mensagem | Equipe Codex, junto da entrada por aviso e leitura; até lá a falha aparece só no painel do Chatwoot |
+| Formato do texto: o Chatwoot lê a resposta como markdown antes do WhatsApp e renumera listas em sequência ([`WhatsAppRenderer`](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/services/messages/markdown_renderers/whats_app_renderer.rb)). `1.`, `3.`, `4.` chegam como `1.`, `2.`, `3.`, e o cliente que responde pelo número pede outro item | Equipe Codex, antes da C0.9 |
 | Modo sandbox (regra 3) | P0.2 e X0.6 |
 | Conversa que muda de contato entre a conferência e o POST | Limite do Chatwoot. Antes de produção: procedimento que pare os envios da conta durante fusão de contatos ou restore |
 
@@ -80,4 +81,3 @@ Cada empresa usa a própria instalação do Chatwoot até o isolamento entre con
 - Botões, listas, mídia, templates e status de entrega ficam declarados sem suporte até ensaio.
 
 Testes locais usam respostas sintéticas e não acessam rede. Credenciais reais e IDs de instalação ficam fora deste repositório.
-

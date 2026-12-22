@@ -16,6 +16,7 @@ from threading import Thread
 from threading import enumerate as threads_ativos
 from typing import Any
 
+import aiohttp
 import pytest
 
 from connectors.chatwoot.client import MAX_RESPOSTA_BYTES, ChatwootClient, ErroChatwoot
@@ -400,3 +401,37 @@ def test_erro_nao_carrega_o_corpo_da_resposta(corpo: bytes) -> None:
         client.obter_conversa("1")
     assert error.value.__context__ is None
     assert error.value.__cause__ is None
+
+
+@pytest.mark.parametrize(
+    "resposta",
+    [b"isto nao e http\r\n\r\n", b"HTTP/1.1 200 OK\r\nContent-Length: abc\r\n\r\n"],
+    ids=["nao-http", "tamanho-invalido"],
+)
+def test_resposta_malformada_nao_deixa_o_token_no_erro(resposta: bytes) -> None:
+    """O erro do ``aiohttp`` traz os cabeçalhos do pedido; ele não pode ir junto do nosso."""
+    servidor = socket.create_server(("127.0.0.1", 0))
+
+    def responder() -> None:
+        conexao, _ = servidor.accept()
+        with conexao:
+            conexao.recv(65536)
+            conexao.sendall(resposta)
+
+    thread = Thread(target=responder, daemon=True)
+    thread.start()
+    try:
+        porta = servidor.getsockname()[1]
+        client = ChatwootClient(f"http://127.0.0.1:{porta}", "1", "token-secreto")
+        with pytest.raises(ErroChatwoot) as error:
+            client.obter_conversa("1")
+    finally:
+        thread.join(timeout=5)
+        servidor.close()
+    cadeia: list[BaseException] = []
+    erro: BaseException | None = error.value
+    while erro is not None:
+        cadeia.append(erro)
+        erro = erro.__cause__ or erro.__context__
+    assert "token-secreto" not in "".join(repr(item) for item in cadeia)
+    assert not any(isinstance(item, aiohttp.ClientError) for item in cadeia)

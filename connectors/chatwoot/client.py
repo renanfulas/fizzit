@@ -121,12 +121,12 @@ class ChatwootClient:
                 return _RespostaBuffer(response.status, b"".join(partes))
 
         def executar() -> _RespostaBuffer:
-            try:
+            # Exceções do cliente podem carregar URL, conteúdo pessoal e o cabeçalho do token. A
+            # nossa sai fora do ``except`` para não as levar em ``__context__``; falha de rede
+            # fica sem detalhes.
+            with suppress(Exception):
                 return asyncio.run(enviar())
-            except Exception:
-                # Exceções do cliente podem carregar URL ou conteúdo pessoal. Só o status
-                # validado mais abaixo é propagado; falha de rede fica sem detalhes.
-                raise ErroChatwoot(None) from None
+            raise ErroChatwoot(None)
 
         try:
             asyncio.get_running_loop()
