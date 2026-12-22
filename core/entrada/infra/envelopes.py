@@ -2,8 +2,9 @@
 (ADR-82).
 
 Tabelas em `migrations/core/202612101200_claude_entrada_envelope.sql`,
-`202612101400_claude_entrada_id_evento_cifrado.sql` e
-`202612101410_claude_entrada_envelope_ilegivel.sql`. Nenhum parâmetro leva remetente, id da
+`202612101400_claude_entrada_id_evento_cifrado.sql`,
+`202612101410_claude_entrada_envelope_ilegivel.sql` e
+`202612221000_claude_entrada_leitura.sql` (contato). Nenhum parâmetro leva remetente, id da
 mensagem, id do evento ou texto em claro: só o cifrado e o índice cego. O `tenant_id` gravado é
 sempre a conta da transação (lida por quem chama com `conta_da_transacao`).
 
@@ -24,14 +25,16 @@ from sqlalchemy.types import Text
 
 _COLUNAS = (
     "id, canal_id, conversa, remetente_cifrado, id_mensagem_cifrado, texto_cifrado, midias, "
-    "recebido_em, atrasado, traceparent"
+    "recebido_em, atrasado, traceparent, contato_cifrado"
 )
 _PENDENTE = "consumido_em IS NULL AND ilegivel_em IS NULL"
 
 
 @dataclass(frozen=True, repr=False)
 class EnvelopeCifrado:
-    """Linha a gravar: os campos pessoais já cifrados. `repr` sem nenhum campo."""
+    """Linha a gravar: os campos pessoais já cifrados. `repr` sem nenhum campo.
+
+    `dispensado`: grava já fora da fila (um humano respondeu à mensagem antes de ela entrar)."""
 
     ident: uuid.UUID
     namespace: str
@@ -46,6 +49,8 @@ class EnvelopeCifrado:
     recebido_em: datetime
     atrasado: bool
     traceparent: str | None = None
+    contato: bytes | None = None
+    dispensado: bool = False
 
     def __repr__(self) -> str:
         return "EnvelopeCifrado(<oculto>)"
@@ -57,8 +62,10 @@ def inserir(tx: Connection, conta: str, linha: EnvelopeCifrado) -> bool:
         text(
             "INSERT INTO core.entrada_envelope (tenant_id, id, namespace, id_evento_cifrado, "
             "id_evento_indice, canal_id, conversa, remetente_cifrado, id_mensagem_cifrado, "
-            "texto_cifrado, midias, recebido_em, atrasado, traceparent) "
-            "VALUES (:t, :i, :n, :e, :ix, :c, :v, :r, :m, :x, :md, :rc, :a, :tp) "
+            "texto_cifrado, midias, recebido_em, atrasado, traceparent, contato_cifrado, "
+            "consumido_em) "
+            "VALUES (:t, :i, :n, :e, :ix, :c, :v, :r, :m, :x, :md, :rc, :a, :tp, :ct, "
+            "CASE WHEN CAST(:d AS boolean) THEN clock_timestamp() END) "
             "ON CONFLICT (tenant_id, namespace, id_evento_indice) DO NOTHING RETURNING id"
         ).bindparams(bindparam("md", type_=ARRAY(Text))),
         {
@@ -76,6 +83,8 @@ def inserir(tx: Connection, conta: str, linha: EnvelopeCifrado) -> bool:
             "rc": linha.recebido_em,
             "a": linha.atrasado,
             "tp": linha.traceparent,
+            "ct": linha.contato,
+            "d": linha.dispensado,
         },
     ).scalar_one_or_none()
     return valor is not None
@@ -181,6 +190,48 @@ def _marcar(tx: Connection, conta: str, coluna: str, ids: Sequence[uuid.UUID]) -
 def marcar_consumidos(tx: Connection, conta: str, ids: Sequence[uuid.UUID]) -> int:
     """Marca como consumidos os pendentes da lista; devolve quantos mudaram."""
     return _marcar(tx, conta, "consumido_em", ids)
+
+
+def dispensar(
+    tx: Connection,
+    conta: str,
+    namespace: str,
+    canal_id: str,
+    conversa: str,
+    *,
+    respondidas: Sequence[str],
+    abertas: Sequence[str],
+    admitidas_antes_de: datetime,
+) -> int:
+    """Tira da fila os pendentes da conversa que um humano já respondeu; devolve quantos.
+
+    `respondidas` e `abertas` são os índices das mensagens lidas antes e depois da última do humano.
+    Pendente que não está em nenhuma das duas e entrou antes de a leitura começar
+    (`admitidas_antes_de`, relógio do banco) é mais antigo que tudo o que foi lido: também está
+    respondido. O que entrou depois pode ser mais novo que a leitura, e fica.
+
+    O que outra transação está mudando agora é pulado, sem esperar: é o worker consumindo o
+    mesmo envelope, e quem cancela a resposta dele é a conferência antes do envio."""
+    resultado: Any = tx.execute(
+        text(
+            "UPDATE core.entrada_envelope SET consumido_em = clock_timestamp() "
+            "WHERE tenant_id = :t AND id IN (SELECT id FROM core.entrada_envelope "
+            "WHERE tenant_id = :t AND namespace = :n AND canal_id = :c AND conversa = :v "
+            f"AND {_PENDENTE} AND (id_evento_indice = ANY(:r) "
+            "OR (admitido_em < :p AND id_evento_indice <> ALL(:a))) "
+            "FOR UPDATE SKIP LOCKED)"
+        ).bindparams(bindparam("r", type_=ARRAY(Text)), bindparam("a", type_=ARRAY(Text))),
+        {
+            "t": conta,
+            "n": namespace,
+            "c": canal_id,
+            "v": conversa,
+            "r": list(respondidas),
+            "a": list(abertas),
+            "p": admitidas_antes_de,
+        },
+    )
+    return int(resultado.rowcount)
 
 
 _IDS = bindparam("ids", type_=ARRAY(UUID(as_uuid=True)))

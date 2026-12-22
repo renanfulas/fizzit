@@ -200,7 +200,7 @@ sequenceDiagram
 Sem conta conhecida ou com rota vencida, o envelope vai para a quarentena, no schema `core` sob a
 pseudo-conta reservada `quarentena-<celula>`, cifrado e com prazo curto (ADR-57, ADR-71, ADR-97). Se o
 modelo falhar, estiver lento ou o teto de gasto acabar, o turno segue por botões e listas (ADR-04).
-No Chatwoot, o webhook só avisa (ADR-110; ainda por construir: C0.20, C0.21 e X0.7): o Fizzit lê a conversa
+No Chatwoot, o webhook só avisa (ADR-110; ainda por construir: C0.21 e X0.7): o Fizzit lê a conversa
 pela API, e a mensagem lida é que vira envelope. Uma varredura por minuto cobre aviso perdido, e a
 lista de conversas sem resposta do Chatwoot recupera e alerta o que escapou. Antes de enviar, o
 conector confere se a conversa mudou; se mudou, nada sai e o core decide de novo.
@@ -330,7 +330,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | 4 | `core/pagamentos/` | Cobrança, estorno e reconciliação com o provedor de pagamento. |
 | 5 | `core/catalogo/` | Catálogo e dado operacional de venda: itens, preço, esgotado e validação de carga. |
 | 5 | `core/conhecimento/` | Base de conhecimento para dúvidas abertas: políticas e perguntas frequentes. Nunca responde preço nem disponibilidade. |
-| 5 | `core/entrada/` | Webhooks de canal e de provedor: autenticação, limites, deduplicação, roteamento e quarentena. |
+| 5 | `core/entrada/` | Webhook e leitura de canal: autenticação, limites, deduplicação, roteamento e quarentena. |
 | 5 | `core/envio/` | Controle bot/humano e sua versão, admissão de envio, status de entrega, templates e canal da equipe. |
 | 6 | `core/midia/` | Captura, cifra por conta e referência de mídia, com prazo e alternativa. |
 | 6 | `core/contatos/` | Contato com uma identidade por canal, consentimento e opt-in de marketing. |

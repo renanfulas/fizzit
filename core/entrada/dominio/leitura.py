@@ -1,0 +1,291 @@
+"""Entrada por leitura (C0.20; ADR-110). Regra pura, sem banco nem rede.
+
+O canal é lido pela porta `contracts.leitura.LeitorDeConversas`; aqui ficam os limites, os tipos
+que passam de uma etapa para a outra (`Varredura`, `Listagem`, `PlanoDeLeitura`, `LeituraFeita`) e
+as regras que decidem o que uma mensagem lida vira. Nenhum `repr` mostra id de mensagem, conversa
+nem conteúdo.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
+
+from contracts.canal import CanalRef, ConversaNoCanal
+from contracts.leitura import AutorDaMensagem, ConversaLida, MensagemLida
+from core.entrada.dominio.envelope import MAXIMO_NAMESPACE
+
+_SEPARADOR = b"\x1f"
+_VERSAO_DO_CORPO = b"fizzit/entrada/leitura/v1"
+
+
+@dataclass(frozen=True)
+class LimitesDaLeitura:
+    """Limites da leitura de um canal. Os padrões servem a uma varredura por minuto.
+
+    - `folga`: quanto cada varredura volta atrás da marca. Uma alteração pode ficar visível com
+      hora anterior à marca; a repetição é absorvida pela deduplicação.
+    - `prazo_da_varredura`: sem rodada completa há mais que isso, alerta `varredura_parada`.
+    - `prazo_de_espera`: cliente que espera resposta há mais que isso gera `espera_vencida`, uma
+      vez por espera.
+    - `repetir_alerta`: intervalo mínimo para repetir `varredura_parada` e `colisao`.
+    - `frescor`: mensagem escrita há mais que isso entra marcada como atrasada.
+    - `falhas_da_conversa`: leituras seguidas com falha até o alerta `leitura_falhou`.
+    - `conversas_por_rodada` e `duracao_da_rodada`: no primeiro que vencer, a rodada para de ler; o
+      que faltou fica devido e é lido antes de tudo na rodada seguinte.
+    - `repescagem_por_rodada`: conversas com falha relidas por rodada, em rodízio.
+    - `paginas_por_listagem`: acima disso a listagem conta como falha (a marca não avança).
+    - `paginas_por_conversa`: acima disso a leitura para, com alerta: o que está mais atrás não é
+      lido.
+    """
+
+    folga: timedelta = timedelta(minutes=5)
+    prazo_da_varredura: timedelta = timedelta(minutes=5)
+    prazo_de_espera: timedelta = timedelta(minutes=5)
+    repetir_alerta: timedelta = timedelta(hours=1)
+    frescor: timedelta = timedelta(minutes=10)
+    duracao_da_rodada: timedelta = timedelta(seconds=45)
+    falhas_da_conversa: int = 3
+    conversas_por_rodada: int = 200
+    repescagem_por_rodada: int = 20
+    paginas_por_listagem: int = 200
+    paginas_por_conversa: int = 10
+
+    def __post_init__(self) -> None:
+        for nome, valor in vars(self).items():
+            if isinstance(valor, timedelta):
+                if valor <= timedelta(0):
+                    raise ValueError(f"{nome} precisa ser uma duração positiva")
+            elif isinstance(valor, bool) or not isinstance(valor, int) or valor < 1:
+                raise ValueError(f"{nome} precisa ser inteiro ou duração positiva")
+
+
+@dataclass(frozen=True)
+class Varredura:
+    """Uma rodada que começa: o canal, o ponto de partida dele, de quando listar e a rodada que ela
+    pretende gravar."""
+
+    canal: CanalRef
+    partida: datetime
+    desde: datetime
+    rodada: int
+
+
+@dataclass(frozen=True, repr=False)
+class Listagem:
+    """O que as duas listagens do canal devolveram.
+
+    - `topo`: o maior `alterada_em` da primeira página de alteradas, a marca seguinte; `None` se
+      nada mudou ou se ela falhou.
+    - `alteradas_completas` e `espera_completa`: a listagem chegou ao fim sem falha. Sem a primeira
+      a marca não avança; sem uma das duas a rodada não conta como completa. As conversas que
+      vieram antes da falha são lidas do mesmo jeito.
+    """
+
+    varredura: Varredura
+    alteradas: tuple[ConversaLida, ...] = ()
+    em_espera: tuple[ConversaLida, ...] = ()
+    topo: datetime | None = None
+    alteradas_completas: bool = False
+    espera_completa: bool = False
+
+    @property
+    def completa(self) -> bool:
+        return self.alteradas_completas and self.espera_completa
+
+    def __repr__(self) -> str:
+        return (
+            f"Listagem(alteradas={len(self.alteradas)}, em_espera={len(self.em_espera)}, "
+            f"completa={self.completa})"
+        )
+
+    __str__ = __repr__
+
+
+@dataclass(frozen=True, repr=False)
+class Alvo:
+    """Conversa a ler. `ate`: id da última mensagem já tratada; a leitura volta até a página que a
+    contém. `None` na conversa que nunca foi lida: volta até o ponto de partida."""
+
+    conversa: ConversaNoCanal
+    ate: str | None = None
+
+    def __repr__(self) -> str:
+        return "Alvo(<oculto>)"
+
+    __str__ = __repr__
+
+
+@dataclass(frozen=True, repr=False)
+class PlanoDeLeitura:
+    """Quais conversas ler, em ordem. `partida`: mensagem escrita antes dela é histórico.
+    `planejado_em` é a hora do banco antes da leitura.
+
+    `listagem` é a da varredura; `None` na leitura acordada por um aviso, que não mexe na marca nem
+    no que está devido. `sobras` não cabem na rodada."""
+
+    canal: CanalRef
+    partida: datetime
+    planejado_em: datetime
+    alvos: tuple[Alvo, ...]
+    sobras: tuple[Alvo, ...] = ()
+    listagem: Listagem | None = None
+
+    def __repr__(self) -> str:
+        return (
+            f"PlanoDeLeitura(alvos={len(self.alvos)}, sobras={len(self.sobras)}, "
+            f"varredura={self.listagem is not None})"
+        )
+
+    __str__ = __repr__
+
+
+class Desfecho(StrEnum):
+    """Como terminou a leitura de uma conversa.
+
+    - `lida`: contínua da mais nova até a última já tratada, ou até onde a conta é atendida.
+    - `truncada`: passou de `paginas_por_conversa` sem chegar lá. O que veio vale, com alerta.
+    - `falhou`: nada dela vale; fica devida. Nada se grava de uma leitura com buraco: o envio seria
+      recusado de qualquer jeito, porque a última vista não teria avançado.
+    - `inexistente`: o provedor diz que ela não existe neste canal. Não há o que reler; se um
+      cliente esperar nela, quem alerta é a lista de espera.
+    """
+
+    LIDA = "lida"
+    TRUNCADA = "truncada"
+    FALHOU = "falhou"
+    INEXISTENTE = "inexistente"
+
+
+@dataclass(frozen=True, repr=False)
+class LeituraDaConversa:
+    """Uma conversa lida, da mensagem mais nova para a mais antiga; vazia se não foi lida."""
+
+    conversa: ConversaNoCanal
+    desfecho: Desfecho
+    mensagens: tuple[MensagemLida, ...] = ()
+
+    def __repr__(self) -> str:
+        return f"LeituraDaConversa({self.desfecho.value}, mensagens={len(self.mensagens)})"
+
+    __str__ = __repr__
+
+
+@dataclass(frozen=True, repr=False)
+class LeituraFeita:
+    """O que saiu da rede, pronto para gravar numa transação curta. `sobras`: não foram lidas."""
+
+    plano: PlanoDeLeitura
+    conversas: tuple[LeituraDaConversa, ...]
+    sobras: tuple[Alvo, ...] = field(default=())
+
+    def __repr__(self) -> str:
+        return f"LeituraFeita(conversas={len(self.conversas)}, sobras={len(self.sobras)})"
+
+    __str__ = __repr__
+
+
+@dataclass(frozen=True)
+class ResultadoDaLeitura:
+    """O que a gravação fez, só com contagens (pode ir a métrica).
+
+    - `mensagens`: mensagens de cliente que entraram agora.
+    - `completa`: tudo foi lido e gravado. Num aviso, `False` não perde nada: a varredura relê.
+    - `superada`: outra rodada do mesmo canal gravou antes; esta foi descartada inteira.
+    """
+
+    mensagens: int = 0
+    completa: bool = False
+    superada: bool = False
+
+
+def namespace_da_leitura(canal_id: str) -> str:
+    """Namespace da deduplicação das mensagens lidas do canal.
+
+    O id da mensagem só é único dentro do canal lido. Id de canal que não cabe com o prefixo entra
+    pelo resumo, com outro prefixo, para nunca coincidir com o de outro canal."""
+    direto = f"leitura:{canal_id}"
+    if len(direto) <= MAXIMO_NAMESPACE:
+        return direto
+    return "leitura-sha256:" + hashlib.sha256(canal_id.encode()).hexdigest()
+
+
+def corpo_canonico(conversa: str, mensagem: MensagemLida) -> bytes:
+    """O que identifica a mensagem lida, para notar um id reaproveitado (alerta `colisao`).
+
+    Só campos que o provedor nunca muda: conversa, id e hora em que foi escrita, em segundos. Texto,
+    mídia, contato e remetente ficam de fora: o provedor os altera sozinho (edição, contatos
+    unidos), e cada releitura daria um alerta falso."""
+    escrita_em = mensagem.escrita_em.astimezone(UTC).replace(microsecond=0)
+    return _SEPARADOR.join(
+        (
+            _VERSAO_DO_CORPO,
+            conversa.encode(),
+            mensagem.id.encode(),
+            escrita_em.isoformat().encode(),
+        )
+    )
+
+
+def alcancou(pagina: Sequence[MensagemLida], alvo: Alvo, partida: datetime) -> bool:
+    """A página já chegou ao que está tratado: não é preciso pedir a seguinte.
+
+    Quem prova é a última mensagem tratada, nunca a hora: mensagem entregue com atraso tem hora
+    antiga e pode estar na frente de outra ainda não lida. A hora só vale na conversa nunca lida,
+    para não percorrer o histórico; a de humano não conta, porque a resposta dada pelo celular pode
+    ser registrada bem depois de escrita (`contracts.leitura`, "Ordem")."""
+    if alvo.ate is not None:
+        return any(m.id == alvo.ate for m in pagina)
+    return any(m.escrita_em < partida for m in pagina if m.autor is not AutorDaMensagem.HUMANO)
+
+
+@dataclass(frozen=True, repr=False)
+class MensagemDoCliente:
+    """Mensagem de cliente a gravar. `respondida`: um humano escreveu depois dela, então ela entra
+    no histórico e não na fila do bot."""
+
+    lida: MensagemLida
+    respondida: bool
+
+    def __repr__(self) -> str:
+        return f"MensagemDoCliente(respondida={self.respondida})"
+
+    __str__ = __repr__
+
+
+def do_cliente(mensagens: Sequence[MensagemLida], partida: datetime) -> list[MensagemDoCliente]:
+    """As mensagens de cliente que contam, da mais antiga para a mais nova.
+
+    `mensagens` vem da mais nova para a mais antiga, na ordem em que o provedor as registrou, que
+    é a que diz quem falou depois. Histórico (escrito antes de `partida`) e repetida entre páginas
+    ficam de fora. Mensagem do bot depois da do cliente **não** conta como resposta: ela pode ter
+    sido escrita sem ver a do cliente."""
+    respondida = False
+    vistas: set[str] = set()
+    saida: list[MensagemDoCliente] = []
+    for mensagem in mensagens:
+        if mensagem.autor is AutorDaMensagem.HUMANO:
+            respondida = True
+        elif (
+            mensagem.autor is AutorDaMensagem.CLIENTE
+            and mensagem.escrita_em >= partida
+            and mensagem.id not in vistas
+        ):
+            vistas.add(mensagem.id)
+            saida.append(MensagemDoCliente(mensagem, respondida))
+    saida.reverse()
+    return saida
+
+
+def espera_que_conta(conversa: ConversaLida, partida: datetime) -> datetime | None:
+    """Desde quando o cliente espera, ou `None` se ninguém espera ou se é histórico.
+
+    Conversa parada desde antes de `partida` é histórico. Se ela mudou depois, conta, mesmo que a
+    espera tenha começado antes."""
+    desde = conversa.esperando_desde
+    if desde is None or max(desde, conversa.alterada_em) < partida:
+        return None
+    return desde

@@ -145,6 +145,9 @@ Tudo opcional e compatível com o v1; o nome final é do `arquiteto-contratos`:
    campos sozinho, e o resumo diferente dispararia o alerta `colisao`.
 4. **Última vista, não última tratada.** Comparar com a última tratada gera laço sem fim.
 5. **Relê a página inteira.** Uma mensagem pode ficar visível depois de outra mais nova.
+6. **Humano esvazia a fila.** A leitura tira dela o que ele já respondeu, e o turno em andamento
+   encontra `EnvelopeJaConsumido` ao concluir: na C0.21, isso é rotina, não erro. Leia `ultima_vista`
+   antes da fila; ao contrário, a resposta do humano contaria como vista.
 
 ### Destino das issues e dos PRs
 

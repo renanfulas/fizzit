@@ -1,0 +1,482 @@
+"""Entrada por leitura: a mensagem lida do canal vira envelope (C0.20; ADR-110).
+
+O aviso do canal só acorda a leitura; o que vale é o que se lê pela porta
+`contracts.leitura.LeitorDeConversas`. O ponto de entrada (`bootstrap/`) alterna transação curta e
+rede, nunca as duas juntas (ADR-89):
+
+    varredura, uma por minuto e por canal     aviso de uma conversa
+    1. iniciar(tx, canal)                     1. planejar_aviso(tx, conversa)
+    2. listar(leitor, varredura)   rede       2. ler(leitor, plano)          rede
+    3. planejar(tx, listagem)                 3. gravar(tx, feita)
+    4. ler(leitor, plano)          rede
+    5. gravar(tx, feita)
+
+E, em tarefa própria que não depende da varredura, `vigiar(tx, canal)`.
+
+O que cada parte garante:
+
+- Uma mensagem dá um envelope, venha do aviso, da varredura ou dos dois: `gravar` usa a mesma
+  deduplicação durável da `Entrada` (`core.entrada_evento`).
+- `gravar` avança a marca na transação que grava as mensagens. Se ela cai, a próxima rodada lê tudo
+  de novo.
+- Conversa que falha não segura as outras: fica devida e, depois de `falhas_da_conversa`, alerta.
+- A leitura volta até a última mensagem já tratada, página inteira, e só então a última vista
+  avança. `ultima_vista` é o que o envio confere (`Envio.ultima_vista`).
+- Mensagem que um humano já respondeu não vai a turno; a que estava na fila sai dela.
+- Quem espera há mais que o prazo gera alerta pela lista do provedor, mesmo sem envelope.
+
+Nada aqui abre, confirma ou desfaz transação, nem loga (ADR-82). O texto do erro do leitor é
+descartado: pode carregar o corpo.
+"""
+
+from __future__ import annotations
+
+import time
+import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime
+
+from sqlalchemy import Connection
+
+from contracts.canal import CODIGO_CONVERSA_INEXISTENTE, CanalRef, ConversaNoCanal
+from contracts.leitura import (
+    AutorDaMensagem,
+    ConversaLida,
+    FalhaDeLeitura,
+    LeitorDeConversas,
+    MensagemLida,
+    PaginaDeConversas,
+)
+from core.base.api import (
+    ChaveDaConta,
+    conta_da_transacao,
+    exigir_chave_da_transacao,
+    novo_id,
+    ponto_de_salvamento,
+)
+from core.efeitos.api import registrar_alerta
+from core.entrada.dominio.leitura import (
+    Alvo,
+    Desfecho,
+    LeituraDaConversa,
+    LeituraFeita,
+    LimitesDaLeitura,
+    Listagem,
+    PlanoDeLeitura,
+    ResultadoDaLeitura,
+    Varredura,
+    alcancou,
+    corpo_canonico,
+    do_cliente,
+    espera_que_conta,
+    namespace_da_leitura,
+)
+from core.entrada.dominio.mensagem import RefConversa
+from core.entrada.dominio.modelos import (
+    MODULO_DO_ALERTA,
+    MotivoDoAlertaDuravel,
+    VersoesDoIndice,
+)
+from core.entrada.infra import envelopes as fila
+from core.entrada.infra import leitura as repositorio
+from core.entrada.infra import repositorio as eventos
+from core.entrada.infra.id_evento import cifrar_id, indices
+from core.entrada.infra.resumo import resumo_do_corpo
+from core.entrada.servicos.envelopes import gravar_envelope
+from core.entrada.servicos.quarentena import exigir_conta
+
+__all__ = ["LeituraDoCanal", "ultima_vista"]
+
+_TABELA_DO_EVENTO = b"core.entrada_evento"
+
+
+def _alertar(tx: Connection, motivo: MotivoDoAlertaDuravel, referencia: uuid.UUID) -> None:
+    registrar_alerta(tx, modulo=MODULO_DO_ALERTA, motivo=motivo.value, referencia=referencia)
+
+
+class LeituraDoCanal:
+    """As etapas da leitura; ver o docstring do módulo. Sem estado: serve a todos os canais.
+
+    `chaves(conta)` devolve a chave da conta sem I/O (roda com a transação aberta).
+    `versoes_do_indice` é a mesma da `Entrada`. `cronometro` é relógio monotônico em segundos, só
+    para `duracao_da_rodada`."""
+
+    def __init__(
+        self,
+        *,
+        chaves: Callable[[str], ChaveDaConta],
+        relogio: Callable[[], datetime],
+        limites: LimitesDaLeitura | None = None,
+        versoes_do_indice: VersoesDoIndice | None = None,
+        cronometro: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._chaves = chaves
+        self._relogio = relogio
+        self._limites = LimitesDaLeitura() if limites is None else limites
+        self._versoes = VersoesDoIndice() if versoes_do_indice is None else versoes_do_indice
+        self._cronometro = cronometro
+        if type(self._limites) is not LimitesDaLeitura:
+            raise TypeError("limites precisa ser LimitesDaLeitura")
+        if type(self._versoes) is not VersoesDoIndice:
+            raise TypeError("versoes_do_indice precisa ser VersoesDoIndice")
+
+    def __repr__(self) -> str:
+        return "LeituraDoCanal()"
+
+    def _agora(self) -> datetime:
+        agora = self._relogio()
+        if not isinstance(agora, datetime) or agora.utcoffset() is None:
+            raise ValueError("o relógio precisa devolver data com fuso (UTC)")
+        return agora.astimezone(UTC)
+
+    def _chave(self, tx: Connection, conta: str) -> ChaveDaConta:
+        chave = self._chaves(conta)
+        exigir_chave_da_transacao(tx, chave)
+        return chave
+
+    # -- planejar: transação curta, sem rede ------------------------------------------------
+
+    def iniciar(self, tx: Connection, canal: CanalRef) -> Varredura:
+        """Começa uma varredura do canal. A primeira vez grava o ponto de partida: mensagem escrita
+        antes dele é histórico e nunca é respondida."""
+        conta = exigir_conta(tx, canal.tenant_id)
+        linha = repositorio.garantir_varredura(tx, conta, canal.id, self._agora())
+        return Varredura(
+            canal=canal,
+            partida=linha["partida"],
+            desde=linha["marca"] - self._limites.folga,
+            rodada=int(linha["rodada"]),
+        )
+
+    def planejar(self, tx: Connection, listagem: Listagem) -> PlanoDeLeitura:
+        """Escolhe o que ler: as devidas, as alteradas, as que vêm falhando e as que esperam."""
+        varredura = listagem.varredura
+        canal, limites = varredura.canal, self._limites
+        conta = exigir_conta(tx, canal.tenant_id)
+        chave = self._chave(tx, conta)
+        planejado_em = repositorio.hora_do_banco(tx)
+        listadas = {c.conversa.id for c in (*listagem.alteradas, *listagem.em_espera)}
+        estados = repositorio.estados(tx, conta, canal.id, sorted(listadas))
+        alvos: dict[str, Alvo] = {}
+
+        def incluir(conversa: str) -> None:
+            if conversa not in alvos:
+                alvos[conversa] = Alvo(
+                    conversa=ConversaNoCanal(canal=canal, id=conversa),
+                    ate=repositorio.abrir_vista(chave, estados.get(conversa)),
+                )
+
+        def listada(conversa: ConversaLida) -> None:
+            # A que vem falhando entra só pelo rodízio: não gasta o tempo das outras.
+            estado = estados.get(conversa.conversa.id)
+            if estado is None or not estado["falhas"]:
+                incluir(conversa.conversa.id)
+
+        def devidas(*, com_falha: bool, limite: int) -> None:
+            for linha in repositorio.devidas(
+                tx, conta, canal.id, com_falha=com_falha, limite=limite
+            ):
+                estados[str(linha["conversa"])] = linha
+                incluir(str(linha["conversa"]))
+
+        devidas(com_falha=False, limite=limites.conversas_por_rodada)
+        for conversa in reversed(listagem.alteradas):
+            listada(conversa)
+        devidas(com_falha=True, limite=limites.repescagem_por_rodada)
+        for conversa in listagem.em_espera:
+            # A espera já alertada tem quem olhe por ela; relê-la a cada minuto não acha nada novo.
+            desde = espera_que_conta(conversa, varredura.partida)
+            estado = estados.get(conversa.conversa.id)
+            if desde is not None and (estado is None or estado["espera_alertada"] != desde):
+                listada(conversa)
+        ordem = tuple(alvos.values())
+        return PlanoDeLeitura(
+            canal=canal,
+            partida=varredura.partida,
+            planejado_em=planejado_em,
+            alvos=ordem[: limites.conversas_por_rodada],
+            sobras=ordem[limites.conversas_por_rodada :],
+            listagem=listagem,
+        )
+
+    def planejar_aviso(self, tx: Connection, conversa: ConversaNoCanal) -> PlanoDeLeitura:
+        """Lê só a conversa avisada. Nada do aviso vale além de qual conversa ler."""
+        canal = conversa.canal
+        conta = exigir_conta(tx, canal.tenant_id)
+        chave = self._chave(tx, conta)
+        linha = repositorio.garantir_varredura(tx, conta, canal.id, self._agora())
+        estado = repositorio.estados(tx, conta, canal.id, (conversa.id,)).get(conversa.id)
+        alvo = Alvo(conversa=conversa, ate=repositorio.abrir_vista(chave, estado))
+        return PlanoDeLeitura(
+            canal=canal,
+            partida=linha["partida"],
+            planejado_em=repositorio.hora_do_banco(tx),
+            alvos=(alvo,),
+        )
+
+    # -- ler: rede, sem transação -------------------------------------------------------------
+
+    def listar(self, leitor: LeitorDeConversas, varredura: Varredura) -> Listagem:
+        """Lista as conversas alteradas e as que esperam resposta. Falha não levanta: a listagem
+        volta incompleta, e a marca não avança."""
+        alteradas, topo, alteradas_completas = self._listar(
+            varredura.canal, lambda cursor: leitor.listar_alteradas(varredura.desde, cursor)
+        )
+        em_espera, _, espera_completa = self._listar(varredura.canal, leitor.listar_em_espera)
+        return Listagem(
+            varredura=varredura,
+            alteradas=alteradas,
+            em_espera=em_espera,
+            topo=topo,
+            alteradas_completas=alteradas_completas,
+            espera_completa=espera_completa,
+        )
+
+    def _listar(
+        self, canal: CanalRef, pagina_de: Callable[[str | None], PaginaDeConversas]
+    ) -> tuple[tuple[ConversaLida, ...], datetime | None, bool]:
+        conversas: list[ConversaLida] = []
+        topo: datetime | None = None
+        cursor: str | None = None
+        for numero in range(self._limites.paginas_por_listagem):
+            try:
+                pagina = pagina_de(cursor)
+            except Exception:  # noqa: BLE001 - o leitor não derruba a rodada; o erro pode ter corpo
+                return tuple(conversas), topo, False
+            if any(c.conversa.canal != canal for c in pagina.itens):
+                return tuple(conversas), topo, False  # leitor de outro canal: nada dele vale
+            if numero == 0:
+                topo = max((c.alterada_em for c in pagina.itens), default=None)
+            conversas.extend(pagina.itens)
+            cursor = pagina.proxima
+            if cursor is None:
+                return tuple(conversas), topo, True
+        return tuple(conversas), topo, False
+
+    def ler(self, leitor: LeitorDeConversas, plano: PlanoDeLeitura) -> LeituraFeita:
+        """Lê as conversas do plano até acabar ou passar de `duracao_da_rodada`; ao menos uma é
+        lida. Falha de uma conversa não levanta nem impede as outras."""
+        fim = self._cronometro() + self._limites.duracao_da_rodada.total_seconds()
+        conversas: list[LeituraDaConversa] = []
+        for alvo in plano.alvos:
+            if conversas and self._cronometro() >= fim:
+                break
+            conversas.append(self._ler_conversa(leitor, alvo, plano.partida))
+        return LeituraFeita(
+            plano=plano,
+            conversas=tuple(conversas),
+            sobras=plano.alvos[len(conversas) :] + plano.sobras,
+        )
+
+    def _ler_conversa(
+        self, leitor: LeitorDeConversas, alvo: Alvo, partida: datetime
+    ) -> LeituraDaConversa:
+        conversa = alvo.conversa
+        mensagens: list[MensagemLida] = []
+        cursor: str | None = None
+        for _ in range(self._limites.paginas_por_conversa):
+            try:
+                pagina = leitor.ler_mensagens(conversa, cursor)
+            except FalhaDeLeitura as erro:
+                if erro.codigo == CODIGO_CONVERSA_INEXISTENTE:
+                    return LeituraDaConversa(conversa, Desfecho.INEXISTENTE)
+                return LeituraDaConversa(conversa, Desfecho.FALHOU)
+            except Exception:  # noqa: BLE001 - conector com defeito conta como falha, sem eco
+                return LeituraDaConversa(conversa, Desfecho.FALHOU)
+            if any(
+                m.recebida is not None and m.recebida.conversa != conversa.id for m in pagina.itens
+            ):
+                return LeituraDaConversa(conversa, Desfecho.FALHOU)  # mensagem de outra conversa
+            mensagens.extend(pagina.itens)
+            cursor = pagina.proxima
+            if cursor is None or alcancou(pagina.itens, alvo, partida):
+                return LeituraDaConversa(conversa, Desfecho.LIDA, tuple(mensagens))
+        return LeituraDaConversa(conversa, Desfecho.TRUNCADA, tuple(mensagens))
+
+    # -- gravar: transação curta, sem rede ----------------------------------------------------
+
+    def gravar(self, tx: Connection, feita: LeituraFeita) -> ResultadoDaLeitura:
+        """Grava as mensagens novas, o que ficou devido, os alertas e a marca, tudo junto.
+
+        Quem chama confirma (ADR-82). Se a transação é desfeita, nada mudou."""
+        plano = feita.plano
+        listagem = plano.listagem
+        canal_id = plano.canal.id
+        conta = exigir_conta(tx, plano.canal.tenant_id)
+        chave = self._chave(tx, conta)
+        agora = self._agora()
+        if listagem is not None and not self._fechar(tx, conta, listagem, agora):
+            return ResultadoDaLeitura(superada=True)
+        novas = 0
+        completa = not feita.sobras and (listagem is None or listagem.completa)
+        for leitura in feita.conversas:
+            desfecho = leitura.desfecho
+            if desfecho in (Desfecho.LIDA, Desfecho.TRUNCADA):
+                try:
+                    with ponto_de_salvamento(tx):
+                        novas += self._gravar_conversa(tx, chave, plano, leitura, agora)
+                except Exception:  # noqa: BLE001 - uma conversa não impede a gravação das outras
+                    desfecho = Desfecho.FALHOU
+            if desfecho is Desfecho.FALHOU:
+                completa = False
+                if listagem is not None:
+                    self._anotar_falha(tx, conta, canal_id, leitura.conversa.id, agora)
+            elif listagem is not None:
+                repositorio.deixar_em_dia(tx, conta, canal_id, leitura.conversa.id)
+        if listagem is not None:
+            sobras = [alvo.conversa.id for alvo in feita.sobras]
+            repositorio.deixar_devidas(tx, conta, canal_id, sobras, agora)
+            self._alertar_esperas(tx, conta, listagem, agora)
+        return ResultadoDaLeitura(mensagens=novas, completa=completa)
+
+    def _fechar(self, tx: Connection, conta: str, listagem: Listagem, agora: datetime) -> bool:
+        varredura = listagem.varredura
+        marca = listagem.topo if listagem.alteradas_completas else None
+        return repositorio.fechar_rodada(
+            tx,
+            conta,
+            varredura.canal.id,
+            varredura.rodada,
+            # A marca é a hora do provedor. Uma hora no futuro faria a varredura pular tudo até lá.
+            marca=None if marca is None else min(marca, agora),
+            completa_em=agora if listagem.completa else None,
+        )
+
+    def _gravar_conversa(
+        self,
+        tx: Connection,
+        chave: ChaveDaConta,
+        plano: PlanoDeLeitura,
+        leitura: LeituraDaConversa,
+        agora: datetime,
+    ) -> int:
+        conta, canal_id, conversa = chave.conta, plano.canal.id, leitura.conversa.id
+        namespace = namespace_da_leitura(canal_id)
+        mensagens = [
+            (m, indices(chave, namespace, m.lida.id, self._versoes))
+            for m in do_cliente(leitura.mensagens, plano.partida)
+        ]
+        gravados = eventos.resumos_por_indice(
+            tx, conta, namespace, [indice for _, ids in mensagens for indice in ids.vivos]
+        )
+        novas = 0
+        colidiu = False
+        for mensagem, ids in mensagens:
+            lida = mensagem.lida
+            resumo = resumo_do_corpo(chave, corpo_canonico(conversa, lida))
+            anterior = next((gravados[i] for i in ids.vivos if i in gravados), None)
+            if anterior is None:
+                ident = novo_id()
+                # Confere de novo sob trava: o aviso e a varredura podem gravar ao mesmo tempo.
+                anterior = eventos.registrar_evento(
+                    tx,
+                    conta,
+                    ident,
+                    namespace,
+                    canal_id,
+                    cifrar_id(chave, lida.id, tabela=_TABELA_DO_EVENTO, linha=ident),
+                    ids,
+                    resumo,
+                    lida.escrita_em,
+                )
+            if anterior is not None:
+                colidiu = colidiu or anterior != resumo
+            elif lida.recebida is not None:
+                gravar_envelope(
+                    tx,
+                    chave,
+                    namespace=namespace,
+                    id_evento=lida.id,
+                    indice=ids.escrita,
+                    canal_id=canal_id,
+                    mensagem=lida.recebida,
+                    recebido_em=lida.escrita_em,
+                    atrasado=agora - lida.escrita_em > self._limites.frescor,
+                    dispensado=mensagem.respondida,
+                )
+                novas += 1
+        if any(m.autor is AutorDaMensagem.HUMANO for m in leitura.mensagens):
+            fila.dispensar(
+                tx,
+                conta,
+                namespace,
+                canal_id,
+                conversa,
+                respondidas=[i for m, ids in mensagens if m.respondida for i in ids.vivos],
+                abertas=[i for m, ids in mensagens if not m.respondida for i in ids.vivos],
+                admitidas_antes_de=plano.planejado_em,
+            )
+        ident = repositorio.garantir_conversa(tx, conta, canal_id, conversa)
+        if leitura.mensagens:
+            vista = repositorio.cifrar_vista(chave, ident, leitura.mensagens[0].id)
+            repositorio.anotar_vista(tx, conta, ident, vista)
+        if leitura.desfecho is Desfecho.TRUNCADA:
+            _alertar(tx, MotivoDoAlertaDuravel.LEITURA_FALHOU, ident)
+        if colidiu and repositorio.anotar_colisao(
+            tx, conta, ident, agora=agora, alertada_ate=agora - self._limites.repetir_alerta
+        ):
+            _alertar(tx, MotivoDoAlertaDuravel.COLISAO, ident)
+        return novas
+
+    def _anotar_falha(
+        self, tx: Connection, conta: str, canal_id: str, conversa: str, agora: datetime
+    ) -> None:
+        ident = repositorio.garantir_conversa(tx, conta, canal_id, conversa)
+        falhas = repositorio.anotar_falha(tx, conta, ident, agora)
+        if falhas == self._limites.falhas_da_conversa:
+            _alertar(tx, MotivoDoAlertaDuravel.LEITURA_FALHOU, ident)
+
+    def _alertar_esperas(
+        self, tx: Connection, conta: str, listagem: Listagem, agora: datetime
+    ) -> None:
+        varredura = listagem.varredura
+        limite = agora - self._limites.prazo_de_espera
+        vencidas = {
+            c.conversa.id: desde
+            for c in listagem.em_espera
+            if (desde := espera_que_conta(c, varredura.partida)) is not None and desde < limite
+        }
+        estados = repositorio.estados(tx, conta, varredura.canal.id, sorted(vencidas))
+        for conversa, desde in vencidas.items():
+            estado = estados.get(conversa)
+            if estado is not None and estado["espera_alertada"] == desde:
+                continue
+            ident = repositorio.garantir_conversa(tx, conta, varredura.canal.id, conversa)
+            if repositorio.anotar_espera(tx, conta, ident, desde):
+                _alertar(tx, MotivoDoAlertaDuravel.ESPERA_VENCIDA, ident)
+
+    # -- vigiar: tarefa própria ---------------------------------------------------------------
+
+    def vigiar(self, tx: Connection, canal: CanalRef) -> bool:
+        """Alerta `varredura_parada` se nenhuma rodada se completou dentro do prazo; `True` se
+        alertou agora. Rode fora da tarefa da varredura: é ela que pode ter parado, e o canal que
+        nunca foi varrido também alerta."""
+        conta = exigir_conta(tx, canal.tenant_id)
+        agora = self._agora()
+        repositorio.garantir_varredura(tx, conta, canal.id, agora)
+        parada = repositorio.marcar_parada(
+            tx,
+            conta,
+            canal.id,
+            agora=agora,
+            completa_antes_de=agora - self._limites.prazo_da_varredura,
+            alertada_ate=agora - self._limites.repetir_alerta,
+        )
+        if parada is None:
+            return False
+        _alertar(tx, MotivoDoAlertaDuravel.VARREDURA_PARADA, parada)
+        return True
+
+
+def ultima_vista(tx: Connection, chave: ChaveDaConta, conversa: RefConversa) -> str | None:
+    """Id da última mensagem vista da conversa, de qualquer autor (`Envio.ultima_vista`), ou `None`
+    se ela nunca foi lida.
+
+    No turno, chame **antes** de `ler_pendentes`, na mesma transação. Ao contrário, a resposta de um
+    humano gravada entre as duas consultas contaria como vista, e o bot falaria por cima dela."""
+    exigir_chave_da_transacao(tx, chave)
+    conta = conta_da_transacao(tx)
+    if conversa.canal.tenant_id != conta:
+        return None
+    estado = repositorio.estados(tx, conta, conversa.canal.id, (conversa.conversa,))
+    return repositorio.abrir_vista(chave, estado.get(conversa.conversa))
