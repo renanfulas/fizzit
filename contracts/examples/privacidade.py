@@ -36,6 +36,11 @@ BORDAS: Final[dict[str, tuple[str, str]]] = {
     # Com a tabela IIN, ``20000`` + parte do PAN não tem comprimento de bandeira: fica de fora.
     "vizinho do issue #22": ("20000 " + AGRUPADO, f"20000 {MARCADOR}"),
     "vizinho que não forma candidato": ("12 " + AGRUPADO, f"12 {MARCADOR}"),
+    # Forma do cartão impresso (ADR-111): o mesmo separador repetido e CVV ou validade colados.
+    "vírgula entre os grupos": ("cartão " + ", ".join(AGRUPADO.split(" ")), f"cartão {MARCADOR}"),
+    "HTML entre os grupos": ("cartão " + "<br>".join(AGRUPADO.split(" ")), f"cartão {MARCADOR}"),
+    "CVV colado ao último grupo": ("cartão " + AGRUPADO + "123", f"cartão {MARCADOR}"),
+    "validade colada ao primeiro grupo": ("cartão 1227" + AGRUPADO, f"cartão {MARCADOR}"),
 }
 
 # Não é cartão: fica intacto.
@@ -44,6 +49,7 @@ INTACTOS: Final[tuple[str, ...]] = (
     "total R$ 1.234,50",
     "entrega 08/12/2026 às 19:30",
     "pedido " + "9" * 25,
+    "R$ 1500, 2300, 4100",  # três preços; uma lista de quatro pode ter forma de cartão (ADR-111)
 )
 
 # Telefone com DDI 55 (13 dígitos começando por 55) nunca tem comprimento de Mastercard (16):

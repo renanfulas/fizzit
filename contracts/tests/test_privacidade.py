@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import itertools
 import random
 import time
+import uuid
 
 import pytest
 
@@ -184,6 +186,7 @@ def test_docstrings_descrevem_a_tabela_iin() -> None:
     resolvidas = _doc_do_modulo().split("Decisões resolvidas")[1].split("O custo")[0]
     assert "ADR-102" in resolvidas and "7 a 9" in resolvidas
     assert "ADR-103" in resolvidas and "14 a 23" in resolvidas
+    assert "ADR-111" in resolvidas and "4-6-5" in resolvidas
     assert "faixa incerta incluída" in _doc_do_modulo()
 
 
@@ -556,8 +559,6 @@ def test_separadores_disfarcados_nao_criam_falso_positivo(separador: str) -> Non
         assert redigir_cartoes(texto) == texto, texto
 
 
-# Riscos residuais medidos na revisão do PR #27 e registrados na ADR-95. Se um destes passar a
-# ser detectado, atualize a ADR e o docstring do módulo junto com este teste.
 def _cvv_que_vaza() -> str:
     for cvv in range(1000):
         if not passa_luhn(VISA_TESTE + f"{cvv:03d}"):
@@ -565,21 +566,24 @@ def _cvv_que_vaza() -> str:
     raise AssertionError("sempre existe CVV que quebra o Luhn de 19 dígitos")
 
 
+# O que segue sem detecção, além dos limites aceitos da ADR-111 (``LIMITES_ACEITOS``, abaixo). Se um
+# destes passar a ser detectado, atualize o docstring do módulo e o changelog junto com este teste.
 RISCOS_RESIDUAIS = {
-    # ADR-103: colado ao CVV ou à validade passou a ser detectado; ficam de fora os casos abaixo.
     "colado a mais de 23 dígitos": VISA_TESTE + "1230" + "123" + "4",
-    "dígito antes do cartão colado": "9" + VISA_TESTE + "123",
-    "CVV colado ao último grupo": agrupado(VISA_TESTE) + _cvv_que_vaza(),
-    "quatro separadores": agrupado(VISA_TESTE, " \r\n "),
-    "linha em branco": agrupado(VISA_TESTE, "\r\n\r\n"),
-    "HTML": agrupado(VISA_TESTE, "<br>"),
-    "array JSON": "[" + agrupado(VISA_TESTE, '", "').join('""') + "]",
-    "asterisco": agrupado(VISA_TESTE, "*"),
-    "mais": agrupado(VISA_TESTE, "+"),
-    "aspas": agrupado(VISA_TESTE, "'"),
     # Decisão IIN: prefixo fora da tabela ou comprimento fora da bandeira não é cartão.
     "bandeira fora da tabela": agrupado(com_digito_verificador("2100" + "3" * 11)),
     "comprimento fora da bandeira": com_digito_verificador("5" + "3" * 17),
+    # Forma visual (ADR-111): só 4-4-4-4, 4-6-5 e 4-6-4, com o mesmo separador de até seis.
+    "separador de sete caracteres": agrupado(VISA_TESTE, "*" * 7),
+    "separadores incomuns diferentes": "4111*1111+1111*1111",
+    "separador com dígito": agrupado(VISA_TESTE, "%20"),
+    "PAN de 13 em grupos de 4 com separador incomum": agrupado(
+        com_digito_verificador("4" + "2" * 11), "*"
+    ),
+    "PAN de 19 em grupos de 4 com separador incomum": agrupado(
+        com_digito_verificador("62" + "3" * 16), "*"
+    ),
+    "um dígito colado antes do primeiro grupo": "9" + agrupado(VISA_TESTE),
 }
 
 
@@ -713,8 +717,8 @@ def test_redacao_colada_continua_so_para_texto_livre() -> None:
 
 
 def referencia_com_colados(grupos: list[str], separador: str) -> list[tuple[int, int]]:
-    """Força bruta da regra nova: janelas da v1 mais toda sequência colada de 14 a 23 dígitos que
-    tenha prefixo de 13 a 19 com forma de cartão. ``separador`` é visível (não cola grupos)."""
+    """Força bruta da regra da ADR-103: janelas da v1 mais toda sequência colada de 14 a 23 dígitos
+    que tenha prefixo de 13 a 19 com forma de cartão. ``separador`` é visível (não cola grupos)."""
     inicios = []
     posicao = 0
     for grupo in grupos:
@@ -731,6 +735,11 @@ def referencia_com_colados(grupos: list[str], separador: str) -> list[tuple[int,
         for i, g in enumerate(grupos)
         if 14 <= len(g) <= 23 and any(parece_numero_de_cartao(g[:p]) for p in range(13, 20))
     ]
+    return unir(janelas)
+
+
+def unir(janelas: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """União das janelas que se sobrepõem, em ordem."""
     unidas: list[tuple[int, int]] = []
     for inicio, fim in sorted(janelas):
         if unidas and inicio < unidas[-1][1]:
@@ -766,7 +775,9 @@ def test_busca_colada_concorda_com_a_forca_bruta(semente: int) -> None:
         grupos = _grupos_com_colados(sorteio)
         separador = sorteio.choice(SEPARADORES_DO_FUZZ)
         texto = separador.join(grupos)
-        esperado = referencia_com_colados(grupos, separador)
+        esperado = unir(
+            referencia_com_colados(grupos, separador) + janelas_da_forma_impressa(texto)
+        )
         assert [(a.inicio, a.fim) for a in achar_cartoes(texto)] == esperado, repr(texto)
 
 
@@ -783,6 +794,401 @@ def test_nenhum_trecho_que_a_v1_redigia_deixa_de_ser_redigido(semente: int) -> N
         achados = achar_cartoes(texto)
         for inicio, fim in referencia_por_forca_bruta(grupos, separador):
             assert cobre(achados, inicio, fim), repr(texto)
+
+
+# --- Forma visual do cartão impresso (ADR-111, issue #116) ------------------------------------
+
+
+# Referência independente da implementação: anda caractere a caractere a partir de cada posição, com
+# Luhn e bandeira refeitos aqui. Só a tabela de faixas é a mesma (dado publicado, com guarda próprio
+# em ``BANDEIRAS_ATIVAS``).
+INVISIVEIS_DO_TESTE = "\u200b\u2060\u00ad\ufeff\ufe0f"
+COMUNS_DO_TESTE = " \t\r\n\u00a0\u202f\u3000-./_\u2010\u2013\u2212\u3164\u115f\u2800"
+
+
+def cartao_pela_referencia(digitos: str) -> bool:
+    """Luhn somado dígito a dígito e bandeira procurada faixa por faixa."""
+    soma = 0
+    for distancia, caractere in enumerate(reversed(digitos)):
+        valor = int(caractere) * (1 + distancia % 2)
+        soma += valor // 10 + valor % 10
+    return (
+        soma % 10 == 0
+        and len(set(digitos)) > 1
+        and any(
+            len(digitos) in faixa.comprimentos
+            and int(faixa.inicio) <= int(digitos[: len(faixa.inicio)]) <= int(faixa.fim)
+            for faixa in FAIXAS_DE_BANDEIRA
+        )
+    )
+
+
+def janelas_da_forma_impressa(texto: str) -> list[tuple[int, int]]:
+    """Trechos na forma do cartão impresso, com o que estiver colado antes e depois dos grupos."""
+    visiveis = [(i, c) for i, c in enumerate(texto) if c not in INVISIVEIS_DO_TESTE]
+    letras = [c for _, c in visiveis]
+    e_digito = [c.isdecimal() for c in letras]
+    janelas = []
+    for comeco in range(len(letras)):
+        for forma in ([4, 4, 4, 4], [4, 6, 5], [4, 6, 4]):
+            posicao, digitos, separadores = comeco, "", []
+            for tamanho in forma:
+                if digitos:
+                    separador = ""
+                    while posicao < len(letras) and not e_digito[posicao] and len(separador) < 7:
+                        separador += letras[posicao]
+                        posicao += 1
+                    separadores.append(separador)
+                if not all((e_digito[posicao : posicao + tamanho] + [False] * tamanho)[:tamanho]):
+                    break
+                digitos += "".join(str(int(c)) for c in letras[posicao : posicao + tamanho])
+                posicao += tamanho
+            else:
+                inicio, fim = comeco, posicao
+                while inicio > 0 and e_digito[inicio - 1]:
+                    inicio -= 1
+                while fim < len(letras) and e_digito[fim]:
+                    fim += 1
+                iguais = len(set(separadores)) == 1 and len(separadores[0]) <= 6
+                comuns = all(len(s) <= 3 and set(s) <= set(COMUNS_DO_TESTE) for s in separadores)
+                if (
+                    all(separadores)
+                    and (iguais or comuns)
+                    and _colado_antes_vale(letras, inicio, comeco - inicio)
+                    and fim - posicao <= 10
+                    and cartao_pela_referencia(digitos)
+                ):
+                    janelas.append((visiveis[inicio][0], visiveis[fim - 1][0] + 1))
+    return janelas
+
+
+def _colado_antes_vale(letras: list[str], inicio: int, quantos: int) -> bool:
+    """CVV (3, 4), validade (4, 6), os dois (7 a 10); ou o ano de ``12/27`` (2), com CVV (5)."""
+    if quantos in (2, 5):
+        do_fim = letras[:inicio][::-1]
+        mes = len(list(itertools.takewhile(str.isdecimal, do_fim[1:])))
+        return bool(do_fim) and do_fim[0] in "/-." and mes in (1, 2)
+    return quantos in (0, 3, 4, 6, 7, 8, 9, 10)
+
+
+GRUPOS_IMPRESSOS = {14: (4, 6, 4), 15: (4, 6, 5), 16: (4, 4, 4, 4)}
+
+
+def impresso(numero: str, separador: str = " ") -> str:
+    """Número nos grupos do cartão impresso (4-6-4, 4-6-5 ou 4-4-4-4, pelo tamanho)."""
+    partes, resto = [], numero
+    for tamanho in GRUPOS_IMPRESSOS[len(numero)]:
+        partes.append(resto[:tamanho])
+        resto = resto[tamanho:]
+    return separador.join(partes)
+
+
+def digitos_sorteados(sorteio: random.Random, quantos: int) -> str:
+    return "".join(sorteio.choice("0123456789") for _ in range(quantos))
+
+
+def dados_do_cartao(sorteio: random.Random) -> list[str]:
+    """CVV de 3 e 4 dígitos, validade ``MMAA`` e ``MMAAAA`` e os dois juntos, nas duas ordens."""
+    cvv = digitos_sorteados(sorteio, 3)
+    mes, ano = f"{sorteio.randint(1, 12):02d}", str(sorteio.randint(26, 39))
+    return [
+        cvv,
+        cvv + "7",
+        mes + ano,
+        mes + "20" + ano,
+        mes + ano + cvv,
+        cvv + mes + ano,
+        mes + ano + cvv + "7",
+        mes + "20" + ano + cvv,
+        mes + "20" + ano + cvv + "7",
+    ]
+
+
+# Mesmo separador repetido, de um a seis caracteres, fora dos que já juntavam grupos.
+SEPARADORES_REPETIDOS = {
+    "vírgula": ",",
+    "vírgula e espaço": ", ",
+    "dois-pontos": ":",
+    "ponto e vírgula": ";",
+    "asterisco": "*",
+    "mais": "+",
+    "aspas": "'",
+    "barra vertical": " | ",
+    "letra": "x",
+    "quatro espaços": " " * 4,
+    "seis espaços": " " * 6,
+    "espaço e CRLF": " \r\n ",
+    "linha em branco": "\r\n\r\n",
+    "HTML": "<br>",
+    "HTML de seis": "<br />",
+    "entidade HTML": "&nbsp;",
+    "array JSON": '", "',
+    "citação de e-mail": "\n> ",
+    "asterisco com invisível": "*\u200b",
+    "seis visíveis e um invisível": "***\u2060***",
+}
+
+
+@pytest.mark.parametrize(
+    "separador", SEPARADORES_REPETIDOS.values(), ids=SEPARADORES_REPETIDOS.keys()
+)
+@pytest.mark.parametrize("numero", PANS_DE_TESTE_PUBLICADOS)
+def test_separador_repetido_nao_esconde_o_cartao(numero: str, separador: str) -> None:
+    sorteio = random.Random(f"{numero}{separador}")
+    cartao = impresso(numero, separador)
+    for texto in [cartao] + [cartao + d for d in dados_do_cartao(sorteio)]:
+        assert redigir_cartoes(f"a [{texto}] b") == f"a [{MARCADOR_CARTAO}] b", repr(texto)
+    for dado in dados_do_cartao(sorteio):
+        assert redigir_cartoes(f"a [{dado}{cartao}] b") == f"a [{MARCADOR_CARTAO}] b", dado
+
+
+@pytest.mark.parametrize("numero", PANS_DE_TESTE_PUBLICADOS)
+def test_cartao_impresso_com_todo_cvv_colado_sai_inteiro(numero: str) -> None:
+    """Os mil CVVs, depois do último grupo e antes do primeiro (antes vazavam em cerca de 95%)."""
+    cartao = impresso(numero)
+    for cvv in range(1000):
+        for texto in (f"{cartao}{cvv:03d}", f"{cvv:03d}{cartao}"):
+            assert redigir_cartoes(f"cartão {texto} ok") == f"cartão {MARCADOR_CARTAO} ok", texto
+
+
+@pytest.mark.parametrize(
+    ("bandeira", "prefixo", "comprimentos"),
+    BANDEIRAS_ATIVAS,
+    ids=[f"{b}-{p}" for b, p, _ in BANDEIRAS_ATIVAS],
+)
+def test_bandeira_ativa_com_cvv_validade_e_separador_repetido(
+    bandeira: str, prefixo: str, comprimentos: tuple[int, ...]
+) -> None:
+    """Toda bandeira da lista independente: número inteiro com CVV e validade colados (qualquer
+    comprimento, até 23 dígitos) e, de 14 a 16, os grupos impressos com cada forma de colar."""
+    sorteio = random.Random(f"visual-{bandeira}{prefixo}")
+    for comprimento in comprimentos:
+        pan = com_digito_verificador(
+            prefixo + digitos_sorteados(sorteio, comprimento - len(prefixo) - 1)
+        )
+        dados = dados_do_cartao(sorteio)
+        textos = [pan + dado for dado in dados if len(pan + dado) <= 23]
+        assert textos, "toda bandeira tem ao menos o CVV colado"
+        if comprimento in GRUPOS_IMPRESSOS:
+            for separador in (" ", "-", ".", "\n", " - ", *SEPARADORES_REPETIDOS.values()):
+                cartao = impresso(pan, separador)
+                dado = sorteio.choice(dados)
+                textos += [cartao, cartao + dado, dado + cartao]
+        for texto in textos:
+            assert redigir_cartoes(f"x {texto} y") == f"x {MARCADOR_CARTAO} y", repr(texto)
+
+
+def test_validade_com_barra_colada_aos_grupos() -> None:
+    """``12/27`` colado: o mês gruda no último grupo ou o ano gruda no primeiro."""
+    for numero in PANS_DE_TESTE_PUBLICADOS:
+        cartao = impresso(numero)
+        assert redigir_cartoes(f"a {cartao}12/27 b") == f"a {MARCADOR_CARTAO}/27 b"
+        assert redigir_cartoes(f"a {cartao}12312/27 b") == f"a {MARCADOR_CARTAO}/27 b"
+        for mes, ano in (("12/", "27"), ("1/", "27"), ("12-", "27"), ("12/", "2027")):
+            for cvv in ("", "123"):
+                texto = f"a {mes}{ano}{cvv}{cartao} b"
+                assert cobre(achar_cartoes(texto), 2 + len(mes), len(texto) - 2), texto
+
+
+def test_separadores_comuns_diferentes_com_cvv_colado() -> None:
+    """Os separadores comuns não precisam ser iguais entre si, nem com dado colado."""
+    for separadores in ((" ", "-", "."), ("\n", " ", " - "), ("/", "\u00a0", "\u2013")):
+        grupos = impresso(VISA_TESTE).split(" ")
+        cartao = "".join(g + s for g, s in zip(grupos, (*separadores, ""), strict=True))
+        assert redigir_cartoes(f"a {cartao}123 b") == f"a {MARCADOR_CARTAO} b", repr(cartao)
+        assert redigir_cartoes(f"a 1227{cartao} b") == f"a {MARCADOR_CARTAO} b", repr(cartao)
+
+
+def test_forma_impressa_em_largura_total_e_com_invisivel_no_grupo() -> None:
+    cvv = _cvv_que_vaza()
+    largura_total = str.maketrans("0123456789", "０１２３４５６７８９")
+    for texto in (
+        (impresso(VISA_TESTE, "*") + cvv).translate(largura_total),
+        "\u200b".join(impresso(VISA_TESTE, "*") + cvv),
+        "\u2060".join(impresso(AMEX_TESTE) + cvv),
+    ):
+        assert redigir_cartoes(f"a {texto} b") == f"a {MARCADOR_CARTAO} b", repr(texto)
+
+
+def test_luhn_e_bandeira_continuam_exigidos_na_forma_impressa() -> None:
+    for grupos in (
+        VISA_TESTE[:-1] + "2",  # Luhn inválido
+        com_digito_verificador("9792" + "1" * 11),  # primeiro dígito 7 a 9 (ADR-102)
+        com_digito_verificador("2100" + "3" * 11),  # prefixo fora da tabela
+        "4" * 16,  # todos iguais
+        com_digito_verificador("55" + "1" * 12),  # Mastercard não tem 15
+    ):
+        for separador in (" ", "*", ", ", "<br>"):
+            cartao = impresso(grupos, separador)
+            assert redigir_cartoes(f"x {cartao} y") == f"x {cartao} y"
+            # Com CVV colado, o acaso pode formar outro cartão com parte dos dígitos, nunca este.
+            assert not cobre(achar_cartoes(f"x {cartao}000 y"), 2, 2 + len(cartao) + 3), cartao
+
+
+# Limites aceitos pela pessoa que orienta o projeto (ADR-111): estes casos continuam passando, não
+# bloqueiam entrega e não viram issue. O teste documenta o comportamento.
+LIMITES_ACEITOS = {
+    "dividido por palavras": f"{VISA_TESTE[:8]} e depois {VISA_TESTE[8:]}",
+    "grupos divididos por uma palavra": f"{impresso(VISA_TESTE)[:9]} e {impresso(VISA_TESTE)[10:]}",
+    "uma palavra entre os grupos": impresso(VISA_TESTE, " ponto "),
+    "dois cartões colados": VISA_TESTE + MASTERCARD_TESTE,
+    "CVV colado antes do número inteiro": "123" + VISA_TESTE,
+    "validade colada antes do número inteiro": "1227" + VISA_TESTE,
+}
+
+
+@pytest.mark.parametrize("texto", LIMITES_ACEITOS.values(), ids=LIMITES_ACEITOS.keys())
+def test_limites_aceitos_continuam_passando(texto: str) -> None:
+    assert redigir_cartoes(texto) == texto
+    limites = _doc_do_modulo().split("Limites aceitos")[1]
+    for trecho in ("dividido por palavras", "dois cartões colados", "antes do número inteiro"):
+        assert trecho in limites
+
+
+def test_limite_aceito_lista_de_quatro_precos_com_virgula() -> None:
+    """Falso positivo aceito (ADR-111): poucas listas de quatro preços (4,4% com valor uniforme)."""
+    sorteio = random.Random(111)
+    total = 20_000
+    redigidas = 0
+    for _ in range(total):
+        precos = ", ".join(str(sorteio.randint(1000, 9999)) for _ in range(4))
+        redigido = redigir_cartoes(f"preços {precos} reais")
+        assert redigido in (f"preços {precos} reais", f"preços {MARCADOR_CARTAO} reais")
+        redigidas += redigido != f"preços {precos} reais"
+    assert 0.03 < redigidas / total < 0.055
+    assert "quatro preços" in _doc_do_modulo()
+
+
+def _textos_legitimos(sorteio: random.Random) -> dict[str, str]:
+    """Um exemplo sorteado de cada formato comum que nunca pode virar marcador."""
+
+    def n(quantos: int) -> str:
+        return digitos_sorteados(sorteio, quantos)
+
+    fixo = f"{sorteio.randint(2, 5)}{n(3)}-{n(4)}"
+    celular = f"9{n(4)}-{n(4)}"
+    hora = f"{sorteio.randint(0, 23):02d}:{sorteio.randint(0, 59):02d}"
+    data = f"{sorteio.randint(1, 28):02d}/{sorteio.randint(1, 12):02d}/20{sorteio.randint(20, 39)}"
+    return {
+        "EAN": f"produto 789{n(10)}, 789{n(10)} e 789{n(10)}",
+        "CPF": f"CPF {n(3)}.{n(3)}.{n(3)}-{n(2)}, {n(11)}",
+        "CNPJ com máscara": f"CNPJ {n(2)}.{n(3)}.{n(3)}/{n(4)}-{n(2)}, matriz",
+        "telefone": f"+55 11 {celular} ou (11) {fixo}, 5511{n(9)}",
+        "telefones em lista": f"{fixo}, {fixo}, {celular}, {celular}",
+        "celular e fixo": f"{celular} / {fixo}",
+        "valores": f"R$ 1.{n(3)},{n(2)}, R$ {n(2)},{n(2)} e R$ {n(4)},{n(2)}; {n(4)},{n(2)}",
+        "três preços": f"{n(4)}, {n(4)}, {n(4)}",
+        "horários": f"{hora}, {hora}, {hora}, {hora} às {hora}:00",
+        "datas": f"{data}, {data} {hora}, 2026-12-{sorteio.randint(10, 31)}T{hora}:00Z",
+        "CEP": f"CEP {n(5)}-{n(3)}, {n(5)}-{n(3)}, {n(8)}",
+        "anos": ", ".join(str(ano) for ano in range(2015, 2041)),
+        "dimensões": f"{n(4)}x{n(4)}x{n(4)}",
+        "ids de 6 com vírgula": ", ".join(n(6) for _ in range(8)),
+        "ids de 5 com vírgula": ", ".join(n(5) for _ in range(8)),
+    }
+
+
+def test_textos_legitimos_comuns_ficam_intactos() -> None:
+    sorteio = random.Random(1111)
+    for _ in range(1500):
+        for nome, texto in _textos_legitimos(sorteio).items():
+            assert redigir_cartoes(texto) == texto, (nome, texto)
+
+
+def test_uuid_quase_sempre_fica_intacto() -> None:
+    """UUID tem grupos de 4 entre um de 8 e um de 12: a forma visual não pode subir o 0,1%."""
+    sorteio = random.Random(4)
+    redigidos = 0
+    for _ in range(20_000):
+        texto = f"id {uuid.UUID(int=sorteio.getrandbits(128), version=4)}"
+        redigidos += redigir_cartoes(texto) != texto
+    assert redigidos / 20_000 < 0.0025
+
+
+SEPARADORES_DO_FUZZ_VISUAL = (
+    *(" ", " ", "-", ".", "/", "\n", " - ", "\u00a0", "\u2212", ". "),
+    *("*", ", ", ",", ":", "x", "<br>", "    ", '", "', "\r\n\r\n", "<br />", " e ", "*******"),
+    *("\u200b", "*\u200b", "\u2060 "),
+)
+
+
+def _texto_com_forma_visual(sorteio: random.Random) -> str:
+    """PAN nos grupos impressos ou em grupos quaisquer, com dado colado, vizinhos e separadores
+    repetidos, misturados ou trocados no meio."""
+    faixa = sorteio.choice(FAIXAS_DE_BANDEIRA)
+    pan = pan_da_faixa(faixa, sorteio.choice(sorted(faixa.comprimentos)), sorteio)
+    antes = digitos_sorteados(sorteio, sorteio.choice((0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 10, 11)))
+    depois = digitos_sorteados(sorteio, sorteio.choice((0, 0, 0, 1, 2, 3, 4, 7, 8, 10, 11)))
+    if len(pan) in GRUPOS_IMPRESSOS and sorteio.random() < 0.8:
+        grupos = impresso(pan).split(" ")
+    else:
+        grupos = agrupado(pan, " ", sorteio.choice((4, 4, 5, 19))).split(" ")
+    grupos[0] = antes + grupos[0]
+    grupos[-1] += depois
+    if sorteio.random() < 0.3:
+        grupos.insert(0, digitos_sorteados(sorteio, sorteio.choice((1, 2, 4, 6))))
+    if sorteio.random() < 0.3:
+        grupos.append(digitos_sorteados(sorteio, sorteio.choice((2, 3, 4, 6))))
+    repetido = sorteio.choice(SEPARADORES_DO_FUZZ_VISUAL)
+    troca = sorteio.choice((0.0, 0.0, 0.3, 1.0))
+    texto = grupos[0]
+    for grupo in grupos[1:]:
+        outro = sorteio.choice(SEPARADORES_DO_FUZZ_VISUAL)
+        texto += (outro if sorteio.random() < troca else repetido) + grupo
+    return sorteio.choice(("", "cartão ", "R$ 10,")) + texto + sorteio.choice(("", " ok", "."))
+
+
+def referencia_do_texto(texto: str) -> list[tuple[int, int]]:
+    """As três regras lidas do texto cru: janelas da C0.17, sequência colada (ADR-103) e forma
+    impressa (ADR-111). Não usa nada de ``contracts.privacidade`` além da tabela de faixas."""
+    grupos: list[tuple[int, int]] = []
+    for i, caractere in enumerate(texto):
+        if caractere.isdecimal():
+            if grupos and grupos[-1][1] == i:
+                grupos[-1] = (grupos[-1][0], i + 1)
+            else:
+                grupos.append((i, i + 1))
+    juntam, colam = [], []
+    for (_, fim), (inicio, _) in itertools.pairwise(grupos):
+        visiveis = [c for c in texto[fim:inicio] if c not in INVISIVEIS_DO_TESTE]
+        juntam.append(len(visiveis) <= 3 and all(c in COMUNS_DO_TESTE for c in visiveis))
+        colam.append(not visiveis)
+    janelas = janelas_da_forma_impressa(texto)
+    for i in range(len(grupos)):
+        digitos = ""
+        for j in range(i, len(grupos)):
+            if j > i and not juntam[j - 1]:
+                break
+            digitos += texto[slice(*grupos[j])]
+            if 13 <= len(digitos) <= 19 and cartao_pela_referencia(digitos):
+                janelas.append((grupos[i][0], grupos[j][1]))
+        if i and colam[i - 1]:
+            continue
+        j = i
+        while j < len(colam) and colam[j]:
+            j += 1
+        digitos = "".join(texto[slice(*g)] for g in grupos[i : j + 1])
+        if 14 <= len(digitos) <= 23 and any(
+            cartao_pela_referencia(digitos[:p]) for p in range(13, min(len(digitos), 19) + 1)
+        ):
+            janelas.append((grupos[i][0], grupos[j][1]))
+    return unir(janelas)
+
+
+@pytest.mark.parametrize("semente", range(6))
+def test_forma_visual_concorda_com_a_referencia_independente(semente: int) -> None:
+    """Fuzz diferencial: o achado é exatamente a união das três regras refeitas do zero, então nada
+    do que a regra de ``main`` achava (janelas e sequência colada) se perde."""
+    sorteio = random.Random(111_000 + semente)
+    achou = 0
+    for _ in range(1500):
+        texto = _texto_com_forma_visual(sorteio)
+        esperado = referencia_do_texto(texto)
+        assert [(a.inicio, a.fim) for a in achar_cartoes(texto)] == esperado, repr(texto)
+        redigido = redigir_cartoes(texto)
+        assert redigir_cartoes(redigido) == redigido, repr(texto)
+        achou += bool(janelas_da_forma_impressa(texto))
+    assert achou > 300  # o gerador exercita a regra nova de verdade
 
 
 # --- Campo estruturado fica fora da redação (revisão do PR #27, achado 1) --------------------
@@ -879,7 +1285,7 @@ def cnpj_formatado_com_luhn() -> str:
         "pedido 4111 1111 1111 1112",  # mesma forma, Luhn inválido
         "id " + "4" * 3 + "9" * 22,  # 25 dígitos colados: identificador
         "1 2 3 4 5 6 7 8 9",
-        "quatro espaços 4111    1111    1111    1111",  # mais de três separadores não junta
+        "sete espaços " + agrupado(VISA_TESTE, " " * 7),  # colunas: passa de seis caracteres
     ],
 )
 def test_formatos_legitimos_ficam_intactos(texto: str) -> None:
@@ -897,25 +1303,21 @@ def test_cnpj_na_mascara_oficial_nao_e_cartao_mesmo_passando_no_luhn() -> None:
 
 
 def referencia_por_forca_bruta(grupos: list[str], separador: str) -> list[tuple[int, int]]:
-    """Une todas as janelas válidas por ``parece_numero_de_cartao``, sem atalho nenhum."""
+    """Regra anterior à ADR-103 (a da C0.17): une todas as janelas válidas por
+    ``parece_numero_de_cartao``, sem atalho nenhum."""
     inicios = []
     posicao = 0
     for grupo in grupos:
         inicios.append(posicao)
         posicao += len(grupo) + len(separador)
-    janelas = sorted(
-        (inicios[i], inicios[j] + len(grupos[j]))
-        for i in range(len(grupos))
-        for j in range(i, len(grupos))
-        if parece_numero_de_cartao("".join(grupos[i : j + 1]))
+    return unir(
+        [
+            (inicios[i], inicios[j] + len(grupos[j]))
+            for i in range(len(grupos))
+            for j in range(i, len(grupos))
+            if parece_numero_de_cartao("".join(grupos[i : j + 1]))
+        ]
     )
-    unidas: list[tuple[int, int]] = []
-    for inicio, fim in janelas:
-        if unidas and inicio < unidas[-1][1]:
-            unidas[-1] = (unidas[-1][0], max(fim, unidas[-1][1]))
-        else:
-            unidas.append((inicio, fim))
-    return unidas
 
 
 @pytest.mark.parametrize("semente", range(5))
@@ -927,7 +1329,7 @@ def test_busca_concorda_com_a_forca_bruta(semente: int) -> None:
             for _ in range(sorteio.randint(1, 12))
         ]
         texto = " ".join(grupos)
-        esperado = referencia_por_forca_bruta(grupos, " ")
+        esperado = unir(referencia_por_forca_bruta(grupos, " ") + janelas_da_forma_impressa(texto))
         assert [(a.inicio, a.fim) for a in achar_cartoes(texto)] == esperado, texto
 
 
@@ -947,7 +1349,7 @@ def test_busca_concorda_com_a_forca_bruta_perto_de_cartoes(semente: int) -> None
             grupos.append(fluxo[posicao : posicao + tamanho])
             posicao += tamanho
         texto = " ".join(grupos)
-        esperado = referencia_por_forca_bruta(grupos, " ")
+        esperado = unir(referencia_por_forca_bruta(grupos, " ") + janelas_da_forma_impressa(texto))
         assert [(a.inicio, a.fim) for a in achar_cartoes(texto)] == esperado, texto
 
 
@@ -969,6 +1371,16 @@ ENTRADAS_GRANDES = {
     "colados de 23 sem Luhn": ("4" + "1" * 22 + "-") * 8_333 + "0" * 8,
     "colados de 24": ("4" + "1" * 23 + " ") * 8_000,
     "colado com invisível": ("4" + "\u200b1" * 11 + " ") * 8_333 + "0" * 8,
+    # ADR-111: forma visual com separador repetido e dígitos colados antes ou depois.
+    "impresso com asterisco": "4111*" * 40_000,
+    "impresso em JSON": '"4111", ' * 25_000,
+    "impresso com seis separadores": "4111######" * 20_000,
+    "impresso 4-6-5": "3782*822463*" * 16_666 + "0" * 8,
+    "impresso com CVV colado": (agrupado(VISA_TESTE) + "123\n") * 8_695 + "0" * 15,
+    "impresso com invisível": "4111*\u200b1111\u2060" * 18_181 + "0" * 9,
+    "asteriscos": "*" * 200_000,
+    "dois dígitos longe um do outro": "4" + "\u200b" * 199_998 + "4",
+    "misturado": "".join(random.Random(111).choices("41 -*,\u200b\n<é", k=200_000)),
 }
 
 
@@ -983,7 +1395,16 @@ def _tempo_de_redacao(texto: str) -> float:
 
 @pytest.mark.parametrize(
     "unidade",
-    [VISA_TESTE + "123 ", "6011" + "1" * 19 + " ", "4\u200b", "4111 ", "4" + "\u200b1" * 11 + " "],
+    [
+        VISA_TESTE + "123 ",
+        "6011" + "1" * 19 + " ",
+        "4\u200b",
+        "4111 ",
+        "4" + "\u200b1" * 11 + " ",
+        "4111*",
+        "3782*822463*",
+        "4111\u200b*",
+    ],
 )
 def test_custo_cresce_linear_com_o_texto(unidade: str) -> None:
     """Quadruplicar o texto custa perto de 4 vezes, não 16 (sem retrocesso nem janela quadrática).
