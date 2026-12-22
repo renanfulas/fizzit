@@ -43,9 +43,10 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 - Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato com cassete HTTP (X0.3,
   X0.3a e X0.3b integradas; X0.3e compara o saneamento com vetores compartilhados no PR #174,
   baseado em main@1f6a4e3. No head de código bc3ccb5, o CI completo passou (4.142 testes, 2 avisos)
-  e o gate formal de segurança passou; a sincronização documental seguinte aguarda os checks do novo
-  head. #156 e #185 continuam abertas até a integração. X0.3g foi integrada no PR #180 e a issue
-  #179 foi fechada, além do levantamento de canais (X0.5).
+  e o gate formal de segurança passou; a sincronização documental e7fb77d também passou no CI
+  completo, nos docs-vivos, no título, nos donos e no gate de segurança. #156 e #185 continuam
+  abertas até a integração. X0.3g foi integrada no PR #180 e a issue #179 foi fechada, além do
+  levantamento de canais (X0.5).
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **O que ainda não existe:** nada está ligado no `bootstrap/`, e a primeira conversa ponta a ponta
