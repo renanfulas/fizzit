@@ -6,6 +6,7 @@ import asyncio
 import ipaddress
 import json
 import math
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -38,6 +39,19 @@ class AbrirURL(Protocol):
 class ErroChatwoot(Exception):
     status: int | None
     definitiva: bool = False
+
+
+_ABRE_TEMPLATE = re.compile(r"\{(?=[{%])")
+
+
+def _sem_template(texto: str) -> str:
+    """O mesmo texto à vista, sem ``{{`` nem ``{%``.
+
+    O Chatwoot executa o texto de toda mensagem de saída como template Liquid. Um cliente que se
+    apresentasse como ``{{agent.email}}`` receberia de volta o dado interno. O caractere invisível
+    U+2060 entre as chaves impede isso, e o cliente lê o que o servidor escreveu.
+    """
+    return _ABRE_TEMPLATE.sub("{\u2060", texto)
 
 
 @dataclass(slots=True)
@@ -159,6 +173,10 @@ class ChatwootClient:
                 "Content-Type": "application/json",
             },
         )
+        # Os erros saem fora dos ``except``: ``from None`` esconde a exceção original, mas a deixa
+        # em ``__context__``, e a de um corpo ilegível carrega o próprio corpo (texto, telefone).
+        status: int | None = None
+        raw = b""
         try:
             response = self._abrir(request, limite)
             try:
@@ -170,24 +188,19 @@ class ChatwootClient:
                     close()
         except urllib.error.HTTPError as error:
             status = error.code
-            try:
+            with suppress(Exception):
                 error.close()
-            finally:
-                if status in {400, 401, 403, 404, 422}:
-                    raise ErroChatwoot(status, definitiva=True) from None
-                raise ErroChatwoot(status) from None
         except (TimeoutError, OSError, urllib.error.URLError):
-            raise ErroChatwoot(None) from None
-        if status < 200 or status >= 300:
+            status = None
+        if status is None or not 200 <= status < 300:
             raise ErroChatwoot(status, definitiva=status in {400, 401, 403, 404, 422})
         if len(raw) > MAX_RESPOSTA_BYTES:
-            raise ErroChatwoot(status) from None
-        try:
+            raise ErroChatwoot(status)
+        parsed_body: Any = None
+        with suppress(ValueError):  # inclui JSON quebrado e UTF-8 inválido
             parsed_body = json.loads(raw) if raw else {}
-        except (ValueError, UnicodeDecodeError):
-            raise ErroChatwoot(status) from None
         if not isinstance(parsed_body, dict):
-            raise ErroChatwoot(status) from None
+            raise ErroChatwoot(status)
         return parsed_body
 
     def obter_conversa(self, conversation_id: str, *, prazo: float | None = None) -> dict[str, Any]:
@@ -204,13 +217,14 @@ class ChatwootClient:
 
         O marcador nunca vai em ``source_id``: com ele preenchido, o Chatwoot entende que a
         mensagem já veio do canal, responde 200 e não a entrega ao cliente (issue #194).
+        O texto vai sem comando de template (``_sem_template``).
         """
         cid = urllib.parse.quote(conversation_id, safe="")
         data = self._request(
             "POST",
             f"/api/v1/accounts/{self._account}/conversations/{cid}/messages",
             {
-                "content": content,
+                "content": _sem_template(content),
                 "message_type": "outgoing",
                 "private": False,
                 "content_attributes": {CAMPO_DO_MARCADOR: marcador},

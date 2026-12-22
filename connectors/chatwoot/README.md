@@ -9,7 +9,7 @@ O cliente HTTP não segue redirecionamentos. Qualquer resposta 3xx é devolvida 
 - `tempo_limite_do_envio` (padrão 5 s) vale para `enviar` inteiro: esperar a vez, conferir a conversa e criar a mensagem. Espera e conferência usam no máximo a metade; o POST fica com o resto, sempre pelo menos a outra metade. O `timeout` do cliente continua sendo o teto de cada chamada.
 - Prazo vencido antes do POST é recusa transitória, porque nada saiu. A exceção é a espera por outra chamada com a **mesma chave**, que pode ter enviado: resultado desconhecido.
 - `tempo_limite_da_leitura` (padrão 15 s) vale para `reconciliar` inteiro. Vencido, a resposta é `indeterminado`.
-- Quem monta o despacho usa `em_voo` maior que `tempo_limite_do_envio` mais a margem de relógio (contrato, item f), e tempo-limite da leitura maior que `tempo_limite_da_leitura`.
+- A outbox corta cada chamada em `min(tempo_limite, em_voo / 2)`. Quem monta o despacho deixa esse valor maior que os dois limites acima; menor que isso, chamada boa vira resultado desconhecido.
 
 O corpo de cada resposta 2xx é limitado a 1 MiB e lido em blocos; uma resposta maior é fechada sem parse e vira erro, sem guardar ou registrar o corpo. Respostas não 2xx são classificadas pelo status sem ler o corpo.
 
@@ -23,17 +23,21 @@ O corpo de cada resposta 2xx é limitado a 1 MiB e lido em blocos; uma resposta 
 
 A X0.4 exige que ids numéricos de nove dígitos falhem fechado, sem memorizar recibo. Valores acima de oito dígitos ou fora do formato opaco aceito resultam em estado desconhecido/indeterminado.
 
-Uma falha na conferência da conversa, antes de iniciar o POST, é recusa transitória sem admissão: a mesma chave pode ser tentada novamente. Resposta sem `inbox_id` ou sem id do contato também: sem os dois não há prova de conversa trocada, que é o código que alerta sobre dado pessoal. O 401 fica nesse grupo, porque o Chatwoot responde o mesmo status para token inválido e para conversa que o usuário do token não pode ver ([código da v4.20.3](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/controllers/concerns/request_exception_handler.rb)); o 404 é conversa inexistente. O cliente não guarda uma chave após resultado desconhecido; quem impede a repetição cega é a outbox.
+Uma falha na conferência da conversa, antes de iniciar o POST, é recusa transitória sem admissão: a mesma chave pode ser tentada novamente. Resposta sem `inbox_id` ou sem id do contato também, se o que veio bate: faltar um id não prova conversa trocada, que é o código que alerta sobre dado pessoal. O 401 fica nesse grupo, porque o Chatwoot responde o mesmo status para token inválido e para conversa que o usuário do token não pode ver ([código da v4.20.3](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/controllers/concerns/request_exception_handler.rb)); o 404 é conversa inexistente. O cliente não guarda uma chave após resultado desconhecido; quem impede a repetição cega é a outbox.
 
 Depois de um POST bem-sucedido, a mesma chave com o mesmo envio devolve o recibo já conhecido antes de conferir a janela de resposta. Uma chave reutilizada com outro envio é recusada. Essa memória é apenas do processo, guarda uma impressão com segredo em vez do texto e tem teto de 10 mil recibos: a outbox mantém a idempotência durável, e a reconciliação não grava recibo nem reserva chave.
 
-Chamadas concorrentes com a mesma chave são serializadas pelo transporte, mesmo se divergirem no destinatário; no máximo uma delas chega ao POST. A serialização por destinatário protege envios com chaves distintas dentro deste processo, e os locks são removidos quando não há chamada ativa para aquele destinatário. A serialização durável e entre processos continua sendo responsabilidade da outbox.
+Chamadas concorrentes com a mesma chave são serializadas pelo transporte, mesmo se divergirem no destinatário; quem espera e vê a outra terminar sem saber se enviou responde `ResultadoDesconhecido`, sem fazer outro POST. A serialização por destinatário protege envios com chaves distintas dentro deste processo, e os locks são removidos quando não há chamada ativa para aquele destinatário. A serialização durável e entre processos continua sendo responsabilidade da outbox.
 
 O envio exige `Envio.conversa`; cada POST consulta novamente essa conversa e compara `meta.sender.id` e inbox com os valores esperados. O conector não reutiliza uma conferência positiva em cache, porque a conversa pode ser reassociada a outro contato. A API não oferece uma precondição atômica entre a leitura e o POST, então uma mudança concorrente nesse intervalo continua sendo uma limitação do provedor. O ID da conversa é tratado como opaco, nunca derivado do destinatário ou exibido em logs. A reconciliação também confere a inbox da conversa antes e depois de paginar; conversa de outra inbox resulta em `indeterminado`.
 
 `Envio.destinatario.id_no_canal` deve conter o ID do contato Chatwoot (`meta.sender.id` da conversa conferida), não telefone nem `wa_id`; `Envio.conversa.id` é o ID separado da conversa.
 
 O conector declara somente texto como capacidade. Botões, listas, mídia, templates e status posteriores não foram comprovados na sandbox e ficam sem suporte. A política de janela de envio deve vir da descrição configurada do canal e ser coerente com o canal WhatsApp; não se infere a partir de nome de inbox.
+
+### Texto da resposta
+
+O Chatwoot executa o texto de toda mensagem de saída como template Liquid, com acesso a dados do contato, do usuário do token e da conversa ([`Liquidable`](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/models/concerns/liquidable.rb), igual na v4.17.1). Sem proteção, a resposta que repetisse um `{{agent.email}}` digitado pelo cliente devolveria o dado real. O cliente HTTP põe o caractere invisível U+2060 no meio de `{{` e `{%`: nada é executado, e o texto aparece igual.
 
 ### Marcador de reconciliação
 
@@ -43,7 +47,11 @@ O marcador vai em `content_attributes.fizzit_marcador`, **nunca em `source_id`**
 - depois de entregar, o Chatwoot grava no `source_id` o id do canal ([`Whatsapp::SendOnWhatsappService`](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/services/whatsapp/send_on_whatsapp_service.rb#L53-L56)). Por isso a leitura ignora esse campo: ele muda sozinho, e o valor é dado pessoal (ADR-98);
 - `content_attributes` da requisição é gravado na mensagem ([`Messages::MessageBuilder`](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/builders/messages/message_builder.rb#L172)) e devolvido na leitura. Quem apaga a mensagem pelo painel perde o marcador, e a leitura responde `indeterminado`.
 
-Isso é leitura de código e teste com servidor falso que segue as mesmas regras (`tests/test_entrega.py`). O primeiro item do ensaio com WhatsApp de teste (P0.2) é ver a resposta chegar e o marcador continuar lá.
+Na v4.17.1, tentar de novo uma mensagem que falhou também apaga o marcador.
+
+O registro existir não prova entrega. A leitura só responde `efetivado` para mensagem de saída, não privada e com `status` `sent`, `delivered` ou `read`; `failed` ou campo ausente é `indeterminado`, e uma pessoa decide.
+
+Isso é leitura de código e teste com servidor falso que segue as mesmas regras (`tests/test_entrega.py`). O primeiro item do ensaio com WhatsApp de teste (P0.2) é ver a resposta chegar e o marcador continuar lá; o segundo, ver `{{agent.email}}` chegar como texto.
 
 O valor é o HMAC-SHA256 inteiro da chave de idempotência em base64url sem preenchimento, com prefixo `fz-` (46 caracteres), usando `chave_marcador` aleatória de pelo menos 32 bytes fornecida pelo cofre da instalação. O digest não é truncado e a chave não pode ser derivada de IDs públicos. A flag `marcador_verificado` permanece desligada por padrão; sem ensaio aprovado, a reconciliação sempre retorna `indeterminado`, sem autorizar retry. A API retorna até 20 mensagens por leitura; o conector usa `before` como ID inteiro da mensagem mais antiga da página, rejeita IDs/páginas inválidos e relê as mesmas páginas para detectar mudanças observáveis. A API não documenta um snapshot de paginação: leituras repetidas iguais não provam que a coleção ficou imutável entre chamadas. Qualquer diferença observada resulta em `indeterminado`; `nao_efetivado` não é emitido por esta implementação. A consulta não altera a memória de recibos nem reserva a chave para um envio futuro; a outbox usa o resultado `efetivado` diretamente.
 
@@ -56,6 +64,7 @@ A paginação segue a referência oficial [Get messages do Chatwoot](https://dev
 | `build_chatwoot(tenant_config, secrets)`, aviso autenticado, leitura de conversas e OpenTelemetry (ADR-85) | Equipe Codex, junto da entrada do Chatwoot por aviso e leitura |
 | Circuit breaker por provedor e por conta (regra 2 do [`connectors/AGENTS.md`](../AGENTS.md)) | Equipe Codex, antes de produção |
 | Id de correlação nas chamadas (regra 2) e desligamento por conta sem redeploy (regra 8) | C0.9, que liga o conector no `bootstrap/` |
+| Aviso de falha depois do 200: o recibo diz `enviada` quando o Chatwoot aceita, e a recusa do WhatsApp chega depois, só no `status` da mensagem | Equipe Codex, junto da entrada por aviso e leitura; até lá a falha aparece só no painel do Chatwoot |
 | Modo sandbox (regra 3) | P0.2 e X0.6 |
 | Conversa que muda de contato entre a conferência e o POST | Limite do Chatwoot. Antes de produção: procedimento que pare os envios da conta durante fusão de contatos ou restore |
 
@@ -66,7 +75,7 @@ Cada empresa usa a própria instalação do Chatwoot até o isolamento entre con
 - O ensaio com WhatsApp de teste, que prova a entrega e a permanência do marcador, depende da P0.2.
 - O fake comum de `contracts.fakes.canal` propaga `Envio.conversa` desde o PR #145. A suíte Chatwoot executa os casos aplicáveis de `ChannelTransport` e `ReconciliadorDeEnvio` para `marcador_verificado` ligado e desligado. O caso de reenvio depois de `nao_efetivado` fica sem gancho, porque este conector nunca dá essa resposta: falta um limite medido para a aplicação assíncrona do Chatwoot. Não converta ausência de marcador em autorização de retry antes desse gate.
 - O dispatcher da outbox serializa efeitos por destinatário no PostgreSQL, conforme ADR-79; essa garantia é da outbox, não do conector isolado. Fora desse caminho, o lock do conector é apenas local ao processo e não serializa instâncias. Após resultado ambíguo, não há retry interno; quem chama deve reconciliar antes de qualquer nova tentativa.
-- Não há limite máximo público para o efeito de um POST já aceito. A [referência de criação de mensagem](https://developers.chatwoot.com/api-reference/messages/create-new-message) descreve a criação do registro, sem prazo de entrega ao canal. No código Chatwoot v4.17.1, [`Message#send_reply`](https://github.com/chatwoot/chatwoot/blob/v4.17.1/app/models/message.rb#L1736-L1743) enfileira `SendReplyJob` (ou aguarda 2 s para anexos) e o [job](https://github.com/chatwoot/chatwoot/blob/v4.17.1/app/jobs/send_reply_job.rb#L271-L311) delega ao serviço do canal; esses 2 s não são limite superior do processamento.
+- Não há limite máximo público para o efeito de um POST já aceito. A [referência de criação de mensagem](https://developers.chatwoot.com/api-reference/messages/create-new-message) descreve a criação do registro, sem prazo de entrega ao canal. No código Chatwoot v4.17.1, [`Message#send_reply`](https://github.com/chatwoot/chatwoot/blob/v4.17.1/app/models/message.rb#L398-L402) enfileira `SendReplyJob` (ou aguarda 2 s para anexos) e o [job](https://github.com/chatwoot/chatwoot/blob/v4.17.1/app/jobs/send_reply_job.rb#L18-L28) delega ao serviço do canal; esses 2 s não são limite superior do processamento.
   Até uma sandbox autorizada medir um limite ponta a ponta na versão implantada, nenhuma ausência de marcador prova `nao_efetivado`: mantenha `marcador_verificado` desligado e não faça retry cego.
 - Botões, listas, mídia, templates e status de entrega ficam declarados sem suporte até ensaio.
 

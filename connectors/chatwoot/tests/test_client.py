@@ -358,3 +358,45 @@ def test_erro_atravessa_gerenciador_de_contexto() -> None:
 
     with pytest.raises(ErroChatwoot), em_volta():
         raise ErroChatwoot(503)
+
+
+@pytest.mark.parametrize(
+    ("texto", "enviado"),
+    [
+        ("Olá, {{agent.email}}!", "Olá, {\u2060{agent.email}}!"),
+        ("{% if x %}a{% endif %}", "{\u2060% if x %}a{\u2060% endif %}"),
+        ("{{{contact.phone_number}}}", "{\u2060{\u2060{contact.phone_number}}}"),
+        ("`{% endraw %}{{x}}`", "`{\u2060% endraw %}{\u2060{x}}`"),
+        ("Combo {2 un.} com 10% de desconto", "Combo {2 un.} com 10% de desconto"),
+    ],
+)
+def test_texto_nao_leva_comando_de_template(texto: str, enviado: str) -> None:
+    corpos: list[dict[str, Any]] = []
+
+    def abrir(request: urllib.request.Request, timeout: float) -> Response:
+        assert isinstance(request.data, bytes)
+        corpos.append(json.loads(request.data))
+        return Response(200, b'{"id": 1}')
+
+    client = ChatwootClient("https://chatwoot.example", "1", "token", abrir=abrir)
+    client.criar_mensagem("1", texto, "fz-marcador")
+    assert corpos[0]["content"] == enviado
+    assert not {"{{", "{%"} & {enviado[i : i + 2] for i in range(len(enviado))}
+
+
+@pytest.mark.parametrize(
+    "corpo",
+    [b'{"content": "texto-do-cliente"', b'{"content": "texto-do-cliente \xff"}'],
+    ids=["json-quebrado", "utf8-invalido"],
+)
+def test_erro_nao_carrega_o_corpo_da_resposta(corpo: bytes) -> None:
+    client = ChatwootClient(
+        "https://chatwoot.example",
+        "1",
+        "token",
+        abrir=lambda request, timeout: Response(200, corpo),
+    )
+    with pytest.raises(ErroChatwoot) as error:
+        client.obter_conversa("1")
+    assert error.value.__context__ is None
+    assert error.value.__cause__ is None
