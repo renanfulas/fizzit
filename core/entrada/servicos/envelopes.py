@@ -61,7 +61,6 @@ from core.entrada.dominio.modelos import (
 from core.entrada.infra import envelopes as repositorio
 from core.entrada.infra.id_evento import cifrar_id, indices
 from core.observabilidade.api import (
-    SpanSeguro,
     contexto_atual,
     iniciar_span,
     traceparent_valido,
@@ -79,6 +78,7 @@ __all__ = [
     "marcar_consumidos",
     "devolver_a_fila",
     "envelopes_ilegiveis",
+    "gravar_envelope",
     "registrar_leitura",
 ]
 
@@ -162,37 +162,60 @@ class Envelopes:
             # exceção, que sai como o `blindar` a deixou (sem cadeia).
             duracao = timedelta(seconds=self._cronometro() - inicio)
             evento.medida.registrar(duracao)
-        if mensagem is None:
-            return duracao
-        with iniciar_span(
-            "entrada.envelope",
-            {"fizzit.modulo": "entrada", "fizzit.etapa": "entrada"},
-            raiz=True,
-        ) as span:
-            self._gravar(tx, chave, evento, mensagem, span)
+        if mensagem is not None:
+            namespace = rota.origem.namespace
+            gravar_envelope(
+                tx,
+                chave,
+                namespace=namespace,
+                id_evento=evento.id_evento,
+                indice=indices(chave, namespace, evento.id_evento, self._versoes).escrita,
+                canal_id=rota.canal.id,
+                mensagem=mensagem,
+                recebido_em=evento.recebido_em,
+                atrasado=evento.atrasado,
+            )
         return duracao
 
-    def _gravar(
-        self,
-        tx: Connection,
-        chave: ChaveDaConta,
-        evento: EventoAdmitido,
-        mensagem: MensagemRecebida,
-        span: SpanSeguro,
-    ) -> None:
-        conta = conta_da_transacao(tx)
-        rota = evento.rota
-        ident = novo_id()
-        span.definir_atributos({"fizzit.tenant": conta, "fizzit.envelope_id": str(ident)})
+
+def gravar_envelope(
+    tx: Connection,
+    chave: ChaveDaConta,
+    *,
+    namespace: str,
+    id_evento: str,
+    indice: str,
+    canal_id: str,
+    mensagem: MensagemRecebida,
+    recebido_em: datetime,
+    atrasado: bool,
+    dispensado: bool = False,
+) -> None:
+    """Grava o envelope de um evento já deduplicado, na transação recebida; o mesmo para o que veio
+    por webhook e o que veio por leitura (ADR-110).
+
+    `indice` é o índice cego do evento na versão de escrita. `dispensado`: um humano já respondeu;
+    o envelope entra fora da fila, só como histórico, e a mídia dele não é capturada. Quem chama já
+    conferiu a conta da transação e a chave."""
+    conta = conta_da_transacao(tx)
+    ident = novo_id()
+    with iniciar_span(
+        "entrada.envelope",
+        {
+            "fizzit.modulo": "entrada",
+            "fizzit.etapa": "entrada",
+            "fizzit.tenant": conta,
+            "fizzit.envelope_id": str(ident),
+        },
+        raiz=True,
+    ):
         texto = None if mensagem.texto is None else redigir_cartoes(mensagem.texto)
         linha = repositorio.EnvelopeCifrado(
             ident=ident,
-            namespace=rota.origem.namespace,
-            id_evento=cifrar_id(chave, evento.id_evento, tabela=_TABELA, linha=ident),
-            id_evento_indice=indices(
-                chave, rota.origem.namespace, evento.id_evento, self._versoes
-            ).escrita,
-            canal_id=rota.canal.id,
+            namespace=namespace,
+            id_evento=cifrar_id(chave, id_evento, tabela=_TABELA, linha=ident),
+            id_evento_indice=indice,
+            canal_id=canal_id,
             conversa=mensagem.conversa,
             remetente=cifrar(
                 chave, mensagem.remetente.encode(), associado=_associado(ident, "remetente")
@@ -206,13 +229,21 @@ class Envelopes:
                 else cifrar(chave, texto.encode(), associado=_associado(ident, "texto"))
             ),
             midias=mensagem.midias,
-            recebido_em=evento.recebido_em,
-            atrasado=evento.atrasado,
+            recebido_em=recebido_em,
+            atrasado=atrasado,
             # O contexto vem do span do próprio servidor, nunca de cabeçalho nem do corpo.
             traceparent=contexto_atual(),
+            contato=(
+                None
+                if mensagem.contato is None
+                else cifrar(
+                    chave, mensagem.contato.encode(), associado=_associado(ident, "contato")
+                )
+            ),
+            dispensado=dispensado,
         )
-        if not repositorio.inserir(tx, conta, linha):
-            return  # o evento já tinha envelope: nada de novo, nem captura
+        if not repositorio.inserir(tx, conta, linha) or dispensado:
+            return  # o evento já tinha envelope, ou não vai a turno: nenhuma captura
         for posicao, midia in enumerate(mensagem.midias):
             repositorio.inserir_captura(tx, conta, novo_id(), ident, posicao, midia)
 
@@ -224,6 +255,7 @@ def _traceparent(valor: object) -> str | None:
 def _envelope(chave: ChaveDaConta, conta: str, linha: Any) -> Envelope:
     ident = uuid.UUID(str(linha["id"]))
     texto_cifrado = linha["texto_cifrado"]
+    contato_cifrado = linha["contato_cifrado"]
     return Envelope(
         id=ident,
         conversa=RefConversa(
@@ -247,6 +279,13 @@ def _envelope(chave: ChaveDaConta, conta: str, linha: Any) -> Envelope:
         recebido_em=linha["recebido_em"],
         atrasado=bool(linha["atrasado"]),
         traceparent=_traceparent(linha["traceparent"]),
+        contato=(
+            None
+            if contato_cifrado is None
+            else decifrar(
+                chave, bytes(contato_cifrado), associado=_associado(ident, "contato")
+            ).decode()
+        ),
     )
 
 

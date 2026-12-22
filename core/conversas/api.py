@@ -2,8 +2,6 @@
 
 Outros módulos do core importam só daqui, e só se estiverem numa camada acima (ADR-78).
 
-- O saneador de texto livre (`sanear_texto`) mora em `core.base.api` desde a ADR-106; quem precisa
-  dele importa de lá.
 - Worker do turno (C0.6): `Turnos(chaves=..., relogio=..., limites=LimitesDoTurno(...))` com
   `reivindicar(tx)` (etapa 1, transação curta) e `concluir(tx, reivindicacao)` (etapa 3, revalida
   geração e prazo); `listar_turnos(tx, conversa_id)`. Uma conversa por vez, em ordem; nesta tarefa

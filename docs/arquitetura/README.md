@@ -130,6 +130,10 @@ flowchart TB
   conta permite (ADR-06, ADR-85).
   Regras de código do core para a observabilidade (detalhe movido de `core/AGENTS.md`; teste
   em `core/observabilidade/tests/`):
+  - Texto livre não sai do código para log, trace nem mensagem de erro: registra-se o id (ADR-112).
+    A trava é `tests/test_trava_de_log.py`, que lê a árvore do código de produção e reprova log,
+    `print`, traceback e o conteúdo de exceção; o que ela não vê está no docstring dela. Não há
+    saneador de texto livre.
   - Instrumente só por `core.observabilidade.api.iniciar_span(nome, atributos)`, que entrega um
     `SpanSeguro` (só `definir_atributo`, `definir_atributos` e `esta_gravando`); nunca o `Span` cru
     do OpenTelemetry, `record_exception`, `add_event` nem `update_name`. Nome do span em
@@ -200,7 +204,7 @@ sequenceDiagram
 Sem conta conhecida ou com rota vencida, o envelope vai para a quarentena, no schema `core` sob a
 pseudo-conta reservada `quarentena-<celula>`, cifrado e com prazo curto (ADR-57, ADR-71, ADR-97). Se o
 modelo falhar, estiver lento ou o teto de gasto acabar, o turno segue por botões e listas (ADR-04).
-No Chatwoot, o webhook só avisa (ADR-110; ainda por construir: C0.20, C0.21 e X0.7): o Fizzit lê a conversa
+No Chatwoot, o webhook só avisa (ADR-110; ainda por construir: C0.21 e X0.7): o Fizzit lê a conversa
 pela API, e a mensagem lida é que vira envelope. Uma varredura por minuto cobre aviso perdido, e a
 lista de conversas sem resposta do Chatwoot recupera e alerta o que escapou. Antes de enviar, o
 conector confere se a conversa mudou; se mudou, nada sai e o core decide de novo.
@@ -314,6 +318,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 - conectores independentes entre si
 - packs independentes entre si
 - kit de contrato só é importado pelos testes
+- fakes de contracts só são importados pelos testes
 - código de aplicação não importa suítes de teste
 - aprendizado só importa contracts
 - cli monta pelo bootstrap, sem importar conectores, packs ou aprendizado direto
@@ -330,7 +335,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | 4 | `core/pagamentos/` | Cobrança, estorno e reconciliação com o provedor de pagamento. |
 | 5 | `core/catalogo/` | Catálogo e dado operacional de venda: itens, preço, esgotado e validação de carga. |
 | 5 | `core/conhecimento/` | Base de conhecimento para dúvidas abertas: políticas e perguntas frequentes. Nunca responde preço nem disponibilidade. |
-| 5 | `core/entrada/` | Webhooks de canal e de provedor: autenticação, limites, deduplicação, roteamento e quarentena. |
+| 5 | `core/entrada/` | Webhook e leitura de canal: autenticação, limites, deduplicação, roteamento e quarentena. |
 | 5 | `core/envio/` | Controle bot/humano e sua versão, admissão de envio, status de entrega, templates e canal da equipe. |
 | 6 | `core/midia/` | Captura, cifra por conta e referência de mídia, com prazo e alternativa. |
 | 6 | `core/contatos/` | Contato com uma identidade por canal, consentimento e opt-in de marketing. |
@@ -416,7 +421,7 @@ corrigido antes de a situação ser considerada liberada.
 | --- | --- | --- |
 | Licença | ADR-30 proposta | Tornar o repositório público |
 | Hospedagem do Langfuse | Adiada e desligada (ADR-94); decidir com custo, região e retenção antes de enviar conteúdo (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
-| Saneador de texto livre e cassete HTTP | ADR-112 aceita: remover os dois e travar log com texto livre | C0.22 e X0.8; não corrigir mais casos deles |
+| Cassete HTTP | ADR-112 aceita: remover; teste de conector usa resposta sintética escrita à mão | X0.8; não corrigir mais casos dele |
 | Catálogo de tools do agente | Regras fixadas na ADR-86; quais tools existem e o formato de cada uma ficam para a F1a | Agente do copiloto (F1a) |
 
 ## 8. Como manter este guia

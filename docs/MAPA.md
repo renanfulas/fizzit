@@ -40,7 +40,8 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
   entrada durável, worker por conversa e controle bot/humano (C0.6, com a ADR-100), observabilidade
-  mínima com OpenTelemetry (C0.7a) e a fatia do projeto base, divisor de texto e saneamento (C0.1b).
+  mínima com OpenTelemetry (C0.7a), o divisor de texto trazido do projeto base (C0.1b) e a trava que
+  impede texto livre em log, trace e erro (C0.22; o saneador de texto saiu pela ADR-112).
 - Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato com cassete HTTP
   (X0.3, X0.3a, X0.3b, X0.3c e X0.3d, PRs #128 e #168), levantamento de canais (X0.5),
   follow-up de segurança para repr de cabeçalhos Digest (X0.3g, #179) e transporte Chatwoot
@@ -51,8 +52,8 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 (C0.9) depende do conector do Chatwoot (X0.4). As ondas 1 e 2 estão fechadas (R3 concluída em
 2026-12-15, depois da correção do scanner no #74 e da revalidação Codex da X0.3b), então o caminho
 crítico agora é o plano da ADR-110, depois a C0.9 e os evals de integridade (E3).
-Pela ADR-110, a entrada do Chatwoot passa a ser por aviso e leitura. O contrato está publicado (C0.19);
-faltam X0.7, C0.20 e C0.21, na ordem de [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
+Pela ADR-110, a entrada do Chatwoot passa a ser por aviso e leitura. O contrato (C0.19) e a leitura no
+core (C0.20) estão prontos; faltam X0.7 e C0.21, na ordem de [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
 O mesmo plano diz o que cada gate técnico (#46, #69, #70, #88 e #94) ainda bloqueia (detalhe na
 seção "Antes de ligar a entrada no `bootstrap/`" de
 [`../core/entrada/README.md`](../core/entrada/README.md)). Os ensaios com a Meta, a X0.6 e
@@ -92,8 +93,8 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 43 | `AGENTS.md` |
-| `core/` | claude | 143 | `AGENTS.md` |
+| `contracts/` | claude | 42 | `AGENTS.md` |
+| `core/` | claude | 141 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 8 | — |
 | `cli/` | claude | 1 | — |
@@ -151,6 +152,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612121000_claude_entrada_resumo_com_chave.sql`
 - `migrations/core/202612131000_claude_autorizacao.sql`
 - `migrations/core/202612131000_claude_observabilidade_traceparent.sql`
+- `migrations/core/202612221000_claude_entrada_leitura.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões

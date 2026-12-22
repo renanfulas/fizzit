@@ -128,12 +128,22 @@ class MotivoDoAlertaDuravel(StrEnum):
     `interpretacao`: item de quarentena gravado na conta (cliente sem resposta, critério 6).
     `descarte`: item da quarentena da conta apagado no vencimento, sem conteúdo.
     `colisao`: o mesmo evento chegou de novo com outro conteúdo e o item guardado na quarentena da
-    conta é o de referência; o corpo novo **não** é gravado (issue #88, B4).
+    conta é o de referência; o corpo novo **não** é gravado (issue #88, B4). Na leitura, a
+    referência é a conversa.
+
+    Da entrada por leitura (ADR-110), com referência à conversa ou, em `varredura_parada`, ao canal:
+
+    `varredura_parada`: nenhuma varredura completa dentro do prazo; mensagem nova pode não entrar.
+    `leitura_falhou`: a conversa não se deixa ler, ou não foi lida até onde precisava.
+    `espera_vencida`: cliente sem resposta há mais que o prazo, mesmo que nada dele tenha entrado.
     """
 
     INTERPRETACAO = "interpretacao"
     DESCARTE = "descarte"
     COLISAO = "colisao"
+    VARREDURA_PARADA = "varredura_parada"
+    LEITURA_FALHOU = "leitura_falhou"
+    ESPERA_VENCIDA = "espera_vencida"
 
 
 MOTIVOS_DE_CELULA: frozenset[str] = frozenset(

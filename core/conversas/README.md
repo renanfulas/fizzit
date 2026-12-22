@@ -3,14 +3,6 @@
 Camada 1 do core (ADR-78): worker do turno, histórico, handoff e aguardando humano. Regras gerais em
 [`core/AGENTS.md`](../AGENTS.md).
 
-## Saneador de texto livre (mudou de lugar na ADR-106)
-
-`sanear_texto` não mora mais aqui: a ADR-106 o pôs em `core/base` (função pura, camada 12), para
-`conversas`, `kernel`, `efeitos` e `observabilidade` o importarem de `core.base.api`. O código, as
-regras, os limites e os testes estão em [`core/base/README.md`](../base/README.md), seção "Saneador
-de texto livre". `conversas` ainda não o chama em produção: quem ligar o saneador ao texto do
-cliente que vai a log, trace ou exibição importa de `core.base.api` e cita os limites de lá.
-
 ## Worker do turno (C0.6; ADR-02, ADR-82, ADR-89)
 
 `Turnos(chaves=..., relogio=..., limites=LimitesDoTurno(reivindicacao, lote, varredura=100,
