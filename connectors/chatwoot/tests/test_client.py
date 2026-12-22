@@ -1,0 +1,325 @@
+"""Testes sintéticos de transporte Chatwoot fail-closed."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import socket
+import time
+import urllib.error
+import urllib.request
+from email.message import Message
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+from threading import enumerate as threads_ativos
+from typing import Any
+
+import pytest
+
+from connectors.chatwoot.client import MAX_RESPOSTA_BYTES, ChatwootClient, ErroChatwoot
+
+
+class Response:
+    def __init__(self, status: int, body: bytes) -> None:
+        self.status = status
+        self.body = body
+        self.closed = False
+        self.read_calls = 0
+
+    def read(self) -> bytes:
+        self.read_calls += 1
+        return self.body
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_cliente_exige_https_fora_de_loopback() -> None:
+    with pytest.raises(ValueError):
+        ChatwootClient("http://chatwoot.example", "1", "segredo")
+    with pytest.raises(ValueError):
+        ChatwootClient("http://localhost:3000", "1", "token")
+    ChatwootClient("http://127.0.0.1:3000", "1", "token")
+    ChatwootClient("http://[::1]:3000", "1", "token")
+    ChatwootClient("https://chatwoot.example", "1", "token")
+
+
+@pytest.mark.parametrize("timeout", [0.0, -1.0, float("inf"), float("nan")])
+def test_cliente_exige_prazo_total_finito_e_positivo(timeout: float) -> None:
+    with pytest.raises(ValueError):
+        ChatwootClient("https://chatwoot.example", "1", "token", timeout=timeout)
+
+
+def test_resposta_malformada_e_fechada_sem_devolver_corpo() -> None:
+    response = Response(200, b"not-json")
+    client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=lambda *_: response)
+    with pytest.raises(ErroChatwoot):
+        client._request("GET", "/x")
+    assert response.closed
+
+
+def test_payload_nao_objeto_e_fechado_fail_closed() -> None:
+    response = Response(200, json.dumps([{"id": 1}]).encode())
+    client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=lambda *_: response)
+    with pytest.raises(ErroChatwoot):
+        client._request("GET", "/x")
+
+
+def test_resposta_maior_que_limite_e_fechada_sem_parsear_corpo() -> None:
+    response = Response(200, b"{" + b" " * MAX_RESPOSTA_BYTES)
+    client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=lambda *_: response)
+    with pytest.raises(ErroChatwoot):
+        client._request("POST", "/x")
+    assert response.closed
+
+
+def test_resposta_de_erro_nao_le_corpo() -> None:
+    response = Response(503, b"x" * (MAX_RESPOSTA_BYTES + 1))
+    client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=lambda *_: response)
+    with pytest.raises(ErroChatwoot):
+        client._request("GET", "/x")
+    assert response.closed
+    assert response.read_calls == 0
+
+
+def test_resposta_objeto_e_fechada() -> None:
+    response = Response(200, b'{"id":1}')
+    client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=lambda *_: response)
+    assert client._request("GET", "/x") == {"id": 1}
+    assert response.closed
+
+
+def test_http_error_fecha_resposta_e_nao_vaza_corpo() -> None:
+    class CloseableHTTPError(urllib.error.HTTPError):
+        closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+    error = CloseableHTTPError("https://chatwoot.example/x", 503, "secret body", Message(), None)
+
+    def abrir(request: urllib.request.Request, timeout: float) -> Response:
+        raise error
+
+    client = ChatwootClient("https://chatwoot.example", "1", "token", abrir=abrir)
+    with pytest.raises(ErroChatwoot) as captured:
+        client._request("GET", "/x")
+    assert error.closed
+    assert "secret body" not in str(captured.value)
+
+
+def test_paginacao_usa_id_inteiro_no_parametro_before() -> None:
+    response = Response(200, b'{"payload":[]}')
+    captured: list[urllib.request.Request] = []
+
+    def abrir(request: urllib.request.Request, timeout: float) -> Response:
+        captured.append(request)
+        return response
+
+    client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=abrir)
+    client.listar_mensagens("4217", before=17)
+    assert captured[0].full_url.endswith("/messages?before=17")
+
+
+@pytest.mark.parametrize("cursor", [0, -1, True, "17"])
+def test_cursor_before_invalido_e_recusado(cursor: object) -> None:
+    client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=lambda *_: Response(200, b"{}"))
+    with pytest.raises(ValueError):
+        client.listar_mensagens("4217", before=cursor)  # type: ignore[arg-type]
+
+
+def test_dns_localhost_nao_usa_executor_nem_proxy_de_ambiente(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Local(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    servidor = ThreadingHTTPServer(("127.0.0.1", 0), Local)
+    thread = Thread(target=servidor.serve_forever, daemon=True)
+    thread.start()
+
+    def resolver_sincrono(*args: object, **kwargs: object) -> None:
+        raise AssertionError("getaddrinfo síncrono não deve ser usado")
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolver_sincrono)
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+    try:
+        client = ChatwootClient(f"http://127.0.0.1:{servidor.server_port}", "1", "token")
+        assert client._request("GET", "/local") == {}
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+        thread.join(timeout=2)
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_redirect_http_nunca_e_seguido(status: int, method: str) -> None:
+    recebido: list[tuple[str, str | None]] = []
+
+    class Destino(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            recebido.append(("GET", self.headers.get("api_access_token")))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def do_POST(self) -> None:
+            recebido.append(("POST", self.headers.get("api_access_token")))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    class Origem(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self._redirect()
+
+        def do_POST(self) -> None:
+            self._redirect()
+
+        def _redirect(self) -> None:
+            self.send_response(status)
+            self.send_header("Location", destino_url)
+            self.end_headers()
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    destino = ThreadingHTTPServer(("127.0.0.1", 0), Destino)
+    destino_url = f"http://127.0.0.1:{destino.server_port}/exfiltra"
+    origem = ThreadingHTTPServer(("127.0.0.1", 0), Origem)
+    threads = [Thread(target=srv.serve_forever, daemon=True) for srv in (destino, origem)]
+    for thread in threads:
+        thread.start()
+    try:
+        client = ChatwootClient(f"http://127.0.0.1:{origem.server_port}", "1", "token-secreto")
+        with pytest.raises(ErroChatwoot) as error:
+            client._request(method, "/redirect", {"content": "x"} if method == "POST" else None)
+        assert error.value.status == status
+        assert recebido == []
+    finally:
+        for srv in (origem, destino):
+            srv.shutdown()
+            srv.server_close()
+        for thread in threads:
+            thread.join(timeout=2)
+
+
+@pytest.mark.relogio
+def test_prazo_total_soma_espera_de_cabecalho_e_leitura_do_corpo() -> None:
+    class RespostaLenta(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            time.sleep(0.22)
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            try:
+                self.wfile.write(b"{")
+                self.wfile.flush()
+                time.sleep(0.22)
+                self.wfile.write(b"}")
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    servidor = ThreadingHTTPServer(("127.0.0.1", 0), RespostaLenta)
+    thread = Thread(target=servidor.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = ChatwootClient(
+            f"http://127.0.0.1:{servidor.server_port}", "1", "token", timeout=0.3
+        )
+        inicio = time.monotonic()
+        with pytest.raises(ErroChatwoot) as erro:
+            client._request("GET", "/lenta")
+        assert erro.value.status is None
+        assert time.monotonic() - inicio < 0.9
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+        thread.join(timeout=2)
+
+
+@pytest.mark.relogio
+def test_corpo_em_gotejamento_vence_prazo_total_mesmo_com_bytes_frequentes() -> None:
+    recebidos: list[bytes] = []
+
+    class Gotejamento(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            recebido = self.rfile.read(int(self.headers["Content-Length"]))
+            recebidos.append(recebido)
+            self.send_response(200)
+            self.send_header("Content-Length", "4")
+            self.end_headers()
+            try:
+                for byte in (b"{", b" ", b" ", b"}"):
+                    self.wfile.write(byte)
+                    self.wfile.flush()
+                    time.sleep(0.15)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    servidor = ThreadingHTTPServer(("127.0.0.1", 0), Gotejamento)
+    thread = Thread(target=servidor.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = ChatwootClient(
+            f"http://127.0.0.1:{servidor.server_port}", "1", "token", timeout=0.32
+        )
+
+        async def chamar_de_loop_ativo() -> None:
+            inicio = time.monotonic()
+            with pytest.raises(ErroChatwoot) as erro:
+                client._request("POST", "/gotejamento", {"content": "x"})
+            assert erro.value.status is None
+            assert time.monotonic() - inicio < 0.9
+            assert not any(t.name == "chatwoot-http" and t.is_alive() for t in threads_ativos())
+
+        asyncio.run(chamar_de_loop_ativo())
+        assert recebidos == [b'{"content":"x"}']
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+        thread.join(timeout=2)
+
+
+def test_resposta_http_grande_falha_fechado_durante_leitura() -> None:
+    class RespostaGrande(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Length", str(MAX_RESPOSTA_BYTES + 1))
+            self.end_headers()
+            self.wfile.write(b"{" + b" " * MAX_RESPOSTA_BYTES)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    servidor = ThreadingHTTPServer(("127.0.0.1", 0), RespostaGrande)
+    thread = Thread(target=servidor.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = ChatwootClient(
+            f"http://127.0.0.1:{servidor.server_port}", "1", "token", timeout=2.0
+        )
+        with pytest.raises(ErroChatwoot):
+            client.obter_conversa("1")
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+        thread.join(timeout=2)

@@ -25,6 +25,9 @@ dependencies = [
   "opentelemetry-api>=1.40,<2",
   "opentelemetry-sdk>=1.40,<2",
   "opentelemetry-exporter-otlp-proto-http>=1.40,<2",
+  "aiohttp>=3.12,<4",
+  "aiodns>=4.0.4,<5",
+  "pycares>=5.2.1,<6",
 ]
 
 [project.optional-dependencies]

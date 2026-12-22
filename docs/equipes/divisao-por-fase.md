@@ -194,14 +194,14 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   conforme a política vigente da ADR-95; preserva apenas escalares `str`, `int` sem `bool` ou `None`
   nos campos de replay; rejeita fixtures contaminadas; e falha fechado nos limites de tamanho e
   profundidade. O PR #105 corrigiu os dois P1 do scanner M7 (#74), e a Codex revalidou X0.3b na `main`; a issue #25 foi fechada. O PR #111 registrou R3 em `estado-tarefas.yaml`. #46, #88 e #94 são gates/follow-ups operacionais da entrada C0.6, separados do aceite do cassete; a migração de `id_evento` da #54 foi concluída.
-- **X0.3d (#157) preparada, mas bloqueada:** o PR #153 integrou o caso compartilhado de reenvio
-  seguro e a implementação está no PR #168 draft. A issue #157 exige que X0.3c seja registrada
-  como concluída no estado canônico após o PR #155; `contexto.py --situacao X0.3d` agora retorna
-  BLOQUEADA por esse status ausente. Não integrar #168 até o registro liberar o cartão. A issue
-  #121 permanece aberta até os gates do contrato e do kit.
-- **X0.4 decidida; execução bloqueada por contrato:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; o PR #40 já alinhou a seção 7 em `main`. R3 foi concluída pelo PR #111, então o semáforo libera X0.4. A execução está parada pelo pedido de contrato #112: o `ChannelTransport` não oferece registro durável para detectar reutilização da mesma chave com outro envio após reinício; o Chatwoot não deduplica `source_id`. A ausência imediata em GET não autoriza reenvio. O conector só retoma quando o contrato prover a garantia exigida pelo cartão.
+- **X0.3d (#157) integrada:** o PR #153 integrou o caso compartilhado de reenvio seguro e o
+  PR #168 integrou a implementação, depois que o PR #155 registrou a X0.3c como concluída. A
+  issue #121 permanece aberta até os gates do contrato e do kit.
+- **X0.4 entregue no PR #146:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; R3 foi concluída pelo PR #111. A ADR-108 do PR #139 fornece `Envio.conversa` e a referência para reconciliação; o PR #145 alinhou o fake comum e a suíte completa do canal passou sem filtros. Permanecem os gates de sandbox P0.2 e o limite do atraso assíncrono do provedor. A documentação pública do Chatwoot não publica um prazo máximo; no código v4.17.1, o POST agenda `SendReplyJob`, e a espera de 2 s para anexos não é um teto. Até medição autorizada na versão implantada, ausência do marcador segue `indeterminado` e não permite reenvio.
 
 #### Passagem Codex para fechar a F0 · 2026-12-11
+
+> Registro histórico anterior à ADR-108 e à implementação parcial da #141. O status vigente da X0.4 está na seção de gates atuais acima.
 
 - **X0.3 original:** conclusão canônica registrada com o PR #7 e o teste do contrato de canal.
   O incremento atual integra ao executor Codex a suíte de `InterpretadorDeEvento` publicada pelo
@@ -255,8 +255,12 @@ ela depende da X0.4 (conector do Chatwoot, equipe Codex), da P0.2 e dos gates ab
   entregues; RPO, RTO e ensaio de PITR esperam a instância gerenciada da ADR-101); C0.15 espera P0.2 e a aprovação de Tech Provider; E3 espera C0.9.
 - **Contrato do #125 (X0.4) decidido na ADR-108:** a reconciliação do Chatwoot lê pela conversa do
   envio (`conversa` opcional em `Envio` e `ConsultaDeReconciliacao`, `ConversaNoCanal`), sem busca
-  global; sem a conversa a leitura é `indeterminado`. A X0.4 segue liberada e passa a usar esse
-  contrato; o `bootstrap/` (C0.9) fornece a conversa do turno ao envio e à consulta.
+  global; sem a conversa a leitura é `indeterminado`. O PR #139 integrou o contrato em `e345088`;
+  a X0.4 segue liberada e a implementação parcial está na branch local da issue #141. O fake comum
+  ainda não propaga `Envio.conversa`; a equipe Claude acompanha isso na #144. A outbox tem teste
+  PostgreSQL de serialização por destinatário (ADR-79). A prova em sandbox do marcador depende da
+  P0.2. A R5 e a validação N4 continuam na issue #143.
+  O `bootstrap/` (C0.9) fornecerá a conversa do turno ao envio e à consulta.
 - **Pendências de contrato e produto:** finalidade `ID_EVENTO` em `contracts.privacidade`, downloader de
   mídia, aguardando humano (ADR-66) e o aval de quem orienta para 100 ms e 256 KiB do contrato do
   interpretador.
