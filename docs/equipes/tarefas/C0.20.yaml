@@ -21,9 +21,11 @@ aceite:
   - Mensagem que fica visível depois de outra mais nova também é lida
   - Queda no meio da varredura não avança a marca, e a rodada seguinte lê tudo de novo
   - Falha de leitura não avança a marca e, passado o prazo, gera alerta de varredura parada
+  - Conversa que sempre falha ao ser lida gera alerta e não impede a leitura das outras
   - Conversa sem resposta há mais tempo que o prazo gera alerta, mesmo que nunca tenha entrado envelope dela
   - A primeira varredura parte de um ponto gravado e não responde ao histórico
   - A hora do envelope é a hora em que o cliente escreveu
+  - Grava o `contato` da mensagem cifrado e o entrega a quem responde
   - Reler a mesma mensagem com outros campos do provedor alterados não gera alerta de colisão
   - Duas contas não veem marca, conversa nem mensagem uma da outra
 comandos:
