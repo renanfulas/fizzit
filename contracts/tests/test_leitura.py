@@ -7,6 +7,8 @@ from pydantic import ValidationError
 
 from contracts.classificacao import ClasseDeDado, classe_do_campo
 from contracts.examples import leitura as exemplos
+from contracts.fakes.interpretacao import InterpretadorFalso, corpo_ficticio
+from contracts.fakes.rotas import origem_ficticia
 from contracts.interpretacao import MensagemInvalida, MensagemRecebida
 from contracts.leitura import (
     ConversaLida,
@@ -21,6 +23,9 @@ def test_exemplos_validam() -> None:
     pagina = PaginaDeMensagens.model_validate(exemplos.PAGINA_DE_MENSAGENS)
     assert pagina.itens[0].recebida is not None
     assert pagina.itens[0].recebida.contato == "contato-ficticio-0001"
+    sem_conteudo = MensagemLida.model_validate(exemplos.MENSAGEM_SEM_CONTEUDO).recebida
+    assert sem_conteudo is not None
+    assert (sem_conteudo.texto, sem_conteudo.midias) == (None, ())
     itens = [exemplos.CONVERSA_EM_ESPERA, exemplos.CONVERSA_RESPONDIDA]
     conversas = PaginaDeConversas.model_validate({"itens": itens})
     assert PaginaDeConversas.model_validate_json(conversas.model_dump_json()) == conversas
@@ -64,6 +69,13 @@ def test_mensagem_sem_contato_serializa_como_antes() -> None:
         mensagem = MensagemRecebida.model_validate(dados)
         assert mensagem.model_dump() == dados
         assert MensagemRecebida.model_validate_json(mensagem.model_dump_json()) == mensagem
+
+
+def test_interpretador_falso_le_o_contato() -> None:
+    falso = InterpretadorFalso()
+    for contato in ("contato-ficticio-0001", None):
+        mensagem = falso.interpretar(origem_ficticia(), corpo_ficticio(contato=contato))
+        assert mensagem is not None and mensagem.contato == contato
 
 
 def test_contato_invalido_diz_so_o_nome_do_campo() -> None:

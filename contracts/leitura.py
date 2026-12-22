@@ -17,8 +17,14 @@ Regras do v1:
 - **Fim da listagem.** A última página é a que tem ``proxima`` igual a ``None``; página vazia com
   ``proxima`` não é o fim. O cursor é opaco, vale só para a mesma consulta no mesmo canal e não vai
   a log.
-- **Log.** ``repr`` e ``str`` dos modelos não mostram id de mensagem, cursor nem conteúdo, e nenhum
-  erro os repete.
+- **Ordem.** "Mais nova" é a ordem em que o provedor registrou a mensagem, nunca ``escrita_em``: a
+  resposta dada pelo aplicativo do celular pode chegar ao provedor minutos depois de escrita.
+- **Log.** ``repr`` e ``str`` dos modelos e do ``ValidationError`` não mostram id de mensagem,
+  cursor nem conteúdo, mas ``errors()`` e ``json()`` do ``ValidationError`` repetem o valor
+  recebido. Do erro, quem consome loga só o tipo e o ``codigo``.
+- **Erro sem cadeia.** O leitor levanta ``FalhaDeLeitura`` fora do ``except``, sem ``__cause__`` nem
+  ``__context__``: a exceção original (de JSON, de Pydantic, da biblioteca HTTP) guarda o corpo.
+  ``raise ... from None`` não basta. Nenhuma outra exceção escapa, nem ``MensagemInvalida``.
 """
 
 from __future__ import annotations
@@ -77,6 +83,7 @@ class MensagemLida(ModeloImutavel):
     - ``id``: id da mensagem no provedor da leitura. Estável entre leituras: é por ele que se
       reconhece a mensagem já lida, e é ele que vai em ``Envio.ultima_vista``. Dado pessoal
       (ADR-98); pode ser diferente de ``recebida.id_mensagem``, que é o id no canal de origem.
+      Mensagem de cliente para a qual o provedor não tem esse id usa este nos dois campos.
     - ``escrita_em``: quando a mensagem foi escrita, com fuso; nunca a hora da leitura.
     - ``recebida``: o conteúdo, presente se e só se o autor é ``cliente``, com ``conversa`` igual à
       conversa lida. Mensagem do cliente que não tem texto nem mídia que o contrato represente
@@ -114,6 +121,7 @@ class ConversaLida(ModeloImutavel):
     - ``alterada_em``: última alteração, pelo relógio do provedor. Toda mensagem nova de cliente a
       altera; outras mudanças também podem.
     - ``esperando_desde``: desde quando o cliente espera resposta; ``None`` se ninguém espera.
+      Resposta de humano ou do bot encerra a espera; mensagem automática, não.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
@@ -138,9 +146,10 @@ class PaginaDeConversas(ModeloImutavel):
 class LeitorDeConversas(Protocol):
     """Porta de leitura de um canal configurado. Versão: v1.
 
-    Só consulta (ADR-88) e síncrona; quem chama não tem transação de banco aberta (ADR-89). Só vê
-    conversas do próprio canal, com a credencial da conta dele. Cada chamada lê uma página e
-    termina dentro de um tempo-limite total configurado; vencido, ``FalhaDeLeitura``.
+    Só consulta (ADR-88) e síncrona; quem chama não tem transação de banco aberta (ADR-89). Usa a
+    credencial da conta do canal, e só devolve conversa deste canal: a credencial pode ver outras
+    caixas do provedor, e o leitor as deixa de fora das listagens e recusa lê-las. Cada chamada lê
+    uma página e termina dentro de um tempo-limite total configurado; vencido, ``FalhaDeLeitura``.
     """
 
     def listar_alteradas(self, desde: datetime, cursor: str | None = None) -> PaginaDeConversas:
@@ -153,8 +162,12 @@ class LeitorDeConversas(Protocol):
         A que muda no meio vai para o topo, já lido, e pode faltar no resto: ela aparece na
         listagem seguinte, desde que o próximo ``desde`` não passe do maior ``alterada_em`` da
         **primeira** página desta. Por isso a marca de quem varre sai desse valor, nunca do
-        relógio de quem lê. Em ordem crescente, a mudança puxaria as outras para trás e uma
-        conversa parada seria pulada.
+        relógio de quem lê, e com folga de alguns minutos para trás: a alteração pode ficar
+        visível com hora anterior à marca, e a deduplicação absorve a repetição. Em ordem
+        crescente, a mudança puxaria as outras para trás e uma conversa parada seria pulada.
+
+        Limite: conversa que sai da lista durante a leitura (apagada, por exemplo) pode deslocar
+        outra para a página já lida. Quem recupera essa outra é ``listar_em_espera``.
 
         Levanta ``FalhaDeLeitura``.
         """
@@ -174,7 +187,8 @@ class LeitorDeConversas(Protocol):
     def ler_mensagens(
         self, conversa: ConversaNoCanal, cursor: str | None = None
     ) -> PaginaDeMensagens:
-        """Mensagens da conversa, da mais nova para a mais antiga.
+        """Mensagens da conversa, da mais nova para a mais antiga, na ordem em que o provedor as
+        registrou (não a de ``escrita_em``).
 
         Contínua entre páginas: nenhuma mensagem é pulada, mesmo que chegue outra durante a
         leitura. Mensagem pode ficar visível depois de outra mais nova; por isso quem lê relê a
@@ -184,6 +198,7 @@ class LeitorDeConversas(Protocol):
         Levanta:
         - ``CanalDivergente`` se a conversa é de outro canal ou conta, sem ler nada.
         - ``FalhaDeLeitura``, com ``CODIGO_CONVERSA_INEXISTENTE`` e ``definitiva=False`` se o
-          provedor diz que a conversa não existe (nunca página vazia).
+          provedor diz que a conversa não existe, ou se ela existe e a credencial a vê, mas é de
+          outra caixa do provedor. Nunca página vazia, nem o conteúdo da outra caixa.
         """
         ...

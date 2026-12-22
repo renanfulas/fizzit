@@ -32,7 +32,7 @@ PAGINA_DE_MENSAGENS: dict[str, Any] = {
 }
 
 # Caminho feliz: a resposta leva a última mensagem vista. Se cliente ou humano escrever antes do
-# envio, a resposta é recusada com "conversa-mudou" e nada sai.
+# envio, a resposta é recusada com "conversa_mudou" e nada sai.
 ENVIO_COM_ULTIMA_VISTA: dict[str, Any] = ENVIO_NA_CONVERSA | {
     "chave_idempotencia": "outbox-0006",
     "ultima_vista": MENSAGEM_DO_CLIENTE["id"],
@@ -56,6 +56,15 @@ MENSAGEM_AUTOMATICA: dict[str, Any] = {
     "id": "mensagem-0004",
     "autor": "automatica",
     "escrita_em": "2027-01-04T11:50:01+00:00",
+}
+
+# Borda: localização de um cliente cujo id no canal de origem o provedor não tem. O contrato não
+# representa o conteúdo, mas a mensagem não some; ``id_mensagem`` repete o id da leitura.
+MENSAGEM_SEM_CONTEUDO: dict[str, Any] = {
+    "id": "mensagem-0001",
+    "autor": "cliente",
+    "escrita_em": "2027-01-04T11:40:00+00:00",
+    "recebida": MENSAGEM_DO_CLIENTE["recebida"] | {"id_mensagem": "mensagem-0001", "texto": None},
 }
 
 # Borda: a leitura repetida traz a mesma mensagem com o mesmo id; quem lê a reconhece por ele.

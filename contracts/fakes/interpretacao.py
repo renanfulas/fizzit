@@ -79,8 +79,9 @@ def corpo_ficticio(
     id_mensagem: str = "wamid.ficticio-0001",
     texto: str | None = "Cliente Teste quer um pedido",
     midias: Sequence[str] = (),
+    contato: str | None = None,
 ) -> bytes:
-    """Corpo JSON do formato fictício que ``InterpretadorFalso`` lê.
+    """Corpo JSON do formato fictício que ``InterpretadorFalso`` lê; ``contato`` só se dado.
 
     ``evento`` ``"mensagem"`` é mensagem do cliente; ``"status"`` (aviso de entrega) não é.
     """
@@ -93,6 +94,8 @@ def corpo_ficticio(
             texto=texto,
             midias=list(midias),
         )
+        if contato is not None:
+            dados["contato"] = contato
     else:
         dados.update(conversa=conversa, id_mensagem=id_mensagem, status="entregue")
     return json.dumps(dados, ensure_ascii=False).encode("utf-8")
@@ -133,6 +136,7 @@ class InterpretadorFalso:
             id_mensagem=dados["id_mensagem"],
             texto=dados["texto"],
             midias=tuple(midias),
+            contato=dados.get("contato"),
         )
 
 
