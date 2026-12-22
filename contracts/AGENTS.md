@@ -23,11 +23,9 @@ mudanças; não edita.
 - Cartão é Luhn válido com comprimento da bandeira do prefixo (tabela IIN); `wa_id` brasileiro não
   é mais redigido. `redigir_cartoes` só vale para campo de texto livre; nunca para id, telefone,
   `wa_id` ou campo estruturado de payload.
-- Também é cartão o número colado ao CVV ou à validade (ADR-103) e a forma impressa, 4-4-4-4,
-  4-6-5 ou 4-6-4 com o mesmo separador repetido de até seis caracteres, vírgula inclusive
-  (ADR-111). Lista de quatro ou mais números de 4 dígitos (preços, pedidos) em texto livre pode sair
-  redigida: quem precisa dela lê o campo estruturado. Os limites aceitos estão no docstring do módulo
-  e em `LIMITES_ACEITOS` dos testes; não abra issue para eles.
+- Também é cartão o número colado ao CVV ou à validade (ADR-103) e a forma impressa com separador
+  repetido (ADR-111): lista de quatro ou mais números de 4 dígitos pode sair redigida. Limites
+  aceitos, que não viram issue: docstring do módulo.
 - Motivo: telefone estrangeiro de 13 dígitos começando por 4, `50`, `56`-`59` ou 6 (Visa ou
   Maestro) e id numérico de 16 com prefixo de bandeira ainda passam cerca de 1 em 10 vezes, e
   redigir o payload inteiro perderia o `from` desse cliente sem alerta (critério 6 do `AGENTS.md`).
