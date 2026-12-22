@@ -167,7 +167,7 @@ parceiro ou pessoa:
 - Nada de segredo no código, no repo do tenant ou em log. Variável nova entra no `.env.example`.
 - Telefone, nome, endereço e dado de saúde nunca crus em log, evento de aprendizado ou trace.
 - Número de cartão (Luhn válido e comprimento da bandeira do prefixo pela tabela IIN
-  `FAIXAS_DE_BANDEIRA`, colado ou em grupos com até três separadores, sem vírgula nem dois-pontos)
+  `FAIXAS_DE_BANDEIRA`, colado, em grupos ou na forma impressa com separador repetido, ADR-111)
   nunca é gravado, logado nem enviado ao modelo: campo de texto livre passa por
   `contracts.privacidade.redigir_cartoes` antes de gravar; id, telefone, `wa_id` e campo
   estruturado de payload nunca passam (telefone estrangeiro e id numérico ainda podem ter forma de
