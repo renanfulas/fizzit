@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import warnings
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
@@ -31,7 +30,6 @@ from contracts.fakes.canal import (
 )
 from contracts.fakes.reconciliacao import (
     CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO,
-    CasoDeReenvioNaoExercitado,
     TransporteReconciliavelFalso,
     _casos_de_contrato,
     casos_de_contrato,
@@ -66,17 +64,17 @@ def _esgotar(impl: Any) -> None:
     impl.programar_falha(ResultadoDesconhecido("tempo esgotado"))
 
 
-def _casos() -> list[CasoDeContrato]:
+def _casos(esgotar: Callable[[Any], None] | None = _esgotar) -> list[CasoDeContrato]:
     return casos_de_contrato(
-        CONTATO, lambda: INSTANTE_PADRAO, _armar, provocar_tempo_esgotado=_esgotar
+        CONTATO,
+        lambda: INSTANTE_PADRAO,
+        provocar_falha_de_leitura=_armar,
+        provocar_tempo_esgotado=esgotar,
     )
 
 
-def _casos_sem_reenvio() -> list[CasoDeContrato]:
-    """A lista de antes do #121: sem o gancho, o caso de reenvio não roda."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", CasoDeReenvioNaoExercitado)
-        return casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, _armar)
+def _sem_o_caso_de_reenvio(casos: Iterable[CasoDeContrato]) -> list[CasoDeContrato]:
+    return [c for c in casos if c.nome != CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO]
 
 
 def _envio(impl: TransporteReconciliavelFalso, chave: str) -> Envio:
@@ -102,8 +100,9 @@ def test_fake_passa_nos_casos_de_contrato() -> None:
     verificar(lambda: TransporteReconciliavelFalso(leitura_confiavel=True), _casos())
 
 
-def test_fake_sem_leitura_confiavel_passa_na_lista_sem_reenvio() -> None:
-    verificar(TransporteReconciliavelFalso, _casos_sem_reenvio())
+def test_fake_sem_leitura_confiavel_passa_sem_o_gancho_de_tempo_esgotado() -> None:
+    """Quem nunca responde ``nao_efetivado`` nunca autoriza reenvio (como o Chatwoot)."""
+    verificar(TransporteReconciliavelFalso, _casos(esgotar=None))
 
 
 def test_casos_cobrem_as_regras_do_contrato() -> None:
@@ -117,10 +116,20 @@ def test_casos_cobrem_as_regras_do_contrato() -> None:
         "falha de leitura vira indeterminado",
         CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO,
     } == nomes
-    assert "falha de leitura vira indeterminado" not in {
-        c.nome for c in casos_de_contrato(provocar_tempo_esgotado=_esgotar)
-    }
-    assert CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO not in {c.nome for c in _casos_sem_reenvio()}
+    assert nomes - {c.nome for c in _casos(esgotar=None)} == {CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO}
+
+
+def test_sem_o_gancho_de_falha_de_leitura_nao_ha_lista() -> None:
+    """O gancho não tem valor padrão: o mypy cobra, e em execução a chamada falha com o nome."""
+    with pytest.raises(TypeError, match="provocar_falha_de_leitura"):
+        casos_de_contrato(provocar_tempo_esgotado=_esgotar)  # type: ignore[call-arg]
+
+
+def test_gancho_de_leitura_nulo_reprova_o_caso_em_vez_de_sumir_com_ele() -> None:
+    nulo: Any = None
+    casos = casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, provocar_falha_de_leitura=nulo)
+    with pytest.raises(TypeError):
+        verificar(TransporteReconciliavelFalso, casos)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -128,15 +137,40 @@ def test_casos_cobrem_as_regras_do_contrato() -> None:
 # ---------------------------------------------------------------------------------------------
 
 
-def test_sem_o_gancho_de_tempo_esgotado_avisa() -> None:
-    with pytest.warns(CasoDeReenvioNaoExercitado, match="provocar_tempo_esgotado"):
-        casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, _armar)
+@dataclass
+class _NegaSoComHistorico(TransporteReconciliavelFalso):
+    """Só responde ``nao_efetivado`` quando o provedor já mostra alguma mensagem."""
+
+    def _ler(self, consulta: ConsultaDeReconciliacao) -> ResultadoDaReconciliacao:
+        if not self.enviadas:
+            return ResultadoDaReconciliacao.indeterminado()
+        return super()._ler(consulta)
 
 
-def test_com_o_gancho_de_tempo_esgotado_nao_avisa() -> None:
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        _casos()
+@pytest.mark.parametrize(
+    "responde_nao_efetivado", [TransporteReconciliavelFalso, _NegaSoComHistorico]
+)
+def test_quem_responde_nao_efetivado_sem_o_gancho_reprova(
+    responde_nao_efetivado: type[TransporteReconciliavelFalso],
+) -> None:
+    with pytest.raises(AssertionError, match="passe provocar_tempo_esgotado"):
+        verificar(lambda: responde_nao_efetivado(leitura_confiavel=True), _casos(esgotar=None))
+    verificar(
+        lambda: responde_nao_efetivado(leitura_confiavel=True), _sem_o_caso_de_reenvio(_casos())
+    )
+
+
+@dataclass
+class _NegaNaLeitura(TransporteReconciliavelFalso):
+    """Leitura não confiável que responde ``nao_efetivado`` só nas leituras de número ``quais``."""
+
+    quais: range = range(0)
+    lidas: int = 0
+
+    def reconciliar(self, consulta: ConsultaDeReconciliacao) -> ResultadoDaReconciliacao:
+        resultado = super().reconciliar(consulta)
+        self.lidas += 1
+        return ResultadoDaReconciliacao.nao_efetivado() if self.lidas in self.quais else resultado
 
 
 def _caso_de_reenvio(casos: Iterable[CasoDeContrato]) -> CasoDeContrato:
@@ -192,9 +226,7 @@ def test_gancho_que_deixa_a_mensagem_sair_reprova_sem_reenviar() -> None:
         impl.programar_falha(ResultadoDesconhecido("tempo esgotado"), saiu_mesmo_assim=True)
 
     impl = _RegistraChamadas(leitura_confiavel=True)
-    caso = _caso_de_reenvio(
-        casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, provocar_tempo_esgotado=sai_mesmo_assim)
-    )
+    caso = _caso_de_reenvio(_casos(esgotar=sai_mesmo_assim))
     resultado = caso.executar(impl)
     assert len(impl.enviadas) == 1
     with pytest.raises(AssertionError, match="efetivado"):
@@ -367,9 +399,9 @@ def test_excecao_fora_do_contrato_no_reenvio_tem_mensagem_propria() -> None:
 def test_reenvio_recusado_so_e_pego_com_o_gancho(
     errada: type[TransporteReconciliavelFalso],
 ) -> None:
-    """A lista sem o gancho não pega a chave presa ao desconhecido nem a duplicata no reenvio;
-    a lista nova pega."""
-    verificar(lambda: errada(leitura_confiavel=True), _casos_sem_reenvio())
+    """Por que quem responde ``nao_efetivado`` é obrigado a passar o gancho: os outros casos não
+    pegam a chave presa ao desconhecido nem a duplicata no reenvio."""
+    verificar(lambda: errada(leitura_confiavel=True), _sem_o_caso_de_reenvio(_casos()))
     with pytest.raises(
         AssertionError, match=f"contrato falhou em {CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO}"
     ):
@@ -565,17 +597,19 @@ def _nova_conversa(impl: Any) -> str:
     return str(impl.nova_conversa(CONTATO))
 
 
-def _casos_por_conversa() -> list[CasoDeContrato]:
+def _casos_por_conversa(
+    esgotar: Callable[[Any], None] | None = _esgotar,
+) -> list[CasoDeContrato]:
     return casos_de_contrato(
         CONTATO,
         lambda: INSTANTE_PADRAO,
-        _armar,
+        provocar_falha_de_leitura=_armar,
         conversa=CONVERSA,
         provocar_duplicata=_duplicar,
         provocar_marcador_sobrescrito=_sobrescrever,
         provocar_nova_conversa=_nova_conversa,
         conversas_de_outra_inbox=(CONVERSA_DE_OUTRA_INBOX,),
-        provocar_tempo_esgotado=_esgotar,
+        provocar_tempo_esgotado=esgotar,
     )
 
 
@@ -596,11 +630,22 @@ def test_fake_por_conversa_passa_nos_casos_de_contrato() -> None:
     verificar(_por_conversa, _casos_por_conversa())
 
 
-def test_fake_por_conversa_sem_leitura_confiavel_passa_sem_o_reenvio() -> None:
-    sem_reenvio = [
-        c for c in _casos_por_conversa() if c.nome != CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO
-    ]
-    verificar(lambda: TransporteReconciliavelFalso(leitura_por_conversa=True), sem_reenvio)
+def test_fake_por_conversa_sem_leitura_confiavel_passa_sem_o_gancho_de_tempo_esgotado() -> None:
+    verificar(
+        lambda: TransporteReconciliavelFalso(leitura_por_conversa=True),
+        _casos_por_conversa(esgotar=None),
+    )
+
+
+@pytest.mark.parametrize("caso", _casos_por_conversa(esgotar=None), ids=lambda c: c.nome)
+def test_sem_o_gancho_nao_efetivado_em_qualquer_leitura_reprova(caso: CasoDeContrato) -> None:
+    sem_negar = _NegaNaLeitura()
+    caso.verificar(caso.executar(sem_negar))
+    todas = range(1, sem_negar.lidas + 1)
+    for quais in [*(range(n, n + 1) for n in todas), *([todas] if todas else [])]:
+        resultado = caso.executar(_NegaNaLeitura(quais=quais))
+        with pytest.raises(AssertionError):
+            caso.verificar(resultado)
 
 
 def test_reenvio_na_conversa_vai_na_mesma_conversa() -> None:
@@ -775,10 +820,11 @@ def test_le_conversa_atual_passava_nos_casos_sem_nova_conversa() -> None:
     sem_gancho = _casos_de_contrato(
         CONTATO,
         lambda: INSTANTE_PADRAO,
-        _armar,
+        provocar_falha_de_leitura=_armar,
         conversa=CONVERSA,
         provocar_duplicata=_duplicar,
         provocar_marcador_sobrescrito=_sobrescrever,
+        provocar_tempo_esgotado=_esgotar,
     )
     verificar(
         lambda: LeConversaAtual(leitura_confiavel=True, leitura_por_conversa=True), sem_gancho
@@ -793,7 +839,6 @@ def test_conversa_de_outra_inbox_e_indeterminada_no_fake() -> None:
 
 
 GANCHOS_DA_CONVERSA: dict[str, Any] = {
-    "provocar_falha_de_leitura": _armar,
     "provocar_duplicata": _duplicar,
     "provocar_marcador_sobrescrito": _sobrescrever,
     "provocar_nova_conversa": _nova_conversa,
@@ -811,13 +856,19 @@ GANCHOS_DA_CONVERSA: dict[str, Any] = {
     ids=[*GANCHOS_DA_CONVERSA, "nenhum", "sem_marcador_nem_duplicata"],
 )
 def test_conversa_sem_os_companheiros_falha_fechado(ausentes: list[str]) -> None:
-    """N1 e M1: com ``conversa``, faltar qualquer um dos cinco levanta ``ValueError`` que nomeia
+    """N1 e M1: com ``conversa``, faltar qualquer um dos quatro levanta ``ValueError`` que nomeia
     os ausentes e o motivo; ``conversas_de_outra_inbox`` vazia conta como ausente."""
     argumentos = {k: v for k, v in GANCHOS_DA_CONVERSA.items() if k not in ausentes}
     if "conversas_de_outra_inbox" in ausentes:
         argumentos["conversas_de_outra_inbox"] = ()
     with pytest.raises(ValueError, match="faltam") as erro:
-        casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, conversa=CONVERSA, **argumentos)
+        casos_de_contrato(
+            CONTATO,
+            lambda: INSTANTE_PADRAO,
+            provocar_falha_de_leitura=_armar,
+            conversa=CONVERSA,
+            **argumentos,
+        )
     for nome in GANCHOS_DA_CONVERSA:
         assert (nome in str(erro.value)) == (nome in ausentes)
     assert "nao_efetivado falso" in str(erro.value)
@@ -836,16 +887,17 @@ def test_sobrescrita_lida_como_ausente_so_e_pega_com_o_gancho() -> None:
     sem = {k: v for k, v in GANCHOS_DA_CONVERSA.items() if k != "provocar_marcador_sobrescrito"}
     verificar(
         lambda: _SobrescritaViraAusente(leitura_confiavel=True, leitura_por_conversa=True),
-        _casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, conversa=CONVERSA, **sem),
+        _casos_de_contrato(
+            CONTATO,
+            lambda: INSTANTE_PADRAO,
+            provocar_falha_de_leitura=_armar,
+            conversa=CONVERSA,
+            provocar_tempo_esgotado=_esgotar,
+            **sem,
+        ),
     )
     with pytest.raises(AssertionError, match="marcador sobrescrito nunca vira não efetivado"):
         verificar(
             lambda: _SobrescritaViraAusente(leitura_confiavel=True, leitura_por_conversa=True),
             _casos_por_conversa(),
         )
-
-
-def test_sem_conversa_a_lista_e_a_de_antes() -> None:
-    assert [c.nome for c in _casos_sem_reenvio()] == [
-        c.nome for c in _casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, _armar)
-    ]

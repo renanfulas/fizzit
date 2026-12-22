@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import inspect
-import warnings
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -42,7 +41,6 @@ from contracts.fakes.canal import (
     INSTANTE_PADRAO,
     OUTRA_CONVERSA_FICTICIA,
     CasoDeContrato,
-    CasosDeNovaTentativaNaoExercitados,
     TransporteFalso,
     casos_de_contrato,
     descricao_ficticia,
@@ -105,10 +103,7 @@ def _fabrica(payload: dict[str, Any] | None) -> Callable[[], TransporteFalso]:
 
 @pytest.mark.parametrize("nome", list(CAPACIDADES))
 def test_fake_passa_nos_casos_de_contrato(nome: str) -> None:
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        casos = casos_completos()
-    verificar(_fabrica(CAPACIDADES[nome]), casos)
+    verificar(_fabrica(CAPACIDADES[nome]), casos_completos())
 
 
 def test_casos_de_chave_usam_template_quando_o_canal_so_admite_template() -> None:
@@ -133,10 +128,17 @@ def test_canal_que_nao_envia_reprova_os_casos_de_chave() -> None:
     assert reprovados == CASOS_DE_CHAVE
 
 
-def test_sem_gancho_avisa_e_nao_acrescenta_o_caso() -> None:
-    with pytest.warns(CasosDeNovaTentativaNaoExercitados, match="provocar_recusa_transitoria"):
-        casos = casos_de_contrato(relogio=relogio)
-    assert CASO_DEPOIS_DA_RECUSA not in {c.nome for c in casos}
+def test_sem_o_gancho_de_recusa_nao_ha_lista() -> None:
+    """O gancho não tem valor padrão: o mypy cobra, e em execução a chamada falha com o nome."""
+    with pytest.raises(TypeError, match="provocar_recusa_transitoria"):
+        casos_de_contrato(relogio=relogio)  # type: ignore[call-arg]
+
+
+def test_gancho_de_recusa_nulo_reprova_o_caso_em_vez_de_sumir_com_ele() -> None:
+    nulo: Any = None
+    casos = casos_de_contrato(relogio=relogio, provocar_recusa_transitoria=nulo)
+    with pytest.raises(TypeError):
+        verificar(_fabrica(None), [c for c in casos if c.nome == CASO_DEPOIS_DA_RECUSA])
 
 
 def test_nenhum_caso_repete_depois_de_resultado_desconhecido() -> None:
