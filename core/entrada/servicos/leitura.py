@@ -95,6 +95,7 @@ __all__ = [
 ]
 
 _TABELA_DO_EVENTO = b"core.entrada_evento"
+_SEMPRE = datetime.max.replace(tzinfo=UTC)
 
 
 class _FilaEmUso(Exception):
@@ -414,6 +415,13 @@ class LeituraDoCanal:
                 )
                 novas += 1
         humanas = [m.escrita_em for m in leitura.mensagens if m.autor is AutorDaMensagem.HUMANO]
+        if (
+            leitura.desfecho is Desfecho.TRUNCADA
+            and _releitura_do_plano(plano, conversa) is not None
+        ):
+            # O humano que respondeu pode estar no trecho que não foi lido. O que ficou para trás
+            # sai da fila, com o alerta da leitura truncada: melhor que falar por cima dele.
+            humanas.append(_SEMPRE)
         if humanas and not fila.dispensar(
             tx,
             conta,
@@ -444,13 +452,12 @@ class LeituraDoCanal:
     @staticmethod
     def _cumprir_releitura(tx: Connection, plano: PlanoDeLeitura, conversa: str) -> None:
         """Só vale a exigência que já estava confirmada no plano: a leitura voltou até onde ela
-        pede, e as mensagens devolvidas já estavam na fila quando as respondidas saíram."""
-        canal = plano.canal
-        for alvo in plano.alvos:
-            if alvo.conversa.id == conversa and alvo.releitura is not None:
-                repositorio.cumprir_releitura(
-                    tx, canal.tenant_id, canal.id, conversa, alvo.releitura
-                )
+        pede, ou até o limite de páginas, e as mensagens devolvidas já estavam na fila quando as
+        respondidas saíram."""
+        exigida = _releitura_do_plano(plano, conversa)
+        if exigida is not None:
+            canal = plano.canal
+            repositorio.cumprir_releitura(tx, canal.tenant_id, canal.id, conversa, exigida)
 
     def _anotar_falha(
         self, tx: Connection, conta: str, canal_id: str, conversa: str, agora: datetime
@@ -500,6 +507,10 @@ class LeituraDoCanal:
             return False
         _alertar(tx, MotivoDoAlertaDuravel.VARREDURA_PARADA, parada)
         return True
+
+
+def _releitura_do_plano(plano: PlanoDeLeitura, conversa: str) -> datetime | None:
+    return next((a.releitura for a in plano.alvos if a.conversa.id == conversa), None)
 
 
 def _alvo(chave: ChaveDaConta, conversa: ConversaNoCanal, estado: RowMapping | None) -> Alvo:

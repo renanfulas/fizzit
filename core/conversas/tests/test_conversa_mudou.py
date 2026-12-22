@@ -18,7 +18,7 @@ from contracts.canal import IdentidadeNoCanal, ResultadoDesconhecido, Texto
 from contracts.fakes.canal import CONTATO_FICTICIO
 from contracts.leitura import AutorDaMensagem
 from core.base.api import transacao
-from core.conversas.api import listar_turnos, rearmar
+from core.conversas.api import MotivoDoAlertaDoTurno, listar_turnos, rearmar
 from core.conversas.tests.apoio import (
     CANAL_A,
     A,
@@ -30,6 +30,7 @@ from core.conversas.tests.apoio import (
 )
 from core.conversas.tests.apoio_refeitas import CONVERSA, ESPERA, HUMANO, PAUSA, PRAZO, Loja
 from core.efeitos import api as efeitos
+from core.entrada import api as entrada
 from core.envio import api as envio
 
 pytestmark = pytest.mark.banco
@@ -251,6 +252,7 @@ def test_cliente_que_nao_para_de_escrever_tem_limite_com_alerta(banco: Engine, s
     for _ in range(3):
         assert not loja.responder()
         loja.relogio.avancar(MINUTO)
+    assert [a.motivo.value for a in loja.alertas_do_turno] == ["refeitas_esgotadas"] * 3
     assert loja.na_fila() == ["0", "1", "2"]  # nada se perdeu
     assert loja.canal.enviadas == [] and len(loja.canal.tentados) == 2
 
@@ -270,6 +272,89 @@ def test_cliente_que_nao_para_de_escrever_tem_limite_com_alerta(banco: Engine, s
     loja.despachar()
     assert loja.canal.enviadas == [esperada]
     assert loja.alertas() == [("conversas", "refeitas_esgotadas")]
+
+
+def test_limite_que_baixa_com_a_conversa_no_meio_tambem_alerta(loja: Loja) -> None:
+    _decidir(loja, "um")
+    loja.canal.escrever("dois")
+    loja.despachar()
+    assert loja.alertas() == [] and loja.alertas_do_turno == []
+    loja.refeitas = 1
+    loja.reiniciar()
+    loja.relogio.avancar(PAUSA)
+    assert loja.reler() == 1
+    assert not loja.responder()
+    [alerta] = loja.alertas_do_turno
+    assert alerta.motivo is MotivoDoAlertaDoTurno.REFEITAS_ESGOTADAS
+    assert alerta.conversa_id == loja.situacao(loja.operacoes[0]).agregado.id
+
+
+# -- 5. Dois workers ao mesmo tempo -------------------------------------------------------------
+
+
+@pytest.fixture
+def outro_worker(engine_app: Engine) -> Iterator[Engine]:
+    engine = engine_curto(engine_app)
+    yield engine
+    engine.dispose()
+
+
+def test_resposta_registrada_durante_a_selecao_segura_o_outro_worker(
+    loja: Loja, outro_worker: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """B lista as respostas em aberto, A registra a dele e solta a conversa, e só então B a escolhe
+    pela mensagem nova: sem conferir de novo com a conversa travada, seriam duas respostas."""
+    loja.canal.escrever("um")
+    loja.ler()
+    de_a = loja.reivindicar()
+    assert de_a is not None
+    loja.canal.escrever("dois")
+    loja.ler()
+    listar = envio.conversas_com_resposta_em_aberto
+
+    def e_a_registra(tx: Any, **campos: Any) -> Any:
+        abertas = listar(tx, **campos)
+        assert loja.concluir(de_a) is not None
+        return abertas
+
+    monkeypatch.setattr(envio, "conversas_com_resposta_em_aberto", e_a_registra)
+    with transacao(outro_worker, A) as tx:
+        assert loja.turnos.reivindicar(tx) is None
+    assert len(loja.operacoes) == 1
+
+
+def test_resposta_que_cai_durante_a_selecao_ainda_exige_a_releitura(
+    loja: Loja, outro_worker: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Como acima, mas a resposta de A também cai antes de B travar a conversa. O relógio de B está
+    adiantado, então a pausa não o segura: quem segura é a releitura exigida."""
+    loja.canal.escrever("um")
+    loja.ler()
+    de_a = loja.reivindicar()
+    assert de_a is not None
+    loja.canal.escrever("dois")
+    loja.ler()
+    listar, selecionar = envio.conversas_com_resposta_em_aberto, entrada.conversas_pendentes
+
+    def e_a_registra(tx: Any, **campos: Any) -> Any:
+        abertas = listar(tx, **campos)
+        assert loja.concluir(de_a) is not None
+        return abertas
+
+    def e_a_resposta_cai(tx: Any, **campos: Any) -> Any:
+        candidatas = selecionar(tx, **campos)
+        loja.despachar()
+        return candidatas
+
+    monkeypatch.setattr(envio, "conversas_com_resposta_em_aberto", e_a_registra)
+    monkeypatch.setattr(entrada, "conversas_pendentes", e_a_resposta_cai)
+    adiantado = Relogio()
+    adiantado.avancar(MINUTO)
+    de_b = loja.novo_turnos(adiantado)
+    with transacao(outro_worker, A) as tx:
+        assert de_b.reivindicar(tx) is None
+    assert loja.situacao(loja.operacoes[0]).motivo == efeitos.MOTIVO_CONVERSA_MUDOU
+    assert loja.na_fila() == ["um", "dois"]
 
 
 # -- 7. Queda no meio ---------------------------------------------------------------------------
@@ -326,6 +411,20 @@ def test_quem_refaz_falha_e_a_resposta_termina_com_alerta(banco: Engine) -> None
     loja.despachar()
     assert loja.situacao(loja.operacoes[0]).estado is efeitos.EstadoDaOperacao.FALHOU
     assert loja.alertas() == [("efeitos", "recusado")]
+
+
+def test_mensagem_que_nao_volta_a_fila_termina_com_alerta(
+    loja: Loja, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Voltou menos do que o turno tinha (um expurgo, por exemplo): nada fica pela metade."""
+    devolver = entrada.devolver_para_releitura
+    monkeypatch.setattr(entrada, "devolver_para_releitura", lambda *args: devolver(*args) - 1)
+    _decidir(loja, "um")
+    loja.canal.escrever("dois")
+    loja.despachar()
+    assert loja.situacao(loja.operacoes[0]).estado is efeitos.EstadoDaOperacao.FALHOU
+    assert loja.alertas() == [("efeitos", "recusado")]
+    assert loja.na_fila() == [] and loja.reler() == 0
 
 
 # -- 8 e 10. Quem não é conferido ---------------------------------------------------------------

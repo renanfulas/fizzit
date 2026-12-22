@@ -185,7 +185,9 @@ transação:
   resposta que caiu porque a conversa mudou. A conversa só volta a um turno depois de uma leitura
   planejada com essa exigência já gravada, que volta até a mensagem fixada: assim ela acha o humano
   que respondeu no meio, mesmo que outra leitura já tenha passado dele. A leitura que falha mantém a
-  conversa segura; a conversa que o provedor não tem mais é solta. `conversas_a_reler(tx, limite=)`
+  conversa segura; a conversa que o provedor não tem mais é solta. Se ela para em
+  `paginas_por_conversa` antes de chegar lá, o que não foi alcançado sai da fila, com o alerta
+  `leitura_falhou`, porque o humano pode estar no trecho não lido. `conversas_a_reler(tx, limite=)`
   dá ao worker as que ele deve ler já; as que falharam ficam com a varredura.
 - **Colisão.** O resumo cobre só conversa, id e hora de escrita. Texto, mídia, contato e remetente
   mudam sozinhos no provedor e não disparam o alerta.

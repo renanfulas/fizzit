@@ -123,8 +123,8 @@ class MotivoDoAlertaDoTurno(StrEnum):
 
     REFEITAS_ESGOTADAS = "refeitas_esgotadas"
     """A resposta caiu `LimitesDoTurno.refeitas` vezes porque a conversa mudou: ela para até um
-    humano responder ou o operador rearmá-la. Alerta durável (`core.efeitos.api`), do módulo
-    `MODULO_DO_ALERTA`, com o id da conversa."""
+    humano responder ou o operador rearmá-la. Sai uma vez como alerta durável (`core.efeitos.api`),
+    do módulo `MODULO_DO_ALERTA`, com o id da conversa, e de novo a cada recuo, pelo `alertar`."""
 
 
 @dataclass(frozen=True)

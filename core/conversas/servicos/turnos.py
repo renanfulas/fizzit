@@ -183,8 +183,10 @@ class Turnos:
                 repositorio.refeitas(tx, conta, [e.id for e in leitura.envelopes])
                 >= limites.refeitas
             ):
-                # Parada, já com alerta (`refazer`): sai quando um humano responde ou no `rearmar`.
+                # Parada até um humano responder ou o operador rearmar. O alerta de `refazer` sai
+                # uma vez; este repete a cada recuo e cobre o limite que baixou no meio.
                 repositorio.reivindicar(tx, conta, conversa_id, agora + limites.espera)
+                self._emitir(MotivoDoAlertaDoTurno.REFEITAS_ESGOTADAS, conta, conversa_id)
                 continue
             # A fila retoma o trace gravado no envelope mais antigo (o da entrada), não um novo.
             with (
@@ -282,7 +284,9 @@ class Turnos:
             canal=CanalRef(tenant_id=conta, id=str(conversa["canal_id"])),
             conversa=str(conversa["conversa"]),
         )
-        entrada.devolver_para_releitura(tx, ref, list(soltos))
+        if entrada.devolver_para_releitura(tx, ref, list(soltos)) != len(soltos):
+            # Desfaz tudo: a resposta termina com o alerta `recusado`, e não com mensagem perdida.
+            raise RuntimeError("nem toda mensagem do turno voltou à fila")
         conversa_id = uuid.UUID(str(conversa["id"]))
         vezes = max(soltos.values())
         # A geração nova também invalida uma reivindicação em curso, que não viu estas mensagens.

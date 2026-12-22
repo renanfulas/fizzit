@@ -51,8 +51,9 @@ mensagem que o turno viu.
   refeitas. Ele vê tudo o que o cliente escreveu, e nada do que um humano já respondeu. A resposta
   dele tem turno, origem e chave próprios.
 - **Limite.** Mensagem refeita `refeitas` vezes para a conversa, com o alerta durável
-  `refeitas_esgotadas` (módulo `conversas`, referência no id da conversa). Ela volta quando um humano
-  responde ou o operador chama `rearmar`. As mensagens continuam na fila.
+  `refeitas_esgotadas` (módulo `conversas`, referência no id da conversa), repetido pelo `alertar` a
+  cada recuo. Ela volta quando um humano responde ou o operador chama `rearmar`. As mensagens
+  continuam na fila.
 - **Para a C0.9:** depois da volta do despachante, leia já as conversas de
   `core.entrada.api.conversas_a_reler`. Sem isso o cliente espera a varredura, de um minuto.
 

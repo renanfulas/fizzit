@@ -37,6 +37,7 @@ from contracts.interpretacao import MensagemRecebida
 from contracts.leitura import AutorDaMensagem, MensagemLida
 from core.base.api import transacao
 from core.conversas.api import (
+    AlertaDoTurno,
     LimitesDoTurno,
     Reivindicacao,
     TurnoRegistrado,
@@ -140,6 +141,7 @@ class Loja:
     canal: Canal = field(init=False)
     destinatario: UUID = field(default_factory=uuid4)
     operacoes: list[UUID] = field(default_factory=list)
+    alertas_do_turno: list[AlertaDoTurno] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.canal = Canal(self.relogio, confere=self.confere)
@@ -147,16 +149,7 @@ class Loja:
 
     def reiniciar(self) -> None:
         """Processo novo: nada além do banco sobrevive."""
-        self.turnos = Turnos(
-            chaves=lambda conta: self.chaves[conta],
-            relogio=self.relogio,
-            limites=LimitesDoTurno(
-                reivindicacao=timedelta(seconds=60),
-                lote=20,
-                refeitas=self.refeitas,
-                pausa_ao_refazer=PAUSA,
-            ),
-        )
+        self.turnos = self.novo_turnos(self.relogio)
         self.leitura = entrada.LeituraDoCanal(
             chaves=lambda conta: self.chaves[conta],
             relogio=self.relogio,
@@ -175,6 +168,19 @@ class Loja:
                 lote=50,
             ),
             refaz=self.turnos if self.refaz == "turnos" else self.refaz,
+        )
+
+    def novo_turnos(self, relogio: Relogio) -> Turnos:
+        return Turnos(
+            chaves=lambda conta: self.chaves[conta],
+            relogio=relogio,
+            limites=LimitesDoTurno(
+                reivindicacao=timedelta(seconds=60),
+                lote=20,
+                refeitas=self.refeitas,
+                pausa_ao_refazer=PAUSA,
+            ),
+            alertar=self.alertas_do_turno.append,
         )
 
     # -- leitura --------------------------------------------------------------------------------

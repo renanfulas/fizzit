@@ -7,6 +7,7 @@ A mensagem devolvida só volta a um turno depois de uma leitura planejada com a 
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -27,12 +28,14 @@ from core.entrada.api import (
     marcar_consumidos,
     ultima_vista,
 )
+from core.entrada.infra import leitura as infra
 from core.entrada.tests.apoio_ingress import CANAL_A, A, B, Relogio, pendentes
 from core.entrada.tests.apoio_leitura import (
     CONVERSA,
     HUMANO,
     MINUTO,
     Provedor,
+    alertas,
     avisar,
     gravar,
     ler_varredura,
@@ -121,6 +124,50 @@ def test_respondida_por_humano_sai_na_releitura(cena: Cena) -> None:
     cena.cair()
     avisar(cena.engine, cena.leitura, cena.provedor)
     assert (cena.fila(), cena.espera()) == ([], (False, 0))
+
+
+def test_leitura_gravada_durante_a_devolucao_nao_encurta_a_releitura(
+    cena: Cena, novo_engine: Callable[[], Engine], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A devolução confirma no meio da gravação de uma leitura que já viu o humano: depois de ela
+    olhar a fila, antes de anotar a última vista. Se a vista avançasse, a releitura pararia na
+    primeira página, sem o humano, e "m-1" iria ao bot."""
+    cena.provedor.escrever("h-1", HUMANO)
+    cena.relogio.avancar(MINUTO)
+    novas = [f"n-{n}" for n in range(cena.provedor.leitor.por_pagina + 1)]
+    for nova in novas:
+        cena.provedor.escrever(nova)
+    feita = ler_varredura(cena.engine, cena.leitura, cena.provedor)
+    garantir = infra.garantir_conversa
+    devolvidas: list[int] = []
+
+    def e_a_resposta_cai(tx: Any, *args: Any) -> UUID:
+        if not devolvidas:
+            devolvidas.append(0)
+            devolvidas[0] = cena.cair()
+        return garantir(tx, *args)
+
+    monkeypatch.setattr(infra, "garantir_conversa", e_a_resposta_cai)
+    assert gravar(novo_engine(), cena.leitura, feita).completa
+    assert devolvidas == [1]
+    assert (cena.fila(), cena.espera()) == ([], (True, 1))
+    cena.varrer()
+    assert (cena.fila(), cena.espera()) == (novas, (False, 0))
+
+
+def test_releitura_truncada_tira_da_fila_o_que_nao_alcancou(cena: Cena) -> None:
+    """O humano respondeu e chegaram mais mensagens do que a leitura alcança: sem saber dele, o que
+    ficou para trás não vai ao bot, e o alerta sai."""
+    cena.provedor.escrever("h-1", HUMANO)
+    cena.relogio.avancar(MINUTO)
+    novas = [f"n-{n}" for n in range(cena.provedor.leitor.por_pagina)]
+    for nova in novas:
+        cena.provedor.escrever(nova)
+    cena.cair()
+    cena.leitura = montar_leitura(cena.chaves, cena.relogio, paginas_por_conversa=1)
+    cena.varrer()
+    assert (cena.fila(), cena.espera()) == (novas, (False, 0))
+    assert alertas(cena.engine) == ["leitura_falhou"]
 
 
 def test_releitura_que_falha_segura_a_conversa_e_fica_com_a_varredura(cena: Cena) -> None:
