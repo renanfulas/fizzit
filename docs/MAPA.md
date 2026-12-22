@@ -52,8 +52,8 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 (C0.9) depende do conector do Chatwoot (X0.4). As ondas 1 e 2 estão fechadas (R3 concluída em
 2026-12-15, depois da correção do scanner no #74 e da revalidação Codex da X0.3b), então o caminho
 crítico agora é o plano da ADR-110, depois a C0.9 e os evals de integridade (E3).
-Pela ADR-110, a entrada do Chatwoot passa a ser por aviso e leitura. O contrato está publicado (C0.19);
-faltam X0.4a, X0.7, C0.20 e C0.21, na ordem de [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
+Pela ADR-110, a entrada do Chatwoot passa a ser por aviso e leitura. O contrato (C0.19) e a leitura no
+core (C0.20) estão prontos; faltam X0.4a, X0.7 e C0.21, na ordem de [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
 O transporte da X0.4 tem um defeito que impede a entrega ao WhatsApp (#194, X0.4a).
 O mesmo plano diz o que cada gate técnico (#46, #69, #70, #88 e #94) ainda bloqueia (detalhe na
 seção "Antes de ligar a entrada no `bootstrap/`" de
@@ -95,7 +95,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 42 | `AGENTS.md` |
-| `core/` | claude | 135 | `AGENTS.md` |
+| `core/` | claude | 141 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 8 | — |
 | `cli/` | claude | 1 | — |
@@ -153,6 +153,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612121000_claude_entrada_resumo_com_chave.sql`
 - `migrations/core/202612131000_claude_autorizacao.sql`
 - `migrations/core/202612131000_claude_observabilidade_traceparent.sql`
+- `migrations/core/202612221000_claude_entrada_leitura.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões

@@ -128,7 +128,8 @@ Decisões desta tarefa (regra mais segura):
   B4): conversa com forma de telefone (`^\+?\d{10,15}$`) e id de mídia com `://` dão
   `MensagemInvalida`, sem eco do valor. O contrato v1 fixa `conversa` e `midias` como ids opacos
   do provedor, nunca telefone nem URL; a barreira não substitui essa garantia do conector.
-- **Envelope consumido:** `consumido_em` marca a saída da fila; o envelope fica para o histórico
+- **Envelope consumido:** `consumido_em` marca a saída da fila, por turno ou porque um humano já
+  respondeu (C0.20); o envelope fica para o histórico
   (retenção ADR-49 pendente, como a de `core.entrada_evento`).
 - **Ordem de admissão:** `admitido_em` (`clock_timestamp()` do banco, um relógio para todos os
   processos) e o id; sem sequência, para não exigir privilégio novo do papel da aplicação.
@@ -138,6 +139,57 @@ Decisões desta tarefa (regra mais segura):
   confirmou depois entra no turno seguinte. Ordem estrita de chegada não é prometida.
 - Segunda barreira contra envelope duplicado: `UNIQUE (tenant_id, namespace, id_evento_indice)`
   (só na versão de escrita; a primeira barreira, `core.entrada_evento`, consulta todas as vivas).
+
+## Entrada por leitura (C0.20; ADR-110)
+
+Em canal cujo aviso só acorda a leitura, o que vira envelope é a mensagem lida pela porta
+`contracts.leitura.LeitorDeConversas`. A deduplicação, a cifra, a fila e o worker são os mesmos.
+`LeituraDoCanal` separa as etapas de banco das de rede; o `bootstrap/` as alterna e confirma cada
+transação:
+
+| Varredura (uma por minuto e por canal) | Aviso de uma conversa | Onde |
+| --- | --- | --- |
+| `iniciar(tx, canal)` | — | transação curta |
+| `listar(leitor, varredura)` | — | rede |
+| `planejar(tx, listagem)` | `planejar_aviso(tx, conversa)` | transação curta |
+| `ler(leitor, plano)` | `ler(leitor, plano)` | rede |
+| `gravar(tx, feita)` | `gravar(tx, feita)` | transação curta |
+
+`vigiar(tx, canal)` roda numa tarefa separada, porque é a varredura que pode ter parado.
+
+- **Uma mensagem, um envelope.** O evento é o `MensagemLida.id`, no namespace `leitura:<canal>`.
+  Aviso repetido, varredura repetida e os dois ao mesmo tempo dão um envelope só.
+- **Ponto de partida.** A primeira chamada de `iniciar`, `vigiar` ou `planejar_aviso` grava a hora em
+  `partida`. Mensagem escrita antes é histórico: não vira envelope nem alerta. Ligue a varredura
+  antes de anunciar o canal.
+- **Até onde lê.** Volta até a página da última mensagem já tratada e a relê inteira, porque uma
+  mensagem pode ficar visível atrás de outra mais nova. Nunca se guia pela hora: mensagem entregue
+  com atraso tem hora antiga.
+- **Marca.** Avança só na transação que grava as mensagens, até o maior `alterada_em` da primeira
+  página, e a rodada seguinte ainda volta `folga` atrás. Se duas rodadas do mesmo canal se cruzam,
+  a que grava depois é descartada (`superada`).
+- **Falha de uma conversa não segura as outras.** Ela fica devida (`devida_em`) e é relida na rodada
+  seguinte; depois de `falhas_da_conversa` seguidas, alerta e passa a ser relida em rodízio. O que
+  não coube na rodada também fica devido. De uma leitura que falhou no meio, nada se grava.
+- **Humano respondeu.** Conta como respondida a mensagem registrada **e** escrita antes da dele: a
+  resposta do celular pode ser registrada atrasada, atrás de uma mensagem que ele não viu, e essa
+  continua na fila. A respondida entra no histórico, fora da fila, e as pendentes mais antigas da
+  conversa saem dela, inclusive a ilegível. Se o worker está com uma delas na mão, a conversa inteira
+  é relida na rodada seguinte e a última vista não avança. Um turno que já as tinha reivindicado não
+  conclui (`EnvelopeJaConsumido`). Mensagem do bot não conta: ele pode não ter visto a do cliente.
+- **`recebido_em`** é a hora em que o cliente escreveu; `atrasado` conta a partir dela.
+- **`contato`** é o id para responder, cifrado como o remetente.
+- **`ultima_vista(tx, chave, conversa)`** é o que o envio confere (C0.21). No turno, leia-a **antes**
+  da fila, na mesma transação.
+- **Colisão.** O resumo cobre só conversa, id e hora de escrita. Texto, mídia, contato e remetente
+  mudam sozinhos no provedor e não disparam o alerta.
+
+Limites aceitos: mensagem que fica visível atrás da página da última tratada não é lida (a lista de
+espera alerta); acima de `paginas_por_conversa` a leitura para, com alerta; edição da mensagem no
+provedor não muda o envelope.
+
+**Retenção:** não apague de `core.entrada_evento` uma mensagem que ainda pode aparecer na última
+página da conversa: ela seria lida e respondida de novo. A limpeza da ADR-49 precisa olhar isso.
 
 ## Id do evento cifrado e índice cego (issue #54; ADR-95, ADR-97, ADR-98)
 
@@ -264,7 +316,12 @@ persistido ou não; `taxa_namespace`, `taxa_conta`, `backlog_namespace`, `backlo
 `quarentena_indisponivel`, a cópia da mensagem venenosa que não persistiu (ADR-100);
 `interpretacao_lenta`, entrega acima do teto.
 
-Alertas **duráveis** (só da quarentena da conta, ADR-100): `core.efeitos.api.registrar_alerta`
+Alertas **duráveis** da leitura (ADR-110), na transação que os constata: `varredura_parada`
+(referência à linha do canal, repetido a cada `repetir_alerta` enquanto durar), `leitura_falhou`,
+`espera_vencida` (um por espera, mesmo que nenhuma mensagem tenha entrado) e `colisao`, com
+referência à linha da conversa em `core.entrada_leitura`.
+
+Alertas **duráveis** da quarentena da conta (ADR-100): `core.efeitos.api.registrar_alerta`
 na transação da conta, módulo `entrada` (`MODULO_DO_ALERTA`), motivo do catálogo
 `MotivoDoAlertaDuravel` (`interpretacao` ao gravar o item, `descarte` ao descartá-lo, `colisao`
 quando o mesmo evento chega com outro corpo, issue #88 B4), referência ao id do item, sem corpo
@@ -376,8 +433,10 @@ o reprocesso pelo operador com o protocolo do #78 (`quarentena_id`, intacto).
 | `core.entrada_evento` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `resumo` (`pessoal`), `recebido_em`, `admitido_em` | Único por `(tenant_id, namespace, id_evento_indice)`; conta real, nunca `quarentena-` |
 | `core.entrada_quarentena` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `conteudo_cifrado` (`pessoal`), `resumo` (`pessoal`), `recebido_em`, `expira_em`, `motivo` (`interna`) | `quarentena-*` só com `motivo` `sem_rota`, conta real só com `interpretacao` (`202612111010_claude_entrada_quarentena_da_conta.sql`, ADR-100); único por `(tenant_id, namespace, id_evento_indice)` |
 | `core.entrada_quarentena_descarte` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `recebido_em`, `descartado_em`, `motivo` (`interna`) | Sem conteúdo; a mesma amarração conta e motivo; único por `(tenant_id, namespace, id_evento_indice, recebido_em)` |
-| `core.entrada_envelope` | `tenant_id`, `id`, `namespace`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `canal_id`, `conversa`, `remetente_cifrado` (`pessoal`), `id_mensagem_cifrado` (`pessoal`), `texto_cifrado` (`pessoal`), `midias`, `recebido_em`, `atrasado`, `admitido_em`, `consumido_em`, `ilegivel_em` | C0.6 (`202612101200_claude_entrada_envelope.sql`, `202612101410_claude_entrada_envelope_ilegivel.sql`); único por `(tenant_id, namespace, id_evento_indice)` |
+| `core.entrada_envelope` | `tenant_id`, `id`, `namespace`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `canal_id`, `conversa`, `remetente_cifrado` (`pessoal`), `id_mensagem_cifrado` (`pessoal`), `texto_cifrado` (`pessoal`), `midias`, `recebido_em`, `atrasado`, `admitido_em`, `consumido_em`, `ilegivel_em`, `contato_cifrado` (`pessoal`) | C0.6 (`202612101200_claude_entrada_envelope.sql`, `202612101410_claude_entrada_envelope_ilegivel.sql`) e C0.20 (contato); único por `(tenant_id, namespace, id_evento_indice)` |
 | `core.entrada_captura` | `tenant_id`, `id`, `envelope_id`, `posicao`, `midia`, `estado`, `criada_em` | C0.6; uma por mídia do envelope, `estado` só `pendente` até o downloader (ADR-55) |
+| `core.entrada_varredura` | `tenant_id`, `id`, `canal_id`, `partida`, `marca`, `rodada`, `completa_em`, `parada_alertada_em` | C0.20 (`202612221000_claude_entrada_leitura.sql`); uma por canal |
+| `core.entrada_leitura` | `tenant_id`, `id`, `canal_id`, `conversa`, `devida_em`, `tentada_em`, `falhas`, `espera_alertada`, `colisao_em`, `ultima_vista_cifrada` (`pessoal`) | C0.20; uma por conversa lida, devida ou em espera |
 
 Todas com chave `(tenant_id, id)` UUIDv7, RLS forçada com a política de `core/base` e classe em cada
 coluna. `namespace`, `conexao` e `id_evento_indice` usam `COLLATE "C"` (teste de catálogo): a igualdade já
@@ -493,6 +552,7 @@ Ficam registrados, sem código nesta branch:
 
 ## Nota de gatilho
 
+A entrada por leitura fica em `leitura.py` de cada camada (`dominio/`, `infra/`, `servicos/`). O resto de
 `servicos/` está dividido em `admissao.py` (autenticar, limitar, rotear, deduplicar, admitir; a
 fachada `Entrada`), `quarentena.py` (guardar, listar, preparar reprocesso, apagar, descartar, na
 pseudo-conta) e `quarentena_da_conta.py` (o mesmo para o item `interpretacao` na conta, ADR-100),
