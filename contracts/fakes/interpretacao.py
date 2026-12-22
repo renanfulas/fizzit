@@ -633,7 +633,12 @@ def casos_de_contrato(
     def verificar_logs(registros: list[str]) -> None:
         proibidos = {amostras.marcador}
         for _, esperada in amostras.com_mensagem:
-            for valor in (esperada.remetente, esperada.id_mensagem, esperada.texto):
+            for valor in (
+                esperada.remetente,
+                esperada.id_mensagem,
+                esperada.texto,
+                esperada.contato,
+            ):
                 if valor is not None and len(valor) > 3:
                     proibidos.add(valor)
         for registro in registros:
