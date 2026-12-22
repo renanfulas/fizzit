@@ -70,3 +70,22 @@ mudanças; não edita.
   `conversa-inexistente` (inclui a invisível à conta) e `conversa-de-outro-contato` (visível,
   de outro contato ou inbox; alerta próprio). Cache: negativa pode; positiva só por minutos,
   esvaziado ao reiniciar e depois de restore do Chatwoot.
+
+## Leitura de conversas e conferência antes do envio (`contracts.leitura`, ADR-110)
+
+- O conector implementa `LeitorDeConversas` (só consulta) e roda
+  `contracts.fakes.leitura.casos_de_contrato(CenarioDeLeitura, provocar_falha)` com dados
+  sintéticos no provedor de teste, em mais de uma página, uma vez por tipo de falha.
+- Erro, página truncada ou acima do limite é `FalhaDeLeitura`, nunca página vazia nem mais curta.
+- `MensagemLida.id` reconhece a mensagem já lida e vai em `Envio.ultima_vista`; `escrita_em` é
+  quando foi escrita. Id de mensagem, `contato` e cursor de mensagens são dado pessoal: nunca em
+  log nem trace. Saída sem prova de ser do bot nem automática é `humano`.
+- A marca de quem varre nunca passa do maior `alterada_em` da primeira página da listagem: a
+  conversa que muda no meio pode faltar no resto e só assim volta na seguinte.
+- `Envio.ultima_vista` só vale em canal que declara `confere_antes_de_enviar`; nos outros é
+  `ConteudoNaoSuportado`. Conversa que mudou é recusa definitiva `conversa-mudou`, com nada
+  enviado, e a resposta nova usa chave nova. Falha ao conferir é recusa não definitiva.
+- Quem declara a capacidade passa `chegar_mensagem` aos casos do canal com `conversa`; sem o
+  gancho, `CASO_CONFERE_ANTES_DE_ENVIAR` reprova.
+- `MensagemRecebida.contato` é o id para responder (`IdentidadeNoCanal.id_no_canal`); a identidade
+  do cliente continua em `remetente`.

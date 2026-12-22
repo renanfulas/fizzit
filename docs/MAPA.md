@@ -93,7 +93,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 36 | `AGENTS.md` |
+| `contracts/` | claude | 43 | `AGENTS.md` |
 | `core/` | claude | 143 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 8 | — |
@@ -120,6 +120,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `contracts/conta.py`
 - `contracts/dinheiro.py`
 - `contracts/interpretacao.py`
+- `contracts/leitura.py`
 - `contracts/midia.py`
 - `contracts/modelo.py`
 - `contracts/privacidade.py`
