@@ -19,7 +19,7 @@ from bootstrap.atendimento.preparo import preparar_core, recusar_papel_sem_rls
 from bootstrap.tests.apoio import CONTA_A, CONTA_B, Cenario, Fabrica
 from core.base.api import transacao
 from core.conversas.api import AVISO_DE_CARTAO
-from core.envio.api import assumir
+from core.envio.api import assumir, devolver_ao_bot
 
 pytestmark = pytest.mark.banco
 
@@ -189,6 +189,39 @@ def test_humano_respondeu_entre_o_turno_e_o_envio(cenario: Fabrica) -> None:
     assert c.a.enviadas == []
     assert c.operacoes(CONTA_A) == ["falhou"]  # conversa_mudou: as mensagens voltaram à fila
     assert c.motivos() == []
+
+
+def test_atendente_assume_e_o_bot_se_cala_ate_a_conversa_voltar(cenario: Fabrica) -> None:
+    """O conector ainda não informa o encerramento (X0.9): aqui a devolução é por código."""
+    c = cenario()
+    c.a.cliente_escreve()
+    c.volta(CONTA_A)
+    assert len(c.a.enviadas) == 1
+
+    c.a.atendente_responde()
+    c.volta(CONTA_A)
+    c.a.cliente_escreve(texto="E o prazo?")
+    c.volta(CONTA_A)
+    c.volta(CONTA_A)
+    assert len(c.a.enviadas) == 1
+    assert c.motivos() == []
+
+    # O cliente espera o atendente além do prazo: a equipe é avisada, e o bot segue calado.
+    c.relogio.avancar(timedelta(minutes=6))
+    c.volta(CONTA_A)
+    c.atendimento.vigiar(CONTA_A)
+    c.volta(CONTA_A)
+    assert ("entrada", "espera_vencida") in c.motivos()
+    assert len(c.a.enviadas) == 1
+
+    # Devolvida, a mensagem antiga do atendente é lida de novo e não toma a conversa outra vez.
+    with transacao(c.engine, CONTA_A) as tx:
+        devolver_ao_bot(tx, _conversa_do_core(c, CONTA_A))
+    c.a.cliente_escreve(texto="Quero outro")
+    c.relogio.avancar(timedelta(minutes=1))
+    c.volta(CONTA_A)
+    c.volta(CONTA_A)
+    assert len(c.a.enviadas) == 2
 
 
 def test_varredura_parada_alerta_fora_do_whatsapp(cenario: Fabrica) -> None:
