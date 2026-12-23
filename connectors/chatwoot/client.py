@@ -20,7 +20,12 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-MAX_RESPOSTA_BYTES = 1_048_576
+MAX_RESPOSTA_BYTES = 64 * 1_048_576
+"""Maior resposta lida. Nenhum texto de cliente pode tornar a lista da caixa ilegível.
+
+A página de 25 conversas repete quatro vezes o texto da última mensagem de cada uma, e o Chatwoot
+aceita textos de 150 mil caracteres: 25 x 4 x 150 mil x 4 bytes são 60 MB."""
+
 CAMPO_DO_MARCADOR = "fizzit_marcador"
 """Chave do marcador de reconciliação dentro de ``content_attributes`` da mensagem."""
 

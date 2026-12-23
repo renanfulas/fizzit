@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+from threading import Event, Thread
 from threading import enumerate as threads_ativos
 from typing import Any
 
@@ -76,16 +76,23 @@ def test_payload_nao_objeto_e_fechado_fail_closed() -> None:
         client._request("GET", "/x")
 
 
-def test_resposta_maior_que_limite_e_fechada_sem_parsear_corpo() -> None:
-    response = Response(200, b"{" + b" " * MAX_RESPOSTA_BYTES)
+@pytest.mark.parametrize(("sobra", "vale"), [(0, True), (1, False)])
+def test_resposta_maior_que_limite_e_fechada_sem_parsear_corpo(
+    monkeypatch: pytest.MonkeyPatch, sobra: int, vale: bool
+) -> None:
+    monkeypatch.setattr("connectors.chatwoot.client.MAX_RESPOSTA_BYTES", 1000)
+    response = Response(200, b'{"id": 17}'.ljust(1000 + sobra))  # JSON válido nos dois casos
     client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=lambda *_: response)
-    with pytest.raises(ErroChatwoot):
-        client._request("POST", "/x")
+    if vale:
+        assert client._request("POST", "/x") == {"id": 17}
+    else:
+        with pytest.raises(ErroChatwoot):
+            client._request("POST", "/x")
     assert response.closed
 
 
 def test_resposta_de_erro_nao_le_corpo() -> None:
-    response = Response(503, b"x" * (MAX_RESPOSTA_BYTES + 1))
+    response = Response(503, bytes(MAX_RESPOSTA_BYTES + 1))
     client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=lambda *_: response)
     with pytest.raises(ErroChatwoot):
         client._request("GET", "/x")
@@ -310,13 +317,20 @@ def test_corpo_em_gotejamento_vence_prazo_total_mesmo_com_bytes_frequentes() -> 
         thread.join(timeout=2)
 
 
-def test_resposta_http_grande_falha_fechado_durante_leitura() -> None:
+def test_resposta_http_grande_falha_fechado_durante_leitura(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """O corpo acima do limite não é esperado até o fim: o servidor daqui nunca o termina."""
+    limite, fim = 1_048_576, Event()
+    monkeypatch.setattr("connectors.chatwoot.client.MAX_RESPOSTA_BYTES", limite)
+
     class RespostaGrande(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             self.send_response(200)
-            self.send_header("Content-Length", str(MAX_RESPOSTA_BYTES + 1))
+            self.send_header("Content-Length", str(limite * 2))
             self.end_headers()
-            self.wfile.write(b"{" + b" " * MAX_RESPOSTA_BYTES)
+            self.wfile.write(b"{}".ljust(limite + 1))
+            fim.wait(timeout=5)
 
         def log_message(self, format: str, *args: Any) -> None:
             return
@@ -332,6 +346,7 @@ def test_resposta_http_grande_falha_fechado_durante_leitura() -> None:
             client.obter_conversa("1")
         assert erro.value.status == 200  # veio resposta: não é queda de rede
     finally:
+        fim.set()
         servidor.shutdown()
         servidor.server_close()
         thread.join(timeout=2)

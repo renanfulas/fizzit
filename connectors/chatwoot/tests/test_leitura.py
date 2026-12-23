@@ -243,6 +243,17 @@ def test_conversa_que_chega_no_meio_nao_omite_as_paradas() -> None:
 
 
 @pytest.mark.parametrize("listagem", ["alteradas", "em_espera"])
+def test_textos_longos_dos_clientes_nao_derrubam_a_listagem(
+    chatwoot: ChatwootSimulado, listagem: str
+) -> None:
+    """Cada conversa traz quatro vezes o texto da última mensagem: a página passa de 6 MB."""
+    for ident in range(1, 26):
+        chatwoot.abrir(ident, hora=INICIO)
+        chatwoot.do_cliente(ident, INICIO + 1, content="\U0001f35e" * 16_384)
+    assert len(_listagens(leitor(chatwoot), INICIO)[listagem]().itens) == 25
+
+
+@pytest.mark.parametrize("listagem", ["alteradas", "em_espera"])
 def test_usuario_sem_acesso_a_caixa_e_falha_e_nao_lista_vazia(
     chatwoot: ChatwootSimulado, listagem: str
 ) -> None:

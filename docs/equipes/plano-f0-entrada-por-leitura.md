@@ -56,7 +56,7 @@ Estado em 2026-12-22, `main@8d4d9e1`, CI verde com Postgres:
 | Humano responde entre a conferência e o envio | Limite aceito na ADR-110: milissegundos, uma mensagem. Pelo app do celular a fresta é maior, porque o eco demora a chegar ao Chatwoot (ADR-107); medir na X0.6 |
 | Token revogado ou Chatwoot fora: a varredura para | Alerta de varredura parada por outro canal (ADR-84), com teste |
 | Carga na API do Chatwoot | Uma varredura por minuto e por instalação, páginas de 25, teto de páginas por rodada; o que sobrar fica para a próxima, sem avançar a marca |
-| Resposta acima do limite de 1 MiB do cliente HTTP | Listar sempre com página; não usar filtro que devolva tudo de uma vez |
+| Resposta acima do limite do cliente HTTP (64 MiB) | Listar sempre com página; não usar filtro que devolva tudo de uma vez |
 | Conversa muda só por saudação automática e o cliente fica sem resposta | A conferência conta só mensagem de cliente e de humano |
 | Remover o saneador deixa passar um log com texto | O teste de estrutura entra **antes** da remoção, no mesmo PR (C0.22) |
 

@@ -75,7 +75,7 @@ Na dúvida é humano, e o bot não fala por cima. Consequências conhecidas:
 | 404 ao ler a conversa, sem a caixa responder (um proxy na frente do Chatwoot, por exemplo) | o da consulta à caixa | só 401 e 403 |
 | 3xx, 429, 5xx | `http-<status>` | não |
 | tempo esgotado, conexão caída | `sem-resposta` | não |
-| JSON truncado, acima de 1 MiB ou fora do esperado | `resposta-ilegivel` | não |
+| JSON truncado, acima de 64 MiB ou fora do esperado | `resposta-ilegivel` | não |
 
 ### Limites da leitura
 
@@ -98,7 +98,7 @@ O cliente HTTP não segue redirecionamentos. Qualquer resposta 3xx é devolvida 
 - `build_chatwoot` usa como `timeout` do cliente o maior dos dois limites da configuração.
 - A outbox corta cada chamada em `min(tempo_limite, em_voo / 2)`. Quem monta o despacho deixa esse valor maior que os dois limites acima; menor que isso, chamada boa vira resultado desconhecido.
 
-O corpo de cada resposta 2xx é limitado a 1 MiB e lido em blocos; uma resposta maior é fechada sem parse e vira erro, sem guardar ou registrar o corpo. Respostas não 2xx são classificadas pelo status sem ler o corpo.
+O corpo de cada resposta 2xx é limitado a 64 MiB (`MAX_RESPOSTA_BYTES`) e lido em blocos; uma resposta maior é fechada sem parse e vira erro, sem guardar ou registrar o corpo. O limite é alto de propósito: cada conversa listada repete quatro vezes o texto da última mensagem, e o Chatwoot aceita textos de 150 mil caracteres. Com 1 MiB, dezesseis clientes com mensagens longas deixariam a caixa inteira sem leitura. Se aumentar `CONVERSATION_RESULTS_PER_PAGE` no Chatwoot, essa conta muda. Respostas não 2xx são classificadas pelo status sem ler o corpo.
 
 ### Respostas do POST
 

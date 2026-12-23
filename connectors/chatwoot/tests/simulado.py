@@ -18,6 +18,8 @@ from email.message import Message
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from connectors.chatwoot.client import MAX_RESPOSTA_BYTES
+
 CONTA = "1"
 CAIXA = 7
 OUTRA_CAIXA = 8
@@ -29,7 +31,10 @@ INICIO = 1_798_800_000
 
 class Resposta(io.BytesIO):
     def __init__(self, corpo: Any, status: int = 200) -> None:
-        super().__init__(corpo if isinstance(corpo, bytes) else json.dumps(corpo).encode())
+        texto = (
+            corpo if isinstance(corpo, bytes) else json.dumps(corpo, ensure_ascii=False).encode()
+        )
+        super().__init__(texto)
         self.status = status
 
 
@@ -53,7 +58,7 @@ def truncada(request: urllib.request.Request) -> Resposta:
 
 
 def acima_do_limite(request: urllib.request.Request) -> Resposta:
-    return Resposta({"payload": [], "resto": "x" * 1_048_576})
+    return Resposta(bytes(MAX_RESPOSTA_BYTES + 1))
 
 
 FALHAS: dict[str, Falha] = {
@@ -177,8 +182,12 @@ class ChatwootSimulado:
             return self._criar(conversa["id"], json.loads(request.data))
         return self._mensagens(conversa, query)
 
-    @staticmethod
-    def _conversa(conversa: dict[str, Any]) -> dict[str, Any]:
+    def _conversa(self, conversa: dict[str, Any]) -> dict[str, Any]:
+        # O texto da última mensagem vem quatro vezes, como no Chatwoot.
+        ultimas = [
+            m | {"processed_message_content": m["content"]}
+            for m in self.mensagens[conversa["id"]][-1:]
+        ]
         return {
             "id": conversa["id"],
             "inbox_id": conversa["inbox_id"],
@@ -186,6 +195,8 @@ class ChatwootSimulado:
             "last_activity_at": int(conversa["last_activity_at"]),
             "waiting_since": int(conversa["waiting_since"]),
             "meta": {"sender": conversa["contato"]},
+            "messages": ultimas,
+            "last_non_activity_message": ultimas[0] if ultimas else None,
         }
 
     def _listar(self, query: dict[str, list[str]]) -> Resposta:
