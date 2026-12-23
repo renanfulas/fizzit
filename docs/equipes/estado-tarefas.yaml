@@ -91,6 +91,12 @@ tarefas:
     evidencias:
       - "PR #201 integrado em 5829b89: resposta que só sai se a conversa não mudou, e nova resposta com limite e alerta quando mudou (ADR-110); nada ligado no bootstrap/"
       - "duas passadas do revisor-seguranca, aprovação presa ao commit 7afcc06; testes de banco verdes no CI"
+  C0.9:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #212 integrado em 27a1701: bootstrap/atendimento liga o Chatwoot à entrada por leitura e à outbox, com resposta fixa ou aviso de cartão (ADR-103, ADR-110); CI da main verde nesse commit"
+      - "revisor-seguranca aprovou com ressalvas em 55f5dfe; nenhum cliente real é ligado enquanto responder pelo Chatwoot não passar a conversa ao atendente e a recusa do WhatsApp não chegar ao core (#204); o processo só sobe em desenvolvimento"
   C0.22:
     estado: concluida
     equipe: claude
