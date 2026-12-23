@@ -30,6 +30,7 @@ from core.entrada.tests.apoio_leitura import (
     CONVERSA,
     HUMANO,
     MINUTO,
+    ControleAnotado,
     Provedor,
     mensagem,
 )
@@ -43,6 +44,7 @@ def _leitura(cronometro: Any = None, **ajustes: Any) -> LeituraDoCanal:
 
     return LeituraDoCanal(
         chaves=sem_chave,
+        controle=ControleAnotado(),
         relogio=Relogio(),
         limites=LimitesDaLeitura(**ajustes),
         **({} if cronometro is None else {"cronometro": cronometro}),

@@ -11,6 +11,8 @@ Outros módulos do core importam só daqui, e só se estiverem numa camada acima
 - Conversa que mudou antes do envio (C0.21; ADR-110): `Reivindicacao.ultima_vista` vai na resposta,
   registrada com `origem_da_resposta(turno_id)`; `Turnos.refazer` é a porta
   `core.efeitos.api.RefazResposta` do despachante.
+- Atendente humano (C0.24; ADR-115): `ControlePeloCanal` é a porta `ControleDaConversa` da leitura:
+  quem escreve no canal assume a conversa, e quem encerra o atendimento a devolve ao bot.
 - Cartão no chat (ADR-103): `aviso_de_cartao(reivindicacao.envelopes)` devolve o texto fixo de
   segurança, ou `None` se o cliente não mandou cartão.
 """
@@ -27,12 +29,14 @@ from core.conversas.dominio.turno import (
     TurnoRegistrado,
     origem_da_resposta,
 )
+from core.conversas.servicos.atendente import ControlePeloCanal
 from core.conversas.servicos.turnos import Turnos, listar_turnos, rearmar
 
 __all__ = [
     "AVISO_DE_CARTAO",
     "MODULO_DO_ALERTA",
     "AlertaDoTurno",
+    "ControlePeloCanal",
     "LimitesDoTurno",
     "MotivoDoAlertaDoTurno",
     "Reivindicacao",

@@ -177,6 +177,13 @@ transação:
   conversa saem dela, inclusive a ilegível. Se o worker está com uma delas na mão, a conversa inteira
   é relida na rodada seguinte e a última vista não avança. Um turno que já as tinha reivindicado não
   se registra. Mensagem do bot não conta: ele pode não ter visto a do cliente.
+- **O atendente assume e devolve (C0.24; ADR-115).** O sinal mais novo do trecho lido diz quem atende:
+  mensagem de humano assume a conversa, e encerramento feito por uma pessoa a devolve ao bot. `gravar`
+  o passa à porta `ControleDaConversa` na mesma transação, antes de pôr as mensagens na fila. Cada
+  sinal vale uma vez (`sinal_do_atendente_cifrado`): reler a página não desfaz uma troca de controle
+  feita depois por outro caminho. Se outra leitura trocou o sinal depois do plano desta, só esta
+  conversa é desfeita e lida de novo. O encerramento também responde a tudo o que veio antes dele.
+  Humano no histórico, antes de `partida`, conta: na dúvida, o bot não fala.
 - **`recebido_em`** é a hora em que o cliente escreveu; `atrasado` conta a partir dela.
 - **`contato`** é o id para responder, cifrado como o remetente.
 - **`ultima_vista(tx, chave, conversa)`** é o que o envio confere (C0.21). No turno, leia-a **antes**
@@ -444,7 +451,7 @@ o reprocesso pelo operador com o protocolo do #78 (`quarentena_id`, intacto).
 | `core.entrada_envelope` | `tenant_id`, `id`, `namespace`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `canal_id`, `conversa`, `remetente_cifrado` (`pessoal`), `id_mensagem_cifrado` (`pessoal`), `texto_cifrado` (`pessoal`), `midias`, `recebido_em`, `atrasado`, `admitido_em`, `consumido_em`, `ilegivel_em`, `contato_cifrado` (`pessoal`) | C0.6 (`202612101200_claude_entrada_envelope.sql`, `202612101410_claude_entrada_envelope_ilegivel.sql`) e C0.20 (contato); único por `(tenant_id, namespace, id_evento_indice)` |
 | `core.entrada_captura` | `tenant_id`, `id`, `envelope_id`, `posicao`, `midia`, `estado`, `criada_em` | C0.6; uma por mídia do envelope, `estado` só `pendente` até o downloader (ADR-55) |
 | `core.entrada_varredura` | `tenant_id`, `id`, `canal_id`, `partida`, `marca`, `rodada`, `completa_em`, `parada_alertada_em` | C0.20 (`202612221000_claude_entrada_leitura.sql`); uma por canal |
-| `core.entrada_leitura` | `tenant_id`, `id`, `canal_id`, `conversa`, `devida_em`, `tentada_em`, `falhas`, `espera_alertada`, `colisao_em`, `ultima_vista_cifrada` (`pessoal`) | C0.20; uma por conversa lida, devida ou em espera |
+| `core.entrada_leitura` | `tenant_id`, `id`, `canal_id`, `conversa`, `devida_em`, `tentada_em`, `falhas`, `espera_alertada`, `colisao_em`, `ultima_vista_cifrada` e `sinal_do_atendente_cifrado` (`pessoal`) | C0.20 e C0.24 (`202612232200_claude_entrada_atendente.sql`); uma por conversa lida, devida ou em espera |
 
 Todas com chave `(tenant_id, id)` UUIDv7, RLS forçada com a política de `core/base` e classe em cada
 coluna. `namespace`, `conexao` e `id_evento_indice` usam `COLLATE "C"` (teste de catálogo): a igualdade já

@@ -91,6 +91,14 @@ segundo, mensagens digitadas com alguns segundos entre si viram turnos separados
 ordem do registro. `conversa_id` é o id estável da conversa no core para a mesma `RefConversa`; é
 ele que `core.envio` usa no controle bot/humano.
 
+### Quem atende a conversa (C0.24; ADR-115)
+
+`ControlePeloCanal` é a porta `core.entrada.api.ControleDaConversa`, que o `bootstrap/` passa à
+`LeituraDoCanal`. O atendente que escreve no canal assume a conversa (`core.envio.api.assumir`), e a
+pessoa que encerra o atendimento a devolve (`devolver_ao_bot`). Com o humano no controle, o que o
+cliente escreve ainda vira turno, mas a resposta é recusada e nada sai. Quem alerta o cliente que
+espera demais é a entrada (`espera_vencida`).
+
 Decisões desta tarefa:
 
 - **Reivindicação vencida:** quem passou do prazo perde a conversa para a próxima reivindicação,
@@ -140,4 +148,4 @@ guarda texto, remetente ou id de mensagem do cliente. A conversa do provedor (`c
 claro: é o id opaco da conversa no Chatwoot (ADR-96), nunca telefone.
 
 Fica para depois: histórico, resumo e estado de conversa (sem Redis), aguardando humano (ADR-66) e
-o handoff disparado pela conversa, que chama `core.envio.api.assumir`.
+o handoff pedido pelo cliente ou pelo kernel, que chama `core.envio.api.assumir`.

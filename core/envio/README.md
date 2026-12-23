@@ -4,11 +4,13 @@ Camada 5 do core (ADR-78): controle bot/humano e sua versão, admissão de envio
 templates e canal da equipe. Regras gerais em [`core/AGENTS.md`](../AGENTS.md). Hoje há o controle
 bot/humano, a admissão da resposta do bot (C0.6) e a carga que a leva ao canal (C0.21).
 
-## Controle bot/humano (C0.6; ADR-54, ADR-58, ADR-66, ADR-96)
+## Controle bot/humano (C0.6; ADR-54, ADR-58, ADR-66, ADR-96, ADR-115)
 
-O estado bot/humano é a versão de controle do core. O status da conversa no Chatwoot é só sinal
-até o ensaio da pergunta 5 (ADR-96, condição 4): nada aqui lê, recebe ou simula esse status; só
-`assumir` e `devolver_ao_bot` mudam o controle.
+O estado bot/humano é a versão de controle do core; só `assumir` e `devolver_ao_bot` a mudam. Quem
+os chama é a gravação da leitura, por `core.conversas.api.ControlePeloCanal`: o atendente assume ao
+escrever e devolve ao encerrar o atendimento (C0.24; ADR-115). O status da conversa no Chatwoot não
+conta (ADR-96, condição 4). Resposta que já estava na outbox cai na admissão, com o alerta
+`precondicao_invalida` da outbox.
 
 | Nome | Uso |
 | --- | --- |

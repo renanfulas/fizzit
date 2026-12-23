@@ -149,12 +149,18 @@ def test_humano_responde_antes_do_envio_e_nada_mais_sai(loja: Loja, lida: str) -
 
     loja.relogio.avancar(PAUSA)
     assert not loja.responder()
-    assert loja.reler() == 1
+    # Lida antes do envio, a tomada do atendente já barra a resposta na admissão, com o alerta da
+    # outbox, e não há o que reler (ADR-115).
+    barrada = lida == "antes do envio"
+    assert loja.reler() == (0 if barrada else 1)
     assert not loja.responder()
-    assert loja.na_fila() == [] and loja.canal.enviadas == [] and loja.alertas() == []
+    assert loja.na_fila() == [] and loja.canal.enviadas == []
+    assert loja.alertas() == ([("efeitos", "precondicao_invalida")] if barrada else [])
 
-    # A conversa segue: a mensagem seguinte tem resposta própria, sem a que o humano respondeu.
+    # Encerrado o atendimento, a conversa segue: a mensagem seguinte tem resposta própria, sem a que
+    # o humano respondeu.
     loja.relogio.avancar(MINUTO)
+    loja.canal.encerrar()
     loja.canal.escrever("dois")
     loja.ler()
     assert loja.responder()
@@ -163,17 +169,21 @@ def test_humano_responde_antes_do_envio_e_nada_mais_sai(loja: Loja, lida: str) -
 
 
 def test_releitura_volta_ate_o_humano_que_outra_leitura_ja_passou(loja: Loja) -> None:
-    """O humano respondeu, o cliente escreveu mais que uma página e tudo foi lido antes de a
-    resposta cair: a releitura não pode parar na última leitura, senão o bot responderia "um"."""
+    """Com a resposta já admitida, o humano respondeu e encerrou, o cliente escreveu mais que uma
+    página e tudo foi lido antes de a resposta cair: a releitura não pode parar na última leitura,
+    senão o bot responderia "um"."""
     _decidir(loja, "um")
-    loja.relogio.avancar(MINUTO)
-    loja.canal.escrever("Já resolvi", HUMANO)
-    loja.relogio.avancar(MINUTO)
     novas = [f"nova {n}" for n in range(loja.canal.leitor.por_pagina + 1)]
-    for texto in novas:
-        loja.canal.escrever(texto)
-    loja.ler()
-    loja.despachar()
+
+    def chega_tudo() -> None:
+        loja.relogio.avancar(timedelta(seconds=1))
+        loja.canal.escrever("Já resolvi", HUMANO)
+        loja.canal.encerrar()
+        for texto in novas:
+            loja.canal.escrever(texto)
+        loja.ler()
+
+    loja.despachar(antes_de_executar=chega_tudo)
     loja.relogio.avancar(PAUSA)
     assert loja.reler() == 1
     assert loja.na_fila() == novas
@@ -197,6 +207,7 @@ def test_humano_responde_enquanto_o_turno_decide(loja: Loja) -> None:
 
     # A conversa foi solta na hora: não espera a reivindicação vencer.
     loja.relogio.avancar(timedelta(seconds=1))
+    loja.canal.encerrar()
     loja.canal.escrever("dois")
     loja.ler()
     assert loja.responder()
@@ -258,6 +269,7 @@ def test_cliente_que_nao_para_de_escrever_tem_limite_com_alerta(banco: Engine, s
 
     if saida == "humano":
         loja.canal.escrever("Já resolvi", HUMANO)
+        loja.canal.encerrar()
         loja.relogio.avancar(MINUTO)
         loja.canal.escrever("obrigado")
         loja.ler()
