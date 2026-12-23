@@ -1,0 +1,89 @@
+"""Aviso fixo quando o cliente manda número de cartão (ADR-103, issue #116)."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import Engine
+
+from contracts.privacidade import MARCADOR_CARTAO, contem_cartao
+from core.base.api import transacao
+from core.conversas.api import AVISO_DE_CARTAO, LimitesDoTurno, Turnos, aviso_de_cartao
+from core.conversas.tests.apoio import (
+    CANAL_A,
+    INICIO,
+    A,
+    Fila,
+    Relogio,
+    chaves_ficticias,
+    engine_curto,
+    limpar_core,
+)
+from core.entrada.api import Envelope, RefConversa
+
+CARTAO = "4111111111111111"  # número de teste publicado
+
+
+def _envelope(texto: str | None) -> Envelope:
+    return Envelope(
+        id=uuid4(),
+        conversa=RefConversa(canal=CANAL_A, conversa="conversa-0001"),
+        remetente="remetente-0001",
+        id_mensagem="mensagem-0001",
+        texto=texto,
+        midias=(),
+        recebido_em=INICIO,
+        atrasado=False,
+    )
+
+
+@pytest.mark.parametrize(
+    "textos",
+    [
+        [MARCADOR_CARTAO],
+        [f"pode passar no {MARCADOR_CARTAO} por favor"],
+        ["oi", None, f"meu cartão: {MARCADOR_CARTAO}"],
+        [MARCADOR_CARTAO, "e aí, passou?"],
+    ],
+)
+def test_cartao_em_qualquer_mensagem_do_turno_gera_o_aviso(textos: list[str | None]) -> None:
+    assert aviso_de_cartao(_envelope(t) for t in textos) == AVISO_DE_CARTAO
+
+
+@pytest.mark.parametrize("textos", [[], [None], [""], ["aceita cartão?", "cartao-redigido"]])
+def test_sem_numero_de_cartao_nao_ha_aviso(textos: list[str | None]) -> None:
+    assert aviso_de_cartao(_envelope(t) for t in textos) is None
+
+
+@pytest.mark.banco
+def test_cartao_com_cvv_colado_entra_redigido_e_o_turno_recebe_o_aviso(
+    engine_admin: Engine, engine_app: Engine
+) -> None:
+    limpar_core(engine_admin)
+    engine = engine_curto(engine_app)
+    try:
+        chaves: dict[str, Any] = chaves_ficticias()
+        relogio = Relogio()
+        fila = Fila(chaves, relogio)
+        fila.mensagem(engine, 1, "conversa-xxxx", texto="quero pagar no cartão")
+        fila.mensagem(engine, 2, "conversa-xxxx", texto=f"é o {CARTAO}123")
+        fila.mensagem(engine, 3, "conversa-yyyy", texto="aceita cartão?")
+        turnos = Turnos(
+            chaves=lambda conta: chaves[conta],
+            relogio=relogio,
+            limites=LimitesDoTurno(reivindicacao=timedelta(seconds=60), lote=50),
+        )
+        avisos = {}
+        for _ in range(2):
+            with transacao(engine, A) as tx:
+                turno = turnos.reivindicar(tx)
+            assert turno is not None
+            textos = " ".join(e.texto or "" for e in turno.envelopes)
+            assert CARTAO[:6] not in textos and not contem_cartao(textos)
+            avisos[turno.conversa.conversa] = aviso_de_cartao(turno.envelopes)
+        assert avisos == {"conversa-xxxx": AVISO_DE_CARTAO, "conversa-yyyy": None}
+    finally:
+        engine.dispose()

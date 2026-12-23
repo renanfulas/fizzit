@@ -167,7 +167,7 @@ Fechar é ato da pessoa que orienta o projeto, quando a tarefa da coluna entrar 
 | #70 | A5 sai (a leitura deduplica pelo id da mensagem no Chatwoot); A6 e A7 entram na C0.20; A8 (retenção) antes do primeiro cliente real |
 | #88 | B5 deixa de bloquear o Chatwoot; I3 (exclusão e exportação de conta) antes do primeiro cliente real |
 | #94 | O alerta `colisao` falso sai com o corpo canônico da C0.20; o resto não bloqueia |
-| #116 | Resolvida pela C0.23; a mensagem fixa de segurança e o eval dela entram com a primeira resposta em texto livre |
+| #116 | A detecção é a C0.23. A mensagem fixa de segurança (`core.conversas.api.aviso_de_cartao`) e o eval dela (`evals/core/test_cartao_no_chat.py`) já existem; fecha quando a C0.9 responder com o aviso |
 | #20, #160, #161, #162, #163, #176, #177, #178, #187, #188 | Encerradas pela C0.22 |
 | #156, #164, #172, #185 e PRs #173, #174, #186 | Encerrados pela X0.8 |
 | PR #184 | Independente deste plano; só espera o merge |
