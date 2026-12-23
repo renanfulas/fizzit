@@ -31,6 +31,7 @@ aceite:
   - Com o webhook desligado, a mensagem ainda recebe a resposta fixa uma vez, pela varredura
   - Varredura parada (credencial recusada ou Chatwoot fora) e cliente sem resposta no prazo geram alerta fora do WhatsApp
   - A rota do webhook usa a visão só de consulta das rotas, tem teto de corpo antes da leitura e não põe corpo nem credencial no traceback (#46)
+  - A recusa do WhatsApp depois do recibo gera alerta; sem contrato que leve esse status ao core, o PR declara a falta e nenhum cliente real é ligado
 comandos:
   - pytest -m banco -rs
   - pytest -q

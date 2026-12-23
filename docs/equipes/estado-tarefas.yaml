@@ -85,6 +85,12 @@ tarefas:
     evidencias:
       - "PR #200 integrado em d6d6024: a mensagem lida do canal vira envelope uma vez, com varredura, marca durável e alerta de varredura parada e de cliente sem resposta (ADR-110)"
       - "duas passadas do revisor-seguranca, aprovação presa ao commit 6eba71d; testes de banco verdes no CI"
+  C0.21:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #201 integrado em 5829b89: resposta que só sai se a conversa não mudou, e nova resposta com limite e alerta quando mudou (ADR-110); nada ligado no bootstrap/"
+      - "duas passadas do revisor-seguranca, aprovação presa ao commit 7afcc06; testes de banco verdes no CI"
   C0.22:
     estado: concluida
     equipe: claude
