@@ -857,6 +857,17 @@ def test_404_de_quem_esta_na_frente_do_chatwoot_nao_e_conversa_inexistente(
     assert client.posts == []
 
 
+def test_200_que_nao_e_a_caixa_nao_prova_conversa_inexistente(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connector, client = transporte()
+    client.conversa_error = ErroChatwoot(404)
+    monkeypatch.setattr(client, "obter_caixa", lambda *_, **__: {"status": "ok"})
+    with pytest.raises(RecusadoPeloProvedor) as error:
+        connector.enviar(envio())
+    assert (error.value.codigo, error.value.definitivo) == ("conferencia-indisponivel", False)
+
+
 def test_conversa_que_o_chatwoot_diz_nao_poder_responder_e_recusada() -> None:
     """Ele aceitaria o texto com 200 e o marcaria como ``failed`` depois do recibo."""
     connector, client = transporte()
@@ -876,8 +887,9 @@ def test_conversa_que_o_chatwoot_diz_nao_poder_responder_e_recusada() -> None:
         ("*" * 4096, True),  # a barra não chega ao cliente
         ("{" * 2049, False),  # o caractere invisível chega
         ("\U0001f35e" * 2049, False),
+        ("a \r\n" * 2048, True),  # o espaço no fim da linha não chega
     ],
-    ids=["no-limite", "acima", "marcacao", "chaves", "emoji"],
+    ids=["no-limite", "acima", "marcacao", "chaves", "emoji", "espacos"],
 )
 def test_texto_acima_do_limite_do_whatsapp_nao_sai(corpo: str, sai: bool) -> None:
     connector, client = transporte()

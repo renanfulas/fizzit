@@ -83,6 +83,11 @@ _ITEM_NUMERADO = re.compile(r"^([0-9]{1,9})(?=[.)](?:[ \t]|$))", re.MULTILINE)
 _RECUO = re.compile(r"^[ \t]", re.MULTILINE)
 
 
+def _aparado(texto: str) -> str:
+    """Sem o que o markdown do Chatwoot tira de todo jeito, e que ninguém vê."""
+    return _FIM_DE_LINHA.sub("\n", texto).lstrip("\n").rstrip(" \t\n")
+
+
 def _sem_marcacao(texto: str) -> str:
     """O texto escrito de modo que o markdown do Chatwoot o devolva igual.
 
@@ -91,8 +96,7 @@ def _sem_marcacao(texto: str) -> str:
     um link com texto sobraria só o endereço. Aqui cada sinal de marcação leva a barra do
     CommonMark, que a leitura retira. Espaço no fim da linha se perde; ele não aparece.
     """
-    texto = _FIM_DE_LINHA.sub("\n", texto).lstrip("\n").rstrip(" \t\n")
-    texto = _MARCACAO.sub(lambda sinal: "\\" + sinal[0], texto)
+    texto = _MARCACAO.sub(lambda sinal: "\\" + sinal[0], _aparado(texto))
     texto = _MARCACAO_NO_INICIO.sub(r"\\", texto)
     texto = _ITEM_NUMERADO.sub(r"\1\\", texto)
     return _RECUO.sub(lambda recuo: f"&#{ord(recuo[0])};", texto)
@@ -100,20 +104,24 @@ def _sem_marcacao(texto: str) -> str:
 
 def tamanho_entregue(texto: str) -> int:
     """Quantos caracteres o WhatsApp recebe, com emoji valendo dois, como o painel conta."""
-    return sum(2 if ord(sinal) > 0xFFFF else 1 for sinal in _sem_template(texto))
+    return sum(2 if ord(sinal) > 0xFFFF else 1 for sinal in _sem_template(_aparado(texto)))
 
 
 def conferir_endereco(base_url: str) -> str:
     """O próprio endereço, ou ``ValueError`` que não o repete: ele pode trazer uma senha."""
-    parsed = urlsplit(base_url)
-    loopback_literal = False
-    if parsed.hostname is not None:
+    parsed = None
+    # Senha com ``/`` ou ``#`` engana o ``urlsplit``, e o erro dele repete o endereço: por isso a
+    # recusa é pelos sinais, no texto inteiro, e sai fora do ``suppress``.
+    if re.fullmatch(r"[!-~]+", base_url) and not re.search(r"[@?#]", base_url):
         with suppress(ValueError):
-            loopback_literal = ipaddress.ip_address(parsed.hostname).is_loopback
+            parsed = urlsplit(base_url)
+    if parsed is None or not parsed.hostname:
+        raise ValueError("configuração inválida do cliente Chatwoot")
+    loopback_literal = False
+    with suppress(ValueError):
+        loopback_literal = ipaddress.ip_address(parsed.hostname).is_loopback
     if parsed.scheme != "https" and not (parsed.scheme == "http" and loopback_literal):
         raise ValueError("Chatwoot exige HTTPS fora de loopback")
-    if not parsed.netloc or parsed.username or parsed.password:
-        raise ValueError("configuração inválida do cliente Chatwoot")
     return base_url
 
 

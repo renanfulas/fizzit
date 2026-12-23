@@ -66,7 +66,7 @@ def build_chatwoot(
         configuracao.base_url,
         configuracao.account_id,
         segredos.token.get_secret_value(),
-        # Teto de cada chamada. O prazo de cada operação é de quem chama, e é menor ou igual.
+        # Teto de cada chamada. O prazo da operação inteira é do transporte e do leitor.
         timeout=max(configuracao.tempo_limite_do_envio, configuracao.tempo_limite_da_leitura),
         abrir=abrir,
     )

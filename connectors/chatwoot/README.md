@@ -70,9 +70,9 @@ Na dúvida é humano, e o bot não fala por cima. Consequências conhecidas:
 | Resposta | Código | Definitiva |
 | --- | --- | --- |
 | 401, 403 | `http-401`, `http-403` | sim: credencial ou acesso, só o operador resolve |
-| 404 ao listar ou ao conferir a caixa | `http-404` | sim: conta ou caixa errada na configuração |
+| 404 ao listar conversas, ou na conferência da lista vazia | `http-404` | sim: conta ou caixa errada na configuração |
 | 404 ao ler a conversa, com a caixa respondendo, ou conversa de outra caixa | `conversa-inexistente` | não |
-| 404 ao ler a conversa, sem a caixa responder (um proxy na frente do Chatwoot, por exemplo) | o da consulta à caixa | conforme o código |
+| 404 ao ler a conversa, sem a caixa responder (um proxy na frente do Chatwoot, por exemplo) | o da consulta à caixa | só 401 e 403 |
 | 3xx, 429, 5xx | `http-<status>` | não |
 | tempo esgotado, conexão caída | `sem-resposta` | não |
 | JSON truncado, acima de 1 MiB ou fora do esperado | `resposta-ilegivel` | não |
