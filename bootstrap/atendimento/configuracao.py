@@ -1,0 +1,142 @@
+"""Configuração das contas atendidas. O arquivo não tem segredo: tem a referência a ele
+(`env:NOME` ou `file:caminho`), resolvida na partida."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Annotated, Self
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from bootstrap.atendimento.canais import CanalLigado
+from connectors.chatwoot import ConfiguracaoDoChatwoot, SegredosDoChatwoot, build_chatwoot
+from connectors.chatwoot.client import AbrirURL
+from contracts.canal import (
+    CanalRef,
+    CapacidadesDoCanal,
+    DescricaoDoCanal,
+    ModoDeEnvio,
+    PoliticaDeEnvio,
+    TipoDeIdentidade,
+)
+from contracts.conta import IdOpaco, MarcaRef, TenantId
+from contracts.rotas import OrigemAutenticada
+
+_JANELA_DO_WHATSAPP = 24 * 60 * 60
+
+Referencia = Annotated[str, Field(pattern=r"^(env:[A-Z][A-Z0-9_]*|file:.+)$")]
+
+
+class SegredoAusente(Exception):
+    """A referência não dá um segredo. `campo` é a referência; o valor nunca entra."""
+
+    def __init__(self, motivo: str, campo: str) -> None:
+        super().__init__(motivo)
+        self.campo = campo
+
+
+class ContaNoAtendimento(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    conta: TenantId
+    canal: IdOpaco
+    instalacao: IdOpaco
+    marca: IdOpaco
+    chatwoot: ConfiguracaoDoChatwoot
+    token_ref: Referencia
+    chave_marcador_ref: Referencia
+    segredos_do_aviso_ref: Annotated[tuple[Referencia, ...], Field(min_length=1, max_length=2)]
+
+
+def _servidor(base_url: str) -> tuple[str, str, int]:
+    partes = urlsplit(base_url)
+    porta = partes.port or (443 if partes.scheme == "https" else 80)
+    return (partes.hostname or "").lower(), partes.path.rstrip("/"), porta
+
+
+class ConfiguracaoDoAtendimento(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    celula: IdOpaco
+    contas: Annotated[tuple[ContaNoAtendimento, ...], Field(min_length=1)]
+
+    @model_validator(mode="after")
+    def _sem_repeticao(self) -> Self:
+        canais = [(c.conta, c.canal) for c in self.contas]
+        enderecos = [(c.instalacao, c.canal) for c in self.contas]
+        if len(set(canais)) != len(canais) or len(set(enderecos)) != len(enderecos):
+            raise ValueError("canal repetido na configuração")
+        # ADR-96, condição 3: uma instalação do Chatwoot por empresa.
+        donos: dict[object, set[str]] = {}
+        for conta in self.contas:
+            donos.setdefault(_servidor(conta.chatwoot.base_url), set()).add(conta.conta)
+            donos.setdefault(conta.instalacao, set()).add(conta.conta)
+        if any(len(contas) > 1 for contas in donos.values()):
+            raise ValueError("duas empresas na mesma instalação do Chatwoot")
+        return self
+
+
+def carregar(caminho: Path) -> ConfiguracaoDoAtendimento:
+    return ConfiguracaoDoAtendimento.model_validate_json(caminho.read_text(encoding="utf-8"))
+
+
+def resolver_segredo(ref: str, ambiente: Mapping[str, str]) -> str:
+    tipo, _, nome = ref.partition(":")
+    valor = ""
+    if tipo == "env" and nome:
+        valor = ambiente.get(nome, "")
+    elif tipo == "file" and nome:
+        try:
+            valor = Path(nome).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            valor = ""
+    else:
+        raise SegredoAusente("referência de segredo sem env: nem file:", "?")
+    if not valor.strip():
+        raise SegredoAusente(f"segredo ausente ou vazio em {tipo}:{nome}", f"{tipo}:{nome}")
+    return valor.strip()
+
+
+def segredos_da_conta(conta: ContaNoAtendimento, ambiente: Mapping[str, str]) -> SegredosDoChatwoot:
+    return SegredosDoChatwoot.model_validate(
+        {
+            "token": resolver_segredo(conta.token_ref, ambiente),
+            "chave_marcador": resolver_segredo(conta.chave_marcador_ref, ambiente).encode(),
+            "segredos_do_aviso": [
+                resolver_segredo(ref, ambiente) for ref in conta.segredos_do_aviso_ref
+            ],
+        }
+    )
+
+
+def ligar_canal(
+    conta: ContaNoAtendimento,
+    segredos: SegredosDoChatwoot,
+    *,
+    abrir: AbrirURL | None = None,
+) -> CanalLigado:
+    canal = CanalRef(tenant_id=conta.conta, id=conta.canal)
+    descricao = DescricaoDoCanal(
+        canal=canal,
+        dono=MarcaRef(tenant_id=conta.conta, id=conta.marca),
+        capacidades=CapacidadesDoCanal(
+            identidade=TipoDeIdentidade.ID_ESCOPADO,
+            politica=PoliticaDeEnvio(
+                janela_segundos=_JANELA_DO_WHATSAPP,
+                fora_da_janela=ModoDeEnvio.SO_TEMPLATE,
+                envio_proativo=ModoDeEnvio.SO_TEMPLATE,
+            ),
+        ),
+    )
+    chatwoot = build_chatwoot(descricao, conta.chatwoot, segredos, abrir=abrir)
+    return CanalLigado(
+        instalacao=conta.instalacao,
+        origem=OrigemAutenticada(
+            namespace=f"chatwoot:{conta.instalacao}",
+            conexao=f"inbox-{conta.chatwoot.inbox_id}",
+        ),
+        descricao=chatwoot.transporte.descrever(),
+        chatwoot=chatwoot,
+    )

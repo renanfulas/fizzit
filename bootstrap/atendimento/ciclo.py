@@ -1,0 +1,340 @@
+"""As etapas do atendimento de cada conta (C0.9; ADR-82, ADR-89, ADR-110).
+
+Cada método alterna transação curta e rede, nunca as duas juntas:
+
+    varrer(conta)            lê as conversas do canal e põe as mensagens novas na fila do turno
+    ler_conversa(conversa)   o mesmo, só para a conversa avisada
+    responder_turnos(conta)  um turno por conversa, com a resposta fixa registrada na outbox
+    despachar(conta)         envia o que está na outbox e relê as conversas que mudaram
+    vigiar(conta)            varredura parada e mensagem sem turno viram alerta
+    entregar_alertas(conta)  leva os alertas duráveis ao coletor
+
+Não há modelo aqui: o texto é fixo, montado pelo servidor (ADR-24, ADR-69). Os métodos não guardam
+conexão entre chamadas; contas diferentes podem rodar em threads diferentes.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import threading
+import uuid
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+from sqlalchemy import Connection, Engine
+
+from bootstrap.atendimento.alertas import MODULO, AlertaExterno, Coletor, MotivoDoAtendimento
+from bootstrap.atendimento.canais import CanalLigado
+from bootstrap.atendimento.provedor import ProvedorDosCanais
+from contracts.canal import CanalRef, ConversaNoCanal, IdentidadeNoCanal, Texto
+from core.base.api import ChaveDaConta, chave_do_indice, transacao
+from core.conversas import api as conversas
+from core.efeitos import api as efeitos
+from core.entrada import api as entrada
+from core.envio import api as envio
+from core.observabilidade.api import retomar_contexto
+
+RESPOSTA_FIXA = "Recebemos a sua mensagem. Esta é uma resposta automática."
+
+
+def _despacho_padrao() -> efeitos.LimitesDoDespacho:
+    return efeitos.LimitesDoDespacho(
+        em_voo=timedelta(seconds=60),
+        espera=timedelta(seconds=10),
+        prazo_de_reconciliacao=timedelta(minutes=10),
+        lote=10,
+        carencia=timedelta(seconds=60),
+        tempo_limite=timedelta(seconds=20),
+    )
+
+
+def _turno_padrao() -> conversas.LimitesDoTurno:
+    return conversas.LimitesDoTurno(reivindicacao=timedelta(seconds=60), lote=20)
+
+
+@dataclass(frozen=True)
+class LimitesDoAtendimento:
+    turno: conversas.LimitesDoTurno = field(default_factory=_turno_padrao)
+    leitura: entrada.LimitesDaLeitura = field(default_factory=entrada.LimitesDaLeitura)
+    despacho: efeitos.LimitesDoDespacho = field(default_factory=_despacho_padrao)
+    atraso_do_conector: timedelta = timedelta(seconds=10)
+    margem_de_relogio: timedelta = timedelta(seconds=10)
+    repetir_alerta: timedelta = timedelta(hours=1)
+    turnos_por_volta: int = 50
+    releituras_por_volta: int = 20
+
+    def __post_init__(self) -> None:
+        despacho = self.despacho
+        carencia = despacho.carencia or despacho.espera
+        minimo = despacho.tempo_limite + self.atraso_do_conector + self.margem_de_relogio
+        if carencia < minimo:
+            # #142: ler antes de a chamada anterior poder ter pousado dá "não saiu" falso.
+            raise ValueError("carencia menor que o tempo da chamada, o atraso e a margem")
+
+
+class Atendimento:
+    def __init__(
+        self,
+        engine: Engine,
+        canais: Sequence[CanalLigado],
+        *,
+        chaves: Mapping[str, ChaveDaConta],
+        coletor: Coletor,
+        relogio: Callable[[], datetime],
+        limites: LimitesDoAtendimento | None = None,
+    ) -> None:
+        self._engine = engine
+        self._canais: dict[CanalRef, CanalLigado] = {canal.canal: canal for canal in canais}
+        self._chaves = dict(chaves)
+        self._coletor = coletor
+        self._relogio = relogio
+        self._limites = LimitesDoAtendimento() if limites is None else limites
+        contas = {canal.tenant_id for canal in self._canais}
+        if not contas <= self._chaves.keys():
+            raise ValueError("conta sem chave")
+        self._local = threading.local()
+        self._avisados: dict[tuple[str, uuid.UUID], datetime] = {}
+        self._leitura = entrada.LeituraDoCanal(
+            chaves=self._chave, relogio=relogio, limites=self._limites.leitura
+        )
+        self._turnos = conversas.Turnos(
+            chaves=self._chave,
+            relogio=relogio,
+            limites=self._limites.turno,
+            alertar=self._guardar_alerta_do_turno,
+        )
+        # Um só por processo: as vagas e as chamadas abandonadas vivem na instância.
+        self._despachante = efeitos.Despachante(
+            provedor=ProvedorDosCanais(
+                {ref: canal.chatwoot.transporte for ref, canal in self._canais.items()},
+                relogio=relogio,
+            ),
+            conferente=envio.ConferenteDoControle(),
+            chaves=self._chave,
+            alertar=self._alertar_do_despacho,
+            relogio=relogio,
+            limites=self._limites.despacho,
+            refaz=self._turnos,
+        )
+
+    def __repr__(self) -> str:
+        return "Atendimento()"
+
+    def _chave(self, conta: str) -> ChaveDaConta:
+        return self._chaves[conta]
+
+    def _canais_da_conta(self, conta: str) -> list[CanalLigado]:
+        return [canal for ref, canal in self._canais.items() if ref.tenant_id == conta]
+
+    # -- alertas ------------------------------------------------------------------------------
+
+    def _guardar_alerta_do_turno(self, alerta: conversas.AlertaDoTurno) -> None:
+        self._local.alertas.append(alerta)
+
+    @contextmanager
+    def _com_alertas(self, conta: str) -> Iterator[Connection]:
+        """Transação da conta em que os alertas do turno são gravados junto com o que os causou
+        (issue #63). O mesmo alerta da mesma conversa só se repete depois de `repetir_alerta`."""
+        self._local.alertas = []
+        gravados: dict[tuple[str, uuid.UUID], datetime] = {}
+        with transacao(self._engine, conta) as tx:
+            yield tx
+            agora = self._relogio()
+            for alerta in self._local.alertas:
+                chave = (alerta.motivo.value, alerta.conversa_id)
+                anterior = gravados.get(chave, self._avisados.get(chave))
+                if anterior is not None and agora - anterior < self._limites.repetir_alerta:
+                    continue
+                efeitos.registrar_alerta(
+                    tx,
+                    modulo=conversas.MODULO_DO_ALERTA,
+                    motivo=alerta.motivo.value,
+                    referencia=alerta.conversa_id,
+                )
+                gravados[chave] = agora
+        self._avisados.update(gravados)
+
+    def _alertar_do_despacho(self, alerta: efeitos.Alerta) -> None:
+        if alerta.id is None:
+            raise ValueError("alerta sem id durável")
+        self._coletor(
+            AlertaExterno(
+                id=alerta.id,
+                conta=alerta.conta,
+                modulo="efeitos",
+                motivo=alerta.motivo.value,
+                referencia=alerta.operacao_id,
+            )
+        )
+
+    def _coletar_gravado(self, alerta: efeitos.AlertaGravado) -> None:
+        self._coletor(
+            AlertaExterno(
+                id=alerta.id,
+                conta=alerta.conta,
+                modulo=alerta.modulo,
+                motivo=alerta.motivo,
+                referencia=alerta.referencia,
+            )
+        )
+
+    def entregar_alertas(self, conta: str) -> None:
+        despacho = self._limites.despacho
+        with transacao(self._engine, conta) as tx:
+            do_despacho = self._despachante.reservar_alertas(tx)
+        entrega = self._despachante.entregar_alertas(do_despacho)
+        with transacao(self._engine, conta) as tx:
+            self._despachante.confirmar_alertas(tx, entrega)
+        for modulo in (entrada.MODULO_DO_ALERTA, conversas.MODULO_DO_ALERTA, MODULO):
+            with transacao(self._engine, conta) as tx:
+                gravados = efeitos.reservar_alertas(
+                    tx,
+                    modulo=modulo,
+                    agora=self._relogio(),
+                    reserva=despacho.em_voo,
+                    limite=despacho.lote,
+                )
+            entrega = efeitos.entregar_alertas(
+                gravados, self._coletar_gravado, id_de=lambda alerta: alerta.id
+            )
+            with transacao(self._engine, conta) as tx:
+                efeitos.confirmar_alertas(
+                    tx, entrega, modulo=modulo, agora=self._relogio(), espera=despacho.espera
+                )
+
+    # -- leitura ------------------------------------------------------------------------------
+
+    def varrer(self, conta: str) -> None:
+        for canal in self._canais_da_conta(conta):
+            leitor = canal.chatwoot.leitor
+            with transacao(self._engine, conta) as tx:
+                varredura = self._leitura.iniciar(tx, canal.canal)
+            listagem = self._leitura.listar(leitor, varredura)
+            with transacao(self._engine, conta) as tx:
+                plano = self._leitura.planejar(tx, listagem)
+            feita = self._leitura.ler(leitor, plano)
+            with transacao(self._engine, conta) as tx:
+                self._leitura.gravar(tx, feita)
+
+    def ler_conversa(self, conversa: ConversaNoCanal) -> None:
+        canal = self._canais.get(conversa.canal)
+        if canal is None:
+            return
+        conta = canal.canal.tenant_id
+        with transacao(self._engine, conta) as tx:
+            plano = self._leitura.planejar_aviso(tx, conversa)
+        feita = self._leitura.ler(canal.chatwoot.leitor, plano)
+        with transacao(self._engine, conta) as tx:
+            self._leitura.gravar(tx, feita)
+
+    def vigiar(self, conta: str) -> None:
+        for canal in self._canais_da_conta(conta):
+            with transacao(self._engine, conta) as tx:
+                self._leitura.vigiar(tx, canal.canal)
+        with self._com_alertas(conta) as tx:
+            self._turnos.vigiar(tx)
+
+    # -- turno --------------------------------------------------------------------------------
+
+    def responder_turnos(self, conta: str) -> int:
+        """Registra o turno de cada conversa livre e a resposta fixa dela; devolve quantos."""
+        feitos = 0
+        for _ in range(self._limites.turnos_por_volta):
+            with self._com_alertas(conta) as tx:
+                reivindicacao = self._turnos.reivindicar(tx)
+                if reivindicacao is None:
+                    versao = 0
+                else:
+                    # A versão da etapa 1: quem assumir daqui em diante derruba a resposta.
+                    versao = envio.estado_do_controle(tx, reivindicacao.conversa_id).versao
+            if reivindicacao is None:
+                break
+            with self._com_alertas(conta) as tx, retomar_contexto(reivindicacao.traceparent):
+                registrado = self._turnos.concluir(tx, reivindicacao)
+                if registrado is not None:
+                    self._responder(tx, reivindicacao, registrado.turno_id, versao)
+            feitos += 1
+        return feitos
+
+    def _responder(
+        self,
+        tx: Connection,
+        reivindicacao: conversas.Reivindicacao,
+        turno_id: uuid.UUID,
+        versao: int,
+    ) -> None:
+        ultimo = reivindicacao.envelopes[-1]
+        canal = self._canais.get(ultimo.conversa.canal)
+        if ultimo.contato is None or canal is None:
+            motivo = (
+                MotivoDoAtendimento.SEM_CONTATO
+                if canal is not None
+                else MotivoDoAtendimento.RESPOSTA_NAO_MONTADA
+            )
+            self._alertar_conversa(tx, motivo, reivindicacao.conversa_id)
+            return
+        agora = self._relogio()
+        entrada_em = ultimo.recebido_em
+        if timedelta() < entrada_em - agora <= self._limites.margem_de_relogio:
+            entrada_em = agora  # relógios um pouco diferentes não fecham a janela
+        chave = self._chaves[reivindicacao.conta]
+        try:
+            pedido = envio.montar_resposta(
+                conversa_id=reivindicacao.conversa_id,
+                origem=conversas.origem_da_resposta(turno_id),
+                destinatario=_destinatario(chave, canal.canal, ultimo.contato),
+                versao_controle=versao,
+                capacidades=canal.descricao.capacidades,
+                para=IdentidadeNoCanal(canal=canal.canal, id_no_canal=ultimo.contato),
+                conteudo=Texto(corpo=RESPOSTA_FIXA),
+                ultima_entrada_em=entrada_em,
+                conversa=ConversaNoCanal(canal=canal.canal, id=ultimo.conversa.conversa),
+                ultima_vista=reivindicacao.ultima_vista,
+            )
+        except ValueError:  # fora do contrato: o erro pode ter o valor, então não sobe
+            self._alertar_conversa(
+                tx, MotivoDoAtendimento.RESPOSTA_NAO_MONTADA, reivindicacao.conversa_id
+            )
+            return
+        # Recusada (humano no controle): o turno fica registrado e nada sai.
+        envio.responder(tx, chave, pedido)
+
+    @staticmethod
+    def _alertar_conversa(
+        tx: Connection, motivo: MotivoDoAtendimento, conversa_id: uuid.UUID
+    ) -> None:
+        efeitos.registrar_alerta(tx, modulo=MODULO, motivo=motivo.value, referencia=conversa_id)
+
+    # -- envio --------------------------------------------------------------------------------
+
+    def despachar(self, conta: str) -> int:
+        with transacao(self._engine, conta) as tx:
+            tentativas = self._despachante.admitir(tx)
+        for tentativa in tentativas:
+            desfecho = self._despachante.executar(tentativa)
+            with transacao(self._engine, conta) as tx:
+                self._despachante.concluir(tx, tentativa, desfecho)
+        self._reler(conta)
+        return len(tentativas)
+
+    def _reler(self, conta: str) -> None:
+        """Lê já a conversa cuja resposta caiu porque mudou; a varredura sozinha faria o cliente
+        esperar até um minuto."""
+        with transacao(self._engine, conta) as tx:
+            pendentes = entrada.conversas_a_reler(tx, limite=self._limites.releituras_por_volta)
+        for conversa in pendentes:
+            self.ler_conversa(conversa)
+
+
+def _destinatario(chave: ChaveDaConta, canal: CanalRef, contato: str) -> uuid.UUID:
+    """Id estável do contato no canal, para a ordem de envio por destinatário (ADR-79). Sai do
+    índice da conta: o id do provedor não fica em claro na outbox."""
+    resumo = hmac.new(
+        chave_do_indice(chave),
+        f"destinatario\x1f{canal.id}\x1f{contato}".encode(),
+        hashlib.sha256,
+    ).digest()
+    return uuid.UUID(bytes=resumo[:16], version=4)
