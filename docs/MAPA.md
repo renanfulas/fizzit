@@ -50,12 +50,15 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   acompanhava o kit saiu pela ADR-112 (X0.8): teste de conector usa resposta sintética.
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
-**O que ainda não existe:** nada está ligado no `bootstrap/`, e a primeira conversa ponta a ponta
-(C0.9) é o próximo passo: ligar o core ao conector do Chatwoot. As ondas 1 e 2 estão fechadas (R3 concluída em
-2026-12-15, depois da correção do scanner no #74 e da revalidação Codex da X0.3b), então o caminho
-crítico agora é o plano da ADR-110, depois a C0.9 e os evals de integridade (E3).
-Pela ADR-110, a entrada do Chatwoot passa a ser por aviso e leitura. O contrato (C0.19), a leitura no
-core (C0.20), a conferência antes do envio (C0.21) e o conector (X0.7) estão prontos; falta ligar, na ordem de
+**Conversa ligada (C0.9):** `bootstrap/atendimento` liga o Chatwoot à entrada por leitura e à
+outbox, com aviso, varredura, turno, envio e alertas, e responde um texto fixo montado pelo
+servidor. Roda só em ambiente de desenvolvimento ([`../bootstrap/README.md`](../bootstrap/README.md)).
+
+**O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; o status de
+entrega do WhatsApp chegando ao core (#204), sem o qual nenhum cliente real é ligado. As ondas 1 e 2
+estão fechadas (R3 concluída em 2026-12-15, depois da correção do scanner no #74 e da revalidação
+Codex da X0.3b); o próximo passo são os evals de integridade (E3).
+A entrada do Chatwoot é por aviso e leitura (ADR-110), na ordem de
 [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
 O mesmo plano diz o que cada gate técnico (#46, #69, #70, #88 e #94) ainda bloqueia (detalhe na
 seção "Antes de ligar a entrada no `bootstrap/`" de
@@ -99,7 +102,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `contracts/` | claude | 42 | `AGENTS.md` |
 | `core/` | claude | 150 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
-| `bootstrap/` | claude | 8 | — |
+| `bootstrap/` | claude | 23 | — |
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 20 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |

@@ -368,7 +368,8 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
 - **Quem libera a trava (B5):** `travar_efeitos` e `liberar_efeitos` não têm autorização própria; ela
   fica na camada acima, com o crachá (ADR-47), e precisa de teste quando o comando existir.
 - Políticas de cobrança, preparo e despacho (F2/F3, ADR-90) não estão aqui: o conferente do dono
-  do agregado decide as precondições. Nenhum worker do `bootstrap/` liga o despachante ainda.
+  do agregado decide as precondições. O despachante é ligado por `bootstrap/atendimento` (C0.9),
+  hoje só para a resposta de conversa.
 
 ## Limites aceitos do alerta durável
 
