@@ -24,7 +24,9 @@ Regras do v1:
   feito sem conferir. Campos novos opcionais, compatíveis com o v1.
 - Recebimento de mensagens e de avisos de status (webhook) não faz parte deste contrato; a leitura
   de conversas é a porta ``LeitorDeConversas`` (``contracts/leitura.py``). O recibo
-  só sabe avançar o status de forma monotônica quando o core aplica um aviso já conferido.
+  só sabe avançar o status de forma monotônica quando o core aplica um aviso já conferido. A
+  recusa que chega depois do recibo se lê pela porta ``LeitorDeStatusDeEntrega``
+  (``contracts/status_de_entrega.py``, ADR-116).
 """
 
 from __future__ import annotations
@@ -453,7 +455,8 @@ class CapacidadesDoCanal(BaseModel):
     - ``max_opcoes_lista``: opções desenhadas como lista.
     - ``tipos_de_midia``: tipos que o canal anexa.
     - ``templates``: envia template aprovado no provedor.
-    - ``status_informados``: status que o canal informa depois de ``enviada``.
+    - ``status_informados``: status que o canal informa depois de ``enviada``, por aviso ou pela
+      porta ``LeitorDeStatusDeEntrega``.
     - ``identidade``: tipo de identificador do contato.
     - ``politica``: janela, fora da janela e envio proativo.
     - ``confere_antes_de_enviar``: cumpre ``Envio.ultima_vista`` (``ChannelTransport.enviar``,
