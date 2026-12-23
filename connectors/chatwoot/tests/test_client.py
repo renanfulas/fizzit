@@ -366,8 +366,8 @@ def test_erro_atravessa_gerenciador_de_contexto() -> None:
     [
         ("Olá, {{agent.email}}!", "Olá, {\u2060{agent.email}}!"),
         ("{% if x %}a{% endif %}", "{\u2060% if x %}a{\u2060% endif %}"),
-        ("{{{contact.phone_number}}}", "{\u2060{\u2060{contact.phone_number}}}"),
-        ("`{% endraw %}{{x}}`", "`{\u2060% endraw %}{\u2060{x}}`"),
+        ("{{{contact.phone_number}}}", "{\u2060{\u2060{contact.phone\\_number}}}"),
+        ("`{% endraw %}{{x}}`", "\\`{\u2060% endraw %}{\u2060{x}}\\`"),
         ("Combo {2 un.} com 10% de desconto", "Combo {2 un.} com 10% de desconto"),
     ],
 )

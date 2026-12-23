@@ -49,9 +49,33 @@ def _sem_template(texto: str) -> str:
 
     O Chatwoot executa o texto de toda mensagem de saída como template Liquid. Um cliente que se
     apresentasse como ``{{agent.email}}`` receberia de volta o dado interno. O caractere invisível
-    U+2060 entre as chaves impede isso, e o cliente lê o que o servidor escreveu.
+    U+2060 entre as chaves impede isso, e o cliente lê o que o servidor escreveu. Uma barra não
+    serve aqui: o markdown a tira, e o Chatwoot ainda troca ``{{PRESERVE_9_NEWLINES}}`` por nove
+    linhas depois disso, com o número que o cliente quiser.
     """
     return _ABRE_TEMPLATE.sub("{\u2060", texto)
+
+
+_FIM_DE_LINHA = re.compile(r"[ \t]*(?:\r\n?|\n)")
+_MARCACAO = re.compile(r"[\\`*_\[\]<]|&(?=#?[A-Za-z0-9]+;)")
+_MARCACAO_NO_INICIO = re.compile(r"^(?=[#>+=~-])", re.MULTILINE)
+_ITEM_NUMERADO = re.compile(r"^([0-9]{1,9})(?=[.)](?:[ \t]|$))", re.MULTILINE)
+_RECUO = re.compile(r"^[ \t]", re.MULTILINE)
+
+
+def _sem_marcacao(texto: str) -> str:
+    """O texto escrito de modo que o markdown do Chatwoot o devolva igual.
+
+    O Chatwoot lê toda resposta como markdown antes de mandá-la ao WhatsApp: ``1.``, ``3.``,
+    ``4.`` chegariam como ``1.``, ``2.``, ``3.``, o cliente responderia pelo número errado, e de
+    um link com texto sobraria só o endereço. Aqui cada sinal de marcação leva a barra do
+    CommonMark, que a leitura retira. Espaço no fim da linha se perde; ele não aparece.
+    """
+    texto = _FIM_DE_LINHA.sub("\n", texto).lstrip("\n").rstrip(" \t\n")
+    texto = _MARCACAO.sub(lambda sinal: "\\" + sinal[0], texto)
+    texto = _MARCACAO_NO_INICIO.sub(r"\\", texto)
+    texto = _ITEM_NUMERADO.sub(r"\1\\", texto)
+    return _RECUO.sub(lambda recuo: f"&#{ord(recuo[0])};", texto)
 
 
 @dataclass(slots=True)
@@ -217,14 +241,15 @@ class ChatwootClient:
 
         O marcador nunca vai em ``source_id``: com ele preenchido, o Chatwoot entende que a
         mensagem já veio do canal, responde 200 e não a entrega ao cliente (issue #194).
-        O texto vai sem comando de template (``_sem_template``).
+        O texto vai sem comando de template (``_sem_template``) e sem marcação
+        (``_sem_marcacao``): o cliente recebe o que o servidor escreveu.
         """
         cid = urllib.parse.quote(conversation_id, safe="")
         data = self._request(
             "POST",
             f"/api/v1/accounts/{self._account}/conversations/{cid}/messages",
             {
-                "content": _sem_template(content),
+                "content": _sem_template(_sem_marcacao(content)),
                 "message_type": "outgoing",
                 "private": False,
                 "content_attributes": {CAMPO_DO_MARCADOR: marcador},
