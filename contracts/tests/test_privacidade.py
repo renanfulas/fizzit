@@ -1005,6 +1005,7 @@ def test_validade_com_barra_colada_aos_grupos() -> None:
         cartao = impresso(numero)
         assert redigir_cartoes(f"a {cartao}12/27 b") == f"a {MARCADOR_CARTAO}/27 b"
         assert redigir_cartoes(f"a {cartao}12312/27 b") == f"a {MARCADOR_CARTAO}/27 b"
+        assert redigir_cartoes(f"a {cartao}12/27123 b") == f"a {MARCADOR_CARTAO}/27123 b"
         for mes, ano in (("12/", "27"), ("1/", "27"), ("12-", "27"), ("12/", "2027")):
             for cvv in ("", "123"):
                 texto = f"a {mes}{ano}{cvv}{cartao} b"
