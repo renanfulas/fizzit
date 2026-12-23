@@ -7,6 +7,7 @@ publicados pelas bandeiras; CVV e validade inventados.
 
 from __future__ import annotations
 
+import random
 import re
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -70,6 +71,28 @@ def test_cliente_que_manda_cartao_recebe_o_aviso(mensagens: tuple[str, ...]) -> 
 )
 def test_cartao_dividido_em_mensagens_seguidas_recebe_o_aviso(partes: list[str]) -> None:
     assert aviso_de_cartao(turno("segue o cartão", *partes, "pode passar")) == AVISO_DE_CARTAO
+    rotulado = [f"meu cartão é {partes[0]}", *partes[1:-1], f"{partes[-1]} {VALIDADE} {CVV}"]
+    assert aviso_de_cartao(turno(*rotulado)) == AVISO_DE_CARTAO
+
+
+def test_cadastro_em_mensagens_curtas_nao_recebe_o_aviso() -> None:
+    """Números sorteados: nome, celular, CPF, CEP, casa e apartamento, um por mensagem."""
+    sorteio = random.Random(103)
+
+    def numero(formato: str) -> str:
+        return re.sub("#", lambda _: str(sorteio.randrange(10)), formato)
+
+    celulares = ("## 9####-####", "##9########", "(##) 9####-####")
+    for _ in range(3000):
+        cadastro = [
+            numero(sorteio.choice(celulares)),
+            numero(sorteio.choice(("###.###.###-##", "###########"))),
+            numero(sorteio.choice(("#####-###", "########"))),
+            numero(sorteio.choice(("##", "###", "####"))),
+            numero("##"),
+        ]
+        assert aviso_de_cartao(turno("Cliente Teste", *cadastro)) is None, cadastro
+        assert aviso_de_cartao(turno(cadastro[2], cadastro[0], cadastro[1])) is None, cadastro
 
 
 @pytest.mark.parametrize(

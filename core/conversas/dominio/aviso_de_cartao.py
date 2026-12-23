@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
+from itertools import accumulate
 from typing import TYPE_CHECKING, Final
 
-from contracts.privacidade import MARCADOR_CARTAO, contem_cartao
+from contracts.privacidade import MARCADOR_CARTAO, parece_numero_de_cartao
 
 if TYPE_CHECKING:  # só tipos: o domínio não carrega a api da entrada (que fala com o banco)
     from core.entrada.api import Envelope
@@ -16,15 +18,45 @@ AVISO_DE_CARTAO: Final = (
 )
 """Só muda com aprovação de quem orienta o projeto. Não pede o cartão de novo nem ensina formato."""
 
+_GRUPO: Final = re.compile("[0-9]+")
+_NUMERICO: Final = "0123456789 \t\r\n./-"
+# Onde terminam os grupos do cartão impresso (4-4-4-4, 4-6-5 e 4-6-4), por tamanho do número.
+_FINS_DOS_GRUPOS: Final = {16: {4, 8, 12, 16}, 15: {4, 10, 15}, 14: {4, 10, 14}}
+
+
+def _dividido(textos: list[str]) -> bool:
+    """Cartão em até quatro mensagens seguidas, cortado entre os grupos impressos.
+
+    Juntar o texto todo confundiria com cartão o cadastro mandado em mensagens curtas (celular, CPF
+    e CEP): os números deles não terminam onde os grupos do cartão terminam.
+    """
+    for i, primeiro in enumerate(textos):
+        grupos = _GRUPO.findall(primeiro[len(primeiro.rstrip(_NUMERICO)) :])
+        if not 1 <= len(grupos) <= 3:
+            continue
+        for texto in textos[i + 1 : i + 4]:
+            grupos += _GRUPO.findall(texto[: len(texto) - len(texto.lstrip(_NUMERICO))])
+            digitos, fins = "".join(grupos), set(accumulate(map(len, grupos)))
+            for tamanho, permitidos in _FINS_DOS_GRUPOS.items():
+                if (
+                    tamanho in fins
+                    and {fim for fim in fins if fim <= tamanho} <= permitidos
+                    and parece_numero_de_cartao(digitos[:tamanho])
+                ):
+                    return True
+            if texto.strip(_NUMERICO):
+                break
+    return False
+
 
 def aviso_de_cartao(envelopes: Iterable[Envelope]) -> str | None:
     """O aviso, se alguma mensagem do turno trazia número com forma de cartão; senão, `None`.
 
     A entrada troca o número por `MARCADOR_CARTAO` antes de gravar, mensagem a mensagem. O cartão
-    dividido em mensagens seguidas só aparece no texto junto do turno, e é procurado aqui. Quem
-    digita o marcador recebe o aviso, sem outro efeito.
+    dividido em mensagens seguidas passa por ela, e é procurado aqui. Quem digita o marcador recebe
+    o aviso, sem outro efeito.
     """
-    texto = "\n".join(envelope.texto or "" for envelope in envelopes)
-    if MARCADOR_CARTAO in texto or contem_cartao(texto):
+    textos = [envelope.texto or "" for envelope in envelopes]
+    if any(MARCADOR_CARTAO in texto for texto in textos) or _dividido(textos):
         return AVISO_DE_CARTAO
     return None

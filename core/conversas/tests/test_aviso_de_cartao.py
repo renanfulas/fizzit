@@ -57,7 +57,14 @@ def test_cartao_em_qualquer_mensagem_do_turno_gera_o_aviso(textos: list[str | No
 
 @pytest.mark.parametrize(
     "textos",
-    [[], [None], [""], ["aceita cartão?", "cartao-redigido"], [CARTAO[:8], "oi", "2 pizzas"]],
+    [
+        [],
+        [None],
+        [""],
+        ["aceita cartão?", "cartao-redigido"],
+        [CARTAO[:8], "oi", "2 pizzas"],
+        ["4111", "1111", "1111", "1112"],
+    ],
 )
 def test_sem_numero_de_cartao_nao_ha_aviso(textos: list[str | None]) -> None:
     assert aviso_de_cartao(_envelope(t) for t in textos) is None
