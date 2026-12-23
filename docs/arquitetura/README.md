@@ -204,12 +204,14 @@ sequenceDiagram
 Sem conta conhecida ou com rota vencida, o envelope vai para a quarentena, no schema `core` sob a
 pseudo-conta reservada `quarentena-<celula>`, cifrado e com prazo curto (ADR-57, ADR-71, ADR-97). Se o
 modelo falhar, estiver lento ou o teto de gasto acabar, o turno segue por botões e listas (ADR-04).
-No Chatwoot, o webhook só avisa (ADR-110; falta o conector, X0.7, e a ligação, C0.9): o Fizzit lê a conversa
+No Chatwoot, o webhook só avisa (ADR-110): o Fizzit lê a conversa
 pela API, e a mensagem lida é que vira envelope. Uma varredura por minuto cobre aviso perdido, e a
 lista de conversas sem resposta do Chatwoot recupera e alerta o que escapou. Antes de enviar, o
 conector confere se a conversa mudou; se mudou, nada sai, as mensagens voltam à fila, a conversa é
 relida e o core decide de novo. Há uma resposta por vez em cada conversa, com limite de refeitas e
-alerta.
+alerta. Tudo isso já está ligado em `bootstrap/atendimento`, por enquanto com uma resposta fixa do
+servidor no lugar do modelo e só em ambiente de desenvolvimento (C0.9;
+[`bootstrap/README.md`](../../bootstrap/README.md)).
 Durante o turno, o agente consulta tools só de leitura; conta, loja e crachá vêm do servidor, e
 todo ID que o modelo devolve é conferido contra esse escopo (ADR-86).
 As consultas usam portas segregadas e transações curtas somente leitura. O modelo não recebe uma

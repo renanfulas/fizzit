@@ -232,8 +232,9 @@ os casos de contrato. As tarefas X0.3a, X0.3b e X0.3g descrevem o kit como era a
 #### Estado das tarefas Claude · 2026-12-15
 
 Tudo abaixo está integrado na `main` e registrado em [`estado-tarefas.yaml`](estado-tarefas.yaml).
-**Nada está ligado no `bootstrap/`** e a primeira conversa ponta a ponta (C0.9) ainda não existe:
-ela depende da X0.4 (conector do Chatwoot, equipe Codex), da P0.2 e dos gates abaixo.
+**Nada estava ligado no `bootstrap/`** na data deste retrato. A primeira conversa ponta a ponta
+(C0.9) veio depois, com resposta fixa e só em ambiente de desenvolvimento
+([`bootstrap/README.md`](../../bootstrap/README.md)); ensaio com a Meta segue esperando a P0.2.
 
 - **Concluídas:** C0.1a (inventário, `8fe58d7`), C0.1b (PR #18), R1 (`3370775`), R2 (`2d8e208`,
   ADR-87 cumprida), C0.2, C0.10, C0.13, C0.16, C0.17 (PRs #27 e #31), C0.18, C0.4a a C0.4d

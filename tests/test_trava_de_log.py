@@ -69,6 +69,18 @@ MODULOS_DE_SAIDA = frozenset(
 LOGGERS_DE_BIBLIOTECA = frozenset({"aiohttp.log", "asyncio.log"})
 METODOS_DE_LOG = frozenset({"critical", "debug", "error", "exception", "info", "warning"})
 MONTAGEM_DO_TRACE = "bootstrap/observabilidade.py"
+# O processo do atendimento instala ali o que cala as bibliotecas e a exceção solta (C0.9). Só o
+# que escreve está liberado: `print` e o texto de uma exceção continuam reprovados.
+SAIDA_DO_ATENDIMENTO = "bootstrap/atendimento/saida.py"
+LIBERADO_NA_SAIDA = frozenset(
+    {
+        "importa logging",
+        "chama .error()",
+        "chama .info()",
+        "usa sys.excepthook",
+        "usa sys.unraisablehook",
+    }
+)
 # No core, só o módulo de observabilidade; no conector, a API direto (ADR-85). O que o span leva
 # passa de novo pela lista de permissão antes de sair (`ProcessadorSaneador`).
 USAM_A_API_DO_TRACE = (MONTAGEM_DO_TRACE, "core/observabilidade/", "connectors/")
@@ -397,7 +409,8 @@ def texto_que_pode_sair(raiz: Path) -> list[str]:
             *saidas_proibidas(arvore, relativo),
             *excecao_como_texto(arvore, excecoes),
         ):
-            achados.add((relativo, linha, motivo))
+            if relativo != SAIDA_DO_ATENDIMENTO or motivo not in LIBERADO_NA_SAIDA:
+                achados.add((relativo, linha, motivo))
     return [f"{relativo}:{linha}: {motivo}" for relativo, linha, motivo in sorted(achados)]
 
 
@@ -582,6 +595,11 @@ def test_onde_a_trava_vale(tmp_path: Path, caminho: str, reprova: bool) -> None:
         (DONO_DO_MOTOR, REPROVA["motor sem hide_parameters"], False),
         ("core/base/infra/migracoes.py", REPROVA["motor sem hide_parameters"], True),
         (DONO_DO_MOTOR, REPROVA["echo na criação"], True),
+        (SAIDA_DO_ATENDIMENTO, REPROVA["logging dentro da função"], False),
+        (SAIDA_DO_ATENDIMENTO, REPROVA["print"], True),
+        (SAIDA_DO_ATENDIMENTO, REPROVA["str da exceção"], True),
+        (SAIDA_DO_ATENDIMENTO, REPROVA["traceback"], True),
+        ("bootstrap/atendimento/rota.py", REPROVA["logging dentro da função"], True),
     ],
 )
 def test_excecao_vale_so_para_o_dono(

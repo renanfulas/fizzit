@@ -19,7 +19,8 @@ etapa.
    rápidas agrupadas) e grava prazo (`relogio() + reivindicacao`), geração nova e mais uma
    tentativa. Devolve `Reivindicacao(conta, conversa_id, conversa, geracao, envelopes)` (`repr` sem
    envelopes) ou `None`.
-2. Modelo e rede, fora de qualquer transação: F1 e C0.9. Nesta tarefa o turno só é registrado.
+2. Modelo e rede, fora de qualquer transação: F1. Hoje o turno só é registrado, e o
+   `bootstrap/atendimento` monta a resposta fixa na mesma transação do `concluir` (C0.9).
 3. `concluir(tx, reivindicacao)`, transação curta de escrita: trava a conversa e revalida a mesma
    geração com prazo em vigor; se perdeu, `None` e nada muda. Se vale, registra o turno (único por
    conversa e geração), liga cada envelope ao turno (um envelope em um só turno que vale), tira-os
@@ -54,8 +55,9 @@ mensagem que o turno viu.
   `refeitas_esgotadas` (módulo `conversas`, referência no id da conversa), repetido pelo `alertar` a
   cada recuo. Ela volta quando um humano responde ou o operador chama `rearmar`. As mensagens
   continuam na fila.
-- **Para a C0.9:** depois da volta do despachante, leia já as conversas de
-  `core.entrada.api.conversas_a_reler`. Sem isso o cliente espera a varredura, de um minuto.
+- **Depois da volta do despachante**, quem a roda lê já as conversas de
+  `core.entrada.api.conversas_a_reler` (o `bootstrap/atendimento` faz isso). Sem isso o cliente
+  espera a varredura, de um minuto.
 
 ### Cartão no chat (ADR-103)
 
@@ -66,8 +68,10 @@ gravado em pedaços. Por isso, na F1, turno com aviso não vai ao modelo, e o hi
 pela mesma conferência, com as mensagens na ordem e sem nome de autor no texto.
 
 O texto do aviso só muda com aprovação de quem orienta o projeto; não pede o cartão de novo nem
-ensina formato. Quem monta a resposta (C0.9) usa o aviso no lugar da resposta fixa. Ele sai por
-`montar_resposta`, como qualquer resposta, e por isso não sai com um humano na conversa.
+ensina formato. O `bootstrap/atendimento` usa o aviso no lugar da resposta fixa (C0.9). Ele sai por
+`montar_resposta`, como qualquer resposta, e segue as mesmas regras de controle humano dela. O
+cartão dividido só é visto quando as partes caem no mesmo turno: com o worker pegando a fila a cada
+segundo, mensagens digitadas com alguns segundos entre si viram turnos separados.
 
 `listar_turnos(tx, conversa_id)` devolve `TurnoRegistrado(turno_id, conversa_id, envelopes)` na
 ordem do registro. `conversa_id` é o id estável da conversa no core para a mesma `RefConversa`; é
@@ -105,8 +109,9 @@ Decisões desta tarefa:
   `conversas.fila`; `Reivindicacao.traceparent` leva o contexto à etapa 3, onde `concluir` abre
   `conversas.turno`. Quem registra a outbox no turno usa `core.observabilidade.api.retomar_contexto`
   com esse valor.
-- Cota de turnos por conta (ADR-06) e destino durável dos alertas (issue #63) entram com a ligação
-  no `bootstrap/`.
+- Alertas duráveis (issue #63): o `bootstrap/atendimento` junta o que o `alertar` recebe e grava
+  com `registrar_alerta` na mesma transação da etapa; o mesmo alerta da mesma conversa só se repete
+  depois de uma hora. Cota de turnos por conta (ADR-06) ainda não existe.
 
 ### Tabelas (`migrations/core/202612101210_claude_conversas_turno.sql`, `202612101420_claude_conversas_tentativas.sql` e `202612221310_claude_conversas_refeitas.sql`)
 
