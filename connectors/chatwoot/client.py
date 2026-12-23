@@ -7,9 +7,11 @@ import ipaddress
 import json
 import math
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from threading import Thread
@@ -39,6 +41,24 @@ class AbrirURL(Protocol):
 class ErroChatwoot(Exception):
     status: int | None
     definitiva: bool = False
+
+
+class Prazo:
+    """Limite único, repartido entre as esperas e as chamadas de uma operação."""
+
+    def __init__(self, segundos: float, cronometro: Callable[[], float] = time.monotonic) -> None:
+        self._cronometro = cronometro
+        self._fim = cronometro() + segundos
+
+    def resta(self) -> float:
+        return max(0.0, self._fim - self._cronometro())
+
+
+def id_legivel(valor: object) -> str | None:
+    """Id que o Chatwoot devolveu, ou ``None`` se veio nulo, vazio ou de outro tipo."""
+    if isinstance(valor, bool) or not isinstance(valor, (int, str)):
+        return None
+    return str(valor) or None
 
 
 _ABRE_TEMPLATE = re.compile(r"\{(?=[{%])")
@@ -226,6 +246,27 @@ class ChatwootClient:
         if not isinstance(parsed_body, dict):
             raise ErroChatwoot(status)
         return parsed_body
+
+    def obter_caixa(self, inbox_id: str, *, prazo: float | None = None) -> dict[str, Any]:
+        """A caixa de entrada, se o usuário do token tem acesso a ela; senão o Chatwoot dá erro."""
+        caixa = urllib.parse.quote(inbox_id, safe="")
+        data = self._request(
+            "GET", f"/api/v1/accounts/{self._account}/inboxes/{caixa}", prazo=prazo
+        )
+        return data if isinstance(data, dict) else {}
+
+    def listar_conversas(
+        self, inbox_id: str, *, ordem: str, pagina: int, prazo: float | None = None
+    ) -> dict[str, Any]:
+        """Uma página de conversas da caixa, em qualquer situação (sem ``status=all`` viriam só as
+        abertas)."""
+        query = urllib.parse.urlencode(
+            {"inbox_id": inbox_id, "status": "all", "sort_by": ordem, "page": pagina}
+        )
+        data = self._request(
+            "GET", f"/api/v1/accounts/{self._account}/conversations?{query}", prazo=prazo
+        )
+        return data if isinstance(data, dict) else {}
 
     def obter_conversa(self, conversation_id: str, *, prazo: float | None = None) -> dict[str, Any]:
         cid = urllib.parse.quote(conversation_id, safe="")
