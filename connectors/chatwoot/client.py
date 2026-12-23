@@ -24,7 +24,8 @@ MAX_RESPOSTA_BYTES = 64 * 1_048_576
 """Maior resposta lida. Nenhum texto de cliente pode tornar a lista da caixa ilegível.
 
 A página de 25 conversas repete quatro vezes o texto da última mensagem de cada uma, e o Chatwoot
-aceita textos de 150 mil caracteres: 25 x 4 x 150 mil x 4 bytes são 60 MB."""
+aceita textos de 150 mil caracteres: 25 x 4 x 150 mil x 4 bytes são 60 MB. Caractere que o JSON
+escapa ocupa 6 bytes; se forem todos assim, cabem textos de 110 mil."""
 
 CAMPO_DO_MARCADOR = "fizzit_marcador"
 """Chave do marcador de reconciliação dentro de ``content_attributes`` da mensagem."""
@@ -81,7 +82,8 @@ def _sem_template(texto: str) -> str:
     return _ABRE_TEMPLATE.sub("{\u2060", texto)
 
 
-_FIM_DE_LINHA = re.compile(r"[ \t]*(?:\r\n?|\n)")
+# Só tenta no começo de cada sequência de espaços: em cada um deles, o custo seria quadrático.
+_FIM_DE_LINHA = re.compile(r"(?<![ \t])[ \t]*(?:\r\n?|\n)")
 _MARCACAO = re.compile(r"[\\`*_\[\]<]|&(?=#?[A-Za-z0-9]+;)")
 _MARCACAO_NO_INICIO = re.compile(r"^(?=[#>+=~-])", re.MULTILINE)
 _ITEM_NUMERADO = re.compile(r"^([0-9]{1,9})(?=[.)](?:[ \t]|$))", re.MULTILINE)
@@ -105,6 +107,12 @@ def _sem_marcacao(texto: str) -> str:
     texto = _MARCACAO_NO_INICIO.sub(r"\\", texto)
     texto = _ITEM_NUMERADO.sub(r"\1\\", texto)
     return _RECUO.sub(lambda recuo: f"&#{ord(recuo[0])};", texto)
+
+
+def _inteiro(digitos: str) -> int | None:
+    """``None`` para número que não é id nem hora. O Python recusa inteiro com milhares de dígitos,
+    e um só, num formulário de cliente, deixaria a lista da caixa ilegível."""
+    return int(digitos) if len(digitos) < 20 else None
 
 
 def tamanho_entregue(texto: str) -> int:
@@ -269,7 +277,7 @@ class ChatwootClient:
             raise ErroChatwoot(status)
         parsed_body: Any = None
         with suppress(ValueError, RecursionError):  # JSON quebrado ou fundo demais, UTF-8 inválido
-            parsed_body = json.loads(raw) if raw else {}
+            parsed_body = json.loads(raw, parse_int=_inteiro) if raw else {}
         if not isinstance(parsed_body, dict):
             raise ErroChatwoot(status)
         return parsed_body

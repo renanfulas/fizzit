@@ -10,12 +10,13 @@ from __future__ import annotations
 import html
 import json
 import re
+import time
 import urllib.request
 from typing import Any
 
 import pytest
 
-from connectors.chatwoot.client import ChatwootClient
+from connectors.chatwoot.client import ChatwootClient, tamanho_entregue
 from connectors.chatwoot.tests.simulado import Resposta
 
 _PROTEGIDO = re.compile(r"\\([!-/:-@\[-`{-~])|&(?:#[0-9]+|[A-Za-z]+);")
@@ -104,6 +105,15 @@ def test_sem_protecao_o_chatwoot_troca_o_texto_e_com_ela_nao(texto: str, trocado
 )
 def test_cada_sinal_de_marcacao_vai_protegido(texto: str, conteudo: str) -> None:
     assert enviado(texto) == conteudo
+
+
+def test_muitos_espacos_seguidos_nao_travam_o_envio() -> None:
+    """Com custo quadrático, este texto levaria mais de um minuto e pararia as outras contas."""
+    texto = "a" + " " * 200_000 + "b"
+    inicio = time.perf_counter()
+    assert tamanho_entregue(texto) == len(texto)
+    assert enviado(texto) == texto
+    assert time.perf_counter() - inicio < 2
 
 
 def test_o_cliente_nao_escolhe_quantas_linhas_o_chatwoot_escreve() -> None:

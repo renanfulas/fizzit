@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import traceback
+import urllib.request
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
@@ -251,6 +252,25 @@ def test_textos_longos_dos_clientes_nao_derrubam_a_listagem(
         chatwoot.abrir(ident, hora=INICIO)
         chatwoot.do_cliente(ident, INICIO + 1, content="\U0001f35e" * 16_384)
     assert len(_listagens(leitor(chatwoot), INICIO)[listagem]().itens) == 25
+
+
+def test_numero_gigante_num_formulario_nao_deixa_a_caixa_ilegivel(
+    chatwoot: ChatwootSimulado,
+) -> None:
+    """O Python recusa inteiro com mais de 4.300 dígitos, e a resposta inteira iria junto."""
+
+    def abrir(request: urllib.request.Request, timeout: float) -> Resposta:
+        return Resposta(chatwoot(request, timeout).read().replace(b'"NUMERO"', b"9" * 5000))
+
+    chatwoot.do_cliente(1, INICIO + 1)
+    chatwoot.abrir(2, hora=INICIO)
+    chatwoot.do_cliente(2, INICIO + 1, content_attributes={"whatsapp_flow_response": "NUMERO"})
+    client = ChatwootClient("https://chatwoot.example.com", "1", "token-ficticio", abrir=abrir)
+    porta = LeitorChatwoot(client, CANAL, inbox_id=str(CAIXA))
+    for ler in _listagens(porta, INICIO).values():
+        assert {c.conversa.id for c in ler().itens} == {"1", "2"}
+    (lida,) = porta.ler_mensagens(ref(2)).itens
+    assert lida.autor is CLIENTE
 
 
 @pytest.mark.parametrize("listagem", ["alteradas", "em_espera"])
