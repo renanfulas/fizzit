@@ -109,7 +109,7 @@ cenário. Com as cinco proteções, só sobra a fresta aceita; sem qualquer uma 
 | E3 | Evals de integridade | `engenheiro-evals` | C0.9 | Os cenários do modelo rodam contra o código real |
 
 X0.4a e C0.19 começam já, em paralelo. Depois, X0.7 e C0.20 em paralelo. C0.21 vem depois da C0.20.
-C0.19, C0.20, C0.21 e X0.4a estão na `main` (PRs #196, #200, #201 e #198); falta só a X0.7 para a C0.9.
+C0.19, C0.20, C0.21 e X0.4a estão na `main` (PRs #196, #200, #201 e #198); a X0.7 está no PR #206, e com ela a C0.9 fica liberada.
 
 ### Frente B · Fim do ciclo do saneador (não bloqueia a C0.9)
 

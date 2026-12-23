@@ -50,7 +50,7 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **O que ainda não existe:** nada está ligado no `bootstrap/`, e a primeira conversa ponta a ponta
-(C0.9) depende da leitura de conversas do Chatwoot (X0.7). As ondas 1 e 2 estão fechadas (R3 concluída em
+(C0.9) é o próximo passo: ligar o core ao conector do Chatwoot. As ondas 1 e 2 estão fechadas (R3 concluída em
 2026-12-15, depois da correção do scanner no #74 e da revalidação Codex da X0.3b), então o caminho
 crítico agora é o plano da ADR-110, depois a C0.9 e os evals de integridade (E3).
 Pela ADR-110, a entrada do Chatwoot passa a ser por aviso e leitura. O contrato (C0.19), a leitura no

@@ -14,9 +14,9 @@ O que está escrito aqui sobre o Chatwoot vem do código público da v4.17.1 e d
 
 ## Configurar no Chatwoot
 
-1. **Usuário do token:** administrador, ou agente que é membro da caixa e **não tem papel personalizado** (recurso da edição Enterprise). Com papel personalizado o Chatwoot esconde conversas da lista sem dar erro, e o conector não tem como perceber. Sem acesso à caixa, a leitura falha como definitiva.
+1. **Usuário do token:** um agente só para o Fizzit, membro da caixa e **sem papel personalizado** (recurso da edição Enterprise). Com papel personalizado o Chatwoot esconde conversas da lista sem dar erro, e o conector não tem como perceber. Sem acesso à caixa, a leitura falha como definitiva. Evite administrador: funciona, mas pode mais do que o conector precisa, e para ele o Chatwoot devolve também a configuração do canal no provedor.
 2. **Webhook da conta:** só o evento `message_created`. Os outros são ignorados, e `message_updated` chegaria a cada mudança de status. O segredo aparece na tela do webhook; vai no cofre como `segredos_do_aviso`. Na troca, ponha o novo e o antigo até o Chatwoot usar o novo.
-3. **Canal:** caixa do WhatsApp (`Channel::Whatsapp`, ou Twilio com WhatsApp). Na caixa do tipo API, o Chatwoot não lê o texto como markdown, e as barras de proteção apareceriam para o cliente.
+3. **Canal:** caixa do WhatsApp (`Channel::Whatsapp`, ou Twilio com WhatsApp). Na caixa do tipo API, o Chatwoot não lê o texto como markdown, e as barras de proteção apareceriam para o cliente. Se a caixa é do Twilio, configure `limite_do_texto=1600`; o padrão, 4096, é o da API de nuvem do WhatsApp.
 
 ## Aviso
 
@@ -25,6 +25,7 @@ O que está escrito aqui sobre o Chatwoot vem do código público da v4.17.1 e d
 - A rota precisa cortar a leitura do pedido em `MAX_AVISO_BYTES`, responder em até 5 s e não ler o Chatwoot antes de responder. O Chatwoot não repete aviso que falhou: quem cobre a perda é a varredura.
 - Repetir um aviso dentro dos 5 minutos só relê a conversa.
 - Relógio do Chatwoot com mais de 5 minutos de diferença faz todo aviso ser recusado. A conversa ainda chega pela varredura, mais devagar; a rota deve contar as recusas.
+- Com o `inbox_id` errado na configuração, todo aviso vira `None`, sem recusa. A rota deve contar esses também.
 
 ## Leitura
 
@@ -70,7 +71,8 @@ Na dúvida é humano, e o bot não fala por cima. Consequências conhecidas:
 | --- | --- | --- |
 | 401, 403 | `http-401`, `http-403` | sim: credencial ou acesso, só o operador resolve |
 | 404 ao listar ou ao conferir a caixa | `http-404` | sim: conta ou caixa errada na configuração |
-| 404 ao ler a conversa, ou conversa de outra caixa | `conversa-inexistente` | não |
+| 404 ao ler a conversa, com a caixa respondendo, ou conversa de outra caixa | `conversa-inexistente` | não |
+| 404 ao ler a conversa, sem a caixa responder (um proxy na frente do Chatwoot, por exemplo) | o da consulta à caixa | conforme o código |
 | 3xx, 429, 5xx | `http-<status>` | não |
 | tempo esgotado, conexão caída | `sem-resposta` | não |
 | JSON truncado, acima de 1 MiB ou fora do esperado | `resposta-ilegivel` | não |
@@ -93,6 +95,7 @@ O cliente HTTP não segue redirecionamentos. Qualquer resposta 3xx é devolvida 
 - Prazo vencido antes do POST é recusa transitória, porque nada saiu. A exceção é a espera por outra chamada com a **mesma chave**, que pode ter enviado: resultado desconhecido.
 - `tempo_limite_da_leitura` do transporte (padrão 15 s) vale para `reconciliar` inteiro. Vencido, a resposta é `indeterminado`.
 - No leitor, `tempo_limite` (padrão 5 s; `tempo_limite_da_leitura` na configuração) vale para cada chamada inteira, inclusive a consulta extra que confere a lista vazia.
+- `build_chatwoot` usa como `timeout` do cliente o maior dos dois limites da configuração.
 - A outbox corta cada chamada em `min(tempo_limite, em_voo / 2)`. Quem monta o despacho deixa esse valor maior que os dois limites acima; menor que isso, chamada boa vira resultado desconhecido.
 
 O corpo de cada resposta 2xx é limitado a 1 MiB e lido em blocos; uma resposta maior é fechada sem parse e vira erro, sem guardar ou registrar o corpo. Respostas não 2xx são classificadas pelo status sem ler o corpo.
@@ -107,7 +110,7 @@ O corpo de cada resposta 2xx é limitado a 1 MiB e lido em blocos; uma resposta 
 
 A X0.4 exige que ids numéricos de nove dígitos falhem fechado, sem memorizar recibo. Valores acima de oito dígitos ou fora do formato opaco aceito resultam em estado desconhecido/indeterminado.
 
-Uma falha na conferência da conversa, antes de iniciar o POST, é recusa transitória sem admissão: a mesma chave pode ser tentada novamente. Resposta sem `inbox_id` ou sem id do contato também, se o que veio bate: faltar um id não prova conversa trocada, que é o código que alerta sobre dado pessoal. O 401 fica nesse grupo, porque o Chatwoot responde o mesmo status para token inválido e para conversa que o usuário do token não pode ver ([código da v4.20.3](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/controllers/concerns/request_exception_handler.rb)); o 404 é conversa inexistente. O cliente não guarda uma chave após resultado desconhecido; quem impede a repetição cega é a outbox.
+Uma falha na conferência da conversa, antes de iniciar o POST, é recusa transitória sem admissão: a mesma chave pode ser tentada novamente. Resposta sem `inbox_id` ou sem id do contato também, se o que veio bate: faltar um id não prova conversa trocada, que é o código que alerta sobre dado pessoal. O 401 fica nesse grupo, porque o Chatwoot responde o mesmo status para token inválido e para conversa que o usuário do token não pode ver ([código da v4.20.3](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/controllers/concerns/request_exception_handler.rb)); o 404 é conversa inexistente só se a caixa responder em seguida; senão, o 404 pode ser de um proxy, e a recusa é transitória. O cliente não guarda uma chave após resultado desconhecido; quem impede a repetição cega é a outbox.
 
 Depois de um POST bem-sucedido, a mesma chave com o mesmo envio devolve o recibo já conhecido antes de conferir a janela de resposta. Uma chave reutilizada com outro envio é recusada. Essa memória é apenas do processo, guarda uma impressão com segredo em vez do texto e tem teto de 10 mil recibos: a outbox mantém a idempotência durável, e a reconciliação não grava recibo nem reserva chave.
 
@@ -127,7 +130,13 @@ Com `Envio.ultima_vista`, o transporte lê as mensagens mais novas da conversa l
 
 A página é lida sempre, sem o atalho da última mensagem que vem na consulta da conversa: assim a ordem e o autor saem do mesmo código da leitura, e a conferência é a última consulta antes do POST. O custo é uma consulta por resposta. O construtor declara `confere_antes_de_enviar` por conta própria; a configuração não desliga. Mensagem que chega entre a conferência e o POST não é vista, e a varredura a recupera.
 
-O conector declara somente texto como capacidade. Texto só com espaços também é recusado antes do POST: o Chatwoot responderia 200, e nada chegaria. Botões, listas, mídia, templates e status posteriores não foram comprovados na sandbox e ficam sem suporte. A política de janela de envio deve vir da descrição configurada do canal e ser coerente com o canal WhatsApp; não se infere a partir de nome de inbox.
+O conector declara somente texto como capacidade. Botões, listas, mídia, templates e status posteriores não foram comprovados na sandbox e ficam sem suporte. A política de janela de envio deve vir da descrição configurada do canal e ser coerente com o canal WhatsApp; não se infere a partir de nome de inbox.
+
+O Chatwoot responde 200 a mensagens que o WhatsApp recusa depois, e aí ninguém fica sabendo (#204). O conector recusa antes do POST as que dá para prever:
+
+- conversa que vem com `can_reply` falso, porque a janela de 24 horas fechou: `ForaDaJanela`;
+- texto só com espaços: `ConteudoNaoSuportado`;
+- texto maior que `limite_do_texto`: recusa definitiva `texto-acima-do-limite`. Conta o que chega ao cliente, sem as barras de proteção e com emoji valendo dois.
 
 ### Texto da resposta
 
