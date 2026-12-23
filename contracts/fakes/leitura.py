@@ -33,6 +33,7 @@ from contracts.interpretacao import MensagemRecebida
 from contracts.leitura import (
     AutorDaMensagem,
     ConversaLida,
+    Encerramento,
     FalhaDeLeitura,
     LeitorDeConversas,
     MensagemLida,
@@ -69,6 +70,12 @@ class CenarioDeLeitura:
     - ``alheia``: conversa que a credencial vê, mas é de outra caixa do provedor, com mensagem de
       cliente. Está alterada depois de ``desde`` e em espera, então só o filtro de caixa a separa;
       leva o canal do leitor, porque é assim que um leitor sem o filtro a devolveria.
+    - ``encerramentos``: os que uma pessoa da equipe fez em ``conversa``, do mais novo para o mais
+      antigo, com ``mais_novas`` contado sobre ``mensagens`` inteira, não sobre uma página. Vazio
+      para o leitor que não os informa: o caso então exige que ele não invente nenhum. Se houver,
+      ao menos um cai no meio de uma página que não é a primeira, senão a posição não é
+      exercitada e o caso reprova. Ponha também no provedor uma reabertura e os encerramentos por
+      tempo e por regra, sem listá-los aqui.
     """
 
     conversa: ConversaNoCanal
@@ -78,6 +85,7 @@ class CenarioDeLeitura:
     alteradas: tuple[ConversaLida, ...]
     em_espera: tuple[ConversaLida, ...]
     alheia: ConversaLida
+    encerramentos: tuple[Encerramento, ...] = ()
 
 
 def cenario_ficticio() -> CenarioDeLeitura:
@@ -127,6 +135,11 @@ def cenario_ficticio() -> CenarioDeLeitura:
         alteradas=(recente, respondida, no_limite),
         em_espera=(antiga, no_limite, recente),
         alheia=conversa("conversa-de-outra-caixa-0001", 5, 5),
+        # Entre as duas respostas do atendente, e entre a última dele e a volta do cliente.
+        encerramentos=(
+            Encerramento(id="encerramento-0002", mais_novas=2),
+            Encerramento(id="encerramento-0001", mais_novas=3),
+        ),
     )
 
 
@@ -172,6 +185,9 @@ class LeitorFalso:
       lê-las é ``FalhaDeLeitura``, mesmo com ``mensagens``.
     - As listagens paginam por posição, como a maioria dos provedores: conversa que muda no meio
       desloca as outras. As mensagens paginam a partir do id da última devolvida.
+    - ``encerrar`` registra que uma pessoa da equipe encerrou o atendimento. O encerramento fica no
+      lugar dele quando ``mensagens`` muda; o que cai entre duas páginas vem nas duas. Os do
+      cenário só existem com as mensagens do cenário.
     - ``programar_falha`` faz uma leitura seguinte falhar; ``leituras`` conta as que chegaram ao
       "provedor", inclusive as que falharam.
     """
@@ -183,6 +199,25 @@ class LeitorFalso:
     por_pagina: int = 2
     leituras: int = 0
     _falhas: dict[int, FalhaDeLeitura] = field(default_factory=dict)
+    # Por conversa, o mais novo primeiro: o id e as mensagens que já existiam ao encerrar.
+    _encerrados: dict[str, list[tuple[str, frozenset[str]]]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        cenario = cenario_ficticio()
+        if self.mensagens.get(cenario.conversa.id) == list(cenario.mensagens):
+            for e in reversed(cenario.encerramentos):
+                self.encerrar(cenario.conversa.id, mais_novas=e.mais_novas)
+
+    def encerrar(self, conversa: str, *, mais_novas: int = 0) -> str:
+        """Uma pessoa da equipe encerra a conversa agora; com ``mais_novas``, antes das tantas
+        últimas mensagens. Devolve o id do encerramento. Não muda ``conversas``: o teste que
+        precisa que a listagem mostre a conversa de novo altera ``alterada_em``."""
+        ids = [m.id for m in self.mensagens[conversa]]
+        if not 0 <= mais_novas <= len(ids):
+            raise ValueError("mais_novas passa das mensagens da conversa")
+        novo = f"encerramento-{sum(map(len, self._encerrados.values())) + 1:04d}"
+        self._encerrados.setdefault(conversa, []).insert(0, (novo, frozenset(ids[mais_novas:])))
+        return novo
 
     def programar_falha(self, falha: FalhaDeLeitura, *, depois_de: int = 0) -> None:
         """A próxima leitura falha com ``falha``; com ``depois_de``, só depois de tantas darem
@@ -221,8 +256,26 @@ class LeitorFalso:
         fim = inicio + self.por_pagina
         itens = tuple(mensagens[inicio:fim])
         return PaginaDeMensagens(
-            itens=itens, proxima=itens[-1].id if fim < len(mensagens) else None
+            itens=itens,
+            proxima=itens[-1].id if fim < len(mensagens) else None,
+            encerramentos=tuple(
+                e.model_copy(update={"mais_novas": e.mais_novas - inicio})
+                for e in self._encerramentos(conversa.id)
+                if inicio <= e.mais_novas <= inicio + len(itens)
+            ),
         )
+
+    def _encerramentos(self, conversa: str) -> list[Encerramento]:
+        """Os da conversa, com ``mais_novas`` contado sobre ela inteira."""
+        ids = [m.id for m in self.mensagens[conversa]]
+        encerramentos = [
+            Encerramento(
+                id=ident,
+                mais_novas=next((n for n, i in enumerate(ids) if i in anteriores), len(ids)),
+            )
+            for ident, anteriores in self._encerrados.get(conversa, [])
+        ]
+        return sorted(encerramentos, key=lambda e: e.mais_novas)
 
     def _pagina_de_conversas(
         self, achadas: Sequence[ConversaLida], cursor: str | None
@@ -248,6 +301,7 @@ class LeitorFalso:
 # ---------------------------------------------------------------------------------------------
 
 CASO_MENSAGENS = "lê as mensagens da mais nova para a mais antiga, sem pular entre páginas"
+CASO_ENCERRAMENTOS = "informa só os encerramentos por pessoa da equipe, cada um no seu lugar"
 CASO_ALTERADAS = "lista as conversas alteradas desde o instante, sem omitir"
 CASO_EM_ESPERA = "lista quem espera resposta, o mais antigo primeiro"
 CASO_FALHA_DE_LEITURA = "falha de leitura nunca vira página"
@@ -338,15 +392,25 @@ def _conferir_mensagens_do_cenario(
         and cenario.conversa in {c.conversa for c in cenario.em_espera},
         "a conversa lida precisa terminar em mensagem automática e estar em em_espera",
     )
+    numa_pagina_so = _tentar(
+        lambda: PaginaDeMensagens(itens=mensagens, encerramentos=cenario.encerramentos)
+    )
+    exigir(
+        isinstance(numa_pagina_so, PaginaDeMensagens),
+        "encerramentos fora de ordem, com id repetido ou além das mensagens",
+    )
 
 
 @dataclass(frozen=True)
 class _Lido:
-    """Itens de todas as páginas de uma consulta, quantas páginas foram e como terminou."""
+    """As páginas de uma consulta, em ordem, e como ela terminou."""
 
-    itens: tuple[Any, ...]
-    paginas: int
+    paginas: tuple[Any, ...]
     erro: str | None
+
+    @property
+    def itens(self) -> tuple[Any, ...]:
+        return tuple(item for pagina in self.paginas for item in pagina.itens)
 
 
 def _ler_tudo(
@@ -354,17 +418,17 @@ def _ler_tudo(
     tipo: type[PaginaDeMensagens] | type[PaginaDeConversas],
     maximo: int,
 ) -> _Lido:
-    itens: tuple[Any, ...] = ()
+    paginas: tuple[Any, ...] = ()
     cursor: str | None = None
-    for paginas in range(1, maximo + 1):
+    for _ in range(maximo):
         pagina = _tentar(ler, cursor)
         if type(pagina) is not tipo:
-            return _Lido(itens, paginas, f"esperava {tipo.__name__}, veio {type(pagina).__name__}")
-        itens += pagina.itens
+            return _Lido(paginas, f"esperava {tipo.__name__}, veio {type(pagina).__name__}")
+        paginas += (pagina,)
         cursor = pagina.proxima
         if cursor is None:
-            return _Lido(itens, paginas, None)
-    return _Lido(itens, maximo, f"a listagem não terminou em {maximo} páginas")
+            return _Lido(paginas, None)
+    return _Lido(paginas, f"a listagem não terminou em {maximo} páginas")
 
 
 def _exigir_falha(nome: str, saida: Any) -> None:
@@ -404,12 +468,14 @@ def casos_de_contrato(
     o gancho reprova. Rode a lista uma vez por tipo de falha do provedor e por requisição que a
     leitura faz: se ela consulta a conversa e depois a página, a falha da segunda também conta.
 
-    O que os casos não provam: ``definitiva`` de cada falha, nem mudança no provedor no meio da
-    listagem. São testes de cada conector.
+    O que os casos não provam: ``definitiva`` de cada falha, mudança no provedor no meio da
+    listagem, nem que o encerramento automático fica de fora se o provedor de teste não tem
+    nenhum. São testes de cada conector.
     """
     _conferir_cenario(cenario)
     return [
         _caso_das_mensagens(cenario),
+        _caso_dos_encerramentos(cenario),
         _caso_das_alteradas(cenario),
         _caso_da_espera(cenario),
         _caso_da_falha(cenario, provocar_falha),
@@ -418,18 +484,21 @@ def casos_de_contrato(
     ]
 
 
+def _ler_a_conversa_duas_vezes(impl: LeitorDeConversas, cenario: CenarioDeLeitura) -> list[_Lido]:
+    """A segunda leitura é igual à primeira: ler não consome nada."""
+    return [
+        _ler_tudo(
+            lambda cursor: impl.ler_mensagens(cenario.conversa, cursor),
+            PaginaDeMensagens,
+            len(cenario.mensagens) + 2,
+        )
+        for _ in range(2)
+    ]
+
+
 def _caso_das_mensagens(cenario: CenarioDeLeitura) -> CasoDeContrato:
     def executar(impl: LeitorDeConversas) -> list[_Lido]:
-        maximo = len(cenario.mensagens) + 2
-        # A segunda leitura é igual à primeira: ler não consome nada.
-        return [
-            _ler_tudo(
-                lambda cursor: impl.ler_mensagens(cenario.conversa, cursor),
-                PaginaDeMensagens,
-                maximo,
-            )
-            for _ in range(2)
-        ]
+        return _ler_a_conversa_duas_vezes(impl, cenario)
 
     def verificar(leituras: list[_Lido]) -> None:
         for lido in leituras:
@@ -456,9 +525,48 @@ def _exigir_igual(lida: MensagemLida, esperada: MensagemLida, *, sem_origem: boo
         )
 
 
+def _caso_dos_encerramentos(cenario: CenarioDeLeitura) -> CasoDeContrato:
+    def executar(impl: LeitorDeConversas) -> list[_Lido]:
+        return _ler_a_conversa_duas_vezes(impl, cenario)
+
+    def verificar(leituras: list[_Lido]) -> None:
+        for lido in leituras:
+            _exigir(lido.erro is None, f"ler_mensagens: {lido.erro}")
+            _exigir_encerramentos(lido, cenario.encerramentos)
+
+    return CasoDeContrato(CASO_ENCERRAMENTOS, executar, verificar)
+
+
+def _exigir_encerramentos(lido: _Lido, esperados: Sequence[Encerramento]) -> None:
+    """Soma as páginas e compara, sem pôr id na mensagem do erro."""
+    lugares: dict[str, set[int]] = {}  # na conversa inteira; repetido na borda dá um lugar só
+    exercitado = False
+    antes = 0
+    for pagina in lido.paginas:
+        for e in pagina.encerramentos:
+            lugares.setdefault(e.id, set()).add(antes + e.mais_novas)
+            exercitado |= antes > 0 and 0 < e.mais_novas < len(pagina.itens)
+        antes += len(pagina.itens)
+    ids = {e.id for e in esperados}
+    a_mais, omitidos = len(lugares.keys() - ids), len(ids - lugares.keys())
+    _exigir(
+        not a_mais,
+        f"{a_mais} encerramento(s) a mais: automático, reabertura ou que não está no provedor",
+    )
+    _exigir(not omitidos, f"{omitidos} encerramento(s) omitido(s)")
+    _exigir(
+        list(lugares.items()) == [(e.id, {e.mais_novas}) for e in esperados],
+        "encerramento fora do lugar ou da ordem, ou repetido em lugares diferentes",
+    )
+    _exigir(
+        exercitado or not esperados,
+        "posição não exercitada: nenhum encerramento no meio de uma página depois da primeira",
+    )
+
+
 def _exigir_paginada(nome: str, lido: _Lido) -> None:
     _exigir(lido.erro is None, f"{nome}: {lido.erro}")
-    _exigir(lido.paginas > 1, f"{nome}: paginação não exercitada, coube numa página")
+    _exigir(len(lido.paginas) > 1, f"{nome}: paginação não exercitada, coube numa página")
 
 
 def _caso_das_alteradas(cenario: CenarioDeLeitura) -> CasoDeContrato:

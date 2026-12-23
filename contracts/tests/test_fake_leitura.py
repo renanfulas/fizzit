@@ -1,4 +1,4 @@
-"""Fake da leitura de conversas v1 e o que os casos de contrato reprovam (C0.19)."""
+"""Fake da leitura de conversas v1 e o que os casos de contrato reprovam (C0.19, C0.24)."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from contracts.fakes.canal import INSTANTE_PADRAO
 from contracts.fakes.leitura import (
     CASO_ALTERADAS,
     CASO_EM_ESPERA,
+    CASO_ENCERRAMENTOS,
     CASO_FALHA_DE_LEITURA,
     CASO_MENSAGENS,
     CASO_OUTRA_CAIXA,
@@ -32,6 +33,7 @@ from contracts.fakes.leitura import (
 from contracts.interpretacao import MensagemInvalida
 from contracts.leitura import (
     AutorDaMensagem,
+    Encerramento,
     FalhaDeLeitura,
     LeitorDeConversas,
     MensagemLida,
@@ -42,9 +44,13 @@ from contracts.leitura import (
 CENARIO = cenario_ficticio()
 
 
-def _reprovados(fabrica: Callable[[], LeitorDeConversas], **ganchos: Any) -> set[str]:
+def _reprovados(
+    fabrica: Callable[[], LeitorDeConversas],
+    cenario: CenarioDeLeitura = CENARIO,
+    **ganchos: Any,
+) -> set[str]:
     nomes = set()
-    for caso in casos_de_contrato(CENARIO, **ganchos):
+    for caso in casos_de_contrato(cenario, **ganchos):
         try:
             caso.verificar(caso.executar(fabrica()))
         except AssertionError:
@@ -130,6 +136,78 @@ def test_conversa_que_muda_no_meio_da_listagem_volta_na_seguinte() -> None:
     assert set(vistas) == {c.conversa for c in CENARIO.alteradas[:-1]}  # as paradas, todas
     seguinte = leitor.listar_alteradas(primeira.itens[0].alterada_em)
     assert mudou.conversa in {c.conversa for c in seguinte.itens}
+
+
+# --- encerramentos no fake -----------------------------------------------------------------------
+
+CONVERSA = CENARIO.conversa.id
+
+
+def _automatica(id_mensagem: str) -> MensagemLida:
+    return MensagemLida(
+        id=id_mensagem, autor=AutorDaMensagem.AUTOMATICA, escrita_em=INSTANTE_PADRAO
+    )
+
+
+def _com_mensagens(*ids: str, por_pagina: int = 10) -> LeitorFalso:
+    return LeitorFalso(mensagens={CONVERSA: [_automatica(i) for i in ids]}, por_pagina=por_pagina)
+
+
+def _lugares(leitor: LeitorFalso) -> list[tuple[str, int]]:
+    pagina = leitor.ler_mensagens(CENARIO.conversa)
+    return [(e.id, e.mais_novas) for e in pagina.encerramentos]
+
+
+def test_atendente_encerra_agora_e_o_que_chega_depois_e_mais_novo() -> None:
+    leitor = _com_mensagens("m1")
+    assert _lugares(leitor) == []
+    primeiro = leitor.encerrar(CONVERSA)
+    assert _lugares(leitor) == [(primeiro, 0)]
+    leitor.mensagens[CONVERSA].insert(0, _automatica("m3"))
+    segundo = leitor.encerrar(CONVERSA)
+    assert _lugares(leitor) == [(segundo, 0), (primeiro, 1)]
+    # Atrasada, fica visível atrás de uma já lida; depois, a que existia ao encerrar é apagada.
+    leitor.mensagens[CONVERSA].insert(1, _automatica("m2"))
+    assert _lugares(leitor) == [(segundo, 0), (primeiro, 2)]
+    del leitor.mensagens[CONVERSA][2]
+    assert _lugares(leitor) == [(segundo, 0), (primeiro, 2)]
+
+
+def test_encerra_antes_das_ultimas_mensagens_e_em_conversa_sem_mensagem() -> None:
+    leitor = _com_mensagens("m2", "m1")
+    antigo = leitor.encerrar(CONVERSA, mais_novas=2)
+    meio = leitor.encerrar(CONVERSA, mais_novas=1)
+    assert _lugares(leitor) == [(meio, 1), (antigo, 2)]
+    vazia = _com_mensagens()
+    assert _lugares(vazia) == []
+    unico = vazia.encerrar(CONVERSA)
+    assert _lugares(vazia) == [(unico, 0)]
+
+
+def test_encerrar_fora_da_conversa_e_erro_do_teste() -> None:
+    leitor = _com_mensagens("m1")
+    for mais_novas in (-1, 2):
+        with pytest.raises(ValueError):
+            leitor.encerrar(CONVERSA, mais_novas=mais_novas)
+    with pytest.raises(KeyError):
+        leitor.encerrar("conversa-que-sumiu")
+
+
+def test_encerramento_na_borda_vem_nas_duas_paginas_com_o_mesmo_id() -> None:
+    leitor = _com_mensagens("m3", "m2", "m1", por_pagina=2)
+    ident = leitor.encerrar(CONVERSA, mais_novas=2)
+    primeira = leitor.ler_mensagens(CENARIO.conversa)
+    segunda = leitor.ler_mensagens(CENARIO.conversa, primeira.proxima)
+    assert primeira.encerramentos == (Encerramento(id=ident, mais_novas=2),)
+    assert segunda.encerramentos == (Encerramento(id=ident, mais_novas=0),)
+
+
+def test_encerramento_no_meio_da_leitura_aparece_so_na_seguinte() -> None:
+    leitor = _com_mensagens("m3", "m2", "m1", por_pagina=2)
+    primeira = leitor.ler_mensagens(CENARIO.conversa)
+    ident = leitor.encerrar(CONVERSA)
+    assert leitor.ler_mensagens(CENARIO.conversa, primeira.proxima).encerramentos == ()
+    assert _lugares(leitor) == [(ident, 0)]
 
 
 # --- casos da leitura ----------------------------------------------------------------------------
@@ -321,6 +399,143 @@ def test_casos_da_leitura_reprovam(quebrado: Callable[[], LeitorFalso], caso: st
     assert caso in _reprovados(quebrado)
 
 
+class _TrocaEncerramentos(LeitorFalso):
+    """Base dos leitores que só erram os encerramentos de uma página."""
+
+    def _trocar(self, pagina: PaginaDeMensagens, antes: int) -> list[tuple[str, int]]:
+        """``antes``: quantas mensagens vieram nas páginas anteriores."""
+        raise NotImplementedError
+
+    def ler_mensagens(
+        self, conversa: ConversaNoCanal, cursor: str | None = None
+    ) -> PaginaDeMensagens:
+        pagina = super().ler_mensagens(conversa, cursor)
+        ids = [m.id for m in self.mensagens[conversa.id]]
+        antes = 0 if cursor is None else ids.index(cursor) + 1
+        trocados = tuple(
+            Encerramento(id=ident, mais_novas=min(lugar, len(pagina.itens)))
+            for ident, lugar in self._trocar(pagina, antes)
+        )
+        return pagina.model_copy(update={"encerramentos": trocados})
+
+
+class _NaoInformaEncerramento(_TrocaEncerramentos):
+    def _trocar(self, pagina: PaginaDeMensagens, antes: int) -> list[tuple[str, int]]:
+        return []
+
+
+class _PerdeODaBorda(_TrocaEncerramentos):
+    """A conversa encerrada bem entre duas páginas nunca voltaria ao bot."""
+
+    def _trocar(self, pagina: PaginaDeMensagens, antes: int) -> list[tuple[str, int]]:
+        return [
+            (e.id, e.mais_novas)
+            for e in pagina.encerramentos
+            if 0 < e.mais_novas < len(pagina.itens)
+        ]
+
+
+class _ContaDaConversaInteira(_TrocaEncerramentos):
+    def _trocar(self, pagina: PaginaDeMensagens, antes: int) -> list[tuple[str, int]]:
+        return [(e.id, antes + e.mais_novas) for e in pagina.encerramentos]
+
+
+class _SempreNoTopoDaPagina(_TrocaEncerramentos):
+    """O bot responderia mensagem anterior ao encerramento."""
+
+    def _trocar(self, pagina: PaginaDeMensagens, antes: int) -> list[tuple[str, int]]:
+        return [(e.id, 0) for e in pagina.encerramentos]
+
+
+class _UmaMensagemAtras(_TrocaEncerramentos):
+    def _trocar(self, pagina: PaginaDeMensagens, antes: int) -> list[tuple[str, int]]:
+        return [(e.id, e.mais_novas + 1) for e in pagina.encerramentos]
+
+
+class _InventaEncerramento(_TrocaEncerramentos):
+    """O automático, por tempo ou por regra, devolveria ao bot a conversa do atendente."""
+
+    def _trocar(self, pagina: PaginaDeMensagens, antes: int) -> list[tuple[str, int]]:
+        automatico = [] if antes else [("encerramento-automatico", 0)]
+        return automatico + [(e.id, e.mais_novas) for e in pagina.encerramentos]
+
+
+class _RepeteEmOutroLugar(_TrocaEncerramentos):
+    """Relê registros da página anterior e os conta como se fossem desta."""
+
+    def _trocar(self, pagina: PaginaDeMensagens, antes: int) -> list[tuple[str, int]]:
+        repetido = [("encerramento-0001", 0)] if antes == 4 else []
+        return repetido + [(e.id, e.mais_novas) for e in pagina.encerramentos]
+
+
+@pytest.mark.parametrize(
+    "quebrado",
+    [
+        _NaoInformaEncerramento,
+        _PerdeODaBorda,
+        _ContaDaConversaInteira,
+        _SempreNoTopoDaPagina,
+        _UmaMensagemAtras,
+        _InventaEncerramento,
+        _RepeteEmOutroLugar,
+    ],
+)
+def test_caso_dos_encerramentos_reprova_sem_mostrar_o_id(quebrado: type[LeitorFalso]) -> None:
+    assert _reprovados(quebrado) == {CASO_ENCERRAMENTOS}
+    (caso,) = [c for c in casos_de_contrato(CENARIO) if c.nome == CASO_ENCERRAMENTOS]
+    with pytest.raises(AssertionError) as erro:
+        caso.verificar(caso.executar(quebrado()))
+    assert "encerramento-" not in str(erro.value)
+
+
+class _BordaNumaPaginaSo(_TrocaEncerramentos):
+    """Informa o da borda só na página seguinte: o contrato permite."""
+
+    def _trocar(self, pagina: PaginaDeMensagens, antes: int) -> list[tuple[str, int]]:
+        return [
+            (e.id, e.mais_novas) for e in pagina.encerramentos if e.mais_novas < len(pagina.itens)
+        ]
+
+
+def test_borda_pode_vir_numa_pagina_so() -> None:
+    assert _reprovados(_BordaNumaPaginaSo) == set()
+
+
+def test_cenario_sem_encerramentos_exige_que_o_leitor_nao_invente() -> None:
+    sem = replace(CENARIO, encerramentos=())
+    assert _reprovados(_NaoInformaEncerramento, sem) == set()
+    assert _reprovados(LeitorFalso, sem) == {CASO_ENCERRAMENTOS}
+
+
+def test_dois_no_mesmo_lugar_vem_do_mais_novo_para_o_mais_antigo() -> None:
+    def leitor() -> LeitorFalso:
+        impl = LeitorFalso()
+        impl.encerrar(CONVERSA, mais_novas=3)
+        return impl
+
+    segundo, primeiro = CENARIO.encerramentos
+    terceiro = Encerramento(id="encerramento-0003", mais_novas=3)
+    certo = replace(CENARIO, encerramentos=(segundo, terceiro, primeiro))
+    trocado = replace(CENARIO, encerramentos=(segundo, primeiro, terceiro))
+    assert _reprovados(leitor, certo) == set()
+    assert _reprovados(leitor, trocado) == {CASO_ENCERRAMENTOS}
+
+
+def test_encerramento_so_na_borda_nao_exercita_a_posicao() -> None:
+    def leitor() -> LeitorFalso:
+        impl = LeitorFalso(mensagens={CONVERSA: [*CENARIO.mensagens, _automatica("m0")]})
+        impl.encerrar(CONVERSA, mais_novas=2)
+        return impl
+
+    na_borda = Encerramento(id="encerramento-0001", mais_novas=2)
+    cenario = replace(
+        CENARIO, mensagens=(*CENARIO.mensagens, _automatica("m0")), encerramentos=(na_borda,)
+    )
+    (caso,) = [c for c in casos_de_contrato(cenario) if c.nome == CASO_ENCERRAMENTOS]
+    with pytest.raises(AssertionError, match="não exercitada"):
+        caso.verificar(caso.executar(leitor()))
+
+
 class _RepeteConversa(LeitorFalso):
     """Cada página repete a última conversa da anterior: o contrato permite."""
 
@@ -411,6 +626,9 @@ def _na_mesma_hora() -> tuple[MensagemLida, ...]:
         replace(CENARIO, alheia=CENARIO.alheia.model_copy(update={"alterada_em": ANTES})),
         *(replace(CENARIO, mensagens=_sem(n)) for n in (7, 4, 2, 1)),
         replace(CENARIO, mensagens=_na_mesma_hora()),
+        replace(CENARIO, encerramentos=CENARIO.encerramentos[::-1]),
+        replace(CENARIO, encerramentos=CENARIO.encerramentos[:1] * 2),
+        replace(CENARIO, encerramentos=(Encerramento(id="alem", mais_novas=8),)),
     ],
 )
 def test_cenario_insuficiente(cenario: CenarioDeLeitura) -> None:

@@ -156,6 +156,7 @@ Gate Operação Estável; aprovação técnica não substitui esses critérios c
 | C0.21 | Conferência antes do envio e nova resposta quando a conversa mudou (ADR-110) | `dev-core` | Resposta velha é encerrada sem envio; resultado desconhecido nunca vira resposta nova |
 | C0.22 | Trava de log com texto livre e remoção do saneador (ADR-112) | `dev-core` | A trava reprova log com texto livre; suíte verde sem o saneador |
 | C0.23 | Cartão pela forma visual (ADR-111, #116) | `arquiteto-contratos` | CVV e validade colados não vazam; limites aceitos documentados em teste |
+| C0.24 | O atendente assume a conversa ao escrever e a devolve ao encerrar (ADR-115); inclui o encerramento no contrato de leitura | `dev-core` | O bot não fala no meio do atendimento humano; a troca vale na transação que grava as mensagens |
 
 ### Fatias do modelo de dados da F0
 
@@ -187,6 +188,7 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 | X0.4a (#194) | Tirar o marcador do `source_id`, que impede a entrega ao WhatsApp, e pôr em `content_attributes` | `dev-conectores` | Timeout depois da entrega é achado pelo marcador, com uma entrega só |
 | X0.7 | Chatwoot por aviso e leitura (ADR-110): autenticar o aviso, ler conversas e conferir antes do POST. Feita pela equipe Claude, a pedido da pessoa que orienta o projeto | `dev-conectores` | Passa nos casos do contrato da C0.19, sem rede. A recusa do WhatsApp depois do recibo fica na issue #204 |
 | X0.8 | Remover o cassete HTTP (ADR-112) | `testador-contratos` | Suíte de conectores verde só com resposta sintética |
+| X0.9 | O conector do Chatwoot informa quando uma pessoa resolveu a conversa (ADR-115), sem confundir com a resolução por tempo ou por automação | `dev-conectores` | Encerramento só com o nome de uma pessoa da conta; na dúvida, nenhum |
 
 **X0.8 (2026-12-22):** o cassete HTTP e os testes dele saíram do kit; ficam `verificar_contrato` e
 os casos de contrato. As tarefas X0.3a, X0.3b e X0.3g descrevem o kit como era antes.

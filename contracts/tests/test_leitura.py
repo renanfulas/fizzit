@@ -1,4 +1,4 @@
-"""Modelos da leitura de conversas v1 e contato para responder (C0.19)."""
+"""Modelos da leitura de conversas v1 e contato para responder (C0.19, C0.24)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from contracts.fakes.rotas import origem_ficticia
 from contracts.interpretacao import MensagemInvalida, MensagemRecebida
 from contracts.leitura import (
     ConversaLida,
+    Encerramento,
     FalhaDeLeitura,
     MensagemLida,
     PaginaDeConversas,
@@ -88,3 +89,44 @@ def test_contato_invalido_diz_so_o_nome_do_campo() -> None:
 
 def test_falha_de_leitura_diz_so_o_codigo() -> None:
     assert str(FalhaDeLeitura("503", definitiva=False)) == "falha de leitura: 503"
+
+
+def test_pagina_sem_encerramentos_continua_valida() -> None:
+    assert PaginaDeMensagens.model_validate(exemplos.PAGINA_DE_MENSAGENS).encerramentos == ()
+
+
+def test_exemplos_de_encerramento_validam() -> None:
+    pagina = PaginaDeMensagens.model_validate(exemplos.PAGINA_COM_ENCERRAMENTO)
+    (encerramento,) = pagina.encerramentos
+    depois, antes = pagina.itens[: encerramento.mais_novas], pagina.itens[encerramento.mais_novas :]
+    assert [m.autor.value for m in depois + antes] == ["cliente", "humano"]
+    primeira, segunda = map(
+        PaginaDeMensagens.model_validate, exemplos.PAGINAS_COM_ENCERRAMENTO_NA_BORDA
+    )
+    assert primeira.encerramentos[0].id == segunda.encerramentos[0].id
+    assert primeira.encerramentos[0].mais_novas == len(primeira.itens)
+    assert segunda.encerramentos[0].mais_novas == 0
+
+
+def test_dois_encerramentos_no_mesmo_lugar_e_em_pagina_sem_mensagem() -> None:
+    dois = tuple(Encerramento(id=f"encerramento-000{n}", mais_novas=0) for n in (2, 1))
+    assert PaginaDeMensagens(itens=(), encerramentos=dois).encerramentos == dois
+
+
+@pytest.mark.parametrize("nome", list(exemplos.ENCERRAMENTOS_INVALIDOS))
+def test_encerramentos_invalidos_sem_eco(nome: str) -> None:
+    invalidos = exemplos.ENCERRAMENTOS_INVALIDOS[nome]
+    with pytest.raises(ValidationError) as erro:
+        PaginaDeMensagens.model_validate(
+            exemplos.PAGINA_DE_MENSAGENS | {"encerramentos": invalidos}
+        )
+    for valor in ("encerramento-000", "encerramento 000", "Atendente Teste", "mensagem-000"):
+        assert valor not in str(erro.value) + repr(erro.value)
+
+
+def test_id_do_encerramento_e_pessoal_e_nao_aparece() -> None:
+    assert classe_do_campo(Encerramento, "id") is ClasseDeDado.PESSOAL
+    assert classe_do_campo(PaginaDeMensagens, "encerramentos") is ClasseDeDado.PESSOAL
+    pagina = PaginaDeMensagens.model_validate(exemplos.PAGINA_COM_ENCERRAMENTO)
+    for valor in (pagina, pagina.encerramentos[0]):
+        assert "encerramento-000" not in repr(valor) + str(valor)
