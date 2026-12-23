@@ -55,11 +55,17 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 outbox, com aviso, varredura, turno, envio e alertas, e responde um texto fixo montado pelo
 servidor, ou o aviso de cartão (ADR-103). Roda só em ambiente de desenvolvimento ([`../bootstrap/README.md`](../bootstrap/README.md)).
 
+**Evals de integridade (E3):** `evals/core/test_integridade_da_conversa.py` roda essa conversa contra
+Postgres, com o Chatwoot simulado, e a quebra em cada etapa: aviso repetido ou perdido, processos em
+paralelo, queda, atraso, humano, cliente, tempo esgotado e duas contas. Dois casos estão marcados
+como falha conhecida (`xfail` estrito): a réplica do cliente depois do atendente ainda recebe o bot
+(#215).
+
 **O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; a tomada da
-conversa pelo atendente (responder pelo Chatwoot ainda não cala o bot) e o status de entrega do
+conversa pelo atendente (responder pelo Chatwoot ainda não cala o bot, #215) e o status de entrega do
 WhatsApp chegando ao core (#204). Sem as duas últimas, nenhum cliente real é ligado. As ondas 1 e 2
 estão fechadas (R3 concluída em 2026-12-15, depois da correção do scanner no #74 e da revalidação
-Codex da X0.3b); o próximo passo são os evals de integridade (E3).
+Codex da X0.3b); o próximo passo é a tomada da conversa pelo atendente (#215), sem a qual a E3 não fecha.
 A entrada do Chatwoot é por aviso e leitura (ADR-110), na ordem de
 [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
 O mesmo plano diz o que cada gate técnico (#46, #69, #70, #88 e #94) ainda bloqueia (detalhe na
