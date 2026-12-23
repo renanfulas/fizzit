@@ -66,6 +66,13 @@ def test_cliente_que_manda_cartao_recebe_o_aviso(mensagens: tuple[str, ...]) -> 
 
 
 @pytest.mark.parametrize(
+    "partes", [VISA_IMPRESSO.split(), [VISA[:8], VISA[8:]], AMEX_IMPRESSO.split()]
+)
+def test_cartao_dividido_em_mensagens_seguidas_recebe_o_aviso(partes: list[str]) -> None:
+    assert aviso_de_cartao(turno("segue o cartão", *partes, "pode passar")) == AVISO_DE_CARTAO
+
+
+@pytest.mark.parametrize(
     "mensagem",
     [
         "aceita cartão?",
@@ -80,6 +87,14 @@ def test_conversa_comum_nao_recebe_o_aviso(mensagem: str) -> None:
     (recebida,) = turno(mensagem)
     assert recebida.texto == mensagem
     assert aviso_de_cartao([recebida]) is None
+
+
+def test_o_texto_do_aviso_so_muda_com_aprovacao() -> None:
+    """Mudar o texto pede a aprovação de quem orienta o projeto (ADR-103, ADR-24)."""
+    assert AVISO_DE_CARTAO == (
+        "Para sua segurança, não envie dados de cartão por aqui. "
+        "Se você enviou, apague a mensagem. O pagamento é feito por Pix."
+    )
 
 
 def test_o_aviso_diz_o_que_a_adr_103_manda_e_nao_pede_o_cartao() -> None:

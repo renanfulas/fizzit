@@ -60,8 +60,10 @@ mensagem que o turno viu.
 ### Cartão no chat (ADR-103)
 
 A entrada troca o número do cartão por `MARCADOR_CARTAO` antes de gravar. Na etapa 2,
-`aviso_de_cartao(reivindicacao.envelopes)` procura o marcador e devolve o texto fixo
-`AVISO_DE_CARTAO`, ou `None`. O texto só muda com aprovação de quem orienta o projeto; não pede o
+`aviso_de_cartao(reivindicacao.envelopes)` procura o marcador, e também o cartão dividido em
+mensagens seguidas, e devolve o texto fixo `AVISO_DE_CARTAO`, ou `None`. O cartão dividido fica
+gravado em pedaços, então quem mandar o turno a um modelo (F1) passa antes o texto **junto** por
+`contracts.privacidade.redigir_cartoes`. O texto só muda com aprovação de quem orienta o projeto; não pede o
 cartão de novo nem ensina formato. Quem monta a resposta (C0.9) usa o aviso no lugar da resposta fixa; ele sai
 por `montar_resposta`, como qualquer resposta, e por isso não sai com um humano na conversa.
 

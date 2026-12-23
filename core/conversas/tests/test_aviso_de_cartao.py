@@ -47,13 +47,18 @@ def _envelope(texto: str | None) -> Envelope:
         [f"pode passar no {MARCADOR_CARTAO} por favor"],
         ["oi", None, f"meu cartão: {MARCADOR_CARTAO}"],
         [MARCADOR_CARTAO, "e aí, passou?"],
+        [CARTAO[:8], CARTAO[8:]],
+        ["meu cartão", *(CARTAO[i : i + 4] for i in range(0, 16, 4)), "123"],
     ],
 )
 def test_cartao_em_qualquer_mensagem_do_turno_gera_o_aviso(textos: list[str | None]) -> None:
     assert aviso_de_cartao(_envelope(t) for t in textos) == AVISO_DE_CARTAO
 
 
-@pytest.mark.parametrize("textos", [[], [None], [""], ["aceita cartão?", "cartao-redigido"]])
+@pytest.mark.parametrize(
+    "textos",
+    [[], [None], [""], ["aceita cartão?", "cartao-redigido"], [CARTAO[:8], "oi", "2 pizzas"]],
+)
 def test_sem_numero_de_cartao_nao_ha_aviso(textos: list[str | None]) -> None:
     assert aviso_de_cartao(_envelope(t) for t in textos) is None
 

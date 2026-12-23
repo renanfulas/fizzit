@@ -20,7 +20,7 @@ pode_editar:
   - core/envio/
   - tests/
   - .env.example
-adrs: [ADR-24, ADR-50, ADR-58, ADR-84, ADR-96, ADR-110]
+adrs: [ADR-24, ADR-50, ADR-58, ADR-84, ADR-96, ADR-103, ADR-110]
 guia: ["Escrever texto com preço, horário ou política", "Chamar um provedor com efeito", "Receber webhook de um provedor"]
 aceite:
   - Uma mensagem de teste entra pelo Chatwoot de desenvolvimento e recebe a resposta fixa uma vez
@@ -28,6 +28,7 @@ aceite:
   - Timeout do transporte vira resultado desconhecido e reconcilia antes de qualquer reenvio
   - Duas contas fictícias (empresa-aaaa e empresa-bbbb), em instalações separadas do Chatwoot, não se veem
   - Com humano no controle, a resposta fixa não sai
+  - Turno com cartão recebe uma vez o aviso de `core.conversas.api.aviso_de_cartao` no lugar da resposta fixa (#116)
   - Com o webhook desligado, a mensagem ainda recebe a resposta fixa uma vez, pela varredura
   - Varredura parada (credencial recusada ou Chatwoot fora) e cliente sem resposta no prazo geram alerta fora do WhatsApp
   - A rota do webhook usa a visão só de consulta das rotas, tem teto de corpo antes da leitura e não põe corpo nem credencial no traceback (#46)
