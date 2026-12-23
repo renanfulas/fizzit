@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 from contracts.canal import CanalRef, ConversaNoCanal
-from contracts.leitura import AutorDaMensagem, ConversaLida, MensagemLida
+from contracts.leitura import AutorDaMensagem, ConversaLida, Encerramento, MensagemLida
 from core.entrada.dominio.envelope import MAXIMO_NAMESPACE
 
 _SEPARADOR = b"\x1f"
@@ -110,11 +110,14 @@ class Listagem:
 class Alvo:
     """Conversa a ler. `ate`: id da última mensagem já tratada; a leitura volta até a página que a
     contém. `None` na conversa que nunca foi lida: volta até o ponto de partida. `releitura`: a
-    exigência de releitura que já existia no plano, a única que esta leitura cumpre."""
+    exigência de releitura que já existia no plano, a única que esta leitura cumpre. `sinal` é o
+    último `SinalDoAtendente` já aplicado, e `sinal_cifrado`, como ele estava gravado no plano."""
 
     conversa: ConversaNoCanal
     ate: str | None = None
     releitura: datetime | None = None
+    sinal: str | None = None
+    sinal_cifrado: bytes | None = None
 
     def __repr__(self) -> str:
         return "Alvo(<oculto>)"
@@ -149,7 +152,8 @@ class PlanoDeLeitura:
 class Desfecho(StrEnum):
     """Como terminou a leitura de uma conversa.
 
-    - `lida`: contínua da mais nova até a última já tratada, ou até onde a conta é atendida.
+    - `lida`: contínua da mais nova até a última já tratada, ou até onde a conta é atendida. A
+      conversa nunca lida segue até achar quem a atende ou até o começo (`mostra_quem_atende`).
     - `truncada`: passou de `paginas_por_conversa` sem chegar lá. O que veio vale, com alerta.
     - `falhou`: nada dela vale; fica devida. Nada se grava de uma leitura com buraco: o envio seria
       recusado de qualquer jeito, porque a última vista não teria avançado.
@@ -165,11 +169,14 @@ class Desfecho(StrEnum):
 
 @dataclass(frozen=True, repr=False)
 class LeituraDaConversa:
-    """Uma conversa lida, da mensagem mais nova para a mais antiga; vazia se não foi lida."""
+    """Uma conversa lida, da mensagem mais nova para a mais antiga; vazia se não foi lida.
+
+    Nos `encerramentos`, `mais_novas` conta sobre `mensagens` inteira, não sobre uma página."""
 
     conversa: ConversaNoCanal
     desfecho: Desfecho
     mensagens: tuple[MensagemLida, ...] = ()
+    encerramentos: tuple[Encerramento, ...] = ()
 
     def __repr__(self) -> str:
         return f"LeituraDaConversa({self.desfecho.value}, mensagens={len(self.mensagens)})"
@@ -245,10 +252,18 @@ def alcancou(pagina: Sequence[MensagemLida], alvo: Alvo, partida: datetime) -> b
     return any(m.escrita_em < partida for m in pagina if m.autor is not AutorDaMensagem.HUMANO)
 
 
+def mostra_quem_atende(
+    mensagens: Sequence[MensagemLida], encerramentos: Sequence[Encerramento]
+) -> bool:
+    """A página tem um sinal do atendente. A conversa nunca lida é percorrida até ele: o atendente
+    do histórico, atrás da primeira página, também cala o bot (ADR-115)."""
+    return bool(encerramentos) or any(m.autor is AutorDaMensagem.HUMANO for m in mensagens)
+
+
 @dataclass(frozen=True, repr=False)
 class MensagemDoCliente:
-    """Mensagem de cliente a gravar. `respondida`: um humano respondeu depois dela, então ela entra
-    no histórico e não na fila do bot."""
+    """Mensagem de cliente a gravar. `respondida`: depois dela um humano respondeu ou encerrou o
+    atendimento, então ela entra no histórico e não na fila do bot."""
 
     lida: MensagemLida
     respondida: bool
@@ -259,7 +274,11 @@ class MensagemDoCliente:
     __str__ = __repr__
 
 
-def do_cliente(mensagens: Sequence[MensagemLida], partida: datetime) -> list[MensagemDoCliente]:
+def do_cliente(
+    mensagens: Sequence[MensagemLida],
+    partida: datetime,
+    encerramentos: Sequence[Encerramento] = (),
+) -> list[MensagemDoCliente]:
     """As mensagens de cliente que contam, da mais antiga para a mais nova.
 
     `mensagens` vem da mais nova para a mais antiga, na ordem em que o provedor as registrou.
@@ -268,11 +287,15 @@ def do_cliente(mensagens: Sequence[MensagemLida], partida: datetime) -> list[Men
     Só responde a um cliente o humano que foi registrado **e** escreveu depois dele. A resposta dada
     pelo celular pode ser registrada atrasada, atrás de uma mensagem que ele não viu: tratá-la como
     resposta deixaria o cliente sem resposta e sem alerta. Mensagem do bot não conta: ela pode ter
-    sido escrita sem ver a do cliente."""
+    sido escrita sem ver a do cliente.
+
+    O encerramento fecha tudo o que foi registrado antes dele, sem olhar a hora: quem encerrou via a
+    conversa inteira no provedor."""
+    encerrado_a_partir_de = min((e.mais_novas for e in encerramentos), default=len(mensagens))
     humano_ate: datetime | None = None
     vistas: set[str] = set()
     saida: list[MensagemDoCliente] = []
-    for mensagem in mensagens:
+    for posicao, mensagem in enumerate(mensagens):
         if mensagem.autor is AutorDaMensagem.HUMANO:
             humano_ate = max(humano_ate or mensagem.escrita_em, mensagem.escrita_em)
         elif (
@@ -281,10 +304,72 @@ def do_cliente(mensagens: Sequence[MensagemLida], partida: datetime) -> list[Men
             and mensagem.id not in vistas
         ):
             vistas.add(mensagem.id)
-            respondida = humano_ate is not None and humano_ate >= mensagem.escrita_em
+            respondida = posicao >= encerrado_a_partir_de or (
+                humano_ate is not None and humano_ate >= mensagem.escrita_em
+            )
             saida.append(MensagemDoCliente(mensagem, respondida))
     saida.reverse()
     return saida
+
+
+def nao_vista_desde(
+    leitura: LeituraDaConversa, lidas: Sequence[MensagemDoCliente]
+) -> datetime | None:
+    """Desde quando espera a mensagem de cliente que o último humano não viu, embora ele tenha sido
+    registrado depois dela; `None` se não há.
+
+    É a resposta do celular registrada atrasada. O provedor dá a espera por encerrada, então a lista
+    dele não alerta. `lidas` é o que `do_cliente` devolve para a mesma leitura."""
+    humana = next(
+        (n for n, m in enumerate(leitura.mensagens) if m.autor is AutorDaMensagem.HUMANO), None
+    )
+    if humana is None:
+        return None
+    atras = {m.id for m in leitura.mensagens[humana:]}
+    return min(
+        (m.lida.escrita_em for m in lidas if not m.respondida and m.lida.id in atras),
+        default=None,
+    )
+
+
+@dataclass(frozen=True, repr=False)
+class SinalDoAtendente:
+    """O registro mais novo que diz quem atende a conversa (ADR-115): um humano escreveu, e ela é
+    dele, ou encerrou o atendimento, e ela volta ao bot. `marca` reconhece o registro entre
+    leituras; leva o id dele, que é dado pessoal."""
+
+    encerrou: bool
+    marca: str
+
+    def __repr__(self) -> str:
+        return f"SinalDoAtendente(encerrou={self.encerrou})"
+
+    __str__ = __repr__
+
+
+def sinal_do_atendente(leitura: LeituraDaConversa) -> SinalDoAtendente | None:
+    """O último sinal do trecho lido, na ordem do provedor; `None` se não há nenhum.
+
+    A mensagem do humano conta mesmo que tenha sido escrita antes do ponto de partida: na dúvida, o
+    bot não fala por cima de quem já atendia. Pela mesma razão, a leitura truncada que não achou
+    sinal deixa a conversa com o humano: ele pode estar no trecho não lido."""
+    humana = next(
+        (
+            (posicao, m)
+            for posicao, m in enumerate(leitura.mensagens)
+            if m.autor is AutorDaMensagem.HUMANO
+        ),
+        None,
+    )
+    encerramento = min(leitura.encerramentos, key=lambda e: e.mais_novas, default=None)
+    if encerramento is not None and (humana is None or encerramento.mais_novas <= humana[0]):
+        return SinalDoAtendente(encerrou=True, marca=f"encerramento:{encerramento.id}")
+    if humana is not None:
+        return SinalDoAtendente(encerrou=False, marca=f"mensagem:{humana[1].id}")
+    if leitura.desfecho is Desfecho.TRUNCADA:
+        mais_nova = leitura.mensagens[0].id if leitura.mensagens else ""
+        return SinalDoAtendente(encerrou=False, marca=f"truncada:{mais_nova}")
+    return None
 
 
 def espera_que_conta(conversa: ConversaLida, partida: datetime) -> datetime | None:

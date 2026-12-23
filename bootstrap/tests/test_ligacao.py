@@ -21,6 +21,8 @@ from bootstrap.tests.apoio import CONTA_A, CONTA_B, Instalacao
 from contracts.canal import (
     CanalRef,
     ConteudoNaoSuportado,
+    ConversaNoCanal,
+    Envio,
     ForaDaJanela,
     IdentidadeNoCanal,
     ModoDeEnvio,
@@ -189,3 +191,24 @@ def test_segredo_ausente_nao_mostra_valor(ref: str) -> None:
         resolver_segredo(ref, {"OUTRA": "valor-ficticio"})
 
     assert "valor-ficticio" not in str(erro.value)
+
+
+def test_o_cenario_nao_poe_mensagem_a_frente_do_relogio() -> None:
+    """Teste rápido escrevia antes de passar o segundo que o simulado soma à mensagem do bot, e o
+    envio caía em `fora_da_janela`, sem defeito no produto."""
+    caixa = Instalacao(CONTA_A, "aaaa", 3001)
+    transporte = caixa.ligar().chatwoot.transporte
+    for vez in range(3):
+        caixa.cliente_escreve()
+        ultima = caixa.chatwoot.mensagens[1][-1]
+        transporte.enviar(
+            Envio(
+                chave_idempotencia=f"chave-000{vez}",
+                destinatario=IdentidadeNoCanal(canal=CANAL, id_no_canal="9001"),
+                conteudo=Texto(corpo="Texto de teste"),
+                ultima_entrada_em=datetime.fromtimestamp(int(ultima["created_at"]), UTC),
+                conversa=ConversaNoCanal(canal=CANAL, id="1"),
+                ultima_vista=str(ultima["id"]),
+            )
+        )
+    assert len(caixa.enviadas) == 3

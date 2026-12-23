@@ -55,20 +55,22 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 outbox, com aviso, varredura, turno, envio e alertas, e responde um texto fixo montado pelo
 servidor, ou o aviso de cartão (ADR-103). Roda só em ambiente de desenvolvimento ([`../bootstrap/README.md`](../bootstrap/README.md)).
 
+**Atendente humano (C0.24, ADR-115):** quem responde pelo Chatwoot assume a conversa, e o bot se cala
+nela até uma pessoa encerrar o atendimento.
+
 **Evals de integridade (E3):** `evals/core/test_integridade_da_conversa.py` roda essa conversa contra
 Postgres, com o Chatwoot simulado, e a quebra em cada etapa: aviso repetido ou perdido, processos em
-paralelo, queda, atraso, humano, cliente, tempo esgotado e duas contas. Dois casos estão marcados
-como falha conhecida (`xfail` estrito): a réplica do cliente depois do atendente ainda recebe o bot
-(#215).
+paralelo, queda, atraso, humano, cliente, tempo esgotado e duas contas. Todos os casos passam, sem
+falha conhecida.
 
-**O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; a tomada da
-conversa pelo atendente (responder pelo Chatwoot ainda não cala o bot, #215) e o status de entrega do
-WhatsApp chegando ao core (#204). Sem as duas últimas, nenhum cliente real é ligado. As ondas 1 e 2
+**O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; o conector
+informar que a conversa foi resolvida (X0.9), sem o que ela não volta sozinha ao bot; e o status de
+entrega do WhatsApp chegando ao core (#204). Sem as duas últimas, nenhum cliente real é ligado. As ondas 1 e 2
 estão fechadas (R3 concluída em 2026-12-15, depois da correção do scanner no #74 e da revalidação
-Codex da X0.3b); o próximo passo é a tomada da conversa pelo atendente (#215), sem a qual a E3 não fecha.
+Codex da X0.3b); o próximo passo é o status de entrega do WhatsApp (#204) e a X0.9.
 A entrada do Chatwoot é por aviso e leitura (ADR-110), na ordem de
 [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
-O mesmo plano diz o que cada gate técnico (#46, #69, #70, #88 e #94) ainda bloqueia (detalhe na
+O mesmo plano diz o que cada gate técnico (#46, #70 e #88) ainda bloqueia (detalhe na
 seção "Antes de ligar a entrada no `bootstrap/`" de
 [`../core/entrada/README.md`](../core/entrada/README.md)). Os ensaios com a Meta, a X0.6 e
 a C0.15 esperam a sandbox (P0.2); a C0.15 também espera a aprovação de Tech Provider, porque o número
@@ -108,7 +110,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 43 | `AGENTS.md` |
-| `core/` | claude | 150 | `AGENTS.md` |
+| `core/` | claude | 155 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 24 | — |
 | `cli/` | claude | 1 | — |
@@ -170,6 +172,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612221300_claude_entrada_releitura.sql`
 - `migrations/core/202612221310_claude_conversas_refeitas.sql`
 - `migrations/core/202612221320_claude_efeitos_agregado_em_aberto.sql`
+- `migrations/core/202612232200_claude_entrada_atendente.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões

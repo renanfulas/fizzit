@@ -2,6 +2,7 @@
 
 - `Provedor`: a caixa de um canal num provedor falso, sobre o `LeitorFalso` do contrato. O teste
   escreve como cliente, humano ou bot e escolhe a hora, a posição e se a conversa "mudou".
+- `ControleAnotado`: quem atende a conversa, no lugar de `core.conversas` (camada de cima).
 - `varrer` e `avisar`: o papel do `bootstrap/`, com transação curta e rede alternadas.
 
 Só dados fictícios.
@@ -14,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 from contracts.canal import CanalRef, ConversaNoCanal
 from contracts.fakes.leitura import LeitorFalso
@@ -25,6 +26,7 @@ from core.entrada.api import (
     LeituraDoCanal,
     LeituraFeita,
     LimitesDaLeitura,
+    RefConversa,
     ResultadoDaLeitura,
 )
 from core.entrada.tests.apoio_ingress import CANAL_A, Relogio
@@ -113,11 +115,37 @@ class Provedor:
         )
 
 
+@dataclass
+class ControleAnotado:
+    """`ControleDaConversa` que só anota. `falha`: a próxima troca levanta, uma vez."""
+
+    trocas: list[tuple[str, str]] = field(default_factory=list)
+    falha: bool = False
+
+    def assumir(self, tx: Connection, conversa: RefConversa) -> None:
+        self._anotar("humano", conversa)
+
+    def devolver_ao_bot(self, tx: Connection, conversa: RefConversa) -> None:
+        self._anotar("bot", conversa)
+
+    def _anotar(self, quem: str, conversa: RefConversa) -> None:
+        if self.falha:
+            self.falha = False
+            raise RuntimeError("falha provocada na troca de controle")
+        self.trocas.append((conversa.conversa, quem))
+
+
 def montar_leitura(
-    chaves: Mapping[str, Any], relogio: Relogio, *, versoes: Any | None = None, **ajustes: Any
+    chaves: Mapping[str, Any],
+    relogio: Relogio,
+    *,
+    versoes: Any | None = None,
+    controle: Any | None = None,
+    **ajustes: Any,
 ) -> LeituraDoCanal:
     return LeituraDoCanal(
         chaves=lambda conta: chaves[conta],
+        controle=ControleAnotado() if controle is None else controle,
         relogio=relogio,
         limites=LimitesDaLeitura(**ajustes),
         versoes_do_indice=versoes,

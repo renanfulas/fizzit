@@ -60,14 +60,6 @@ SILENCIO = "cliente sem resposta e sem alerta"
 
 RELER, VARRER, CONFERIR, ESPERAR = "reler a página", "varrer", "conferir", "lista de espera"
 
-SEM_TOMADA = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="nada chama `assumir` quando o atendente responde pelo Chatwoot (#215)",
-)
-"""Critério 5, falha conhecida: os casos cobram o resultado certo, e nenhum cliente real é ligado
-enquanto ela existir. Com a tomada pelo atendente eles passam, o `strict` acusa e a marca sai."""
-
 
 # -- o que se retira para provar que faz falta ------------------------------------------------
 
@@ -500,7 +492,7 @@ def _todas_as_ordens(c: Ensaio, mundo: str) -> int:
     return len(ordens)
 
 
-@pytest.mark.parametrize("mundo", ["CC", "CH", "CCH", pytest.param("CHC", marks=SEM_TOMADA)])
+@pytest.mark.parametrize("mundo", ["CC", "CH", "CCH", "CHC"])
 def test_em_nenhuma_ordem_o_bot_repete_esquece_ou_atropela(ensaio: Montar, mundo: str) -> None:
     c = ensaio(**_limites_de_muitas_conversas())
     ordens = _todas_as_ordens(c, mundo)
@@ -636,7 +628,6 @@ def test_humano_assume_antes_de_o_envio_ser_admitido(
     assert ("entrada", "espera_vencida") in c.motivos()  # o humano assumiu e não respondeu
 
 
-@SEM_TOMADA
 def test_replica_do_cliente_depois_do_atendente_nao_recebe_o_bot(ensaio: Montar) -> None:
     c = ensaio()
     c.a.cliente_escreve()

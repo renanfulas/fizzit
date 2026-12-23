@@ -266,7 +266,7 @@ Tudo abaixo está integrado na `main` e registrado em [`estado-tarefas.yaml`](es
   Provider e do ensaio do eco na X0.6); falta o número de teste e a sandbox da Meta aprovados.
 - **Liberadas no semáforo:** X0.4 (conector do Chatwoot, equipe Codex), C0.7b (correlação de ponta a
   ponta), C0.11 (autorização por crachás) e C0.12 (gerador de dados fictícios). C0.8 está **parcial** (código, testes e runbook do restore
-  entregues; RPO, RTO e ensaio de PITR esperam a instância gerenciada da ADR-101); C0.15 espera P0.2 e a aprovação de Tech Provider. A E3 tem os casos em `evals/core/test_integridade_da_conversa.py` e só fecha com a #215: o bot ainda responde a réplica do cliente depois do atendente (critério 5).
+  entregues; RPO, RTO e ensaio de PITR esperam a instância gerenciada da ADR-101); C0.15 espera P0.2 e a aprovação de Tech Provider. A E3 e a C0.24 estão concluídas: os casos de `evals/core/test_integridade_da_conversa.py` passam sem falha conhecida, inclusive a réplica do cliente depois do atendente (#215).
 - **Contrato do #125 (X0.4) decidido na ADR-108:** a reconciliação do Chatwoot lê pela conversa do
   envio (`conversa` opcional em `Envio` e `ConsultaDeReconciliacao`, `ConversaNoCanal`), sem busca
   global; sem a conversa a leitura é `indeterminado`. O PR #139 integrou o contrato em `e345088`;

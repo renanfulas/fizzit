@@ -102,7 +102,10 @@ class Atendimento:
         self._local = threading.local()
         self._avisados: dict[tuple[str, uuid.UUID], datetime] = {}
         self._leitura = entrada.LeituraDoCanal(
-            chaves=self._chave, relogio=relogio, limites=self._limites.leitura
+            chaves=self._chave,
+            controle=conversas.ControlePeloCanal(),
+            relogio=relogio,
+            limites=self._limites.leitura,
         )
         self._turnos = conversas.Turnos(
             chaves=self._chave,
@@ -306,7 +309,7 @@ class Atendimento:
                 tx, MotivoDoAtendimento.RESPOSTA_NAO_MONTADA, reivindicacao.conversa_id
             )
             return
-        # Recusada (humano no controle): o turno fica registrado e nada sai.
+        # Recusada (humano no controle, ADR-115): o turno fica registrado e nada sai.
         envio.responder(tx, chave, pedido)
 
     @staticmethod

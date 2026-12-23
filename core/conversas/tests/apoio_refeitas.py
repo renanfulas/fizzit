@@ -38,6 +38,7 @@ from contracts.leitura import AutorDaMensagem, MensagemLida
 from core.base.api import transacao
 from core.conversas.api import (
     AlertaDoTurno,
+    ControlePeloCanal,
     LimitesDoTurno,
     Reivindicacao,
     TurnoRegistrado,
@@ -78,6 +79,10 @@ class Canal:
         id_mensagem = self.transporte.chega_mensagem(CONVERSA.id, autor)
         self._mostrar(id_mensagem, autor, texto)
         return id_mensagem
+
+    def encerrar(self) -> None:
+        """Uma pessoa da equipe encerra o atendimento (no Chatwoot, marca como resolvida)."""
+        self.leitor.encerrar(CONVERSA.id)
 
     def _mostrar(self, id_mensagem: str, autor: AutorDaMensagem, texto: str) -> None:
         recebida = MensagemRecebida(
@@ -141,6 +146,7 @@ class Loja:
     canal: Canal = field(init=False)
     destinatario: UUID = field(default_factory=uuid4)
     operacoes: list[UUID] = field(default_factory=list)
+    recusadas: list[str] = field(default_factory=list)
     alertas_do_turno: list[AlertaDoTurno] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -152,6 +158,7 @@ class Loja:
         self.turnos = self.novo_turnos(self.relogio)
         self.leitura = entrada.LeituraDoCanal(
             chaves=lambda conta: self.chaves[conta],
+            controle=ControlePeloCanal(),
             relogio=self.relogio,
             limites=entrada.LimitesDaLeitura(),
         )
@@ -214,7 +221,8 @@ class Loja:
             return self.turnos.reivindicar(tx)
 
     def concluir(self, reivindicacao: Reivindicacao) -> TurnoRegistrado | None:
-        """A etapa 3: registra o turno e, na mesma transação, a resposta dele."""
+        """A etapa 3: registra o turno e, na mesma transação, a resposta dele. Com o humano no
+        controle, a resposta é recusada e o motivo vai para `recusadas`."""
         with transacao(self.engine, A) as tx:
             versao = envio.estado_do_controle(tx, reivindicacao.conversa_id).versao
             turno = self.turnos.concluir(tx, reivindicacao)
@@ -223,8 +231,10 @@ class Loja:
             registrada = envio.responder(
                 tx, self.chaves[A], self.pedido(reivindicacao, turno.turno_id, versao)
             )
-            assert isinstance(registrada, envio.RespostaRegistrada)
-            self.operacoes.append(registrada.operacao_id)
+            if isinstance(registrada, envio.RespostaRecusada):
+                self.recusadas.append(registrada.motivo)
+            else:
+                self.operacoes.append(registrada.operacao_id)
             return turno
 
     def pedido(
@@ -252,10 +262,18 @@ class Loja:
 
     # -- envio ----------------------------------------------------------------------------------
 
-    def despachar(self, *, antes_de_confirmar: Callable[[], None] | None = None) -> None:
-        """Uma volta do worker de efeitos. `antes_de_confirmar` roda na transação da conclusão."""
+    def despachar(
+        self,
+        *,
+        antes_de_executar: Callable[[], None] | None = None,
+        antes_de_confirmar: Callable[[], None] | None = None,
+    ) -> None:
+        """Uma volta do worker de efeitos. `antes_de_executar` roda com a resposta já admitida e
+        fora de transação; `antes_de_confirmar`, na transação da conclusão."""
         with transacao(self.engine, A) as tx:
             tentativas = list(self.despachante.admitir(tx))
+        if antes_de_executar is not None:
+            antes_de_executar()
         for tentativa in tentativas:
             desfecho = self.despachante.executar(tentativa)
             with transacao(self.engine, A) as tx:

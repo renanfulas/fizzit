@@ -2,8 +2,9 @@
 (ADR-82).
 
 Tabelas em `migrations/core/202612221000_claude_entrada_leitura.sql` (e `reler_desde`, em
-`202612221300_claude_entrada_releitura.sql`): `core.entrada_varredura` (uma
-linha por canal) e `core.entrada_leitura` (uma por conversa). O id da última mensagem vista só entra
+`202612221300_claude_entrada_releitura.sql`, e `sinal_do_atendente_cifrado`, em
+`202612232200_claude_entrada_atendente.sql`): `core.entrada_varredura` (uma
+linha por canal) e `core.entrada_leitura` (uma por conversa). Id de mensagem só entra
 cifrado. O `tenant_id` gravado é sempre a conta da transação (lida por quem chama com
 `conta_da_transacao`).
 """
@@ -22,7 +23,10 @@ from sqlalchemy.types import Text
 from core.base.api import ChaveDaConta, CifraIlegivel, cifrar, decifrar, novo_id
 
 _SEPARADOR = b"\x1f"
-_ESTADO = "id, conversa, devida_em, falhas, espera_alertada, ultima_vista_cifrada, reler_desde"
+_ESTADO = (
+    "id, conversa, devida_em, falhas, espera_alertada, ultima_vista_cifrada, reler_desde, "
+    "sinal_do_atendente_cifrado"
+)
 
 
 def hora_do_banco(tx: Connection) -> datetime:
@@ -166,6 +170,16 @@ def garantir_conversa(tx: Connection, conta: str, canal_id: str, conversa: str) 
     return uuid.UUID(str(valor))
 
 
+def travar_conversa(tx: Connection, conta: str, canal_id: str, conversa: str) -> uuid.UUID:
+    """Como `garantir_conversa`, com a linha travada até o fim da transação."""
+    ident = garantir_conversa(tx, conta, canal_id, conversa)
+    tx.execute(
+        text("SELECT 1 FROM core.entrada_leitura WHERE tenant_id = :t AND id = :i FOR UPDATE"),
+        {"t": conta, "i": ident},
+    )
+    return ident
+
+
 def anotar_vista(tx: Connection, conta: str, ident: uuid.UUID, vista: bytes) -> None:
     """Grava a última mensagem vista, já cifrada para esta linha. A conversa que espera releitura
     mantém a do turno, que é até onde a releitura volta."""
@@ -176,6 +190,57 @@ def anotar_vista(tx: Connection, conta: str, ident: uuid.UUID, vista: bytes) -> 
         ),
         {"t": conta, "i": ident, "u": vista},
     )
+
+
+def anotar_sinal(
+    tx: Connection,
+    conta: str,
+    ident: uuid.UUID,
+    sinal: bytes,
+    *,
+    anterior: bytes | None,
+    nao_vista_desde: datetime | None,
+    humano_ate: datetime | None,
+) -> bool:
+    """Grava o último sinal do atendente, já cifrado para esta linha; `False` se outra leitura
+    trocou o `anterior`. Cada cifrado é único, então a comparação dos bytes basta.
+
+    `nao_vista_desde` é a espera que o provedor não mostra (`dominio.leitura.nao_vista_desde`). A
+    que já estava anotada só continua se é de depois de tudo o que o humano escreveu
+    (`humano_ate`); sem ele, no encerramento, ela acaba."""
+    resultado: Any = tx.execute(
+        text(
+            "UPDATE core.entrada_leitura SET sinal_do_atendente_cifrado = :s, "
+            "nao_vista_desde = LEAST(CAST(:n AS timestamptz), CASE WHEN nao_vista_desde > "
+            "CAST(:h AS timestamptz) THEN nao_vista_desde END) "
+            "WHERE tenant_id = :t AND id = :i "
+            "AND sinal_do_atendente_cifrado IS NOT DISTINCT FROM CAST(:a AS bytea)"
+        ),
+        {
+            "t": conta,
+            "i": ident,
+            "s": sinal,
+            "a": anterior,
+            "n": nao_vista_desde,
+            "h": humano_ate,
+        },
+    )
+    return bool(resultado.rowcount)
+
+
+def vencer_nao_vistas(
+    tx: Connection, conta: str, canal_id: str, antes_de: datetime
+) -> list[uuid.UUID]:
+    """As conversas do canal com mensagem de cliente que o atendente não viu, escrita antes de
+    `antes_de`. Cada uma sai uma vez."""
+    linhas = tx.execute(
+        text(
+            "UPDATE core.entrada_leitura SET nao_vista_desde = NULL "
+            "WHERE tenant_id = :t AND canal_id = :c AND nao_vista_desde < :a RETURNING id"
+        ),
+        {"t": conta, "c": canal_id, "a": antes_de},
+    ).scalars()
+    return sorted(uuid.UUID(str(i)) for i in linhas)
 
 
 def deixar_em_dia(tx: Connection, conta: str, canal_id: str, conversa: str) -> None:
@@ -311,11 +376,11 @@ def anotar_espera(tx: Connection, conta: str, ident: uuid.UUID, desde: datetime)
     return bool(resultado.rowcount)
 
 
-# -- última mensagem vista, cifrada -----------------------------------------------------------
+# -- ids de mensagem, cifrados -----------------------------------------------------------------
 
 
-def _associado(ident: uuid.UUID) -> bytes:
-    return _SEPARADOR.join((b"core.entrada_leitura", ident.bytes, b"ultima_vista"))
+def _associado(ident: uuid.UUID, campo: bytes = b"ultima_vista") -> bytes:
+    return _SEPARADOR.join((b"core.entrada_leitura", ident.bytes, campo))
 
 
 def cifrar_vista(chave: ChaveDaConta, ident: uuid.UUID, id_mensagem: str) -> bytes:
@@ -326,10 +391,25 @@ def cifrar_vista(chave: ChaveDaConta, ident: uuid.UUID, id_mensagem: str) -> byt
 def abrir_vista(chave: ChaveDaConta, linha: RowMapping | None) -> str | None:
     """O id da última mensagem vista, ou `None` se a conversa nunca foi lida ou se o cifrado não
     abre (a leitura então volta até o ponto de partida, e a deduplicação absorve a repetição)."""
-    if linha is None or linha["ultima_vista_cifrada"] is None:
+    return _abrir(chave, linha, "ultima_vista_cifrada", b"ultima_vista")
+
+
+def cifrar_sinal(chave: ChaveDaConta, ident: uuid.UUID, marca: str) -> bytes:
+    """Cifra a marca do último sinal do atendente para a linha `ident`."""
+    return cifrar(chave, marca.encode(), associado=_associado(ident, b"sinal_do_atendente"))
+
+
+def abrir_sinal(chave: ChaveDaConta, linha: RowMapping | None) -> str | None:
+    """A marca do último sinal aplicado; `None` se não há ou se o cifrado não abre. O sinal então
+    vale de novo, uma vez: uma troca de controle feita por código depois dele seria desfeita."""
+    return _abrir(chave, linha, "sinal_do_atendente_cifrado", b"sinal_do_atendente")
+
+
+def _abrir(chave: ChaveDaConta, linha: RowMapping | None, coluna: str, campo: bytes) -> str | None:
+    if linha is None or linha[coluna] is None:
         return None
-    associado = _associado(uuid.UUID(str(linha["id"])))
+    associado = _associado(uuid.UUID(str(linha["id"])), campo)
     try:
-        return decifrar(chave, bytes(linha["ultima_vista_cifrada"]), associado=associado).decode()
+        return decifrar(chave, bytes(linha[coluna]), associado=associado).decode()
     except CifraIlegivel:
         return None

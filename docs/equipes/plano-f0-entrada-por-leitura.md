@@ -109,8 +109,9 @@ cenário. Com as cinco proteções, só sobra a fresta aceita; sem qualquer uma 
 | E3 | Evals de integridade | `engenheiro-evals` | C0.9 | Os cenários do modelo rodam contra o código real |
 
 X0.4a e C0.19 começam já, em paralelo. Depois, X0.7 e C0.20 em paralelo. C0.21 vem depois da C0.20.
-C0.19, C0.20, C0.21, X0.4a, X0.7 e C0.9 estão na `main` (PRs #196, #200, #201, #198, #206 e #212). A E3 tem os casos escritos e só
-fecha com a #215 (o bot responde a réplica do cliente depois do atendente).
+C0.19, C0.20, C0.21, X0.4a, X0.7 e C0.9 estão na `main` (PRs #196, #200, #201, #198, #206 e #212). A E3 (PR #216)
+e a C0.24 (PRs #217 e #218) fecham a frente: o bot não responde mais a réplica do cliente depois do
+atendente (#215).
 
 ### Frente B · Fim do ciclo do saneador (não bloqueia a C0.9)
 
@@ -150,6 +151,7 @@ Tudo opcional e compatível com o v1; o nome final é do `arquiteto-contratos`:
 6. **Humano esvazia a fila.** A leitura tira dela o que ele já respondeu, e o turno em andamento
    encontra a mensagem fora da fila ao concluir: é rotina, não erro. Leia `ultima_vista` antes da
    fila; ao contrário, a resposta do humano contaria como vista.
+   Ele também assume a conversa até encerrar o atendimento (C0.24; ADR-115).
 7. **Releia antes de refazer.** A mensagem devolvida à fila pode já ter resposta de humano, vista por
    uma leitura anterior. A releitura volta até a última mensagem que o turno viu, não até a última
    leitura.
@@ -163,11 +165,11 @@ Fechar é ato da pessoa que orienta o projeto, quando a tarefa da coluna entrar 
 | Issue ou PR | O que acontece |
 | --- | --- |
 | #194 | Resolvida pela X0.4a |
-| #69 | A2 e A3 já estão na `main` (6ff400f e a7abd50); pode fechar agora |
+| #69 | Fechada em 2026-12-23: A2 e A3 estão na `main` (6ff400f e a7abd50) |
 | #46 | Para o Chatwoot, cota de entrada sem conta, leitura da quarentena, teto do corpo e cota entre processos deixam de bloquear. Ficam na C0.9: rota só de consulta, destino dos alertas, traceback sem corpo e GRANTs mínimos |
 | #70 | A5 sai (a leitura deduplica pelo id da mensagem no Chatwoot); A6 e A7 entram na C0.20; A8 (retenção) antes do primeiro cliente real |
 | #88 | B5 deixa de bloquear o Chatwoot; I3 (exclusão e exportação de conta) antes do primeiro cliente real |
-| #94 | O alerta `colisao` falso sai com o corpo canônico da C0.20; o resto não bloqueia |
+| #94 | Fechada em 2026-12-23: o alerta `colisao` falso saiu com a C0.20, e o resto, que não bloqueia, passou para a #88 |
 | #116 | A detecção é a C0.23. A mensagem fixa de segurança (`core.conversas.api.aviso_de_cartao`) e o eval dela (`evals/core/test_cartao_no_chat.py`) existem, e a C0.9 responde com o aviso. Falta a frase do pagamento vir da configuração da empresa; hoje é fixa (Pix) |
 | #20, #160, #161, #162, #163, #176, #177, #178, #187, #188 | Encerradas pela C0.22 |
 | #156, #164, #172, #185 e PRs #173, #174, #186 | Encerrados pela X0.8 |

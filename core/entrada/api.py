@@ -35,7 +35,8 @@ etapas de rede (`listar`, `ler`) e as de transação (`iniciar`, `planejar`, `pl
 confere antes de sair, e `fixar_vista` guarda o que o turno viu. `devolver_para_releitura` devolve à
 fila as mensagens da resposta que caiu porque a conversa mudou; `espera_releitura` diz se a leitura
 exigida ainda não veio, e `conversas_a_reler` lista as que a esperam, para o worker lê-las já
-(C0.21).
+(C0.21). `ControleDaConversa` é a porta por onde a leitura avisa que um humano assumiu a conversa ou
+a encerrou (C0.24, ADR-115); quem a cumpre é `core.conversas`.
 """
 
 from __future__ import annotations
@@ -119,6 +120,7 @@ from core.entrada.servicos.envelopes import (
     registrar_leitura,
 )
 from core.entrada.servicos.leitura import (
+    ControleDaConversa,
     LeituraDoCanal,
     conversas_a_reler,
     devolver_para_releitura,
@@ -146,6 +148,7 @@ __all__ = [
     "CifraDaQuarentenaPorChave",
     "ContaDaTransacaoDivergente",
     "ConteudoDivergente",
+    "ControleDaConversa",
     "Duplicada",
     "EmQuarentena",
     "ErroDeInterpretacao",

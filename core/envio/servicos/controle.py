@@ -1,7 +1,8 @@
 """Controle bot/humano com versão e a admissão da resposta do bot (C0.6; ADR-54, ADR-58, ADR-96).
 
-Tomada (`assumir`), devolução (`devolver_ao_bot`), registro da resposta (`responder`) e admissão
-de envio pela outbox (`ConferenteDoControle`) travam a mesma linha de `core.envio_controle`: a
+Tomada (`assumir`), devolução (`devolver_ao_bot`), fim do atendimento (`encerrar_atendimento`),
+registro da resposta (`responder`) e admissão de envio pela outbox (`ConferenteDoControle`) travam a
+mesma linha de `core.envio_controle`: a
 versão lida por um passa pela serialização dos outros (ADR-54). Só a operação `conversacional`
 carrega a versão de controle e cai na transferência; o aviso `transacional` segue as ADR-50 e
 ADR-68 e não passa por aqui (ADR-58). O status do Chatwoot não muda o controle (ADR-96, cond. 4).
@@ -38,6 +39,7 @@ __all__ = [
     "assumir",
     "conversas_com_resposta_em_aberto",
     "devolver_ao_bot",
+    "encerrar_atendimento",
     "estado_do_controle",
     "montar_resposta",
     "responder",
@@ -64,11 +66,13 @@ def estado_do_controle(tx: Connection, conversa_id: uuid.UUID) -> EstadoDoContro
     return EstadoDoControle(conversa_id=conversa_id, controle=Controle(linha[0]), versao=linha[1])
 
 
-def _trocar(tx: Connection, conversa_id: uuid.UUID, para: Controle) -> EstadoDoControle:
+def _trocar(
+    tx: Connection, conversa_id: uuid.UUID, para: Controle, *, sempre: bool = False
+) -> EstadoDoControle:
     conversa_id = _id(conversa_id)
     conta = conta_da_transacao(tx)
     controle, versao = repositorio.travar(tx, conta, conversa_id)
-    if controle == para.value:
+    if controle == para.value and not sempre:
         return EstadoDoControle(conversa_id=conversa_id, controle=para, versao=versao)
     nova = repositorio.trocar(tx, conta, conversa_id, para.value)
     return EstadoDoControle(conversa_id=conversa_id, controle=para, versao=nova)
@@ -83,6 +87,13 @@ def assumir(tx: Connection, conversa_id: uuid.UUID) -> EstadoDoControle:
 def devolver_ao_bot(tx: Connection, conversa_id: uuid.UUID) -> EstadoDoControle:
     """Volta ao bot com versão nova; já com o bot, devolve o estado sem mudar a versão."""
     return _trocar(tx, conversa_id, Controle.BOT)
+
+
+def encerrar_atendimento(tx: Connection, conversa_id: uuid.UUID) -> EstadoDoControle:
+    """Uma pessoa encerrou o atendimento (ADR-115): a conversa é do bot, sempre com versão nova. O
+    encerramento fecha o que veio antes dele, então a resposta que esperava na outbox não sai, mesmo
+    que o bot já estivesse no controle."""
+    return _trocar(tx, conversa_id, Controle.BOT, sempre=True)
 
 
 def montar_resposta(

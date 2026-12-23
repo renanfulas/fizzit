@@ -19,6 +19,8 @@ aceite:
   - Só conta quando o texto do registro traz o nome inteiro de uma pessoa da conta (`GET /agents`), em qualquer idioma
   - Resolução por tempo, por regra de automação, pelo cliente, pelo usuário do próprio Fizzit, com nome não reconhecido ou com a lista de pessoas fora do ar não vira encerramento
   - Pessoa com nome que aparece dentro de outra palavra do texto automático não gera encerramento
+  - Contato com o mesmo nome de uma pessoa da conta não gera encerramento
+  - Mensagem de atendente apagada no Chatwoot continua no lugar dela, com o mesmo autor
   - Reabertura não é informada, e a atividade continua fora das mensagens e da conferência do envio
   - A lista de pessoas só é consultada quando a página tem um registro de resolução, dentro do mesmo tempo-limite
   - Nome de atendente não aparece em log, trace, repr nem erro

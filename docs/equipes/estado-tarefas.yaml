@@ -97,6 +97,18 @@ tarefas:
     evidencias:
       - "PR #212 integrado em 27a1701: bootstrap/atendimento liga o Chatwoot à entrada por leitura e à outbox, com resposta fixa ou aviso de cartão (ADR-103, ADR-110); CI da main verde nesse commit"
       - "revisor-seguranca aprovou com ressalvas em 55f5dfe; nenhum cliente real é ligado enquanto responder pelo Chatwoot não passar a conversa ao atendente e a recusa do WhatsApp não chegar ao core (#204); o processo só sobe em desenvolvimento"
+  E3:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #216 integrado em 9bc4492: evals/core/test_integridade_da_conversa.py quebra a conversa em cada etapa contra Postgres real; a falha conhecida que restava (#215) saiu com a C0.24, no PR #218"
+      - "nada foi ensaiado contra Chatwoot ou WhatsApp de verdade (#141, P0.2)"
+  C0.24:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PRs #217 (contrato, integrado em ee54272) e #218 (core): quem responde pelo Chatwoot assume a conversa, e o bot se cala até o encerramento (ADR-115); suíte completa verde no CI, 4379 testes com Postgres"
+      - "duas passadas do revisor-seguranca, aprovação do #218 presa ao commit 439b305; pendências na issue #220; o conector ainda não informa o encerramento (X0.9)"
   C0.22:
     estado: concluida
     equipe: claude
