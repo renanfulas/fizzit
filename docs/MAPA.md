@@ -46,7 +46,7 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 - Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato com cassete HTTP
   (X0.3, X0.3a, X0.3b, X0.3c e X0.3d, PRs #128 e #168), levantamento de canais (X0.5),
   follow-up de segurança para repr de cabeçalhos Digest (X0.3g, #179) e transporte Chatwoot
-  (X0.4, #146).
+  (X0.4, #146), com aviso autenticado, leitura de conversas e conferência antes do envio (X0.7).
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **O que ainda não existe:** nada está ligado no `bootstrap/`, e a primeira conversa ponta a ponta
@@ -54,7 +54,7 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 2026-12-15, depois da correção do scanner no #74 e da revalidação Codex da X0.3b), então o caminho
 crítico agora é o plano da ADR-110, depois a C0.9 e os evals de integridade (E3).
 Pela ADR-110, a entrada do Chatwoot passa a ser por aviso e leitura. O contrato (C0.19), a leitura no
-core (C0.20) e a conferência antes do envio (C0.21) estão prontos; falta a X0.7, na ordem de
+core (C0.20), a conferência antes do envio (C0.21) e o conector (X0.7) estão prontos; falta ligar, na ordem de
 [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
 O mesmo plano diz o que cada gate técnico (#46, #69, #70, #88 e #94) ainda bloqueia (detalhe na
 seção "Antes de ligar a entrada no `bootstrap/`" de
@@ -100,7 +100,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 8 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 16 | `AGENTS.md` |
+| `connectors/` | codex | 26 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |
 | `learning/` | codex | 0 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
