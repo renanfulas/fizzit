@@ -54,17 +54,16 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 2026-12-15, depois da correção do scanner no #74 e da revalidação Codex da X0.3b), então o caminho
 crítico agora é o plano da ADR-110, depois a C0.9 e os evals de integridade (E3).
 Pela ADR-110, a entrada do Chatwoot passa a ser por aviso e leitura. O contrato (C0.19), a leitura no
-core (C0.20) e a conferência antes do envio (C0.21) estão prontos; faltam X0.4a e X0.7, na ordem de
+core (C0.20) e a conferência antes do envio (C0.21) estão prontos; falta a X0.7, na ordem de
 [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
-O transporte da X0.4 tem um defeito que impede a entrega ao WhatsApp (#194, X0.4a).
 O mesmo plano diz o que cada gate técnico (#46, #69, #70, #88 e #94) ainda bloqueia (detalhe na
 seção "Antes de ligar a entrada no `bootstrap/`" de
 [`../core/entrada/README.md`](../core/entrada/README.md)). Os ensaios com a Meta, a X0.6 e
 a C0.15 esperam a sandbox (P0.2); a C0.15 também espera a aprovação de Tech Provider, porque o número
 da loja piloto entra por coexistência (ADR-107). As decisões da D3 estão nas ADR-101 a ADR-106.
-A C0.7b, a C0.11 e a C0.12 estão concluídas. A X0.4 está liberada no semáforo e em revisão
-no PR #146, usando o contrato da ADR-108 (a reconciliação lê pela conversa do envio); a prova em sandbox
-de que o marcador sobrevive ao envio continua dependente da P0.2, e a decisão R5 segue na #143. O Chatwoot não publica atraso máximo; v4.17.1 agenda um job e o atraso de anexos de 2 s
+A C0.7b, a C0.11 e a C0.12 estão concluídas. A X0.4 entrou pelo PR #146, usando o contrato da ADR-108
+(a reconciliação lê pela conversa do envio), e o marcador saiu do `source_id`, que impedia a entrega (#194);
+a prova com WhatsApp de teste de que a resposta chega e o marcador fica depende da P0.2, e a decisão R5 segue na #143. O Chatwoot não publica atraso máximo; v4.17.1 agenda um job e o atraso de anexos de 2 s
 não é um limite superior. A C0.8 está parcial:
 código, testes e runbook do restore entregues, e RPO, RTO e ensaio de PITR esperam a instância gerenciada
 da ADR-101.
@@ -101,7 +100,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 8 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 15 | `AGENTS.md` |
+| `connectors/` | codex | 16 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |
 | `learning/` | codex | 0 | `AGENTS.md` |
 <!-- gerado:fim modulos -->

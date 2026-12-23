@@ -6,6 +6,7 @@ import asyncio
 import ipaddress
 import json
 import math
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -18,6 +19,8 @@ from urllib.parse import urlsplit
 import aiohttp
 
 MAX_RESPOSTA_BYTES = 1_048_576
+CAMPO_DO_MARCADOR = "fizzit_marcador"
+"""Chave do marcador de reconciliação dentro de ``content_attributes`` da mensagem."""
 
 
 class RespostaHTTP(Protocol):
@@ -30,10 +33,25 @@ class AbrirURL(Protocol):
     def __call__(self, request: urllib.request.Request, timeout: float) -> RespostaHTTP: ...
 
 
-@dataclass(frozen=True, slots=True)
+# Sem ``frozen``: um gerenciador de contexto em volta da chamada (um span, por exemplo) grava o
+# traceback na exceção, e a classe congelada trocaria o erro por ``TypeError``.
+@dataclass(eq=False, slots=True)
 class ErroChatwoot(Exception):
     status: int | None
     definitiva: bool = False
+
+
+_ABRE_TEMPLATE = re.compile(r"\{(?=[{%])")
+
+
+def _sem_template(texto: str) -> str:
+    """O mesmo texto à vista, sem ``{{`` nem ``{%``.
+
+    O Chatwoot executa o texto de toda mensagem de saída como template Liquid. Um cliente que se
+    apresentasse como ``{{agent.email}}`` receberia de volta o dado interno. O caractere invisível
+    U+2060 entre as chaves impede isso, e o cliente lê o que o servidor escreveu.
+    """
+    return _ABRE_TEMPLATE.sub("{\u2060", texto)
 
 
 @dataclass(slots=True)
@@ -60,9 +78,7 @@ class ChatwootClient:
         if parsed.hostname is not None:
             with suppress(ValueError):
                 loopback_literal = ipaddress.ip_address(parsed.hostname).is_loopback
-        if parsed.scheme != "https" and not (
-            parsed.scheme == "http" and loopback_literal
-        ):
+        if parsed.scheme != "https" and not (parsed.scheme == "http" and loopback_literal):
             raise ValueError("Chatwoot exige HTTPS fora de loopback")
         if not parsed.netloc or parsed.username or parsed.password or not token:
             raise ValueError("configuração inválida do cliente Chatwoot")
@@ -105,12 +121,12 @@ class ChatwootClient:
                 return _RespostaBuffer(response.status, b"".join(partes))
 
         def executar() -> _RespostaBuffer:
-            try:
+            # Exceções do cliente podem carregar URL, conteúdo pessoal e o cabeçalho do token. A
+            # nossa sai fora do ``except`` para não as levar em ``__context__``; falha de rede
+            # fica sem detalhes.
+            with suppress(Exception):
                 return asyncio.run(enviar())
-            except Exception:
-                # Exceções do cliente podem carregar URL ou conteúdo pessoal. Só o status
-                # validado mais abaixo é propagado; falha de rede fica sem detalhes.
-                raise ErroChatwoot(None) from None
+            raise ErroChatwoot(None)
 
         try:
             asyncio.get_running_loop()
@@ -135,7 +151,17 @@ class ChatwootClient:
             raise falha[0]
         return resultado[0]
 
-    def _request(self, method: str, path: str, payload: dict[str, object] | None = None) -> Any:
+    def _request(
+        self,
+        method: str,
+        path: str,
+        payload: dict[str, object] | None = None,
+        prazo: float | None = None,
+    ) -> Any:
+        """``prazo`` é o que resta do limite de quem chama; vale o menor entre ele e ``timeout``."""
+        limite = self._timeout if prazo is None else min(self._timeout, prazo)
+        if limite <= 0:  # no aiohttp, zero desliga o limite
+            raise ErroChatwoot(None)
         body = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
         request = urllib.request.Request(
             f"{self._base}{path}",
@@ -147,8 +173,12 @@ class ChatwootClient:
                 "Content-Type": "application/json",
             },
         )
+        # Os erros saem fora dos ``except``: ``from None`` esconde a exceção original, mas a deixa
+        # em ``__context__``, e a de um corpo ilegível carrega o próprio corpo (texto, telefone).
+        status: int | None = None
+        raw = b""
         try:
-            response = self._abrir(request, self._timeout)
+            response = self._abrir(request, limite)
             try:
                 status = response.status
                 raw = response.read() if 200 <= status < 300 else b""
@@ -158,53 +188,61 @@ class ChatwootClient:
                     close()
         except urllib.error.HTTPError as error:
             status = error.code
-            try:
+            with suppress(Exception):
                 error.close()
-            finally:
-                if status in {400, 401, 403, 404, 422}:
-                    raise ErroChatwoot(status, definitiva=True) from None
-                raise ErroChatwoot(status) from None
         except (TimeoutError, OSError, urllib.error.URLError):
-            raise ErroChatwoot(None) from None
-        if status < 200 or status >= 300:
+            status = None
+        if status is None or not 200 <= status < 300:
             raise ErroChatwoot(status, definitiva=status in {400, 401, 403, 404, 422})
         if len(raw) > MAX_RESPOSTA_BYTES:
-            raise ErroChatwoot(status) from None
-        try:
+            raise ErroChatwoot(status)
+        parsed_body: Any = None
+        with suppress(ValueError):  # inclui JSON quebrado e UTF-8 inválido
             parsed_body = json.loads(raw) if raw else {}
-        except (ValueError, UnicodeDecodeError):
-            raise ErroChatwoot(status) from None
         if not isinstance(parsed_body, dict):
-            raise ErroChatwoot(status) from None
+            raise ErroChatwoot(status)
         return parsed_body
 
-    def obter_conversa(self, conversation_id: str) -> dict[str, Any]:
+    def obter_conversa(self, conversation_id: str, *, prazo: float | None = None) -> dict[str, Any]:
         cid = urllib.parse.quote(conversation_id, safe="")
-        data = self._request("GET", f"/api/v1/accounts/{self._account}/conversations/{cid}")
+        data = self._request(
+            "GET", f"/api/v1/accounts/{self._account}/conversations/{cid}", prazo=prazo
+        )
         return data if isinstance(data, dict) else {}
 
-    def criar_mensagem(self, conversation_id: str, content: str, source_id: str) -> dict[str, Any]:
+    def criar_mensagem(
+        self, conversation_id: str, content: str, marcador: str, *, prazo: float | None = None
+    ) -> dict[str, Any]:
+        """Cria a mensagem de saída, que o Chatwoot entrega ao canal.
+
+        O marcador nunca vai em ``source_id``: com ele preenchido, o Chatwoot entende que a
+        mensagem já veio do canal, responde 200 e não a entrega ao cliente (issue #194).
+        O texto vai sem comando de template (``_sem_template``).
+        """
         cid = urllib.parse.quote(conversation_id, safe="")
         data = self._request(
             "POST",
             f"/api/v1/accounts/{self._account}/conversations/{cid}/messages",
             {
-                "content": content,
+                "content": _sem_template(content),
                 "message_type": "outgoing",
                 "private": False,
-                "source_id": source_id,
+                "content_attributes": {CAMPO_DO_MARCADOR: marcador},
             },
+            prazo=prazo,
         )
         return data if isinstance(data, dict) else {}
 
     def listar_mensagens(
-        self, conversation_id: str, *, before: int | None = None
+        self, conversation_id: str, *, before: int | None = None, prazo: float | None = None
     ) -> dict[str, Any]:
         if before is not None and (type(before) is not int or before <= 0):
             raise ValueError("cursor Chatwoot deve ser um ID inteiro positivo")
         cid = urllib.parse.quote(conversation_id, safe="")
         query = "" if before is None else f"?before={before}"
         data = self._request(
-            "GET", f"/api/v1/accounts/{self._account}/conversations/{cid}/messages{query}"
+            "GET",
+            f"/api/v1/accounts/{self._account}/conversations/{cid}/messages{query}",
+            prazo=prazo,
         )
         return data if isinstance(data, dict) else {}
