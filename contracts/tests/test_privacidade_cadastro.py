@@ -241,6 +241,18 @@ def test_cartao_com_linha_na_forma_de_campo_passa(texto: str) -> None:
     assert "forma de um campo de cadastro" in riscos
 
 
+def test_limites_do_cartao_que_vira_campo_na_mesma_linha() -> None:
+    """Os dois últimos dígitos viram o DDD do celular, ou 11 dígitos têm a forma de um CPF."""
+    pares = agrupado(VISA_TESTE, " ", 2)
+    assert redigir_cartoes(pares) == MARCADOR_CARTAO
+    texto = f"{pares} 99999-0000"
+    assert redigir_cartoes(texto) == texto
+    n = VISA_TESTE
+    texto = f"{n[:5]} {n[5:8]}.{n[8:11]}.{n[11:14]}-{n[14:]}"
+    assert redigir_cartoes(texto) == texto
+    assert redigir_cartoes(texto.replace("-", ".")) == MARCADOR_CARTAO
+
+
 def test_cadastro_sem_pontuacao_ainda_e_redigido_as_vezes() -> None:
     """Onze ou oito dígitos seguidos não formam campo: seriam também o fim de um cartão cortado."""
     sorteio = random.Random(1140)

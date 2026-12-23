@@ -72,7 +72,8 @@ O cartão dividido só é achado em até quatro mensagens seguidas e cortado ent
 - corte fora dos grupos (6-6-4), e Amex ou Diners com dois grupos colados (10-5, 4-11);
 - palavra ou rótulo no começo de uma parte que não é a primeira, e vírgula, caractere invisível ou
   espaço especial na ponta de uma parte;
-- quatro partes com uma imagem ou mensagem vazia no meio.
+- quatro partes com uma imagem ou mensagem vazia no meio;
+- numa mensagem só, o que está em "Risco residual" no docstring de `contracts/privacidade.py`.
 
 **Recebem o aviso sem ter mandado cartão** (amostra sintética): quatro números de pedido, um por
 mensagem, em 4% das vezes, e oito, em 21%; dois telefones fixos sem DDD, em 7,5%; CEP e data de

@@ -189,9 +189,12 @@ Risco residual medido (não detectado no v1)
   dígitos (24) ou com validade ``MMAAAA`` e CVV (25).
 * PAN que não tem forma impressa (13, 17, 18 ou 19 dígitos) em grupos com separador incomum, ou com
   CVV colado ao último grupo.
-* Cartão fora da forma impressa cortado de modo que uma linha tenha, sozinha, a forma de um campo de
-  cadastro (ADR-114): Amex em 10 e 5 dígitos com o CVV depois de hífen na segunda linha
-  (``NNNNN-NNN``) passa sempre. De 150 mil cartões cortados e separados ao acaso, 91 (0,06%).
+* Cartão fora da forma impressa em que uma parte tem a forma de um campo de cadastro (ADR-114).
+  Passam sempre os cinco últimos dígitos com o CVV depois de hífen, sozinhos na linha
+  (``NNNNN-NNN``: Amex em 10 e 5, Visa em 11 e 5), e a parte com a forma de CPF pontuado. Passam em
+  cerca de 65% das vezes os dois últimos dígitos separados e seguidos, na mesma linha, de celular
+  sem DDD, porque viram o DDD dele (cartão de dois em dois dígitos, Diners em 4-4-4-2). De 150 mil
+  cartões cortados e separados ao acaso, 91 (0,06%).
 * Grupos impressos com separador de mais de seis caracteres (``</td><td>``, JSON com recuo), com
   separadores incomuns diferentes entre si, com dígito no separador (``%20``, ``&#32;``) ou, colados
   antes do primeiro grupo, com um dígito, mais de dez, ou dois ou cinco que não sejam o ano de
