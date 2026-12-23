@@ -119,7 +119,7 @@ def test_cada_campo_da_configuracao_chega_a_sua_peca(
         {"limite_do_texto": 0},
         {"limite_do_texto": 5000},
         {"base_url": "http://chatwoot.example.com"},
-        {"base_url": "https://usuario:senha-ficticia@chatwoot.example.com"},
+        {"base_url": "https://usuario:senha-ficticia@localhost"},
     ],
 )
 def test_configuracao_invalida_e_recusada_sem_eco(campos: dict[str, Any]) -> None:
