@@ -2,7 +2,9 @@
 
 const el=id=>document.getElementById(id);
 const brl=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
-let ocupada=false, id="";
+const campos={codigo:"Código do produto",nome:"Nome",unidade:"Unidade de venda",
+  preco:"Preço",disponivel:"Disponibilidade"};
+let ocupada=false, id="", fonte;
 
 function mensagem(texto,erro=false) {
   el("mensagem").textContent=texto;
@@ -15,7 +17,11 @@ function criar(pai,tag,texto) {
   return item;
 }
 function travar() {
-  el("csv").disabled=el("conferir").disabled=ocupada || Boolean(id);
+  el("csv").disabled=el("colado").disabled=el("conferir").disabled=ocupada || Boolean(id);
+  el("validar-mapeamento").disabled=ocupada || Boolean(id);
+  for(const controle of el("campos-mapeamento").querySelectorAll("select")) {
+    controle.disabled=ocupada || Boolean(id);
+  }
   el("aprovar").disabled=el("recusar").disabled=ocupada || !id;
 }
 function moeda(centavos) { return brl.format(centavos/100); }
@@ -49,28 +55,90 @@ function mostrar(dados) {
     }
   }
   id=dados.revisar;
+  el("mapear").hidden=true;
   el("revisao").hidden=false;
   mensagem("Confira este lote. A loja continua com o cardápio atual.");
+}
+
+async function lerRota(rota,colunas) {
+  const headers={"Content-Type":"text/csv"};
+  if(colunas) headers["X-Colunas"]=JSON.stringify(colunas);
+  const r=await fetch(rota,{method:"POST",headers,body:fonte});
+  const dados=await r.json();
+  if(!r.ok) throw new Error(dados.erro || "Não consegui ler a planilha.");
+  return dados;
+}
+
+function mapear({colunas,sugestoes}) {
+  const lista=el("campos-mapeamento");
+  lista.replaceChildren();
+  for(const [campo,titulo] of Object.entries(campos)) {
+    const label=criar(lista,"label",titulo);
+    const seletor=criar(label,"select","");
+    seletor.name=campo;
+    seletor.required=true;
+    criar(seletor,"option","Selecione a coluna").value="";
+    colunas.forEach((nome,i)=>criar(seletor,"option",nome+" · Coluna "+(i+1)).value=String(i));
+    if(Object.hasOwn(sugestoes,campo)) seletor.value=String(sugestoes[campo]);
+  }
+  el("mapear").hidden=false;
+  mensagem("Encontrei os títulos. Confirme as colunas para ler os produtos.");
 }
 
 el("importar").onsubmit=async evento=>{
   evento.preventDefault();
   if (ocupada || id) return;
-  const arquivo=el("csv").files[0];
-  if (!arquivo) return;
+  const texto=el("colado").value;
+  fonte=el("csv").files[0] || (texto.trim() ? new Blob([texto]) : null);
+  if(!fonte) return mensagem("Cole as células ou escolha um CSV.",true);
   ocupada=true;
   travar();
   try {
-    const r=await fetch("/planilha/revisar",{method:"POST",headers:{"Content-Type":"text/csv"},body:arquivo});
-    const dados=await r.json();
-    if (!r.ok) return mensagem(dados.erro || "Não consegui ler a planilha.",true);
-    mostrar(dados);
-  } catch {
-    mensagem("Não consegui abrir a revisão. Confira a conexão e tente novamente.",true);
+    const leitura=await lerRota("/planilha/colunas");
+    if (Object.keys(leitura.sugestoes).length===Object.keys(campos).length) {
+      mostrar(await lerRota("/planilha/revisar",leitura.sugestoes));
+    } else {
+      mapear(leitura);
+    }
+  } catch(erro) {
+    mensagem(erro.message,true);
   } finally {
     ocupada=false;
     travar();
   }
+};
+
+el("mapeamento").onsubmit=async evento=>{
+  evento.preventDefault();
+  if(ocupada || id || !fonte) return;
+  const entradas=new FormData(el("mapeamento"));
+  const colunas=Object.fromEntries(Array.from(entradas,([campo,indice])=>[campo,Number(indice)]));
+  if(new Set(Object.values(colunas)).size!==Object.keys(campos).length) {
+    return mensagem("Selecione uma coluna diferente para cada campo.",true);
+  }
+  ocupada=true;
+  travar();
+  try {
+    mostrar(await lerRota("/planilha/revisar",colunas));
+  } catch(erro) {
+    mensagem(erro.message,true);
+  } finally {
+    ocupada=false;
+    travar();
+  }
+};
+
+el("csv").onchange=()=>{
+  if(el("csv").files.length) el("colado").value="";
+  el("mapear").hidden=true;
+  fonte=null;
+  mensagem("");
+};
+el("colado").oninput=()=>{
+  if(el("colado").value.trim()) el("csv").value="";
+  el("mapear").hidden=true;
+  fonte=null;
+  mensagem("");
 };
 
 async function decidir(acao) {
@@ -85,6 +153,8 @@ async function decidir(acao) {
     el("revisao").hidden=true;
     id="";
     el("csv").value="";
+    el("colado").value="";
+    fonte=null;
     mensagem(acao==="aprovar" ? "Cardápio publicado na loja de teste." : "Revisão descartada.");
   } catch {
     mensagem("Não consegui verificar a decisão. Confira as aprovações da loja.",true);

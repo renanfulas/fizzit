@@ -20,7 +20,7 @@ from .fala import Item, interpretar
 from .inferencia import Gerar
 from .livre import Duvida, Indisponivel, interpretar_livre
 from .loja import Ensaio, Pedido
-from .planilha import LIMITE_CSV, ler_csv
+from .planilha import LIMITE_CSV, Colunas, colunas_csv, ler_csv
 
 PASTA = Path(__file__).parent
 ARQUIVOS = {
@@ -224,11 +224,12 @@ def criar_servidor(
         def do_POST(self) -> None:
             if not self._permitido() or self.path not in (
                 "/acao", "/audio", "/conversa", "/pedidos/decisao", "/planilha/revisar",
+                "/planilha/colunas",
             ):
                 self._json({}, 403)
                 return
             audio = self.path == "/audio"
-            planilha = self.path == "/planilha/revisar"
+            planilha = self.path in {"/planilha/colunas", "/planilha/revisar"}
             if planilha and loja.papel != "gerente":
                 self._json({}, 403)
                 return
@@ -244,7 +245,7 @@ def criar_servidor(
                 or len(tamanho) > 7
                 or not 0 < int(tamanho) <= (960000 if audio else LIMITE_CSV if planilha else 4096)
             ):
-                erro = "Use um CSV de até 64 KB." if planilha else "Confira o tamanho da mensagem."
+                erro = "Use uma planilha de até 64 KB." if planilha else "Confira o tamanho da mensagem."
                 self._json({"erro": erro}, 413)
                 return
             corpo = self.rfile.read(int(tamanho))
@@ -253,14 +254,7 @@ def criar_servidor(
             elif audio:
                 self._audio(corpo)
             elif planilha:
-                try:
-                    itens = ler_csv(corpo)
-                    with trava:
-                        dados_planilha = {**loja.importar_planilha(itens), "estado": fotografia()}
-                except ValueError as erro:
-                    self._json({"erro": str(erro)}, 422)
-                else:
-                    self._json(dados_planilha)
+                self._planilha(corpo)
             elif self.path == "/pedidos/decisao":
                 if pedidos is None or loja.papel != "gerente":
                     self._json({}, 403)
@@ -303,6 +297,25 @@ def criar_servidor(
                     self._json({"erro": str(erro)}, 409)
                 else:
                     self._json(dados)
+
+        def _planilha(self, corpo: bytes) -> None:
+            try:
+                if self.path == "/planilha/colunas":
+                    self._json(colunas_csv(corpo))
+                    return
+                mapeamento = self.headers.get("X-Colunas", "")
+                if len(mapeamento) > 300:
+                    raise ValueError("Confira as colunas selecionadas.")
+                colunas = Colunas.model_validate_json(mapeamento) if mapeamento else None
+                itens = ler_csv(corpo, colunas)
+                with trava:
+                    dados = {**loja.importar_planilha(itens), "estado": fotografia()}
+            except ValidationError:
+                self._json({"erro": "Selecione uma coluna diferente para cada campo."}, 422)
+            except ValueError as erro:
+                self._json({"erro": str(erro)}, 422)
+            else:
+                self._json(dados)
 
         def _audio(self, corpo: bytes) -> None:
             if not transcrever or loja.papel != "gerente":

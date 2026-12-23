@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from .loja import Ensaio, Pedido
-from .planilha import LIMITE_CSV, ler_csv
+from .planilha import LIMITE_CSV, Colunas, colunas_csv, ler_csv
 
 MODELO = Path(__file__).with_name("modelo-cardapio.csv").read_bytes()
 CABECALHO = b"codigo;nome;unidade;preco;disponivel\n"
@@ -22,6 +22,37 @@ def test_ler_preco_com_virgula_em_celula_delimitada_por_aspas() -> None:
     texto = 'codigo,nome,unidade,preco,disponivel\r\nCF,Café,Xícara,"7,5",TRUE\r\n'
     cafe, = ler_csv(texto.encode())
     assert cafe.centavos == 750 and cafe.disponivel
+
+
+def test_celulas_coladas_reconhecem_titulos_fora_da_ordem_e_valor_formatado() -> None:
+    tabela = (
+        "Produto\tPreço (R$)\tSKU\tAtivo\tUnidade de venda\tObservação\n"
+        "Café coado\tR$ 7,50\tCF\tdisponível\tXícara\tquente\n"
+    ).encode()
+    cafe, = ler_csv(tabela)
+    assert (cafe.id, cafe.nome, cafe.centavos) == ("CF", "Café coado", 750)
+    assert cafe.disponivel
+
+
+def test_titulos_ambiguos_pedem_selecao_explicita_da_coluna() -> None:
+    tabela = (
+        "SKU\tNome\tUnidade\tPreço\tValor\tEm linha\n"
+        "CF\tCafé coado\tXícara\t5,00\tR$ 7,50\ttrue\n"
+    ).encode()
+    selecao = colunas_csv(tabela)
+    assert selecao["sugestoes"] == {"codigo": 0, "nome": 1, "unidade": 2}
+    with pytest.raises(ValueError, match="selecione as colunas"):
+        ler_csv(tabela)
+    mapa = Colunas(codigo=0, nome=1, unidade=2, preco=4, disponivel=5)
+    cafe, = ler_csv(tabela, mapa)
+    assert cafe.centavos == 750
+    with pytest.raises(ValueError, match="não está"):
+        ler_csv(tabela, mapa.model_copy(update={"preco": 6}))
+
+
+def test_previa_do_cabecalho_trata_texto_indevido_como_coluna_sem_rotulo() -> None:
+    tabela = (CABECALHO.rstrip(b"\n") + b";=1+1\n")
+    assert colunas_csv(tabela)["colunas"][-1:] == ["Coluna 6"]
 
 
 @pytest.mark.parametrize(

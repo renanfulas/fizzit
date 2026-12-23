@@ -12,15 +12,18 @@ from .test_ambiente import http, produto, turno
 MODELO = (Path(__file__).parent.parent / "gerente" / "modelo-cardapio.csv").read_bytes()
 
 
-def carregar(url: str, dados: bytes, status: int = 200) -> dict[str, Any]:
+def carregar(
+    url: str, dados: bytes, status: int = 200, *,
+    rota: str = "/planilha/revisar", colunas: dict[str, int] | None = None,
+) -> dict[str, Any]:
     destino = urlsplit(url)
     assert destino.hostname is not None and destino.port is not None
     con = HTTPConnection(destino.hostname, destino.port, timeout=5)
+    headers = {"Origin": f"http://{destino.netloc}", "Content-Type": "text/csv"}
+    if colunas is not None:
+        headers["X-Colunas"] = json.dumps(colunas)
     try:
-        con.request(
-            "POST", "/planilha/revisar", body=dados,
-            headers={"Origin": f"http://{destino.netloc}", "Content-Type": "text/csv"},
-        )
+        con.request("POST", rota, body=dados, headers=headers)
         resposta = con.getresponse()
         assert resposta.status == status
         return cast(dict[str, Any], json.loads(resposta.read()))
@@ -55,3 +58,24 @@ def test_lote_misto_invalido_nao_publica_nem_abre_revisao_parcial() -> None:
         assert produto(urls.cliente, "CF")["preco"] == "R$ 5,00"
         assert produto(urls.cliente, "SL")["disponivel"]
         carregar(urls.cliente, MODELO, 403)
+
+
+def test_planilha_colada_organiza_colunas_antes_da_publicacao_no_cardapio() -> None:
+    tabela = (
+        "Produto\tValor antigo\tCódigo\tPreço novo\tEm venda\tEmbalagem\n"
+        "Café coado\t5,00\tCF\tR$ 8,50\tSim\tXícara\n"
+        "Pão integral\t10,00\tPI\tR$ 12,40\tSim\tPacote\n"
+    ).encode()
+    mapa = {"codigo": 2, "nome": 0, "unidade": 5, "preco": 3, "disponivel": 4}
+    with servir() as urls:
+        carregar(urls.cliente, tabela, 403, rota="/planilha/colunas")
+        carregar(urls.gerente, tabela, 422, colunas={**mapa, "preco": 0})
+        colunas = carregar(urls.gerente, tabela, rota="/planilha/colunas")
+        assert colunas["sugestoes"] == {"nome": 0, "codigo": 2, "unidade": 5}
+        assert not http(urls.gerente, "/estado")["pendentes"]
+        proposta = carregar(urls.gerente, tabela, colunas=mapa)
+        assert proposta["linhas"] == 2
+        assert produto(urls.cliente, "CF")["preco"] == "R$ 5,00"
+        http(urls.gerente, "/acao", {"acao": "aprovar", "id": proposta["revisar"]})
+        assert produto(urls.cliente, "CF")["preco"] == "R$ 8,50"
+        assert produto(urls.cliente, "PI")["preco"] == "R$ 12,40"

@@ -14,18 +14,28 @@
     <div><p class="marca">Fizzit · Loja Norte</p><h1>Importar cardápio</h1></div>
     <a href="/conversa">Voltar à conversa</a>
   </header>
-  <p>Use um arquivo CSV da sua planilha. Confira as mudanças antes de publicar na loja de teste.</p>
+  <p>Cole as células da sua planilha ou anexe um CSV. Confira as mudanças antes de publicar.</p>
   <section aria-labelledby="arquivo-titulo">
     <h2 id="arquivo-titulo">Planilha do cardápio</h2>
     <a href="/modelo-cardapio.csv" download="modelo-cardapio.csv">Baixar CSV de exemplo</a>
     <form id="importar">
+      <label for="colado">Cole as células, incluindo a primeira linha com os títulos</label>
+      <textarea id="colado" rows="4" maxlength="65536" placeholder="Cole do Google Sheets ou do Excel"></textarea>
       <label for="csv">Arquivo CSV em UTF-8</label>
-      <input type="file" id="csv" accept=".csv,text/csv" required>
+      <input type="file" id="csv" accept=".csv,text/csv">
       <button id="conferir" class="primario">Conferir planilha</button>
     </form>
     <p class="dica">Até 100 produtos e 64 KB. Produtos ausentes no arquivo ficam como estão.</p>
   </section>
   <p id="mensagem" role="status"></p>
+  <section id="mapear" aria-labelledby="mapear-titulo" hidden>
+    <h2 id="mapear-titulo">Escolha as colunas</h2>
+    <p>Associe os títulos da sua planilha aos dados do produto.</p>
+    <form id="mapeamento">
+      <div id="campos-mapeamento"></div>
+      <button id="validar-mapeamento" class="primario">Conferir produtos</button>
+    </form>
+  </section>
   <section id="revisao" aria-labelledby="revisao-titulo" hidden>
     <h2 id="revisao-titulo">Antes de publicar</h2>
     <p id="contagem"></p>
