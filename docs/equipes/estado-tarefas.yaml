@@ -169,6 +169,12 @@ tarefas:
     evidencias:
       - "docs/equipes/divisao-por-fase.md: estado da onda 1 Codex registra X0.5 como concluído"
       - "docs/spikes/canais.md: matriz cobre WhatsApp, API genérica, site e Instagram; grupos, coexistência e onboarding antes/depois de Tech Provider, com limites não verificados identificados"
+  X0.7:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #206 integrado em 5d5df5e: aviso autenticado, leitura de conversas e conferência antes do POST; os 449 testes de connectors/chatwoot passaram nesse commit"
+      - "revisões cruzada e de segurança no PR #206, aprovação presa ao commit 1132911; nada ensaiado em WhatsApp de verdade (#141, P0.2); a recusa depois do recibo é o pedido de contrato #204"
   C0.1a:
     estado: concluida
     equipe: claude
