@@ -175,8 +175,11 @@ Risco residual medido (não detectado no v1)
 * PAN que não tem forma impressa (13, 17, 18 ou 19 dígitos) em grupos com separador incomum, ou com
   CVV colado ao último grupo.
 * Grupos impressos com separador de mais de seis caracteres (``</td><td>``, JSON com recuo), com
-  separadores incomuns diferentes entre si, com dígito no separador (``%20``, ``&#32;``) ou com um
-  dígito, ou dois que não sejam o ano de ``12/27``, colados antes do primeiro grupo.
+  separadores incomuns diferentes entre si, com dígito no separador (``%20``, ``&#32;``) ou, colados
+  antes do primeiro grupo, com um dígito, mais de dez, ou dois ou cinco que não sejam o ano de
+  ``12/27``, sem ou com CVV.
+* ``12/27`` colado depois do último grupo: o cartão e o mês saem, mas o que vem depois da barra (ano
+  e, se houver, CVV) fica no texto.
 * Outros agrupamentos (8-8, 4-12, 6-10, 4-4-8, 12-4; Amex em 4-4-4-3, Diners em 4-4-4-2) com CVV
   ou validade colados ou com vírgula; dígitos um a um ou de dois em dois com vírgula; grupos
   impressos com um separador incomum, ou de mais de três caracteres, só no meio (linha em branco com
