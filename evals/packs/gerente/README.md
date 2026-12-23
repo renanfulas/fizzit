@@ -84,11 +84,15 @@ segunda. A transcrição continua na CPU.
 Para ver uma mudança confirmada no cardápio do cliente, use o
 [ensaio integrado da loja](../loja_cliente/README.md).
 
-Na conversa da equipe, **Importar cardápio por CSV** abre a revisão de um arquivo
-exportado da planilha. O [modelo de CSV](modelo-cardapio.csv) mostra as cinco colunas.
-Aceita UTF-8, vírgula ou ponto e vírgula como separador de colunas, e preço em reais
-com até duas casas. Se o separador de colunas também for vírgula, use aspas nos
-valores que a contêm. O campo `disponivel` aceita sim/não ou true/false.
+Na conversa da equipe, **Importar cardápio** abre a revisão de uma planilha: cole as
+células, com os títulos na primeira linha, ou anexe um CSV UTF-8. O
+[modelo de CSV](modelo-cardapio.csv) mostra os cinco dados. A planilha pode ter de 5 a
+30 colunas, em qualquer ordem, e até 64 KB; quando os títulos não bastam para reconhecer
+os cinco dados, a tela pede a coluna de cada um. Aceita tabulação, vírgula ou ponto e
+vírgula como separador, e preço em reais com até duas casas, com ou sem `R$` e sem
+separador de milhar. Se o separador de colunas também for vírgula, use aspas nos valores
+que a contêm. O campo `disponivel` aceita sim/não, true/false, disponível/esgotado ou
+ativo/inativo.
 
 Uma linha inválida impede a revisão do lote. Produtos ausentes do arquivo não são
 removidos. O servidor gera a revisão na versão atual e só aplica o lote por inteiro
