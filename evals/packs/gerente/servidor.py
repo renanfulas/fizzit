@@ -245,7 +245,11 @@ def criar_servidor(
                 or len(tamanho) > 7
                 or not 0 < int(tamanho) <= (960000 if audio else LIMITE_CSV if planilha else 4096)
             ):
-                erro = "Use uma planilha de até 64 KB." if planilha else "Confira o tamanho da mensagem."
+                erro = (
+                    "Use uma planilha de até 64 KB."
+                    if planilha
+                    else "Confira o tamanho da mensagem."
+                )
                 self._json({"erro": erro}, 413)
                 return
             corpo = self.rfile.read(int(tamanho))

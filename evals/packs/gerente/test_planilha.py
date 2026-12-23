@@ -52,7 +52,9 @@ def test_titulos_ambiguos_pedem_selecao_explicita_da_coluna() -> None:
 
 def test_previa_do_cabecalho_trata_texto_indevido_como_coluna_sem_rotulo() -> None:
     tabela = (CABECALHO.rstrip(b"\n") + b";=1+1\n")
-    assert colunas_csv(tabela)["colunas"][-1:] == ["Coluna 6"]
+    colunas = colunas_csv(tabela)["colunas"]
+    assert isinstance(colunas, list)
+    assert colunas[-1:] == ["Coluna 6"]
 
 
 @pytest.mark.parametrize(

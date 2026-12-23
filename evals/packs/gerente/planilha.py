@@ -79,7 +79,9 @@ def _linhas(corpo: bytes) -> tuple[Leitor, list[str], dict[str, int]]:
         raise ValueError("Salve o arquivo como CSV UTF-8.") from None
     possiveis: list[tuple[Leitor, list[str], dict[str, int]]] = []
     for delimitador in ("\t", ";", ","):
-        leitor = csv.reader(io.StringIO(texto, newline=""), delimiter=delimitador, strict=True)
+        leitor: Leitor = csv.reader(
+            io.StringIO(texto, newline=""), delimiter=delimitador, strict=True
+        )
         try:
             cabecalho = next(leitor, [])
         except csv.Error:
@@ -87,13 +89,17 @@ def _linhas(corpo: bytes) -> tuple[Leitor, list[str], dict[str, int]]:
         if len(CABECALHO) <= len(cabecalho) <= MAX_COLUNAS:
             possiveis.append((leitor, cabecalho, _sugerir(cabecalho)))
     if not possiveis:
-        raise ValueError("Confira o cabeçalho da planilha. Use de 5 a 30 colunas na primeira linha.")
+        raise ValueError(
+            "Confira o cabeçalho da planilha. Use de 5 a 30 colunas na primeira linha."
+        )
     possiveis.sort(key=lambda p: (len(p[2]), len(p[1])), reverse=True)
     leitor, cabecalho, sugestoes = possiveis[0]
     if len(possiveis) > 1:
         _, outro_cabecalho, outras_sugestoes = possiveis[1]
         if (len(sugestoes), len(cabecalho)) == (len(outras_sugestoes), len(outro_cabecalho)):
-            raise ValueError("Não identifiquei o separador pelo cabeçalho. Copie as células da planilha.")
+            raise ValueError(
+                "Não identifiquei o separador pelo cabeçalho. Copie as células da planilha."
+            )
     return leitor, cabecalho, sugestoes
 
 
