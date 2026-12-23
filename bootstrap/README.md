@@ -20,7 +20,8 @@ outbox ──> conferir a conversa ──> POST no Chatwoot
 ```
 
 O aviso só diz qual conversa ler. A resposta é um texto fixo montado pelo servidor: nada vem de
-modelo. Envio sem resposta do provedor vira resultado desconhecido e só é lido, nunca reenviado
+modelo. Turno em que o cliente mandou número de cartão recebe, no lugar dela, o aviso de não enviar
+e apagar (`core.conversas.api.aviso_de_cartao`, ADR-103). Envio sem resposta do provedor vira resultado desconhecido e só é lido, nunca reenviado
 sozinho; sem o marcador verificado na instalação, ele escala para uma pessoa em dez minutos.
 
 ### Atendente humano: o que segura e o que não segura
@@ -92,6 +93,8 @@ Processo morto não alerta: quem opera precisa vigiar o processo por fora.
 - Cota de avisos entre processos, cota de turnos por conta e teto de memória das leituras: a cota de
   avisos é por processo, conta só os assinados (o limite bruto é do proxy) e cada leitura do
   Chatwoot aceita até 64 MiB.
+- Cartão dividido em mensagens: só é visto quando as partes caem no mesmo turno, e o worker pega a
+  fila a cada segundo, sem esperar o cliente terminar de digitar (ADR-103).
 - Permissões do banco: só as duas trilhas da entrada são de acréscimo; nas demais tabelas a
   aplicação ainda pode apagar (#46).
 - Dois nomes de DNS para o mesmo servidor passam pela trava de "uma instalação por empresa".

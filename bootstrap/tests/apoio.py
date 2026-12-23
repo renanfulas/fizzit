@@ -121,10 +121,10 @@ class Instalacao:
         ultima = float(self.chatwoot.conversas[conversa]["last_activity_at"])
         return max(time.time(), ultima + 0.001)
 
-    def cliente_escreve(self, conversa: int = 1) -> None:
+    def cliente_escreve(self, conversa: int = 1, texto: str = "Texto de teste") -> None:
         if conversa not in self.chatwoot.conversas:
             self.chatwoot.abrir(conversa, hora=int(time.time()))
-        self.chatwoot.do_cliente(conversa, self._agora_na_conversa(conversa))
+        self.chatwoot.do_cliente(conversa, self._agora_na_conversa(conversa), content=texto)
 
     def atendente_responde(self, conversa: int = 1) -> None:
         self.chatwoot.escrever(conversa, self._agora_na_conversa(conversa), sender=ATENDENTE)

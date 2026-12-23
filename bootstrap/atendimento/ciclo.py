@@ -9,7 +9,8 @@ Cada método alterna transação curta e rede, nunca as duas juntas:
     vigiar(conta)            varredura parada e mensagem sem turno viram alerta
     entregar_alertas(conta)  leva os alertas duráveis ao coletor
 
-Não há modelo aqui: o texto é fixo, montado pelo servidor (ADR-24, ADR-69). Os métodos não guardam
+Não há modelo aqui: o texto é fixo, montado pelo servidor (ADR-24, ADR-69), e vira o aviso de cartão
+quando o cliente mandou um (ADR-103). Os métodos não guardam
 conexão entre chamadas; contas diferentes podem rodar em threads diferentes.
 """
 
@@ -289,7 +290,10 @@ class Atendimento:
                 versao_controle=versao,
                 capacidades=canal.descricao.capacidades,
                 para=IdentidadeNoCanal(canal=canal.canal, id_no_canal=ultimo.contato),
-                conteudo=Texto(corpo=RESPOSTA_FIXA),
+                # Quem manda cartão no chat recebe o aviso no lugar da resposta (ADR-103, #116).
+                conteudo=Texto(
+                    corpo=conversas.aviso_de_cartao(reivindicacao.envelopes) or RESPOSTA_FIXA
+                ),
                 ultima_entrada_em=entrada_em,
                 conversa=ConversaNoCanal(canal=canal.canal, id=ultimo.conversa.conversa),
                 ultima_vista=reivindicacao.ultima_vista,

@@ -52,7 +52,7 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 
 **Conversa ligada (C0.9):** `bootstrap/atendimento` liga o Chatwoot à entrada por leitura e à
 outbox, com aviso, varredura, turno, envio e alertas, e responde um texto fixo montado pelo
-servidor. Roda só em ambiente de desenvolvimento ([`../bootstrap/README.md`](../bootstrap/README.md)).
+servidor, ou o aviso de cartão (ADR-103). Roda só em ambiente de desenvolvimento ([`../bootstrap/README.md`](../bootstrap/README.md)).
 
 **O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; a tomada da
 conversa pelo atendente (responder pelo Chatwoot ainda não cala o bot) e o status de entrega do

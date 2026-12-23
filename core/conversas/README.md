@@ -68,8 +68,10 @@ gravado em pedaços. Por isso, na F1, turno com aviso não vai ao modelo, e o hi
 pela mesma conferência, com as mensagens na ordem e sem nome de autor no texto.
 
 O texto do aviso só muda com aprovação de quem orienta o projeto; não pede o cartão de novo nem
-ensina formato. Quem monta a resposta (C0.9) usa o aviso no lugar da resposta fixa. Ele sai por
-`montar_resposta`, como qualquer resposta, e por isso não sai com um humano na conversa.
+ensina formato. O `bootstrap/atendimento` usa o aviso no lugar da resposta fixa (C0.9). Ele sai por
+`montar_resposta`, como qualquer resposta, e segue as mesmas regras de controle humano dela. O
+cartão dividido só é visto quando as partes caem no mesmo turno: com o worker pegando a fila a cada
+segundo, mensagens digitadas com alguns segundos entre si viram turnos separados.
 
 `listar_turnos(tx, conversa_id)` devolve `TurnoRegistrado(turno_id, conversa_id, envelopes)` na
 ordem do registro. `conversa_id` é o id estável da conversa no core para a mesma `RefConversa`; é

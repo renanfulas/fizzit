@@ -18,9 +18,12 @@ from bootstrap.atendimento.ciclo import RESPOSTA_FIXA
 from bootstrap.atendimento.preparo import preparar_core, recusar_papel_sem_rls
 from bootstrap.tests.apoio import CONTA_A, CONTA_B, Cenario, Fabrica
 from core.base.api import transacao
+from core.conversas.api import AVISO_DE_CARTAO
 from core.envio.api import assumir
 
 pytestmark = pytest.mark.banco
+
+COM_CARTAO = "meu cartão é 4111 1111 1111 1111"  # número de teste publicado
 
 
 def _conversa_do_core(c: Cenario, conta: str) -> uuid.UUID:
@@ -304,3 +307,32 @@ def test_papel_que_ignora_a_rls_nao_serve_para_a_aplicacao(
                 recusar_papel_sem_rls(con)
         finally:
             con.execute(text("RESET ROLE"))
+
+
+def test_turno_com_cartao_recebe_o_aviso_uma_vez_no_lugar_da_resposta(cenario: Fabrica) -> None:
+    c = cenario()
+    c.a.cliente_escreve(texto=COM_CARTAO)
+
+    for _ in range(3):
+        c.volta(CONTA_A)
+    assert [p["content"] for p in c.a.enviadas] == [AVISO_DE_CARTAO]
+
+    c.a.cliente_escreve()
+    c.volta(CONTA_A)
+    assert [p["content"] for p in c.a.enviadas] == [AVISO_DE_CARTAO, RESPOSTA_FIXA]
+
+
+def test_aviso_de_cartao_refeito_porque_a_conversa_mudou_sai_uma_vez(cenario: Fabrica) -> None:
+    c = cenario()
+    c.a.cliente_escreve(texto=COM_CARTAO)
+    c.atendimento.varrer(CONTA_A)
+    c.atendimento.responder_turnos(CONTA_A)
+    c.a.cliente_escreve()  # antes de a resposta sair: ela cai e o turno é refeito
+    c.volta(CONTA_A)
+    assert c.a.enviadas == []
+
+    c.relogio.avancar(timedelta(seconds=10))  # passa a pausa da resposta refeita
+    for _ in range(3):
+        c.volta(CONTA_A)
+
+    assert [p["content"] for p in c.a.enviadas] == [AVISO_DE_CARTAO]
