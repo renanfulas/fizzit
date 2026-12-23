@@ -26,6 +26,8 @@ aceite:
   - O construtor fixa `confere_antes_de_enviar`, sem repassar o valor da descrição recebida
   - Com o id do contato no Chatwoot, a resposta vai para a conversa certa; o telefone não é usado como id do contato
   - Telefone, texto e WAMID não aparecem em log, trace, repr nem erro
+  - O markdown do Chatwoot não altera a resposta; lista numerada mantém os números e link mantém o texto
+  - O PR abre pedido de contrato para a recusa do WhatsApp depois do recibo (status `failed`) chegar ao core
 comandos:
   - pytest connectors/chatwoot -q
   - pytest connectors -q
