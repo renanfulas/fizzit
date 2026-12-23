@@ -123,7 +123,7 @@ Texto completo na ADR (`docs/decisoes.md`); resumo no `core/AGENTS.md` e no guia
 | Testes, CI e verificações adiadas | ADR-29, ADR-83, ADR-87 |
 | Escopo, avanço e congelamento de decisões | ADR-36, ADR-61, ADR-70, ADR-77 |
 | Contexto obrigatório, manifesto de decisões e orçamento | ADR-93 |
-| Índice cego, cartão, WAMID e saneador | ADR-11, ADR-37, ADR-95, ADR-98, ADR-102, ADR-103, ADR-106, ADR-111 |
+| Índice cego, cartão, WAMID e saneador | ADR-11, ADR-37, ADR-95, ADR-98, ADR-102, ADR-103, ADR-111, ADR-112 |
 | Canal e transporte | ADR-96, ADR-110 |
 
 ## Repositório aberto
@@ -165,7 +165,7 @@ parceiro ou pessoa:
   não substitui autenticação do navegador (ADR-92; guia, regra 13).
 - Webhook é aviso, não verdade: consulte o recurso na API do provedor antes de mudar estado.
 - Nada de segredo no código, no repo do tenant ou em log. Variável nova entra no `.env.example`.
-- Telefone, nome, endereço e dado de saúde nunca crus em log, evento de aprendizado ou trace.
+- Telefone, nome, endereço, saúde e texto livre nunca crus em log, trace, erro ou aprendizado.
 - Número de cartão (Luhn válido e comprimento da bandeira do prefixo pela tabela IIN
   `FAIXAS_DE_BANDEIRA`, colado, em grupos ou na forma impressa com separador repetido, ADR-111)
   nunca é gravado, logado nem enviado ao modelo: campo de texto livre passa por

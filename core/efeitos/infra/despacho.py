@@ -53,6 +53,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import Connection, text
 
+from contracts.canal import CODIGO_CONVERSA_DE_OUTRO_CONTATO
 from core.base.api import (
     ChaveDaConta,
     CifraIlegivel,
@@ -62,6 +63,7 @@ from core.base.api import (
     ponto_de_salvamento,
 )
 from core.efeitos.dominio.modelos import (
+    MOTIVO_CONVERSA_MUDOU,
     Alerta,
     AlertaGravado,
     ClasseDoEfeito,
@@ -131,6 +133,20 @@ class ConferenteDePrecondicoes(Protocol):
 
     def conferir(self, tx: Connection, conferencia: Conferencia) -> str | None:
         """`None` se as precondições valem na transação de admissão; senão o motivo curto."""
+        ...
+
+
+class RefazResposta(Protocol):
+    """Dono da resposta (camada acima), ligado pelo `bootstrap/` (ADR-110).
+
+    Chamado na transação que encerra, sem envio, a operação conversacional recusada porque a
+    conversa mudou: o que ele grava confirma ou cai junto com o encerramento. Não registra a
+    resposta nova: só devolve as mensagens a quem decide.
+    """
+
+    def refazer(self, tx: Connection, origem: str) -> bool:
+        """`True` se cuidou da operação de `origem`. `False` ou exceção: sai o alerta `recusado`.
+        Na exceção, o que ele gravou é desfeito."""
         ...
 
 
@@ -230,6 +246,8 @@ class Despachante:
     por volta ou por conta apaga a proteção contra reenvio duplicado. O paralelismo de `executar`
     por conta fica em no máximo `VAGAS_POR_CONTA`, senão o excedente vira `pool_esgotado`.
 
+    `refaz` cuida da resposta recusada porque a conversa mudou. Sem ele, ela alerta `recusado`.
+
     `alertar(alerta)` é o coletor (destino externo do alerta). Só é chamado por
     `entregar_alertas`, fora de transação; nunca por `admitir` nem por `concluir`.
     `alertas_nao_entregues` conta as entregas que falharam neste processo (o estado durável está
@@ -245,6 +263,7 @@ class Despachante:
         alertar: Callable[[Alerta], None],
         relogio: Callable[[], datetime],
         limites: LimitesDoDespacho,
+        refaz: RefazResposta | None = None,
     ) -> None:
         if not isinstance(limites, LimitesDoDespacho):
             raise TypeError("limites precisa ser LimitesDoDespacho")
@@ -254,6 +273,7 @@ class Despachante:
         self._alertar = alertar
         self._relogio = relogio
         self._limites = limites
+        self._refaz = refaz
         self.alertas_nao_entregues = 0
         # Pool compartilhado com teto de threads: chamada abandonada segura a vaga até terminar,
         # com teto também por conta para que uma conta não prenda as vagas das outras (ADR-06).
@@ -785,7 +805,7 @@ class Despachante:
         agora = self._agora()
         linha = tx.execute(
             text(
-                "SELECT id, acao, classe, tentativa_modo, prazo_de_reconciliacao, recusas, "
+                "SELECT id, origem, acao, classe, tentativa_modo, prazo_de_reconciliacao, recusas, "
                 f"primeira_recusa_em, carencia_ate, motivo FROM {TABELA} "
                 "WHERE id = :i AND tentativa_id = :t FOR UPDATE"
             ),
@@ -825,7 +845,9 @@ class Despachante:
             elif tipo is TipoDeDesfecho.RECUSADO and desfecho.definitivo:
                 motivo = codigo_seguro(desfecho.codigo, "recusado")
                 self._gravar(tx, linha, EstadoDaOperacao.FALHOU, motivo=motivo)
-                alertas.append(self._alerta(MotivoDoAlerta.RECUSADO, conta, linha))
+                if not self._refeita(tx, linha, motivo):
+                    alerta = _ALERTA_DA_RECUSA.get(motivo, MotivoDoAlerta.RECUSADO)
+                    alertas.append(self._alerta(alerta, conta, linha))
             elif tipo is TipoDeDesfecho.RECUSADO:
                 self._tentar_de_novo(tx, conta, linha, agora, espera, alertas)
             else:
@@ -871,6 +893,21 @@ class Despachante:
                 motivo=_motivo_da_restauracao(linha),
             )
         self._gravar_alertas(tx, alertas, agora)
+
+    def _refeita(self, tx: Connection, linha: Any, motivo: str) -> bool:
+        """A resposta caiu porque a conversa mudou, e o dono dela já cuidou das mensagens. O aviso
+        transacional não passa por aqui (ADR-58)."""
+        if (
+            self._refaz is None
+            or motivo != MOTIVO_CONVERSA_MUDOU
+            or linha.classe != ClasseDoEfeito.CONVERSACIONAL.value
+        ):
+            return False
+        try:
+            with ponto_de_salvamento(tx):
+                return self._refaz.refazer(tx, linha.origem) is True
+        except Exception:  # noqa: BLE001 - a operação termina do mesmo jeito, com alerta
+            return False
 
     def _alertar_id_fora(
         self, desfecho: Desfecho, conta: str, linha: Any, alertas: list[Alerta]
@@ -955,6 +992,11 @@ class Despachante:
                 "i": linha.id,
             },
         )
+
+
+_ALERTA_DA_RECUSA = {
+    codigo_seguro(CODIGO_CONVERSA_DE_OUTRO_CONTATO, ""): MotivoDoAlerta.CONVERSA_DE_OUTRO_CONTATO,
+}
 
 
 def _motivo_da_restauracao(linha: Any) -> str | None:

@@ -40,28 +40,30 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
   entrada durável, worker por conversa e controle bot/humano (C0.6, com a ADR-100), observabilidade
-  mínima com OpenTelemetry (C0.7a) e a fatia do projeto base, divisor de texto e saneamento (C0.1b).
-- Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato com cassete HTTP
-  (X0.3, X0.3a, X0.3b, X0.3c e X0.3d, PRs #128 e #168), levantamento de canais (X0.5),
-  follow-up de segurança para repr de cabeçalhos Digest (X0.3g, #179) e transporte Chatwoot
-  (X0.4, #146).
+  mínima com OpenTelemetry (C0.7a), o divisor de texto trazido do projeto base (C0.1b) e a trava que
+  impede texto livre em log, trace e erro (C0.22; o saneador de texto saiu pela ADR-112), entrada por
+  leitura com varredura e marca durável (C0.20) e resposta que só sai se a conversa não mudou (C0.21).
+- Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato (X0.3 a X0.3d, PRs #128
+  e #168), levantamento de canais (X0.5) e transporte Chatwoot (X0.4, #146), com aviso
+  autenticado, leitura de conversas e conferência antes do envio (X0.7). O cassete HTTP que
+  acompanhava o kit saiu pela ADR-112 (X0.8): teste de conector usa resposta sintética.
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **O que ainda não existe:** nada está ligado no `bootstrap/`, e a primeira conversa ponta a ponta
-(C0.9) depende do conector do Chatwoot (X0.4). As ondas 1 e 2 estão fechadas (R3 concluída em
+(C0.9) é o próximo passo: ligar o core ao conector do Chatwoot. As ondas 1 e 2 estão fechadas (R3 concluída em
 2026-12-15, depois da correção do scanner no #74 e da revalidação Codex da X0.3b), então o caminho
 crítico agora é o plano da ADR-110, depois a C0.9 e os evals de integridade (E3).
-Pela ADR-110, a entrada do Chatwoot passa a ser por aviso e leitura: faltam X0.4a, C0.19, X0.7, C0.20 e
-C0.21, na ordem de [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
-O transporte da X0.4 tem um defeito que impede a entrega ao WhatsApp (#194, X0.4a).
+Pela ADR-110, a entrada do Chatwoot passa a ser por aviso e leitura. O contrato (C0.19), a leitura no
+core (C0.20), a conferência antes do envio (C0.21) e o conector (X0.7) estão prontos; falta ligar, na ordem de
+[`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
 O mesmo plano diz o que cada gate técnico (#46, #69, #70, #88 e #94) ainda bloqueia (detalhe na
 seção "Antes de ligar a entrada no `bootstrap/`" de
 [`../core/entrada/README.md`](../core/entrada/README.md)). Os ensaios com a Meta, a X0.6 e
 a C0.15 esperam a sandbox (P0.2); a C0.15 também espera a aprovação de Tech Provider, porque o número
 da loja piloto entra por coexistência (ADR-107). As decisões da D3 estão nas ADR-101 a ADR-106.
-A C0.7b, a C0.11 e a C0.12 estão concluídas. A X0.4 está liberada no semáforo e em revisão
-no PR #146, usando o contrato da ADR-108 (a reconciliação lê pela conversa do envio); a prova em sandbox
-de que o marcador sobrevive ao envio continua dependente da P0.2, e a decisão R5 segue na #143. O Chatwoot não publica atraso máximo; v4.17.1 agenda um job e o atraso de anexos de 2 s
+A C0.7b, a C0.11 e a C0.12 estão concluídas. A X0.4 entrou pelo PR #146, usando o contrato da ADR-108
+(a reconciliação lê pela conversa do envio), e o marcador saiu do `source_id`, que impedia a entrega (#194);
+a prova com WhatsApp de teste de que a resposta chega e o marcador fica depende da P0.2, e a decisão R5 segue na #143. O Chatwoot não publica atraso máximo; v4.17.1 agenda um job e o atraso de anexos de 2 s
 não é um limite superior. A C0.8 está parcial:
 código, testes e runbook do restore entregues, e RPO, RTO e ensaio de PITR esperam a instância gerenciada
 da ADR-101.
@@ -93,12 +95,12 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 36 | `AGENTS.md` |
-| `core/` | claude | 143 | `AGENTS.md` |
+| `contracts/` | claude | 42 | `AGENTS.md` |
+| `core/` | claude | 148 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 8 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 15 | `AGENTS.md` |
+| `connectors/` | codex | 20 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |
 | `learning/` | codex | 0 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
@@ -120,6 +122,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `contracts/conta.py`
 - `contracts/dinheiro.py`
 - `contracts/interpretacao.py`
+- `contracts/leitura.py`
 - `contracts/midia.py`
 - `contracts/modelo.py`
 - `contracts/privacidade.py`
@@ -151,13 +154,17 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612121000_claude_entrada_resumo_com_chave.sql`
 - `migrations/core/202612131000_claude_autorizacao.sql`
 - `migrations/core/202612131000_claude_observabilidade_traceparent.sql`
+- `migrations/core/202612221000_claude_entrada_leitura.sql`
+- `migrations/core/202612221300_claude_entrada_releitura.sql`
+- `migrations/core/202612221310_claude_conversas_refeitas.sql`
+- `migrations/core/202612221320_claude_efeitos_agregado_em_aberto.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
 - Total: 112 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-112.
-- Ainda propostas: ADR-30, ADR-112.
+- Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 
 ## Verificações que o CI roda

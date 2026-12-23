@@ -154,7 +154,7 @@ Gate Operação Estável; aprovação técnica não substitui esses critérios c
 | C0.19 | Contrato de leitura de conversas e conferência antes do envio (ADR-110): id do contato para responder, última mensagem vista, recusa "conversa mudou", capacidade declarada e porta de leitura | `arquiteto-contratos` | Compatível com o v1; os casos reprovam leitor que pula mensagem ou esconde falha |
 | C0.20 | Entrada por leitura (ADR-110): mensagem lida do canal vira envelope, com varredura, marca durável e alerta de varredura parada e de cliente sem resposta | `dev-core` | Aviso perdido, repetido ou fora de ordem dá um envelope por mensagem |
 | C0.21 | Conferência antes do envio e nova resposta quando a conversa mudou (ADR-110) | `dev-core` | Resposta velha é encerrada sem envio; resultado desconhecido nunca vira resposta nova |
-| C0.22 | Trava de log com texto livre e remoção do saneador; espera a ADR-112 ser aceita | `dev-core` | A trava reprova log com texto livre; suíte verde sem o saneador |
+| C0.22 | Trava de log com texto livre e remoção do saneador (ADR-112) | `dev-core` | A trava reprova log com texto livre; suíte verde sem o saneador |
 | C0.23 | Cartão pela forma visual (ADR-111, #116) | `arquiteto-contratos` | CVV e validade colados não vazam; limites aceitos documentados em teste |
 
 ### Fatias do modelo de dados da F0
@@ -180,13 +180,16 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 | X0.3a (#23) | Hardening de privacidade do kit: redigir PAN válido em cassettes; coordenar `sig` com #15 e PR #19 | `testador-contratos` | Ciclo registrar/salvar/abrir/reproduzir não mantém PAN na estrutura nem no arquivo; PR #19 contém a correção de `sig` |
 | X0.3b (#25) | Fechar achados de segurança do cassete HTTP em prioridades P0–P2; testes de aceite primeiro por risco alto | `testador-contratos` | Cartão completo com testes funcionais, PII, armazenamento/replay, codificações, desempenho, erros e falsos positivos; execução só após geração do contexto |
 | X0.3c (#127) | Integrar ao kit o gancho de falha de leitura do `ReconciliadorDeEnvio` v1, como preparação da issue #121 | `testador_contratos` | O caso `falha de leitura vira indeterminado` roda sem rede contra o fake; nenhuma alteração em `contracts/`, `core/` ou `bootstrap/` |
-| X0.3d (#157) | Exercitar no kit o reenvio seguro após timeout e leitura confiável `nao_efetivado` (PR #153 integrado) | `testador_contratos` | O executor exige os ganchos de falha de leitura e timeout, passa contra o fake e reprova quem bloqueia o reenvio seguro; issue #121 continua aberta até os gates do contrato e kit |
+| X0.3d (#157) | Exercitar no kit o reenvio seguro após timeout e leitura confiável `nao_efetivado` (PR #153 integrado) | `testador_contratos` | O executor exige os ganchos de falha de leitura e timeout, passa contra o fake e reprova quem bloqueia o reenvio seguro; os ganchos ficaram obrigatórios depois, na issue #121 |
 | X0.3g (#179) | Redigir credenciais Digest em representações Python de pares de cabeçalho no cassete | `testador-contratos` | Repr de lista/tupla preserva a estrutura via `ast.literal_eval`; credenciais não sobrevivem em texto, JSON salvo ou replay; limites de 200 mil e 400 mil caracteres falham fechado |
 | X0.5 | Levantamento de canais: capacidades, tipos de mídia aceitos, janela de resposta, regras de envio proativo, identidade e exigências de aprovação de WhatsApp, site e Instagram, para validar o C0.2; confirmar se a API do WhatsApp envia para grupos e como templates de serviço são aprovados (ADR-62); verificar se um número em uso no app WhatsApp Business pode seguir no app junto com a API, e o caminho para conectar o número de outra empresa antes e depois de virar Tech Provider (ADR-72) | `dev_conectores` | `docs/spikes/canais.md` entregue antes do merge do C0.2; o que não foi verificado fica marcado; resposta sobre o número da loja piloto antes da C0.15 |
 | X0.4 | Pela ADR-96, implementar `ChannelTransport` v1 sobre Chatwoot, sem espelhamento Meta, `HumanInbox` ou C0.14. Não confundir status do inbox com entrega ao cliente | `dev-conectores` | Testes de contrato sem rede; idempotência por chave; reconciliação comprovada antes de reenvio após resultado desconhecido; status mapeado só com evidência; revisão cruzada Claude aprova |
 | X0.4a (#194) | Tirar o marcador do `source_id`, que impede a entrega ao WhatsApp, e pôr em `content_attributes` | `dev-conectores` | Timeout depois da entrega é achado pelo marcador, com uma entrega só |
-| X0.7 | Chatwoot por aviso e leitura (ADR-110): autenticar o aviso, ler conversas e conferir antes do POST | `dev-conectores` | Passa nos casos do contrato da C0.19, sem rede |
-| X0.8 | Remover o cassete HTTP; espera a ADR-112 ser aceita | `testador-contratos` | Suíte de conectores verde só com resposta sintética |
+| X0.7 | Chatwoot por aviso e leitura (ADR-110): autenticar o aviso, ler conversas e conferir antes do POST. Feita pela equipe Claude, a pedido da pessoa que orienta o projeto | `dev-conectores` | Passa nos casos do contrato da C0.19, sem rede. A recusa do WhatsApp depois do recibo fica na issue #204 |
+| X0.8 | Remover o cassete HTTP (ADR-112) | `testador-contratos` | Suíte de conectores verde só com resposta sintética |
+
+**X0.8 (2026-12-22):** o cassete HTTP e os testes dele saíram do kit; ficam `verificar_contrato` e
+os casos de contrato. As tarefas X0.3a, X0.3b e X0.3g descrevem o kit como era antes.
 
 #### Estado da onda 1 Codex · 2026-12-08
 
@@ -203,8 +206,8 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   nos campos de replay; rejeita fixtures contaminadas; e falha fechado nos limites de tamanho e
   profundidade. O PR #105 corrigiu os dois P1 do scanner M7 (#74), e a Codex revalidou X0.3b na `main`; a issue #25 foi fechada. O PR #111 registrou R3 em `estado-tarefas.yaml`. #46, #88 e #94 são gates/follow-ups operacionais da entrada C0.6, separados do aceite do cassete; a migração de `id_evento` da #54 foi concluída.
 - **X0.3d (#157) integrada:** o PR #153 integrou o caso compartilhado de reenvio seguro e o
-  PR #168 integrou a implementação, depois que o PR #155 registrou a X0.3c como concluída. A
-  issue #121 permanece aberta até os gates do contrato e do kit.
+  PR #168 integrou a implementação, depois que o PR #155 registrou a X0.3c como concluída. Os
+  ganchos de falha passaram a ser obrigatórios nos casos de contrato (#121).
 - **X0.4 entregue no PR #146:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; R3 foi concluída pelo PR #111. A ADR-108 do PR #139 fornece `Envio.conversa` e a referência para reconciliação; o PR #145 alinhou o fake comum e a suíte completa do canal passou sem filtros. Permanecem os gates de sandbox P0.2 e o limite do atraso assíncrono do provedor. A documentação pública do Chatwoot não publica um prazo máximo; no código v4.17.1, o POST agenda `SendReplyJob`, e a espera de 2 s para anexos não é um teto. Até medição autorizada na versão implantada, ausência do marcador segue `indeterminado` e não permite reenvio.
 
 #### Passagem Codex para fechar a F0 · 2026-12-11
@@ -236,16 +239,16 @@ ela depende da X0.4 (conector do Chatwoot, equipe Codex), da P0.2 e dos gates ab
   ADR-87 cumprida), C0.2, C0.10, C0.13, C0.16, C0.17 (PRs #27 e #31), C0.18, C0.4a a C0.4d
   (C0.4d: PRs #62, #66 e #72) e C0.6 (PRs #71, #76, #77, #80, #84, #87 e #93; ADR-100 aceita nos
   PRs #85 e #86). C0.14 dispensada pela ADR-96.
-- **Ressalvas que seguem abertas** sem reabrir as tarefas: #13 (observabilidade), #20 (saneamento),
+- **Ressalvas que seguem abertas** sem reabrir as tarefas: #13 (observabilidade),
   #38 (cifra por conta) e o risco de cartão colado a
-  CVV/validade, fora do aceite da C0.16.
+  CVV/validade, fora do aceite da C0.16. A #20 era do saneador, removido na C0.22 (ADR-112).
 - **R3 (fecha as ondas 1 e 2) concluída em 2026-12-15:** os dois P1 do scanner foram corrigidos
   no PR #105 (#74), a Codex revalidou a X0.3b em `main@422c648` (PR #100, #25 fechada) e o
   integrador registrou o marco em `estado-tarefas.yaml`. A X0.4 fica liberada; a X0.6 ainda espera
   a P0.2.
 - **X0.3c concluída em 2026-12-18:** PR #128 integrado em `67c907d`; a issue #127 fechou com
   o merge. O caso de falha de leitura resulta em `indeterminado`; reenvio após `nao_efetivado`
-  continua fora do recorte, na issue #121.
+  ficou fora do recorte e entrou depois, pela X0.3d e pela issue #121.
 - **Gates antes de ligar a entrada da C0.6:** #46 (itens 1 a 9 e B5), #64, #69 (A2/A3), #70 (A5/A8 e
   versão de controle), #88 (B5/I1/I3) e #94. Ao ligar, o `bootstrap/` precisa de
   `limites_da_conta` por conta, job de `descartar_vencidas_da_conta`, entrega dos alertas duráveis

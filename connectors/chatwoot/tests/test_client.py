@@ -8,12 +8,15 @@ import socket
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+from threading import Event, Thread
 from threading import enumerate as threads_ativos
 from typing import Any
 
+import aiohttp
 import pytest
 
 from connectors.chatwoot.client import MAX_RESPOSTA_BYTES, ChatwootClient, ErroChatwoot
@@ -44,14 +47,22 @@ def test_cliente_exige_https_fora_de_loopback() -> None:
     ChatwootClient("https://chatwoot.example", "1", "token")
 
 
+@pytest.mark.parametrize("token", ["", "token-ficticio\n", "token ficticio", "token-fictício"])
+def test_token_que_nao_cabe_no_cabecalho_e_recusado_sem_eco(token: str) -> None:
+    with pytest.raises(ValueError, match="configuração inválida") as erro:
+        ChatwootClient("https://chatwoot.example", "1", token)
+    assert "token" not in str(erro.value)
+
+
 @pytest.mark.parametrize("timeout", [0.0, -1.0, float("inf"), float("nan")])
 def test_cliente_exige_prazo_total_finito_e_positivo(timeout: float) -> None:
     with pytest.raises(ValueError):
         ChatwootClient("https://chatwoot.example", "1", "token", timeout=timeout)
 
 
-def test_resposta_malformada_e_fechada_sem_devolver_corpo() -> None:
-    response = Response(200, b"not-json")
+@pytest.mark.parametrize("corpo", [b"not-json", b'{"id":' + b"[" * 200_000])
+def test_resposta_malformada_e_fechada_sem_devolver_corpo(corpo: bytes) -> None:
+    response = Response(200, corpo)
     client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=lambda *_: response)
     with pytest.raises(ErroChatwoot):
         client._request("GET", "/x")
@@ -65,16 +76,23 @@ def test_payload_nao_objeto_e_fechado_fail_closed() -> None:
         client._request("GET", "/x")
 
 
-def test_resposta_maior_que_limite_e_fechada_sem_parsear_corpo() -> None:
-    response = Response(200, b"{" + b" " * MAX_RESPOSTA_BYTES)
+@pytest.mark.parametrize(("sobra", "vale"), [(0, True), (1, False)])
+def test_resposta_maior_que_limite_e_fechada_sem_parsear_corpo(
+    monkeypatch: pytest.MonkeyPatch, sobra: int, vale: bool
+) -> None:
+    monkeypatch.setattr("connectors.chatwoot.client.MAX_RESPOSTA_BYTES", 1000)
+    response = Response(200, b'{"id": 17}'.ljust(1000 + sobra))  # JSON válido nos dois casos
     client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=lambda *_: response)
-    with pytest.raises(ErroChatwoot):
-        client._request("POST", "/x")
+    if vale:
+        assert client._request("POST", "/x") == {"id": 17}
+    else:
+        with pytest.raises(ErroChatwoot):
+            client._request("POST", "/x")
     assert response.closed
 
 
 def test_resposta_de_erro_nao_le_corpo() -> None:
-    response = Response(503, b"x" * (MAX_RESPOSTA_BYTES + 1))
+    response = Response(503, bytes(MAX_RESPOSTA_BYTES + 1))
     client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=lambda *_: response)
     with pytest.raises(ErroChatwoot):
         client._request("GET", "/x")
@@ -299,13 +317,20 @@ def test_corpo_em_gotejamento_vence_prazo_total_mesmo_com_bytes_frequentes() -> 
         thread.join(timeout=2)
 
 
-def test_resposta_http_grande_falha_fechado_durante_leitura() -> None:
+def test_resposta_http_grande_falha_fechado_durante_leitura(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """O corpo acima do limite não é esperado até o fim: o servidor daqui nunca o termina."""
+    limite, fim = 1_048_576, Event()
+    monkeypatch.setattr("connectors.chatwoot.client.MAX_RESPOSTA_BYTES", limite)
+
     class RespostaGrande(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             self.send_response(200)
-            self.send_header("Content-Length", str(MAX_RESPOSTA_BYTES + 1))
+            self.send_header("Content-Length", str(limite * 2))
             self.end_headers()
-            self.wfile.write(b"{" + b" " * MAX_RESPOSTA_BYTES)
+            self.wfile.write(b"{}".ljust(limite + 1))
+            fim.wait(timeout=5)
 
         def log_message(self, format: str, *args: Any) -> None:
             return
@@ -317,9 +342,120 @@ def test_resposta_http_grande_falha_fechado_durante_leitura() -> None:
         client = ChatwootClient(
             f"http://127.0.0.1:{servidor.server_port}", "1", "token", timeout=2.0
         )
-        with pytest.raises(ErroChatwoot):
+        with pytest.raises(ErroChatwoot) as erro:
             client.obter_conversa("1")
+        assert erro.value.status == 200  # veio resposta: não é queda de rede
     finally:
+        fim.set()
         servidor.shutdown()
         servidor.server_close()
         thread.join(timeout=2)
+
+
+@pytest.mark.parametrize(("prazo", "esperado"), [(None, 5.0), (2.0, 2.0), (9.0, 5.0)])
+def test_chamada_usa_o_menor_prazo(prazo: float | None, esperado: float) -> None:
+    usados: list[float] = []
+
+    def abrir(request: urllib.request.Request, timeout: float) -> Response:
+        usados.append(timeout)
+        return Response(200, b"{}")
+
+    client = ChatwootClient("https://chatwoot.example", "1", "token", abrir=abrir)
+    client.obter_conversa("1", prazo=prazo)
+    assert usados == [esperado]
+
+
+def test_prazo_vencido_nao_abre_conexao() -> None:
+    """Zero desligaria o limite do ``aiohttp``."""
+
+    def abrir(request: urllib.request.Request, timeout: float) -> Response:
+        raise AssertionError("abriu conexão sem prazo")
+
+    client = ChatwootClient("https://chatwoot.example", "1", "token", abrir=abrir)
+    with pytest.raises(ErroChatwoot):
+        client.obter_conversa("1", prazo=0.0)
+
+
+def test_erro_atravessa_gerenciador_de_contexto() -> None:
+    @contextmanager
+    def em_volta() -> Iterator[None]:
+        yield
+
+    with pytest.raises(ErroChatwoot), em_volta():
+        raise ErroChatwoot(503)
+
+
+@pytest.mark.parametrize(
+    ("texto", "enviado"),
+    [
+        ("Olá, {{agent.email}}!", "Olá, {\u2060{agent.email}}!"),
+        ("{% if x %}a{% endif %}", "{\u2060% if x %}a{\u2060% endif %}"),
+        ("{{{contact.phone_number}}}", "{\u2060{\u2060{contact.phone\\_number}}}"),
+        ("`{% endraw %}{{x}}`", "\\`{\u2060% endraw %}{\u2060{x}}\\`"),
+        ("Combo {2 un.} com 10% de desconto", "Combo {2 un.} com 10% de desconto"),
+    ],
+)
+def test_texto_nao_leva_comando_de_template(texto: str, enviado: str) -> None:
+    corpos: list[dict[str, Any]] = []
+
+    def abrir(request: urllib.request.Request, timeout: float) -> Response:
+        assert isinstance(request.data, bytes)
+        corpos.append(json.loads(request.data))
+        return Response(200, b'{"id": 1}')
+
+    client = ChatwootClient("https://chatwoot.example", "1", "token", abrir=abrir)
+    client.criar_mensagem("1", texto, "fz-marcador")
+    assert corpos[0]["content"] == enviado
+    assert not {"{{", "{%"} & {enviado[i : i + 2] for i in range(len(enviado))}
+
+
+@pytest.mark.parametrize(
+    "corpo",
+    [b'{"content": "texto-do-cliente"', b'{"content": "texto-do-cliente \xff"}'],
+    ids=["json-quebrado", "utf8-invalido"],
+)
+def test_erro_nao_carrega_o_corpo_da_resposta(corpo: bytes) -> None:
+    client = ChatwootClient(
+        "https://chatwoot.example",
+        "1",
+        "token",
+        abrir=lambda request, timeout: Response(200, corpo),
+    )
+    with pytest.raises(ErroChatwoot) as error:
+        client.obter_conversa("1")
+    assert error.value.__context__ is None
+    assert error.value.__cause__ is None
+
+
+@pytest.mark.parametrize(
+    "resposta",
+    [b"isto nao e http\r\n\r\n", b"HTTP/1.1 200 OK\r\nContent-Length: abc\r\n\r\n"],
+    ids=["nao-http", "tamanho-invalido"],
+)
+def test_resposta_malformada_nao_deixa_o_token_no_erro(resposta: bytes) -> None:
+    """O erro do ``aiohttp`` traz os cabeçalhos do pedido; ele não pode ir junto do nosso."""
+    servidor = socket.create_server(("127.0.0.1", 0))
+
+    def responder() -> None:
+        conexao, _ = servidor.accept()
+        with conexao:
+            conexao.recv(65536)
+            conexao.sendall(resposta)
+
+    thread = Thread(target=responder, daemon=True)
+    thread.start()
+    try:
+        porta = servidor.getsockname()[1]
+        client = ChatwootClient(f"http://127.0.0.1:{porta}", "1", "token-secreto")
+        with pytest.raises(ErroChatwoot) as error:
+            client.obter_conversa("1")
+    finally:
+        thread.join(timeout=5)
+        servidor.close()
+    cadeia: list[BaseException] = []
+    erro: BaseException | None = error.value
+    while erro is not None:
+        cadeia.append(erro)
+        erro = erro.__cause__ or erro.__context__
+    assert "token-secreto" not in "".join(repr(item) for item in cadeia)
+    assert not any(isinstance(item, aiohttp.ClientError) for item in cadeia)

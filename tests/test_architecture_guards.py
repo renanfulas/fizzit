@@ -22,6 +22,7 @@ def projeto_temporario(tmp_path: Path) -> Path:
     for pacote in config["tool"]["importlinter"]["root_packages"]:
         escrever_modulo(tmp_path, f"{pacote}.__init__", "")
     escrever_modulo(tmp_path, "connectors._testing.__init__", "")
+    escrever_modulo(tmp_path, "contracts.fakes.__init__", "")
     # O contrato de camadas da ADR-78 exige que todos os módulos declarados do core existam.
     for contrato in config["tool"]["importlinter"]["contracts"]:
         if contrato.get("type") == "layers":
@@ -108,6 +109,9 @@ def test_pytest_padrao_coleta_todas_as_areas_e_propaga_falha(projeto_temporario:
         ("connectors.primeiro.client", "connectors._testing.replay", False),
         ("packs.segmento_a.actions", "connectors._testing.replay", False),
         ("bootstrap.wiring", "connectors._testing.replay", False),
+        ("bootstrap.wiring", "contracts.fakes.canal", False),
+        ("connectors.primeiro.client", "contracts.fakes.canal", False),
+        ("connectors.primeiro.tests.test_contract", "contracts.fakes.canal", True),
         ("connectors.primeiro.client", "connectors.primeiro.tests.test_contract", False),
         ("connectors.primeiro.tests.test_contract", "connectors.segundo.client", False),
         ("packs.segmento_a.tests.test_contract", "packs.segmento_b.policies", False),
@@ -115,7 +119,7 @@ def test_pytest_padrao_coleta_todas_as_areas_e_propaga_falha(projeto_temporario:
         ("core.turn", "connectors.primeiro.client", False),
         ("core.kernel.servicos", "core.recursos.api", True),
         ("core.base.api", "core.kernel.api", False),
-        # Saneador de texto livre em `base` (ADR-106): as camadas acima importam; `base` não sobe.
+        # `base` é a camada de baixo: as de cima importam e `base` não sobe (ADR-78).
         ("core.kernel.servicos", "core.base.api", True),
         ("core.efeitos.infra", "core.base.api", True),
         ("core.observabilidade.api", "core.base.api", True),

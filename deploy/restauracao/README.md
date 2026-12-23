@@ -119,7 +119,7 @@ não reordene: a ordem é o que impede um efeito repetido.
 
    `a_reconciliar` precisa chegar a zero. Leitura que acha o efeito fecha o item como `aceita`.
    Leitura que diz que nada saiu, ou prazo vencido sem resposta (o Chatwoot no modo transporte
-   responde `INDETERMINADO` até `source_id` e `echo_id` serem ensaiados), **escala com alerta**: uma
+   responde `INDETERMINADO` até o marcador da mensagem ser ensaiado com WhatsApp de teste), **escala com alerta**: uma
    pessoa decide caso a caso se o cliente ainda precisa da mensagem. Nunca reenviar em lote.
    Callbacks posteriores a `T_ponto` (status, pagamento) se recuperam consultando o provedor
    (ADR-50), não por cópia local.

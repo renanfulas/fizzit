@@ -18,7 +18,7 @@ guia: ["Integrar um canal novo"]
 aceite:
   - connectors/chatwoot/tests/test_transport.py::test_passa_todos_os_casos_do_contrato_sem_rede[com-marcador]
   - connectors/chatwoot/tests/test_transport.py::test_lista_que_muda_entre_leituras_fica_indeterminada
-  - connectors/chatwoot/tests/test_transport.py::test_source_id_opaco_deriva_da_chave_sem_pii
+  - connectors/chatwoot/tests/test_transport.py::test_marcador_opaco_deriva_da_chave_sem_pii
   - connectors/chatwoot/tests/test_transport.py::test_recibo_id_externo_opaco_curto_sem_wamid_ou_telefone
   - connectors/chatwoot/tests/test_transport.py::test_envia_apenas_na_conversa_registrada_e_repeticao_nao_faz_post
   - Repetição idêntica devolve recibo conhecido após fechar a janela; chave concorrente só gera um POST; envio novo fora da janela é recusado.
@@ -30,7 +30,7 @@ aceite:
   - connectors/chatwoot/tests/test_transport.py::test_capacidades_nao_verificadas_ficam_sem_suporte
   - connectors/chatwoot/tests/test_transport.py::test_recibo_nao_confunde_envio_com_status_do_inbox
   - Os casos do contrato reprovam envio em conversa alheia (`CASO_CONVERSA_ALHEIA`) e chave em outra conversa (`CASO_CHAVE_EM_OUTRA_CONVERSA`); reconciliação lê só a conversa da consulta.
-  - Recibo.id_externo é curto e opaco, sem forma de WAMID nem de telefone (ADR-100); o source_id de idempotência não substitui esse aceite
+  - Recibo.id_externo é curto e opaco, sem forma de WAMID nem de telefone (ADR-100); o marcador de idempotência não substitui esse aceite
   - README registra credenciais, instalação por empresa, sandbox, reconciliação, operação e testes
   - Nenhum transporte Meta paralelo, HumanInbox ou C0.14 é implementado
 comandos:
