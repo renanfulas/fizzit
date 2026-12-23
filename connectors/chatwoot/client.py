@@ -7,9 +7,11 @@ import ipaddress
 import json
 import math
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from threading import Thread
@@ -18,7 +20,13 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-MAX_RESPOSTA_BYTES = 1_048_576
+MAX_RESPOSTA_BYTES = 64 * 1_048_576
+"""Maior resposta lida. Nenhum texto de cliente pode tornar a lista da caixa ilegível.
+
+A página de 25 conversas repete quatro vezes o texto da última mensagem de cada uma, e o Chatwoot
+aceita textos de 150 mil caracteres: 25 x 4 x 150 mil x 4 bytes são 60 MB. Caractere que o JSON
+escapa ocupa 6 bytes; se forem todos assim, cabem textos de 110 mil."""
+
 CAMPO_DO_MARCADOR = "fizzit_marcador"
 """Chave do marcador de reconciliação dentro de ``content_attributes`` da mensagem."""
 
@@ -41,6 +49,24 @@ class ErroChatwoot(Exception):
     definitiva: bool = False
 
 
+class Prazo:
+    """Limite único, repartido entre as esperas e as chamadas de uma operação."""
+
+    def __init__(self, segundos: float, cronometro: Callable[[], float] = time.monotonic) -> None:
+        self._cronometro = cronometro
+        self._fim = cronometro() + segundos
+
+    def resta(self) -> float:
+        return max(0.0, self._fim - self._cronometro())
+
+
+def id_legivel(valor: object) -> str | None:
+    """Id que o Chatwoot devolveu, ou ``None`` se veio nulo, vazio ou de outro tipo."""
+    if isinstance(valor, bool) or not isinstance(valor, (int, str)):
+        return None
+    return str(valor) or None
+
+
 _ABRE_TEMPLATE = re.compile(r"\{(?=[{%])")
 
 
@@ -49,9 +75,67 @@ def _sem_template(texto: str) -> str:
 
     O Chatwoot executa o texto de toda mensagem de saída como template Liquid. Um cliente que se
     apresentasse como ``{{agent.email}}`` receberia de volta o dado interno. O caractere invisível
-    U+2060 entre as chaves impede isso, e o cliente lê o que o servidor escreveu.
+    U+2060 entre as chaves impede isso, e o cliente lê o que o servidor escreveu. Uma barra não
+    serve aqui: o markdown a tira, e o Chatwoot ainda troca ``{{PRESERVE_9_NEWLINES}}`` por nove
+    linhas depois disso, com o número que o cliente quiser.
     """
     return _ABRE_TEMPLATE.sub("{\u2060", texto)
+
+
+# Só tenta no começo de cada sequência de espaços: em cada um deles, o custo seria quadrático.
+_FIM_DE_LINHA = re.compile(r"(?<![ \t])[ \t]*(?:\r\n?|\n)")
+_MARCACAO = re.compile(r"[\\`*_\[\]<]|&(?=#?[A-Za-z0-9]+;)")
+_MARCACAO_NO_INICIO = re.compile(r"^(?=[#>+=~-])", re.MULTILINE)
+_ITEM_NUMERADO = re.compile(r"^([0-9]{1,9})(?=[.)](?:[ \t]|$))", re.MULTILINE)
+_RECUO = re.compile(r"^[ \t]", re.MULTILINE)
+
+
+def _aparado(texto: str) -> str:
+    """Sem o que o markdown do Chatwoot tira de todo jeito, e que ninguém vê."""
+    return _FIM_DE_LINHA.sub("\n", texto).lstrip("\n").rstrip(" \t\n")
+
+
+def _sem_marcacao(texto: str) -> str:
+    """O texto escrito de modo que o markdown do Chatwoot o devolva igual.
+
+    O Chatwoot lê toda resposta como markdown antes de mandá-la ao WhatsApp: ``1.``, ``3.``,
+    ``4.`` chegariam como ``1.``, ``2.``, ``3.``, o cliente responderia pelo número errado, e de
+    um link com texto sobraria só o endereço. Aqui cada sinal de marcação leva a barra do
+    CommonMark, que a leitura retira. Espaço no fim da linha se perde; ele não aparece.
+    """
+    texto = _MARCACAO.sub(lambda sinal: "\\" + sinal[0], _aparado(texto))
+    texto = _MARCACAO_NO_INICIO.sub(r"\\", texto)
+    texto = _ITEM_NUMERADO.sub(r"\1\\", texto)
+    return _RECUO.sub(lambda recuo: f"&#{ord(recuo[0])};", texto)
+
+
+def _inteiro(digitos: str) -> int | None:
+    """``None`` para número que não é id nem hora. O Python recusa inteiro com milhares de dígitos,
+    e um só, num formulário de cliente, deixaria a lista da caixa ilegível."""
+    return int(digitos) if len(digitos) < 20 else None
+
+
+def tamanho_entregue(texto: str) -> int:
+    """Quantos caracteres o WhatsApp recebe, com emoji valendo dois, como o painel conta."""
+    return sum(2 if ord(sinal) > 0xFFFF else 1 for sinal in _sem_template(_aparado(texto)))
+
+
+def conferir_endereco(base_url: str) -> str:
+    """O próprio endereço, ou ``ValueError`` que não o repete: ele pode trazer uma senha."""
+    parsed = None
+    # Senha com ``/`` ou ``#`` engana o ``urlsplit``, e o erro dele repete o endereço: por isso a
+    # recusa é pelos sinais, no texto inteiro, e sai fora do ``suppress``.
+    if re.fullmatch(r"[!-~]+", base_url) and not re.search(r"[@?#]", base_url):
+        with suppress(ValueError):
+            parsed = urlsplit(base_url)
+    if parsed is None or not parsed.hostname:
+        raise ValueError("configuração inválida do cliente Chatwoot")
+    loopback_literal = False
+    with suppress(ValueError):
+        loopback_literal = ipaddress.ip_address(parsed.hostname).is_loopback
+    if parsed.scheme != "https" and not (parsed.scheme == "http" and loopback_literal):
+        raise ValueError("Chatwoot exige HTTPS fora de loopback")
+    return base_url
 
 
 @dataclass(slots=True)
@@ -73,14 +157,9 @@ class ChatwootClient:
         timeout: float = 5.0,
         abrir: AbrirURL | None = None,
     ) -> None:
-        parsed = urlsplit(base_url)
-        loopback_literal = False
-        if parsed.hostname is not None:
-            with suppress(ValueError):
-                loopback_literal = ipaddress.ip_address(parsed.hostname).is_loopback
-        if parsed.scheme != "https" and not (parsed.scheme == "http" and loopback_literal):
-            raise ValueError("Chatwoot exige HTTPS fora de loopback")
-        if not parsed.netloc or parsed.username or parsed.password or not token:
+        conferir_endereco(base_url)
+        # Quebra de linha colada no token impede todo pedido e parece queda de rede.
+        if not re.fullmatch(r"[!-~]+", token):
             raise ValueError("configuração inválida do cliente Chatwoot")
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout Chatwoot inválido")
@@ -114,10 +193,10 @@ class ChatwootClient:
                 partes: list[bytes] = []
                 tamanho = 0
                 async for parte in response.content.iter_chunked(64 * 1024):
+                    partes.append(parte)
                     tamanho += len(parte)
                     if tamanho > MAX_RESPOSTA_BYTES:
-                        raise ErroChatwoot(response.status)
-                    partes.append(parte)
+                        break  # ``_request`` a recusa pelo tamanho, com o status
                 return _RespostaBuffer(response.status, b"".join(partes))
 
         def executar() -> _RespostaBuffer:
@@ -197,11 +276,32 @@ class ChatwootClient:
         if len(raw) > MAX_RESPOSTA_BYTES:
             raise ErroChatwoot(status)
         parsed_body: Any = None
-        with suppress(ValueError):  # inclui JSON quebrado e UTF-8 inválido
-            parsed_body = json.loads(raw) if raw else {}
+        with suppress(ValueError, RecursionError):  # JSON quebrado ou fundo demais, UTF-8 inválido
+            parsed_body = json.loads(raw, parse_int=_inteiro) if raw else {}
         if not isinstance(parsed_body, dict):
             raise ErroChatwoot(status)
         return parsed_body
+
+    def obter_caixa(self, inbox_id: str, *, prazo: float | None = None) -> dict[str, Any]:
+        """A caixa de entrada, se o usuário do token tem acesso a ela; senão o Chatwoot dá erro."""
+        caixa = urllib.parse.quote(inbox_id, safe="")
+        data = self._request(
+            "GET", f"/api/v1/accounts/{self._account}/inboxes/{caixa}", prazo=prazo
+        )
+        return data if isinstance(data, dict) else {}
+
+    def listar_conversas(
+        self, inbox_id: str, *, ordem: str, pagina: int, prazo: float | None = None
+    ) -> dict[str, Any]:
+        """Uma página de conversas da caixa, em qualquer situação (sem ``status=all`` viriam só as
+        abertas)."""
+        query = urllib.parse.urlencode(
+            {"inbox_id": inbox_id, "status": "all", "sort_by": ordem, "page": pagina}
+        )
+        data = self._request(
+            "GET", f"/api/v1/accounts/{self._account}/conversations?{query}", prazo=prazo
+        )
+        return data if isinstance(data, dict) else {}
 
     def obter_conversa(self, conversation_id: str, *, prazo: float | None = None) -> dict[str, Any]:
         cid = urllib.parse.quote(conversation_id, safe="")
@@ -217,14 +317,15 @@ class ChatwootClient:
 
         O marcador nunca vai em ``source_id``: com ele preenchido, o Chatwoot entende que a
         mensagem já veio do canal, responde 200 e não a entrega ao cliente (issue #194).
-        O texto vai sem comando de template (``_sem_template``).
+        O texto vai sem comando de template (``_sem_template``) e sem marcação
+        (``_sem_marcacao``): o cliente recebe o que o servidor escreveu.
         """
         cid = urllib.parse.quote(conversation_id, safe="")
         data = self._request(
             "POST",
             f"/api/v1/accounts/{self._account}/conversations/{cid}/messages",
             {
-                "content": _sem_template(content),
+                "content": _sem_template(_sem_marcacao(content)),
                 "message_type": "outgoing",
                 "private": False,
                 "content_attributes": {CAMPO_DO_MARCADOR: marcador},

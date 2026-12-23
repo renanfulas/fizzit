@@ -44,16 +44,17 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   impede texto livre em log, trace e erro (C0.22; o saneador de texto saiu pela ADR-112), entrada por
   leitura com varredura e marca durável (C0.20) e resposta que só sai se a conversa não mudou (C0.21).
 - Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato (X0.3 a X0.3d, PRs #128
-  e #168), levantamento de canais (X0.5) e transporte Chatwoot (X0.4, #146). O cassete HTTP que
+  e #168), levantamento de canais (X0.5) e transporte Chatwoot (X0.4, #146), com aviso
+  autenticado, leitura de conversas e conferência antes do envio (X0.7). O cassete HTTP que
   acompanhava o kit saiu pela ADR-112 (X0.8): teste de conector usa resposta sintética.
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **O que ainda não existe:** nada está ligado no `bootstrap/`, e a primeira conversa ponta a ponta
-(C0.9) depende da leitura de conversas do Chatwoot (X0.7). As ondas 1 e 2 estão fechadas (R3 concluída em
+(C0.9) é o próximo passo: ligar o core ao conector do Chatwoot. As ondas 1 e 2 estão fechadas (R3 concluída em
 2026-12-15, depois da correção do scanner no #74 e da revalidação Codex da X0.3b), então o caminho
 crítico agora é o plano da ADR-110, depois a C0.9 e os evals de integridade (E3).
 Pela ADR-110, a entrada do Chatwoot passa a ser por aviso e leitura. O contrato (C0.19), a leitura no
-core (C0.20) e a conferência antes do envio (C0.21) estão prontos; falta a X0.7, na ordem de
+core (C0.20), a conferência antes do envio (C0.21) e o conector (X0.7) estão prontos; falta ligar, na ordem de
 [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
 O mesmo plano diz o que cada gate técnico (#46, #69, #70, #88 e #94) ainda bloqueia (detalhe na
 seção "Antes de ligar a entrada no `bootstrap/`" de
@@ -99,7 +100,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 8 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 10 | `AGENTS.md` |
+| `connectors/` | codex | 20 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |
 | `learning/` | codex | 0 | `AGENTS.md` |
 <!-- gerado:fim modulos -->

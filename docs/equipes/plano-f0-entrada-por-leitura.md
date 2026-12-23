@@ -56,7 +56,7 @@ Estado em 2026-12-22, `main@8d4d9e1`, CI verde com Postgres:
 | Humano responde entre a conferência e o envio | Limite aceito na ADR-110: milissegundos, uma mensagem. Pelo app do celular a fresta é maior, porque o eco demora a chegar ao Chatwoot (ADR-107); medir na X0.6 |
 | Token revogado ou Chatwoot fora: a varredura para | Alerta de varredura parada por outro canal (ADR-84), com teste |
 | Carga na API do Chatwoot | Uma varredura por minuto e por instalação, páginas de 25, teto de páginas por rodada; o que sobrar fica para a próxima, sem avançar a marca |
-| Resposta acima do limite de 1 MiB do cliente HTTP | Listar sempre com página; não usar filtro que devolva tudo de uma vez |
+| Resposta acima do limite do cliente HTTP (64 MiB) | Listar sempre com página; não usar filtro que devolva tudo de uma vez |
 | Conversa muda só por saudação automática e o cliente fica sem resposta | A conferência conta só mensagem de cliente e de humano |
 | Remover o saneador deixa passar um log com texto | O teste de estrutura entra **antes** da remoção, no mesmo PR (C0.22) |
 
@@ -109,7 +109,7 @@ cenário. Com as cinco proteções, só sobra a fresta aceita; sem qualquer uma 
 | E3 | Evals de integridade | `engenheiro-evals` | C0.9 | Os cenários do modelo rodam contra o código real |
 
 X0.4a e C0.19 começam já, em paralelo. Depois, X0.7 e C0.20 em paralelo. C0.21 vem depois da C0.20.
-C0.19, C0.20, C0.21 e X0.4a estão na `main` (PRs #196, #200, #201 e #198); falta só a X0.7 para a C0.9.
+C0.19, C0.20, C0.21 e X0.4a estão na `main` (PRs #196, #200, #201 e #198); a X0.7 está no PR #206, e com ela a C0.9 fica liberada.
 
 ### Frente B · Fim do ciclo do saneador (não bloqueia a C0.9)
 
