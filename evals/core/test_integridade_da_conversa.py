@@ -26,6 +26,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
 import pytest
@@ -369,7 +370,7 @@ def test_tres_processos_disputam_as_mesmas_mensagens(
         processos = [c.trabalhador(engine) for engine in engines]
 
         for etapa in ("varrer", "responder_turnos", "despachar") * 2:
-            _juntos([lambda p=p, e=etapa: getattr(p, e)(CONTA_A) for p in processos])  # type: ignore[misc]
+            _juntos([partial(getattr(p, etapa), CONTA_A) for p in processos])
         c.seguir(UM_MINUTO, UM_MINUTO)
 
         assert c.linha() == "CCB"
@@ -389,7 +390,7 @@ def test_mensagem_chega_enquanto_dois_processos_trabalham(
             time.sleep(espera)
             c.a.cliente_escreve()
 
-        _juntos([*(lambda p=p: _volta_do(p) for p in processos), escrever])
+        _juntos([*(partial(_volta_do, p) for p in processos), escrever])
         c.seguir(UM_MINUTO, UM_MINUTO, UM_MINUTO)
 
         assert c.linha() in {"CCB", "CBCB"}
