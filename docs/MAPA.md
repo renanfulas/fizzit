@@ -43,10 +43,10 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   mínima com OpenTelemetry (C0.7a), o divisor de texto trazido do projeto base (C0.1b) e a trava que
   impede texto livre em log, trace e erro (C0.22; o saneador de texto saiu pela ADR-112), entrada por
   leitura com varredura e marca durável (C0.20) e resposta que só sai se a conversa não mudou (C0.21).
-- Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato com cassete HTTP
-  (X0.3, X0.3a, X0.3b, X0.3c e X0.3d, PRs #128 e #168), levantamento de canais (X0.5),
-  follow-up de segurança para repr de cabeçalhos Digest (X0.3g, #179) e transporte Chatwoot
-  (X0.4, #146), com aviso autenticado, leitura de conversas e conferência antes do envio (X0.7).
+- Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato (X0.3 a X0.3d, PRs #128
+  e #168), levantamento de canais (X0.5) e transporte Chatwoot (X0.4, #146), com aviso
+  autenticado, leitura de conversas e conferência antes do envio (X0.7). O cassete HTTP que
+  acompanhava o kit saiu pela ADR-112 (X0.8): teste de conector usa resposta sintética.
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **O que ainda não existe:** nada está ligado no `bootstrap/`, e a primeira conversa ponta a ponta
@@ -100,7 +100,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 8 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 26 | `AGENTS.md` |
+| `connectors/` | codex | 20 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |
 | `learning/` | codex | 0 | `AGENTS.md` |
 <!-- gerado:fim modulos -->

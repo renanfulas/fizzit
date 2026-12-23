@@ -149,8 +149,8 @@ tarefas:
     estado: concluida
     equipe: codex
     evidencias:
-      - "PR #146 integrado em 8d4d9e1: ChannelTransport v1 sobre o Chatwoot, com a reconciliação pela conversa do envio (ADR-108); aprovação do revisor-seguranca presa ao commit b32e855"
-      - "os 12 testes de aceite nomeados no cartão passam na main em 5e0413d, sem rede; os ensaios com WhatsApp de teste seguem na issue #141 e na X0.6 (P0.2)"
+      - "PR #146 integrado em 8d4d9e1: ChannelTransport v1 sobre o Chatwoot, com a reconciliação pela conversa do envio (ADR-108); aprovação do revisor-seguranca presa ao commit b32e855, sem mudança posterior em connectors/chatwoot no PR"
+      - "os 12 testes de aceite nomeados no cartão passam na main em 2c03792, sem rede; os ensaios com WhatsApp de teste seguem na issue #141 e na X0.6 (P0.2)"
   X0.4a:
     estado: concluida
     equipe: codex
