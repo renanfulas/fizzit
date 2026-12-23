@@ -89,8 +89,7 @@ de verificação e avance apenas na preparação que não dependa dele.
    vazia: o CI roda a suíte inteira, com os workflows de docs e de donos de pasta ativos. Rode
    `pytest` normalmente antes do PR; testes com marcador `banco` precisam de Postgres real.
 7. Cada entrega termina com o bloco de passagem do `AGENTS.md` e um registro no issue de sincronia.
-   Ao fim de cada onda, junte as linhas "Ajuste de prompt sugerido" e proponha a mudança no prompt
-   ou no guia num PR pequeno.
+   Ao fim de cada onda, reúna as linhas "Ajuste de prompt sugerido" e classifique rodadas de correção e trabalho repetido registrados na sincronia por causa observável (estado divergente, instrução ou aceite ambíguo, donos sobrepostos, dependência ou nova descoberta). Separe descoberta e revisão necessárias de retrabalho evitável; proponha ajuste de prompt ou guia quando a causa se repetir ou causar impacto claro. Não infira taxa ou percentual sem período e denominador comparáveis; registre mudanças em PR pequeno.
 
 ### Reduzir espera e retrabalho
 
@@ -115,6 +114,7 @@ de verificação e avance apenas na preparação que não dependa dele.
 - Antes de solicitar revisão, reúna os casos de fronteira do cartão: outra conta com o mesmo ID,
   revisão obsoleta, efeito com resposta perdida, exceção sem conteúdo pessoal e alerta indisponível.
   Peça nova revisão do código alterado após aprovação de segurança, conforme o protocolo.
+- Quando a tarefa tocar credenciais ou cassetes, planeje casos para `Authorization`/`Proxy-Authorization`, repr e texto livre, escapes, aspas, padding, pontuação e cabeçalhos dobrados em LF/CRLF/CR. Cubra credenciais e prosa legítima, combinando as dimensões de maior risco. Meça separadamente o saneador e o ciclo gravar → salvar → abrir → reproduzir; inclua tempestades de aspas e menções repetidas nos tamanhos e limites do cartão, como 200 mil e 400 mil caracteres quando aplicável. Confirme o SHA remoto antes e depois da auditoria; se mudar, reaudite o novo head. Se surgir um achado bloqueador após a aprovação, considere-a suspensa mesmo que o SHA não mude; depois de resolver, reaudite e publique nova aprovação vinculada ao SHA revalidado.
 
 ## Não faça
 

@@ -341,6 +341,25 @@ def test_situacao_prioriza_adr_proposta_em_linha_com_adrs_aceita_e_proposta(
     assert not any("inconsistência documental" in motivo for motivo in motivos)
 
 
+@pytest.mark.parametrize(
+    ("ponto", "entra"),
+    [("ADR-11 pendente", True), ("ADR-112 proposta", False), ("espera a X0.4a", False)],
+)
+def test_ponto_em_aberto_so_entra_no_pacote_com_o_termo_inteiro(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ponto: str, entra: bool
+) -> None:
+    guia = tmp_path / "arquitetura.md"
+    guia.write_text(
+        "## 5. Onde cada coisa entra\n\n## 7. Pontos em aberto\n\n"
+        "| Ponto | Situação | Bloqueia |\n| --- | --- | --- |\n"
+        f"| Assunto | {ponto} | Outra tarefa |\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(contexto, "GUIA", guia)
+    bloco = contexto.bloco_guia(cartao_minimo(id="X0.4", adrs=["ADR-11"]), {"ADR-11"})
+    assert ("Assunto" in bloco) is entra
+
+
 def test_situacao_so_considera_alvo_na_coluna_bloqueia(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

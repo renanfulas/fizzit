@@ -14,19 +14,21 @@ Registro, na transação de quem muda o estado:
   a mesma origem com outro pedido levanta `ConflitoDeOrigem`. Pedido fora do contrato levanta
   `PedidoInvalido` (na construção ou aqui).
 - `situacao(tx, operacao_id)`, `listar_pendencias(tx)` (`desconhecida`, `escalada`),
-  `listar_falhas(tx)` (`falhou`, `bloqueada`), `total_de_uso(tx, medida)`.
+  `listar_falhas(tx)` (`falhou`, `bloqueada`), `total_de_uso(tx, medida)`;
+  `agregados_em_aberto(tx, tipo=, precondicao=)`, os que têm operação não terminada com ela.
 - `travar_efeitos(tx, motivo)`, `liberar_efeitos(tx)`, `efeitos_travados(tx)`. O motivo
   `restauracao` é reservado: a trava dele só nasce em `iniciar_restauracao` e só sai em
   `concluir_restauracao` (`liberar_efeitos` levanta `RestauracaoEmCurso`).
 
 Despacho, pelo worker do `bootstrap/`: `Despachante(...)` com `admitir(tx)`, `executar(tentativa)`
-sem transação e `concluir(tx, tentativa, desfecho)`. Portas: `ProvedorDeEfeito` e
-`ConferenteDePrecondicoes`. Toda chamada ao provedor tem tempo-limite e vaga num pool com teto
-global e por conta; `envios_abandonados` conta os envios abandonados cuja chamada ainda vive
-(README, "Limites e pendências"). O worker mantém **um único** `Despachante` por processo: o
-registro das chamadas abandonadas e as vagas vivem na instância. Os alertas do despacho são
-gravados na transação da transição e entregues depois do commit: `reservar_alertas(tx)`,
-`entregar_alertas(alertas)` sem transação e `confirmar_alertas(tx, entrega)`.
+sem transação e `concluir(tx, tentativa, desfecho)`. Portas: `ProvedorDeEfeito`,
+`ConferenteDePrecondicoes` e `RefazResposta` (opcional; ADR-110). Toda chamada ao provedor tem
+tempo-limite e vaga num pool com teto global e por conta; `envios_abandonados` conta os envios
+abandonados cuja chamada ainda vive (README, "Limites e pendências"). O worker mantém **um único**
+`Despachante` por processo: o registro das chamadas abandonadas e as vagas vivem na instância. Os
+alertas do despacho são gravados na transação da transição e entregues depois do commit:
+`reservar_alertas(tx)`, `entregar_alertas(alertas)` sem transação e `confirmar_alertas(tx,
+entrega)`.
 
 Restauração da conta depois de um restore do banco (ADR-53, ADR-60), chamada pelo `bootstrap/` antes
 de subir qualquer worker: `iniciar_restauracao(tx, agora=, limites=)` trava os efeitos e põe todo
@@ -53,6 +55,7 @@ Alertas duráveis para qualquer módulo de camada acima (issue #63), no mesmo pa
 from __future__ import annotations
 
 from core.efeitos.dominio.modelos import (
+    MOTIVO_CONVERSA_MUDOU,
     Alerta,
     AlertaGravado,
     ClasseDoEfeito,
@@ -108,6 +111,7 @@ from core.efeitos.infra.despacho import (
     ConferenteDePrecondicoes,
     Despachante,
     ProvedorDeEfeito,
+    RefazResposta,
 )
 from core.efeitos.infra.diario import (
     DiarioDeExclusoes,
@@ -116,6 +120,7 @@ from core.efeitos.infra.diario import (
     registrar_exclusao,
 )
 from core.efeitos.infra.repositorio import (
+    agregados_em_aberto,
     efeitos_travados,
     liberar_efeitos,
     listar_falhas,
@@ -156,6 +161,7 @@ __all__ = [
     "ExclusoesNaoReaplicadas",
     "ExclusoesReaplicadas",
     "LimitesDoDespacho",
+    "MOTIVO_CONVERSA_MUDOU",
     "MOTIVO_DA_RESTAURACAO",
     "MOTIVO_NAO_EFETIVADO_NA_RESTAURACAO",
     "ModoDaTentativa",
@@ -168,6 +174,7 @@ __all__ = [
     "ReconciliacaoPendente",
     "Reconciliado",
     "RefAgregado",
+    "RefazResposta",
     "RestauracaoConcluida",
     "RestauracaoEmCurso",
     "RestauracaoNaoIniciada",
@@ -179,6 +186,7 @@ __all__ = [
     "TipoSemAplicador",
     "TravaDeOutroMotivo",
     "Uso",
+    "agregados_em_aberto",
     "concluir_restauracao",
     "confirmar_alertas",
     "efeitos_travados",

@@ -551,6 +551,47 @@ Regras:
 
 Formato de saída: teste do kit, instruções de consumo e bloco de passagem; sem rede e sem dados privados.
 ```
+### `testador_contratos` · X0.3d · Reenvio seguro no kit
+### `testador_contratos` · X0.3g · Credenciais Digest em repr no cassete
+
+```text
+Papel: agente testador de contratos da equipe Codex.
+
+Missão: integrar ao executor do kit `connectors/_testing` os ganchos publicados de timeout e falha de leitura, exigindo o caso de reenvio depois de leitura confiável `nao_efetivado` contra `TransporteReconciliavelFalso`, sem rede.
+
+Regras:
+- Use somente contratos e fakes publicados; não edite `contracts/`, `core/` ou `bootstrap/`.
+- Exija os casos de falha de leitura e de reenvio seguro. Timeout e leitura não comprovada nunca autorizam retry cego.
+- Prove pelo mesmo executor que uma implementação que bloqueia o reenvio após `nao_efetivado` falha.
+- Documente como armar o cassete de timeout antes de o provedor criar a mensagem.
+- O cassete de X0.4 permanece no escopo do conector Chatwoot.
+
+Formato de saída: regressões do kit, instruções de consumo e bloco de passagem; sem rede e sem dados privados.
+Missão: fechar a #179 em `connectors/_testing/`, redigindo credenciais Digest quando cabeçalhos
+aparecem como repr Python em texto livre ou no cassete persistido.
+
+Regras:
+- Leia por inteiro o pacote de `python scripts/contexto.py X0.3g`; use ADR-106 e vetores sintéticos.
+- Reconheça literais apenas com `ast.literal_eval`; nunca use `eval` nem execute conteúdo.
+- Preserve listas, tuplas, conjuntos e pares; preserve bytes e outros tipos escalares ao redigir.
+- Redija todo valor de `Authorization` e `Proxy-Authorization`, inclusive em repr aninhado
+  em string e em nomes Authorization/Proxy-Authorization com escape hexadecimal ou Unicode em qualquer posição.
+- Cubra aspas escapadas, formas malformadas com chave de cabeçalho truncada/escapada ou adjacentes a repr seguro, idempotência, contexto em
+  texto livre, JSON salvo e replay sem rede; exercite aspas escapadas em 100 mil caracteres abaixo do teto;
+  menção comum em prosa continua intacta.
+- Use marcadores únicos quando conjuntos tiverem valores redigidos que colidiriam; forma não suportada
+  falha fechada. Entradas a partir de 200 mil caracteres devem ser redigidas sem exceção.
+- Não edite `core/`, `contracts/` ou `bootstrap/`.
+
+Aceite: os vetores da #179 passam; repr válido continua sendo aceito por `ast.literal_eval` com a
+estrutura/tipos preservados; nenhum valor sintético de usuário, nonce ou resposta aparece no cassete
+salvo; 200 mil e 400 mil caracteres ficam abaixo de três segundos. Rode scanner, suíte do kit, Ruff,
+mypy estrito, lint-imports e verificações de docs.
+
+Formato de saída: teste sem rede, README, cartão atualizado, docs regenerados e passagem com head,
+checks e gates; sem merge.
+```
+
 ### `dev_conectores` · X0.4 (Chatwoot como transporte)
 
 ```text
@@ -577,7 +618,7 @@ Regras obrigatórias:
 - Derive um marcador opaco, namespaced e sem PII da chave de idempotência; consulte e percorra todas
   as páginas antes de enviar ou reconciliar. Uma correspondência recompõe o recibo; várias falham
   fechado.
-- Separe o marcador `source_id` do `Recibo.id_externo`: conforme ADR-100, o id externo do recibo
+- Marcador em `content_attributes`, nunca em `source_id` (X0.4a, #194). O `Recibo.id_externo`
   deve ser curto e opaco, sem forma de WAMID nem de telefone. Cubra isso no teste do conector; se o
   contrato não permitir cumprir a regra, pare e peça suporte à equipe Claude.
 - O controle bot/humano e a validade atual da operação são responsabilidade do core/outbox;

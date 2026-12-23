@@ -1,0 +1,69 @@
+id: X0.3g
+titulo: "Redige credenciais Digest em repr de cabeçalhos no cassete"
+onda: 1
+equipe: codex
+agente: testador_contratos
+modelo: padrao
+risco: alto
+depende_de: []
+prompt: "`testador_contratos` · X0.3g · Credenciais Digest em repr no cassete"
+pode_editar:
+  - connectors/_testing/
+  - docs/equipes/tarefas/X0.3g.yaml
+  - docs/equipes/plano-f0-corda.md
+  - docs/equipes/divisao-por-fase.md
+  - docs/MAPA.md
+adrs: [ADR-106]
+guia: ["Integrar um canal novo"]
+aceite:
+  - >-
+    Repr de lista, tupla, conjunto e par com Authorization/Proxy-Authorization Digest redige
+    username, nonce e response, com valores str/bytes e aspas escapadas
+  - >-
+    Repr Python válido com valor escalar continua aceito por ast.literal_eval, com tipos públicos
+    preservados e valores de credencial redigidos
+  - >-
+    Repr aninhado em string também é redigido; forma não literal ou não suportada falha fechado
+  - >-
+    Chaves Authorization/Proxy-Authorization com escapes hexadecimais, Unicode ou continuação de linha em qualquer posição são reconhecidas pelo
+    literal, sem deixar username, nonce ou response; escapes hexadecimais/Unicode truncados em cada posição
+    falham fechado sem redigir prosa longa que apenas menciona Authorization; uma chave malformada/truncada
+    ou adjacente a repr já redigido também falha fechado
+  - >-
+    Padding longo combinado com escapes completos, sequências escapadas \\n/\\r e continuações reais
+    LF/CRLF/CR em repr aberta também falha fechado; frases públicas como Authorization: Digest is described... e
+    Proxy-Authorization: Digest is described... permanecem intactas
+  - >-
+    Reprocessar conteúdo já redigido mantém o literal avaliável; menção pública em prosa, sem par
+    de cabeçalho, permanece intacta
+  - >-
+    Texto livre e ciclo registrar/salvar/abrir/reproduzir não persistem valores sintéticos no JSON
+  - >-
+    Após um par de autorização, um literal incompleto, fechamento incompatível ou excesso de
+    candidatos não restaura a credencial do prefixo no texto, no arquivo nem no replay
+  - >-
+    Pares de autorização em JSON simples, duplo e triplo mantêm as camadas de serialização
+    sem expor a credencial no texto, no arquivo ou no replay
+  - >-
+    String JSON serializada dentro de prosa, com prefixo ou cauda incompleta, não mantém credenciais
+    no texto, no objeto do cassete, no arquivo nem no replay; prosa pública permanece intacta
+  - >-
+    256 strings JSON públicas embutidas permanecem intactas; a 257ª excede o orçamento e redige o
+    campo inteiro
+  - Entradas de 200 mil e 400 mil caracteres falham fechado em menos de três segundos
+  - >-
+    Texto abaixo de 200 mil caracteres com muitas aspas escapadas mantém custo linear e termina
+    em menos de três segundos
+  - >-
+    Scanner de dados sensíveis, Ruff, mypy estrito, lint-imports, contexto e check_docs passam;
+    sem rede
+comandos:
+  - python -m pytest connectors/_testing -q
+  - python -m pytest tests/test_sem_dados_sensiveis.py -q
+  - ruff check .
+  - mypy --strict connectors/_testing
+  - lint-imports
+  - python scripts/check_docs.py --write
+  - python scripts/check_docs.py
+pare_se:
+  - A representação não é um literal Python reconhecível e a redação exigiria executar código

@@ -1,0 +1,30 @@
+id: X0.4a
+titulo: "Tirar o marcador do source_id: a resposta não chega ao WhatsApp (#194)"
+onda: 3
+equipe: codex
+agente: dev_conectores
+modelo: padrao
+risco: alto
+# Corrige código da X0.4 que já está em main. Não depende da X0.4 no estado canônico: é o que falta
+# para ela poder ser registrada como concluída.
+depende_de: [C0.2, R3]
+prompt: "`dev_conectores` · Chatwoot por aviso e leitura (X0.4a, X0.7)"
+pode_editar:
+  - connectors/chatwoot/
+  - docs/equipes/
+  - docs/MAPA.md
+adrs: [ADR-50, ADR-96, ADR-98, ADR-110]
+guia: ["Integrar um canal novo"]
+aceite:
+  - O corpo do POST nunca leva source_id; o marcador vai em content_attributes
+  - O cliente falso não entrega mensagem com source_id e grava ali o id do canal depois de entregar
+  - Timeout depois da entrega dá ResultadoDesconhecido, reconciliar dá efetivado e existe uma única entrega
+  - Marcador ausente continua indeterminado e nunca autoriza reenvio
+  - O marcador continua opaco, derivado da chave e sem dado pessoal
+comandos:
+  - pytest connectors/chatwoot -q
+  - ruff check . && mypy && lint-imports
+  - python scripts/check_docs.py
+pare_se:
+  - A correção exigir mudança de contrato
+  - Algum teste só passar com source_id no POST

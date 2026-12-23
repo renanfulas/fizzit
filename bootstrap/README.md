@@ -1,0 +1,102 @@
+# bootstrap
+
+Ponto de montagem: liga o core aos conectores de cada conta. É o único lugar que abre e confirma
+transação (ADR-82) e o único que importa core e conectores juntos.
+
+| Peça | O que é |
+| --- | --- |
+| `demonstracao.py` | Conta de demonstração com dados fictícios (`fizzit demo`) |
+| `observabilidade.py` | SDK do OpenTelemetry e saneamento dos spans |
+| `restauracao.py` | Passos da restauração depois de um restore do banco |
+| `atendimento/` | Conversa do Chatwoot ligada à entrada e à outbox, com resposta fixa (C0.9) |
+
+## Atendimento (C0.9; ADR-96, ADR-110)
+
+```text
+aviso do Chatwoot ──> rota HTTP ──> fila em memória ─┐
+                                                     ├─> leitura ──> fila do turno ──> resposta fixa
+varredura, uma por minuto e por canal ───────────────┘                                na outbox
+outbox ──> conferir a conversa ──> POST no Chatwoot
+```
+
+O aviso só diz qual conversa ler. A resposta é um texto fixo montado pelo servidor: nada vem de
+modelo. Turno em que o cliente mandou número de cartão recebe, no lugar dela, o aviso de não enviar
+e apagar (`core.conversas.api.aviso_de_cartao`, ADR-103). Envio sem resposta do provedor vira resultado desconhecido e só é lido, nunca reenviado
+sozinho; sem o marcador verificado na instalação, ele escala para uma pessoa em dez minutos.
+
+### Atendente humano: o que segura e o que não segura
+
+**Responder pelo Chatwoot não passa a conversa ao atendente.** Quem faz isso é
+`core.envio.api.assumir`, e nada nesta instalação o chama ainda. O que segura hoje:
+
+- mensagem que o atendente já respondeu não vai a turno;
+- se cliente ou atendente escreve entre o turno e o envio, nada sai e o core decide de novo;
+- com o controle em humano (só por código, hoje), nada sai.
+
+Fora disso, a mensagem seguinte do cliente recebe a resposta fixa, no meio do atendimento humano.
+**Nenhum cliente real é ligado enquanto a tomada pelo atendente não existir** (quando toma e quando
+devolve ao bot é decisão de produto em aberto).
+
+### Rodar (só desenvolvimento)
+
+Precisa de um Postgres com os papéis e os bancos já criados (o dono do banco do core é o papel de
+`DATABASE_MIGRATIONS_URL`; o do plano de controle, o de `CONTROL_PLANE_DATABASE_URL`) e de uma
+instalação do Chatwoot (`deploy/chatwoot/README.md`).
+
+No Chatwoot, por conta: um usuário só do Fizzit, o token de API dele, a caixa atendida e um webhook
+de conta para o evento `message_created`, apontado para
+`/avisos/chatwoot/<instalacao>/<canal>` deste processo, com o segredo do webhook. O endereço do
+Chatwoot sem HTTPS precisa ser um IP de loopback (`http://127.0.0.1:3000`, não `localhost`).
+
+O Chatwoot não entrega webhook para rede privada: com este processo na mesma máquina ou rede, ligue
+`SAFE_FETCH_ALLOW_PRIVATE_NETWORK=true` na instalação dele. Sem isso nada quebra em silêncio para o
+cliente, mas cada resposta espera a varredura, até um minuto.
+
+1. Copie `atendimento/atendimento.exemplo.json` para fora do repositório e ajuste conta, caixa e
+   endereço. O arquivo não leva segredo, só a referência (`env:NOME` ou `file:caminho`).
+2. Preencha as variáveis da seção de atendimento do `.env.example`.
+3. `python -m bootstrap.atendimento preparar` cria schema, permissões, migrations, chave de cada
+   conta e vínculo das rotas. Repetir não muda o que já existe.
+4. `python -m bootstrap.atendimento servir` sobe a rota e, por conta, o worker, a varredura, a
+   vigia e a entrega de alertas. Os dois comandos recusam um `DATABASE_URL` que ignore ou possa
+   desligar a RLS.
+
+Mensagem escrita antes da primeira varredura é histórico e nunca é respondida: suba o processo
+antes de anunciar o canal.
+
+### Alertas
+
+Saem para `FIZZIT_ALERTA_DESTINO`: `log` ou um endereço `https` que recebe um POST por alerta, com
+`Idempotency-Key`. Levam só conta, módulo, motivo e id opaco. Sem destino escolhido o processo não
+sobe.
+
+| Situação | Alerta |
+| --- | --- |
+| Credencial recusada ou Chatwoot fora por mais de 5 min | `entrada/varredura_parada` |
+| Cliente esperando há mais de 5 min | `entrada/espera_vencida` |
+| Mensagem sem turno há mais de 5 min | `conversas/sem_resposta` |
+| Envio com resultado desconhecido | `efeitos/resultado_desconhecido` e, no prazo, `efeitos/prazo_de_reconciliacao` |
+| Conversa de outro contato ou de outra caixa | `efeitos/conversa_de_outro_contato` |
+| Vigia ou entrega de alertas sem completar por 2 min seguidos (em geral, banco fora) | `atendimento/etapas_falhando`, direto ao destino, sem passar pelo banco |
+
+Processo morto não alerta, e banco congelado com conexão já aberta também não: a etapa fica presa
+esperando. Quem opera precisa vigiar o processo e o banco por fora.
+
+### O que ainda falta
+
+- **Recusa do WhatsApp depois do recibo** (#204): o Chatwoot aceita a mensagem e o WhatsApp pode
+  recusá-la depois. Não há contrato que leve esse status ao core, então não há alerta. **Nenhum
+  cliente real é ligado enquanto isso não existir.**
+- Cofre de chaves de produção: hoje é um arquivo local, e o processo só sobe com
+  `APP_ENV=development`.
+- Retenção de envelopes e de eventos da entrada (#70, A8) e exclusão e exportação de conta (#88,
+  I3), antes do primeiro cliente real.
+- Cota de avisos entre processos, cota de turnos por conta e teto de memória das leituras: a cota de
+  avisos é por processo, conta só os assinados (o limite bruto é do proxy) e cada leitura do
+  Chatwoot aceita até 64 MiB.
+- Cartão dividido em mensagens: só é visto quando as partes caem no mesmo turno, e o worker pega a
+  fila a cada segundo, sem esperar o cliente terminar de digitar (ADR-103).
+- Permissões do banco: só as duas trilhas da entrada são de acréscimo; nas demais tabelas a
+  aplicação ainda pode apagar (#46).
+- Dois nomes de DNS para o mesmo servidor passam pela trava de "uma instalação por empresa".
+- Depois de restaurar o banco, rode `restauracao.py` antes de `servir`.

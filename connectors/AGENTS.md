@@ -20,7 +20,7 @@ Todo subpacote Python, inclusive `tests/`, tem `__init__.py` para participar do 
    conteúdo pessoal e payload bruto não entram em log ou alerta.
 5. Webhook é aviso, não verdade: consulte o recurso na API do provedor antes de mudar estado.
 6. Estados do provedor só avançam; evento fora de ordem é gravado sem fazer o estado voltar.
-7. Testes de contrato com fixtures gravadas, sem rede no CI, contra o fake e contra o conector.
+7. Testes de contrato com resposta sintética (ADR-112), sem rede no CI, contra o fake e o conector.
 8. Desligamento por tenant sem redeploy.
 9. Credenciais do escopo dono (empresa, marca ou loja; ADR-45), vindas do cofre de segredos; nunca no
    código, na configuração ou em log.
@@ -87,9 +87,9 @@ connectors/<nome>/
   __init__.py        # build_<nome>(tenant_config, secrets) -> implementação do contrato
   client.py          # chamadas HTTP ao provedor
   webhook.py         # parse + autenticação do webhook
-  fixtures/          # respostas gravadas (sem dados pessoais reais)
+  fixtures/          # respostas sintéticas
   tests/             # testes de contrato e de casos de borda
-  README.md          # o que cobre, limites do provedor, como gravar fixtures
+  README.md          # o que cobre, limites do provedor, os dados de teste
 ```
 
 ## Não faça

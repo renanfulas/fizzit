@@ -21,10 +21,6 @@ Outros módulos do core importam só daqui, e só se estiverem numa camada acima
   `ChaveDaContaAusente`, `ChaveJaExiste`, `ChaveDeOutraConta`, `ChaveMestraInvalida`.
 - Classe de dado por coluna (ADR-37): `classes_das_colunas(conexao)` e
   `colunas_sem_classe(conexao)`.
-- Saneador de texto livre (ADR-106): `sanear_texto(texto)` devolve `TextoSaneado` (texto com marcas
-  e contagem por `TipoDado`, nunca o valor); função pura, sem banco, rede, relógio nem chave, que
-  `conversas`, `kernel`, `efeitos` e `observabilidade` podem importar daqui. `cpf_valido`,
-  `cnpj_valido` e `cnpj_alfanumerico_valido` são os validadores que ele usa.
 """
 
 from __future__ import annotations
@@ -44,14 +40,6 @@ from core.base.dominio.cifra import (
     decifrar,
 )
 from core.base.dominio.ids import novo_id
-from core.base.dominio.saneamento import (
-    TextoSaneado,
-    TipoDado,
-    cnpj_alfanumerico_valido,
-    cnpj_valido,
-    cpf_valido,
-    sanear_texto,
-)
 from core.base.infra.classes import classes_das_colunas, colunas_sem_classe
 from core.base.infra.migracoes import MigracaoInvalida, aplicar_migracoes
 from core.base.infra.sessao import (
@@ -79,24 +67,18 @@ __all__ = [
     "MigracaoInvalida",
     "SemConta",
     "SemTransacaoAberta",
-    "TextoSaneado",
-    "TipoDado",
     "aplicar_migracoes",
     "chave_da_conta",
     "chave_do_indice",
     "cifrar",
     "classes_das_colunas",
-    "cnpj_alfanumerico_valido",
-    "cnpj_valido",
     "colunas_sem_classe",
     "conta_da_transacao",
-    "cpf_valido",
     "criar_chave_da_conta",
     "criar_engine",
     "decifrar",
     "exigir_chave_da_transacao",
     "novo_id",
     "ponto_de_salvamento",
-    "sanear_texto",
     "transacao",
 ]

@@ -208,7 +208,9 @@ class Fila:
             chaves=lambda conta: self.chaves[conta], interpretador=InterpretadorFalso()
         )
 
-    def mensagem(self, engine: Engine, numero: int, conversa: str) -> None:
+    def mensagem(
+        self, engine: Engine, numero: int, conversa: str, texto: str | None = None
+    ) -> None:
         from core.base.api import transacao
 
         evento = EventoAdmitido(
@@ -216,7 +218,7 @@ class Fila:
             id_evento=f"evento-{numero:04d}",
             corpo=(
                 f"{conversa}|{wamid_sintetico(f'mensagem-{numero:04d}')}|"
-                f"Cliente Teste MARCADOR-{numero:04d}"
+                f"{texto or f'Cliente Teste MARCADOR-{numero:04d}'}"
             ).encode(),
             recebido_em=self.relogio(),
             atrasado=False,

@@ -3,20 +3,13 @@
 Camada 1 do core (ADR-78): worker do turno, histórico, handoff e aguardando humano. Regras gerais em
 [`core/AGENTS.md`](../AGENTS.md).
 
-## Saneador de texto livre (mudou de lugar na ADR-106)
-
-`sanear_texto` não mora mais aqui: a ADR-106 o pôs em `core/base` (função pura, camada 12), para
-`conversas`, `kernel`, `efeitos` e `observabilidade` o importarem de `core.base.api`. O código, as
-regras, os limites e os testes estão em [`core/base/README.md`](../base/README.md), seção "Saneador
-de texto livre". `conversas` ainda não o chama em produção: quem ligar o saneador ao texto do
-cliente que vai a log, trace ou exibição importa de `core.base.api` e cita os limites de lá.
-
 ## Worker do turno (C0.6; ADR-02, ADR-82, ADR-89)
 
 `Turnos(chaves=..., relogio=..., limites=LimitesDoTurno(reivindicacao, lote, varredura=100,
-espera=1 min, tentativas=5, sem_resposta=5 min, falhas_de_leitura=3), alertar=...)` não guarda conexão, engine nem trava
-entre chamadas: dois processos do worker disputam pelo banco. O `bootstrap/` abre cada transação;
-aqui só se recebe a da etapa.
+espera=1 min, tentativas=5, sem_resposta=5 min, falhas_de_leitura=3, refeitas=5,
+pausa_ao_refazer=5 s), alertar=...)` não guarda conexão, engine nem trava entre chamadas: dois
+processos do worker disputam pelo banco. O `bootstrap/` abre cada transação; aqui só se recebe a da
+etapa.
 
 1. `reivindicar(tx)`, transação curta da conta: percorre `core.entrada.api.conversas_pendentes`
    (pendente mais antigo primeiro, até `varredura` conversas, **sem** as conversas com
@@ -26,18 +19,73 @@ aqui só se recebe a da etapa.
    rápidas agrupadas) e grava prazo (`relogio() + reivindicacao`), geração nova e mais uma
    tentativa. Devolve `Reivindicacao(conta, conversa_id, conversa, geracao, envelopes)` (`repr` sem
    envelopes) ou `None`.
-2. Modelo e rede, fora de qualquer transação: F1 e C0.9. Nesta tarefa o turno só é registrado.
+2. Modelo e rede, fora de qualquer transação: F1. Hoje o turno só é registrado, e o
+   `bootstrap/atendimento` monta a resposta fixa na mesma transação do `concluir` (C0.9).
 3. `concluir(tx, reivindicacao)`, transação curta de escrita: trava a conversa e revalida a mesma
    geração com prazo em vigor; se perdeu, `None` e nada muda. Se vale, registra o turno (único por
-   conversa e geração), liga cada envelope ao turno (chave primária pelo envelope: um envelope em
-   um turno só), tira-os da fila por `core.entrada.api.marcar_consumidos` (se algum já tinha saído,
-   `EnvelopeJaConsumido` desfaz tudo), libera a conversa e zera as tentativas. Repetir o mesmo
-   `concluir` dá `None`.
+   conversa e geração), liga cada envelope ao turno (um envelope em um só turno que vale), tira-os
+   da fila por `core.entrada.api.marcar_consumidos`, libera a conversa e zera as tentativas. Se
+   algum já tinha saído, porque um humano respondeu durante a etapa 2, devolve `None` sem turno e
+   sem resposta, e libera a conversa na hora. Repetir o mesmo `concluir` dá `None`.
 
 `vigiar(tx)` (tarefa agendada, transação curta da conta) emite `AlertaDoTurno(sem_resposta, conta,
 conversa_id)` para cada conversa (até `varredura`) cujo envelope pendente mais antigo chegou
 (`recebido_em`) há mais de `sem_resposta`, e devolve quantas. `rearmar(tx, conversa_id)` é a ação
-do operador que zera as tentativas e libera a conversa parada (`False` se não é da conta).
+do operador que zera as tentativas e as refeitas e libera a conversa parada (`False` se não é da
+conta).
+
+### Conversa que mudou antes do envio (C0.21; ADR-110)
+
+Em canal que confere antes de enviar, a resposta só sai se ninguém escreveu depois da última
+mensagem que o turno viu.
+
+- **Na etapa 1**, `Reivindicacao.ultima_vista` traz essa mensagem. **Na etapa 3**, na mesma
+  transação do `concluir`, registre a resposta com
+  `core.envio.api.montar_resposta(origem=origem_da_resposta(turno_id), ultima_vista=...)` e
+  `responder`.
+- **Uma resposta por vez.** Enquanto a resposta não termina, inclusive com resultado desconhecido, a
+  conversa não vai a outro turno. O que chegar espera na fila.
+- **`refazer(tx, origem)`** é a porta `core.efeitos.api.RefazResposta`; o `bootstrap/` passa o
+  `Turnos` ao `Despachante(refaz=...)`. Na transação que encerra a resposta velha sem envio, as
+  mensagens dela voltam à fila e a conversa pede releitura. Uma queda não separa as duas coisas.
+- **O turno seguinte** só começa depois da releitura e de `pausa_ao_refazer` vezes o número de
+  refeitas. Ele vê tudo o que o cliente escreveu, e nada do que um humano já respondeu. A resposta
+  dele tem turno, origem e chave próprios.
+- **Limite.** Mensagem refeita `refeitas` vezes para a conversa, com o alerta durável
+  `refeitas_esgotadas` (módulo `conversas`, referência no id da conversa), repetido pelo `alertar` a
+  cada recuo. Ela volta quando um humano responde ou o operador chama `rearmar`. As mensagens
+  continuam na fila.
+- **Depois da volta do despachante**, quem a roda lê já as conversas de
+  `core.entrada.api.conversas_a_reler` (o `bootstrap/atendimento` faz isso). Sem isso o cliente
+  espera a varredura, de um minuto.
+
+### Cartão no chat (ADR-103)
+
+A entrada troca o número do cartão por `MARCADOR_CARTAO` antes de gravar. Na etapa 2,
+`aviso_de_cartao(reivindicacao.envelopes)` procura o marcador, e também o cartão dividido em
+mensagens seguidas, e devolve o texto fixo `AVISO_DE_CARTAO`, ou `None`. O cartão dividido fica
+gravado em pedaços. Por isso, na F1, turno com aviso não vai ao modelo, e o histórico enviado passa
+pela mesma conferência, com as mensagens na ordem e sem nome de autor no texto.
+
+O cartão dividido só é achado em até quatro mensagens seguidas e cortado entre os grupos impressos
+(4-4-4-4, 4-6-5 e 4-6-4). **Passam sem aviso**, e a F1 não pode contar com ele nesses casos:
+
+- CVV ou validade colados à última parte, e outro número antes do cartão na mesma mensagem;
+- corte fora dos grupos (6-6-4), e Amex ou Diners com dois grupos colados (10-5, 4-11);
+- palavra ou rótulo no começo de uma parte que não é a primeira, e vírgula, caractere invisível ou
+  espaço especial na ponta de uma parte;
+- quatro partes com uma imagem ou mensagem vazia no meio;
+- numa mensagem só, o que está em "Risco residual" no docstring de `contracts/privacidade.py`.
+
+**Recebem o aviso sem ter mandado cartão** (amostra sintética): quatro números de pedido, um por
+mensagem, em 4% das vezes, e oito, em 21%; dois telefones fixos sem DDD, em 7,5%; CEP e data de
+nascimento sem pontuação, em 3,7%.
+
+O texto do aviso só muda com aprovação de quem orienta o projeto; não pede o cartão de novo nem
+ensina formato. O `bootstrap/atendimento` usa o aviso no lugar da resposta fixa (C0.9). Ele sai por
+`montar_resposta`, como qualquer resposta, e segue as mesmas regras de controle humano dela. O
+cartão dividido só é visto quando as partes caem no mesmo turno: com o worker pegando a fila a cada
+segundo, mensagens digitadas com alguns segundos entre si viram turnos separados.
 
 `listar_turnos(tx, conversa_id)` devolve `TurnoRegistrado(turno_id, conversa_id, envelopes)` na
 ordem do registro. `conversa_id` é o id estável da conversa no core para a mesma `RefConversa`; é
@@ -75,16 +123,17 @@ Decisões desta tarefa:
   `conversas.fila`; `Reivindicacao.traceparent` leva o contexto à etapa 3, onde `concluir` abre
   `conversas.turno`. Quem registra a outbox no turno usa `core.observabilidade.api.retomar_contexto`
   com esse valor.
-- Cota de turnos por conta (ADR-06) e destino durável dos alertas (issue #63) entram com a ligação
-  no `bootstrap/`.
+- Alertas duráveis (issue #63): o `bootstrap/atendimento` junta o que o `alertar` recebe e grava
+  com `registrar_alerta` na mesma transação da etapa; o mesmo alerta da mesma conversa só se repete
+  depois de uma hora. Cota de turnos por conta (ADR-06) ainda não existe.
 
-### Tabelas (`migrations/core/202612101210_claude_conversas_turno.sql` e `202612101420_claude_conversas_tentativas.sql`)
+### Tabelas (`migrations/core/202612101210_claude_conversas_turno.sql`, `202612101420_claude_conversas_tentativas.sql` e `202612221310_claude_conversas_refeitas.sql`)
 
 | Tabela | Colunas | Observação |
 | --- | --- | --- |
 | `core.conversas_conversa` | `tenant_id`, `id`, `canal_id`, `conversa`, `geracao`, `reivindicada_ate`, `criada_em`, `tentativas` | Única por `(tenant_id, canal_id, conversa)` |
 | `core.conversas_turno` | `tenant_id`, `id`, `conversa_id`, `geracao`, `registrado_em` | Único por `(tenant_id, conversa_id, geracao)` |
-| `core.conversas_turno_envelope` | `tenant_id`, `envelope_id`, `turno_id`, `posicao` | Chave `(tenant_id, envelope_id)`: um envelope, um turno |
+| `core.conversas_turno_envelope` | `tenant_id`, `turno_id`, `envelope_id`, `posicao`, `refeitas` | Chave `(tenant_id, turno_id, envelope_id)`. `refeitas` nulo: o turno vale para o envelope, e só um pode valer (índice único parcial) |
 
 Todas com RLS forçada pela política de `core/base` e classe `interna` em cada coluna; nenhuma
 guarda texto, remetente ou id de mensagem do cliente. A conversa do provedor (`conversa`) fica em

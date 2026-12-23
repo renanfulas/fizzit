@@ -55,6 +55,22 @@ def _resumo_por_indices(
     return None if valor is None else bytes(valor)
 
 
+def resumos_por_indice(
+    tx: Connection, conta: str, namespace: str, indices: Sequence[str]
+) -> dict[str, bytes]:
+    """`resumo` de cada evento já admitido na conta, pelo índice em que está gravado."""
+    if not indices:
+        return {}
+    linhas = tx.execute(
+        text(
+            "SELECT id_evento_indice, resumo FROM core.entrada_evento "
+            "WHERE tenant_id = :t AND namespace = :n AND id_evento_indice = ANY(:x)"
+        ).bindparams(bindparam("x", type_=ARRAY(Text))),
+        {"t": conta, "n": namespace, "x": list(indices)},
+    )
+    return {str(indice): bytes(resumo) for indice, resumo in linhas}
+
+
 def travar_evento(tx: Connection, ids: IdDoEvento) -> None:
     """Trava consultiva do evento na transação (derivada da menor versão viva do índice)."""
     tx.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": ids.trava})
