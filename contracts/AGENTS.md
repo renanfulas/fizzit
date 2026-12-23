@@ -26,6 +26,7 @@ mudanças; não edita.
 - Também é cartão o número colado ao CVV ou à validade (ADR-103) e a forma impressa com separador
   repetido (ADR-111): lista de quatro ou mais números de 4 dígitos pode sair redigida. Limites
   aceitos, que não viram issue: docstring do módulo.
+- CPF, telefone e CEP pontuados não são cartão (ADR-114).
 - Motivo: telefone estrangeiro de 13 dígitos começando por 4, `50`, `56`-`59` ou 6 (Visa ou
   Maestro) e id numérico de 16 com prefixo de bandeira ainda passam cerca de 1 em 10 vezes, e
   redigir o payload inteiro perderia o `from` desse cliente sem alerta (critério 6 do `AGENTS.md`).

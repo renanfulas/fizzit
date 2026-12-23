@@ -811,7 +811,7 @@ def test_nenhum_trecho_que_a_v1_redigia_deixa_de_ser_redigido(semente: int) -> N
 # Luhn e bandeira refeitos aqui. Só a tabela de faixas é a mesma (dado publicado, com guarda próprio
 # em ``BANDEIRAS_ATIVAS``).
 INVISIVEIS_DO_TESTE = "\u200b\u2060\u00ad\ufeff\ufe0f"
-COMUNS_DO_TESTE = " \t\r\n\u00a0\u202f\u3000-./_\u2010\u2013\u2212\u3164\u115f\u2800"
+COMUNS_DO_TESTE = " \t\r\n\x85\u2028\u00a0\u202f\u3000-./_\u2010\u2013\u2212\u3164\u115f\u2800"
 
 
 def cartao_pela_referencia(digitos: str) -> bool:
@@ -1191,9 +1191,86 @@ def dentro_de_e2e(texto: str, inicio: int) -> bool:
     )
 
 
+_TODOS = "123456789"
+DDDS_QUE_EXISTEM = frozenset(
+    dezena + unidade
+    for dezena, unidades in zip(
+        _TODOS,
+        (_TODOS, "12478", "1234578", _TODOS, "1345", _TODOS, "134579", _TODOS, _TODOS),
+        strict=True,
+    )
+    for unidade in unidades
+)
+# Tudo o que pode vir antes do número: ``+55`` e DDD, com o caractere que segue o DDD.
+_ATE_O_DDD = {
+    ddi + abre + ddd + fecha: fecha
+    for ddi in ("", "55", "55 ", "+55", "+55 ")
+    for ddd in DDDS_QUE_EXISTEM
+    for abre, fecha in (("(", ")"), ("(", ") "), ("", " "), ("", "-"))
+}
+
+
+def _mascara(trecho: str) -> str:
+    return "".join("N" if c in "0123456789" else c for c in trecho)
+
+
+def _sem_ddd(trecho: str) -> list[tuple[str, str]]:
+    """O que separa o DDD do número, e o número; vazio se o trecho não começa por DDD que existe."""
+    prefixos = [trecho[:n] for n in range(3, 10) if trecho[:n] in _ATE_O_DDD]
+    return [(_ATE_O_DDD[prefixo], trecho[len(prefixo) :]) for prefixo in prefixos]
+
+
+def _e_linha_de_cadastro(linha: str) -> bool:
+    if _mascara(linha) in ("NNN.NNN.NNN-NN", "NNNNN-NNN", "NN.NNN-NNN"):
+        return True
+    if _mascara(linha) == "NNNNN-NNNN" and linha[0] == "9":
+        return True
+    fixo = ("NNNN-NNNN", "NNNN NNNN")
+    celular = {nove + resto for nove in ("N", "N ") for resto in fixo}
+    return any(
+        _mascara(numero) in fixo or (_mascara(numero) in celular and numero[0] == "9")
+        for _, numero in _sem_ddd(linha)
+    )
+
+
+def _e_cadastro_na_linha(trecho: str) -> bool:
+    return _mascara(trecho) == "NNN.NNN.NNN-NN" or any(
+        depois_do_ddd != "-" and _mascara(numero) == "NNNNN-NNNN" and numero[0] == "9"
+        for depois_do_ddd, numero in _sem_ddd(trecho)
+    )
+
+
+def campos_de_cadastro_da_referencia(texto: str) -> list[tuple[int, int]]:
+    """CPF, telefone e CEP com pontuação (ADR-114), pela máscara e sem expressão regular: linha a
+    linha e, para CPF e celular com DDD, a partir de cada começo de palavra."""
+    campos = []
+    comeco = 0
+    for i, caractere in enumerate(texto + "\n"):
+        if caractere in "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029":
+            linha = texto[comeco:i]
+            if _e_linha_de_cadastro(linha.strip()):
+                inicio = comeco + len(linha) - len(linha.lstrip())
+                campos.append((inicio, inicio + len(linha.strip())))
+            comeco = i + 1
+        if i > 0 and not texto[i - 1].isspace():
+            continue
+        for fim in range(i + 13, min(i + 20, len(texto)) + 1):
+            depois = texto[fim : fim + 1]
+            if (depois in ("", ",", ";") or depois.isspace()) and _e_cadastro_na_linha(
+                texto[i:fim]
+            ):
+                campos.append((i, fim))
+    return unir(campos)
+
+
 def _uma_leitura_do_texto(texto: str) -> list[tuple[int, int]]:
-    """Janelas da C0.17, sequência colada (ADR-103) e forma impressa (ADR-111). Não usa nada de
-    ``contracts.privacidade`` além da tabela de faixas."""
+    """Janelas da C0.17, sequência colada (ADR-103), forma impressa (ADR-111) e campo de cadastro
+    (ADR-114). Não usa nada de ``contracts.privacidade`` além da tabela de faixas."""
+    campos = campos_de_cadastro_da_referencia(texto)
+
+    def corta(janela: tuple[int, int], campo: tuple[int, int]) -> bool:
+        return janela[0] < campo[1] and campo[0] < janela[1]
+
     grupos: list[tuple[int, int]] = []
     for i, caractere in enumerate(texto):
         if caractere.isdecimal():
@@ -1213,8 +1290,13 @@ def _uma_leitura_do_texto(texto: str) -> list[tuple[int, int]]:
             if j > i and not juntam[j - 1]:
                 break
             digitos += texto[slice(*grupos[j])]
-            if 13 <= len(digitos) <= 19 and cartao_pela_referencia(digitos):
-                janelas.append((grupos[i][0], grupos[j][1]))
+            janela = (grupos[i][0], grupos[j][1])
+            if (
+                13 <= len(digitos) <= 19
+                and not any(corta(janela, campo) for campo in campos)
+                and cartao_pela_referencia(digitos)
+            ):
+                janelas.append(janela)
         j = i
         while j < len(colam) and colam[j]:
             j += 1
@@ -1231,13 +1313,14 @@ def _uma_leitura_do_texto(texto: str) -> list[tuple[int, int]]:
                 and not dentro_de_e2e(texto, grupos[primeiro][0])
             ):
                 janelas.append((grupos[primeiro][0], grupos[ultimo][1]))
-    return unir(janelas)
+    # O campo que uma janela corta sai inteiro.
+    return unir(janelas + [c for c in campos if any(corta(janela, c) for janela in janelas)])
 
 
 @pytest.mark.parametrize("semente", range(6))
 def test_forma_visual_concorda_com_a_referencia_independente(semente: int) -> None:
-    """Fuzz diferencial: o achado é exatamente a união das três regras refeitas do zero, então nada
-    do que a regra de ``main`` achava (janelas e sequência colada) se perde."""
+    """Fuzz diferencial: o achado é exatamente a união das regras refeitas do zero; do que a versão
+    anterior achava, só se perde a janela de grupos que atravessa um campo de cadastro (ADR-114)."""
     sorteio = random.Random(111_000 + semente)
     achou = 0
     for _ in range(1500):
@@ -1663,6 +1746,13 @@ ENTRADAS_GRANDES = {
         ("E60701190" + "202612011230" + "abcdefg" + "4111 1111 1111 1111 ") * 4_166 + "0" * 32
     ),
     "misturado": "".join(random.Random(111).choices("41 -*,\u200b\n<é", k=200_000)),
+    # ADR-114: campo de cadastro, inteiro ou quase, em milhares de linhas ou numa só.
+    "linhas de CEP": "10005-123\n" * 20_000,
+    "Amex que corta o CEP": "3782 822463\n10005-123\n\n\n" * 8_333 + "0" * 8,
+    "celulares na mesma linha": ("11 9" + "0000-0000 ") * 14_285 + "0" * 10,
+    "começo de telefone": "+55 (11) " * 22_222 + "00",
+    "começo de CPF": "123.456.789-0" * 15_384 + "0" * 8,
+    "recuo longo antes do CEP": (" " * 9_991 + "10005-123") * 20,
 }
 
 

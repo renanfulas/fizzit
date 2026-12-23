@@ -43,7 +43,8 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   mínima com OpenTelemetry (C0.7a), o divisor de texto trazido do projeto base (C0.1b) e a trava que
   impede texto livre em log, trace e erro (C0.22; o saneador de texto saiu pela ADR-112), entrada por
   leitura com varredura e marca durável (C0.20), resposta que só sai se a conversa não mudou (C0.21),
-  cartão achado com CVV ou validade colados (C0.23) e o aviso ao cliente que manda cartão (#116).
+  cartão achado com CVV ou validade colados (C0.23), sem confundir cadastro com pontuação (ADR-114,
+  proposta), e o aviso ao cliente que manda cartão (#116).
 - Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato (X0.3 a X0.3d, PRs #128
   e #168), levantamento de canais (X0.5) e transporte Chatwoot (X0.4, #146), com aviso
   autenticado, leitura de conversas e conferência antes do envio (X0.7). O cassete HTTP que
@@ -96,7 +97,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 42 | `AGENTS.md` |
+| `contracts/` | claude | 43 | `AGENTS.md` |
 | `core/` | claude | 150 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 8 | — |
@@ -164,8 +165,8 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 113 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-113.
-- Ainda propostas: ADR-30.
+- Total: 114 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-114.
+- Ainda propostas: ADR-30, ADR-114.
 <!-- gerado:fim decisoes -->
 
 ## Verificações que o CI roda
