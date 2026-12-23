@@ -79,7 +79,8 @@ sobe.
 | Conversa de outro contato ou de outra caixa | `efeitos/conversa_de_outro_contato` |
 | Vigia ou entrega de alertas sem completar por 2 min seguidos (em geral, banco fora) | `atendimento/etapas_falhando`, direto ao destino, sem passar pelo banco |
 
-Processo morto não alerta: quem opera precisa vigiar o processo por fora.
+Processo morto não alerta, e banco congelado com conexão já aberta também não: a etapa fica presa
+esperando. Quem opera precisa vigiar o processo e o banco por fora.
 
 ### O que ainda falta
 

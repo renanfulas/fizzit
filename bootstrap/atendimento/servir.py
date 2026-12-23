@@ -55,7 +55,8 @@ from core.base.api import (
 INTERVALO_DO_WORKER = 1.0
 INTERVALO_DA_VARREDURA = 60.0
 
-# Banco que aceita a conexão e não responde prenderia a vigia, e nada alertaria.
+# Corta conexão nova que não abre e consulta que o servidor, vivo, não termina. Não cobre conexão já
+# aberta com o banco congelado: a etapa fica presa e não alerta (bootstrap/README.md).
 _LIMITES_DA_CONEXAO = {
     "connect_timeout": 5,
     "options": "-c statement_timeout=30000",
