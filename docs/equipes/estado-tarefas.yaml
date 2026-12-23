@@ -96,6 +96,12 @@ tarefas:
     equipe: claude
     evidencias:
       - "PR #197 integrado em 238c05e: trava de estrutura contra texto livre em log, trace e erro, e remoção do saneador (ADR-112)"
+  C0.23:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #210 integrado em 607ee6f: cartão achado pela forma impressa e com CVV ou validade colados (ADR-111, ADR-113)"
+      - "duas passadas do revisor-seguranca, aprovação presa ao commit cfe5be5"
   C0.17:
     estado: concluida
     equipe: claude

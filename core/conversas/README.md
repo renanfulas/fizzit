@@ -57,6 +57,18 @@ mensagem que o turno viu.
 - **Para a C0.9:** depois da volta do despachante, leia já as conversas de
   `core.entrada.api.conversas_a_reler`. Sem isso o cliente espera a varredura, de um minuto.
 
+### Cartão no chat (ADR-103)
+
+A entrada troca o número do cartão por `MARCADOR_CARTAO` antes de gravar. Na etapa 2,
+`aviso_de_cartao(reivindicacao.envelopes)` procura o marcador, e também o cartão dividido em
+mensagens seguidas, e devolve o texto fixo `AVISO_DE_CARTAO`, ou `None`. O cartão dividido fica
+gravado em pedaços. Por isso, na F1, turno com aviso não vai ao modelo, e o histórico enviado passa
+pela mesma conferência, com as mensagens na ordem e sem nome de autor no texto.
+
+O texto do aviso só muda com aprovação de quem orienta o projeto; não pede o cartão de novo nem
+ensina formato. Quem monta a resposta (C0.9) usa o aviso no lugar da resposta fixa. Ele sai por
+`montar_resposta`, como qualquer resposta, e por isso não sai com um humano na conversa.
+
 `listar_turnos(tx, conversa_id)` devolve `TurnoRegistrado(turno_id, conversa_id, envelopes)` na
 ordem do registro. `conversa_id` é o id estável da conversa no core para a mesma `RefConversa`; é
 ele que `core.envio` usa no controle bot/humano.
