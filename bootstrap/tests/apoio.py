@@ -129,6 +129,18 @@ class Instalacao:
     def atendente_responde(self, conversa: int = 1) -> None:
         self.chatwoot.escrever(conversa, self._agora_na_conversa(conversa), sender=ATENDENTE)
 
+    def celular_registra_atrasada(self, conversa: int = 1, *, ha: timedelta) -> None:
+        """O atendente escreveu pelo celular há `ha`, e o Chatwoot só a registra agora."""
+        agora = self._agora_na_conversa(conversa)
+        self.chatwoot.escrever(
+            conversa,
+            agora,
+            content_attributes={
+                "external_created_at": int(agora - ha.total_seconds()),
+                "external_echo": True,
+            },
+        )
+
     def aviso(self, conversa: int = 1) -> tuple[dict[str, str], bytes]:
         """O aviso ``message_created`` assinado, como o Chatwoot manda."""
         corpo = json.dumps(

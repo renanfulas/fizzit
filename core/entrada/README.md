@@ -178,12 +178,21 @@ transação:
   é relida na rodada seguinte e a última vista não avança. Um turno que já as tinha reivindicado não
   se registra. Mensagem do bot não conta: ele pode não ter visto a do cliente.
 - **O atendente assume e devolve (C0.24; ADR-115).** O sinal mais novo do trecho lido diz quem atende:
-  mensagem de humano assume a conversa, e encerramento feito por uma pessoa a devolve ao bot. `gravar`
-  o passa à porta `ControleDaConversa` na mesma transação, antes de pôr as mensagens na fila. Cada
-  sinal vale uma vez (`sinal_do_atendente_cifrado`): reler a página não desfaz uma troca de controle
-  feita depois por outro caminho. Se outra leitura trocou o sinal depois do plano desta, só esta
-  conversa é desfeita e lida de novo. O encerramento também responde a tudo o que veio antes dele.
-  Humano no histórico, antes de `partida`, conta: na dúvida, o bot não fala.
+  mensagem de humano assume a conversa, e encerramento feito por uma pessoa a devolve ao bot e
+  derruba a resposta que ainda não saiu. `gravar` o passa à porta `ControleDaConversa` na mesma
+  transação, antes de pôr as mensagens na fila. Cada sinal vale uma vez
+  (`sinal_do_atendente_cifrado`): reler a página não desfaz uma troca de controle feita depois por
+  outro caminho. Se outra leitura trocou o sinal depois do plano desta, só esta conversa é desfeita e
+  lida de novo. O encerramento também responde a tudo o que veio antes dele.
+  Humano no histórico, antes de `partida`, conta: a primeira leitura volta até achar um sinal ou até
+  o começo da conversa. A leitura que para em `paginas_por_conversa` sem achar sinal deixa a
+  conversa com o humano, com `leitura_falhou`: na dúvida, o bot não fala.
+- **Pergunta que o atendente não viu.** A resposta do celular registrada atrás da pergunta cala o
+  bot, e o provedor deixa de mostrar o cliente esperando. A espera fica em `nao_vista_desde` e gera
+  `espera_vencida` no mesmo prazo, uma vez; acaba se o atendente escreve de novo ou encerra.
+- **Ordem das travas.** `gravar` pega a conversa do core e o controle, depois a linha de
+  `core.entrada_leitura`, depois os eventos, e nunca espera pela fila. Mude a ordem e duas leituras
+  da mesma conversa se travam.
 - **`recebido_em`** é a hora em que o cliente escreveu; `atrasado` conta a partir dela.
 - **`contato`** é o id para responder, cifrado como o remetente.
 - **`ultima_vista(tx, chave, conversa)`** é o que o envio confere (C0.21). No turno, leia-a **antes**
@@ -201,7 +210,10 @@ transação:
 
 Limites aceitos: mensagem que fica visível atrás da página da última tratada não é lida (a lista de
 espera alerta); acima de `paginas_por_conversa` a leitura para, com alerta; edição da mensagem no
-provedor não muda o envelope.
+provedor não muda o envelope; se a mensagem do atendente some do provedor, vale o sinal anterior a
+ela, que pode ser um encerramento; a varredura que troca o controle de várias conversas pode cruzar
+com a admissão de vários envios, e então o banco desfaz uma das duas: a conversa é lida na rodada
+seguinte, ou o envio volta à fila com o alerta `conferente_indisponivel`.
 
 **Retenção:** não apague de `core.entrada_evento` uma mensagem que ainda pode aparecer na última
 página da conversa: ela seria lida e respondida de novo. A limpeza da ADR-49 precisa olhar isso.
@@ -333,7 +345,8 @@ persistido ou não; `taxa_namespace`, `taxa_conta`, `backlog_namespace`, `backlo
 
 Alertas **duráveis** da leitura (ADR-110), na transação que os constata: `varredura_parada`
 (referência à linha do canal, repetido a cada `repetir_alerta` enquanto durar), `leitura_falhou`,
-`espera_vencida` (um por espera, mesmo que nenhuma mensagem tenha entrado) e `colisao`, com
+`espera_vencida` (um por espera, mesmo que nenhuma mensagem tenha entrado; também na espera que só
+`nao_vista_desde` guarda) e `colisao`, com
 referência à linha da conversa em `core.entrada_leitura`.
 
 Alertas **duráveis** da quarentena da conta (ADR-100): `core.efeitos.api.registrar_alerta`
@@ -451,7 +464,7 @@ o reprocesso pelo operador com o protocolo do #78 (`quarentena_id`, intacto).
 | `core.entrada_envelope` | `tenant_id`, `id`, `namespace`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `canal_id`, `conversa`, `remetente_cifrado` (`pessoal`), `id_mensagem_cifrado` (`pessoal`), `texto_cifrado` (`pessoal`), `midias`, `recebido_em`, `atrasado`, `admitido_em`, `consumido_em`, `ilegivel_em`, `contato_cifrado` (`pessoal`) | C0.6 (`202612101200_claude_entrada_envelope.sql`, `202612101410_claude_entrada_envelope_ilegivel.sql`) e C0.20 (contato); único por `(tenant_id, namespace, id_evento_indice)` |
 | `core.entrada_captura` | `tenant_id`, `id`, `envelope_id`, `posicao`, `midia`, `estado`, `criada_em` | C0.6; uma por mídia do envelope, `estado` só `pendente` até o downloader (ADR-55) |
 | `core.entrada_varredura` | `tenant_id`, `id`, `canal_id`, `partida`, `marca`, `rodada`, `completa_em`, `parada_alertada_em` | C0.20 (`202612221000_claude_entrada_leitura.sql`); uma por canal |
-| `core.entrada_leitura` | `tenant_id`, `id`, `canal_id`, `conversa`, `devida_em`, `tentada_em`, `falhas`, `espera_alertada`, `colisao_em`, `ultima_vista_cifrada` e `sinal_do_atendente_cifrado` (`pessoal`) | C0.20 e C0.24 (`202612232200_claude_entrada_atendente.sql`); uma por conversa lida, devida ou em espera |
+| `core.entrada_leitura` | `tenant_id`, `id`, `canal_id`, `conversa`, `devida_em`, `tentada_em`, `falhas`, `espera_alertada`, `colisao_em`, `nao_vista_desde`, `ultima_vista_cifrada` e `sinal_do_atendente_cifrado` (`pessoal`) | C0.20 e C0.24 (`202612232200_claude_entrada_atendente.sql`); uma por conversa lida, devida ou em espera |
 
 Todas com chave `(tenant_id, id)` UUIDv7, RLS forçada com a política de `core/base` e classe em cada
 coluna. `namespace`, `conexao` e `id_evento_indice` usam `COLLATE "C"` (teste de catálogo): a igualdade já

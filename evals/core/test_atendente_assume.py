@@ -115,3 +115,25 @@ def test_worker_atrasado_nunca_fala_por_cima_do_atendente(loja: Loja, nome: str)
     abertas = [texto for q, texto in passos[fechado + 1 :] if q == CLIENTE]
     com_o_bot = fechado == -1 or quem[fechado] == ENCERRA
     assert loja.canal.enviadas == (["R: " + " + ".join(abertas)] if com_o_bot and abertas else [])
+
+
+def test_resposta_pronta_nao_sai_depois_que_a_pessoa_encerra(loja: Loja) -> None:
+    loja.canal.escrever("Oi")
+    loja.ler()
+    assert loja.responder()
+    loja.canal.encerrar()
+    for _ in range(3):
+        _trabalha(loja)
+    assert loja.canal.enviadas == []
+
+
+def test_atendente_de_uma_conversa_antiga_e_longa_cala_o_bot(loja: Loja) -> None:
+    """O canal é ligado depois, e a última mensagem do atendente está páginas atrás."""
+    loja.canal.escrever("Aqui é o atendente", HUMANO)
+    for n in range(3 * loja.canal.leitor.por_pagina):
+        loja.canal.escrever(f"antiga {n}")
+    loja.relogio.avancar(timedelta(days=1))
+    loja.canal.escrever("Alguém aí?")
+    for _ in range(3):
+        _trabalha(loja)
+    assert loja.canal.enviadas == []

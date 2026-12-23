@@ -31,10 +31,15 @@ sozinho; sem o marcador verificado na instalação, ele escala para uma pessoa e
 - **Devolve ao marcar como resolvida.** O que o cliente escreve depois disso é do bot. Resolução por
   tempo ou por regra de automação não conta. **O conector ainda não informa a resolução (X0.9):** até
   lá, a conversa que um atendente assumiu não volta sozinha ao bot, e nenhum cliente real é ligado.
-- **Cliente esperando.** Com o bot calado, quem espera mais de 5 minutos gera `entrada/espera_vencida`.
+- **Cliente esperando.** Com o bot calado, quem espera mais de 5 minutos gera `entrada/espera_vencida`,
+  inclusive quem perguntou antes de o Chatwoot registrar uma resposta do celular que não viu a
+  pergunta.
+- **Limite.** Resolver não gera aviso: a resposta do bot que sai antes da leitura seguinte ainda pode
+  chegar à conversa recém-resolvida.
 
 Antes de ligar um canal que já tinha conversas, resolva as antigas no Chatwoot: a que tem mensagem de
-atendente fica com ele, mesmo que seja de antes da ligação.
+atendente fica com ele, mesmo que seja de antes da ligação. A que tem mais de 200 registros sem
+nenhum de atendente também fica com a equipe, com o alerta `entrada/leitura_falhou`.
 
 ### Rodar (só desenvolvimento)
 
@@ -73,6 +78,7 @@ sobe.
 | --- | --- |
 | Credencial recusada ou Chatwoot fora por mais de 5 min | `entrada/varredura_parada` |
 | Cliente esperando há mais de 5 min | `entrada/espera_vencida` |
+| Conversa que não se deixa ler, ou longa demais para saber quem a atende | `entrada/leitura_falhou` |
 | Mensagem sem turno há mais de 5 min | `conversas/sem_resposta` |
 | Envio com resultado desconhecido | `efeitos/resultado_desconhecido` e, no prazo, `efeitos/prazo_de_reconciliacao` |
 | Conversa de outro contato ou de outra caixa | `efeitos/conversa_de_outro_contato` |

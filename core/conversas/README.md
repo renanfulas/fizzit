@@ -95,7 +95,7 @@ ele que `core.envio` usa no controle bot/humano.
 
 `ControlePeloCanal` é a porta `core.entrada.api.ControleDaConversa`, que o `bootstrap/` passa à
 `LeituraDoCanal`. O atendente que escreve no canal assume a conversa (`core.envio.api.assumir`), e a
-pessoa que encerra o atendimento a devolve (`devolver_ao_bot`). Com o humano no controle, o que o
+pessoa que encerra o atendimento a devolve (`encerrar_atendimento`). Com o humano no controle, o que o
 cliente escreve ainda vira turno, mas a resposta é recusada e nada sai. Quem alerta o cliente que
 espera demais é a entrada (`espera_vencida`).
 

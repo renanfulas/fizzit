@@ -133,6 +133,64 @@ def test_atendente_do_historico_tambem_assume() -> None:
     assert sinal is not None and not sinal.encerrou
 
 
+def _conversa_antiga(*autores: AutorDaMensagem, por_pagina: int = 2) -> LeitorFalso:
+    """Uma conversa inteira de antes da ligação do canal, da mais antiga para a mais nova."""
+    leitor = LeitorFalso(
+        canal=CANAL_A, conversas=[], mensagens={CONVERSA: []}, alheias=[], por_pagina=por_pagina
+    )
+    for n, autor in enumerate(autores):
+        leitor.mensagens[CONVERSA].insert(
+            0, mensagem(f"a-{n}", INICIO - timedelta(days=2) + n * MINUTO, autor)
+        )
+    return leitor
+
+
+@pytest.mark.parametrize("depois_dele", range(1, 8))
+def test_primeira_leitura_procura_o_atendente_alem_da_primeira_pagina(depois_dele: int) -> None:
+    leitor = _conversa_antiga(HUMANO, *[CLIENTE] * depois_dele)
+    lida = _ler(leitor, None, None)
+    assert lida.desfecho is Desfecho.LIDA
+    sinal = sinal_do_atendente(lida)
+    assert sinal is not None and not sinal.encerrou
+
+
+def test_primeira_leitura_para_no_primeiro_sinal() -> None:
+    leitor = _conversa_antiga(*[CLIENTE] * 6, HUMANO, CLIENTE, CLIENTE)
+    lida = _ler(leitor, None, None)
+    assert (lida.desfecho, len(lida.mensagens)) == (Desfecho.LIDA, 4)
+
+
+def test_primeira_leitura_sem_atendente_vai_ate_o_comeco_e_fica_com_o_bot() -> None:
+    lida = _ler(_conversa_antiga(*[CLIENTE] * 7), None, None)
+    assert (lida.desfecho, len(lida.mensagens)) == (Desfecho.LIDA, 7)
+    assert sinal_do_atendente(lida) is None
+
+
+def test_conversa_ja_lida_nao_volta_ao_historico() -> None:
+    lida = _ler(_conversa_antiga(*[CLIENTE] * 7), "a-6", None)
+    assert (lida.desfecho, len(lida.mensagens)) == (Desfecho.LIDA, 2)
+
+
+@pytest.mark.parametrize("ate", [None, "sumiu-do-provedor"])
+def test_leitura_que_para_no_limite_sem_saber_quem_atende_fica_com_a_pessoa(
+    ate: str | None,
+) -> None:
+    leitor = _conversa_antiga(HUMANO, *[CLIENTE] * 30)
+    lida = _ler(leitor, ate, None)
+    assert lida.desfecho is Desfecho.TRUNCADA
+    sinal = sinal_do_atendente(lida)
+    assert sinal is not None and not sinal.encerrou
+
+
+def test_leitura_truncada_que_viu_o_encerramento_e_do_bot() -> None:
+    leitor = _conversa_antiga(HUMANO, *[CLIENTE] * 30)
+    leitor.encerrar(CONVERSA)
+    lida = _ler(leitor, "sumiu-do-provedor", None)
+    assert lida.desfecho is Desfecho.TRUNCADA
+    sinal = sinal_do_atendente(lida)
+    assert sinal is not None and sinal.encerrou
+
+
 def test_repr_do_sinal_nao_mostra_o_id() -> None:
     leitor = LeitorFalso(canal=CANAL_A, conversas=[], mensagens={CONVERSA: []}, alheias=[])
     _acontece(leitor, 1, "h")

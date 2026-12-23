@@ -6,9 +6,10 @@ bot/humano, a admissão da resposta do bot (C0.6) e a carga que a leva ao canal 
 
 ## Controle bot/humano (C0.6; ADR-54, ADR-58, ADR-66, ADR-96, ADR-115)
 
-O estado bot/humano é a versão de controle do core; só `assumir` e `devolver_ao_bot` a mudam. Quem
-os chama é a gravação da leitura, por `core.conversas.api.ControlePeloCanal`: o atendente assume ao
-escrever e devolve ao encerrar o atendimento (C0.24; ADR-115). O status da conversa no Chatwoot não
+O estado bot/humano é a versão de controle do core; só `assumir`, `devolver_ao_bot` e
+`encerrar_atendimento` a mudam. Quem os chama é a gravação da leitura, por
+`core.conversas.api.ControlePeloCanal`: o atendente assume ao escrever e devolve ao encerrar o
+atendimento (C0.24; ADR-115). O status da conversa no Chatwoot não
 conta (ADR-96, condição 4). Resposta que já estava na outbox cai na admissão, com o alerta
 `precondicao_invalida` da outbox.
 
@@ -19,6 +20,7 @@ conta (ADR-96, condição 4). Resposta que já estava na outbox cai na admissão
 | `estado_do_controle(tx, conversa_id)` | Só lê, sem trava; conversa sem registro está com o bot, versão 0. |
 | `assumir(tx, conversa_id)` | O humano toma a conversa: trava a linha, sobe a versão e passa a `HUMANO`; já com o humano, devolve o estado sem mudar a versão. |
 | `devolver_ao_bot(tx, conversa_id)` | Volta ao `BOT` com versão nova; já com o bot, nada muda. |
+| `encerrar_atendimento(tx, conversa_id)` | Uma pessoa encerrou o atendimento: `BOT`, sempre com versão nova. A resposta de antes do encerramento não sai, mesmo que o bot já estivesse no controle. |
 | `PedidoDeResposta(conversa_id, origem, destinatario, versao_controle, carga, confere=False)` | Resposta do bot montada pelo servidor; use `montar_resposta`. `origem` é a chave da origem na outbox, só com ids opacos; `versao_controle` é a lida na etapa 1 do turno; `repr` sem `carga`. |
 | `responder(tx, chave, pedido)` | Na transação de escrita do turno (etapa 3), com a trava da linha: versão diferente dá `RespostaRecusada("controle_mudou")`, humano no controle dá `RespostaRecusada("humano_no_controle")`, e nada vai para a outbox. Senão registra em `core.efeitos.api.registrar_operacao` uma operação `conversacional` (`acao="enviar_mensagem"`, agregado `RefAgregado("conversa", conversa_id)`, `versao_controle` do pedido) e devolve `RespostaRegistrada(operacao_id)`. |
 | `ConferenteDoControle()` | `ConferenteDePrecondicoes` de `core/efeitos` para a operação conversacional: na transação de admissão do despachante, com a mesma trava, devolve `None` só se o bot está no controle na versão da conferência; qualquer outro caso (humano, versão nova, outro agregado, classe transacional, sem versão) dá `"controle_mudou"` e a operação termina `bloqueada`. O `bootstrap/` o registra roteando pela **classe** (`conferencia.classe is CONVERSACIONAL`) ou pelo agregado `"conversa"`, nunca só pelo tipo do agregado (achado A3 do #69; o composto de `tests/apoio.py` é o modelo). |

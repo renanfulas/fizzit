@@ -224,6 +224,25 @@ def test_atendente_assume_e_o_bot_se_cala_ate_a_conversa_voltar(cenario: Fabrica
     assert len(c.a.enviadas) == 2
 
 
+def test_resposta_atrasada_do_celular_cala_o_bot_mas_a_equipe_e_avisada(cenario: Fabrica) -> None:
+    """O Chatwoot registra a mensagem do celular depois da pergunta do cliente e dá a espera por
+    encerrada; o atendente não viu a pergunta."""
+    c = cenario()
+    c.volta(CONTA_A)
+    c.a.cliente_escreve(texto="E o prazo?")
+    c.a.celular_registra_atrasada(ha=timedelta(seconds=90))
+    assert not c.a.chatwoot.conversas[1]["waiting_since"]
+
+    c.volta(CONTA_A)
+    assert c.motivos() == []
+    for _ in range(4):
+        c.relogio.avancar(timedelta(minutes=2))
+        c.volta(CONTA_A)
+
+    assert c.a.enviadas == []
+    assert c.motivos() == [("entrada", "espera_vencida")]
+
+
 def test_varredura_parada_alerta_fora_do_whatsapp(cenario: Fabrica) -> None:
     from connectors.chatwoot.tests.simulado import com_status
 

@@ -170,6 +170,16 @@ def garantir_conversa(tx: Connection, conta: str, canal_id: str, conversa: str) 
     return uuid.UUID(str(valor))
 
 
+def travar_conversa(tx: Connection, conta: str, canal_id: str, conversa: str) -> uuid.UUID:
+    """Como `garantir_conversa`, com a linha travada até o fim da transação."""
+    ident = garantir_conversa(tx, conta, canal_id, conversa)
+    tx.execute(
+        text("SELECT 1 FROM core.entrada_leitura WHERE tenant_id = :t AND id = :i FOR UPDATE"),
+        {"t": conta, "i": ident},
+    )
+    return ident
+
+
 def anotar_vista(tx: Connection, conta: str, ident: uuid.UUID, vista: bytes) -> None:
     """Grava a última mensagem vista, já cifrada para esta linha. A conversa que espera releitura
     mantém a do turno, que é até onde a releitura volta."""
@@ -183,19 +193,54 @@ def anotar_vista(tx: Connection, conta: str, ident: uuid.UUID, vista: bytes) -> 
 
 
 def anotar_sinal(
-    tx: Connection, conta: str, ident: uuid.UUID, sinal: bytes, *, anterior: bytes | None
+    tx: Connection,
+    conta: str,
+    ident: uuid.UUID,
+    sinal: bytes,
+    *,
+    anterior: bytes | None,
+    nao_vista_desde: datetime | None,
+    humano_ate: datetime | None,
 ) -> bool:
     """Grava o último sinal do atendente, já cifrado para esta linha; `False` se outra leitura
-    trocou o `anterior`. Cada cifrado é único, então a comparação dos bytes basta."""
+    trocou o `anterior`. Cada cifrado é único, então a comparação dos bytes basta.
+
+    `nao_vista_desde` é a espera que o provedor não mostra (`dominio.leitura.nao_vista_desde`). A
+    que já estava anotada só continua se é de depois de tudo o que o humano escreveu
+    (`humano_ate`); sem ele, no encerramento, ela acaba."""
     resultado: Any = tx.execute(
         text(
-            "UPDATE core.entrada_leitura SET sinal_do_atendente_cifrado = :s "
+            "UPDATE core.entrada_leitura SET sinal_do_atendente_cifrado = :s, "
+            "nao_vista_desde = LEAST(CAST(:n AS timestamptz), CASE WHEN nao_vista_desde > "
+            "CAST(:h AS timestamptz) THEN nao_vista_desde END) "
             "WHERE tenant_id = :t AND id = :i "
             "AND sinal_do_atendente_cifrado IS NOT DISTINCT FROM CAST(:a AS bytea)"
         ),
-        {"t": conta, "i": ident, "s": sinal, "a": anterior},
+        {
+            "t": conta,
+            "i": ident,
+            "s": sinal,
+            "a": anterior,
+            "n": nao_vista_desde,
+            "h": humano_ate,
+        },
     )
     return bool(resultado.rowcount)
+
+
+def vencer_nao_vistas(
+    tx: Connection, conta: str, canal_id: str, antes_de: datetime
+) -> list[uuid.UUID]:
+    """As conversas do canal com mensagem de cliente que o atendente não viu, escrita antes de
+    `antes_de`. Cada uma sai uma vez."""
+    linhas = tx.execute(
+        text(
+            "UPDATE core.entrada_leitura SET nao_vista_desde = NULL "
+            "WHERE tenant_id = :t AND canal_id = :c AND nao_vista_desde < :a RETURNING id"
+        ),
+        {"t": conta, "c": canal_id, "a": antes_de},
+    ).scalars()
+    return sorted(uuid.UUID(str(i)) for i in linhas)
 
 
 def deixar_em_dia(tx: Connection, conta: str, canal_id: str, conversa: str) -> None:
@@ -355,8 +400,8 @@ def cifrar_sinal(chave: ChaveDaConta, ident: uuid.UUID, marca: str) -> bytes:
 
 
 def abrir_sinal(chave: ChaveDaConta, linha: RowMapping | None) -> str | None:
-    """A marca do último sinal aplicado; `None` se não há ou se o cifrado não abre (o sinal então
-    vale de novo, e repetir a tomada ou a devolução já feita não muda nada)."""
+    """A marca do último sinal aplicado; `None` se não há ou se o cifrado não abre. O sinal então
+    vale de novo, uma vez: uma troca de controle feita por código depois dele seria desfeita."""
     return _abrir(chave, linha, "sinal_do_atendente_cifrado", b"sinal_do_atendente")
 
 

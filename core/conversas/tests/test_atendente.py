@@ -113,6 +113,28 @@ def test_resposta_na_outbox_cai_quando_o_atendente_assume(loja: Loja) -> None:
     assert loja.canal.enviadas == []
 
 
+@pytest.mark.parametrize("confere", [True, False])
+@pytest.mark.parametrize("respondeu", [True, False], ids=["respondeu antes", "so encerrou"])
+def test_resposta_na_outbox_cai_quando_a_pessoa_encerra(
+    banco: Engine, confere: bool, respondeu: bool
+) -> None:
+    """O encerramento fecha o que veio antes dele, mesmo com o bot no controle o tempo todo."""
+    loja = Loja(banco, chaves_ficticias(), Relogio(), confere=confere)
+    loja.canal.escrever("Oi")
+    loja.ler()
+    assert loja.responder()
+    if respondeu:
+        loja.canal.escrever("Já resolvi", HUMANO)
+    loja.canal.encerrar()
+    loja.ler()
+    _atender(loja)
+    assert loja.canal.tentados == []
+
+    loja.canal.escrever("Quero outra coisa")
+    _atender(loja)
+    assert loja.canal.enviadas == ["R: Quero outra coisa"]
+
+
 def test_atendente_escreve_entre_a_leitura_e_o_envio(loja: Loja) -> None:
     """A conferência recusa, a releitura vê o atendente, e a conversa fica com ele."""
     loja.canal.escrever("Oi")

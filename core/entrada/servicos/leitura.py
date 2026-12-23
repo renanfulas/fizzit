@@ -66,6 +66,7 @@ from core.entrada.dominio.leitura import (
     LeituraFeita,
     LimitesDaLeitura,
     Listagem,
+    MensagemDoCliente,
     PlanoDeLeitura,
     ResultadoDaLeitura,
     Varredura,
@@ -73,7 +74,9 @@ from core.entrada.dominio.leitura import (
     corpo_canonico,
     do_cliente,
     espera_que_conta,
+    mostra_quem_atende,
     namespace_da_leitura,
+    nao_vista_desde,
     sinal_do_atendente,
 )
 from core.entrada.dominio.mensagem import RefConversa
@@ -114,15 +117,15 @@ class _LeituraVelha(Exception):
 
 class ControleDaConversa(Protocol):
     """Quem atende a conversa. A entrada só avisa; quem guarda o controle é `core.envio`, ligado por
-    `core.conversas.api.ControlePeloCanal`. Roda na transação da gravação e nunca a confirma.
-    Repetir o que já vale não muda nada."""
+    `core.conversas.api.ControlePeloCanal`. Roda na transação da gravação e nunca a confirma."""
 
     def assumir(self, tx: Connection, conversa: RefConversa) -> None:
         """Um humano escreveu na conversa: o bot se cala nela."""
         ...
 
     def devolver_ao_bot(self, tx: Connection, conversa: RefConversa) -> None:
-        """Um humano encerrou o atendimento."""
+        """Um humano encerrou o atendimento: a conversa é do bot, e a resposta escrita antes disso
+        que ainda não saiu não sai mais, mesmo que a conversa já fosse dele."""
         ...
 
 
@@ -317,6 +320,8 @@ class LeituraDoCanal:
         mensagens: list[MensagemLida] = []
         encerramentos: list[Encerramento] = []
         cursor: str | None = None
+        chegou = False
+        sabe_quem_atende = alvo.ate is not None  # a leitura anterior já olhou o que veio antes
 
         def lida(desfecho: Desfecho) -> LeituraDaConversa:
             return LeituraDaConversa(conversa, desfecho, tuple(mensagens), tuple(encerramentos))
@@ -340,7 +345,11 @@ class LeituraDoCanal:
             )
             mensagens.extend(pagina.itens)
             cursor = pagina.proxima
-            if cursor is None or alcancou(pagina.itens, alvo, partida):
+            chegou = chegou or alcancou(pagina.itens, alvo, partida)
+            sabe_quem_atende = sabe_quem_atende or mostra_quem_atende(
+                pagina.itens, pagina.encerramentos
+            )
+            if cursor is None or (chegou and sabe_quem_atende):
                 return lida(Desfecho.LIDA)
         return lida(Desfecho.TRUNCADA)
 
@@ -406,13 +415,13 @@ class LeituraDoCanal:
     ) -> int:
         conta, canal_id, conversa = chave.conta, plano.canal.id, leitura.conversa.id
         namespace = namespace_da_leitura(canal_id)
-        # O controle antes da fila: a trava dele é a última que o turno pega, e aqui nada espera por
-        # outra linha que o turno segure.
-        self._seguir_atendente(tx, chave, plano, leitura)
-        mensagens = [
-            (m, indices(chave, namespace, m.lida.id, self._versoes))
-            for m in do_cliente(leitura.mensagens, plano.partida, leitura.encerramentos)
-        ]
+        lidas = do_cliente(leitura.mensagens, plano.partida, leitura.encerramentos)
+        # As travas têm uma ordem só: conversa do core e controle, linha da leitura, eventos. Assim
+        # duas gravações da mesma conversa esperam uma pela outra em vez de se travarem, e nenhuma
+        # espera por linha que o turno segure enquanto ele espera a linha da leitura.
+        self._seguir_atendente(tx, chave, plano, leitura, lidas)
+        ident = repositorio.travar_conversa(tx, conta, canal_id, conversa)
+        mensagens = [(m, indices(chave, namespace, m.lida.id, self._versoes)) for m in lidas]
         gravados = eventos.resumos_por_indice(
             tx, conta, namespace, [indice for _, ids in mensagens for indice in ids.vivos]
         )
@@ -423,15 +432,15 @@ class LeituraDoCanal:
             resumo = resumo_do_corpo(chave, corpo_canonico(conversa, lida))
             anterior = next((gravados[i] for i in ids.vivos if i in gravados), None)
             if anterior is None:
-                ident = novo_id()
+                evento = novo_id()
                 # Confere de novo sob trava: o aviso e a varredura podem gravar ao mesmo tempo.
                 anterior = eventos.registrar_evento(
                     tx,
                     conta,
-                    ident,
+                    evento,
                     namespace,
                     canal_id,
-                    cifrar_id(chave, lida.id, tabela=_TABELA_DO_EVENTO, linha=ident),
+                    cifrar_id(chave, lida.id, tabela=_TABELA_DO_EVENTO, linha=evento),
                     ids,
                     resumo,
                     lida.escrita_em,
@@ -476,7 +485,6 @@ class LeituraDoCanal:
             # A última vista não pode avançar com uma respondida ainda na fila: o bot falaria por
             # cima do humano. Desfaz só esta conversa, que é lida de novo.
             raise _FilaEmUso("outra transação está com um envelope já respondido")
-        ident = repositorio.garantir_conversa(tx, conta, canal_id, conversa)
         self._cumprir_releitura(tx, plano, conversa)
         if leitura.mensagens:
             vista = repositorio.cifrar_vista(chave, ident, leitura.mensagens[0].id)
@@ -495,9 +503,12 @@ class LeituraDoCanal:
         chave: ChaveDaConta,
         plano: PlanoDeLeitura,
         leitura: LeituraDaConversa,
+        lidas: Sequence[MensagemDoCliente],
     ) -> None:
         """Aplica o último sinal do atendente, uma vez: a releitura do mesmo registro não desfaz uma
-        troca de controle feita depois dele por outro caminho."""
+        troca de controle feita depois dele por outro caminho. Junto, anota a mensagem de cliente
+        que ele não viu: ela sai da fila sem resposta do bot, e o provedor já não a mostra como
+        espera."""
         canal, conversa = plano.canal, leitura.conversa.id
         alvo = next((a for a in plano.alvos if a.conversa.id == conversa), None)
         sinal = sinal_do_atendente(leitura)
@@ -509,9 +520,15 @@ class LeituraDoCanal:
         else:
             self._controle.assumir(tx, ref)
         ident = repositorio.garantir_conversa(tx, chave.conta, canal.id, conversa)
-        cifrado = repositorio.cifrar_sinal(chave, ident, sinal.marca)
+        humanas = [m.escrita_em for m in leitura.mensagens if m.autor is AutorDaMensagem.HUMANO]
         if not repositorio.anotar_sinal(
-            tx, chave.conta, ident, cifrado, anterior=alvo.sinal_cifrado
+            tx,
+            chave.conta,
+            ident,
+            repositorio.cifrar_sinal(chave, ident, sinal.marca),
+            anterior=alvo.sinal_cifrado,
+            nao_vista_desde=None if sinal.encerrou else nao_vista_desde(leitura, lidas),
+            humano_ate=None if sinal.encerrou else max(humanas, default=None),
         ):
             # Não dá para saber qual das duas leituras é a mais nova. Desfaz só esta conversa, que é
             # lida de novo.
@@ -553,6 +570,8 @@ class LeituraDoCanal:
             ident = repositorio.garantir_conversa(tx, conta, varredura.canal.id, conversa)
             if repositorio.anotar_espera(tx, conta, ident, desde):
                 _alertar(tx, MotivoDoAlertaDuravel.ESPERA_VENCIDA, ident)
+        for ident in repositorio.vencer_nao_vistas(tx, conta, varredura.canal.id, limite):
+            _alertar(tx, MotivoDoAlertaDuravel.ESPERA_VENCIDA, ident)
 
     # -- vigiar: tarefa própria ---------------------------------------------------------------
 
@@ -607,7 +626,8 @@ def devolver_para_releitura(
     if conversa.canal.tenant_id != conta or not ids:
         return 0
     canal_id = conversa.canal.id
-    # A fila antes da linha da leitura, como em `gravar`: as duas transações não se travam.
+    # A fila antes da linha da leitura. `gravar` faz o contrário, mas nunca espera pela fila
+    # (`dispensar` pula o que está travado): as duas transações não se travam.
     voltaram = fila.devolver_consumidos(tx, conta, canal_id, conversa.conversa, ids)
     ident = repositorio.garantir_conversa(tx, conta, canal_id, conversa.conversa)
     repositorio.exigir_releitura(tx, conta, ident)

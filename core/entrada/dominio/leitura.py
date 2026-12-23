@@ -152,7 +152,8 @@ class PlanoDeLeitura:
 class Desfecho(StrEnum):
     """Como terminou a leitura de uma conversa.
 
-    - `lida`: contínua da mais nova até a última já tratada, ou até onde a conta é atendida.
+    - `lida`: contínua da mais nova até a última já tratada, ou até onde a conta é atendida. A
+      conversa nunca lida segue até achar quem a atende ou até o começo (`mostra_quem_atende`).
     - `truncada`: passou de `paginas_por_conversa` sem chegar lá. O que veio vale, com alerta.
     - `falhou`: nada dela vale; fica devida. Nada se grava de uma leitura com buraco: o envio seria
       recusado de qualquer jeito, porque a última vista não teria avançado.
@@ -251,6 +252,14 @@ def alcancou(pagina: Sequence[MensagemLida], alvo: Alvo, partida: datetime) -> b
     return any(m.escrita_em < partida for m in pagina if m.autor is not AutorDaMensagem.HUMANO)
 
 
+def mostra_quem_atende(
+    mensagens: Sequence[MensagemLida], encerramentos: Sequence[Encerramento]
+) -> bool:
+    """A página tem um sinal do atendente. A conversa nunca lida é percorrida até ele: o atendente
+    do histórico, atrás da primeira página, também cala o bot (ADR-115)."""
+    return bool(encerramentos) or any(m.autor is AutorDaMensagem.HUMANO for m in mensagens)
+
+
 @dataclass(frozen=True, repr=False)
 class MensagemDoCliente:
     """Mensagem de cliente a gravar. `respondida`: depois dela um humano respondeu ou encerrou o
@@ -303,6 +312,26 @@ def do_cliente(
     return saida
 
 
+def nao_vista_desde(
+    leitura: LeituraDaConversa, lidas: Sequence[MensagemDoCliente]
+) -> datetime | None:
+    """Desde quando espera a mensagem de cliente que o último humano não viu, embora ele tenha sido
+    registrado depois dela; `None` se não há.
+
+    É a resposta do celular registrada atrasada. O provedor dá a espera por encerrada, então a lista
+    dele não alerta. `lidas` é o que `do_cliente` devolve para a mesma leitura."""
+    humana = next(
+        (n for n, m in enumerate(leitura.mensagens) if m.autor is AutorDaMensagem.HUMANO), None
+    )
+    if humana is None:
+        return None
+    atras = {m.id for m in leitura.mensagens[humana:]}
+    return min(
+        (m.lida.escrita_em for m in lidas if not m.respondida and m.lida.id in atras),
+        default=None,
+    )
+
+
 @dataclass(frozen=True, repr=False)
 class SinalDoAtendente:
     """O registro mais novo que diz quem atende a conversa (ADR-115): um humano escreveu, e ela é
@@ -322,7 +351,8 @@ def sinal_do_atendente(leitura: LeituraDaConversa) -> SinalDoAtendente | None:
     """O último sinal do trecho lido, na ordem do provedor; `None` se não há nenhum.
 
     A mensagem do humano conta mesmo que tenha sido escrita antes do ponto de partida: na dúvida, o
-    bot não fala por cima de quem já atendia."""
+    bot não fala por cima de quem já atendia. Pela mesma razão, a leitura truncada que não achou
+    sinal deixa a conversa com o humano: ele pode estar no trecho não lido."""
     humana = next(
         (
             (posicao, m)
@@ -336,6 +366,9 @@ def sinal_do_atendente(leitura: LeituraDaConversa) -> SinalDoAtendente | None:
         return SinalDoAtendente(encerrou=True, marca=f"encerramento:{encerramento.id}")
     if humana is not None:
         return SinalDoAtendente(encerrou=False, marca=f"mensagem:{humana[1].id}")
+    if leitura.desfecho is Desfecho.TRUNCADA:
+        mais_nova = leitura.mensagens[0].id if leitura.mensagens else ""
+        return SinalDoAtendente(encerrou=False, marca=f"truncada:{mais_nova}")
     return None
 
 

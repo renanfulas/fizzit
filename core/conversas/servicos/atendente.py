@@ -28,7 +28,7 @@ class ControlePeloCanal:
         envio.assumir(tx, _conversa_do_core(tx, conversa))
 
     def devolver_ao_bot(self, tx: Connection, conversa: RefConversa) -> None:
-        envio.devolver_ao_bot(tx, _conversa_do_core(tx, conversa))
+        envio.encerrar_atendimento(tx, _conversa_do_core(tx, conversa))
 
 
 def _conversa_do_core(tx: Connection, conversa: RefConversa) -> uuid.UUID:

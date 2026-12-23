@@ -6,13 +6,18 @@ transação da troca, a leitura velha e a fila.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import contextlib
+import threading
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from typing import Any
 
 import pytest
 from sqlalchemy import Engine, text
 
+from core.entrada.infra import leitura as estado
+from core.entrada.infra import repositorio as eventos
 from core.entrada.tests.apoio_ingress import CANAL_A, INICIO, A, Relogio, pendentes
 from core.entrada.tests.apoio_leitura import (
     CONVERSA,
@@ -202,6 +207,135 @@ def test_cliente_que_espera_o_atendente_alem_do_prazo_alerta(cena: Cena) -> None
     cena.varrer()
     cena.varrer()
     assert alertas(cena.engine) == ["espera_vencida"]
+
+
+def _celular_atrasado(cena: Cena) -> None:
+    """O atendente escreve pelo celular, o cliente pergunta, e só então o provedor registra a do
+    atendente: para o provedor, ninguém mais espera."""
+    cena.passar()
+    cena.escrever("m-1")
+    cena.escrever("m-2", HUMANO, ha=3 * MINUTO)
+
+
+def test_pergunta_que_a_resposta_atrasada_do_celular_nao_viu_alerta_uma_vez(cena: Cena) -> None:
+    _celular_atrasado(cena)
+    cena.varrer()
+    assert cena.quem() == ["humano"]
+    assert alertas(cena.engine) == []  # o atendente ainda pode responder
+    cena.relogio.avancar(5 * MINUTO)
+    for _ in range(3):
+        cena.varrer()
+        cena.passar()
+    assert alertas(cena.engine) == ["espera_vencida"]
+
+
+def test_pergunta_respondida_nao_gera_alerta(cena: Cena) -> None:
+    cena.escrever("m-1")
+    cena.escrever("m-2", HUMANO)
+    cena.varrer()
+    cena.relogio.avancar(10 * MINUTO)
+    cena.varrer()
+    assert alertas(cena.engine) == []
+
+
+def test_atendente_que_responde_a_pergunta_a_tempo_nao_gera_alerta(cena: Cena) -> None:
+    _celular_atrasado(cena)
+    cena.varrer()
+    cena.escrever("m-3", HUMANO)
+    cena.avisar()
+    cena.relogio.avancar(10 * MINUTO)
+    cena.varrer()
+    assert alertas(cena.engine) == []
+
+
+def test_segunda_resposta_atrasada_nao_apaga_a_espera(cena: Cena) -> None:
+    _celular_atrasado(cena)
+    cena.varrer()
+    cena.escrever("m-3", HUMANO, ha=6 * MINUTO)  # também é de antes da pergunta
+    cena.avisar()
+    cena.relogio.avancar(5 * MINUTO)
+    cena.varrer()
+    assert alertas(cena.engine) == ["espera_vencida"]
+
+
+def test_encerrar_a_conversa_encerra_a_espera_da_pergunta_nao_vista(cena: Cena) -> None:
+    _celular_atrasado(cena)
+    cena.varrer()
+    cena.encerrar()
+    cena.avisar()
+    cena.relogio.avancar(10 * MINUTO)
+    cena.varrer()
+    assert cena.quem() == ["humano", "bot"]
+    assert alertas(cena.engine) == []
+
+
+def test_pergunta_nao_vista_do_historico_nao_alerta(cena: Cena) -> None:
+    cena.escrever("m-1", ha=timedelta(days=1))
+    cena.escrever("m-2", HUMANO, ha=timedelta(days=2))
+    cena.varrer()
+    cena.relogio.avancar(10 * MINUTO)
+    cena.varrer()
+    assert alertas(cena.engine) == []
+
+
+def test_leitura_truncada_sem_ver_quem_atende_cala_o_bot_com_alerta(cena: Cena) -> None:
+    cena.escrever("m-0")
+    cena.avisar()
+    cena.leitura = montar_leitura(
+        cena.chaves, cena.relogio, controle=cena.controle, paginas_por_conversa=1
+    )
+    cena.escrever("h-1", HUMANO)
+    for n in range(cena.provedor.leitor.por_pagina):
+        cena.escrever(f"n-{n}")
+    cena.avisar()
+    assert cena.quem() == ["humano"]
+    assert alertas(cena.engine) == ["leitura_falhou"]
+    # Lida de novo, já sem o corte: a mesma dúvida não vale outra vez.
+    cena.avisar()
+    assert cena.quem() == ["humano"]
+    cena.encerrar()
+    cena.escrever("m-9")
+    cena.avisar()
+    assert cena.quem() == ["humano", "bot"]
+
+
+def test_duas_gravacoes_da_mesma_conversa_nao_se_travam(
+    cena: Cena, novo_engine: Callable[[], Engine], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A velha, sem sinal novo, e a nova, com o atendente: as duas pegam as mesmas linhas, na mesma
+    ordem. Antes, cada uma segurava a que a outra pedia, e o banco desfazia uma delas."""
+    cena.escrever("m-0")
+    cena.avisar()
+    cena.escrever("m-1")
+    velha = ler_aviso(cena.engine, cena.leitura, cena.provedor)
+    cena.escrever("m-2", HUMANO)
+    nova = ler_aviso(cena.engine, cena.leitura, cena.provedor)
+    encontro = threading.Barrier(2)
+    registrar, anotar = eventos.registrar_evento, estado.anotar_sinal
+
+    def esperar_a_outra() -> None:
+        with contextlib.suppress(threading.BrokenBarrierError):
+            encontro.wait(1)  # com a ordem certa a outra nem chega aqui
+
+    def registrar_devagar(*args: Any, **campos: Any) -> Any:
+        saida = registrar(*args, **campos)
+        esperar_a_outra()
+        return saida
+
+    def anotar_devagar(*args: Any, **campos: Any) -> Any:
+        saida = anotar(*args, **campos)
+        esperar_a_outra()
+        return saida
+
+    monkeypatch.setattr(eventos, "registrar_evento", registrar_devagar)
+    monkeypatch.setattr(estado, "anotar_sinal", anotar_devagar)
+    with ThreadPoolExecutor(2) as pool:
+        feitas = [
+            pool.submit(gravar, engine, cena.leitura, feita)
+            for engine, feita in ((cena.engine, velha), (novo_engine(), nova))
+        ]
+        assert [f.result(timeout=30).completa for f in feitas] == [True, True]
+    assert cena.quem() == ["humano"]
 
 
 def test_mensagem_no_instante_do_encerramento_alerta_se_ninguem_responder(cena: Cena) -> None:
