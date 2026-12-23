@@ -145,18 +145,6 @@ tarefas:
       - "PR #168 integrado em 0f6f911 (2026-12-22): o kit passa os ganchos de falha de leitura e de tempo esgotado e exercita o reenvio depois de nao_efetivado; contrato publicado pelo PR #153 (3576261)"
       - "connectors/_testing/tests/test_channel_contract.py: test_casos_de_reconciliacao_exercitam_reenvio_seguro e test_casos_de_reconciliacao_reprovam_transporte_que_bloqueia_reenvio"
       - "CI do PR #168 no head a2bb986 passou. Tornar os ganchos obrigatórios no contrato fica na issue #121"
-  X0.4:
-    estado: concluida
-    equipe: codex
-    evidencias:
-      - "PR #146 integrado em 8d4d9e1: ChannelTransport v1 sobre o Chatwoot, com a reconciliação pela conversa do envio (ADR-108); aprovação do revisor-seguranca presa ao commit b32e855"
-      - "os 12 testes de aceite nomeados no cartão passam na main em 5e0413d, sem rede; os ensaios com WhatsApp de teste seguem na issue #141 e na X0.6 (P0.2)"
-  X0.4a:
-    estado: concluida
-    equipe: codex
-    evidencias:
-      - "PR #198 integrado em 970723b: o marcador saiu do source_id, que impedia a entrega ao WhatsApp, e foi para content_attributes (#194); test_entrega.py simula a regra de entrega do Chatwoot"
-      - "revisão cruzada e do revisor-seguranca, aprovação presa ao commit 2f951dd; a entrega num WhatsApp de verdade ainda não foi confirmada (#141, P0.2)"
   X0.5:
     estado: concluida
     equipe: codex
