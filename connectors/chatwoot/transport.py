@@ -9,7 +9,7 @@ import math
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, NamedTuple
@@ -17,6 +17,7 @@ from typing import Any, NamedTuple
 from contracts.canal import (
     CODIGO_CONVERSA_DE_OUTRO_CONTATO,
     CODIGO_CONVERSA_INEXISTENTE,
+    CODIGO_CONVERSA_MUDOU,
     CanalDivergente,
     ChannelTransport,
     ChaveDeIdempotenciaReutilizada,
@@ -32,13 +33,15 @@ from contracts.canal import (
     ResultadoDesconhecido,
     Texto,
 )
+from contracts.leitura import AutorDaMensagem, FalhaDeLeitura
 from contracts.reconciliacao import (
     ConsultaDeReconciliacao,
     ReconciliadorDeEnvio,
     ResultadoDaReconciliacao,
 )
 
-from .client import CAMPO_DO_MARCADOR, ChatwootClient, ErroChatwoot
+from .client import CAMPO_DO_MARCADOR, ChatwootClient, ErroChatwoot, Prazo, id_legivel
+from .mensagens import ler_pagina, sem_cadeia
 
 MENSAGEM_DE_SAIDA = 1
 """``message_type`` de ``outgoing``, como a leitura do Chatwoot o devolve."""
@@ -46,16 +49,8 @@ MENSAGEM_DE_SAIDA = 1
 MAX_RECIBOS = 10_000
 """Recibos lembrados por processo. Esquecer é seguro: a idempotência durável é da outbox."""
 
-
-class _Prazo:
-    """Limite único, repartido entre as esperas e as chamadas de uma operação."""
-
-    def __init__(self, segundos: float, cronometro: Callable[[], float]) -> None:
-        self._cronometro = cronometro
-        self._fim = cronometro() + segundos
-
-    def resta(self) -> float:
-        return max(0.0, self._fim - self._cronometro())
+MAX_PAGINAS_DA_CONFERENCIA = 5
+"""Páginas lidas à procura da última vista. Mais que isso só de bot e automática não é conversa."""
 
 
 @dataclass(slots=True)
@@ -84,20 +79,13 @@ _NADA_SAIU = (
 )
 
 
-def _id_legivel(valor: object) -> str | None:
-    """Id que o Chatwoot devolveu, ou ``None`` se veio nulo, vazio ou de outro tipo."""
-    if isinstance(valor, bool) or not isinstance(valor, (int, str)):
-        return None
-    return str(valor) or None
-
-
 class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
     """Transporte por inbox, sempre fixado à conversa gravada no Envio.
 
-    ``tempo_limite_do_envio`` vale para ``enviar`` inteiro. Esperar a vez e conferir a conversa
-    usam no máximo metade dele, para o POST sempre ter a outra metade: POST sem tempo vira
-    resultado desconhecido, que custa uma reconciliação. ``tempo_limite_da_leitura`` vale para
-    ``reconciliar`` inteiro.
+    ``tempo_limite_do_envio`` vale para ``enviar`` inteiro. Esperar a vez, conferir a conversa e
+    ver se ela mudou usam no máximo metade dele, para o POST sempre ter a outra metade: POST sem
+    tempo vira resultado desconhecido, que custa uma reconciliação. ``tempo_limite_da_leitura``
+    vale para ``reconciliar`` inteiro.
     """
 
     def __init__(
@@ -126,6 +114,7 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
                         "tipos_de_midia": frozenset(),
                         "templates": False,
                         "status_informados": frozenset(),
+                        "confere_antes_de_enviar": True,
                     }
                 )
             }
@@ -152,7 +141,7 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         self,
         locks: dict[str, _Vez],
         ident: str,
-        prazo: _Prazo,
+        prazo: Prazo,
         ao_vencer: ErroDeCanal,
     ) -> Iterator[_Vez]:
         """Uma chamada por vez para ``ident``; sem a vez dentro do prazo, levanta ``ao_vencer``."""
@@ -182,9 +171,11 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
     def _conteudo(envio: Envio) -> str:
         if not isinstance(envio.conteudo, Texto):
             raise ConteudoNaoSuportado("conteudo-nao-suportado")
+        if not envio.conteudo.corpo.strip():  # o Chatwoot responderia 200 e nada chegaria
+            raise ConteudoNaoSuportado("texto-em-branco")
         return envio.conteudo.corpo
 
-    def _conferir_conversa(self, envio: Envio, prazo: _Prazo) -> ConversaNoCanal:
+    def _conferir_conversa(self, envio: Envio, prazo: Prazo) -> ConversaNoCanal:
         """A conversa do envio, conferida no Chatwoot; toda recusa daqui é antes de algo sair."""
         conversa = envio.conversa
         if conversa is None:
@@ -199,8 +190,8 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         meta = raw_meta if isinstance(raw_meta, dict) else {}
         raw_sender = meta.get("sender")
         sender = raw_sender if isinstance(raw_sender, dict) else {}
-        contact_id = _id_legivel(sender.get("id"))
-        inbox_id = _id_legivel(data.get("inbox_id"))
+        contact_id = id_legivel(sender.get("id"))
+        inbox_id = id_legivel(data.get("inbox_id"))
         # Um id que veio e não bate já prova a conversa trocada, mesmo que falte o outro.
         if contact_id not in (None, envio.destinatario.id_no_canal) or inbox_id not in (
             None,
@@ -210,6 +201,40 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         if contact_id is None or inbox_id is None:
             raise RecusadoPeloProvedor("conferencia-indeterminada", definitivo=False)
         return conversa
+
+    def _conferir_ultima_vista(self, envio: Envio, conversa: str, prazo: Prazo) -> None:
+        """Recusa se cliente ou humano escreveu depois da última vista (ADR-110).
+
+        Lê sempre a página, sem o atalho da última mensagem que vem na consulta da conversa: a
+        ordem e o autor saem do mesmo código da leitura, e a conferência fica junto do POST.
+        """
+        vista = envio.ultima_vista
+        if vista is None:
+            return
+        mudou: bool | None = None
+        with suppress(FalhaDeLeitura):  # não saber não é "não mudou"
+            mudou = sem_cadeia(
+                lambda: self._mudou_depois_de(vista, conversa, prazo), definitivas=frozenset()
+            )
+        if mudou is None:
+            raise RecusadoPeloProvedor("conferencia-indisponivel", definitivo=False)
+        if mudou:
+            raise RecusadoPeloProvedor(CODIGO_CONVERSA_MUDOU, definitivo=True)
+
+    def _mudou_depois_de(self, vista: str, conversa: str, prazo: Prazo) -> bool | None:
+        """``None`` se não deu para saber. Sem a última vista na conversa, ela mudou."""
+        cursor: str | None = None
+        for _ in range(MAX_PAGINAS_DA_CONFERENCIA):
+            pagina = ler_pagina(self.client, conversa, self._inbox_id, cursor, prazo)
+            for mensagem in pagina.registros:
+                if str(mensagem.id) == vista:
+                    return False
+                if mensagem.autor in (AutorDaMensagem.CLIENTE, AutorDaMensagem.HUMANO):
+                    return True
+            if pagina.proxima is None:
+                return True
+            cursor = pagina.proxima
+        return None
 
     def _recibo_anterior(self, chave: str, impressao: str) -> Recibo | None:
         anterior = self._recibos.get(chave)
@@ -226,8 +251,8 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
                 del self._recibos[next(iter(self._recibos))]
 
     def enviar(self, envio: Envio) -> Recibo:
-        prazo = _Prazo(self._tempo_limite_do_envio, self._cronometro)
-        preparo = _Prazo(self._tempo_limite_do_envio / 2, self._cronometro)
+        prazo = Prazo(self._tempo_limite_do_envio, self._cronometro)
+        preparo = Prazo(self._tempo_limite_do_envio / 2, self._cronometro)
         # ``Envio`` só existe com a conversa no canal do destinatário.
         if envio.destinatario.canal != self._descricao.canal:
             raise CanalDivergente("destinatário de outro canal")
@@ -252,7 +277,7 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
                 raise
 
     def _enviar_uma_vez(
-        self, envio: Envio, chave: str, impressao: str, prazo: _Prazo, preparo: _Prazo
+        self, envio: Envio, chave: str, impressao: str, prazo: Prazo, preparo: Prazo
     ) -> Recibo:
         conteudo = self._conteudo(envio)
         self._descricao.capacidades.conferir_envio(envio, self._relogio())
@@ -260,6 +285,7 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         destinatario = envio.destinatario.id_no_canal
         with self._exclusivo(self._locks, destinatario, preparo, ocupado):
             conversa = self._conferir_conversa(envio, preparo)
+            self._conferir_ultima_vista(envio, conversa.id, preparo)
             if (resta := prazo.resta()) <= 0:
                 raise RecusadoPeloProvedor("prazo-esgotado", definitivo=False)
             try:
@@ -302,7 +328,7 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         if consulta.conversa.canal != self._descricao.canal:
             return ResultadoDaReconciliacao.indeterminado()
         marcador = self._marcador(str(consulta.chave_idempotencia))
-        prazo = _Prazo(self._tempo_limite_da_leitura, self._cronometro)
+        prazo = Prazo(self._tempo_limite_da_leitura, self._cronometro)
         try:
             if not self._conversa_na_inbox_configurada(consulta.conversa.id, prazo):
                 return ResultadoDaReconciliacao.indeterminado()
@@ -351,9 +377,9 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         except Exception:
             return ResultadoDaReconciliacao.indeterminado()
 
-    def _conversa_na_inbox_configurada(self, conversation_id: str, prazo: _Prazo) -> bool:
+    def _conversa_na_inbox_configurada(self, conversation_id: str, prazo: Prazo) -> bool:
         data = self.client.obter_conversa(conversation_id, prazo=prazo.resta())
-        return _id_legivel(data.get("inbox_id")) == self._inbox_id
+        return id_legivel(data.get("inbox_id")) == self._inbox_id
 
     @staticmethod
     def _parsear_pagina(page: dict[str, Any], cursor: int | None) -> tuple[_Lida, ...] | None:

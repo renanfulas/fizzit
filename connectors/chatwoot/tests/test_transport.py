@@ -18,6 +18,7 @@ from contracts.canal import (
     CODIGO_CONVERSA_DE_OUTRO_CONTATO,
     ChaveDeIdempotenciaReutilizada,
     ConteudoNaoSuportado,
+    DescricaoDoCanal,
     Envio,
     ForaDaJanela,
     RecusadoPeloProvedor,
@@ -28,6 +29,7 @@ from contracts.examples.reconciliacao import CONSULTA, CONSULTA_COM_CONVERSA
 from contracts.fakes.canal import INSTANTE_PADRAO
 from contracts.fakes.canal import casos_de_contrato as casos_canal
 from contracts.fakes.reconciliacao import casos_de_contrato as casos_reconciliacao
+from contracts.leitura import AutorDaMensagem
 from contracts.reconciliacao import (
     ConsultaDeReconciliacao,
     ResultadoDaReconciliacao,
@@ -35,7 +37,7 @@ from contracts.reconciliacao import (
 )
 
 
-def mensagem(message_id: Any, marcador: Any = None) -> dict[str, Any]:
+def mensagem(message_id: Any, marcador: Any = None, conversa: str = "4217") -> dict[str, Any]:
     """Mensagem como a leitura do Chatwoot a devolve, já entregue ao canal.
 
     O marcador fica em ``content_attributes``; o ``source_id`` é do provedor, com o id do canal.
@@ -43,6 +45,9 @@ def mensagem(message_id: Any, marcador: Any = None) -> dict[str, Any]:
     atributos = {} if marcador is None else {CAMPO_DO_MARCADOR: marcador}
     return {
         "id": message_id,
+        "inbox_id": "inbox-01",
+        "conversation_id": conversa,
+        "created_at": 1_800_000_000 + (message_id if isinstance(message_id, int) else 0),
         "source_id": "wamid.ficticio-0001",
         "content_attributes": atributos,
         "message_type": 1,
@@ -122,7 +127,8 @@ class ClientFake:
             raise error
         message_id = self.proximo_id if self.id_resposta is None else self.id_resposta
         self.proximo_id += 1
-        self.mensagens.setdefault(conversation_id, []).append(mensagem(message_id, marcador))
+        nova = mensagem(message_id, marcador, conversation_id)
+        self.mensagens.setdefault(conversation_id, []).append(nova)
         return {"id": message_id}
 
     def listar_mensagens(
@@ -142,7 +148,7 @@ class ClientFake:
         )
         if before is not None:
             messages = [message for message in messages if message["id"] < before]
-        return {"payload": messages[:20]}
+        return {"payload": messages[:20][::-1]}  # a mais antiga primeiro, como o Chatwoot
 
     def programar_falha_de_leitura(self) -> None:
         self.page_error = ErroChatwoot(503)
@@ -150,7 +156,8 @@ class ClientFake:
     def duplicar_mensagem(self, conversation_id: str, marcador: str) -> None:
         for message in self.mensagens.get(conversation_id, []):
             if message["content_attributes"].get(CAMPO_DO_MARCADOR) == marcador:
-                self.mensagens[conversation_id].append(mensagem(self.proximo_id, marcador))
+                copia = mensagem(self.proximo_id, marcador, conversation_id)
+                self.mensagens[conversation_id].append(copia)
                 self.proximo_id += 1
                 return
         raise AssertionError("mensagem do marcador de contrato não encontrada")
@@ -163,6 +170,19 @@ class ClientFake:
                     message["content_attributes"] = {"deleted": True}
                     return
         raise AssertionError("id de mensagem de contrato não encontrado")
+
+    def chegar_mensagem(self, conversation_id: str, autor: AutorDaMensagem) -> str:
+        """A de humano vem sem remetente nem marca, como a resposta dada pelo celular."""
+        nova = mensagem(self.proximo_id, None, conversation_id)
+        self.proximo_id += 1
+        if autor is AutorDaMensagem.CLIENTE:
+            nova["message_type"] = 0
+        elif autor is AutorDaMensagem.AUTOMATICA:
+            nova["message_type"] = 3
+        elif autor is AutorDaMensagem.BOT:
+            nova["content_attributes"] = {CAMPO_DO_MARCADOR: "fz-" + "a" * 43}
+        self.mensagens.setdefault(conversation_id, []).append(nova)
+        return str(nova["id"])
 
     def abrir_conversa(self) -> str:
         number = len(self.conversas) + 1
@@ -177,9 +197,7 @@ def transporte(
     client = ClientFake()
     channel = TransporteChatwoot(
         cast(ChatwootClient, client),
-        __import__(
-            "contracts.canal", fromlist=["DescricaoDoCanal"]
-        ).DescricaoDoCanal.model_validate(DESCRICAO),
+        DescricaoDoCanal.model_validate(DESCRICAO),
         inbox_id="inbox-01",
         chave_marcador=b"marcador-sintetico-" * 3,
         marcador_verificado=marker,
@@ -213,6 +231,15 @@ def casos_de_contrato_chatwoot() -> list[Any]:
         conversas_alheias=("conversa-alheia-0001", "conversa-ficticia-0003"),
         provocar_recusa_transitoria=lambda impl: setattr(
             cast(TransporteChatwoot, impl).client, "conversa_error", ErroChatwoot(503)
+        ),
+        chegar_mensagem=lambda impl, conversa, autor: cast(
+            ClientFake, cast(TransporteChatwoot, impl).client
+        ).chegar_mensagem(conversa, autor),
+        provocar_falha_ao_conferir=lambda impl: cast(
+            ClientFake, cast(TransporteChatwoot, impl).client
+        ).programar_falha_de_leitura(),
+        contar_enviadas=lambda impl: len(
+            cast(ClientFake, cast(TransporteChatwoot, impl).client).posts
         ),
     ) + casos_reconciliacao(
         conversa="conversa-ficticia-0001",
@@ -329,6 +356,21 @@ def test_capacidades_nao_verificadas_ficam_sem_suporte() -> None:
     assert capacidades.status_informados == frozenset()
 
 
+@pytest.mark.parametrize("declarada", [None, False, True])
+def test_conferencia_antes_do_envio_e_do_conector_e_nao_da_configuracao(
+    declarada: bool | None,
+) -> None:
+    descricao = DescricaoDoCanal.model_validate(DESCRICAO)
+    capacidades = descricao.capacidades.model_copy(update={"confere_antes_de_enviar": declarada})
+    connector = TransporteChatwoot(
+        cast(ChatwootClient, ClientFake()),
+        descricao.model_copy(update={"capacidades": capacidades}),
+        inbox_id="inbox-01",
+        chave_marcador=b"marcador-sintetico-" * 3,
+    )
+    assert connector.descrever().capacidades.confere_antes_de_enviar is True
+
+
 @pytest.mark.parametrize(
     "conteudo",
     [
@@ -342,8 +384,9 @@ def test_capacidades_nao_verificadas_ficam_sem_suporte() -> None:
             },
         },
         {"tipo": "template", "nome": "aviso", "idioma": "pt_BR"},
+        {"tipo": "texto", "corpo": " \n\t"},
     ],
-    ids=["escolha", "midia", "template"],
+    ids=["escolha", "midia", "template", "texto-em-branco"],
 )
 def test_conteudo_fora_das_capacidades_usa_erro_do_contrato(conteudo: dict[str, Any]) -> None:
     connector, client = transporte()
