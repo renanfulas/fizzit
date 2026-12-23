@@ -55,9 +55,12 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 outbox, com aviso, varredura, turno, envio e alertas, e responde um texto fixo montado pelo
 servidor, ou o aviso de cartão (ADR-103). Roda só em ambiente de desenvolvimento ([`../bootstrap/README.md`](../bootstrap/README.md)).
 
-**O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; a tomada da
-conversa pelo atendente (responder pelo Chatwoot ainda não cala o bot) e o status de entrega do
-WhatsApp chegando ao core (#204). Sem as duas últimas, nenhum cliente real é ligado. As ondas 1 e 2
+**Atendente humano (C0.24, ADR-115):** quem responde pelo Chatwoot assume a conversa, e o bot se cala
+nela até uma pessoa encerrar o atendimento.
+
+**O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; o conector
+informar que a conversa foi resolvida (X0.9), sem o que ela não volta sozinha ao bot; e o status de
+entrega do WhatsApp chegando ao core (#204). Sem as duas últimas, nenhum cliente real é ligado. As ondas 1 e 2
 estão fechadas (R3 concluída em 2026-12-15, depois da correção do scanner no #74 e da revalidação
 Codex da X0.3b); o próximo passo são os evals de integridade (E3).
 A entrada do Chatwoot é por aviso e leitura (ADR-110), na ordem de
@@ -102,7 +105,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 43 | `AGENTS.md` |
-| `core/` | claude | 150 | `AGENTS.md` |
+| `core/` | claude | 154 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 24 | — |
 | `cli/` | claude | 1 | — |
@@ -164,6 +167,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612221300_claude_entrada_releitura.sql`
 - `migrations/core/202612221310_claude_conversas_refeitas.sql`
 - `migrations/core/202612221320_claude_efeitos_agregado_em_aberto.sql`
+- `migrations/core/202612232200_claude_entrada_atendente.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões

@@ -149,6 +149,7 @@ Tudo opcional e compatível com o v1; o nome final é do `arquiteto-contratos`:
 6. **Humano esvazia a fila.** A leitura tira dela o que ele já respondeu, e o turno em andamento
    encontra a mensagem fora da fila ao concluir: é rotina, não erro. Leia `ultima_vista` antes da
    fila; ao contrário, a resposta do humano contaria como vista.
+   Ele também assume a conversa até encerrar o atendimento (C0.24; ADR-115).
 7. **Releia antes de refazer.** A mensagem devolvida à fila pode já ter resposta de humano, vista por
    uma leitura anterior. A releitura volta até a última mensagem que o turno viu, não até a última
    leitura.

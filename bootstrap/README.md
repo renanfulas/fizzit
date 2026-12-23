@@ -24,18 +24,17 @@ modelo. Turno em que o cliente mandou número de cartão recebe, no lugar dela, 
 e apagar (`core.conversas.api.aviso_de_cartao`, ADR-103). Envio sem resposta do provedor vira resultado desconhecido e só é lido, nunca reenviado
 sozinho; sem o marcador verificado na instalação, ele escala para uma pessoa em dez minutos.
 
-### Atendente humano: o que segura e o que não segura
+### Atendente humano (C0.24; ADR-115)
 
-**Responder pelo Chatwoot não passa a conversa ao atendente.** Quem faz isso é
-`core.envio.api.assumir`, e nada nesta instalação o chama ainda. O que segura hoje:
+- **Assume ao escrever.** A primeira mensagem dele na conversa, pelo Chatwoot ou pelo celular, cala o
+  bot nela. Se ele escreve entre o turno e o envio, nada sai.
+- **Devolve ao marcar como resolvida.** O que o cliente escreve depois disso é do bot. Resolução por
+  tempo ou por regra de automação não conta. **O conector ainda não informa a resolução (X0.9):** até
+  lá, a conversa que um atendente assumiu não volta sozinha ao bot, e nenhum cliente real é ligado.
+- **Cliente esperando.** Com o bot calado, quem espera mais de 5 minutos gera `entrada/espera_vencida`.
 
-- mensagem que o atendente já respondeu não vai a turno;
-- se cliente ou atendente escreve entre o turno e o envio, nada sai e o core decide de novo;
-- com o controle em humano (só por código, hoje), nada sai.
-
-Fora disso, a mensagem seguinte do cliente recebe a resposta fixa, no meio do atendimento humano.
-**Nenhum cliente real é ligado enquanto a tomada pelo atendente não existir** (quando toma e quando
-devolve ao bot é decisão de produto em aberto).
+Antes de ligar um canal que já tinha conversas, resolva as antigas no Chatwoot: a que tem mensagem de
+atendente fica com ele, mesmo que seja de antes da ligação.
 
 ### Rodar (só desenvolvimento)
 
