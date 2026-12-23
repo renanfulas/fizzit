@@ -1,8 +1,9 @@
 """O processo do atendimento: monta a instalação a partir do ambiente e roda as etapas.
 
 `preparar` roda uma vez (e pode repetir): banco, chaves das contas e vínculos das rotas. `servir`
-sobe a rota do aviso e, por conta, três threads: o worker (avisos, turnos, envio, alertas), a
-varredura de um minuto e a vigia, separada porque é a varredura que pode ter parado.
+sobe a rota do aviso e, por conta, quatro threads: o worker (avisos, turnos, envio), a varredura
+de um minuto, a vigia e a entrega dos alertas. Vigia e alertas ficam à parte porque são o que
+precisa funcionar quando a varredura ou o worker travam.
 
 Só ambiente de desenvolvimento por enquanto: o cofre das chaves é um arquivo local, fora do
 repositório. Nenhuma linha de log leva mais que o nome da etapa, o id da conta e o tipo do erro.
@@ -11,6 +12,7 @@ repositório. Nenhuma linha de log leva mais que o nome da etapa, o id da conta 
 from __future__ import annotations
 
 import contextlib
+import os
 import secrets
 import threading
 from collections.abc import Callable, Mapping
@@ -19,11 +21,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from aiohttp import web
-from sqlalchemy import text
+from sqlalchemy import Engine, text
 from sqlalchemy.engine import URL, make_url
 
 from bootstrap.atendimento import saida
-from bootstrap.atendimento.alertas import VARIAVEL_DO_DESTINO, coletor_do_destino
+from bootstrap.atendimento.alertas import (
+    VARIAVEL_DO_DESTINO,
+    VigiaDasFalhas,
+    coletor_do_destino,
+)
 from bootstrap.atendimento.canais import CanalLigado, FilaDeAvisos
 from bootstrap.atendimento.ciclo import Atendimento
 from bootstrap.atendimento.configuracao import (
@@ -33,7 +39,7 @@ from bootstrap.atendimento.configuracao import (
     resolver_segredo,
     segredos_da_conta,
 )
-from bootstrap.atendimento.preparo import preparar_core
+from bootstrap.atendimento.preparo import preparar_core, recusar_papel_sem_rls
 from bootstrap.atendimento.rota import RotaDoAviso, criar_app
 from bootstrap.demonstracao import CofreEmArquivo
 from bootstrap.observabilidade import configurar_observabilidade
@@ -87,8 +93,14 @@ def _criar_mestra_se_faltar(ambiente: Mapping[str, str]) -> None:
     if tipo != "file" or Path(nome).exists():
         return
     Path(nome).parent.mkdir(parents=True, exist_ok=True)
-    with open(nome, "x", encoding="utf-8") as arquivo:
+    descritor = os.open(nome, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descritor, "w", encoding="utf-8") as arquivo:
         arquivo.write(secrets.token_hex(32))
+
+
+def _conferir_papel_da_aplicacao(engine: Engine) -> None:
+    with engine.connect() as con:
+        recusar_papel_sem_rls(con)
 
 
 def preparar(ambiente: Mapping[str, str]) -> None:
@@ -102,6 +114,9 @@ def preparar(ambiente: Mapping[str, str]) -> None:
     with dono.connect() as con:
         preparar_core(con, papel_app=papel_app)
     dono.dispose()
+    aplicacao = criar_engine(_texto_da_url(_url(ambiente, "DATABASE_URL")))
+    _conferir_papel_da_aplicacao(aplicacao)
+    aplicacao.dispose()
 
     controle = criar_engine(_texto_da_url(_url(ambiente, "CONTROL_PLANE_DATABASE_URL")))
     with controle.connect().execution_options(isolation_level="AUTOCOMMIT") as con:
@@ -127,6 +142,7 @@ class Montagem:
     fila: FilaDeAvisos
     rota: RotaDoAviso
     diretorio: Diretorio
+    falhas: VigiaDasFalhas
 
     @property
     def contas(self) -> list[str]:
@@ -140,32 +156,33 @@ def montar(ambiente: Mapping[str, str]) -> Montagem:
         conta.conta: chave_da_conta(cofre, mestra, conta.conta) for conta in configuracao.contas
     }
     canais = [ligar_canal(c, segredos_da_conta(c, ambiente)) for c in configuracao.contas]
-    # Três threads por conta, cada uma com uma transação por vez.
+    # Quatro threads por conta, cada uma com uma transação por vez.
     engine = criar_engine(
-        _texto_da_url(_url(ambiente, "DATABASE_URL")), pool_size=3 * len(chaves), max_overflow=2
+        _texto_da_url(_url(ambiente, "DATABASE_URL")), pool_size=4 * len(chaves), max_overflow=2
     )
+    _conferir_papel_da_aplicacao(engine)
     diretorio = Diretorio(
         criar_engine(_texto_da_url(_url(ambiente, "CONTROL_PLANE_DATABASE_URL"))),
         celula=configuracao.celula,
     )
     diretorio.recarregar()
+    coletor = coletor_do_destino(ambiente.get(VARIAVEL_DO_DESTINO, "").strip())
     atendimento = Atendimento(
-        engine,
-        canais,
-        chaves=chaves,
-        coletor=coletor_do_destino(ambiente.get(VARIAVEL_DO_DESTINO, "").strip()),
-        relogio=lambda: datetime.now(UTC),
+        engine, canais, chaves=chaves, coletor=coletor, relogio=lambda: datetime.now(UTC)
     )
     fila = FilaDeAvisos()
-    return Montagem(atendimento, canais, fila, RotaDoAviso(canais, diretorio, fila), diretorio)
+    rota = RotaDoAviso(canais, diretorio, fila)
+    return Montagem(atendimento, canais, fila, rota, diretorio, VigiaDasFalhas(coletor))
 
 
-def _tentar(nome: str, conta: str, etapa: Callable[[], object]) -> None:
+def _tentar(nome: str, conta: str, etapa: Callable[[], object]) -> bool:
     try:
         etapa()
     except Exception as erro:  # noqa: BLE001 - uma etapa não derruba o processo nem as outras
         # Só o tipo: a mensagem de um erro de banco ou de rede pode trazer dado do cliente.
         saida.falha(nome, conta, type(erro).__name__)
+        return False
+    return True
 
 
 def passo_do_worker(montagem: Montagem, conta: str) -> None:
@@ -174,16 +191,21 @@ def passo_do_worker(montagem: Montagem, conta: str) -> None:
         _tentar("leitura do aviso", conta, lambda c=conversa: atendimento.ler_conversa(c))  # type: ignore[misc]
     _tentar("turno", conta, lambda: atendimento.responder_turnos(conta))
     _tentar("envio", conta, lambda: atendimento.despachar(conta))
-    _tentar("entrega de alertas", conta, lambda: atendimento.entregar_alertas(conta))
+
+
+def passo_dos_alertas(montagem: Montagem, conta: str) -> None:
+    """Em thread própria: com o Chatwoot pendurado, o worker demora e o alerta não pode esperar."""
+    _tentar("entrega de alertas", conta, lambda: montagem.atendimento.entregar_alertas(conta))
 
 
 def passo_da_vigia(montagem: Montagem, conta: str) -> None:
-    _tentar("vigia", conta, lambda: montagem.atendimento.vigiar(conta))
+    completou = _tentar("vigia", conta, lambda: montagem.atendimento.vigiar(conta))
+    _tentar("alerta direto", conta, lambda: montagem.falhas.registrar(conta, completou))
     _tentar("rotas", conta, montagem.diretorio.recarregar)
     saida.avisos(montagem.rota.contagem)
 
 
-def _repetir(parar: threading.Event, intervalo: float, passo: Callable[[], None]) -> None:
+def _repetir(parar: threading.Event, intervalo: float, passo: Callable[[], object]) -> None:
     while not parar.is_set():
         passo()
         parar.wait(intervalo)
@@ -192,7 +214,7 @@ def _repetir(parar: threading.Event, intervalo: float, passo: Callable[[], None]
 def iniciar_trabalhadores(montagem: Montagem, parar: threading.Event) -> list[threading.Thread]:
     threads = []
     for conta in montagem.contas:
-        passos: tuple[tuple[str, float, Callable[[], None]], ...] = (
+        passos: tuple[tuple[str, float, Callable[[], object]], ...] = (
             ("worker", INTERVALO_DO_WORKER, lambda c=conta: passo_do_worker(montagem, c)),  # type: ignore[misc]
             (
                 "varredura",
@@ -200,6 +222,7 @@ def iniciar_trabalhadores(montagem: Montagem, parar: threading.Event) -> list[th
                 lambda c=conta: _tentar("varredura", c, lambda: montagem.atendimento.varrer(c)),  # type: ignore[misc]
             ),
             ("vigia", INTERVALO_DA_VARREDURA, lambda c=conta: passo_da_vigia(montagem, c)),  # type: ignore[misc]
+            ("alertas", INTERVALO_DO_WORKER, lambda c=conta: passo_dos_alertas(montagem, c)),  # type: ignore[misc]
         )
         for nome, intervalo, passo in passos:
             thread = threading.Thread(

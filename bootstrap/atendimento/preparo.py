@@ -19,6 +19,21 @@ _SO_ACRESCIMO = ("core.entrada_evento", "core.entrada_quarentena_descarte")
 _IDENTIFICADOR = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 
 
+def recusar_papel_sem_rls(conexao: Connection) -> None:
+    """O isolamento entre contas é a RLS (critério 1). Superusuário e `BYPASSRLS` a ignoram, e o
+    dono do schema, ou quem pode virar ele, a desliga."""
+    sem_isolamento = conexao.execute(
+        text(
+            "SELECT r.rolsuper OR r.rolbypassrls "
+            "OR COALESCE(pg_has_role(r.oid, n.nspowner, 'MEMBER'), false) "
+            "FROM pg_roles r LEFT JOIN pg_namespace n ON n.nspname = 'core' "
+            "WHERE r.rolname = current_user"
+        )
+    ).scalar_one()
+    if sem_isolamento:
+        raise SystemExit("o papel de DATABASE_URL ignora ou pode desligar a RLS")
+
+
 def preparar_core(conexao: Connection, *, papel_app: str) -> None:
     """`conexao` é do papel dono, em AUTOCOMMIT."""
     if not _IDENTIFICADOR.fullmatch(papel_app):

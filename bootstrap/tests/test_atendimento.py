@@ -7,14 +7,15 @@ from __future__ import annotations
 
 import uuid
 from datetime import timedelta
+from typing import Any
 
 import pytest
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import ProgrammingError
 
 from bootstrap.atendimento.canais import FilaDeAvisos
 from bootstrap.atendimento.ciclo import RESPOSTA_FIXA
-from bootstrap.atendimento.preparo import preparar_core
+from bootstrap.atendimento.preparo import preparar_core, recusar_papel_sem_rls
 from bootstrap.tests.apoio import CONTA_A, CONTA_B, Cenario, Fabrica
 from core.base.api import transacao
 from core.envio.api import assumir
@@ -256,4 +257,50 @@ def test_o_preparo_tira_da_aplicacao_a_reescrita_da_trilha(
                     f'core.entrada_quarentena_descarte TO "{papel_app}"'
                 )
             )
+            con.execute(text("RESET ROLE"))
+
+
+def test_envio_sem_tempo_de_prazo_volta_a_fila_e_sai_depois(
+    cenario: Fabrica, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = cenario()
+    c.a.cliente_escreve()
+    c.atendimento.varrer(CONTA_A)
+    c.atendimento.responder_turnos(CONTA_A)
+    admitir = c.atendimento._despachante.admitir
+
+    def admitir_e_atrasar(tx: Connection) -> list[Any]:
+        tentativas = admitir(tx)
+        c.relogio.avancar(timedelta(seconds=45))  # o que veio antes no lote demorou
+        return tentativas
+
+    with monkeypatch.context() as atrasado:
+        atrasado.setattr(c.atendimento._despachante, "admitir", admitir_e_atrasar)
+        c.atendimento.despachar(CONTA_A)
+
+    assert c.a.enviadas == []
+    assert c.operacoes(CONTA_A) == ["pendente"]
+
+    c.atendimento.despachar(CONTA_A)
+    assert len(c.a.enviadas) == 1
+    assert c.operacoes(CONTA_A) == ["aceita"]
+
+
+def test_papel_que_ignora_a_rls_nao_serve_para_a_aplicacao(
+    cenario: Fabrica, engine_admin: Engine
+) -> None:
+    c = cenario()
+    with c.engine.connect() as con:
+        recusar_papel_sem_rls(con)
+    with engine_admin.connect() as con, pytest.raises(SystemExit, match="RLS"):
+        recusar_papel_sem_rls(con)
+    with engine_admin.connect() as con:
+        dono = con.execute(
+            text("SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'core'")
+        ).scalar_one()
+        con.execute(text(f'SET ROLE "{dono}"'))
+        try:
+            with pytest.raises(SystemExit, match="RLS"):
+                recusar_papel_sem_rls(con)
+        finally:
             con.execute(text("RESET ROLE"))

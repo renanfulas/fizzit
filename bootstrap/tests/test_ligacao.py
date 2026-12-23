@@ -144,6 +144,24 @@ def test_duas_empresas_em_instalacoes_separadas_valem() -> None:
     assert [c.conta for c in configurado.contas] == [CONTA_A, CONTA_B]
 
 
+def test_a_mesma_caixa_em_dois_canais_e_recusada() -> None:
+    a = Instalacao(CONTA_A, "aaaa", 3001)
+    dados = _configuracao(a, a)
+    dados["contas"][1]["canal"] = "canal-0002"
+
+    with pytest.raises(ValueError, match="mesma caixa"):
+        ConfiguracaoDoAtendimento.model_validate(dados)
+
+
+@pytest.mark.parametrize("apelido", ["http://[::1]:3001", "https://localhost.:3001"])
+def test_apelido_do_mesmo_endereco_nao_separa_duas_empresas(apelido: str) -> None:
+    dados = _configuracao(Instalacao(CONTA_A, "aaaa", 3001), Instalacao(CONTA_B, "bbbb", 3001))
+    dados["contas"][1]["chatwoot"]["base_url"] = apelido
+
+    with pytest.raises(ValueError, match="instalação"):
+        ConfiguracaoDoAtendimento.model_validate(dados)
+
+
 def test_segredo_vem_do_ambiente_ou_de_arquivo(tmp_path: Path) -> None:
     arquivo = tmp_path / "token"
     arquivo.write_text("valor-ficticio-do-arquivo\n", encoding="utf-8")

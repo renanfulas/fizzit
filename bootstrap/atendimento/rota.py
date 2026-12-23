@@ -8,6 +8,7 @@ nem a traceback: aqui só se registra o nome do tipo do erro.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections import Counter
 from collections.abc import Callable, Sequence
@@ -27,6 +28,7 @@ from contracts.rotas import (
 
 CAMINHO = "/avisos/chatwoot/{instalacao}/{canal}"
 AVISOS_POR_MINUTO = 600
+SEGUNDOS_PARA_O_CORPO = 10.0
 
 _STATUS_DA_RECUSA = {"corpo-ilegivel": 400, "acima-do-limite": 413}
 
@@ -70,7 +72,9 @@ class RotaDoAviso:
         *,
         avisos_por_minuto: int = AVISOS_POR_MINUTO,
         cronometro: Callable[[], float] = time.monotonic,
+        segundos_para_o_corpo: float = SEGUNDOS_PARA_O_CORPO,
     ) -> None:
+        self._segundos_para_o_corpo = segundos_para_o_corpo
         self._canais = {(c.instalacao, c.canal.id): c for c in canais}
         self.rotas = _SoConsulta(diretorio)
         self._fila = fila
@@ -97,15 +101,21 @@ class RotaDoAviso:
         canal = self._canais.get((info["instalacao"], info["canal"]))
         if canal is None:
             return "canal-desconhecido", 404
-        if not self._cota.permite(canal.canal):
-            return "cota", 429
         if (pedido.content_length or 0) > MAX_AVISO_BYTES:
             return "acima-do-limite", 413
-        corpo = await pedido.read()  # o aiohttp para no teto do app, também sem Content-Length
+        try:
+            async with asyncio.timeout(self._segundos_para_o_corpo):
+                # o aiohttp para no teto do app, também sem Content-Length
+                corpo = await pedido.read()
+        except TimeoutError:
+            return "corpo-lento", 408
         try:
             conversa = canal.chatwoot.avisos.conversa_a_ler(dict(pedido.headers), corpo)
         except AvisoRecusado as recusa:
             return recusa.codigo, _STATUS_DA_RECUSA.get(recusa.codigo, 401)
+        # Só o aviso autenticado gasta a cota: quem não tem o segredo não cala quem tem.
+        if not self._cota.permite(canal.canal):
+            return "cota", 429
         if conversa is None:
             return "ignorado", 200
         rota = self.rotas.resolver(canal.origem)

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Self
@@ -50,10 +51,20 @@ class ContaNoAtendimento(BaseModel):
     segredos_do_aviso_ref: Annotated[tuple[Referencia, ...], Field(min_length=1, max_length=2)]
 
 
-def _servidor(base_url: str) -> tuple[str, str, int]:
+def _e_loopback(nome: str) -> bool:
+    try:
+        return ipaddress.ip_address(nome).is_loopback
+    except ValueError:
+        return nome == "localhost"
+
+
+def _servidor(base_url: str) -> tuple[str, int]:
+    """O servidor do Chatwoot. Apelidos do mesmo endereço (loopback, ponto final, caminho) contam
+    como um só; dois nomes de DNS para a mesma máquina não há como ver aqui."""
     partes = urlsplit(base_url)
     porta = partes.port or (443 if partes.scheme == "https" else 80)
-    return (partes.hostname or "").lower(), partes.path.rstrip("/"), porta
+    nome = (partes.hostname or "").lower().rstrip(".")
+    return "loopback" if _e_loopback(nome) else nome, porta
 
 
 class ConfiguracaoDoAtendimento(BaseModel):
@@ -75,6 +86,12 @@ class ConfiguracaoDoAtendimento(BaseModel):
             donos.setdefault(conta.instalacao, set()).add(conta.conta)
         if any(len(contas) > 1 for contas in donos.values()):
             raise ValueError("duas empresas na mesma instalação do Chatwoot")
+        caixas = [
+            (_servidor(c.chatwoot.base_url), c.chatwoot.account_id, c.chatwoot.inbox_id)
+            for c in self.contas
+        ]
+        if len(set(caixas)) != len(caixas):
+            raise ValueError("a mesma caixa em dois canais responderia duas vezes")
         return self
 
 

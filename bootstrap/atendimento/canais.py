@@ -25,6 +25,10 @@ class CanalLigado:
         return self.descricao.canal
 
 
+AVISOS_POR_VOLTA = 20
+"""Leituras avisadas por volta do worker: com o Chatwoot lento, turno e envio não ficam atrás."""
+
+
 class FilaDeAvisos:
     """Conversas avisadas, esperando a leitura. Aviso repetido da mesma conversa conta uma vez.
 
@@ -46,6 +50,8 @@ class FilaDeAvisos:
             fila[chave] = conversa
             return True
 
-    def tirar(self, conta: str) -> list[ConversaNoCanal]:
+    def tirar(self, conta: str, no_maximo: int = AVISOS_POR_VOLTA) -> list[ConversaNoCanal]:
+        """As mais antigas primeiro; o resto fica para a próxima volta."""
         with self._trava:
-            return list(self._contas.pop(conta, {}).values())
+            fila = self._contas.get(conta, {})
+            return [fila.pop(chave) for chave in list(fila)[:no_maximo]]

@@ -313,11 +313,22 @@ class Atendimento:
     def despachar(self, conta: str) -> int:
         with transacao(self._engine, conta) as tx:
             tentativas = self._despachante.admitir(tx)
+        sem_conclusao = 0
         for tentativa in tentativas:
-            desfecho = self._despachante.executar(tentativa)
-            with transacao(self._engine, conta) as tx:
-                self._despachante.concluir(tx, tentativa, desfecho)
+            # As tentativas são admitidas juntas e saem em série. A que ficou sem tempo para uma
+            # chamada inteira não é chamada: volta à fila, em vez de virar resultado desconhecido.
+            if tentativa.prazo - self._relogio() < self._limites.despacho.tempo_limite:
+                desfecho = efeitos.Desfecho(tipo=efeitos.TipoDeDesfecho.NAO_TENTADO)
+            else:
+                desfecho = self._despachante.executar(tentativa)
+            try:
+                with transacao(self._engine, conta) as tx:
+                    self._despachante.concluir(tx, tentativa, desfecho)
+            except Exception:  # noqa: BLE001 - uma que falha não deixa as outras sem conclusão
+                sem_conclusao += 1
         self._reler(conta)
+        if sem_conclusao:
+            raise RuntimeError(f"{sem_conclusao} envio(s) sem conclusão")
         return len(tentativas)
 
     def _reler(self, conta: str) -> None:

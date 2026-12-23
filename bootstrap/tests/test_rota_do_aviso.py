@@ -169,3 +169,32 @@ def test_erro_interno_nao_leva_corpo_nem_credencial_a_log(
     assert "message_created" not in registrado
     assert m.instalacao.segredo_do_aviso not in registrado
     assert "token-ficticio" not in registrado
+
+
+def test_aviso_sem_assinatura_nao_gasta_a_cota_de_quem_assina() -> None:
+    m = Montagem(avisos_por_minuto=1)
+    cabecalhos, corpo = m.instalacao.aviso()
+    sem_assinatura: tuple[str, dict[str, str], bytes] = (CAMINHO, {}, corpo)
+    assinado = (CAMINHO, cabecalhos, corpo)
+
+    status = m.pedir(sem_assinatura, sem_assinatura, sem_assinatura, assinado, assinado)
+
+    assert status == [401, 401, 401, 200, 429]
+
+
+def test_corpo_que_nunca_termina_e_cortado() -> None:
+    m = Montagem(segundos_para_o_corpo=0.2)
+
+    async def rodar() -> bytes:
+        async with TestServer(criar_app(m.rota)) as servidor:
+            leitor, escritor = await asyncio.open_connection(servidor.host, servidor.port)
+            escritor.write(
+                f"POST {CAMINHO} HTTP/1.1\r\nHost: localhost\r\n"
+                "Content-Length: 100\r\n\r\nso um pedaco".encode()
+            )
+            await escritor.drain()
+            resposta = await asyncio.wait_for(leitor.read(200), 5)
+            escritor.close()
+            return resposta
+
+    assert b" 408 " in asyncio.run(rodar())
