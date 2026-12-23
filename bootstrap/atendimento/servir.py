@@ -55,6 +55,16 @@ from core.base.api import (
 INTERVALO_DO_WORKER = 1.0
 INTERVALO_DA_VARREDURA = 60.0
 
+# Banco que aceita a conexão e não responde prenderia a vigia, e nada alertaria.
+_LIMITES_DA_CONEXAO = {
+    "connect_timeout": 5,
+    "options": "-c statement_timeout=30000",
+    "keepalives": 1,
+    "keepalives_idle": 30,
+    "keepalives_interval": 10,
+    "keepalives_count": 3,
+}
+
 
 def _exigir(ambiente: Mapping[str, str], nome: str) -> str:
     valor = ambiente.get(nome, "").strip()
@@ -69,6 +79,10 @@ def _url(ambiente: Mapping[str, str], nome: str) -> URL:
 
 def _texto_da_url(url: URL) -> str:
     return url.render_as_string(hide_password=False)
+
+
+def _motor_do_processo(url: str, **opcoes: int) -> Engine:
+    return criar_engine(url, connect_args=dict(_LIMITES_DA_CONEXAO), **opcoes)
 
 
 def _configuracao(ambiente: Mapping[str, str]) -> ConfiguracaoDoAtendimento:
@@ -143,6 +157,7 @@ class Montagem:
     rota: RotaDoAviso
     diretorio: Diretorio
     falhas: VigiaDasFalhas
+    falhas_da_entrega: VigiaDasFalhas
 
     @property
     def contas(self) -> list[str]:
@@ -157,12 +172,12 @@ def montar(ambiente: Mapping[str, str]) -> Montagem:
     }
     canais = [ligar_canal(c, segredos_da_conta(c, ambiente)) for c in configuracao.contas]
     # Quatro threads por conta, cada uma com uma transação por vez.
-    engine = criar_engine(
+    engine = _motor_do_processo(
         _texto_da_url(_url(ambiente, "DATABASE_URL")), pool_size=4 * len(chaves), max_overflow=2
     )
     _conferir_papel_da_aplicacao(engine)
     diretorio = Diretorio(
-        criar_engine(_texto_da_url(_url(ambiente, "CONTROL_PLANE_DATABASE_URL"))),
+        _motor_do_processo(_texto_da_url(_url(ambiente, "CONTROL_PLANE_DATABASE_URL"))),
         celula=configuracao.celula,
     )
     diretorio.recarregar()
@@ -172,7 +187,15 @@ def montar(ambiente: Mapping[str, str]) -> Montagem:
     )
     fila = FilaDeAvisos()
     rota = RotaDoAviso(canais, diretorio, fila)
-    return Montagem(atendimento, canais, fila, rota, diretorio, VigiaDasFalhas(coletor))
+    return Montagem(
+        atendimento,
+        canais,
+        fila,
+        rota,
+        diretorio,
+        falhas=VigiaDasFalhas(coletor),
+        falhas_da_entrega=VigiaDasFalhas(coletor),
+    )
 
 
 def _tentar(nome: str, conta: str, etapa: Callable[[], object]) -> bool:
@@ -195,7 +218,10 @@ def passo_do_worker(montagem: Montagem, conta: str) -> None:
 
 def passo_dos_alertas(montagem: Montagem, conta: str) -> None:
     """Em thread própria: com o Chatwoot pendurado, o worker demora e o alerta não pode esperar."""
-    _tentar("entrega de alertas", conta, lambda: montagem.atendimento.entregar_alertas(conta))
+    entregou = _tentar(
+        "entrega de alertas", conta, lambda: montagem.atendimento.entregar_alertas(conta)
+    )
+    _tentar("alerta direto", conta, lambda: montagem.falhas_da_entrega.registrar(conta, entregou))
 
 
 def passo_da_vigia(montagem: Montagem, conta: str) -> None:

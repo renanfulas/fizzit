@@ -77,7 +77,7 @@ sobe.
 | Mensagem sem turno há mais de 5 min | `conversas/sem_resposta` |
 | Envio com resultado desconhecido | `efeitos/resultado_desconhecido` e, no prazo, `efeitos/prazo_de_reconciliacao` |
 | Conversa de outro contato ou de outra caixa | `efeitos/conversa_de_outro_contato` |
-| Três vigias seguidas sem completar (em geral, banco fora) | `atendimento/etapas_falhando`, direto ao destino, sem passar pelo banco |
+| Vigia ou entrega de alertas sem completar por 2 min seguidos (em geral, banco fora) | `atendimento/etapas_falhando`, direto ao destino, sem passar pelo banco |
 
 Processo morto não alerta: quem opera precisa vigiar o processo por fora.
 

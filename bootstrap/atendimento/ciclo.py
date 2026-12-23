@@ -74,6 +74,9 @@ class LimitesDoAtendimento:
         if carencia < minimo:
             # #142: ler antes de a chamada anterior poder ter pousado dá "não saiu" falso.
             raise ValueError("carencia menor que o tempo da chamada, o atraso e a margem")
+        if despacho.em_voo <= despacho.tempo_limite + self.margem_de_relogio:
+            # `despachar` devolve à fila o que não tem tempo para uma chamada inteira.
+            raise ValueError("em_voo curto demais: nenhum envio teria tempo para sair")
 
 
 class Atendimento:

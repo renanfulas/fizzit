@@ -122,6 +122,19 @@ def test_carencia_menor_que_o_tempo_da_chamada_e_recusada() -> None:
         LimitesDoAtendimento(despacho=curta)
 
 
+def test_prazo_em_voo_sem_tempo_para_uma_chamada_e_recusado() -> None:
+    curto = LimitesDoDespacho(
+        em_voo=timedelta(seconds=30),
+        espera=timedelta(seconds=10),
+        prazo_de_reconciliacao=timedelta(minutes=10),
+        lote=10,
+        carencia=timedelta(seconds=60),
+        tempo_limite=timedelta(seconds=20),
+    )
+    with pytest.raises(ValueError, match="em_voo"):
+        LimitesDoAtendimento(despacho=curto)
+
+
 def _configuracao(*instalacoes: Instalacao) -> dict[str, Any]:
     return {
         "celula": "celula-0001",

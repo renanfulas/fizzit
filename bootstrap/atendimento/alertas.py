@@ -28,7 +28,7 @@ _TEMPO_LIMITE = 5.0
 class MotivoDoAtendimento(StrEnum):
     SEM_CONTATO = "sem_contato"  # a mensagem veio sem contato: não há a quem responder
     RESPOSTA_NAO_MONTADA = "resposta_nao_montada"
-    ETAPAS_FALHANDO = "etapas_falhando"  # a vigia não completa: em geral, o banco caiu
+    ETAPAS_FALHANDO = "etapas_falhando"  # vigia ou entrega não completa: em geral, o banco caiu
 
 
 @dataclass(frozen=True)
@@ -47,30 +47,31 @@ def coletor_de_log(alerta: AlertaExterno) -> None:
     saida.alerta(alerta.modulo, alerta.motivo, alerta.conta, alerta.referencia, alerta.id)
 
 
-FALHAS_ANTES_DO_ALERTA = 3
+TOLERANCIA_DE_FALHA = timedelta(minutes=2)
 
 
 @dataclass
 class VigiaDasFalhas:
-    """Sem banco não há alerta durável. Depois de `FALHAS_ANTES_DO_ALERTA` vigias seguidas que não
-    completam, o alerta vai direto ao coletor, e de novo a cada `repetir` enquanto durar."""
+    """Sem banco não há alerta durável. Etapa que não completa por `tolerancia` seguidos manda o
+    alerta direto ao coletor, e de novo a cada `repetir` enquanto durar. Conta o tempo, não as
+    tentativas: com o banco travado, cada uma demora."""
 
     coletor: Coletor
     relogio: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     repetir: timedelta = timedelta(hours=1)
-    _seguidas: dict[str, int] = field(default_factory=dict)
+    tolerancia: timedelta = TOLERANCIA_DE_FALHA
+    _falhando_desde: dict[str, datetime] = field(default_factory=dict)
     _avisado: dict[str, datetime] = field(default_factory=dict)
 
     def registrar(self, conta: str, completou: bool) -> None:
         if completou:
-            self._seguidas.pop(conta, None)
+            self._falhando_desde.pop(conta, None)
             self._avisado.pop(conta, None)
             return
-        self._seguidas[conta] = self._seguidas.get(conta, 0) + 1
         agora = self.relogio()
-        anterior = self._avisado.get(conta)
-        if self._seguidas[conta] < FALHAS_ANTES_DO_ALERTA:
+        if agora - self._falhando_desde.setdefault(conta, agora) < self.tolerancia:
             return
+        anterior = self._avisado.get(conta)
         if anterior is not None and agora - anterior < self.repetir:
             return
         motivo = MotivoDoAtendimento.ETAPAS_FALHANDO.value
