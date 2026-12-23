@@ -125,6 +125,7 @@ def test_cada_campo_da_configuracao_chega_a_sua_peca(
         {"base_url": "https://chatwoot.example.com/?token=token-ficticio"},
         {"base_url": "https://chatwoot.example.com/#token-ficticio"},
         {"base_url": "https://"},
+        {"base_url": "https://chatwoot.example.com\n"},
     ],
 )
 def test_configuracao_invalida_e_recusada_sem_eco(campos: dict[str, Any]) -> None:
