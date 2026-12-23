@@ -123,7 +123,7 @@ Texto completo na ADR (`docs/decisoes.md`); resumo no `core/AGENTS.md` e no guia
 | Testes, CI e verificações adiadas | ADR-29, ADR-83, ADR-87 |
 | Escopo, avanço e congelamento de decisões | ADR-36, ADR-61, ADR-70, ADR-77 |
 | Contexto obrigatório, manifesto de decisões e orçamento | ADR-93 |
-| Índice cego, cartão, WAMID e saneador | ADR-11, ADR-37, ADR-95, ADR-98, ADR-102, ADR-103, ADR-111, ADR-112, ADR-113 |
+| Índice cego, cartão, WAMID e saneador | ADR-11, ADR-37, ADR-95, ADR-98, ADR-102, ADR-103, ADR-111, ADR-112, ADR-113, ADR-114 |
 | Canal e transporte | ADR-96, ADR-110 |
 
 ## Repositório aberto

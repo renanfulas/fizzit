@@ -83,6 +83,14 @@ Como o texto livre é lido para achar cartão
   depois do último grupo; antes do primeiro, 3, 4 ou 6 a 10, ou o ano de ``12/27``. Um ou dois
   dígitos a mais antes do primeiro grupo não valem: é a forma de celular ao lado de fixo, de campo
   de boleto e de lista de ids de 6 dígitos.
+* **Campo de cadastro** (ADR-114) fecha a corrida: as janelas de grupos não o atravessam, então
+  celular, CPF e CEP do mesmo cadastro não se juntam num cartão. É a linha que só tem CPF
+  (``NNN.NNN.NNN-NN``), CEP (``NNNNN-NNN``, ``NN.NNN-NNN``), telefone com DDD que existe (hífen ou
+  espaço no meio, parênteses e ``+55`` opcionais) ou celular ``9NNNN-NNNN``. No meio da linha, só
+  CPF e celular com DDD e hífen, com espaço antes e espaço, vírgula ou ponto e vírgula depois: CEP e
+  celular sem DDD têm ali a mesma forma do fim de um Amex com CVV depois de hífen. Dígito que não é
+  ASCII e invisível no meio não formam campo. A forma impressa atravessa o campo, que então sai
+  inteiro.
 * Invisível não separa os grupos de um cartão, mas pode estar entre dois números: a sequência colada
   e a forma impressa são lidas com e sem ele, e dois cartões que só ele separa saem os dois. Quando
   um achado corta uma sequência dessas ou um E2E do Pix (abaixo), o que sobra é lido de novo:
@@ -133,6 +141,13 @@ Formatos ambíguos e como ficam
   de 0,04% a 5,5% com valor e a 12% sem valor. Sem mudança: ``wa_id`` (0%), carimbo
   ``AAAAMMDDHHMMSS`` (0%, prefixo ``20`` fora da tabela), número de 24 dígitos ou mais e tudo o que
   já vem em grupos curtos (chave da NF-e em grupos, lista de ids, UUID, telefone de 13 dígitos).
+* O campo de cadastro (ADR-114) tira o falso positivo do cadastro com pontuação. Medido com amostra
+  sintética (20 mil casos por formato, antes e depois): celular, CPF e CEP pontuados, número e
+  apartamento em linhas, de 26% a 44% conforme o telefone, a 0%; a mesma lista numa linha só, de 31%
+  a 2,1% (o CEP segue juntando com o número); CEP sem hífen e o resto pontuado, de 22% a 40%, a 2%.
+  **Dígitos sem pontuação** não formam campo, porque celular ou CPF de 11 dígitos e CEP de 8 são
+  também o resto de um cartão cortado em linhas: CPF e CEP assim, de 7,5% a 13%, a 5%; com o celular
+  também, 5% (7,7% em ordem sorteada), sem mudança.
 * A forma impressa (ADR-111) aumenta o falso positivo de números que caem nos mesmos grupos. O
   principal é a **lista de números de 4 dígitos com o mesmo separador**, que antes só era redigida
   com separador comum. Medido com amostra sintética
@@ -174,6 +189,12 @@ Risco residual medido (não detectado no v1)
   dígitos (24) ou com validade ``MMAAAA`` e CVV (25).
 * PAN que não tem forma impressa (13, 17, 18 ou 19 dígitos) em grupos com separador incomum, ou com
   CVV colado ao último grupo.
+* Cartão fora da forma impressa em que uma parte tem a forma de um campo de cadastro (ADR-114).
+  Passam sempre os cinco últimos dígitos com o CVV depois de hífen, sozinhos na linha
+  (``NNNNN-NNN``: Amex em 10 e 5, Visa em 11 e 5), e a parte com a forma de CPF pontuado. Passam em
+  cerca de 65% das vezes os dois últimos dígitos separados e seguidos, na mesma linha, de celular
+  sem DDD, porque viram o DDD dele (cartão de dois em dois dígitos, Diners em 4-4-4-2). De 150 mil
+  cartões cortados e separados ao acaso, 91 (0,06%).
 * Grupos impressos com separador de mais de seis caracteres (``</td><td>``, JSON com recuo), com
   separadores incomuns diferentes entre si, com dígito no separador (``%20``, ``&#32;``) ou, colados
   antes do primeiro grupo, com um dígito, mais de dez, ou dois ou cinco que não sejam o ano de
@@ -201,8 +222,9 @@ Decisões resolvidas (pela pessoa que orienta o projeto, 2026-12-15)
 
 O custo é linear no tamanho do texto: as expressões não têm retrocesso aninhado, cada início de
 janela olha no máximo 19 dígitos e consulta a tabela IIN por dicionário, com prefixos de até 8
-dígitos, cada sequência colada de 14 a 23 dígitos testa no máximo sete prefixos e a forma impressa
-testa três formas de no máximo quatro blocos a partir de cada número do texto.
+dígitos, cada sequência colada de 14 a 23 dígitos testa no máximo sete prefixos, a forma impressa
+testa três formas de no máximo quatro blocos a partir de cada número do texto e o campo de cadastro
+é procurado linha a linha, com expressões de tamanho limitado.
 
 Só biblioteca padrão. O módulo descreve e calcula; quem aplica a regra é quem consome.
 """
@@ -213,6 +235,7 @@ import hashlib
 import hmac
 import re
 import unicodedata
+from collections.abc import Iterable
 from datetime import datetime
 from enum import StrEnum
 from itertools import accumulate
@@ -435,6 +458,20 @@ _COLADOS_MAXIMO: Final = 10
 _COLADOS_ANTES: Final = frozenset({0, 3, 4, *range(6, _COLADOS_MAXIMO + 1)})
 _COLADOS_ANTES_COM_MES: Final = frozenset({2, 5})  # o ano de ``12/27``, sem ou com CVV
 _BLOCO_LONGO: Final = _COLADA_MAXIMA + 1  # um a mais que o maior bloco que ainda serve
+# ADR-114: campo de cadastro com pontuação, só com dígito ASCII e DDD que existe.
+_DDD: Final = r"(?:1[1-9]|2[12478]|3[1-578]|4[1-9]|5[1345]|6[1-9]|7[134579]|8[1-9]|9[1-9])"
+_DDI: Final = r"(?:\+?55 ?)?"
+# Linha inteira: telefone com DDD, celular sem DDD e CEP.
+_LINHA_DE_CADASTRO: Final = re.compile(
+    rf"\s*({_DDI}(?:\({_DDD}\) ?|{_DDD}[ -])(?:9 ?)?[0-9]{{4}}[- ][0-9]{{4}}"
+    r"|9[0-9]{4}-[0-9]{4}|[0-9]{5}-[0-9]{3}|[0-9]{2}\.[0-9]{3}-[0-9]{3})\s*"
+)
+# Em qualquer ponto da linha: só CPF e celular com DDD. CEP e celular sem DDD têm a forma do fim de
+# um Amex com CVV depois de hífen (NNNN NNNNNN NNNNN-NNN).
+_CADASTRO_NA_LINHA: Final = re.compile(
+    r"(?<!\S)([0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2}"
+    rf"|{_DDI}(?:\({_DDD}\) ?|{_DDD} )9[0-9]{{4}}-[0-9]{{4}})(?![^\s,;])"
+)
 
 
 class FaixaDeBandeira(NamedTuple):
@@ -679,6 +716,26 @@ def _como_ascii(digitos: str) -> str:
     return "".join(str(unicodedata.decimal(c)) for c in digitos)
 
 
+def _campos_de_cadastro(texto: str) -> set[tuple[int, int]]:
+    """Posições de CPF, telefone e CEP com pontuação (ADR-114), sem sobreposição."""
+    campos: set[tuple[int, int]] = set()
+    comeco = 0
+    for linha in texto.splitlines(keepends=True):
+        inteira = _LINHA_DE_CADASTRO.fullmatch(linha)
+        for campo in [inteira] if inteira else _CADASTRO_NA_LINHA.finditer(linha):
+            campos.add((comeco + campo.start(1), comeco + campo.end(1)))
+        comeco += len(linha)
+    return campos
+
+
+def _encobrir(texto: str, trechos: Iterable[tuple[int, int]]) -> str:
+    """Troca os trechos por letras, que não juntam grupos, sem mudar as posições do resto."""
+    letras = list(texto)
+    for inicio, fim in trechos:
+        letras[inicio:fim] = "x" * (fim - inicio)
+    return "".join(letras)
+
+
 def _corridas(texto: str) -> list[list[_Grupo]]:
     """Grupos de dígitos do texto, juntados em corridas pelos separadores permitidos."""
     corridas: list[list[_Grupo]] = []
@@ -868,8 +925,6 @@ def _janelas_impressas(blocos: list[_Bloco]) -> list[AchadoDeCartao]:
             comuns = all(
                 s is not None and _separadores_visiveis(s) is not None for s in separadores
             )
-            if comuns and tamanhos[i] == 4 and not colados_depois:
-                continue  # sem nada colado e com separador comum, já é uma janela de grupos
             if not comuns and (len(separadores) > 1 or None in separadores):
                 continue
             pan = "".join((primeiro.digitos[-4:], *(b.digitos for b in blocos[i + 1 : u])))
@@ -878,16 +933,19 @@ def _janelas_impressas(blocos: list[_Bloco]) -> list[AchadoDeCartao]:
     return janelas
 
 
-def _unir(janelas: list[AchadoDeCartao]) -> list[AchadoDeCartao]:
-    """União das janelas que se sobrepõem, em ordem."""
+def _unir(janelas: list[AchadoDeCartao], campos: set[tuple[int, int]]) -> list[AchadoDeCartao]:
+    """União das janelas que se sobrepõem, em ordem.
+
+    O campo de cadastro que uma janela corta sai inteiro: o resto dele já não seria um campo, e
+    redigir de novo o juntaria aos vizinhos.
+    """
     achados: list[AchadoDeCartao] = []
-    for janela in sorted(janelas):
-        if achados and janela.inicio < achados[-1].fim:
-            if janela.fim > achados[-1].fim:
-                achados[-1] = AchadoDeCartao(achados[-1].inicio, janela.fim)
+    for inicio, fim in sorted([*janelas, *campos]):
+        if achados and inicio < achados[-1].fim:
+            achados[-1] = AchadoDeCartao(achados[-1].inicio, max(fim, achados[-1].fim))
         else:
-            achados.append(janela)
-    return achados
+            achados.append(AchadoDeCartao(inicio, fim))
+    return [achado for achado in achados if achado not in campos]  # sem os que nada cortou
 
 
 def _deixa_resto(texto: str, achado: AchadoDeCartao) -> bool:
@@ -916,7 +974,8 @@ def achar_cartoes(texto: str) -> list[AchadoDeCartao]:
     achada inteira quando um prefixo de 13 a 19 dígitos tem forma de cartão (cartão colado ao CVV
     ou à validade, ADR-103); 24 dígitos ou mais sem separador são identificador, não cartão. Os
     grupos do cartão impresso (4-4-4-4, 4-6-5, 4-6-4) são achados também com qualquer separador
-    repetido de até seis caracteres e com CVV ou validade colados, que saem junto (ADR-111).
+    repetido de até seis caracteres e com CVV ou validade colados, que saem junto (ADR-111). CPF,
+    telefone e CEP com pontuação não se juntam aos números vizinhos (ADR-114).
     Função pura, custo linear no tamanho do texto.
 
     Só para texto livre: nunca aplique a id, telefone, ``wa_id`` ou campo estruturado de payload
@@ -929,21 +988,19 @@ def achar_cartoes(texto: str) -> list[AchadoDeCartao]:
     if len(blocos) < len(grupos):
         # Dois números que só um invisível separa: juntos passam do tamanho, um a um não.
         janelas += _janelas_coladas(texto, grupos) + _janelas_impressas(grupos)
-    for corrida in _corridas(texto):
+    campos = _campos_de_cadastro(texto)
+    for corrida in _corridas(_encobrir(texto, campos)):
         janelas += _janelas_validas(corrida)
-    achados = novos = _unir(janelas)
+    achados = novos = _unir(janelas, campos)
     # O resto de um número cortado ficou mais curto e pode ter forma de cartão sozinho, e um E2E
     # cortado deixa de ser E2E; sem reler com os achados encobertos, eles só sairiam ao redigir de
     # novo. São no máximo três releituras: a primeira só tira números inteiros, a segunda só o de
     # E2E que a primeira cortou, e a terceira não acha nada.
     while any(_deixa_resto(texto, achado) for achado in novos):
-        letras = list(texto)
-        for inicio, fim in achados:
-            letras[inicio:fim] = "x" * (fim - inicio)
-        encoberto = "".join(letras)
+        encoberto = _encobrir(texto, achados)
         blocos = _juntar_colados(_grupos_como_blocos(encoberto))
         novos = _janelas_coladas(encoberto, blocos) + _janelas_impressas(blocos)
-        achados = _unir(achados + novos)
+        achados = _unir(achados + novos, campos)
     return achados
 
 

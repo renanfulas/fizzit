@@ -28,7 +28,9 @@ def _dividido(textos: list[str]) -> bool:
     """Cartão em até quatro mensagens seguidas, cortado entre os grupos impressos.
 
     Juntar o texto todo confundiria com cartão o cadastro mandado em mensagens curtas (celular, CPF
-    e CEP): os números deles não terminam onde os grupos do cartão terminam.
+    e CEP): os números deles não terminam onde os grupos do cartão terminam. Amex e Diners exigem os
+    três grupos separados: colados dois a dois, têm a forma de número da casa seguido de celular. O
+    que a regra deixa passar está no README do módulo.
     """
     for i, primeiro in enumerate(textos):
         grupos = _GRUPO.findall(primeiro[len(primeiro.rstrip(_NUMERICO)) :])
@@ -38,9 +40,10 @@ def _dividido(textos: list[str]) -> bool:
             grupos += _GRUPO.findall(texto[: len(texto) - len(texto.lstrip(_NUMERICO))])
             digitos, fins = "".join(grupos), set(accumulate(map(len, grupos)))
             for tamanho, permitidos in _FINS_DOS_GRUPOS.items():
+                cortes = {fim for fim in fins if fim <= tamanho}
                 if (
                     tamanho in fins
-                    and {fim for fim in fins if fim <= tamanho} <= permitidos
+                    and (cortes <= permitidos if tamanho == 16 else cortes == permitidos)
                     and parece_numero_de_cartao(digitos[:tamanho])
                 ):
                     return True

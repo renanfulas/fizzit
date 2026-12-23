@@ -25,6 +25,7 @@ from core.conversas.tests.apoio import (
 from core.entrada.api import Envelope, RefConversa
 
 CARTAO = "4111111111111111"  # número de teste publicado
+DINERS = "36" + "0" * 11 + "8"  # fictício, 14 dígitos
 
 
 def _envelope(texto: str | None) -> Envelope:
@@ -49,6 +50,8 @@ def _envelope(texto: str | None) -> Envelope:
         [MARCADOR_CARTAO, "e aí, passou?"],
         [CARTAO[:8], CARTAO[8:]],
         ["meu cartão", *(CARTAO[i : i + 4] for i in range(0, 16, 4)), "123"],
+        [DINERS[:4], DINERS[4:10], DINERS[10:]],
+        [f"é o {CARTAO[:12]}", f"{CARTAO[12:]} ok"],
     ],
 )
 def test_cartao_em_qualquer_mensagem_do_turno_gera_o_aviso(textos: list[str | None]) -> None:
@@ -64,9 +67,28 @@ def test_cartao_em_qualquer_mensagem_do_turno_gera_o_aviso(textos: list[str | No
         ["aceita cartão?", "cartao-redigido"],
         [CARTAO[:8], "oi", "2 pizzas"],
         ["4111", "1111", "1111", "1112"],
+        [CARTAO[:8], "1111 ok", CARTAO[12:]],  # texto no meio encerra a procura
     ],
 )
 def test_sem_numero_de_cartao_nao_ha_aviso(textos: list[str | None]) -> None:
+    assert aviso_de_cartao(_envelope(t) for t in textos) is None
+
+
+@pytest.mark.parametrize(
+    "textos",
+    [
+        [CARTAO[:12], f"{CARTAO[12:]}123"],
+        [f"12/27 {CARTAO[:8]}", CARTAO[8:]],
+        [CARTAO[:6], CARTAO[6:12], CARTAO[12:]],
+        ["3782822463", "10005"],
+        ["3782", "82246310005"],
+        [CARTAO[:8], f"e {CARTAO[8:]}"],
+        [f"{CARTAO[:8]},", CARTAO[8:]],
+        [CARTAO[:4], CARTAO[4:8], None, CARTAO[8:12], CARTAO[12:]],
+    ],
+)
+def test_limites_do_cartao_dividido_que_o_readme_lista(textos: list[str | None]) -> None:
+    """Passam sem aviso. Se um deles passar a ser achado, tire-o também do README."""
     assert aviso_de_cartao(_envelope(t) for t in textos) is None
 
 

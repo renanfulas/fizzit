@@ -93,6 +93,21 @@ def test_cadastro_em_mensagens_curtas_nao_recebe_o_aviso() -> None:
         ]
         assert aviso_de_cartao(turno("Cliente Teste", *cadastro)) is None, cadastro
         assert aviso_de_cartao(turno(cadastro[2], cadastro[0], cadastro[1])) is None, cadastro
+        casa = f"Rua Teste, {sorteio.randint(1000, 4999)}"
+        for seguinte in (numero("##9########"), numero("###########"), numero("##3#######")):
+            assert aviso_de_cartao(turno(casa, seguinte)) is None, (casa, seguinte)
+
+
+def test_cadastro_pontuado_numa_mensagem_chega_inteiro_ao_turno() -> None:
+    """Celular, CPF, CEP, casa e apartamento em linhas da mesma mensagem (ADR-114)."""
+    sorteio = random.Random(114)
+    for _ in range(3000):
+        celular = sorteio.choice(("11 9####-####", "(21) 9####-####", "+55 31 9####-####"))
+        modelo = f"Cliente Teste\n{celular}\n###.###.###-##\n#####-###\n###\n##"
+        cadastro = re.sub("#", lambda _: str(sorteio.randrange(10)), modelo)
+        (recebida,) = turno(cadastro)
+        assert recebida.texto == cadastro
+        assert aviso_de_cartao([recebida]) is None
 
 
 @pytest.mark.parametrize(

@@ -67,6 +67,20 @@ mensagens seguidas, e devolve o texto fixo `AVISO_DE_CARTAO`, ou `None`. O cart�
 gravado em pedaços. Por isso, na F1, turno com aviso não vai ao modelo, e o histórico enviado passa
 pela mesma conferência, com as mensagens na ordem e sem nome de autor no texto.
 
+O cartão dividido só é achado em até quatro mensagens seguidas e cortado entre os grupos impressos
+(4-4-4-4, 4-6-5 e 4-6-4). **Passam sem aviso**, e a F1 não pode contar com ele nesses casos:
+
+- CVV ou validade colados à última parte, e outro número antes do cartão na mesma mensagem;
+- corte fora dos grupos (6-6-4), e Amex ou Diners com dois grupos colados (10-5, 4-11);
+- palavra ou rótulo no começo de uma parte que não é a primeira, e vírgula, caractere invisível ou
+  espaço especial na ponta de uma parte;
+- quatro partes com uma imagem ou mensagem vazia no meio;
+- numa mensagem só, o que está em "Risco residual" no docstring de `contracts/privacidade.py`.
+
+**Recebem o aviso sem ter mandado cartão** (amostra sintética): quatro números de pedido, um por
+mensagem, em 4% das vezes, e oito, em 21%; dois telefones fixos sem DDD, em 7,5%; CEP e data de
+nascimento sem pontuação, em 3,7%.
+
 O texto do aviso só muda com aprovação de quem orienta o projeto; não pede o cartão de novo nem
 ensina formato. O `bootstrap/atendimento` usa o aviso no lugar da resposta fixa (C0.9). Ele sai por
 `montar_resposta`, como qualquer resposta, e segue as mesmas regras de controle humano dela. O

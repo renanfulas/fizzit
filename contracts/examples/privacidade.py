@@ -17,6 +17,12 @@ MARCADOR: Final = "<cartao-redigido>"
 VIZINHO_MASTERCARD: Final = next(
     str(n) for n in range(5500, 5600) if passa_luhn(str(n) + PAN_DE_TESTE[:12])
 )
+# CPF e CEP fictícios que, juntos, teriam a forma de um Visa de 19 dígitos: o campo com pontuação
+# não se junta aos números vizinhos (ADR-114).
+CPF_FICTICIO: Final = "{}{}{}.{}{}{}.{}{}{}-{}{}".format(*PAN_DE_TESTE[:11])
+CEP_FICTICIO: Final = next(
+    f"00000-00{d}" for d in "0123456789" if passa_luhn(PAN_DE_TESTE[:11] + "0000000" + d)
+)
 
 # Caminho feliz: texto livre -> texto redigido por ``redigir_cartoes``.
 REDACOES: Final[dict[str, tuple[str, str]]] = {
@@ -41,6 +47,10 @@ BORDAS: Final[dict[str, tuple[str, str]]] = {
     "HTML entre os grupos": ("cartão " + "<br>".join(AGRUPADO.split(" ")), f"cartão {MARCADOR}"),
     "CVV colado ao último grupo": ("cartão " + AGRUPADO + "123", f"cartão {MARCADOR}"),
     "validade colada ao primeiro grupo": ("cartão 1227" + AGRUPADO, f"cartão {MARCADOR}"),
+    "cartão entre CPF e CEP": (
+        f"{CPF_FICTICIO}\n{AGRUPADO}\n{CEP_FICTICIO}",
+        f"{CPF_FICTICIO}\n{MARCADOR}\n{CEP_FICTICIO}",
+    ),
 }
 
 # Não é cartão: fica intacto.
@@ -50,6 +60,7 @@ INTACTOS: Final[tuple[str, ...]] = (
     "entrega 08/12/2026 às 19:30",
     "pedido " + "9" * 25,
     "R$ 1500, 2300, 4100",  # três preços; uma lista de quatro pode ter forma de cartão (ADR-111)
+    f"Cliente Teste\n{CPF_FICTICIO}\n{CEP_FICTICIO}\n45",  # cadastro em linhas (ADR-114)
 )
 
 # Telefone com DDI 55 (13 dígitos começando por 55) nunca tem comprimento de Mastercard (16):
