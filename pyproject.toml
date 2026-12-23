@@ -14,7 +14,7 @@ classifiers = [
 ]
 # Versões ficam no lockfile gerado na primeira instalação (tarefa C0.1).
 dependencies = [
-  "pydantic",
+  "pydantic>=2.12",
   "pyyaml",
   "sqlalchemy>=2.0",
   "psycopg[binary]>=3.2",
@@ -25,6 +25,9 @@ dependencies = [
   "opentelemetry-api>=1.40,<2",
   "opentelemetry-sdk>=1.40,<2",
   "opentelemetry-exporter-otlp-proto-http>=1.40,<2",
+  "aiohttp>=3.12,<4",
+  "aiodns>=4.0.4,<5",
+  "pycares>=5.2.1,<6",
 ]
 
 [project.optional-dependencies]
@@ -54,6 +57,7 @@ namespaces = false
 [tool.pytest.ini_options]
 testpaths = [
   "tests", "contracts", "core", "bootstrap", "cli", "connectors", "packs", "learning", "controle",
+  "evals/core",
 ]
 addopts = ["--import-mode=importlib"]
 markers = [
@@ -73,7 +77,7 @@ python_version = "3.12"
 strict = true
 files = [
   "contracts", "core", "bootstrap", "cli", "connectors", "packs", "learning", "controle", "scripts",
-  "tests",
+  "tests", "evals/core",
 ]
 
 # Fronteiras de importação (tabela "Fronteiras de pasta" do AGENTS.md).
@@ -160,6 +164,12 @@ name = "kit de contrato só é importado pelos testes"
 type = "protected"
 protected_modules = ["connectors._testing"]
 allowed_importers = ["connectors.*.tests", "packs.*.tests"]
+
+[[tool.importlinter.contracts]]
+name = "fakes de contracts só são importados pelos testes"
+type = "protected"
+protected_modules = ["contracts.fakes"]
+allowed_importers = ["**.tests"]
 
 [[tool.importlinter.contracts]]
 name = "código de aplicação não importa suítes de teste"

@@ -1,0 +1,338 @@
+"""Aceites da C0.9 contra Postgres real e o Chatwoot simulado.
+
+Cada teste tem o nome do aceite do cartão que demonstra.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from sqlalchemy import Connection, Engine, text
+from sqlalchemy.exc import ProgrammingError
+
+from bootstrap.atendimento.canais import FilaDeAvisos
+from bootstrap.atendimento.ciclo import RESPOSTA_FIXA
+from bootstrap.atendimento.preparo import preparar_core, recusar_papel_sem_rls
+from bootstrap.tests.apoio import CONTA_A, CONTA_B, Cenario, Fabrica
+from core.base.api import transacao
+from core.conversas.api import AVISO_DE_CARTAO
+from core.envio.api import assumir
+
+pytestmark = pytest.mark.banco
+
+COM_CARTAO = "meu cartão é 4111 1111 1111 1111"  # número de teste publicado
+
+
+def _conversa_do_core(c: Cenario, conta: str) -> uuid.UUID:
+    (linha,) = c.consulta("SELECT id FROM core.conversas_conversa WHERE tenant_id = :t", t=conta)
+    return uuid.UUID(str(linha[0]))
+
+
+def test_mensagem_avisada_recebe_a_resposta_fixa_uma_vez(cenario: Fabrica) -> None:
+    c = cenario()
+    c.a.cliente_escreve()
+    canal = c.a.ligar()
+    fila = FilaDeAvisos()
+    cabecalhos, corpo = c.a.aviso()
+    conversa = canal.chatwoot.avisos.conversa_a_ler(cabecalhos, corpo)
+    assert conversa is not None
+    fila.pedir(conversa)
+
+    for avisada in fila.tirar(CONTA_A):
+        c.atendimento.ler_conversa(avisada)
+    c.atendimento.responder_turnos(CONTA_A)
+    c.atendimento.despachar(CONTA_A)
+    for _ in range(3):
+        c.volta(CONTA_A)
+
+    assert [p["content"] for p in c.a.enviadas] == [RESPOSTA_FIXA]
+    assert c.operacoes(CONTA_A) == ["aceita"]
+
+
+def test_aviso_e_varredura_repetidos_nao_duplicam_turno_nem_resposta(cenario: Fabrica) -> None:
+    c = cenario()
+    c.a.cliente_escreve()
+    canal = c.a.ligar()
+    cabecalhos, corpo = c.a.aviso()
+    conversa = canal.chatwoot.avisos.conversa_a_ler(cabecalhos, corpo)
+    assert conversa is not None
+
+    for _ in range(3):
+        c.atendimento.ler_conversa(conversa)
+        c.volta(CONTA_A)
+
+    assert len(c.a.enviadas) == 1
+    turnos = c.consulta("SELECT count(*) FROM core.conversas_turno WHERE tenant_id = :t", t=CONTA_A)
+    assert turnos[0][0] == 1
+
+
+def test_sem_aviso_a_varredura_entrega_uma_vez(cenario: Fabrica) -> None:
+    c = cenario()
+    c.a.cliente_escreve()
+
+    for _ in range(3):
+        c.volta(CONTA_A)
+
+    assert [p["content"] for p in c.a.enviadas] == [RESPOSTA_FIXA]
+
+
+def test_mensagem_nova_depois_da_resposta_recebe_outra(cenario: Fabrica) -> None:
+    c = cenario()
+    c.a.cliente_escreve()
+    c.volta(CONTA_A)
+    c.a.cliente_escreve()
+    c.volta(CONTA_A)
+    c.volta(CONTA_A)
+
+    assert len(c.a.enviadas) == 2
+
+
+@pytest.mark.parametrize("marcador_verificado", [True, False])
+def test_tempo_esgotado_depois_de_criar_reconcilia_sem_reenviar(
+    cenario: Fabrica, marcador_verificado: bool
+) -> None:
+    c = cenario(marcador_verificado=marcador_verificado)
+    c.a.cliente_escreve()
+    c.a.tempo_esgotado = "depois"
+    c.volta(CONTA_A)
+    assert c.operacoes(CONTA_A) == ["desconhecida"]
+    c.a.tempo_esgotado = None
+
+    for _ in range(3):
+        c.relogio.avancar(timedelta(seconds=90))
+        c.volta(CONTA_A)
+
+    assert len(c.a.enviadas) == 1
+    assert c.operacoes(CONTA_A) == (["aceita"] if marcador_verificado else ["desconhecida"])
+
+    c.relogio.avancar(timedelta(minutes=15))
+    c.volta(CONTA_A)
+    c.volta(CONTA_A)
+
+    assert len(c.a.enviadas) == 1
+    if not marcador_verificado:
+        assert c.operacoes(CONTA_A) == ["escalada"]
+        assert ("efeitos", "prazo_de_reconciliacao") in c.motivos()
+
+
+def test_tempo_esgotado_antes_de_criar_nao_reenvia_sozinho(cenario: Fabrica) -> None:
+    c = cenario(marcador_verificado=True)
+    c.a.cliente_escreve()
+    c.a.tempo_esgotado = "antes"
+    c.volta(CONTA_A)
+    c.a.tempo_esgotado = None
+
+    for _ in range(10):
+        c.relogio.avancar(timedelta(minutes=2))
+        c.volta(CONTA_A)
+
+    assert c.a.enviadas == []
+    assert c.operacoes(CONTA_A) == ["escalada"]
+    assert ("efeitos", "prazo_de_reconciliacao") in c.motivos()
+
+
+def test_duas_contas_em_instalacoes_separadas_nao_se_veem(cenario: Fabrica) -> None:
+    c = cenario()
+    c.a.cliente_escreve(conversa=1)
+    c.volta()
+    assert (len(c.a.enviadas), len(c.b.enviadas)) == (1, 0)
+
+    c.b.cliente_escreve(conversa=1)  # o mesmo id de conversa, na outra instalação
+    c.volta()
+    c.volta()
+
+    assert (len(c.a.enviadas), len(c.b.enviadas)) == (1, 1)
+    for conta in (CONTA_A, CONTA_B):
+        assert c.operacoes(conta) == ["aceita"]
+
+
+def test_com_humano_no_controle_a_resposta_nao_sai(cenario: Fabrica) -> None:
+    c = cenario()
+    c.a.cliente_escreve()
+    c.volta(CONTA_A)
+    assert len(c.a.enviadas) == 1
+    with transacao(c.engine, CONTA_A) as tx:
+        assumir(tx, _conversa_do_core(c, CONTA_A))
+
+    c.a.cliente_escreve()
+    c.volta(CONTA_A)
+    c.volta(CONTA_A)
+
+    assert len(c.a.enviadas) == 1
+
+
+def test_humano_respondeu_antes_do_turno(cenario: Fabrica) -> None:
+    c = cenario()
+    c.a.cliente_escreve()
+    c.a.atendente_responde()
+
+    c.volta(CONTA_A)
+    c.volta(CONTA_A)
+
+    assert c.a.enviadas == []
+
+
+def test_humano_respondeu_entre_o_turno_e_o_envio(cenario: Fabrica) -> None:
+    c = cenario()
+    c.a.cliente_escreve()
+    c.atendimento.varrer(CONTA_A)
+    c.atendimento.responder_turnos(CONTA_A)
+    c.a.atendente_responde()
+
+    c.atendimento.despachar(CONTA_A)
+    c.relogio.avancar(timedelta(minutes=2))
+    c.volta(CONTA_A)
+
+    assert c.a.enviadas == []
+    assert c.operacoes(CONTA_A) == ["falhou"]  # conversa_mudou: as mensagens voltaram à fila
+    assert c.motivos() == []
+
+
+def test_varredura_parada_alerta_fora_do_whatsapp(cenario: Fabrica) -> None:
+    from connectors.chatwoot.tests.simulado import com_status
+
+    c = cenario()
+    c.a.chatwoot.falhas = [com_status(401)] * 50  # credencial recusada
+    c.relogio.avancar(timedelta(minutes=6))
+    c.atendimento.varrer(CONTA_A)
+
+    c.atendimento.vigiar(CONTA_A)
+    c.atendimento.entregar_alertas(CONTA_A)
+
+    assert ("entrada", "varredura_parada") in c.motivos()
+    assert {a.conta for a in c.alertas} == {CONTA_A}
+
+
+def test_cliente_sem_resposta_no_prazo_alerta(cenario: Fabrica) -> None:
+    c = cenario()
+    c.a.cliente_escreve()
+    c.atendimento.varrer(CONTA_A)  # leu, mas o worker está parado
+    c.relogio.avancar(timedelta(minutes=6))
+    c.atendimento.varrer(CONTA_A)
+
+    c.atendimento.vigiar(CONTA_A)
+    c.atendimento.vigiar(CONTA_A)
+    c.atendimento.entregar_alertas(CONTA_A)
+
+    motivos = c.motivos()
+    assert motivos.count(("entrada", "espera_vencida")) == 1
+    assert motivos.count(("conversas", "sem_resposta")) == 1
+
+
+def test_alerta_nao_leva_telefone_nem_texto(cenario: Fabrica) -> None:
+    c = cenario()
+    c.a.cliente_escreve()
+    c.atendimento.varrer(CONTA_A)
+    c.relogio.avancar(timedelta(minutes=6))
+    c.atendimento.varrer(CONTA_A)
+    c.atendimento.vigiar(CONTA_A)
+    c.atendimento.entregar_alertas(CONTA_A)
+
+    assert c.alertas
+    visto = repr(c.alertas)
+    assert "2025550123" not in visto and "Texto de teste" not in visto
+
+
+def test_o_preparo_tira_da_aplicacao_a_reescrita_da_trilha(
+    cenario: Fabrica, engine_admin: Engine, papel_app: str
+) -> None:
+    c = cenario()
+    with engine_admin.connect() as con:
+        con.execute(text('SET ROLE "fizzit_owner"'))
+        preparar_core(con, papel_app=papel_app)  # repetir o preparo não muda nada
+        preparar_core(con, papel_app=papel_app)
+    try:
+        for tabela in ("core.entrada_evento", "core.entrada_quarentena_descarte"):
+            recusa = pytest.raises(ProgrammingError, match="permission denied")
+            with recusa, transacao(c.engine, CONTA_A) as tx:
+                tx.execute(text(f"DELETE FROM {tabela}"))
+        c.a.cliente_escreve()
+        c.volta(CONTA_A)
+        assert len(c.a.enviadas) == 1
+    finally:
+        with engine_admin.connect() as con:
+            con.execute(
+                text(
+                    "GRANT UPDATE, DELETE ON core.entrada_evento, "
+                    f'core.entrada_quarentena_descarte TO "{papel_app}"'
+                )
+            )
+            con.execute(text("RESET ROLE"))
+
+
+def test_envio_sem_tempo_de_prazo_volta_a_fila_e_sai_depois(
+    cenario: Fabrica, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = cenario()
+    c.a.cliente_escreve()
+    c.atendimento.varrer(CONTA_A)
+    c.atendimento.responder_turnos(CONTA_A)
+    admitir = c.atendimento._despachante.admitir
+
+    def admitir_e_atrasar(tx: Connection) -> list[Any]:
+        tentativas = admitir(tx)
+        c.relogio.avancar(timedelta(seconds=45))  # o que veio antes no lote demorou
+        return tentativas
+
+    with monkeypatch.context() as atrasado:
+        atrasado.setattr(c.atendimento._despachante, "admitir", admitir_e_atrasar)
+        c.atendimento.despachar(CONTA_A)
+
+    assert c.a.enviadas == []
+    assert c.operacoes(CONTA_A) == ["pendente"]
+
+    c.atendimento.despachar(CONTA_A)
+    assert len(c.a.enviadas) == 1
+    assert c.operacoes(CONTA_A) == ["aceita"]
+
+
+def test_papel_que_ignora_a_rls_nao_serve_para_a_aplicacao(
+    cenario: Fabrica, engine_admin: Engine
+) -> None:
+    c = cenario()
+    with c.engine.connect() as con:
+        recusar_papel_sem_rls(con)
+    with engine_admin.connect() as con, pytest.raises(SystemExit, match="RLS"):
+        recusar_papel_sem_rls(con)
+    with engine_admin.connect() as con:
+        dono = con.execute(
+            text("SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'core'")
+        ).scalar_one()
+        con.execute(text(f'SET ROLE "{dono}"'))
+        try:
+            with pytest.raises(SystemExit, match="RLS"):
+                recusar_papel_sem_rls(con)
+        finally:
+            con.execute(text("RESET ROLE"))
+
+
+def test_turno_com_cartao_recebe_o_aviso_uma_vez_no_lugar_da_resposta(cenario: Fabrica) -> None:
+    c = cenario()
+    c.a.cliente_escreve(texto=COM_CARTAO)
+
+    for _ in range(3):
+        c.volta(CONTA_A)
+    assert [p["content"] for p in c.a.enviadas] == [AVISO_DE_CARTAO]
+
+    c.a.cliente_escreve()
+    c.volta(CONTA_A)
+    assert [p["content"] for p in c.a.enviadas] == [AVISO_DE_CARTAO, RESPOSTA_FIXA]
+
+
+def test_aviso_de_cartao_refeito_porque_a_conversa_mudou_sai_uma_vez(cenario: Fabrica) -> None:
+    c = cenario()
+    c.a.cliente_escreve(texto=COM_CARTAO)
+    c.atendimento.varrer(CONTA_A)
+    c.atendimento.responder_turnos(CONTA_A)
+    c.a.cliente_escreve()  # antes de a resposta sair: ela cai e o turno é refeito
+    c.volta(CONTA_A)
+    assert c.a.enviadas == []
+
+    c.relogio.avancar(timedelta(seconds=10))  # passa a pausa da resposta refeita
+    for _ in range(3):
+        c.volta(CONTA_A)
+
+    assert [p["content"] for p in c.a.enviadas] == [AVISO_DE_CARTAO]

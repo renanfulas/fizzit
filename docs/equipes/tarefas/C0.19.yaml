@@ -1,0 +1,30 @@
+id: C0.19
+titulo: "Contrato de leitura de conversas e conferência antes do envio"
+onda: 3
+equipe: claude
+agente: arquiteto-contratos
+modelo: forte
+risco: alto
+depende_de: [C0.2]
+prompt: "`arquiteto-contratos` · contrato novo da onda 3"
+anexos: ["### Regras comuns da onda 3", "### O que o contrato acrescenta (C0.19)"]
+pode_editar:
+  - contracts/
+  - docs/equipes/
+adrs: [ADR-07, ADR-88, ADR-96, ADR-98, ADR-110]
+guia: ["Integrar um canal novo"]
+aceite:
+  - MensagemRecebida e Envio sem os campos novos continuam válidos, e os testes atuais do contrato não mudam
+  - A última mensagem vista faz parte do Envio registrado; repetir a mesma chave com outro valor é recusado
+  - Os casos de contrato reprovam leitor que pula mensagem entre páginas, troca o autor ou devolve lista vazia quando a leitura falha
+  - Os casos reprovam transporte que declara a conferência e envia depois de a conversa mudar
+  - Canal que não confere declara isso, e o fake cobre os dois modos
+  - Id do contato e id da mensagem são dado pessoal, não aparecem em repr nem em erro
+  - contracts/CHANGELOG.md diz quem consome (X0.7, C0.20 e C0.21)
+comandos:
+  - pytest contracts -q
+  - ruff check . && ruff format --check . && mypy && lint-imports
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+  - A mudança quebrar implementação do v1 (abrir v2 ao lado)
+  - Um campo servir só ao Chatwoot e não couber em linguagem de canal genérico

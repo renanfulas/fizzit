@@ -1,0 +1,46 @@
+id: X0.3d
+titulo: "Exercita o reenvio seguro no kit de contratos"
+onda: 3
+equipe: codex
+agente: testador_contratos
+modelo: padrao
+risco: normal
+depende_de: [C0.2, X0.3, X0.3c]
+requer_decisoes_de: []
+prompt: "`testador_contratos` · X0.3d · Reenvio seguro no kit"
+pode_editar:
+  - connectors/_testing/
+  - docs/equipes/tarefas/X0.3d.yaml
+  - docs/equipes/plano-f0-corda.md
+  - docs/equipes/divisao-por-fase.md
+  - docs/equipes/estado-tarefas.yaml
+  - docs/MAPA.md
+adrs: [ADR-50, ADR-68, ADR-79, ADR-87, ADR-93, ADR-96]
+guia: []
+aceite:
+  - O executor passa `provocar_falha_de_leitura` e `provocar_tempo_esgotado` e exige os casos correspondentes do contrato compartilhado
+  - >-
+    A lista completa passa contra `TransporteReconciliavelFalso`, sem rede e sem aviso de caso
+    de reenvio não exercitado
+  - >-
+    O executor reprova implementação que não permite nova tentativa após leitura confiável
+    `nao_efetivado`
+  - >-
+    README do kit explica como armar o cassete de tempo esgotado antes de o provedor criar a
+    mensagem e documenta que o timeout não permite retry cego
+  - Nenhum arquivo de `contracts/`, `core/` ou `bootstrap/` é alterado
+  - Testes, scanner de dados sensíveis, Ruff, mypy estrito, lint-imports e verificações de docs passam
+comandos:
+  - pytest connectors/_testing -q
+  - pytest -q
+  - pytest tests/test_sem_dados_sensiveis.py -q
+  - ruff check connectors/_testing
+  - mypy --strict connectors/_testing
+  - lint-imports
+  - python scripts/check_docs.py --write
+  - python scripts/check_docs.py
+pare_se:
+  - O contrato integrado não oferecer os ganchos ou o caso de reenvio descritos no aceite
+  - X0.3c ainda não estiver registrada como concluída no estado canônico após integração do PR #155
+  - A tarefa exigir alteração fora dos caminhos Codex listados
+  - O pacote do `scripts/contexto.py` não for gerado completo ou a tarefa não estiver liberada

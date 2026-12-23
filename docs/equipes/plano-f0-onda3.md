@@ -16,6 +16,9 @@ DOCUMENTOS PAIS:
 - [criterios-piloto.md](criterios-piloto.md)
 - [../MAPA.md](../MAPA.md)
 
+COMPLEMENTO:
+- [plano-f0-entrada-por-leitura.md](plano-f0-entrada-por-leitura.md): o que falta até a C0.9 (ADR-110)
+
 QUANDO USAR:
 - para planejar e delegar qualquer tarefa da onda 3
 - para saber o que a onda 3 não faz
@@ -82,9 +85,10 @@ Nada além disso entra na onda 3.
    reconciliação por leitura antes de reenviar, teste de duplicidade e de timeout no aceite da X0.4.
 3. **Prazo externo no caminho crítico.** P0.2 e o provedor do Postgres não dependem do código.
    Mitigação: tarefas que não dependem deles andam primeiro; as que dependem ficam marcadas.
-4. **Dado pessoal em log, trace ou fixture.** O saneamento, a lista de permissão de atributos e o
-   cassete têm limites documentados. Mitigação: nada de texto livre sem passar por `redigir_cartoes`
-   e pelo saneamento, nunca em campo estruturado, e o revisor de segurança em todo PR de entrada.
+4. **Dado pessoal em log, trace ou fixture.** A lista de permissão de atributos e o cassete têm
+   limites documentados. Mitigação: texto livre nunca vai a log, trace nem erro (ADR-112), passa por
+   `redigir_cartoes` antes de gravar (nunca campo estruturado), e o revisor de segurança lê todo PR
+   de entrada.
 5. **Plataforma antes do piloto.** Células, agências, console, jornadas e aprendizado seguem fora.
 6. **Isolamento do Chatwoot compartilhado.** A 6a foi parcial: uma instalação por empresa até o
    isolamento dos objetos usados ser comprovado (ADR-96, condição 3).
@@ -165,7 +169,7 @@ que orienta o projeto e dos prazos externos.
 
 | ID | Tarefa | Quem | Depende de | Tam. | Aceite |
 | --- | --- | --- | --- | --- | --- |
-| C0.9 | Integrar o transporte ao ingress e à outbox com uma resposta fixa montada pelo servidor | integrador | C0.2, X0.4, C0.6, C0.4d | M | Uma mensagem de teste entra pelo Chatwoot e recebe a resposta fixa uma vez; duas contas fictícias não se veem |
+| C0.9 | Integrar o transporte ao ingress e à outbox com uma resposta fixa montada pelo servidor | integrador | C0.2, X0.4, C0.6, C0.4d e, pela ADR-110, X0.4a, X0.7, C0.20 e C0.21 | M | Uma mensagem de teste entra pelo Chatwoot e recebe a resposta fixa uma vez; duas contas fictícias não se veem |
 | E3 | Evals e testes de integridade da conversa de teste: duplicidade, concorrência, queda, atraso, cancelamento, resultado desconhecido | `engenheiro-evals` | C0.9 | M | Zero violações dos seis critérios bloqueadores; falha gera resposta ou alerta recuperável |
 | C0.8 | PITR e backup base, restauração ensaiada, diário de exclusões; outbox recuperada fica desconhecida até a reconciliação | integrador | C0.4d, C0.7b, D3 (provedor) | M | RPO e RTO medidos e comparados a `criterios-piloto.md`; restaurar antes do envio não repete efeito |
 
@@ -177,7 +181,7 @@ que orienta o projeto e dos prazos externos.
 | C0.5 (migrar canais Meta e Web) | Substituída pela X0.4; nenhum canal herdado entra no core |
 | C0.3 (configuração por tenant no banco) | Nada da conversa de teste precisa de configuração variável; entra quando a F1 trouxer o catálogo |
 | C0.1b, segunda passada (`entrada`, `efeitos`, `contatos`, `conhecimento` completo) | Cada módulo nasce junto da tarefa que o usa (C0.4d, C0.6, C0.4b), reescrito, e não trazido em bloco (ADR-77) |
-| Saneamento de segredo, token, cartão, IP e URL | Entra com a decisão D3 sobre a camada do saneamento, antes de qualquer ligação a log ou a texto de exibição |
+| Saneamento de segredo, token, cartão, IP e URL | Não será feito: a ADR-112 removeu o saneador; texto livre não vai a log, trace nem erro |
 
 ### Pré-condições que o integrador confere antes de delegar
 

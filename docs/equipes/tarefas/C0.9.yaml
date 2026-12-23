@@ -9,7 +9,8 @@ risco: normal
 # retry cego; (3) uma instalação do Chatwoot por empresa; (4) status do Chatwoot é só sinal.
 # A resposta é texto fixo montado pelo servidor; nada vem do modelo (ADR-24, ADR-69).
 # Toca webhook e envio: o PR passa pelo revisor-seguranca antes do merge.
-depende_de: [C0.2, X0.4, C0.6, C0.4d]
+# ADR-110: o webhook só avisa; a mensagem vem da leitura e o envio confere a conversa antes.
+depende_de: [C0.2, X0.4, X0.4a, X0.7, C0.6, C0.4d, C0.20, C0.21]
 requer_decisoes_de: [C0.13]
 prompt: "Integrador · entrada dos números e integração (C0.15, C0.9)"
 anexos: ["### Regras comuns da onda 3"]
@@ -19,7 +20,7 @@ pode_editar:
   - core/envio/
   - tests/
   - .env.example
-adrs: [ADR-24, ADR-50, ADR-58, ADR-96]
+adrs: [ADR-24, ADR-50, ADR-58, ADR-84, ADR-96, ADR-103, ADR-110]
 guia: ["Escrever texto com preço, horário ou política", "Chamar um provedor com efeito", "Receber webhook de um provedor"]
 aceite:
   - Uma mensagem de teste entra pelo Chatwoot de desenvolvimento e recebe a resposta fixa uma vez
@@ -27,14 +28,19 @@ aceite:
   - Timeout do transporte vira resultado desconhecido e reconcilia antes de qualquer reenvio
   - Duas contas fictícias (empresa-aaaa e empresa-bbbb), em instalações separadas do Chatwoot, não se veem
   - Com humano no controle, a resposta fixa não sai
+  - Turno com cartão recebe uma vez o aviso de `core.conversas.api.aviso_de_cartao` no lugar da resposta fixa (#116)
+  - Com o webhook desligado, a mensagem ainda recebe a resposta fixa uma vez, pela varredura
+  - Varredura parada (credencial recusada ou Chatwoot fora) e cliente sem resposta no prazo geram alerta fora do WhatsApp
+  - A rota do webhook usa a visão só de consulta das rotas, tem teto de corpo antes da leitura e não põe corpo nem credencial no traceback (#46)
+  - A recusa do WhatsApp depois do recibo gera alerta; sem contrato que leve esse status ao core, o PR declara a falta e nenhum cliente real é ligado
 comandos:
   - pytest -m banco -rs
   - pytest -q
   - ruff check . && ruff format --check . && mypy && lint-imports
   - python scripts/check_docs.py --write && python scripts/check_docs.py
 pare_se:
-  - X0.4, C0.6 ou C0.4d não estão em main
+  - X0.4a, X0.7, C0.20 ou C0.21 não estão em main
   - Pergunta do spike com "não" no ensaio X0.6, ou "não verificado" tratado como "sim" (reabre a ADR-96)
-  - A reconciliação depender de consulta por source_id ou echo_id ainda não ensaiada
+  - O marcador do envio voltar ao source_id (#194)
   - A tarefa pedir modelo de linguagem, HumanInbox ou espelho pela Meta (fora da onda 3)
   - Algum teste banco é pulado

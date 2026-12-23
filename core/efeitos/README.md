@@ -89,7 +89,8 @@ resolve as chaves antes e entrega um mapa em memória.
 | Envio aceito com id fora do contrato: contém WAMID real (issue #67) ou tem forma de telefone (ADR-100) | `aceita`, sem `id_externo` (o valor é descartado): o efeito saiu e não se repete, nem com leitura `NAO_EFETIVADO` depois | `id_externo_fora_do_contrato` |
 | Envio aceito com id vazio ou acima de 512 caracteres | `desconhecida`, como o tempo esgotado: lê antes de repetir | `resultado_desconhecido` |
 | Leitura `EFETIVADO` com id fora do contrato (WAMID real ou forma de telefone) | `aceita`, sem `id_externo` (o valor é descartado) | `id_externo_fora_do_contrato` |
-| Recusa definitiva | `falhou`, com motivo | `recusado` |
+| Recusa definitiva | `falhou`, com motivo (o código do canal, com `_` no lugar de `-`: `conversa_inexistente`, `conversa_de_outro_contato`, `conversa_mudou`) | `recusado`; `conversa_de_outro_contato` tem alerta com esse nome (risco de mandar dado à pessoa errada) |
+| Recusa `conversa_mudou` de uma operação conversacional, com a porta `RefazResposta` ligada | `falhou`, motivo `conversa_mudou` | nenhum, se `refazer` devolve `True`; senão `recusado` |
 | Recusa transitória | `pendente`, mesma chave, depois de `espera`; segura a fila | — |
 | Tentativa sem efeito número `maximo_de_recusas` (padrão 10), ou depois de `prazo_de_recusas` desde a primeira; contam a recusa transitória e a leitura `NAO_EFETIVADO` que devolveria a operação a pendente | `escalada`, motivo `recusas_esgotadas`; a fila segue | `recusas_esgotadas` |
 | Tempo esgotado ou exceção | `desconhecida`, prazo `relogio() + prazo_de_reconciliacao`, leitura depois de `espera`, carência até `relogio() + carencia` | `resultado_desconhecido` |
@@ -98,6 +99,15 @@ resolve as chaves antes e entrega um mapa em memória.
 | Sem vaga no pool de chamadas, no envio ou na leitura (issue #133) | volta como estava (`pendente` ou `desconhecida`, prazo de reconciliação intacto) e tenta de novo depois da `espera`; nada foi chamado, então repete direto, sem ler antes | `pool_esgotado` (da conta) |
 | Leitura `NAO_EFETIVADO` depois da carência | `pendente`; reenvia com a mesma chave depois de conferir de novo; conta no teto acima | — |
 | Leitura `INDETERMINADO` | segue `desconhecida`; lê de novo depois de `espera` | — |
+
+**Resposta que caiu porque a conversa mudou (C0.21; ADR-110).** `Despachante(refaz=...)` recebe a porta
+`RefazResposta`, do dono da resposta. `refazer(tx, origem)` roda na transação que encerra a operação,
+dentro de um ponto de salvamento: devolver as mensagens e encerrar a resposta confirmam juntos. Só a
+recusa definitiva `conversa_mudou` de operação conversacional passa por ela; resultado desconhecido e
+aviso transacional, nunca. A resposta nova é outra operação, com origem e chave próprias.
+
+`agregados_em_aberto(tx, tipo=, precondicao=)` lista os agregados com operação não terminada
+(`pendente`, `em_voo` ou `desconhecida`) que registrou essa precondição verdadeira.
 
 `situacao(tx, id)`, `listar_pendencias(tx)` (`desconhecida` e `escalada`) e `listar_falhas(tx)`
 (`falhou` e `bloqueada`) tornam o resultado observável; cada `SituacaoDaOperacao` traz
@@ -278,8 +288,8 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
 
 ## Limites e pendências
 
-- Sem consulta confiável no provedor (o Chatwoot no modo transporte, enquanto `source_id` e
-  `echo_id` não forem ensaiados, ADR-96 condição 1), o conector deve responder `INDETERMINADO`: a
+- Sem consulta confiável no provedor (o Chatwoot no modo transporte, enquanto o marcador
+  da mensagem não for ensaiado com WhatsApp de teste, ADR-96 condição 1), o conector deve responder `INDETERMINADO`: a
   operação escala no prazo e nunca é reenviada sozinha.
 - **Alertas de outros módulos (issue #63, pendência da tarefa de ligação):** o `alertar` de
   `core.conversas.Turnos` (C0.6, M3) ainda roda dentro da transação com a linha travada, e os
@@ -358,7 +368,8 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
 - **Quem libera a trava (B5):** `travar_efeitos` e `liberar_efeitos` não têm autorização própria; ela
   fica na camada acima, com o crachá (ADR-47), e precisa de teste quando o comando existir.
 - Políticas de cobrança, preparo e despacho (F2/F3, ADR-90) não estão aqui: o conferente do dono
-  do agregado decide as precondições. Nenhum worker do `bootstrap/` liga o despachante ainda.
+  do agregado decide as precondições. O despachante é ligado por `bootstrap/atendimento` (C0.9),
+  hoje só para a resposta de conversa.
 
 ## Limites aceitos do alerta durável
 

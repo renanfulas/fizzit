@@ -1,7 +1,8 @@
 """SQL de `conversas`. Recebe a transação de quem chama; nunca confirma nem desfaz (ADR-82).
 
-Tabelas em `migrations/core/202612101210_claude_conversas_turno.sql` (e `tentativas`, em
-`202612101420_claude_conversas_tentativas.sql`). Nenhum parâmetro leva dado do cliente: só ids,
+Tabelas em `migrations/core/202612101210_claude_conversas_turno.sql` (`tentativas` em
+`202612101420_claude_conversas_tentativas.sql`; `refeitas` em
+`202612221310_claude_conversas_refeitas.sql`). Nenhum parâmetro leva dado do cliente: só ids,
 geração, tentativas e prazos.
 """
 
@@ -11,7 +12,10 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import Connection, RowMapping, text
+from sqlalchemy import Connection, RowMapping, bindparam, text
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
+
+_IDS = bindparam("ids", type_=ARRAY(UUID(as_uuid=True)))
 
 
 def garantir_conversa(
@@ -38,16 +42,19 @@ def id_da_conversa(tx: Connection, conta: str, canal_id: str, conversa: str) -> 
     return None if valor is None else uuid.UUID(str(valor))
 
 
-def ocupadas(tx: Connection, conta: str, agora: datetime, limite: int) -> Sequence[RowMapping]:
-    """`canal_id` e `conversa` das conversas com reivindicação ou recuo em vigor."""
+def ocupadas(
+    tx: Connection, conta: str, agora: datetime, em_aberto: Sequence[uuid.UUID], limite: int
+) -> Sequence[RowMapping]:
+    """`canal_id` e `conversa` das conversas com reivindicação ou recuo em vigor, e das que esperam
+    a resposta anterior terminar (`em_aberto`)."""
     return (
         tx.execute(
             text(
                 "SELECT canal_id, conversa FROM core.conversas_conversa "
-                "WHERE tenant_id = :t AND reivindicada_ate > :agora "
+                "WHERE tenant_id = :t AND (reivindicada_ate > :agora OR id = ANY(:ids)) "
                 "ORDER BY reivindicada_ate, id LIMIT :l"
-            ),
-            {"t": conta, "agora": agora, "l": limite},
+            ).bindparams(_IDS),
+            {"t": conta, "agora": agora, "ids": list(em_aberto), "l": limite},
         )
         .mappings()
         .all()
@@ -147,6 +154,63 @@ def inserir_envelope_do_turno(
             "VALUES (:t, :e, :u, :p)"
         ),
         {"t": conta, "e": envelope_id, "u": turno_id, "p": posicao},
+    )
+
+
+def soltar_envelopes(tx: Connection, conta: str, turno_id: uuid.UUID) -> dict[uuid.UUID, int]:
+    """O turno deixa de valer para as mensagens dele; devolve quantas vezes cada uma já foi refeita,
+    contando esta. Vazio se o turno não é da conta ou já tinha sido solto."""
+    linhas = tx.execute(
+        text(
+            "UPDATE core.conversas_turno_envelope e SET refeitas = 1 + COALESCE(("
+            "SELECT max(a.refeitas) FROM core.conversas_turno_envelope a "
+            "WHERE a.tenant_id = e.tenant_id AND a.envelope_id = e.envelope_id), 0) "
+            "WHERE e.tenant_id = :t AND e.turno_id = :u AND e.refeitas IS NULL "
+            "RETURNING e.envelope_id, e.refeitas"
+        ),
+        {"t": conta, "u": turno_id},
+    )
+    return {uuid.UUID(str(linha.envelope_id)): int(linha.refeitas) for linha in linhas}
+
+
+def refeitas(tx: Connection, conta: str, ids: Sequence[uuid.UUID]) -> int:
+    """Quantas vezes a mais refeita das mensagens já foi refeita."""
+    return int(
+        tx.execute(
+            text(
+                "SELECT COALESCE(max(refeitas), 0) FROM core.conversas_turno_envelope "
+                "WHERE tenant_id = :t AND envelope_id = ANY(:ids) AND refeitas IS NOT NULL"
+            ).bindparams(_IDS),
+            {"t": conta, "ids": list(ids)},
+        ).scalar_one()
+    )
+
+
+def zerar_refeitas(tx: Connection, conta: str, conversa_id: uuid.UUID) -> None:
+    tx.execute(
+        text(
+            "UPDATE core.conversas_turno_envelope e SET refeitas = 0 FROM core.conversas_turno u "
+            "WHERE e.tenant_id = :t AND u.tenant_id = e.tenant_id AND u.id = e.turno_id "
+            "AND u.conversa_id = :c AND e.refeitas > 0"
+        ),
+        {"t": conta, "c": conversa_id},
+    )
+
+
+def travar_do_turno(tx: Connection, conta: str, turno_id: uuid.UUID) -> RowMapping | None:
+    """Trava a conversa do turno, mesmo reivindicada, e devolve `id`, `canal_id` e `conversa`."""
+    return (
+        tx.execute(
+            text(
+                "SELECT c.id, c.canal_id, c.conversa FROM core.conversas_conversa c "
+                "JOIN core.conversas_turno u "
+                "ON u.tenant_id = c.tenant_id AND u.conversa_id = c.id "
+                "WHERE u.tenant_id = :t AND u.id = :u FOR UPDATE OF c"
+            ),
+            {"t": conta, "u": turno_id},
+        )
+        .mappings()
+        .first()
     )
 
 
