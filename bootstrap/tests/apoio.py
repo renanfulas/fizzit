@@ -117,9 +117,14 @@ class Instalacao:
     # -- o que acontece no Chatwoot -------------------------------------------------------
 
     def _agora_na_conversa(self, conversa: int) -> float:
-        """Sempre depois da última mensagem: o simulado ordena por hora, e empate embaralha."""
-        ultima = float(self.chatwoot.conversas[conversa]["last_activity_at"])
-        return max(time.time(), ultima + 0.001)
+        """Sempre depois da última mensagem: o simulado ordena por hora, e empate embaralha.
+
+        O simulado põe a mensagem do bot 1 s à frente. Aqui se espera o relógio alcançá-la: o
+        transporte usa a hora de verdade, e mensagem do futuro cairia em `fora_da_janela` por
+        defeito do cenário."""
+        proxima = float(self.chatwoot.conversas[conversa]["last_activity_at"]) + 0.001
+        time.sleep(max(0.0, proxima - time.time()))
+        return max(time.time(), proxima)
 
     def cliente_escreve(self, conversa: int = 1, texto: str = "Texto de teste") -> None:
         if conversa not in self.chatwoot.conversas:

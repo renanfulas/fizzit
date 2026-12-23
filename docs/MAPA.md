@@ -58,14 +58,19 @@ servidor, ou o aviso de cartão (ADR-103). Roda só em ambiente de desenvolvimen
 **Atendente humano (C0.24, ADR-115):** quem responde pelo Chatwoot assume a conversa, e o bot se cala
 nela até uma pessoa encerrar o atendimento.
 
+**Evals de integridade (E3):** `evals/core/test_integridade_da_conversa.py` roda essa conversa contra
+Postgres, com o Chatwoot simulado, e a quebra em cada etapa: aviso repetido ou perdido, processos em
+paralelo, queda, atraso, humano, cliente, tempo esgotado e duas contas. Todos os casos passam, sem
+falha conhecida.
+
 **O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; o conector
 informar que a conversa foi resolvida (X0.9), sem o que ela não volta sozinha ao bot; e o status de
 entrega do WhatsApp chegando ao core (#204). Sem as duas últimas, nenhum cliente real é ligado. As ondas 1 e 2
 estão fechadas (R3 concluída em 2026-12-15, depois da correção do scanner no #74 e da revalidação
-Codex da X0.3b); o próximo passo são os evals de integridade (E3).
+Codex da X0.3b); o próximo passo é o status de entrega do WhatsApp (#204) e a X0.9.
 A entrada do Chatwoot é por aviso e leitura (ADR-110), na ordem de
 [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
-O mesmo plano diz o que cada gate técnico (#46, #69, #70, #88 e #94) ainda bloqueia (detalhe na
+O mesmo plano diz o que cada gate técnico (#46, #70 e #88) ainda bloqueia (detalhe na
 seção "Antes de ligar a entrada no `bootstrap/`" de
 [`../core/entrada/README.md`](../core/entrada/README.md)). Os ensaios com a Meta, a X0.6 e
 a C0.15 esperam a sandbox (P0.2); a C0.15 também espera a aprovação de Tech Provider, porque o número
