@@ -188,6 +188,9 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 | X0.7 | Chatwoot por aviso e leitura (ADR-110): autenticar o aviso, ler conversas e conferir antes do POST | `dev-conectores` | Passa nos casos do contrato da C0.19, sem rede |
 | X0.8 | Remover o cassete HTTP (ADR-112) | `testador-contratos` | Suíte de conectores verde só com resposta sintética |
 
+**X0.8 (2026-12-22):** o cassete HTTP e os testes dele saíram do kit; ficam `verificar_contrato` e
+os casos de contrato. As tarefas X0.3a, X0.3b e X0.3g descrevem o kit como era antes.
+
 #### Estado da onda 1 Codex · 2026-12-08
 
 - **X0.3 entregue no PR #7, integrado à `main`:** o kit executa `casos_de_contrato()` contra
