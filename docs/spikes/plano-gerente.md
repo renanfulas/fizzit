@@ -27,7 +27,7 @@ quanto os empresários aceitam pagar. A pesquisa já realizada serve de ponto de
 | Memória operacional | Conhecer profundamente a rotina de cada negócio. | A loja compra às segundas. O aviso de falta acompanha o item até a equipe confirmar a entrega ou encerrar o lembrete. |
 | Aprendizado | Melhorar recomendações conforme os resultados reais daquela empresa. | Comparar a margem das vendas com e sem uma oferta antes de recomendá-la com mais frequência. |
 | Integrações | Conectar fornecedores, pagamentos, vendas, estoque e atendimento. | Usar a mesma disponibilidade confirmada na conversa com o cliente e na lista de reposição da equipe. |
-| Confiabilidade | Executar ações com autorização, rastreabilidade e prevenção de duplicidade. | Mostrar exatamente o que vai mudar. Um segundo toque na mesma confirmação devolve o recibo da decisão. |
+| Confiabilidade | Executar ações com autorização, rastreabilidade e prevenção de duplicidade. | Mostrar exatamente o que vai mudar. Um segundo toque na mesma confirmação devolve o recibo da decisão e o estado atual. |
 | Experiência | Permitir que qualquer pessoa administre o negócio conversando naturalmente. | A equipe envia um áudio. Se faltar o tamanho da torta, basta responder “a grande”, sem repetir o preço. |
 
 ## Uma falta de estoque vista pelos dois lados
@@ -81,19 +81,23 @@ decide. O Fizzit acompanha o resultado e volta a chamar quando há algo a resolv
 >
 > **Confirmar** · **Corrigir** · **Cancelar**
 
-A loja e o horário vêm do contexto autorizado e das preferências salvas. Se houver duas lojas
+A loja e o horário vêm do contexto autorizado e das preferências salvas. Sem referência assinada
+que diga a conta, pedir primeiro a escolha dela (ADR-91). Se houver duas lojas
 possíveis, perguntar apenas qual delas. Se o valor estiver ambíguo, pedir o preço. Mostrar antes
 e depois, inclusive o que o consumidor verá. Uma confirmação cobre apenas as mudanças exibidas
 que a pessoa pode autorizar. Uma compra ou um pagamento exige sua própria revisão.
 
-- **Entrada inicial.** Google Sheets para muitos itens. Áudio ou texto no WhatsApp da equipe
-  para criar e corrigir itens no dia a dia. Comparar variações, unidade, preço e disponibilidade.
-  Uma linha inválida preserva a carga anterior inteira. Ausência na lista não exclui produto.
+- **Entrada do cardápio.** Na F1a, Google Sheets para muitos itens. A partir da F2, e com
+  permissões próprias, áudio ou texto no WhatsApp da equipe para criar e corrigir itens no dia a
+  dia. Comparar variações, unidade, preço e disponibilidade. Uma linha inválida preserva a carga
+  anterior inteira. O que a ausência de um item na lista significa fica para o contrato do
+  catálogo (C1.1).
   Se uma planilha antiga trouxer de volta a torta esgotada por voz, destacar o conflito e
   manter a versão vigente até a pessoa autorizada resolver a diferença.
 - **Poucos toques.** Resolver o caso simples na conversa. Para listas, conflitos ou detalhes
   privados, propor uma página móvel autenticada. Testar uma PWA se houver uso recorrente.
-  ChatGPT ou outro assistente pode ser uma entrada opcional. Integrações de terceiros via MCP
+  ChatGPT ou outro assistente pode ser uma entrada opcional. As três formas estão fora do escopo
+  atual e exigem decisão nova. Integrações de terceiros via MCP
   ficam fora do processo e depois do Gate Plataforma (ADR-23, ADR-86).
 - **Memória da equipe.** Falta confirmada abre um acompanhamento por loja, item e episódio.
   Lembrar no dia de compras ou agora se crítico. “Comprei” troca o aviso por uma conferência
@@ -131,6 +135,8 @@ integração com PDV ou controle de receitas por insumo.
 
 ## Trabalho que pode avançar em paralelo
 
+Estes ensaios são opcionais e não competem com a F0 nem com o piloto.
+
 O ensaio local da equipe Codex (`61af086`, em branch separada) já reúne voz, revisão e
 lembretes com dados fictícios. Também permite explorar aprovações, risco por lote e resumo
 semanal. A conversa roda no navegador. A entrega pelo WhatsApp e o uso por uma loja real
@@ -145,8 +151,9 @@ continuam pendentes. A tabela orienta a avaliação de cada parte, sem criar con
 
 O [plano da F1](../equipes/plano-f1-corda.md) propõe C1.1 antes de X1.1 (planilha), C1.1 e
 C1.2 antes de X1.2 (restaurante), C1.5 para publicação e C1.8 para transcrição. Conferir a liberação
-da fase e gerar o contexto completo de cada cartão antes de executar. Os ensaios podem usar
-`evals/packs/` com entradas e saídas locais, sem importar o core ou criar uma API paralela.
+da fase e gerar o contexto completo de cada cartão antes de executar. Em `evals/packs/` entram só
+casos de eval, com entradas e saídas locais, sem importar o core ou criar uma API paralela. Tela ou
+servidor de ensaio fica em branch separada.
 
 ## Como evitar perdas e comprar melhor
 
@@ -180,7 +187,9 @@ separadamente. A projeção por si só não comprova economia.
 um resumo por e-mail, WhatsApp da equipe ou ambos, conforme preferência e escopo. Mostrar período,
 loja, fontes, vendas registradas, comparação com semana equivalente, produtos com e sem saída,
 dias de indisponibilidade, lotes em risco, contas próximas e decisões pendentes. Destacar a ação
-mais útil. Indicar lacunas e mandar o mínimo no canal, com detalhes em sessão autenticada.
+mais útil. Indicar lacunas e mandar o mínimo no canal, com detalhes em sessão autenticada. No
+WhatsApp, o envio fora da janela de atendimento depende de template aprovado (ADR-62), e o canal da
+equipe hoje não leva custo, margem nem conta a vencer (ADR-72, ADR-74).
 Oferecer leitura em áudio se houver demanda.
 
 > **Loja Norte · segunda-feira**
@@ -207,8 +216,9 @@ revisão jurídica e de segurança, autenticação adicional e reconciliação. 
   aprovação, agendamento, liquidação e falha. Resultado incerto exige consulta e alerta.
 - Avaliar cartão empresarial virtual limitado por fornecedor, sob controle do emissor, usando
   referência opaca. Sem custódia pelo Fizzit, senha, número de cartão ou código de segurança
-  no chat, no modelo ou no armazenamento. O índice cego pesquisa identificadores e o saneador
-  remove dados de cartão do texto. Nenhum dos dois oferece uma carteira (ADR-25, ADR-95).
+  no chat, no modelo ou no armazenamento. O índice cego pesquisa identificadores, e
+  `redigir_cartoes` remove o número de cartão do texto livre, com os limites das ADR-95 e ADR-103.
+  Nenhum dos dois oferece uma carteira (ADR-25).
 
 ## Como ligar sem refazer o produto
 
@@ -225,8 +235,8 @@ pode atualizar o dado, como detectar desatualização e como resolver divergênc
 | Situação na base consultada | Evidência e limite |
 | --- | --- |
 | Já há código | [Organização](../../core/organizacao/api.py) relaciona lojas, fusos e locais. [Autorização](../../core/autorizacao/api.py) verifica permissões. [Efeitos](../../core/efeitos/api.py) registra operações, deduplicação e alertas. |
-| Há contrato ou desenho parcial | [Mídia](../../contracts/midia.py) representa uma referência. [Catálogo](../../core/catalogo/api.py), [recursos](../../core/recursos/api.py), [kernel](../../core/kernel/api.py) e [pagamentos](../../core/pagamentos/api.py) têm interfaces ainda sem essas operações. |
-| Exige decisão nova | Comandos administrativos, controle de lote, recebimento, compras, contas a pagar e conectores de saída. Definir fonte da verdade por local e resolver conflitos entre planilha e edição por voz antes da escrita. |
+| Há contrato ou desenho parcial | [Mídia](../../contracts/midia.py) representa uma referência. [Catálogo](../../core/catalogo/api.py), [recursos](../../core/recursos/api.py), [kernel](../../core/kernel/api.py) e [pagamentos](../../core/pagamentos/api.py) só têm a pasta e a descrição do módulo, sem nenhuma operação. |
+| Exige decisão nova | Comandos administrativos, controle de lote, recebimento, compras, contas a pagar e conectores de saída. Definir fonte da verdade por local e resolver conflitos entre planilha e edição por voz antes da escrita. Templates novos, uso do número do operador e classes de dado no canal da equipe (ADR-62, ADR-72, ADR-74). Página móvel, PWA, assistente externo e central de aprovações. |
 
 - **Entrada e revisão.** Separar atendimento ao consumidor do canal autenticado da equipe.
   Transcrição e documento são entradas não confiáveis. O modelo propõe
