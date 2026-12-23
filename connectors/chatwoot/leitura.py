@@ -172,9 +172,11 @@ class LeitorChatwoot(LeitorDeConversas):
                 if pagina.vazia and cursor is None:
                     self._conferir_caixa_da_conversa(conversa.id, prazo)
             except ErroChatwoot as erro:
-                if erro.status == 404:
-                    raise inexistente() from None
-                raise
+                if erro.status != 404:
+                    raise
+                # O 404 também pode ser de um proxy na frente do Chatwoot: a caixa tira a dúvida.
+                self._conferir_acesso_a_caixa(prazo)
+                raise inexistente() from None
             return PaginaDeMensagens(
                 itens=tuple(_mensagem(conversa.id, registro) for registro in pagina.registros),
                 proxima=pagina.proxima,

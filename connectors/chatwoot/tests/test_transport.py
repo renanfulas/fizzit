@@ -88,6 +88,7 @@ class ClientFake:
         self.id_resposta: Any | None = None
         self.post_error: Exception | None = None
         self.conversa_error: Exception | None = None
+        self.caixa_error: Exception | None = None
         self.conversation_reads = 0
         self.active_posts = 0
         self.max_active_posts = 0
@@ -97,6 +98,11 @@ class ClientFake:
         self.liberar_post.set()
         self.liberar_conversa = threading.Event()
         self.liberar_conversa.set()
+
+    def obter_caixa(self, inbox_id: str, *, prazo: float | None = None) -> dict[str, Any]:
+        if self.caixa_error is not None:
+            raise self.caixa_error
+        return {"id": inbox_id}
 
     def obter_conversa(self, conversation_id: str, *, prazo: float | None = None) -> dict[str, Any]:
         self.conversation_reads += 1
@@ -836,6 +842,55 @@ def test_quem_espera_a_mesma_chave_herda_o_resultado_desconhecido(conferencia_fa
     assert connector._locks_idempotencia == {}
     client.conversa_error = None
     assert connector.enviar(envio()).id_externo == "17"  # sozinha, depois da leitura, é tentada
+
+
+@pytest.mark.parametrize("status", [404, 502, None])
+def test_404_de_quem_esta_na_frente_do_chatwoot_nao_e_conversa_inexistente(
+    status: int | None,
+) -> None:
+    connector, client = transporte()
+    client.conversa_error = ErroChatwoot(404)
+    client.caixa_error = ErroChatwoot(status)
+    with pytest.raises(RecusadoPeloProvedor) as error:
+        connector.enviar(envio())
+    assert (error.value.codigo, error.value.definitivo) == ("conferencia-indisponivel", False)
+    assert client.posts == []
+
+
+def test_conversa_que_o_chatwoot_diz_nao_poder_responder_e_recusada() -> None:
+    """Ele aceitaria o texto com 200 e o marcaria como ``failed`` depois do recibo."""
+    connector, client = transporte()
+    client.conversa["can_reply"] = False
+    with pytest.raises(ForaDaJanela):
+        connector.enviar(envio())
+    assert client.posts == []
+    client.conversa["can_reply"] = True
+    connector.enviar(envio())
+
+
+@pytest.mark.parametrize(
+    ("corpo", "sai"),
+    [
+        ("a" * 4096, True),
+        ("a" * 4097, False),
+        ("*" * 4096, True),  # a barra não chega ao cliente
+        ("{" * 2049, False),  # o caractere invisível chega
+        ("\U0001f35e" * 2049, False),
+    ],
+    ids=["no-limite", "acima", "marcacao", "chaves", "emoji"],
+)
+def test_texto_acima_do_limite_do_whatsapp_nao_sai(corpo: str, sai: bool) -> None:
+    connector, client = transporte()
+    message = Envio.model_validate(
+        envio().model_dump() | {"conteudo": {"tipo": "texto", "corpo": corpo}}
+    )
+    if sai:
+        connector.enviar(message)
+    else:
+        with pytest.raises(RecusadoPeloProvedor) as error:
+            connector.enviar(message)
+        assert (error.value.codigo, error.value.definitivo) == ("texto-acima-do-limite", True)
+    assert len(client.posts) == sai
 
 
 @pytest.mark.parametrize("falta", ["inbox", "contato"])

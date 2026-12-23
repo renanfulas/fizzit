@@ -47,14 +47,22 @@ def test_cliente_exige_https_fora_de_loopback() -> None:
     ChatwootClient("https://chatwoot.example", "1", "token")
 
 
+@pytest.mark.parametrize("token", ["", "token-ficticio\n", "token ficticio", "token-fictício"])
+def test_token_que_nao_cabe_no_cabecalho_e_recusado_sem_eco(token: str) -> None:
+    with pytest.raises(ValueError, match="configuração inválida") as erro:
+        ChatwootClient("https://chatwoot.example", "1", token)
+    assert "token" not in str(erro.value)
+
+
 @pytest.mark.parametrize("timeout", [0.0, -1.0, float("inf"), float("nan")])
 def test_cliente_exige_prazo_total_finito_e_positivo(timeout: float) -> None:
     with pytest.raises(ValueError):
         ChatwootClient("https://chatwoot.example", "1", "token", timeout=timeout)
 
 
-def test_resposta_malformada_e_fechada_sem_devolver_corpo() -> None:
-    response = Response(200, b"not-json")
+@pytest.mark.parametrize("corpo", [b"not-json", b'{"id":' + b"[" * 200_000])
+def test_resposta_malformada_e_fechada_sem_devolver_corpo(corpo: bytes) -> None:
+    response = Response(200, corpo)
     client = ChatwootClient("http://127.0.0.1", "1", "token", abrir=lambda *_: response)
     with pytest.raises(ErroChatwoot):
         client._request("GET", "/x")
@@ -320,8 +328,9 @@ def test_resposta_http_grande_falha_fechado_durante_leitura() -> None:
         client = ChatwootClient(
             f"http://127.0.0.1:{servidor.server_port}", "1", "token", timeout=2.0
         )
-        with pytest.raises(ErroChatwoot):
+        with pytest.raises(ErroChatwoot) as erro:
             client.obter_conversa("1")
+        assert erro.value.status == 200  # veio resposta: não é queda de rede
     finally:
         servidor.shutdown()
         servidor.server_close()

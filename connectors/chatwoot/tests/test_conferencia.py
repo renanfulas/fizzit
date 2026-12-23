@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import logging
 import traceback
+import urllib.request
 from typing import Any
 
 import pytest
 
-from connectors.chatwoot.client import CAMPO_DO_MARCADOR
+from connectors.chatwoot.client import CAMPO_DO_MARCADOR, ChatwootClient
 from connectors.chatwoot.montagem import (
     CanalChatwoot,
     ConfiguracaoDoChatwoot,
@@ -24,9 +25,10 @@ from connectors.chatwoot.tests.simulado import (
     TELEFONE,
     ChatwootSimulado,
     Falha,
+    Resposta,
     em,
 )
-from connectors.chatwoot.transport import MAX_PAGINAS_DA_CONFERENCIA
+from connectors.chatwoot.transport import MAX_PAGINAS_DA_CONFERENCIA, TransporteChatwoot
 from contracts.canal import (
     CODIGO_CONVERSA_DE_OUTRO_CONTATO,
     CODIGO_CONVERSA_MUDOU,
@@ -224,6 +226,30 @@ def test_a_conferencia_e_a_ultima_consulta_antes_do_post(
         "conversations/1/messages",
         "conversations/1/messages",
     ]
+
+
+def test_conferencia_lenta_nao_gasta_o_tempo_do_post(chatwoot: ChatwootSimulado) -> None:
+    """Conferir usa no máximo metade do prazo: POST sem tempo vira resultado desconhecido."""
+    agora, prazos = [0.0], list[float]()
+
+    def abrir(request: urllib.request.Request, timeout: float) -> Resposta:
+        prazos.append(timeout)
+        agora[0] += 1.5
+        return chatwoot(request, timeout)
+
+    lida = ultima(canal_com(chatwoot))
+    client = ChatwootClient("https://chatwoot.example.com", "1", "token-ficticio", abrir=abrir)
+    transporte = TransporteChatwoot(
+        client,
+        DescricaoDoCanal.model_validate(DESCRICAO),
+        inbox_id=str(CAIXA),
+        chave_marcador=b"marcador-sintetico-" * 3,
+        relogio=lambda: em(INICIO + 60),
+        tempo_limite_do_envio=4.0,
+        cronometro=lambda: agora[0],
+    )
+    transporte.enviar(resposta(lida))
+    assert prazos == [2.0, 0.5, 1.0]  # conversa, mensagens e POST
 
 
 def test_sem_ultima_vista_nao_le_as_mensagens(

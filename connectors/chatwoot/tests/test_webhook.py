@@ -135,6 +135,10 @@ def test_corpo_acima_do_limite_e_recusado() -> None:
         corpo(conversation={"inbox_id": CAIXA}),
         corpo(conversation={"id": True, "inbox_id": CAIXA}),
         corpo(conversation={"id": TELEFONE, "inbox_id": CAIXA}),
+        corpo(conversation={"id": "..", "inbox_id": CAIXA}),
+        corpo(conversation={"id": "0042", "inbox_id": CAIXA}),
+        corpo(conversation={"id": -42, "inbox_id": CAIXA}),
+        corpo(conversation={"id": 10**600, "inbox_id": CAIXA}),
     ],
 )
 def test_aviso_autentico_e_ilegivel_e_recusado(dados: bytes) -> None:

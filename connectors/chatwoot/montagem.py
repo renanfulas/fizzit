@@ -5,13 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, SecretBytes, SecretStr
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretBytes, SecretStr
 
 from contracts.canal import DescricaoDoCanal
 
-from .client import AbrirURL, ChatwootClient
+from .client import AbrirURL, ChatwootClient, conferir_endereco
 from .leitura import LeitorChatwoot
-from .transport import TransporteChatwoot
+from .transport import LIMITE_DO_TEXTO, TransporteChatwoot
 from .webhook import AvisosDoChatwoot
 
 _IdNoChatwoot = Annotated[str, Field(pattern=r"^[1-9][0-9]{0,18}$")]
@@ -19,14 +19,18 @@ _Segundos = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 
 
 class ConfiguracaoDoChatwoot(BaseModel):
-    """Configuração da conta, sem segredo. ``inbox_id`` é a caixa do WhatsApp desta conta."""
+    """Configuração da conta, sem segredo. ``inbox_id`` é a caixa do WhatsApp desta conta.
+
+    ``limite_do_texto``: 4096 na API de nuvem do WhatsApp; use 1600 se a caixa é do Twilio.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
-    base_url: str
+    base_url: Annotated[str, AfterValidator(conferir_endereco)]
     account_id: _IdNoChatwoot
     inbox_id: _IdNoChatwoot
     marcador_verificado: bool = False
+    limite_do_texto: Annotated[int, Field(ge=1, le=LIMITE_DO_TEXTO)] = LIMITE_DO_TEXTO
     tempo_limite_do_envio: _Segundos = 5.0
     tempo_limite_da_leitura: _Segundos = 5.0
 
@@ -62,6 +66,8 @@ def build_chatwoot(
         configuracao.base_url,
         configuracao.account_id,
         segredos.token.get_secret_value(),
+        # Teto de cada chamada. O prazo de cada operação é de quem chama, e é menor ou igual.
+        timeout=max(configuracao.tempo_limite_do_envio, configuracao.tempo_limite_da_leitura),
         abrir=abrir,
     )
     return CanalChatwoot(
@@ -71,6 +77,7 @@ def build_chatwoot(
             inbox_id=configuracao.inbox_id,
             chave_marcador=segredos.chave_marcador.get_secret_value(),
             marcador_verificado=configuracao.marcador_verificado,
+            limite_do_texto=configuracao.limite_do_texto,
             tempo_limite_do_envio=configuracao.tempo_limite_do_envio,
         ),
         leitor=LeitorChatwoot(

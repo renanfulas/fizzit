@@ -98,6 +98,25 @@ def _sem_marcacao(texto: str) -> str:
     return _RECUO.sub(lambda recuo: f"&#{ord(recuo[0])};", texto)
 
 
+def tamanho_entregue(texto: str) -> int:
+    """Quantos caracteres o WhatsApp recebe, com emoji valendo dois, como o painel conta."""
+    return sum(2 if ord(sinal) > 0xFFFF else 1 for sinal in _sem_template(texto))
+
+
+def conferir_endereco(base_url: str) -> str:
+    """O próprio endereço, ou ``ValueError`` que não o repete: ele pode trazer uma senha."""
+    parsed = urlsplit(base_url)
+    loopback_literal = False
+    if parsed.hostname is not None:
+        with suppress(ValueError):
+            loopback_literal = ipaddress.ip_address(parsed.hostname).is_loopback
+    if parsed.scheme != "https" and not (parsed.scheme == "http" and loopback_literal):
+        raise ValueError("Chatwoot exige HTTPS fora de loopback")
+    if not parsed.netloc or parsed.username or parsed.password:
+        raise ValueError("configuração inválida do cliente Chatwoot")
+    return base_url
+
+
 @dataclass(slots=True)
 class _RespostaBuffer:
     status: int
@@ -117,14 +136,9 @@ class ChatwootClient:
         timeout: float = 5.0,
         abrir: AbrirURL | None = None,
     ) -> None:
-        parsed = urlsplit(base_url)
-        loopback_literal = False
-        if parsed.hostname is not None:
-            with suppress(ValueError):
-                loopback_literal = ipaddress.ip_address(parsed.hostname).is_loopback
-        if parsed.scheme != "https" and not (parsed.scheme == "http" and loopback_literal):
-            raise ValueError("Chatwoot exige HTTPS fora de loopback")
-        if not parsed.netloc or parsed.username or parsed.password or not token:
+        conferir_endereco(base_url)
+        # Quebra de linha colada no token impede todo pedido e parece queda de rede.
+        if not re.fullmatch(r"[!-~]+", token):
             raise ValueError("configuração inválida do cliente Chatwoot")
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout Chatwoot inválido")
@@ -158,10 +172,10 @@ class ChatwootClient:
                 partes: list[bytes] = []
                 tamanho = 0
                 async for parte in response.content.iter_chunked(64 * 1024):
+                    partes.append(parte)
                     tamanho += len(parte)
                     if tamanho > MAX_RESPOSTA_BYTES:
-                        raise ErroChatwoot(response.status)
-                    partes.append(parte)
+                        break  # ``_request`` a recusa pelo tamanho, com o status
                 return _RespostaBuffer(response.status, b"".join(partes))
 
         def executar() -> _RespostaBuffer:
@@ -241,7 +255,7 @@ class ChatwootClient:
         if len(raw) > MAX_RESPOSTA_BYTES:
             raise ErroChatwoot(status)
         parsed_body: Any = None
-        with suppress(ValueError):  # inclui JSON quebrado e UTF-8 inválido
+        with suppress(ValueError, RecursionError):  # JSON quebrado ou fundo demais, UTF-8 inválido
             parsed_body = json.loads(raw) if raw else {}
         if not isinstance(parsed_body, dict):
             raise ErroChatwoot(status)

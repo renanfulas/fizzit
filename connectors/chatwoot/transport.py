@@ -28,6 +28,7 @@ from contracts.canal import (
     Envio,
     ErroDeCanal,
     ForaDaJanela,
+    ModoDeEnvio,
     Recibo,
     RecusadoPeloProvedor,
     ResultadoDesconhecido,
@@ -40,7 +41,14 @@ from contracts.reconciliacao import (
     ResultadoDaReconciliacao,
 )
 
-from .client import CAMPO_DO_MARCADOR, ChatwootClient, ErroChatwoot, Prazo, id_legivel
+from .client import (
+    CAMPO_DO_MARCADOR,
+    ChatwootClient,
+    ErroChatwoot,
+    Prazo,
+    id_legivel,
+    tamanho_entregue,
+)
 from .mensagens import ler_pagina, sem_cadeia
 
 MENSAGEM_DE_SAIDA = 1
@@ -48,6 +56,9 @@ MENSAGEM_DE_SAIDA = 1
 
 MAX_RECIBOS = 10_000
 """Recibos lembrados por processo. Esquecer é seguro: a idempotência durável é da outbox."""
+
+LIMITE_DO_TEXTO = 4096
+"""Maior texto que a API de nuvem do WhatsApp entrega. Pelo Twilio são 1600."""
 
 MAX_PAGINAS_DA_CONFERENCIA = 5
 """Páginas lidas à procura da última vista. Mais que isso só de bot e automática não é conversa."""
@@ -96,6 +107,7 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         inbox_id: str,
         chave_marcador: bytes,
         marcador_verificado: bool = False,
+        limite_do_texto: int = LIMITE_DO_TEXTO,
         relogio: Callable[[], datetime] = lambda: datetime.now(UTC),
         tempo_limite_do_envio: float = 5.0,
         tempo_limite_da_leitura: float = 15.0,
@@ -104,7 +116,10 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         for limite in (tempo_limite_do_envio, tempo_limite_da_leitura):
             if not math.isfinite(limite) or limite <= 0:
                 raise ValueError("tempo-limite do transporte Chatwoot inválido")
+        if limite_do_texto <= 0:
+            raise ValueError("limite do texto do transporte Chatwoot inválido")
         self.client = client
+        self._limite_do_texto = limite_do_texto
         self._descricao = descricao.model_copy(
             update={
                 "capacidades": descricao.capacidades.model_copy(
@@ -167,12 +182,14 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         digest = hmac.new(self._hmac_key, chave.encode(), hashlib.sha256).digest()
         return "fz-" + base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
-    @staticmethod
-    def _conteudo(envio: Envio) -> str:
+    def _conteudo(self, envio: Envio) -> str:
+        """O texto a enviar. O Chatwoot responde 200 ao que o WhatsApp vai recusar depois."""
         if not isinstance(envio.conteudo, Texto):
             raise ConteudoNaoSuportado("conteudo-nao-suportado")
-        if not envio.conteudo.corpo.strip():  # o Chatwoot responderia 200 e nada chegaria
+        if not envio.conteudo.corpo.strip():
             raise ConteudoNaoSuportado("texto-em-branco")
+        if tamanho_entregue(envio.conteudo.corpo) > self._limite_do_texto:
+            raise RecusadoPeloProvedor("texto-acima-do-limite", definitivo=True)
         return envio.conteudo.corpo
 
     def _conferir_conversa(self, envio: Envio, prazo: Prazo) -> ConversaNoCanal:
@@ -183,7 +200,7 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
         try:
             data = self.client.obter_conversa(conversa.id, prazo=prazo.resta())
         except ErroChatwoot as exc:
-            if exc.status == 404:
+            if exc.status == 404 and self._chatwoot_responde(prazo):
                 raise RecusadoPeloProvedor(CODIGO_CONVERSA_INEXISTENTE, definitivo=True) from None
             raise RecusadoPeloProvedor("conferencia-indisponivel", definitivo=False) from None
         raw_meta = data.get("meta")
@@ -200,7 +217,16 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
             raise RecusadoPeloProvedor(CODIGO_CONVERSA_DE_OUTRO_CONTATO, definitivo=True)
         if contact_id is None or inbox_id is None:
             raise RecusadoPeloProvedor("conferencia-indeterminada", definitivo=False)
+        if data.get("can_reply") is False:  # ele aceitaria o texto, e o WhatsApp recusaria depois
+            raise ForaDaJanela(ModoDeEnvio.SO_TEMPLATE)
         return conversa
+
+    def _chatwoot_responde(self, prazo: Prazo) -> bool:
+        """Se o 404 é mesmo do Chatwoot, e não de um proxy na frente dele, a caixa responde."""
+        with suppress(ErroChatwoot):
+            caixa = self.client.obter_caixa(self._inbox_id, prazo=prazo.resta())
+            return id_legivel(caixa.get("id")) == self._inbox_id
+        return False
 
     def _conferir_ultima_vista(self, envio: Envio, conversa: str, prazo: Prazo) -> None:
         """Recusa se cliente ou humano escreveu depois da última vista (ADR-110).

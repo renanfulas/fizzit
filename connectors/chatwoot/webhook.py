@@ -89,16 +89,12 @@ class AvisosDoChatwoot:
             return None
         conversa = dados.get("conversation")
         campos = conversa if isinstance(conversa, dict) else {}
-        caixa, ident = id_legivel(campos.get("inbox_id")), id_legivel(campos.get("id"))
+        caixa, ident = id_legivel(campos.get("inbox_id")), campos.get("id")
         if caixa is not None and caixa != self._inbox_id:
             return None  # o webhook do Chatwoot é da conta inteira, com todas as caixas
-        achada: ConversaNoCanal | None = None
-        if caixa is not None and ident is not None:
-            with suppress(ValueError):  # fora do formato de id de conversa
-                achada = ConversaNoCanal(canal=self._canal, id=ident)
-        if achada is None:
+        if caixa is None or type(ident) is not int or not 0 < ident < 2**63:
             raise AvisoRecusado("corpo-ilegivel")
-        return achada
+        return ConversaNoCanal(canal=self._canal, id=str(ident))
 
     def _autenticar(self, cabecalhos: Mapping[str, str], corpo: bytes) -> None:
         recebidos = {nome.lower(): valor for nome, valor in cabecalhos.items()}

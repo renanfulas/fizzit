@@ -287,6 +287,7 @@ def _conversa(**campos: Any) -> dict[str, Any]:
         _pagina([_conversa(last_activity_at=0)], 1),
         _pagina([_conversa(last_activity_at="ontem")], 1),
         _pagina([_conversa(waiting_since=None)], 1),
+        _pagina([_conversa(waiting_since=False)], 1),
         _pagina([_conversa(id=True)], 1),
         _pagina(
             [
@@ -308,6 +309,7 @@ def _conversa(**campos: Any) -> dict[str, Any]:
         "sem-hora",
         "hora-em-texto",
         "sem-espera",
+        "espera-invalida",
         "id-invalido",
         "fora-de-ordem",
         "sem-pagina",
@@ -354,6 +356,7 @@ def test_ultima_pagina_vazia_antes_do_total_e_falha() -> None:
         ({"content_attributes": {"automation_rule_id": 5}}, AUTOMATICA),
         ({"sender": ATENDENTE, "content_attributes": {"automation_rule_id": 5}}, HUMANO),
         ({"message_type": 3}, AUTOMATICA),
+        ({"message_type": 3, "content_attributes": {CAMPO_DO_MARCADOR: MARCADOR}}, AUTOMATICA),
         ({"message_type": 3, "content_type": "input_csat"}, AUTOMATICA),
         ({"message_type": 3, "sender": ATENDENTE}, HUMANO),
         ({"sender": {"id": 4, "type": "agent_bot"}}, HUMANO),
@@ -376,6 +379,7 @@ def test_ultima_pagina_vazia_antes_do_total_e_falha() -> None:
         "regra-de-automacao",
         "automacao-com-remetente",
         "saudacao",
+        "saudacao-com-marcador",
         "pesquisa",
         "template-com-remetente",
         "outro-robo",
@@ -674,6 +678,20 @@ def test_conversa_inexistente_ou_de_outra_caixa(
             leitor(chatwoot).ler_mensagens(ref(alvo))
         assert erro.value.codigo == CODIGO_CONVERSA_INEXISTENTE
         assert not erro.value.definitiva
+
+
+@pytest.mark.parametrize(
+    ("da_caixa", "codigo", "definitiva"),
+    [(com_status(404), "http-404", False), (com_status(401), "http-401", True)],
+)
+def test_404_de_quem_esta_na_frente_do_chatwoot_nao_e_conversa_inexistente(
+    chatwoot: ChatwootSimulado, da_caixa: Falha, codigo: str, definitiva: bool
+) -> None:
+    """Conversa inexistente é dada por lida: um proxy sem o Chatwoot atrás não pode dizer isso."""
+    chatwoot.falhas = [com_status(404), da_caixa]
+    with pytest.raises(FalhaDeLeitura) as erro:
+        leitor(chatwoot).ler_mensagens(ref(1))
+    assert (erro.value.codigo, erro.value.definitiva) == (codigo, definitiva)
 
 
 @pytest.mark.parametrize("falha", FALHAS.values(), ids=FALHAS)
