@@ -109,7 +109,7 @@ cenário. Com as cinco proteções, só sobra a fresta aceita; sem qualquer uma 
 | E3 | Evals de integridade | `engenheiro-evals` | C0.9 | Os cenários do modelo rodam contra o código real |
 
 X0.4a e C0.19 começam já, em paralelo. Depois, X0.7 e C0.20 em paralelo. C0.21 vem depois da C0.20.
-C0.19, C0.20, C0.21 e X0.4a estão na `main` (PRs #196, #200, #201 e #198); a X0.7 está no PR #206, e com ela a C0.9 fica liberada.
+C0.19, C0.20, C0.21, X0.4a, X0.7 e C0.9 estão na `main` (PRs #196, #200, #201, #198, #206 e #212). Falta a E3.
 
 ### Frente B · Fim do ciclo do saneador (não bloqueia a C0.9)
 
@@ -167,7 +167,7 @@ Fechar é ato da pessoa que orienta o projeto, quando a tarefa da coluna entrar 
 | #70 | A5 sai (a leitura deduplica pelo id da mensagem no Chatwoot); A6 e A7 entram na C0.20; A8 (retenção) antes do primeiro cliente real |
 | #88 | B5 deixa de bloquear o Chatwoot; I3 (exclusão e exportação de conta) antes do primeiro cliente real |
 | #94 | O alerta `colisao` falso sai com o corpo canônico da C0.20; o resto não bloqueia |
-| #116 | A detecção é a C0.23. A mensagem fixa de segurança (`core.conversas.api.aviso_de_cartao`) e o eval dela (`evals/core/test_cartao_no_chat.py`) já existem; fecha quando a C0.9 responder com o aviso |
+| #116 | A detecção é a C0.23. A mensagem fixa de segurança (`core.conversas.api.aviso_de_cartao`) e o eval dela (`evals/core/test_cartao_no_chat.py`) existem, e a C0.9 responde com o aviso. Falta a frase do pagamento vir da configuração da empresa; hoje é fixa (Pix) |
 | #20, #160, #161, #162, #163, #176, #177, #178, #187, #188 | Encerradas pela C0.22 |
 | #156, #164, #172, #185 e PRs #173, #174, #186 | Encerrados pela X0.8 |
 | PR #184 | Independente deste plano; só espera o merge |
