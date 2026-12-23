@@ -1,4 +1,4 @@
-"""Exemplos do ``LeitorDeConversas`` v1: página de mensagens, listagens e casos de borda.
+"""Exemplos do ``LeitorDeConversas`` v1: mensagens, encerramentos, listagens e casos de borda.
 
 Conta fictícia ``empresa-aaaa``; ids, textos e horários fictícios. Os dicionários são o que o
 ``model_validate`` de cada modelo recebe; o formato do provedor é de cada conector.
@@ -69,6 +69,40 @@ MENSAGEM_SEM_CONTEUDO: dict[str, Any] = {
 
 # Borda: a leitura repetida traz a mesma mensagem com o mesmo id; quem lê a reconhece por ele.
 PAGINA_RELIDA: dict[str, Any] = {"itens": [MENSAGEM_AUTOMATICA, *PAGINA_DE_MENSAGENS["itens"]]}
+
+# Caminho feliz: a pessoa da equipe respondeu, encerrou o atendimento e só depois o cliente
+# escreveu. Um item da página é mais novo que o encerramento: a mensagem do cliente é do bot.
+PAGINA_COM_ENCERRAMENTO: dict[str, Any] = PAGINA_DE_MENSAGENS | {
+    "encerramentos": [{"id": "encerramento-0002", "mais_novas": 1}],
+}
+
+# Borda: o encerramento cai entre duas páginas e vem nas duas, no mesmo lugar e com o mesmo id.
+PAGINAS_COM_ENCERRAMENTO_NA_BORDA: tuple[dict[str, Any], dict[str, Any]] = (
+    PAGINA_DE_MENSAGENS | {"encerramentos": [{"id": "encerramento-0001", "mais_novas": 2}]},
+    {
+        "itens": [MENSAGEM_SEM_CONTEUDO],
+        "encerramentos": [{"id": "encerramento-0001", "mais_novas": 0}],
+    },
+)
+
+# Borda: encerramentos que PAGINA_DE_MENSAGENS, de dois itens, recusa com ValidationError.
+ENCERRAMENTOS_INVALIDOS: dict[str, list[dict[str, Any]]] = {
+    "além dos itens": [{"id": "encerramento-0001", "mais_novas": 3}],
+    "do mais antigo para o mais novo": [
+        {"id": "encerramento-0001", "mais_novas": 2},
+        {"id": "encerramento-0002", "mais_novas": 1},
+    ],
+    "repetido na página": [
+        {"id": "encerramento-0001", "mais_novas": 1},
+        {"id": "encerramento-0001", "mais_novas": 2},
+    ],
+    "posição negativa": [{"id": "encerramento-0001", "mais_novas": -1}],
+    "posição em texto": [{"id": "encerramento-0001", "mais_novas": "1"}],
+    "posição booleana": [{"id": "encerramento-0001", "mais_novas": True}],
+    "sem posição": [{"id": "encerramento-0001"}],
+    "id com espaço": [{"id": "encerramento 0001", "mais_novas": 1}],
+    "campo extra": [{"id": "encerramento-0001", "mais_novas": 1, "por": "Atendente Teste"}],
+}
 
 # Borda: mensagens recusadas com ValidationError, sem o valor na mensagem do erro.
 MENSAGENS_INVALIDAS: dict[str, dict[str, Any]] = {

@@ -1,7 +1,8 @@
 """Leitura de conversas de um canal: só consulta. Versão: v1.
 
 Decisões: ADR-110 (o aviso só acorda a leitura; a mensagem lida é que vale), ADR-88 (consulta
-separada de comando), ADR-07 (canais por contrato) e ADR-98 (id de mensagem é dado pessoal).
+separada de comando), ADR-07 (canais por contrato), ADR-98 (id de mensagem é dado pessoal) e
+ADR-115 (o atendente assume a conversa e a devolve ao encerrar o atendimento).
 
 O conector de canal implementa ``LeitorDeConversas``; o core o recebe pelo ``bootstrap/``, um por
 canal da conta, e lê fora da transação de banco (ADR-89). O envio é outra porta
@@ -107,8 +108,40 @@ class MensagemLida(ModeloImutavel):
         return self
 
 
+class Encerramento(ModeloImutavel):
+    """Uma pessoa da equipe encerrou o atendimento neste ponto da conversa. Versão: v1.
+
+    - ``id``: id do registro no provedor. Estável entre leituras: é por ele que se reconhece o
+      encerramento já lido. Dado pessoal, como ``MensagemLida.id``.
+    - ``mais_novas``: quantos itens **desta página** foram registrados depois dele. ``0`` é mais
+      novo que todos; ``len(itens)``, mais antigo que todos.
+
+    Regras (ADR-115):
+
+    - Só entra o que o leitor prova que foi uma pessoa da equipe. Por tempo, por regra, pelo
+      cliente ou pelo próprio Fizzit não entra. Na dúvida, não entra: o bot continua calado.
+    - Reabertura não é informada: o cliente que escreve reabre a conversa no provedor, e isso
+      não muda quem a atende.
+    - Não é mensagem: nunca é item, nunca serve de ``Envio.ultima_vista`` e não recusa envio na
+      conferência.
+    - A ordem é a de registro, como a das mensagens. O provedor pode registrar instantes depois
+      do clique: a mensagem que entra nesse intervalo conta como anterior ao encerramento.
+    - Pode não mudar ``ConversaLida.alterada_em``: aparece na próxima leitura da conversa.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    id: Annotated[IdExterno, Field(repr=False), classe(ClasseDeDado.PESSOAL)]
+    mais_novas: Annotated[int, Field(strict=True, ge=0), classe(ClasseDeDado.INTERNA)]
+
+
 class PaginaDeMensagens(ModeloImutavel):
-    """Página de ``ler_mensagens``. ``proxima`` pode conter id de mensagem: pessoal. Versão: v1."""
+    """Página de ``ler_mensagens``. ``proxima`` pode conter id de mensagem: pessoal. Versão: v1.
+
+    ``encerramentos`` vem do mais novo para o mais antigo. O que cai entre duas páginas vem numa
+    delas ou nas duas (``len(itens)`` na primeira, ``0`` na seguinte); quem lê o reconhece pelo
+    ``id``. Leitor que não sabe provar quem encerrou devolve vazio, que é o padrão.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
@@ -116,6 +149,16 @@ class PaginaDeMensagens(ModeloImutavel):
     proxima: Annotated[CursorDePagina | None, Field(repr=False), classe(ClasseDeDado.PESSOAL)] = (
         None
     )
+    encerramentos: Annotated[tuple[Encerramento, ...], classe(ClasseDeDado.PESSOAL)] = ()
+
+    @model_validator(mode="after")
+    def _encerramentos_no_lugar(self) -> Self:
+        posicoes = [e.mais_novas for e in self.encerramentos]
+        if posicoes != sorted(posicoes) or max(posicoes, default=0) > len(self.itens):
+            raise ValueError("encerramentos fora de ordem ou além dos itens da página")
+        if len({e.id for e in self.encerramentos}) != len(posicoes):
+            raise ValueError("encerramento repetido na página")
+        return self
 
 
 class ConversaLida(ModeloImutavel):
@@ -196,7 +239,8 @@ class LeitorDeConversas(Protocol):
         Contínua entre páginas: nenhuma mensagem é pulada, mesmo que chegue outra durante a
         leitura. Mensagem pode ficar visível depois de outra mais nova; por isso quem lê relê a
         página inteira em vez de parar na primeira conhecida. Nota interna e registro de atividade
-        não são mensagem da conversa e não aparecem.
+        não são mensagem da conversa e não aparecem em ``itens``; o encerramento por uma pessoa da
+        equipe vai em ``encerramentos``, também sem pular nenhum entre páginas.
 
         Levanta:
         - ``CanalDivergente`` se a conversa é de outro canal ou conta, sem ler nada.
