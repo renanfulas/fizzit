@@ -1,0 +1,32 @@
+id: X0.9
+titulo: "Chatwoot informa quando uma pessoa resolveu a conversa"
+onda: 3
+equipe: codex
+agente: dev_conectores
+modelo: forte
+risco: alto
+depende_de: [C0.24, X0.7]
+requer_decisoes_de: [C0.13]
+prompt: "`dev_conectores` · Chatwoot por aviso e leitura (X0.4a, X0.7)"
+pode_editar:
+  - connectors/chatwoot/
+  - docs/equipes/
+  - docs/MAPA.md
+adrs: [ADR-110, ADR-115]
+guia: ["Integrar um canal novo"]
+aceite:
+  - Registro de atividade `conversation_status_changed` com status `resolved` vira `Encerramento`, na posição certa entre as mensagens e entre as páginas
+  - Só conta quando o texto do registro traz o nome inteiro de uma pessoa da conta (`GET /agents`), em qualquer idioma
+  - Resolução por tempo, por regra de automação, pelo cliente, pelo usuário do próprio Fizzit, com nome não reconhecido ou com a lista de pessoas fora do ar não vira encerramento
+  - Pessoa com nome que aparece dentro de outra palavra do texto automático não gera encerramento
+  - Reabertura não é informada, e a atividade continua fora das mensagens e da conferência do envio
+  - A lista de pessoas só é consultada quando a página tem um registro de resolução, dentro do mesmo tempo-limite
+  - Nome de atendente não aparece em log, trace, repr nem erro
+  - O kit de leitura passa com encerramentos no cenário, inclusive um no meio de uma página que não é a primeira
+comandos:
+  - pytest connectors/chatwoot bootstrap -q
+  - ruff check . && mypy && lint-imports
+  - python scripts/check_docs.py
+pare_se:
+  - A C0.24 não está em main
+  - O texto do registro não permitir separar a pessoa da resolução automática em algum idioma suportado
