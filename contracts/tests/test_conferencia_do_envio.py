@@ -332,7 +332,6 @@ def test_conector_que_passa_os_ganchos_passa() -> None:
         ("provocar_recusa_transitoria", CASO_CONFERE_A_CADA_TENTATIVA),
     ],
 )
-@pytest.mark.filterwarnings("ignore::contracts.fakes.canal.CasosDeNovaTentativaNaoExercitados")
 def test_gancho_que_falta_reprova_e_diz_qual(falta: str, caso: str) -> None:
     ganchos = {nome: gancho for nome, gancho in GANCHOS_DO_CONECTOR.items() if nome != falta}
     if falta in ("chegar_mensagem", "provocar_recusa_transitoria"):

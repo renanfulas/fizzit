@@ -20,7 +20,6 @@ import hashlib
 import hmac
 import secrets
 import uuid
-import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -310,11 +309,6 @@ CASO_CHAVE_EM_OUTRA_CONVERSA = "mesma chave em outra conversa é reutilização"
 CASO_CONVERSA_ALHEIA = "recusa conversa que não é do contato"
 
 
-class CasosDeNovaTentativaNaoExercitados(UserWarning):
-    """``casos_de_contrato`` sem ``provocar_recusa_transitoria``: o caso de nova tentativa não
-    rodou."""
-
-
 @dataclass(frozen=True, slots=True)
 class CasoDeContrato:
     """Uma operação e sua asserção. Mesmos atributos de ``VerificacaoContrato`` do kit X0.3."""
@@ -582,8 +576,8 @@ def _verificar_conferencia(resultado: Any) -> None:
 def casos_de_contrato(
     id_no_canal: str = "contato-ficticio-0001",
     relogio: Callable[[], datetime] = lambda: datetime.now(UTC),
-    provocar_recusa_transitoria: Callable[[Any], None] | None = None,
     *,
+    provocar_recusa_transitoria: Callable[[Any], None],
     conversa: str | None = None,
     outra_conversa: str | None = None,
     conversas_alheias: tuple[str, ...] = (),
@@ -641,15 +635,12 @@ def casos_de_contrato(
     templates, enviam template com outra chave. Canal que não admite nem um nem outro reprova
     com "caso de chave não exercitado", em vez de passar sem testar.
 
-    ``provocar_recusa_transitoria`` arma a implementação para que a próxima tentativa que passar
-    das conferências termine em ``RecusadoPeloProvedor(definitivo=False)`` sem a mensagem sair
-    (no conector, o cassete com 429 ou 503 que o provedor documenta como não admitido) e
-    acrescenta o caso ``CASO_DEPOIS_DA_RECUSA``. O caso reprova quem reserva a chave antes do
-    POST ou devolve a recusa guardada sem tentar: a mesma chave com o mesmo envio é tentada de
-    novo e devolve recibo, e só então a chave fica memorizada. O gancho é obrigatório para
-    conector real; sem ele, a função emite o aviso ``CasosDeNovaTentativaNaoExercitados``. Numa
-    versão seguinte, depois que o kit ``connectors/_testing`` o passar, vira parâmetro
-    obrigatório.
+    ``provocar_recusa_transitoria``, obrigatório, arma a implementação para que a próxima
+    tentativa que passar das conferências termine em ``RecusadoPeloProvedor(definitivo=False)``
+    sem a mensagem sair (no conector, o cassete com 429 ou 503 que o provedor documenta como não
+    admitido). ``CASO_DEPOIS_DA_RECUSA`` reprova quem reserva a chave antes do POST ou devolve a
+    recusa guardada sem tentar: a mesma chave com o mesmo envio é tentada de novo e devolve
+    recibo, e só então a chave fica memorizada.
 
     Não há aqui caso de nova tentativa depois de ``ResultadoDesconhecido``: quem chama só repete
     depois de provar ``nao_efetivado`` por leitura (``ChannelTransport.enviar``, item c), e isso
@@ -1005,21 +996,13 @@ def casos_de_contrato(
             )
         )
 
-    if provocar_recusa_transitoria is not None:
-        casos.append(
-            CasoDeContrato(
-                CASO_DEPOIS_DA_RECUSA,
-                depois_da_recusa(provocar_recusa_transitoria),
-                verificar_depois_da_recusa,
-            )
+    casos.append(
+        CasoDeContrato(
+            CASO_DEPOIS_DA_RECUSA,
+            depois_da_recusa(provocar_recusa_transitoria),
+            verificar_depois_da_recusa,
         )
-    else:
-        warnings.warn(
-            "caso de nova tentativa não exercitado: falta provocar_recusa_transitoria; "
-            "um conector real precisa passar o gancho",
-            CasosDeNovaTentativaNaoExercitados,
-            stacklevel=2,
-        )
+    )
     return casos
 
 

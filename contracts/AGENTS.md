@@ -61,11 +61,14 @@ mudanças; não edita.
 - O conector roda os casos de reconciliação com `conversa`, `provocar_duplicata`,
   `provocar_marcador_sobrescrito`, `provocar_nova_conversa` e `conversas_de_outra_inbox`, e os de
   canal com `conversa`, `outra_conversa` e `conversas_alheias` (uma inexistente e uma de outro
-  contato). É regra do kit: com `conversa`, faltar qualquer um dos outros cinco
-  (reconciliação) ou `outra_conversa` e `conversas_alheias` (canal) levanta `ValueError`. No
-  canal, `provocar_recusa_transitoria` segue com aviso, não erro. Com `conversa`, todo envio dos
-  casos comuns do canal vai nessa conversa (o transporte que a exige roda a lista inteira); sem
-  ela, nenhum envio leva conversa.
+  contato). É regra do kit: com `conversa`, faltar qualquer um dos outros quatro
+  (reconciliação) ou `outra_conversa` e `conversas_alheias` (canal) levanta `ValueError`. Com
+  `conversa`, todo envio dos casos comuns do canal vai nessa conversa (o transporte que a exige
+  roda a lista inteira); sem ela, nenhum envio leva conversa.
+- Ganchos de falha: `provocar_recusa_transitoria` (canal) e `provocar_falha_de_leitura`
+  (reconciliação) são parâmetros sem valor padrão. `provocar_tempo_esgotado` é obrigatório para
+  quem responde `nao_efetivado`: sem ele, essa resposta reprova; quem nunca a dá (Chatwoot) não
+  o passa.
 - Recusa da conversa antes do POST, as duas definitivas e só com a credencial da conta:
   `conversa-inexistente` (inclui a invisível à conta) e `conversa-de-outro-contato` (visível,
   de outro contato ou inbox; alerta próprio). Cache: negativa pode; positiva só por minutos,
