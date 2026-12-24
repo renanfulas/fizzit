@@ -39,8 +39,12 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 - Contratos da F1: catálogo, com fonte, publicação e consulta em portas separadas (C1.1, ADR-120).
   O core publica, volta e consulta por versão, em [`core/catalogo`](../core/catalogo/README.md)
   (C1.5); faltam a planilha (X1.1) e o adaptador no `bootstrap/` que abre a transação.
-  Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Nenhuma
-  implementação ainda (C1.6, C1.7 e X1.2).
+  Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121), ainda sem
+  agente nem pack (C1.7 e X1.2).
+- Configuração do copiloto versionada, que só vale publicada depois de evals e simulação aprovadas,
+  em [`core/configuracao`](../core/configuracao/README.md), e registro de decisão cifrado e com
+  retenção, em [`core/kernel`](../core/kernel/README.md) (C1.6). Faltam quem rode as verificações e
+  o agendador que apaga os registros vencidos.
 - Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
@@ -125,7 +129,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 67 | `AGENTS.md` |
-| `core/` | claude | 164 | `AGENTS.md` |
+| `core/` | claude | 172 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 27 | — |
 | `cli/` | claude | 1 | — |
@@ -200,6 +204,8 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612240600_claude_efeitos_sem_vaga.sql`
 - `migrations/core/202612241200_claude_efeitos_marca.sql`
 - `migrations/core/202612241500_claude_catalogo.sql`
+- `migrations/core/202612241600_claude_configuracao.sql`
+- `migrations/core/202612241610_claude_kernel_decisao.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões
