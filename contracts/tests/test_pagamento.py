@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
 from itertools import permutations
 from typing import Any
 
@@ -10,14 +12,21 @@ from pydantic import ValidationError
 
 from contracts.examples import pagamento as exemplos
 from contracts.fakes.canal import CasoDeContrato
-from contracts.fakes.pagamento import PagamentoFalso, casos_de_contrato, cobranca_ficticia
+from contracts.fakes.pagamento import (
+    AvisoRecebido,
+    PagamentoFalso,
+    casos_de_contrato,
+    cobranca_ficticia,
+)
 from contracts.pagamento import (
     AvisoDePagamento,
+    CapacidadesDePagamento,
     Cobranca,
     ConsultaDePagamento,
     Estorno,
     LeitorDeAvisoDePagamento,
     LeituraDivergente,
+    Pagador,
     PedidoDeCobranca,
     PedidoDeEstorno,
     ProvedorDePagamento,
@@ -35,6 +44,7 @@ def _reprova(nome: str, impl: object) -> None:
 
 def test_exemplos_validos() -> None:
     PedidoDeCobranca.model_validate(exemplos.PEDIDO_DE_COBRANCA)
+    PedidoDeCobranca.model_validate(exemplos.PEDIDO_COM_PAGADOR)
     PedidoDeEstorno.model_validate(exemplos.ESTORNO_AUTOMATICO)
     assert Cobranca.model_validate(exemplos.PAGA).quitada
     assert not Cobranca.model_validate(exemplos.ESTORNADA_EM_PARTE).quitada
@@ -111,10 +121,65 @@ def test_codigo_pix_nao_aparece_no_repr() -> None:
     assert "PIX-FICTICIO" not in repr(Cobranca.model_validate(exemplos.ABERTA))
 
 
-@pytest.mark.parametrize("localiza", [True, False], ids=["localiza", "nao-localiza"])
+def test_email_do_pagador_nao_aparece_no_repr() -> None:
+    pedido = PedidoDeCobranca.model_validate(exemplos.PEDIDO_COM_PAGADOR)
+    assert "example.com" not in repr(pedido) + str(pedido) + repr(pedido.pagador)
+
+
+@pytest.mark.parametrize(
+    ("modelo", "dados", "campo"),
+    [
+        (Pagador, {"email": "cliente@example.com "}, ("email",)),
+        (Pagador, {"email": "cliente@example.com", "nome": "Cliente Teste"}, ("nome",)),
+        (PedidoDeCobranca, {"pagador": {"email": "cliente@example.com "}}, ("pagador", "email")),
+        (PedidoDeCobranca, {"pagador": "cliente@example.com"}, ("pagador",)),
+        (PedidoDeCobranca, {"revisao": 0}, ("revisao",)),
+        (PedidoDeCobranca, {"empresa": {"tenant_id": "empresa-bbbb", "id": "e-1"}}, ()),
+        (PedidoDeCobranca, {"chave": None}, ("chave",)),
+    ],
+)
+def test_erro_de_validacao_nao_guarda_o_email(
+    modelo: Any, dados: dict[str, Any], campo: tuple[str, ...]
+) -> None:
+    if modelo is PedidoDeCobranca:
+        dados = {**exemplos.PEDIDO_COM_PAGADOR, **dados}
+    caminhos: list[Callable[[], Any]] = [
+        lambda: modelo.model_validate(dados),
+        lambda: modelo(**dados),
+        lambda: modelo.model_validate_json(json.dumps(dados)),
+    ]
+    for validar in caminhos:
+        with pytest.raises(ValidationError) as pego:
+            validar()
+        erro = pego.value
+        assert campo in [linha["loc"] for linha in erro.errors()]
+        assert "example.com" not in f"{erro!r}{erro}{erro.errors()}{erro.json()}"
+        assert erro.__cause__ is None
+        assert erro.__context__ is None
+
+
+def test_falta_de_campo_com_pagador_nao_guarda_o_email() -> None:
+    dados = {k: v for k, v in exemplos.PEDIDO_COM_PAGADOR.items() if k != "expira_em"}
+    with pytest.raises(ValidationError) as pego:
+        PedidoDeCobranca.model_validate(dados)
+    assert [linha["type"] for linha in pego.value.errors()] == ["missing"]
+    assert "example.com" not in str(pego.value.errors())
+
+
+VARIANTES: dict[str, dict[str, bool]] = {
+    "padrao": {},
+    "nao localiza": {"localiza_cobranca_por_chave": False, "localiza_estorno_por_chave": False},
+    "so localiza cobranca": {"localiza_estorno_por_chave": False},
+    "so localiza estorno": {"localiza_cobranca_por_chave": False},
+    "exige e-mail": {"exige_email_do_pagador": True},
+    "assina a query": {"aviso_assina_consulta": True},
+}
+
+
+@pytest.mark.parametrize("opcoes", VARIANTES.values(), ids=VARIANTES.keys())
 @pytest.mark.parametrize("caso", CASOS, ids=lambda c: c.nome)
-def test_fake_cumpre_o_contrato(caso: CasoDeContrato, localiza: bool) -> None:
-    caso.verificar(caso.executar(PagamentoFalso(localiza_por_chave=localiza)))
+def test_fake_cumpre_o_contrato(caso: CasoDeContrato, opcoes: dict[str, Any]) -> None:
+    caso.verificar(caso.executar(PagamentoFalso(**opcoes)))
 
 
 def test_portas_separadas() -> None:
@@ -135,8 +200,8 @@ class _Embrulho:
     consulta: Any
     avisos: Any
 
-    def __init__(self) -> None:
-        self._falso = PagamentoFalso()
+    def __init__(self, **opcoes: Any) -> None:
+        self._falso = PagamentoFalso(**opcoes)
         self.provedor = self._falso.provedor
         self.consulta = self._falso.consulta
         self.avisos = self._falso.avisos
@@ -197,12 +262,58 @@ def test_casos_reprovam_falha_de_leitura_que_autoriza_cobrar() -> None:
 
 def test_casos_reprovam_aviso_sem_autenticacao() -> None:
     class ConfiaNoCorpo:
-        def ler(self, cabecalhos: object, corpo: bytes) -> AvisoDePagamento:
+        def ler(self, cabecalhos: object, corpo: bytes, consulta: object) -> AvisoDePagamento:
             return AvisoDePagamento(cobranca="prov-0001")
 
     impl = _Embrulho()
     impl.avisos = ConfiaNoCorpo()
     _reprova("aviso só aponta a cobrança", impl)
+
+
+@pytest.mark.parametrize("assina_consulta", [True, False], ids=["query", "corpo"])
+def test_casos_reprovam_id_tirado_do_que_a_assinatura_nao_cobre(assina_consulta: bool) -> None:
+    class UsaAOutraParte:
+        def __init__(self, falso: PagamentoFalso) -> None:
+            self._falso = falso
+
+        def ler(self, cabecalhos: Any, corpo: bytes, consulta: Any) -> AvisoDePagamento:
+            self._falso.avisos.ler(cabecalhos, corpo, consulta)
+            solta = json.loads(corpo) if assina_consulta else consulta
+            return AvisoDePagamento(cobranca=solta["cobranca"])
+
+    impl = _Embrulho(aviso_assina_consulta=assina_consulta)
+    impl.avisos = UsaAOutraParte(impl._falso)
+    _reprova("aviso só aponta a cobrança", impl)
+
+
+def test_casos_reprovam_ensaio_que_nao_adultera_o_aviso() -> None:
+    class NaoAdultera(_Embrulho):
+        def aviso_adulterado(self, cobranca: str) -> AvisoRecebido:
+            return self._falso.aviso(cobranca)
+
+    _reprova("aviso só aponta a cobrança", NaoAdultera())
+
+
+def test_casos_reprovam_email_inventado() -> None:
+    class Inventa(_ProvedorTrocado):
+        def cobrar(self, pedido: PedidoDeCobranca) -> Cobranca:
+            pagador = pedido.pagador or Pagador(email="loja@example.com")
+            return self._falso.provedor.cobrar(pedido.model_copy(update={"pagador": pagador}))
+
+    impl = _Embrulho(exige_email_do_pagador=True)
+    impl.provedor = Inventa(impl._falso)
+    _reprova("sem o e-mail exigido não envia", impl)
+
+
+def test_casos_reprovam_quem_diz_localizar_estorno_e_nao_localiza() -> None:
+    class DizQueLocaliza(_ProvedorTrocado):
+        def descrever(self) -> CapacidadesDePagamento:
+            atual = self._falso.provedor.descrever()
+            return atual.model_copy(update={"localiza_estorno_por_chave": True})
+
+    impl = _Embrulho(localiza_estorno_por_chave=False)
+    impl.provedor = DizQueLocaliza(impl._falso)
+    _reprova("estorno não se repete", impl)
 
 
 def test_vencimento_no_passado_nao_cobra() -> None:

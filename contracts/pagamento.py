@@ -11,18 +11,28 @@ ADR-68 (efeito e reconciliação), ADR-63 (estorno) e ADR-123.
   cancelamento avança para ``paga``: dinheiro recebido nunca é ignorado.
 - **Aviso só diz qual cobrança consultar.** Não traz estado nem valor.
 - **Nada tem valor padrão:** vencimento e teto de estorno são configuração da loja (ADR-119).
+- **O e-mail do pagador é dado pessoal:** vai ao provedor e a mais ninguém. Não aparece em ``repr``,
+  em log nem no ``ValidationError``, inclusive em ``errors()``.
 
 Chamadas síncronas, com tempo-limite total, sem retry próprio e fora de transação (ADR-89).
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import timedelta
 from enum import StrEnum
-from typing import Annotated, Literal, Protocol, Self, runtime_checkable
+from typing import Annotated, Any, Literal, Protocol, Self, runtime_checkable
 
-from pydantic import AfterValidator, AwareDatetime, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    ValidationError,
+    model_validator,
+)
 
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import EmpresaRef, IdExterno, IdOpaco
@@ -33,6 +43,22 @@ from contracts.provedor import NaoLocalizado
 from contracts.reconciliacao import IdDoDestinatario
 
 _SEM_ENTRADA_NO_ERRO = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+
+def _validar_sem_guardar_entrada[T](modelo: str, dados: Any, validar: Callable[[Any], T]) -> T:
+    """Valida; no erro ficam campo, tipo e mensagem, e a entrada sai até de ``errors()``."""
+    try:
+        return validar(dados)
+    except ValidationError as erro:
+        linhas = erro.errors(include_url=False, include_input=False)
+    raise ValidationError.from_exception_data(
+        modelo,
+        [
+            {"type": e["type"], "loc": e["loc"], "input": None, "ctx": e.get("ctx", {})}
+            for e in linhas
+        ],
+        hide_input=True,
+    )
 
 
 def _positivo(valor: Money) -> Money:
@@ -46,6 +72,15 @@ ValorPositivo = Annotated[Money, AfterValidator(_positivo)]
 
 PixCopiaECola = Annotated[str, Field(min_length=1, max_length=1000, pattern=r"^[ -~]+$")]
 """Código Pix que o cliente cola no banco; o QR se desenha a partir dele. Versão: v1."""
+
+
+EmailDoPagador = Annotated[
+    str, Field(min_length=3, max_length=254, pattern=r"^[^@\s\p{C}]+@[^@\s\p{C}]+$")
+]
+"""E-mail como o pagador o informou, só com a forma conferida. Versão: v1."""
+
+EMAIL_DO_PAGADOR_AUSENTE = "email_do_pagador_ausente"
+"""Código da recusa de cobrança sem o e-mail que o provedor exige. Versão: v1."""
 
 
 class ErroDePagamento(Exception):
@@ -91,16 +126,37 @@ _ORDEM = {
 }
 
 
+class Pagador(ModeloImutavel):
+    """Quem paga, só com o que o provedor exige. Versão: v1.
+
+    O e-mail é o do próprio pagador. Sem ele não se constrói ``Pagador``: nem quem chama nem o
+    conector usa e-mail padrão, inventado ou da loja.
+    """
+
+    model_config = _SEM_ENTRADA_NO_ERRO
+
+    email: Annotated[EmailDoPagador, Field(repr=False), classe(ClasseDeDado.PESSOAL)]
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _erro_sem_entrada(cls, dados: Any, validar: ModelWrapValidatorHandler[Self]) -> Self:
+        return _validar_sem_guardar_entrada(cls.__name__, dados, validar)
+
+
 class PedidoDeCobranca(ModeloImutavel):
     """Cobrança Pix de uma revisão aceita. Versão: v1.
 
     - ``chave``: nossa, gravada antes da chamada e fixa entre as tentativas. O conector a grava na
-      cobrança do provedor, para reconhecê-la depois.
+      cobrança do provedor, para reconhecê-la depois. Se a referência do provedor não comporta a
+      chave (há limite de 64 caracteres), o conector deriva dela uma referência que cabe: sempre a
+      mesma para a mesma chave e nunca igual para duas. ``Cobranca.chave`` segue sendo a original,
+      também na leitura pelo id do provedor.
     - ``valor``: o total da revisão, lido do banco.
     - Versão esperada e precondições do pedido ficam na operação da outbox, que as confere na
       admissão (ADR-68); o provedor não as recebe.
     - ``expira_em``: sem padrão. Fora do que o provedor aceita, a operação é recusada, nunca
       ajustada em silêncio.
+    - ``pagador``: exigido só se ``CapacidadesDePagamento.exige_email_do_pagador``.
     """
 
     model_config = _SEM_ENTRADA_NO_ERRO
@@ -111,12 +167,19 @@ class PedidoDeCobranca(ModeloImutavel):
     revisao: Annotated[NumeroDaRevisao, classe(ClasseDeDado.INTERNA)]
     valor: Annotated[ValorPositivo, classe(ClasseDeDado.FINANCEIRA_FISCAL)]
     expira_em: Annotated[AwareDatetime, classe(ClasseDeDado.INTERNA)]
+    pagador: Annotated[Pagador | None, Field(repr=False), classe(ClasseDeDado.PESSOAL)] = None
 
     @model_validator(mode="after")
     def _mesma_conta(self) -> Self:
         if self.empresa.tenant_id != self.pedido.tenant_id:
             raise ValueError("empresa e pedido são de contas diferentes")
         return self
+
+    # Fica por último: precisa envolver também o validador acima.
+    @model_validator(mode="wrap")
+    @classmethod
+    def _erro_sem_entrada(cls, dados: Any, validar: ModelWrapValidatorHandler[Self]) -> Self:
+        return _validar_sem_guardar_entrada(cls.__name__, dados, validar)
 
 
 class Cobranca(ModeloImutavel):
@@ -298,15 +361,20 @@ class Estorno(ModeloImutavel):
 class CapacidadesDePagamento(ModeloImutavel):
     """O que o provedor comprovadamente faz; na dúvida, ``False`` ou ``None``. Versão: v1.
 
-    - ``localiza_por_chave``: acha cobrança e estorno pela nossa chave. Sem isso, resultado
-      desconhecido só se resolve com uma pessoa.
+    - ``localiza_cobranca_por_chave`` e ``localiza_estorno_por_chave``: acha cada um pela nossa
+      chave; um não garante o outro. Sem isso, resultado desconhecido daquela operação só se
+      resolve com uma pessoa.
+    - ``exige_email_do_pagador``: o provedor não cobra sem o e-mail de quem paga. Aqui a dúvida é
+      ``True``.
     - ``validade_minima`` e ``validade_maxima``: limites do ``expira_em``; ``None`` se o provedor
       não publica.
     """
 
     model_config = _SEM_ENTRADA_NO_ERRO
 
-    localiza_por_chave: Annotated[bool, classe(ClasseDeDado.INTERNA)]
+    localiza_cobranca_por_chave: Annotated[bool, classe(ClasseDeDado.INTERNA)]
+    localiza_estorno_por_chave: Annotated[bool, classe(ClasseDeDado.INTERNA)]
+    exige_email_do_pagador: Annotated[bool, classe(ClasseDeDado.INTERNA)]
     cancela: Annotated[bool, classe(ClasseDeDado.INTERNA)]
     estorna: Annotated[bool, classe(ClasseDeDado.INTERNA)]
     estorna_em_parte: Annotated[bool, classe(ClasseDeDado.INTERNA)]
@@ -343,7 +411,11 @@ class ProvedorDePagamento(Protocol):
         ...
 
     def cobrar(self, pedido: PedidoDeCobranca) -> Cobranca:
-        """Cria a cobrança e a devolve com o código Pix."""
+        """Cria a cobrança e a devolve com o código Pix.
+
+        Sem o e-mail que ``descrever`` diz exigir, levanta ``OperacaoRecusada`` definitiva com o
+        código ``EMAIL_DO_PAGADOR_AUSENTE``, antes de qualquer envio.
+        """
         ...
 
     def cancelar(self, pedido: PedidoDeCancelamento) -> Cobranca:
@@ -390,10 +462,16 @@ class ConsultaDePagamento(Protocol):
 class LeitorDeAvisoDePagamento(Protocol):
     """Porta de entrada do webhook, sem rede nem efeito. Versão: v1."""
 
-    def ler(self, cabecalhos: Mapping[str, str], corpo: bytes) -> AvisoDePagamento | None:
+    def ler(
+        self, cabecalhos: Mapping[str, str], corpo: bytes, consulta: Mapping[str, str]
+    ) -> AvisoDePagamento | None:
         """Autentica o aviso e diz qual cobrança consultar; ``None`` se não é sobre cobrança.
 
-        Levanta ``AvisoNaoAutenticado`` antes de interpretar o corpo. O estado que o corpo diz
-        ter é ignorado, e nada dele vai a log. A conta vem da rota, nunca do corpo.
+        ``consulta`` são os parâmetros da query da URL, já decodificados; vazio se não há. A
+        assinatura pode cobrir a query, o corpo ou os dois: o id devolvido sai só do que ela
+        cobre, e o resto não muda a resposta.
+
+        Levanta ``AvisoNaoAutenticado`` antes de interpretar o aviso. O estado que ele diz ter é
+        ignorado, e nada dele vai a log. A conta vem da rota, nunca do aviso.
         """
         ...
