@@ -73,7 +73,7 @@ class ChaveDeOperacaoReutilizada(ErroDeProvedor):
 
 
 class AvisoNaoAutenticado(ErroDeProvedor):
-    """A assinatura ou a origem do aviso não confere. Nada do corpo pode ser usado."""
+    """A assinatura ou a origem do aviso não confere. Nada dele pode ser usado."""
 
 
 class NaoLocalizado(ModeloImutavel):
