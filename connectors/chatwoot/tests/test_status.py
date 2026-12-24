@@ -24,6 +24,7 @@ from connectors.chatwoot.tests.simulado import (
     FALHAS,
     INICIO,
     OUTRA_CAIXA,
+    TELEFONE,
     ChatwootSimulado,
     Resposta,
 )
@@ -192,6 +193,19 @@ def test_sem_leitura_confiavel_e_indeterminado(campos: dict[str, Any]) -> None:
     transporte, ident = com_mensagem()
     BANCADA.mensagem(transporte, ident).update(campos)  # como o Chatwoot a devolveria depois
     assert ler(transporte, ident) == StatusLido.indeterminado()
+
+
+def test_texto_do_provedor_nao_vai_para_log_nem_retorno(
+    caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    erro = f"131026: Cliente Teste {TELEFONE} fora do alcance"
+    transporte, ident = com_mensagem(status="failed", content_attributes={"external_error": erro})
+    with caplog.at_level(logging.DEBUG):
+        lido = ler(transporte, ident)
+    assert lido == StatusLido.falhou("131026")
+    assert "Cliente Teste" not in repr(lido) and TELEFONE not in repr(lido)
+    assert caplog.records == []
+    assert capsys.readouterr() == ("", "")
 
 
 def test_falha_em_conversa_de_outra_caixa_nao_e_lida() -> None:
