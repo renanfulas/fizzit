@@ -1,0 +1,30 @@
+id: X1.5
+titulo: Casos de contrato da F1 no kit
+onda: 2
+equipe: codex
+agente: testador_contratos
+modelo: padrao
+risco: normal
+depende_de:
+- C1.1
+- C1.3
+prompt: F1 · Testador e revisão consumidora
+anexos:
+- '### F1 · Regras comuns dos executores'
+pode_editar:
+- connectors/_testing/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-29
+- ADR-83
+aceite:
+- Os mesmos casos passam no fake e reprovam uma implementação quebrada
+comandos:
+- python -m pytest connectors -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- O fake e o contrato discordarem
+requer_decisoes_de:
+- C1.3

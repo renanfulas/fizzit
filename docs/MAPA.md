@@ -36,6 +36,32 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   (ADR-108, PR #139), domínio base (C0.10), privacidade com índice cego
   e redação de cartão por bandeira (C0.16, C0.17), rotas (C0.18), interpretador de eventos e
   reconciliação de envio por leitura.
+- Contratos da F1: catálogo, com fonte, publicação e consulta em portas separadas (C1.1, ADR-120).
+  O core publica, volta e consulta por versão, em [`core/catalogo`](../core/catalogo/README.md)
+  (C1.5); falta o adaptador no `bootstrap/` que abre a transação e liga a planilha.
+  Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Há
+  implementação no pack (abaixo) e no agente do core.
+- Conector de planilha ([`connectors/google_sheets/`](../connectors/google_sheets/README.md), X1.1): lê o
+  catálogo de uma loja e entrega a carga inteira ou a recusa inteira. Testado só com respostas
+  sintéticas; não está ligado no `bootstrap/` nem leu planilha de verdade.
+- Fatos de medição do copiloto, sem dado pessoal (C1.4, ADR-76), e nota privada ao atendente, em
+  porta separada do canal (C1.3, ADR-125). A nota já está no conector do Chatwoot, sem ligar
+  (X1.3).
+- Medição do copiloto (X1.4): registro dos fatos no schema `learning` e métricas com denominador em
+  [`../learning/medicao/`](../learning/medicao/README.md), sem ligar.
+- Configuração do copiloto versionada, que só vale publicada depois de evals e simulação aprovadas,
+  em [`core/configuracao`](../core/configuracao/README.md), e registro de decisão cifrado e com
+  retenção, em [`core/kernel`](../core/kernel/README.md) (C1.6). Faltam quem rode as verificações e
+  o agendador que apaga os registros vencidos.
+- Agente do copiloto, com teto, prazo e disjuntor, em [`core/agente`](../core/agente/README.md), e o
+  turno em três etapas com revalidação antes de gravar, em `core/conversas` e
+  `bootstrap/atendimento/copiloto.py` (C1.7). Testado com modelo e pack falsos e ainda não ligado:
+  a nota privada e a ligação são da C1.9.
+- Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
+  pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). Nenhuma implementação ainda
+  (C2.3 em diante).
+- Contrato da F3: entrega, neutro, com cotação, despacho, consulta e aviso (C3.1, ADR-124). O
+  provedor não foi escolhido, e nada o implementa ainda.
 - Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
@@ -47,8 +73,9 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   (ADR-114), e o aviso ao cliente que manda cartão (#116).
 - Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato (X0.3 a X0.3d, PRs #128
   e #168), levantamento de canais (X0.5) e transporte Chatwoot (X0.4, #146), com aviso
-  autenticado, leitura de conversas e conferência antes do envio (X0.7). O cassete HTTP que
-  acompanhava o kit saiu pela ADR-112 (X0.8): teste de conector usa resposta sintética.
+  autenticado, leitura de conversas e conferência antes do envio (X0.7); casos de catálogo e nota da
+  F1 no kit (X1.5). O cassete HTTP que acompanhava o kit saiu pela ADR-112 (X0.8): teste de
+  conector usa resposta sintética.
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **Conversa ligada (C0.9):** `bootstrap/atendimento` liga o Chatwoot à entrada por leitura e à
@@ -58,20 +85,25 @@ servidor, ou o aviso de cartão (ADR-103). Roda só em ambiente de desenvolvimen
 **Dados fictícios (C0.12):** `fizzit demo` cria uma conta de demonstração com empresas, marcas, lojas
 e contatos inventados, sem conversas ([`../bootstrap/README.md`](../bootstrap/README.md)).
 
-**Atendente humano (C0.24, ADR-115):** quem responde pelo Chatwoot assume a conversa, e o bot se cala
-nela até uma pessoa encerrar o atendimento.
+**Atendente humano (C0.24 e X0.9, ADR-115):** quem responde pelo Chatwoot assume a conversa, e o bot se
+cala nela até uma pessoa encerrar o atendimento. O conector informa o encerramento só quando o registro
+de "resolvida" traz o nome de uma pessoa da conta.
 
 **Evals de integridade (E3):** `evals/core/test_integridade_da_conversa.py` roda essa conversa contra
 Postgres, com o Chatwoot simulado, e a quebra em cada etapa: aviso repetido ou perdido, processos em
 paralelo, queda, atraso, humano, cliente, tempo esgotado e duas contas. Todos os casos passam, sem
 falha conhecida.
 
-**O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; o conector
-informar que a conversa foi resolvida (X0.9), sem o que ela não volta sozinha ao bot, e nenhum
+**Pack restaurante v0 (X1.2):** [`../packs/restaurante/`](../packs/restaurante/README.md) transforma a
+proposta em texto para o atendente, com preço e disponibilidade do catálogo e o texto aprovado pela
+loja; ambiguidade vira pergunta e o que falta vai a uma pessoa. Os evals em `evals/packs/restaurante/`
+usam proposta gravada. Nada o chama ainda (C1.7), e ele não cria pedido.
+
+**O que ainda não existe:** modelo, catálogo ligado a uma fonte e pedido; cofre de chaves de produção; e nenhum
 cliente real é ligado. A recusa do WhatsApp depois do recibo já vira alerta: o core relê o status de
 cada resposta enviada (ADR-116, #204), com os dois limites que o ensaio com WhatsApp (P0.2) revê. As ondas 1 e 2
 estão fechadas (R3 concluída em 2026-12-15, depois da correção do scanner no #74 e da revalidação
-Codex da X0.3b); o próximo passo é a X0.9 e o ensaio com WhatsApp (P0.2).
+Codex da X0.3b); o próximo passo é o ensaio com WhatsApp (P0.2).
 A entrada do Chatwoot é por aviso e leitura (ADR-110), na ordem de
 [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
 O mesmo plano diz o que cada gate técnico (#46, #70 e #88) ainda bloqueia (detalhe na
@@ -85,6 +117,15 @@ a prova com WhatsApp de teste de que a resposta chega e o marcador fica depende 
 não é um limite superior. A C0.8 está parcial:
 código, testes e runbook do restore entregues, e RPO, RTO e ensaio de PITR esperam a instância gerenciada
 da ADR-101.
+
+**F1 a F3 (ADR-119, 2026-12-24):** quem orienta mandou construir as três fases antes dos gates, com a
+equipe Claude cobrindo a Codex. Há planos, prompts e cartões (`python scripts/contexto.py --listar`)
+para [F1](equipes/plano-f1-corda.md), [F2](equipes/plano-f2-corda.md) e
+[F3](equipes/plano-f3-corda.md). Construir não é ligar: cliente, modelo, cobrança e despacho reais
+continuam dependendo dos gates, e nenhuma dessas tarefas está registrada como concluída.
+Há dois levantamentos só de documentação pública, sem cadastro nem ensaio:
+[entrega com Uber Direct e iFood](spikes/entrega.md) (X3.1) e [geocoding](spikes/geocoding.md)
+(X2.2). O provedor de entrega e a forma de definir a zona são perguntas em aberto para quem orienta.
 
 **Onde está o resto:**
 
@@ -113,21 +154,21 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 48 | `AGENTS.md` |
-| `core/` | claude | 158 | `AGENTS.md` |
+| `contracts/` | claude | 89 | `AGENTS.md` |
+| `core/` | claude | 179 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
-| `bootstrap/` | claude | 25 | — |
+| `bootstrap/` | claude | 29 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 22 | `AGENTS.md` |
-| `packs/` | codex | 0 | `AGENTS.md` |
-| `learning/` | codex | 0 | `AGENTS.md` |
+| `connectors/` | codex | 40 | `AGENTS.md` |
+| `packs/` | codex | 3 | `AGENTS.md` |
+| `learning/` | codex | 5 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
 
 ## Conectores e packs
 
 <!-- gerado:inicio plugins -->
-- Conectores: `chatwoot`
-- Packs: nenhum ainda
+- Conectores: `chatwoot`, `google_sheets`, `mercadopago`
+- Packs: `restaurante`
 <!-- gerado:fim plugins -->
 
 ## Contratos publicados
@@ -136,14 +177,27 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 
 <!-- gerado:inicio contratos -->
 - `contracts/canal.py`
+- `contracts/catalogo.py`
 - `contracts/classificacao.py`
 - `contracts/conta.py`
 - `contracts/dinheiro.py`
+- `contracts/entrega.py`
+- `contracts/esquema_json.py`
+- `contracts/ferramentas.py`
+- `contracts/informacoes.py`
 - `contracts/interpretacao.py`
 - `contracts/leitura.py`
+- `contracts/medicao.py`
 - `contracts/midia.py`
 - `contracts/modelo.py`
+- `contracts/nota.py`
+- `contracts/pack.py`
+- `contracts/pagamento.py`
+- `contracts/pedido.py`
 - `contracts/privacidade.py`
+- `contracts/proposta.py`
+- `contracts/provedor.py`
+- `contracts/provedor_de_modelo.py`
 - `contracts/reconciliacao.py`
 - `contracts/rotas.py`
 - `contracts/status_de_entrega.py`
@@ -180,12 +234,17 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612232200_claude_entrada_atendente.sql`
 - `migrations/core/202612240000_claude_efeitos_status_de_entrega.sql`
 - `migrations/core/202612240600_claude_efeitos_sem_vaga.sql`
+- `migrations/core/202612241200_claude_efeitos_marca.sql`
+- `migrations/core/202612241500_claude_catalogo.sql`
+- `migrations/core/202612241600_claude_configuracao.sql`
+- `migrations/core/202612241610_claude_kernel_decisao.sql`
+- `migrations/learning/202612241400_codex_learning_medicao.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 117 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-117.
+- Total: 126 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-126.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

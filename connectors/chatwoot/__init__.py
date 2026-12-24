@@ -8,6 +8,7 @@ from .montagem import (
     SegredosDoChatwoot,
     build_chatwoot,
 )
+from .nota import NotasDoChatwoot
 from .transport import TransporteChatwoot
 from .webhook import MAX_AVISO_BYTES, AvisoRecusado, AvisosDoChatwoot
 
@@ -19,6 +20,7 @@ __all__ = [
     "ChatwootClient",
     "ConfiguracaoDoChatwoot",
     "LeitorChatwoot",
+    "NotasDoChatwoot",
     "SegredosDoChatwoot",
     "TransporteChatwoot",
     "build_chatwoot",

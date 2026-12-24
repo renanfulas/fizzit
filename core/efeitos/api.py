@@ -16,6 +16,9 @@ Registro, na transação de quem muda o estado:
 - `situacao(tx, operacao_id)`, `listar_pendencias(tx)` (`desconhecida`, `escalada`),
   `listar_falhas(tx)` (`falhou`, `bloqueada`), `total_de_uso(tx, medida)`;
   `agregados_em_aberto(tx, tipo=, precondicao=)`, os que têm operação não terminada com ela.
+- `marca_do_banco(tx)`, `alinhar_marca(tx, marca)`, `SEM_REGISTRO_DA_MARCA`,
+  `REGISTRO_DA_MARCA_ILEGIVEL` e
+  `Despachante.admitir(tx, marca_externa=...)`: banco que voltou no tempo não envia (#137, B2).
 - `travar_efeitos(tx, motivo)`, `liberar_efeitos(tx)`, `efeitos_travados(tx)`. O motivo
   `restauracao` é reservado: a trava dele só nasce em `iniciar_restauracao` e só sai em
   `concluir_restauracao` (`liberar_efeitos` levanta `RestauracaoEmCurso`).
@@ -62,6 +65,8 @@ from __future__ import annotations
 
 from core.efeitos.dominio.modelos import (
     MOTIVO_CONVERSA_MUDOU,
+    REGISTRO_DA_MARCA_ILEGIVEL,
+    SEM_REGISTRO_DA_MARCA,
     Alerta,
     AlertaGravado,
     ClasseDoEfeito,
@@ -130,10 +135,12 @@ from core.efeitos.infra.diario import (
 )
 from core.efeitos.infra.repositorio import (
     agregados_em_aberto,
+    alinhar_marca,
     efeitos_travados,
     liberar_efeitos,
     listar_falhas,
     listar_pendencias,
+    marca_do_banco,
     registrar_operacao,
     situacao,
     total_de_uso,
@@ -176,6 +183,8 @@ __all__ = [
     "MOTIVO_CONVERSA_MUDOU",
     "MOTIVO_DA_RESTAURACAO",
     "MOTIVO_NAO_EFETIVADO_NA_RESTAURACAO",
+    "REGISTRO_DA_MARCA_ILEGIVEL",
+    "SEM_REGISTRO_DA_MARCA",
     "ModoDaTentativa",
     "MotivoDoAlerta",
     "OperacaoRegistrada",
@@ -201,7 +210,9 @@ __all__ = [
     "agregados_em_aberto",
     "concluir_restauracao",
     "confirmar_alertas",
+    "alinhar_marca",
     "efeitos_travados",
+    "marca_do_banco",
     "entregar_alertas",
     "iniciar_restauracao",
     "liberar_efeitos",

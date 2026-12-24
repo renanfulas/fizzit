@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
@@ -35,3 +37,16 @@ def test_conta_com_espaco_nas_bordas_e_recusada(engine_app: Engine) -> None:
 
     with pytest.raises(SemConta), transacao(engine_app, " conta-aaaaaaaaaaaaaaaag"):
         pass
+
+
+def test_tempo_limite_cancela_o_comando_e_nao_fica_na_conexao(engine_app: Engine) -> None:
+    from core.base.api import transacao
+
+    with (
+        pytest.raises(DBAPIError) as erro,
+        transacao(engine_app, "empresa-aaaa", tempo_limite=timedelta(milliseconds=50)) as tx,
+    ):
+        tx.execute(text("SELECT pg_sleep(5)"))
+    assert getattr(erro.value.orig, "sqlstate", None) == "57014"
+    with transacao(engine_app, "empresa-aaaa") as tx:  # o pool tem uma conexão só
+        assert tx.execute(text("SHOW statement_timeout")).scalar_one() == "0"

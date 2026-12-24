@@ -1,0 +1,40 @@
+id: C2.1
+titulo: Contrato de pedido, revisão, aceite e preparo
+onda: 1
+equipe: claude
+agente: arquiteto-contratos
+modelo: forte
+risco: alto
+depende_de:
+- C1.2
+prompt: F2 · Arquiteto de contratos
+anexos:
+- '### F2 · Regras comuns dos executores'
+pode_editar:
+- contracts/
+- docs/decisoes.md
+- docs/arquitetura/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-09
+- ADR-54
+- ADR-67
+- ADR-69
+- ADR-90
+aceite:
+- Comando leva conta, pedido, revisão, versão esperada e validade
+- Repetição devolve recibo histórico mais estado atual, sem nova transição
+- Total é a soma das linhas, ajustes e taxas, cada uma com origem
+comandos:
+- python -m pytest contracts -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- O fluxo pedir prazo ou teto com valor padrão
+guia:
+- Mudar uma regra de venda
+produz_decisoes: true
+decisoes_produzidas: [ADR-122]
+requer_decisoes_de:
+- C1.2

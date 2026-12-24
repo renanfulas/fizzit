@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import Connection, Engine, create_engine, event, text
@@ -89,11 +90,18 @@ def criar_engine(url: str | URL, **opcoes: Any) -> Engine:
 
 
 @contextmanager
-def transacao(engine: Engine, conta: str, *, somente_leitura: bool = False) -> Iterator[Connection]:
+def transacao(
+    engine: Engine,
+    conta: str,
+    *,
+    somente_leitura: bool = False,
+    tempo_limite: timedelta | None = None,
+) -> Iterator[Connection]:
     """Abre uma transação curta na conta, confirma ao sair e desfaz se houver exceção.
 
     `somente_leitura=True` abre a transação como `READ ONLY` (consultas das tools e do contexto,
-    ADR-89): qualquer escrita falha no banco.
+    ADR-89): qualquer escrita falha no banco. Com `tempo_limite`, o banco cancela o comando que
+    passar dele, e a conexão volta ao pool; vale só nesta transação.
     """
     conta = validar_conta(conta)
     if not event.contains(engine, "reset", _limpar_sessao):
@@ -103,6 +111,11 @@ def transacao(engine: Engine, conta: str, *, somente_leitura: bool = False) -> I
             conexao.execute(text("SET TRANSACTION READ ONLY"))
         # `is_local = true` equivale a `SET LOCAL`: some ao fim da transação, sem vazar no pool.
         conexao.execute(text("SELECT set_config('app.tenant_id', :conta, true)"), {"conta": conta})
+        if tempo_limite is not None:
+            ms = max(1, int(tempo_limite.total_seconds() * 1000))  # zero desligaria o limite
+            conexao.execute(
+                text("SELECT set_config('statement_timeout', :ms, true)"), {"ms": str(ms)}
+            )
         yield conexao
 
 

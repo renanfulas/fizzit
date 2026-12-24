@@ -1,0 +1,36 @@
+id: C1.1
+titulo: Contratos de catálogo, disponibilidade e carga
+onda: 1
+equipe: claude
+agente: arquiteto-contratos
+modelo: forte
+risco: alto
+depende_de:
+- C1.0
+prompt: F1 · Arquiteto de contratos
+anexos:
+- '### F1 · Regras comuns dos executores'
+pode_editar:
+- contracts/
+- docs/decisoes.md
+- docs/arquitetura/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-12
+- ADR-19
+- ADR-64
+- ADR-80
+aceite:
+- Consulta e publicação são portas separadas
+- Item de outra loja, carga inválida e versão obsoleta têm resultado tipado
+- Carga com uma linha inválida não vira carga parcial
+comandos:
+- python -m pytest contracts -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- O contrato precisar de nome de segmento ou de provedor
+guia:
+- Mudar configuração ou dado operacional
+- Escrever texto com preço, horário ou política

@@ -39,6 +39,7 @@ from bootstrap.atendimento.configuracao import (
     resolver_segredo,
     segredos_da_conta,
 )
+from bootstrap.atendimento.marcas import MarcasEmArquivo
 from bootstrap.atendimento.preparo import preparar_core, recusar_papel_sem_rls
 from bootstrap.atendimento.rota import RotaDoAviso, criar_app
 from bootstrap.demonstracao import CofreEmArquivo
@@ -98,6 +99,12 @@ def _cofre(ambiente: Mapping[str, str]) -> CofreEmArquivo:
     if ambiente.get("APP_ENV") != "development":
         raise SystemExit("sem adaptador de cofre para produção: só roda com APP_ENV=development")
     return CofreEmArquivo(Path(_exigir(ambiente, "FIZZIT_COFRE_DEV")))
+
+
+def _marcas(ambiente: Mapping[str, str]) -> MarcasEmArquivo:
+    """Ao lado do cofre, e pela mesma regra: nunca volta junto com o banco (#137, B2)."""
+    cofre = Path(_exigir(ambiente, "FIZZIT_COFRE_DEV"))
+    return MarcasEmArquivo(cofre.with_name(f"{cofre.name}.marcas"))
 
 
 def _mestra(ambiente: Mapping[str, str]) -> bytes:
@@ -206,7 +213,12 @@ def montar(ambiente: Mapping[str, str]) -> Montagem:
     _exigir_contas_no_diretorio(chaves, diretorio)
     coletor = coletor_do_destino(ambiente.get(VARIAVEL_DO_DESTINO, "").strip())
     atendimento = Atendimento(
-        engine, canais, chaves=chaves, coletor=coletor, relogio=lambda: datetime.now(UTC)
+        engine,
+        canais,
+        chaves=chaves,
+        coletor=coletor,
+        relogio=lambda: datetime.now(UTC),
+        marcas=_marcas(ambiente),
     )
     fila = FilaDeAvisos()
     rota = RotaDoAviso(canais, diretorio, fila)

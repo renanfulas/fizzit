@@ -18,6 +18,7 @@ conexão entre chamadas; contas diferentes podem rodar em threads diferentes.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import threading
@@ -31,6 +32,7 @@ from sqlalchemy import Connection, Engine
 
 from bootstrap.atendimento.alertas import MODULO, AlertaExterno, Coletor, MotivoDoAtendimento
 from bootstrap.atendimento.canais import CanalLigado
+from bootstrap.atendimento.marcas import RegistroDaMarca
 from bootstrap.atendimento.provedor import ProvedorDosCanais
 from contracts.canal import CanalRef, ConversaNoCanal, IdentidadeNoCanal, Texto
 from core.base.api import ChaveDaConta, chave_do_indice, transacao
@@ -91,9 +93,11 @@ class Atendimento:
         chaves: Mapping[str, ChaveDaConta],
         coletor: Coletor,
         relogio: Callable[[], datetime],
+        marcas: RegistroDaMarca,
         limites: LimitesDoAtendimento | None = None,
     ) -> None:
         self._engine = engine
+        self._marcas = marcas
         self._canais: dict[CanalRef, CanalLigado] = {canal.canal: canal for canal in canais}
         self._chaves = dict(chaves)
         self._coletor = coletor
@@ -328,13 +332,16 @@ class Atendimento:
     # -- envio --------------------------------------------------------------------------------
 
     def despachar(self, conta: str) -> int:
+        externa = self._marca_externa(conta)
         with transacao(self._engine, conta) as tx:
-            tentativas = self._despachante.admitir(tx)
+            tentativas = self._despachante.admitir(tx, marca_externa=externa)
+        guardada = self._guardar_marca(conta, tentativas)
         sem_conclusao = 0
         for tentativa in tentativas:
             # As tentativas são admitidas juntas e saem em série. A que ficou sem tempo para uma
             # chamada inteira não é chamada: volta à fila, em vez de virar resultado desconhecido.
-            if tentativa.prazo - self._relogio() < self._limites.despacho.tempo_limite:
+            sem_marca = not guardada and tentativa.modo is efeitos.ModoDaTentativa.ENVIAR
+            if sem_marca or tentativa.prazo - self._relogio() < self._limites.despacho.tempo_limite:
                 desfecho = efeitos.Desfecho(tipo=efeitos.TipoDeDesfecho.NAO_TENTADO)
             else:
                 desfecho = self._despachante.executar(tentativa)
@@ -346,7 +353,57 @@ class Atendimento:
         self._reler(conta)
         if sem_conclusao:
             raise RuntimeError(f"{sem_conclusao} envio(s) sem conclusão")
+        if not guardada:
+            raise RuntimeError("a marca do banco não foi gravada: envio adiado")
         return len(tentativas)
+
+    def _marca_externa(self, conta: str) -> int:
+        """A marca guardada fora do banco (#137, B2). Registro que não se lê ou não se cria não é
+        registro ausente: nada sai, mesmo de um banco sem envio nenhum."""
+        try:
+            marca = self._marcas.ler(conta)
+            if marca is not None:
+                return marca
+            with transacao(self._engine, conta, somente_leitura=True) as tx:
+                nunca_enviou = efeitos.marca_do_banco(tx) == 0
+            if not nunca_enviou:
+                return efeitos.SEM_REGISTRO_DA_MARCA
+            # O registro nasce antes do primeiro envio: queda no meio não deixa a conta sem ele.
+            self._marcas.avancar(conta, 0)
+            return 0
+        except Exception:  # noqa: BLE001 - sem registro legível, o envio não sai
+            self._alertar_marca(conta)
+            return efeitos.REGISTRO_DA_MARCA_ILEGIVEL
+
+    def _guardar_marca(self, conta: str, tentativas: Sequence[efeitos.Tentativa]) -> bool:
+        """Grava a marca fora do banco depois da admissão e antes de qualquer envio."""
+        marca = max((t.marca for t in tentativas), default=0)
+        if marca == 0:
+            return True
+        try:
+            registrada = self._marcas.ler(conta)
+            # A marca admitida é sempre nova. Já registrada: o banco está atrás, ou outro
+            # processo usou o número; nos dois casos nada sai nesta volta.
+            usada = registrada is not None and registrada >= marca
+            if not usada:
+                self._marcas.avancar(conta, marca)
+        except Exception:  # noqa: BLE001 - sem a marca gravada, o envio não sai
+            usada = True
+        if usada:
+            self._alertar_marca(conta)
+        return not usada
+
+    def _alertar_marca(self, conta: str) -> None:
+        # Se o alerta também não grava, as tentativas ainda precisam ser concluídas; a etapa
+        # falha e o alerta direto do processo cobre o banco fora.
+        with contextlib.suppress(Exception), transacao(self._engine, conta) as tx:
+            efeitos.registrar_alerta(
+                tx,
+                modulo=MODULO,
+                motivo=MotivoDoAtendimento.MARCA_INDISPONIVEL.value,
+                agora=self._relogio(),
+                silencio=self._limites.despacho.silencio_da_conta,
+            )
 
     @property
     def lote_da_releitura(self) -> int:

@@ -1,0 +1,39 @@
+id: C1.6
+titulo: Configuração publicada e auditoria do copiloto
+onda: 2
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+depende_de:
+- C1.2
+prompt: F1 · Dev core e evals
+anexos:
+- '### F1 · Regras comuns dos executores'
+pode_editar:
+- core/
+- migrations/core/
+- docs/decisoes.md
+- docs/arquitetura/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-22
+- ADR-27
+- ADR-34
+- ADR-64
+aceite:
+- Versão publicada identifica modelo datado, pack e política, e pode voltar
+- Registro de decisão é cifrado com a chave da conta e tem retenção
+comandos:
+- python -m pytest core/configuracao core/kernel tests -q
+- python -m pytest -m banco -rs
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- Comportamento puder valer sem publicação
+modulos:
+- configuracao
+- kernel
+requer_decisoes_de:
+- C1.2

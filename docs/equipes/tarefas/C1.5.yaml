@@ -1,0 +1,41 @@
+id: C1.5
+titulo: Catálogo e disponibilidade publicados no core
+onda: 2
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+depende_de:
+- C1.1
+prompt: F1 · Dev core e evals
+anexos:
+- '### F1 · Regras comuns dos executores'
+pode_editar:
+- core/
+- migrations/core/
+- docs/decisoes.md
+- docs/arquitetura/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-12
+- ADR-42
+- ADR-64
+- ADR-80
+- ADR-82
+aceite:
+- Preço e disponibilidade da mesma carga entram na mesma transação
+- Linha inválida conserva a versão anterior inteira
+- Duas contas com o mesmo id ficam isoladas
+comandos:
+- python -m pytest core/catalogo core/base tests -q
+- python -m pytest -m banco -rs
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- A publicação precisar confirmar transação dentro do core
+guia:
+- Mudar configuração ou dado operacional
+- Criar tabela
+modulos:
+- catalogo

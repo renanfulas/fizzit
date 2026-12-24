@@ -28,6 +28,7 @@ from core.envio.dominio.controle import (
 from core.envio.servicos.controle import (
     ConferenteDoControle,
     assumir,
+    bot_no_controle,
     conversas_com_resposta_em_aberto,
     devolver_ao_bot,
     encerrar_atendimento,
@@ -49,6 +50,7 @@ __all__ = [
     "RespostaRecusada",
     "RespostaRegistrada",
     "assumir",
+    "bot_no_controle",
     "carga_do_envio",
     "conversas_com_resposta_em_aberto",
     "devolver_ao_bot",

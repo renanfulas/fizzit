@@ -299,16 +299,36 @@ aplicadas ao guia do líder. O planejamento não aprova a F0 nem ativa cartões 
 
 | Referência de preparação | Dono Codex | Dependência específica | Situação desta entrega |
 | --- | --- | --- | --- |
-| X1.1 · sync de planilha | `dev_conectores` | Contrato de catálogo/carga; core publicado para o ensaio integrado | Recorte e prompt preparados; implementação bloqueada pelos gates da fase |
-| X1.2 · restaurante v0 | `dev_packs` | Catálogo, proposta e interface de pack | Recorte e prompt preparados; contratos ainda não publicados |
-| X1.3 · notas privadas | `dev_conectores` | Porta privada e controle humano resolvidos; X0.4 | Recorte e prompt preparados; sem presumir suporte no `ChannelTransport` |
-| X1.4 · medição do copiloto | `dev_aprendizado` | Fatos versionados e unidade de comparação definida | Recorte e prompt preparados; holdout F1 por conversa, distinto do marketing |
-| X1.5 · kit de contrato | `testador_contratos` | Cada contrato específico publicado | Recorte e prompt preparados; dono dos testes combinado antes de delegar |
+| X1.1 · sync de planilha | `dev_conectores` | Contrato de catálogo/carga; core publicado para o ensaio integrado | Contrato em `contracts/catalogo.py` (C1.1), com `casos_da_fonte()`; conector em `connectors/google_sheets/`, à espera de revisão; publicação em `core/catalogo` (C1.5); falta o adaptador do `bootstrap/`, ler uma planilha de teste de verdade e ligar (C1.9) |
+| X1.2 · restaurante v0 | `dev_packs` | Catálogo, proposta e interface de pack | Pack em `packs/restaurante/` e evals com proposta gravada em `evals/packs/restaurante/`, em revisão; falta a ligação (C1.7) e o gate com modelo (E1.1) |
+| X1.3 · notas privadas | `dev_conectores` | Porta privada e controle humano resolvidos; X0.4 | Contrato em `contracts/nota.py` (C1.3, ADR-125), com `casos_de_contrato()`; implementada em `connectors/chatwoot/nota.py`, sem ligar; ensaio com WhatsApp na P0.2 |
+| X1.4 · medição do copiloto | `dev_aprendizado` | Fatos versionados e unidade de comparação definida | Contrato em `contracts/medicao.py` (C1.4), com `casos_de_contrato()`; holdout F1 por conversa, distinto do marketing; construída em `learning/medicao/` (ADR-119), sem ligar |
+| X1.5 · kit de contrato | `testador_contratos` | Cada contrato específico publicado | Casos de catálogo e nota em `connectors/_testing/`; cada conector roda os mesmos na própria implementação (X1.1, X1.3) |
 
 As referências acima ainda não são cartões em `tarefas/`; o integrador registra o plano F1 no
 gerador e publica os cartões depois do gate F0. A situação vigente continua no issue de sincronia
 e no estado canônico, com evidências por equipe. A implementação Claude mantém seus próprios
 cartões e revisões; o plano mostra os pontos de consumo necessários à equipe Codex.
+
+### Planos executáveis da F1 à F3 · 2026-12-24
+
+Pela ADR-119, F1, F2 e F3 podem ser construídas antes dos gates, sem ligar efeito real. As tarefas,
+dependências, aceites e prompts estão em [`plano-f1-corda.md`](plano-f1-corda.md),
+[`plano-f2-corda.md`](plano-f2-corda.md) e [`plano-f3-corda.md`](plano-f3-corda.md), com um cartão
+por tarefa em `tarefas/`. Enquanto a equipe Codex está de férias, a equipe Claude faz as tarefas
+dela, na pasta e no prefixo de branch da dona.
+
+Contratos publicados para a F2 e a F3, sem consumidor ligado:
+
+- C2.1 · pedido: `contracts/pedido.py`, com `casos_de_contrato()` em `contracts/fakes/pedido.py`
+  (libera C2.3, C2.4, C2.6, C2.7, X2.3 e X2.4 para construção).
+- C2.2 · pagamento: `contracts/pagamento.py` e `contracts/provedor.py`, com `casos_de_contrato()` em
+  `contracts/fakes/pagamento.py` (libera C2.5 e X2.1 para construção).
+- C3.1 · entrega: `contracts/entrega.py`, com `casos_de_contrato()` em `contracts/fakes/entrega.py`
+  (libera C3.2 para construção; a X3.2 espera a escolha do provedor).
+- X2.1 · Mercado Pago: conector em `connectors/mercadopago/`, só contra provedor simulado e sem
+  ligação no `bootstrap/`. O que falta conferir em sandbox está em
+  [`../spikes/mercadopago.md`](../spikes/mercadopago.md).
 
 ### Fases seguintes
 

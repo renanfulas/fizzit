@@ -1,0 +1,28 @@
+id: X3.1
+titulo: Levantamento Uber Direct e iFood
+onda: 1
+equipe: codex
+agente: dev_conectores
+modelo: padrao
+risco: normal
+depende_de:
+- C1.0
+prompt: F3 · Dev conectores
+anexos:
+- '### F3 · Regras comuns dos executores'
+pode_editar:
+- docs/spikes/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-70
+aceite:
+- Cada capacidade tem sim, não ou não verificado, com fonte pública
+comandos:
+- python -m pytest tests/test_docs.py -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- Só der para responder com cadastro ou contrato comercial
+guia:
+- Fazer spike de um provedor
