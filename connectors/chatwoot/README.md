@@ -17,6 +17,7 @@ O que está escrito aqui sobre o Chatwoot vem do código público da v4.17.1 e d
 1. **Usuário do token:** um agente só para o Fizzit, membro da caixa e **sem papel personalizado** (recurso da edição Enterprise). Com papel personalizado o Chatwoot esconde conversas da lista sem dar erro, e o conector não tem como perceber. Sem acesso à caixa, a leitura falha como definitiva. Evite administrador: funciona, mas pode mais do que o conector precisa, e para ele o Chatwoot devolve também a configuração do canal no provedor.
 2. **Webhook da conta:** só o evento `message_created`. Os outros são ignorados, e `message_updated` chegaria a cada mudança de status. O segredo aparece na tela do webhook; vai no cofre como `segredos_do_aviso`. Na troca, ponha o novo e o antigo até o Chatwoot usar o novo.
 3. **Canal:** caixa do WhatsApp (`Channel::Whatsapp`, ou Twilio com WhatsApp). Na caixa do tipo API, o Chatwoot não lê o texto como markdown, e as barras de proteção apareceriam para o cliente. Se a caixa é do Twilio, configure `limite_do_texto=1600`; o padrão, 4096, é o da API de nuvem do WhatsApp.
+4. **Nomes e robôs:** o bot só volta a uma conversa quando o registro de "resolvida" traz o nome de uma pessoa da conta. Quem atende usa o Chatwoot em `pt_BR`, `pt`, `en` ou `es`. Não use o Captain (o assistente de IA do Chatwoot), e não dê a um robô, ao usuário do Fizzit e a uma pessoa o mesmo nome.
 
 ## Aviso
 
@@ -57,6 +58,22 @@ Na dúvida é humano, e o bot não fala por cima. Consequências conhecidas:
 - mensagem do bot apagada no painel perde o marcador e passa a ser de humano;
 - na v4.17.1, anexo enviado por regra de automação não traz a regra e conta como de humano;
 - mensagem de campanha também conta como de humano: a API não mostra a campanha.
+
+### Encerramento (ADR-115)
+
+O registro é a atividade com `content_attributes.activity` igual a `conversation_status_changed` e `resolved` ([`ActivityMessageHandler`](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/models/concerns/activity_message_handler.rb), igual na v4.17.1). O Chatwoot grava o mesmo registro quando quem resolve é uma pessoa, o contato, uma regra, um robô ou o tempo; só o texto muda, no idioma de quem resolveu. Por isso ele só vira `Encerramento` quando o texto é a frase de "resolvida por" seguida do nome exato de alguém de `GET /agents`, e nada mais:
+
+| Idioma | Frase (`conversations.activity.status.resolved`) |
+| --- | --- |
+| `pt_BR` e `pt` | `Conversa foi marcada como resolvida por <nome>` |
+| `en` | `Conversation was marked resolved by <nome>` |
+| `es` | `La conversación fue marcada por <nome>` |
+
+Não contam os nomes do usuário do Fizzit (`GET /api/v1/profile`), dos robôs (`GET /agent_bots`) e das regras de automação.
+
+- **Sem prova, o bot segue calado** e o alerta de espera avisa: resolução por tempo, por regra, pelo contato, por robô ou pelo usuário do Fizzit, nome que não está mais na conta e idioma fora da tabela. Idioma novo entra na tabela com o texto do código público do Chatwoot.
+- As três consultas só são feitas quando a página tem um registro de resolução, dentro do mesmo tempo-limite. **A falha de qualquer uma é falha da leitura**, e a conversa é relida depois: devolver a página sem o encerramento faria o core tomar de novo a mensagem antiga do atendente como último sinal. 401 ou 403 é definitiva.
+- **Limites conhecidos.** Pessoa removida ou renomeada deixa de contar também para o que já resolveu, e o core pode voltar a calar o bot naquela conversa. Integração que resolve com o token de uma pessoa conta como pessoa. Falta confirmar o registro na caixa de WhatsApp (P0.2).
 
 ### Conteúdo
 

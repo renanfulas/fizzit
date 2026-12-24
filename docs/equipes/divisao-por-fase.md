@@ -299,10 +299,10 @@ aplicadas ao guia do líder. O planejamento não aprova a F0 nem ativa cartões 
 
 | Referência de preparação | Dono Codex | Dependência específica | Situação desta entrega |
 | --- | --- | --- | --- |
-| X1.1 · sync de planilha | `dev_conectores` | Contrato de catálogo/carga; core publicado para o ensaio integrado | Contrato em `contracts/catalogo.py` (C1.1), com `casos_da_fonte()`; publicação em `core/catalogo` (C1.5), ainda sem o adaptador do `bootstrap/`; construção liberada pela ADR-119, sem ligar |
-| X1.2 · restaurante v0 | `dev_packs` | Catálogo, proposta e interface de pack | Contrato em `contracts/pack.py` (C1.2), com `casos_do_pack()`; construção liberada pela ADR-119, sem ligar |
-| X1.3 · notas privadas | `dev_conectores` | Porta privada e controle humano resolvidos; X0.4 | Recorte e prompt preparados; sem presumir suporte no `ChannelTransport` |
-| X1.4 · medição do copiloto | `dev_aprendizado` | Fatos versionados e unidade de comparação definida | Recorte e prompt preparados; holdout F1 por conversa, distinto do marketing |
+| X1.1 · sync de planilha | `dev_conectores` | Contrato de catálogo/carga; core publicado para o ensaio integrado | Contrato em `contracts/catalogo.py` (C1.1), com `casos_da_fonte()`; conector em `connectors/google_sheets/`, à espera de revisão; publicação em `core/catalogo` (C1.5); falta o adaptador do `bootstrap/`, ler uma planilha de teste de verdade e ligar (C1.9) |
+| X1.2 · restaurante v0 | `dev_packs` | Catálogo, proposta e interface de pack | Pack em `packs/restaurante/` e evals com proposta gravada em `evals/packs/restaurante/`, em revisão; falta a ligação (C1.7) e o gate com modelo (E1.1) |
+| X1.3 · notas privadas | `dev_conectores` | Porta privada e controle humano resolvidos; X0.4 | Contrato em `contracts/nota.py` (C1.3, ADR-125), com `casos_de_contrato()`; construção liberada pela ADR-119, sem ligar |
+| X1.4 · medição do copiloto | `dev_aprendizado` | Fatos versionados e unidade de comparação definida | Contrato em `contracts/medicao.py` (C1.4), com `casos_de_contrato()`; holdout F1 por conversa, distinto do marketing; construção liberada pela ADR-119, sem ligar |
 | X1.5 · kit de contrato | `testador_contratos` | Cada contrato específico publicado | Recorte e prompt preparados; dono dos testes combinado antes de delegar |
 
 As referências acima ainda não são cartões em `tarefas/`; o integrador registra o plano F1 no
@@ -317,6 +317,15 @@ dependências, aceites e prompts estão em [`plano-f1-corda.md`](plano-f1-corda.
 [`plano-f2-corda.md`](plano-f2-corda.md) e [`plano-f3-corda.md`](plano-f3-corda.md), com um cartão
 por tarefa em `tarefas/`. Enquanto a equipe Codex está de férias, a equipe Claude faz as tarefas
 dela, na pasta e no prefixo de branch da dona.
+
+Contratos publicados para a F2 e a F3, sem consumidor ligado:
+
+- C2.1 · pedido: `contracts/pedido.py`, com `casos_de_contrato()` em `contracts/fakes/pedido.py`
+  (libera C2.3, C2.4, C2.6, C2.7, X2.3 e X2.4 para construção).
+- C2.2 · pagamento: `contracts/pagamento.py` e `contracts/provedor.py`, com `casos_de_contrato()` em
+  `contracts/fakes/pagamento.py` (libera C2.5 e X2.1 para construção).
+- C3.1 · entrega: `contracts/entrega.py`, com `casos_de_contrato()` em `contracts/fakes/entrega.py`
+  (libera C3.2 para construção; a X3.2 espera a escolha do provedor).
 
 ### Fases seguintes
 

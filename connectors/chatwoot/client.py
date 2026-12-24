@@ -236,6 +236,7 @@ class ChatwootClient:
         path: str,
         payload: dict[str, object] | None = None,
         prazo: float | None = None,
+        formato: type[dict[str, Any]] | type[list[Any]] = dict,
     ) -> Any:
         """``prazo`` é o que resta do limite de quem chama; vale o menor entre ele e ``timeout``."""
         limite = self._timeout if prazo is None else min(self._timeout, prazo)
@@ -278,7 +279,7 @@ class ChatwootClient:
         parsed_body: Any = None
         with suppress(ValueError, RecursionError):  # JSON quebrado ou fundo demais, UTF-8 inválido
             parsed_body = json.loads(raw, parse_int=_inteiro) if raw else {}
-        if not isinstance(parsed_body, dict):
+        if not isinstance(parsed_body, formato):
             raise ErroChatwoot(status)
         return parsed_body
 
@@ -289,6 +290,26 @@ class ChatwootClient:
             "GET", f"/api/v1/accounts/{self._account}/inboxes/{caixa}", prazo=prazo
         )
         return data if isinstance(data, dict) else {}
+
+    def obter_perfil(self, *, prazo: float | None = None) -> dict[str, Any]:
+        """O usuário do token, que é o do próprio Fizzit (ADR-110). A resposta traz o token: não a
+        guarde nem a repita."""
+        data = self._request("GET", "/api/v1/profile", prazo=prazo)
+        return data if isinstance(data, dict) else {}
+
+    def listar_pessoas(self, *, prazo: float | None = None) -> list[Any]:
+        """As pessoas da conta: agentes e administradores."""
+        data = self._request(
+            "GET", f"/api/v1/accounts/{self._account}/agents", prazo=prazo, formato=list
+        )
+        return data if isinstance(data, list) else []
+
+    def listar_robos(self, *, prazo: float | None = None) -> list[Any]:
+        """Os robôs de atendimento (``AgentBot``) que a conta usa."""
+        data = self._request(
+            "GET", f"/api/v1/accounts/{self._account}/agent_bots", prazo=prazo, formato=list
+        )
+        return data if isinstance(data, list) else []
 
     def listar_conversas(
         self, inbox_id: str, *, ordem: str, pagina: int, prazo: float | None = None
