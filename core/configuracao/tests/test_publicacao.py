@@ -189,6 +189,37 @@ def test_o_que_foi_registrado_nao_se_altera(engine_app: Engine, tabela: str) -> 
         tx.execute(text(f"UPDATE core.{tabela} SET autor_id = 'outro'"))
 
 
+@pytest.mark.parametrize("tabela", TABELAS)
+def test_o_que_foi_registrado_nao_se_apaga(engine_app: Engine, tabela: str) -> None:
+    """Apagar um veredito reprovado permitiria aprovar de novo a mesma candidata."""
+    escopo = novo_escopo(engine_app)
+    publicar(engine_app, escopo, aprovada(engine_app, escopo), None)
+    with pytest.raises(DBAPIError, match="não se altera|só avança"), transacao(engine_app, A) as tx:
+        tx.execute(text(f"DELETE FROM core.{tabela}"))
+
+
+@pytest.mark.parametrize("versao", ["versao - 1", "versao", "versao + 2"])
+def test_ponteiro_so_avanca_uma_versao(engine_app: Engine, versao: str) -> None:
+    escopo = novo_escopo(engine_app)
+    candidata = aprovada(engine_app, escopo)
+    primeira = publicar(engine_app, escopo, candidata, None)
+    publicar(engine_app, escopo, candidata, primeira.versao)
+    with pytest.raises(DBAPIError, match="só avança"), transacao(engine_app, A) as tx:
+        tx.execute(text(f"UPDATE core.configuracao_vigente SET versao = {versao}"))
+
+
+def test_rls_recusa_gravar_em_nome_de_outra_conta(engine_app: Engine) -> None:
+    escopo = novo_escopo(engine_app)
+    with pytest.raises(DBAPIError, match="row-level security"), transacao(engine_app, B) as tx:
+        tx.execute(
+            text(
+                "INSERT INTO core.configuracao_vigente (tenant_id, marca_id, loja_id, versao) "
+                "VALUES (:t, :m, :l, 1)"
+            ),
+            {"t": A, "m": escopo.marca.id, "l": escopo.loja.id},
+        )
+
+
 # --- Informações aprovadas -----------------------------------------------------------------------
 
 
