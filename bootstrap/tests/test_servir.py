@@ -6,6 +6,7 @@ import threading
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import Engine, text
@@ -71,20 +72,27 @@ def test_leitura_pendurada_nao_segura_a_entrega_dos_alertas(
             thread.join(5)
 
 
-def test_cada_conta_tem_um_so_worker_de_envio() -> None:
-    """Um worker por conta envia em série: o paralelismo não passa de `VAGAS_POR_CONTA` (#159)."""
-    contas = ["empresa-aaaa", "empresa-bbbb"]
-    montagem = SimpleNamespace(contas=contas)
-    parar = threading.Event()
-    parar.set()  # só interessa quais threads nascem; nenhuma roda passo
+def test_cada_conta_tem_um_so_worker_de_envio(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Um worker por conta envia em série: o paralelismo não passa de `VAGAS_POR_CONTA` (#159).
 
-    threads = servir.iniciar_trabalhadores(cast(servir.Montagem, montagem), parar)
+    Olha quem chama `despachar`, não o nome das threads: outra etapa não reprova, outro remetente
+    sim."""
+    contas = ["empresa-aaaa", "empresa-bbbb"]
+    montagem = MagicMock(contas=contas)
+    montagem.fila.tirar.return_value = []
+    montagem.rota.contagem = {}
+    envios: list[tuple[str, str]] = []
+    montagem.atendimento.despachar.side_effect = lambda conta: envios.append(
+        (threading.current_thread().name, conta)
+    )
+    monkeypatch.setattr(servir, "_repetir", lambda parar, intervalo, passo: passo())
+    monkeypatch.setattr(servir, "saida", MagicMock())
+
+    threads = servir.iniciar_trabalhadores(cast(servir.Montagem, montagem), threading.Event())
     for thread in threads:
         thread.join(5)
 
-    # o conjunto inteiro: um segundo remetente com outro nome também reprova
-    etapas = ["worker", "varredura", "vigia", "alertas"]
-    assert sorted(t.name for t in threads) == sorted(f"{e}-{c}" for c in contas for e in etapas)
+    assert sorted(envios) == [(f"worker-{conta}", conta) for conta in contas]
 
 
 def test_o_worker_le_poucos_avisos_por_volta_e_guarda_o_resto() -> None:
