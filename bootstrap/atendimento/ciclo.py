@@ -348,6 +348,10 @@ class Atendimento:
             raise RuntimeError(f"{sem_conclusao} envio(s) sem conclusão")
         return len(tentativas)
 
+    @property
+    def lote_da_releitura(self) -> int:
+        return self._limites.despacho.lote_da_releitura
+
     def acompanhar(self, conta: str) -> int:
         """Relê o status dos envios aceitos que estão na hora (ADR-116); devolve quantos."""
         with transacao(self._engine, conta) as tx:

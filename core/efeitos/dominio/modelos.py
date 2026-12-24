@@ -7,7 +7,7 @@ carga, o id externo nem dado do cliente; só o nome do campo ou um código curto
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -345,9 +345,8 @@ class LimitesDoAcompanhamento:
 
     `acoes`: as que são mensagem num canal que sabe ler o status. `intervalos`: a espera antes de
     cada leitura, a partir do aceite; o último se repete. `prazo`: conta do aceite, com uma leitura
-    no fim dele. `tolerancia`: quanto a vigia espera depois do prazo antes de dar o acompanhamento
-    por parado; é também quanto ela precisa estar de pé, sem intervalo maior que esse, antes de
-    encerrar (`CarenciaDaVigia`), então precisa ser maior que o intervalo entre duas vigias.
+    no fim dele. `tolerancia`: quanto a vigia espera, depois de ver o acompanhamento vencido, antes
+    de dá-lo por parado (`VencidosDaVigia`).
     """
 
     acoes: frozenset[str]
@@ -367,23 +366,26 @@ class LimitesDoAcompanhamento:
                 raise ValueError("intervalos, prazo e tolerancia precisam ser positivos")
 
 
-class CarenciaDaVigia:
-    """Só deixa a vigia encerrar depois de ela estar de pé há `tolerancia` sem interrupção.
+class VencidosDaVigia:
+    """Guarda desde quando a vigia vê cada acompanhamento vencido e libera os que ela vê há
+    `tolerancia`.
 
-    Depois de o processo ou o banco ficarem parados, há acompanhamento vencido que ninguém teve
-    chance de ler: a releitura ganha esse tempo para fazer a leitura final antes. Em memória, por
-    conta, como o processo que ela descreve.
+    A espera conta da primeira vez que este processo o viu, não do prazo: depois de o processo ou o
+    banco ficarem parados, a releitura ainda tem a `tolerancia` para fazer a leitura final. Volta
+    que falha ou demora não reinicia a conta. Em memória, por conta.
     """
 
     def __init__(self) -> None:
-        self._da_conta: dict[str, tuple[datetime, datetime]] = {}
+        self._da_conta: dict[str, dict[UUID, datetime]] = {}
 
-    def liberada(self, conta: str, *, agora: datetime, tolerancia: timedelta) -> bool:
-        desde, ultima = self._da_conta.get(conta, (agora, agora))
-        if agora - ultima > tolerancia:
-            desde = agora
-        self._da_conta[conta] = (desde, agora)
-        return agora - desde >= tolerancia
+    def liberados(
+        self, conta: str, vencidos: Iterable[UUID], *, agora: datetime, tolerancia: timedelta
+    ) -> list[UUID]:
+        """`vencidos` são todos os da conta agora; quem saiu da lista é esquecido."""
+        antes = self._da_conta.get(conta, {})
+        vistos = {i: antes.get(i, agora) for i in vencidos}
+        self._da_conta[conta] = vistos
+        return [i for i, desde in vistos.items() if agora - desde >= tolerancia]
 
 
 @dataclass(frozen=True)

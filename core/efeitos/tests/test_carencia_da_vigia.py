@@ -9,13 +9,14 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import MagicMock
+from uuid import UUID
 
 import pytest
 
 from core.efeitos.dominio.modelos import (
-    CarenciaDaVigia,
     LimitesDoAcompanhamento,
     LimitesDoDespacho,
+    VencidosDaVigia,
 )
 from core.efeitos.infra import despacho
 
@@ -23,30 +24,43 @@ A, B = "empresa-aaaa", "empresa-bbbb"
 INICIO = datetime(2027, 1, 5, 12, tzinfo=UTC)
 TOLERANCIA = timedelta(minutes=2)
 MINUTO = timedelta(minutes=1)
+UM, OUTRO = UUID(int=1), UUID(int=2)
 
 
-def _em(carencia: CarenciaDaVigia, minutos: float, conta: str = A) -> bool:
-    return carencia.liberada(conta, agora=INICIO + minutos * MINUTO, tolerancia=TOLERANCIA)
+def _em(vistos: VencidosDaVigia, minutos: float, *vencidos: UUID, conta: str = A) -> list[UUID]:
+    agora = INICIO + minutos * MINUTO
+    return vistos.liberados(conta, vencidos, agora=agora, tolerancia=TOLERANCIA)
 
 
-def test_libera_so_depois_de_a_tolerancia_de_pe() -> None:
-    carencia = CarenciaDaVigia()
+def test_libera_so_o_que_e_visto_vencido_ha_a_tolerancia() -> None:
+    vistos = VencidosDaVigia()
 
-    assert [_em(carencia, m) for m in (0, 1, 2, 3)] == [False, False, True, True]
-
-
-def test_parada_maior_que_a_tolerancia_recomeca_a_carencia() -> None:
-    carencia = CarenciaDaVigia()
-    assert [_em(carencia, m) for m in (0, 1, 2)][-1] is True
-
-    assert [_em(carencia, m) for m in (60, 61, 62)] == [False, False, True]
+    assert [_em(vistos, m, UM) for m in (60, 61)] == [[], []]
+    assert _em(vistos, 62, UM, OUTRO) == [UM]
 
 
-def test_cada_conta_tem_a_sua_carencia() -> None:
-    carencia = CarenciaDaVigia()
-    assert [_em(carencia, m) for m in (0, 1, 2)][-1] is True
+@pytest.mark.parametrize("intervalo", [2.02, 3, 60], ids=["pouco-acima", "uma-falha", "parada"])
+def test_volta_que_falha_ou_demora_nao_reinicia_a_conta(intervalo: float) -> None:
+    """Com o banco falhando volta sim, volta não, a vigia ainda encerra e alerta."""
+    vistos = VencidosDaVigia()
+    assert _em(vistos, 0, UM) == []
 
-    assert _em(carencia, 2, B) is False
+    assert _em(vistos, intervalo, UM) == [UM]
+
+
+def test_quem_sai_da_lista_e_esquecido() -> None:
+    vistos = VencidosDaVigia()
+    _em(vistos, 0, UM)
+    _em(vistos, 1)
+
+    assert _em(vistos, 5, UM) == []
+
+
+def test_cada_conta_tem_os_seus() -> None:
+    vistos = VencidosDaVigia()
+    _em(vistos, 0, UM)
+
+    assert _em(vistos, 5, UM, conta=B) == []
 
 
 def _limites(**campos: Any) -> LimitesDoDespacho:
@@ -74,9 +88,11 @@ def test_tolerancia_menor_que_duas_leituras_nao_monta() -> None:
         _limites(tempo_limite=timedelta(seconds=61))
 
 
-def test_a_vigia_nao_encerra_nada_antes_da_carencia(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_vigia_so_encerra_o_que_ja_via_vencido(monkeypatch: pytest.MonkeyPatch) -> None:
     encerrar = MagicMock(return_value=[])
-    monkeypatch.setattr("core.efeitos.infra.acompanhamento.encerrar_parados", encerrar)
+    modulo = "core.efeitos.infra.acompanhamento."
+    monkeypatch.setattr(modulo + "vencidos", lambda tx, agora: [UM])
+    monkeypatch.setattr(modulo + "encerrar_parados", encerrar)
     monkeypatch.setattr(despacho, "conta_da_transacao", lambda tx: A)
     agora = [INICIO]
     despachante = despacho.Despachante(
@@ -88,13 +104,9 @@ def test_a_vigia_nao_encerra_nada_antes_da_carencia(monkeypatch: pytest.MonkeyPa
         leitor_de_status=MagicMock(),
         limites=_limites(),
     )
-    tx = MagicMock()
 
-    for minutos in (0, 1):
+    for minutos in (60, 61, 62):
         agora[0] = INICIO + minutos * MINUTO
-        assert despachante.vigiar_leituras_de_status(tx) == 0
-    assert encerrar.call_count == 0
+        despachante.vigiar_leituras_de_status(MagicMock())
 
-    agora[0] = INICIO + TOLERANCIA
-    despachante.vigiar_leituras_de_status(tx)
-    assert encerrar.call_count == 1
+    assert [chamada.args[1] for chamada in encerrar.call_args_list] == [[], [], [UM]]

@@ -243,7 +243,7 @@ def test_a_vigia_alerta_o_acompanhamento_que_ninguem_conclui(
     loja.reservar()  # reservada e nunca concluída
     assert loja.vigiar() == 0, "dentro da tolerância, a leitura final ainda pode sair"
     loja.relogio.avancar(timedelta(minutes=1))
-    assert loja.vigiar() == 0, "a vigia ainda não está de pé há a tolerância"
+    assert loja.vigiar() == 0, "a vigia ainda não o vê vencido há a tolerância"
 
     loja.relogio.avancar(timedelta(minutes=1))
 

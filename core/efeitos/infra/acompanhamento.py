@@ -167,18 +167,32 @@ def concluir(
     return None
 
 
-def encerrar_parados(tx: Connection, *, agora: datetime, tolerancia: timedelta) -> list[Any]:
-    """Encerra os acompanhamentos com o prazo vencido há mais de `tolerancia` e os devolve.
+def vencidos(tx: Connection, *, agora: datetime) -> list[UUID]:
+    """Os acompanhamentos em aberto com o prazo vencido."""
+    linhas = tx.execute(
+        text(
+            f"SELECT id FROM {TABELA} "
+            "WHERE status_proxima_em IS NOT NULL AND status_vence_em <= :agora"
+        ),
+        {"agora": agora},
+    ).all()
+    return [linha.id for linha in linhas]
+
+
+def encerrar_parados(tx: Connection, operacoes: list[UUID]) -> list[Any]:
+    """Encerra os acompanhamentos ainda em aberto entre `operacoes` e os devolve.
 
     Vale para qualquer causa: a etapa de leitura parada ou falhando, sem vaga no pool ou sem chave.
     """
+    if not operacoes:
+        return []
     return list(
         tx.execute(
             text(
                 f"UPDATE {TABELA} SET status_proxima_em = NULL, atualizada_em = now() "
-                "WHERE status_proxima_em IS NOT NULL AND status_vence_em <= :limite "
+                "WHERE status_proxima_em IS NOT NULL AND id = ANY(:ids) "
                 "RETURNING id, acao, classe"
             ),
-            {"limite": agora - tolerancia},
+            {"ids": operacoes},
         ).all()
     )

@@ -107,6 +107,21 @@ def test_o_pool_tem_uma_conexao_por_thread(monkeypatch: pytest.MonkeyPatch) -> N
     assert len(threads) == servir._tamanho_do_pool(len(contas))
 
 
+@pytest.mark.parametrize(("lidas", "espera"), [(3, False), (2, True)], ids=["cheio", "parcial"])
+def test_lote_cheio_de_releitura_nao_espera_a_proxima_volta(lidas: int, espera: bool) -> None:
+    montagem = MagicMock()
+    montagem.atendimento.acompanhar.return_value = lidas
+    montagem.atendimento.lote_da_releitura = 3
+    parar = MagicMock()
+    parar.is_set.side_effect = [False, True]
+
+    ligada = cast(servir.Montagem, montagem)
+
+    servir._repetir(parar, 1.0, lambda: servir.passo_do_status(ligada, "c"))
+
+    assert parar.wait.called is espera
+
+
 def test_o_worker_le_poucos_avisos_por_volta_e_guarda_o_resto() -> None:
     fila = FilaDeAvisos()
     for numero in range(30):

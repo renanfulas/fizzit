@@ -67,7 +67,6 @@ from core.efeitos.dominio.modelos import (
     MOTIVO_CONVERSA_MUDOU,
     Alerta,
     AlertaGravado,
-    CarenciaDaVigia,
     ClasseDoEfeito,
     Conferencia,
     Desfecho,
@@ -84,6 +83,7 @@ from core.efeitos.dominio.modelos import (
     RefAgregado,
     Tentativa,
     TipoDeDesfecho,
+    VencidosDaVigia,
     codigo_seguro,
     id_externo_fora_do_contrato,
     id_externo_valido,
@@ -284,7 +284,7 @@ class Despachante:
         if limites.acompanhamento is not None and leitor_de_status is None:
             raise ValueError("acompanhamento de status exige leitor_de_status")
         self._leitor_de_status = leitor_de_status
-        self._carencia_da_vigia = CarenciaDaVigia()
+        self._vencidos_da_vigia = VencidosDaVigia()
         self._provedor = provedor
         self._conferente = conferente
         self._chaves = chaves
@@ -1003,17 +1003,21 @@ class Despachante:
         encerrado com `entrega_sem_leitura`. Devolve quantos.
 
         Roda fora da etapa de leitura, porque é o que precisa funcionar quando ela para. Só encerra
-        depois de `tolerancia` de pé, para a releitura fazer antes a leitura final do que venceu
-        enquanto o processo estava parado.
+        o que já vê vencido há `tolerancia`, para a releitura fazer antes a leitura final do que
+        venceu enquanto o processo estava parado.
         """
         limites = self._limites.acompanhamento
         if limites is None:
             return 0
         conta = conta_da_transacao(tx)
         agora = self._agora()
-        if not self._carencia_da_vigia.liberada(conta, agora=agora, tolerancia=limites.tolerancia):
-            return 0
-        parados = acompanhamento.encerrar_parados(tx, agora=agora, tolerancia=limites.tolerancia)
+        liberados = self._vencidos_da_vigia.liberados(
+            conta,
+            acompanhamento.vencidos(tx, agora=agora),
+            agora=agora,
+            tolerancia=limites.tolerancia,
+        )
+        parados = acompanhamento.encerrar_parados(tx, liberados)
         self._gravar_alertas(
             tx,
             [
