@@ -56,7 +56,7 @@ class MotivoDaRecusa(StrEnum):
     - `indisponivel`: algum item não é coberto por nenhum local da loja.
     - `sem_reserva`: esta revisão nunca foi reservada.
     - `outra_revisao`: o pedido tem reserva ativa de outra revisão; solte-a antes.
-    - `encerrada`: a reserva já foi liberada ou consumida.
+    - `encerrada`: a reserva já foi liberada ou consumida. Ao reservar: o pedido já foi consumido.
     - `cobranca_aberta`, `cobranca_fechada` e `cobranca_paga`: a cobrança registrada impede.
     - `cobranca_divergente`: o id não é o da cobrança registrada, ou é de uma que já fechou.
     - `prazo_vencido` e `prazo_nao_venceu`: contra `expira_em`; no próprio instante já venceu.
@@ -86,6 +86,7 @@ class Reserva:
     expira_em: datetime
     cobranca: SituacaoDaCobranca
     cobranca_id: str | None
+    cobrancas_anteriores: tuple[str, ...]
     motivo: MotivoDaLiberacao | None
     encerrada_em: datetime | None
     linhas: tuple[LinhaReservada, ...]
@@ -136,7 +137,7 @@ def conferir_abertura(r: Reserva, cobranca: str, agora: datetime) -> Conferencia
         return _M.COBRANCA_PAGA
     if r.cobranca is _C.ABERTA:
         return REPETIDA if r.cobranca_id == cobranca else _M.COBRANCA_ABERTA
-    if r.cobranca_id == cobranca:
+    if cobranca in (r.cobranca_id, *r.cobrancas_anteriores):
         return _M.COBRANCA_DIVERGENTE
     return _M.PRAZO_VENCIDO if agora >= r.expira_em else None
 

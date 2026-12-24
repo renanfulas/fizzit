@@ -31,8 +31,8 @@ from core.recursos.dominio.reserva import (
 
 _RECURSO = "local_id, item_id, modo, saldo, seguranca, esgotado, reservado, versao"
 _RESERVA = (
-    "id, pedido_id, revisao, loja_id, estado, expira_em, cobranca, cobranca_id, motivo, "
-    "encerrada_em"
+    "id, pedido_id, revisao, loja_id, estado, expira_em, cobranca, cobranca_id, "
+    "cobrancas_anteriores, motivo, encerrada_em"
 )
 _DO_ITEM = "tenant_id = :t AND local_id = :l AND item_id = :i"
 
@@ -131,7 +131,7 @@ def baixar(tx: Connection, conta: str, linhas: Sequence[LinhaReservada]) -> None
         conta,
         linhas,
         ", saldo = CASE WHEN modo = 'quantidade' THEN greatest(saldo - :q, 0) END"
-        ", versao = versao + CASE WHEN modo = 'quantidade' THEN 1 ELSE 0 END",
+        ", versao = versao + 1",
     )
 
 
@@ -156,12 +156,14 @@ def inserir_reserva(
     criada_em: datetime,
     expira_em: datetime,
     linhas: Sequence[LinhaReservada],
-) -> None:
-    tx.execute(
+) -> bool:
+    """Grava a reserva ativa; `False` se outra transação deu ao pedido uma ativa ou consumida."""
+    criadas = tx.execute(
         text(
             "INSERT INTO core.recursos_reserva "
             "(tenant_id, id, pedido_id, revisao, loja_id, criada_em, expira_em) "
-            "VALUES (:t, :id, :p, :r, :l, :c, :e)"
+            "VALUES (:t, :id, :p, :r, :l, :c, :e) "
+            "ON CONFLICT (tenant_id, pedido_id) WHERE estado <> 'liberada' DO NOTHING"
         ),
         {
             "t": conta,
@@ -172,7 +174,9 @@ def inserir_reserva(
             "c": criada_em,
             "e": expira_em,
         },
-    )
+    ).rowcount
+    if criadas != 1:
+        return False
     tx.execute(
         text(
             "INSERT INTO core.recursos_reserva_linha "
@@ -180,17 +184,31 @@ def inserir_reserva(
         ),
         [{**_da_linha(conta, linha), "id": ident} for linha in linhas],
     )
+    return True
 
 
-def ler_ativa(tx: Connection, conta: str, pedido: str, *, travar: bool = False) -> Reserva | None:
-    """A reserva ativa do pedido, de qualquer revisão."""
+def ler_vigente(tx: Connection, conta: str, pedido: str, *, travar: bool = False) -> Reserva | None:
+    """A reserva ativa ou consumida do pedido, de qualquer revisão."""
     achadas = _ler(
         tx,
         conta,
-        "pedido_id = :p AND estado = 'ativa'" + (" FOR UPDATE" if travar else ""),
+        "pedido_id = :p AND estado <> 'liberada'" + (" FOR UPDATE" if travar else ""),
         {"p": pedido},
     )
     return achadas[0] if achadas else None
+
+
+def travar_da_revisao(tx: Connection, conta: str, pedido: str, revisao: int) -> Reserva | None:
+    """`ler_da_revisao`, com a linha travada até o fim da transação.
+
+    Quem segurava a trava pode ter soltado esta reserva e feito outra: confere de novo depois de
+    obtê-la, até travar a que vale agora.
+    """
+    while True:
+        travada = ler_da_revisao(tx, conta, pedido, revisao, travar=True)
+        atual = ler_da_revisao(tx, conta, pedido, revisao)
+        if travada is None or atual is None or atual.id == travada.id:
+            return travada
 
 
 def ler_da_revisao(
@@ -243,7 +261,9 @@ def gravar_cobranca(
 ) -> None:
     _mudar(
         tx,
-        "cobranca = :s, cobranca_id = :c, expira_em = :e",
+        "cobranca = :s, cobranca_id = :c, expira_em = :e, cobrancas_anteriores = CASE "
+        "WHEN cobranca_id <> :c THEN array_append(cobrancas_anteriores, cobranca_id) "
+        "ELSE cobrancas_anteriores END",
         {"t": conta, "id": ident, "s": situacao.value, "c": cobranca, "e": expira_em},
     )
 
@@ -323,6 +343,7 @@ def _reserva(linha: Row[Any], linhas: Sequence[LinhaReservada]) -> Reserva:
         expira_em=linha.expira_em.astimezone(UTC),
         cobranca=SituacaoDaCobranca(linha.cobranca),
         cobranca_id=linha.cobranca_id,
+        cobrancas_anteriores=tuple(linha.cobrancas_anteriores),
         motivo=None if linha.motivo is None else MotivoDaLiberacao(linha.motivo),
         encerrada_em=None if linha.encerrada_em is None else linha.encerrada_em.astimezone(UTC),
         linhas=tuple(sorted(linhas, key=lambda x: x.item)),

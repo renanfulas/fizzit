@@ -170,8 +170,9 @@ def reservar(
     """Reserva todos os itens da revisão nos locais da loja, ou nenhum.
 
     A última unidade é de quem trava primeiro; a outra transação espera e recebe `indisponivel`.
-    Um pedido tem no máximo uma reserva ativa. Repetir a mesma revisão devolve a que existe, sem
-    renovar o prazo; depois de liberada, reservar de novo cria outra (pagamento tardio, ADR-51).
+    Um pedido tem no máximo uma reserva ativa; depois de consumida, nenhuma revisão dele reserva de
+    novo (`encerrada`). Repetir a mesma revisão devolve a que existe, sem renovar o prazo; depois de
+    liberada, reservar de novo cria outra (pagamento tardio, ADR-51).
     Levanta `ReservaDivergente` e `ValueError` (prazo sem fuso ou já vencido, item repetido).
     """
     conta = _conta(tx, loja.tenant_id, pedido.tenant_id)
@@ -184,34 +185,39 @@ def reservar(
         {"fizzit.modulo": "recursos", "fizzit.tenant": conta, "fizzit.itens": len(itens)},
     ) as span:
         loja_id = _id_do_cadastro(loja.id)
-        ativa = repositorio.ler_ativa(tx, conta, pedido.id, travar=True)
+        vigente = repositorio.ler_vigente(tx, conta, pedido.id, travar=True)
         recursos: list[Recurso] = []
-        if ativa is None and loja_id is not None:
+        if vigente is None and loja_id is not None:
             locais = locais_estoque_da_loja(tx, loja_id)
             recursos = repositorio.travar_recursos(tx, conta, locais, [i.item for i in itens])
             # De novo: a mesma confirmação pode ter terminado enquanto esta esperava a trava.
-            ativa = repositorio.ler_ativa(tx, conta, pedido.id)
-        if ativa is not None:
-            span.definir_atributos({"fizzit.resultado": "repetido"})
-            return _repetir(ativa, loja_id, revisao, itens)
+            vigente = repositorio.ler_vigente(tx, conta, pedido.id)
         linhas, faltam = alocar(itens, recursos)
-        if faltam or loja_id is None:
+        if vigente is None and (faltam or loja_id is None):
             span.definir_atributos({"fizzit.resultado": "recusado", "fizzit.motivo": "sem_estoque"})
             return ReservaNegada(MotivoDaRecusa.INDISPONIVEL, faltam)
-        repositorio.somar_reservado(tx, conta, linhas)
-        repositorio.inserir_reserva(
-            tx,
-            conta,
-            ident=novo_id(),
-            pedido=pedido.id,
-            revisao=revisao,
-            loja=loja_id,
-            criada_em=agora,
-            expira_em=expira_em,
-            linhas=linhas,
-        )
-        span.definir_atributos({"fizzit.resultado": "ok"})
-        return ReservaAplicada(_exigir(repositorio.ler_ativa(tx, conta, pedido.id)), repetida=False)
+        while vigente is None and loja_id is not None:
+            criada = repositorio.inserir_reserva(
+                tx,
+                conta,
+                ident=novo_id(),
+                pedido=pedido.id,
+                revisao=revisao,
+                loja=loja_id,
+                criada_em=agora,
+                expira_em=expira_em,
+                linhas=linhas,
+            )
+            vigente = repositorio.ler_vigente(tx, conta, pedido.id)
+            if criada:
+                repositorio.somar_reservado(tx, conta, linhas)
+                span.definir_atributos({"fizzit.resultado": "ok"})
+                return ReservaAplicada(_exigir(vigente), repetida=False)
+            # Outra revisão, sem item em comum, ganhou o pedido. Se já foi solta, tenta de novo.
+        resposta = _repetir(_exigir(vigente), loja_id, revisao, itens)
+        repetida = isinstance(resposta, ReservaAplicada)
+        span.definir_atributos({"fizzit.resultado": "repetido" if repetida else "recusado"})
+        return resposta
 
 
 def ler_reserva(tx: Connection, pedido: PedidoRef, revisao: int) -> Reserva | None:
@@ -318,7 +324,7 @@ def _mudar(
 ) -> ReservaAplicada | ReservaNegada:
     """Trava a reserva da revisão, confere e aplica."""
     conta = _conta(tx, pedido.tenant_id)
-    reserva = repositorio.ler_da_revisao(tx, conta, pedido.id, revisao, travar=True)
+    reserva = repositorio.travar_da_revisao(tx, conta, pedido.id, revisao)
     if reserva is None:
         return ReservaNegada(MotivoDaRecusa.SEM_RESERVA)
     resposta = conferir(reserva)
@@ -332,14 +338,16 @@ def _mudar(
 
 
 def _repetir(
-    ativa: Reserva, loja: uuid.UUID | None, revisao: int, itens: Sequence[ItemPedido]
+    vigente: Reserva, loja: uuid.UUID | None, revisao: int, itens: Sequence[ItemPedido]
 ) -> ReservaAplicada | ReservaNegada:
-    if ativa.revisao != revisao:
+    if vigente.estado is EstadoDaReserva.CONSUMIDA:
+        return ReservaNegada(MotivoDaRecusa.ENCERRADA)
+    if vigente.revisao != revisao:
         return ReservaNegada(MotivoDaRecusa.OUTRA_REVISAO)
     pedidos = {i.item: i.quantidade for i in itens}
-    if ativa.loja != loja or {x.item: x.quantidade for x in ativa.linhas} != pedidos:
+    if vigente.loja != loja or {x.item: x.quantidade for x in vigente.linhas} != pedidos:
         raise ReservaDivergente("revisão já reservada com outro conteúdo")
-    return ReservaAplicada(ativa, repetida=True)
+    return ReservaAplicada(vigente, repetida=True)
 
 
 def _exigir(reserva: Reserva | None) -> Reserva:

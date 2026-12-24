@@ -60,6 +60,8 @@ CREATE TABLE core.recursos_reserva (
     cobranca text NOT NULL DEFAULT 'nenhuma'
         CHECK (cobranca IN ('nenhuma', 'aberta', 'fechada', 'paga')),
     cobranca_id text CHECK (cobranca_id ~ '^[A-Za-z0-9._:-]{1,128}$'),
+    -- Cobranças já fechadas e trocadas por outra nesta reserva: não reabrem.
+    cobrancas_anteriores text[] NOT NULL DEFAULT '{}',
     motivo text CHECK (motivo IN ('vencimento', 'recusa', 'cancelamento', 'revisao')),
     criada_em timestamptz NOT NULL,
     expira_em timestamptz NOT NULL CHECK (expira_em > criada_em),
@@ -72,9 +74,10 @@ CREATE TABLE core.recursos_reserva (
     CONSTRAINT recursos_reserva_fim_par CHECK ((estado = 'ativa') = (encerrada_em IS NULL)),
     FOREIGN KEY (tenant_id, loja_id) REFERENCES core.organizacao_loja (tenant_id, id)
 );
--- Um pedido tem no máximo uma reserva ativa, de qualquer revisão.
-CREATE UNIQUE INDEX recursos_reserva_ativa_uq
-    ON core.recursos_reserva (tenant_id, pedido_id) WHERE estado = 'ativa';
+-- Um pedido tem no máximo uma reserva ativa ou consumida, de qualquer revisão: depois de consumida,
+-- nenhuma outra nasce, e o saldo não baixa duas vezes.
+CREATE UNIQUE INDEX recursos_reserva_vigente_uq
+    ON core.recursos_reserva (tenant_id, pedido_id) WHERE estado <> 'liberada';
 CREATE INDEX recursos_reserva_pedido_idx
     ON core.recursos_reserva (tenant_id, pedido_id, revisao);
 CREATE INDEX recursos_reserva_prazo_idx
@@ -120,6 +123,7 @@ COMMENT ON COLUMN core.recursos_reserva.loja_id IS 'classe:interna';
 COMMENT ON COLUMN core.recursos_reserva.estado IS 'classe:interna';
 COMMENT ON COLUMN core.recursos_reserva.cobranca IS 'classe:interna';
 COMMENT ON COLUMN core.recursos_reserva.cobranca_id IS 'classe:interna';
+COMMENT ON COLUMN core.recursos_reserva.cobrancas_anteriores IS 'classe:interna';
 COMMENT ON COLUMN core.recursos_reserva.motivo IS 'classe:interna';
 COMMENT ON COLUMN core.recursos_reserva.criada_em IS 'classe:interna';
 COMMENT ON COLUMN core.recursos_reserva.expira_em IS 'classe:interna';

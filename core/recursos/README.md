@@ -32,10 +32,18 @@ quem conduz a cobrança registra aqui a abertura e o desfecho dela.
 - **Uma reserva ativa por pedido.** Repetir a revisão devolve a que existe, sem renovar o prazo;
   outra revisão exige soltar a anterior. Depois de solta, reservar de novo cria outra reserva: é o
   caminho do pagamento tardio. Conferir se o pedido ainda pode avançar é do kernel.
+- **Consumido é o fim do pedido aqui.** Depois de `consumir`, reservar a mesma revisão ou outra dá
+  `encerrada`: pela ADR-122, pedido em preparo não se edita, e mudar é cancelar e fazer outro. Um
+  índice único repete a regra. Repetir `consumir` devolve a mesma reserva e não baixa de novo.
 - **O relógio não solta nada.** Vencida, a reserva continua presa até alguém chamar `liberar`.
 - **Cobrança aberta segura sempre**, seja qual for o motivo, e um `CHECK` da tabela repete a regra.
   Tempo esgotado e resultado desconhecido não são desfecho. Reserva paga só sai por `cancelamento` e
   não aparece em `vencidas`: quem cancela um pedido pago precisa chamar `liberar`.
+- **Cobrança fechada não reabre** na mesma reserva, nem depois de trocada por outra. Se o provedor
+  mostrar como paga uma cobrança que não é a atual, `encerrar_cobranca` responde
+  `cobranca_divergente` e nada muda: a C2.5 trata como exceção, com alerta e devolução. No pagamento
+  tardio, a reserva nova recebe `abrir_cobranca` e `encerrar_cobranca(paga)` com o id da cobrança já
+  paga; sem isso, ela vence como qualquer outra.
 - **Modos.** `PorQuantidade` conta unidades e desconta o estoque de segurança; `PorDisponibilidade`
   é disponível ou esgotado; `SemControle` sempre atende. O reservado é somado em todos.
 - **Item sem cadastro no local é `indisponivel`.** Para vender sem controle, cadastre `SemControle`.
@@ -43,7 +51,7 @@ quem conduz a cobrança registra aqui a abertura e o desfecho dela.
   vale para uma loja e marca. Os dois precisam permitir a venda.
 - **Um local por item.** Com vários locais, o item sai inteiro do primeiro, em ordem de id, que o
   cobre. Não divide entre locais.
-- **Contagem.** `esperada` é a versão vista antes de contar; uma saída no meio a invalida. Contagem
+- **Contagem.** `esperada` é a versão vista antes de contar; uma saída no meio, em qualquer modo, a invalida. Contagem
   menor que o reservado é aceita, para não seguir vendendo o que não existe, e aparece em `falta`:
   quem chama avisa a equipe.
 
