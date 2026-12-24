@@ -207,14 +207,15 @@ _UUID = re.compile(
 
 
 def _sem_dado_pessoal(valor: str) -> str:
+    # A mensagem diz qual regra recusou e nunca repete o valor.
     if _UUID.fullmatch(valor):
         return valor
-    if (
-        "@" in valor
-        or valor.lower().startswith("wamid.")
-        or _DIGITOS_DE_TELEFONE.search(_SEPARADORES_DE_TELEFONE.sub("", valor))
-    ):
-        raise ValueError("fora do formato")
+    if "@" in valor:
+        raise ValueError("fora do formato: tem arroba")
+    if valor.lower().startswith("wamid."):
+        raise ValueError("fora do formato: prefixo de id de mensagem (WAMID)")
+    if _DIGITOS_DE_TELEFONE.search(_SEPARADORES_DE_TELEFONE.sub("", valor)):
+        raise ValueError("fora do formato: 10 ou mais dígitos seguidos")
     return valor
 
 
@@ -229,7 +230,8 @@ Recusa:
 
 Aceita sempre o UUID inteiro, canônico (8-4-4-4-12) ou com 32 hexadecimais, desde que tenha ao menos
 uma letra. Id numérico de até 9 dígitos passa. Outro id com 10 dígitos seguidos é recusado mesmo que
-não seja telefone, inclusive o UUID com prefixo: o conector desse canal precisa de outro id.
+não seja telefone, inclusive o UUID com prefixo e, de vez em quando, o hexadecimal que não é UUID. O
+conector só tem o id do provedor: canal com id assim não se liga sem antes mudar esta regra.
 
 Definido aqui desde a ADR-108 e reexportado por ``contracts.interpretacao``, onde nasceu
 (``MensagemRecebida.conversa``); as duas importações dão o mesmo tipo.

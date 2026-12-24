@@ -210,8 +210,8 @@ class MensagemRecebida(ModeloImutavel):
     """Mensagem do cliente lida do corpo autenticado pelo conector. Versão: v1.
 
     - ``conversa``: id da conversa no provedor (a conversa do Chatwoot, ADR-96). O core o guarda
-      em claro para agrupar o turno: nunca telefone, ``wa_id``, e-mail nem URL. Forma de telefone
-      (``+`` opcional e 10 a 15 dígitos) é recusada.
+      em claro para agrupar o turno: nunca telefone, ``wa_id``, e-mail nem URL. Telefone, ``@`` e
+      ``wamid.`` são recusados (``IdDaConversa``, ADR-117).
     - ``remetente``: id do contato no canal (``wa_id``, telefone). Dado pessoal; o core só o
       guarda cifrado.
     - ``id_mensagem``: id da mensagem no canal de origem (WAMID, que embute o telefone, ADR-98).

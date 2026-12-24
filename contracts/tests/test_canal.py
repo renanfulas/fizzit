@@ -329,6 +329,20 @@ def test_id_da_conversa_com_forma_de_dado_pessoal_e_recusado(valor: str) -> None
 
 
 @pytest.mark.parametrize(
+    ("valor", "motivo"),
+    [
+        ("cliente@example.com", "tem arroba"),
+        ("wamid.ficticio-0001", "prefixo de id de mensagem (WAMID)"),
+        ("conversa-15555550142", "10 ou mais dígitos seguidos"),
+    ],
+)
+def test_erro_do_id_da_conversa_diz_a_regra_sem_repetir_o_valor(valor: str, motivo: str) -> None:
+    with pytest.raises(ValidationError) as erro:
+        ConversaNoCanal.model_validate(exemplos.CONVERSA | {"id": valor})
+    assert motivo in str(erro.value) and valor not in str(erro.value)
+
+
+@pytest.mark.parametrize(
     "valor",
     ["4217", "000000000", "conversa-0001", "conta/7/conversa/42", "x-wamid", "000000000/00"],
 )
