@@ -132,6 +132,8 @@ Há dois levantamentos só de documentação pública, sem cadastro nem ensaio:
 - System design, regras que não se quebram e pontos em aberto: [`arquitetura/README.md`](arquitetura/README.md).
 - Metas, campos de medição pendentes e gates do piloto:
   [`equipes/criterios-piloto.md`](equipes/criterios-piloto.md). Meta documentada não é medição feita.
+- Proposta ainda não aprovada, pausar item nos apps de venda pela conversa do gerente:
+  [`equipes/proposta-pausa-nos-apps.md`](equipes/proposta-pausa-nos-apps.md).
 - Prompts e ordem das ondas da F0 (entrada do gerador de contexto):
   [`equipes/plano-f0-corda.md`](equipes/plano-f0-corda.md) e
   [`equipes/plano-f0-onda3.md`](equipes/plano-f0-onda3.md), com o complemento
