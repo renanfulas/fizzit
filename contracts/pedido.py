@@ -571,6 +571,8 @@ class RevisaoCriada(ModeloImutavel):
     def _coerente(self) -> Self:
         r = self.revisao
         _conferir_atual(r.pedido, r.versao, self.atual, repetido=self.repetido)
+        if not self.repetido and self.atual.estado is not EstadoDoPedido.RASCUNHO:
+            raise ValueError("revisão recém-criada deixa o pedido em rascunho")
         return self
 
 
@@ -587,6 +589,7 @@ class MotivoDaNegativa(StrEnum):
     - ``prazo_vencido``: confirmação ou aceite depois do prazo.
     - ``prazo_nao_venceu``: ``expirar`` antes da hora.
     - ``cobranca_aberta``: ``expirar`` com cobrança que o provedor ainda pode receber (ADR-51).
+    - ``cobranca_divergente``: a cobrança conferida não é a deste pedido, ou já quitou outro.
     - ``valor_divergente``: o valor pago não é o total da revisão.
     - ``configuracao_ausente``: a loja não publicou prazo ou taxa que a ação exige.
     - ``destino_nao_atendido``: a loja não entrega nesse destino.
@@ -603,6 +606,7 @@ class MotivoDaNegativa(StrEnum):
     PRAZO_VENCIDO = "prazo_vencido"
     PRAZO_NAO_VENCEU = "prazo_nao_venceu"
     COBRANCA_ABERTA = "cobranca_aberta"
+    COBRANCA_DIVERGENTE = "cobranca_divergente"
     VALOR_DIVERGENTE = "valor_divergente"
     CONFIGURACAO_AUSENTE = "configuracao_ausente"
     DESTINO_NAO_ATENDIDO = "destino_nao_atendido"
@@ -680,7 +684,11 @@ class ComandosDoPedido(Protocol):
            mesma revisão. Aviso de pagamento, recibo e mensagem não substituem o comando.
         6. ``registrar_pagamento`` em pedido encerrado é negado e nunca o reabre; quem chama abre a
            exceção de devolução (ADR-63). Vale mesmo depois do prazo, se o pedido segue ``aceito``.
-        7. Cancelar pedido pago não estorna: abre a exceção de devolução (ADR-67).
+        7. Cancelar pedido pago não estorna: abre a exceção de devolução (ADR-67). Cancelar com
+           cobrança aberta também pede o fechamento dela pela outbox (ADR-68), e a reserva só é
+           solta quando ela já não pode receber (ADR-51).
+        8. Uma cobrança quita um pedido só: ``registrar_pagamento`` exige a que foi emitida para
+           este pedido e esta revisão.
 
         Levanta ``ChaveDeComandoReutilizada`` se a chave é de outro comando da conta.
         """

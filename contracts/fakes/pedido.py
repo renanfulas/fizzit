@@ -82,6 +82,7 @@ class _Estado:
     esgotados: set[str] = field(default_factory=set)
     revogados: set[AtorDoComando] = field(default_factory=set)
     cobrancas_abertas: set[PedidoRef] = field(default_factory=set)
+    cobrancas_usadas: dict[tuple[str, str], PedidoRef] = field(default_factory=dict)
     pedidos: dict[PedidoRef, _Registro] = field(default_factory=dict)
     aplicados: dict[tuple[str, str], tuple[Any, Any]] = field(default_factory=dict)
     trava: threading.Lock = field(default_factory=threading.Lock)
@@ -194,6 +195,9 @@ class _ComandosFalsos:
                 aplicado_em=e.agora,
             )
             e.aplicados[(comando.pedido.tenant_id, comando.chave)] = (comando, recibo)
+            if comando.pagamento is not None:
+                usada = (comando.pedido.tenant_id, comando.pagamento.cobranca)
+                e.cobrancas_usadas[usada] = comando.pedido
             return ComandoAplicado(recibo=recibo, atual=registro.atual, repetido=False)
 
     def _repeticao(self, conta: str, chave: str, pedido: object) -> Any:
@@ -250,6 +254,14 @@ class _ComandosFalsos:
             (
                 acao is _A.EXPIRAR and comando.pedido in e.cobrancas_abertas,
                 _M.COBRANCA_ABERTA,
+            ),
+            (
+                pagamento is not None
+                and e.cobrancas_usadas.get(
+                    (comando.pedido.tenant_id, pagamento.cobranca), comando.pedido
+                )
+                != comando.pedido,
+                _M.COBRANCA_DIVERGENTE,
             ),
             (
                 pagamento is not None and pagamento.valor != revisao.preco.total,
@@ -438,15 +450,19 @@ def pedido_falso(cenario: CenarioDePedido | None = None) -> PedidoFalso:
 class Roteiro:
     """Atalhos para levar um pedido até um estado, com chaves e versões certas."""
 
-    def __init__(self, impl: ImplementacaoDePedido, cenario: CenarioDePedido) -> None:
+    def __init__(
+        self, impl: ImplementacaoDePedido, cenario: CenarioDePedido, numero: int = 1
+    ) -> None:
         self.impl = impl
         self.c = cenario
-        self.pedido = PedidoRef(tenant_id=cenario.escopo.tenant_id, id="pedido-0001")
+        self.pedido = PedidoRef(tenant_id=cenario.escopo.tenant_id, id=f"pedido-{numero:04}")
+        # Chaves são por conta: o segundo pedido do mesmo caso precisa das suas.
+        self.sufixo = "" if numero == 1 else f"-{numero}"
 
     def pedir(self, chave: str = "rev-1", **mudancas: Any) -> PedidoDeRevisao:
         """Pedido de revisão de entrega, com os dois itens."""
         dados: dict[str, Any] = {
-            "chave": chave,
+            "chave": f"{chave}{self.sufixo}",
             "pedido": self.pedido,
             "escopo": self.c.escopo,
             "cliente": self.c.cliente.id,
@@ -482,7 +498,7 @@ class Roteiro:
             atores[da_equipe] = self.c.equipe
         dados: dict[str, Any] = {
             "acao": acao,
-            "chave": f"{acao.value}-{atual.versao}",
+            "chave": f"{acao.value}-{atual.versao}{self.sufixo}",
             "pedido": self.pedido,
             "loja": self.c.escopo.loja,
             "revisao": atual.revisao,
@@ -762,6 +778,16 @@ def casos_de_contrato(cenario: CenarioDePedido | None = None) -> list[CasoDeCont
         _exigir_negado(saida[1], _M.ESTADO_NAO_PERMITE)
         _exigir(saida[2].estado is _E.CANCELADO, "pagamento reabriu o pedido")
 
+    def mesma_cobranca(impl: ImplementacaoDePedido) -> Any:
+        Roteiro(impl, c).levar_a(_E.PAGO)
+        outro = Roteiro(impl, c, numero=2)
+        outro.levar_a(_E.ACEITO)
+        return outro.fazer(_A.REGISTRAR_PAGAMENTO), outro.atual()
+
+    def verificar_mesma_cobranca(saida: Any) -> None:
+        _exigir_negado(saida[0], _M.COBRANCA_DIVERGENTE)
+        _exigir(saida[1].estado is _E.ACEITO, "a mesma cobrança quitou dois pedidos")
+
     def cancela_pago(impl: ImplementacaoDePedido) -> Any:
         r = Roteiro(impl, c)
         r.levar_a(_E.PAGO)
@@ -855,6 +881,9 @@ def casos_de_contrato(cenario: CenarioDePedido | None = None) -> list[CasoDeCont
         CasoDeContrato("aceite tardio não revive", aceite_tardio, verificar_aceite_tardio),
         CasoDeContrato("pagamento conferido e cobrança aberta", pagamento, verificar_pagamento),
         CasoDeContrato("pagamento tardio não reabre", pago_tarde, verificar_pago_tarde),
+        CasoDeContrato(
+            "uma cobrança não quita dois pedidos", mesma_cobranca, verificar_mesma_cobranca
+        ),
         CasoDeContrato("só a equipe cancela pedido pago", cancela_pago, verificar_cancela_pago),
         CasoDeContrato("item indisponível nega tudo", indisponivel, verificar_indisponivel),
         CasoDeContrato(
