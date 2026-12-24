@@ -257,6 +257,22 @@ def test_hora_do_provedor_no_futuro_nao_faz_a_varredura_pular(cena: Cena) -> Non
     assert marca(cena.admin) <= cena.relogio()
 
 
+@pytest.mark.parametrize("por_aviso", [False, True])
+def test_provedor_com_relogio_adiantado_alerta_uma_vez(cena: Cena, por_aviso: bool) -> None:
+    ler = cena.avisar if por_aviso else cena.varrer
+    cena.provedor.escrever("m-1", ha=-MINUTO)
+    ler()
+    cena.provedor.escrever("m-2", ha=-MINUTO)
+    ler()
+    assert cena.alertas() == ["relogio_adiantado"]
+
+
+def test_diferenca_de_segundos_dentro_da_margem_nao_alerta(cena: Cena) -> None:
+    cena.provedor.escrever("m-1", ha=timedelta(seconds=-4))
+    cena.varrer()
+    assert cena.alertas() == []
+
+
 # -- falha não vira silêncio ------------------------------------------------------------------
 
 

@@ -33,9 +33,14 @@ sozinho; sem o marcador verificado na instalação, ele escala para uma pessoa e
   lá, a conversa que um atendente assumiu não volta sozinha ao bot, e nenhum cliente real é ligado.
 - **Cliente esperando.** Com o bot calado, quem espera mais de 5 minutos gera `entrada/espera_vencida`,
   inclusive quem perguntou antes de o Chatwoot registrar uma resposta do celular que não viu a
-  pergunta.
+  pergunta (se o bot já tinha respondido a ela, não).
 - **Limite.** Resolver não gera aviso: a resposta do bot que sai antes da leitura seguinte ainda pode
   chegar à conversa recém-resolvida.
+
+Antes de ligar um cliente real, confira que este servidor e o do Chatwoot acertam a hora por NTP. A
+janela de resposta compara os dois relógios: com o do Chatwoot adiantado, a resposta à mensagem
+recém-chegada pode ser recusada como fora da janela. A entrada gera `entrada/relogio_adiantado`
+quando uma mensagem de cliente chega com hora mais de 5 s à frente.
 
 Antes de ligar um canal que já tinha conversas, resolva as antigas no Chatwoot: a que tem mensagem de
 atendente fica com ele, mesmo que seja de antes da ligação. A que tem mais de 200 registros sem
@@ -79,6 +84,7 @@ sobe.
 | Credencial recusada ou Chatwoot fora por mais de 5 min | `entrada/varredura_parada` |
 | Cliente esperando há mais de 5 min | `entrada/espera_vencida` |
 | Conversa que não se deixa ler, ou longa demais para saber quem a atende | `entrada/leitura_falhou` |
+| Relógio do Chatwoot adiantado em relação a este servidor | `entrada/relogio_adiantado` |
 | Mensagem sem turno há mais de 5 min | `conversas/sem_resposta` |
 | Envio com resultado desconhecido | `efeitos/resultado_desconhecido` e, no prazo, `efeitos/prazo_de_reconciliacao` |
 | Conversa de outro contato ou de outra caixa | `efeitos/conversa_de_outro_contato` |

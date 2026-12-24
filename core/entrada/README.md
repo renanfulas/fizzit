@@ -345,6 +345,8 @@ persistido ou não; `taxa_namespace`, `taxa_conta`, `backlog_namespace`, `backlo
 
 Alertas **duráveis** da leitura (ADR-110), na transação que os constata: `varredura_parada`
 (referência à linha do canal, repetido a cada `repetir_alerta` enquanto durar), `leitura_falhou`,
+`relogio_adiantado` (da conta, sem referência, no máximo um a cada `repetir_alerta`: mensagem de
+cliente com hora mais de `adiantamento_tolerado`, 5 s, à frente da nossa),
 `espera_vencida` (um por espera, mesmo que nenhuma mensagem tenha entrado; também na espera que só
 `nao_vista_desde` guarda) e `colisao`, com
 referência à linha da conversa em `core.entrada_leitura`.

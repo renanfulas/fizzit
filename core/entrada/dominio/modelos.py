@@ -136,6 +136,8 @@ class MotivoDoAlertaDuravel(StrEnum):
     `varredura_parada`: nenhuma varredura completa dentro do prazo; mensagem nova pode não entrar.
     `leitura_falhou`: a conversa não se deixa ler, ou não foi lida até onde precisava.
     `espera_vencida`: cliente sem resposta há mais que o prazo, mesmo que nada dele tenha entrado.
+    `relogio_adiantado`: o provedor marca mensagem no nosso futuro, e a resposta pode ser recusada
+    como fora da janela; alerta da conta, sem referência.
     """
 
     INTERPRETACAO = "interpretacao"
@@ -144,6 +146,7 @@ class MotivoDoAlertaDuravel(StrEnum):
     VARREDURA_PARADA = "varredura_parada"
     LEITURA_FALHOU = "leitura_falhou"
     ESPERA_VENCIDA = "espera_vencida"
+    RELOGIO_ADIANTADO = "relogio_adiantado"
 
 
 MOTIVOS_DE_CELULA: frozenset[str] = frozenset(
