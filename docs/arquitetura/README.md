@@ -291,7 +291,7 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Ninguém assume a conversa | Aguardando humano com prazo e alerta | ADR-66 |
 | Loja não aceita no prazo | Escalona, avisa o cliente e encerra sem cobrança | ADR-62, ADR-67 |
 | Pix pago depois de liberar a reserva | Nova reserva atômica ou exceção com estorno pelo teto | ADR-51, ADR-63 |
-| Banco perdido | PITR, restore suspenso (efeitos travados), outbox restaurada em resultado desconhecido (lida no provedor, nunca reenviada sozinha), diário de exclusões reaplicado antes de liberar e reespelhamento; runbook em `deploy/restauracao/`, RPO e RTO pendentes até a instância da ADR-101 | ADR-53, ADR-60, ADR-75, ADR-101 |
+| Banco perdido | PITR, banco que voltou no tempo não envia (marca guardada fora dele), restore suspenso (efeitos travados), outbox restaurada em resultado desconhecido (lida no provedor, nunca reenviada sozinha), diário de exclusões reaplicado antes de liberar e reespelhamento; runbook em `deploy/restauracao/`, RPO e RTO pendentes até a instância da ADR-101 | ADR-53, ADR-60, ADR-75, ADR-101, ADR-118 |
 | Mensagem anterior sem resposta do provedor | Segura só aquele destinatário até o prazo de reconciliação; depois segue com alerta | ADR-79 |
 | Aviso antigo de pagamento chega após cancelamento | Aviso não autoriza preparo; ação no servidor recusa revisão/estado incompatíveis | ADR-90 |
 | Iniciar preparo disputa com cancelar | Uma transição vence; repetição não reexecuta, e devolve recibo mais estado atual | ADR-90 |

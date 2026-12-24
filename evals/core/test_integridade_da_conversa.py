@@ -37,6 +37,7 @@ from sqlalchemy import Connection, Engine, text
 from bootstrap.atendimento import ciclo
 from bootstrap.atendimento.canais import CanalLigado
 from bootstrap.atendimento.ciclo import RESPOSTA_FIXA, Atendimento, LimitesDoAtendimento
+from bootstrap.atendimento.marcas import MarcasEmMemoria
 from bootstrap.tests.apoio import CONTA_A, CONTA_B, Cenario, Instalacao
 from connectors.chatwoot.tests.simulado import ATENDENTE, Resposta, com_status, sem_resposta
 from contracts.canal import ConversaNoCanal, Envio, Recibo
@@ -201,10 +202,15 @@ class Ensaio(Cenario):
         super().__post_init__()  # as chaves das contas e o ponto de partida da varredura
         self.a: Caixa = Caixa(CONTA_A, "aaaa", 3001)
         self.b: Caixa = Caixa(CONTA_B, "bbbb", 3002)
+        # Fora do banco: sobrevive à queda do processo. Já criado, como numa instalação em uso,
+        # para as etapas de `NaEtapa` não contarem a leitura da marca da primeira volta.
+        self.marcas = MarcasEmMemoria()
+        for conta in (CONTA_A, CONTA_B):
+            self.marcas.avancar(conta, 0)
         self.reiniciar()
 
     def reiniciar(self, *, sem: str | None = None) -> None:
-        """Processo novo: do anterior só fica o que está no banco e no Chatwoot."""
+        """Processo novo: do anterior só fica o banco, as marcas de fora dele e o Chatwoot."""
         self.a.sem = sem
         self.atendimento = self.novo_atendimento(**self.limites)
 
@@ -216,6 +222,7 @@ class Ensaio(Cenario):
             chaves=self.chaves,
             coletor=self.alertas.append,
             relogio=self.relogio,
+            marcas=self.marcas,
             limites=LimitesDoAtendimento(**self.limites),
         )
 
@@ -301,10 +308,10 @@ class NaEtapa:
         self.vistas = 0
 
     @contextmanager
-    def __call__(self, engine: Engine, conta: str) -> Iterator[Connection]:
+    def __call__(self, engine: Engine, conta: str, **opcoes: Any) -> Iterator[Connection]:
         self.vistas += 1
         agora = self.vistas == self._etapa
-        with transacao(engine, conta) as tx:
+        with transacao(engine, conta, **opcoes) as tx:
             yield tx
             if agora and self._antes:
                 self._acao()

@@ -28,6 +28,7 @@ from typing import Protocol
 
 from sqlalchemy import Engine
 
+from bootstrap.atendimento.marcas import RegistroDaMarca
 from core.base.api import ChaveDaConta, transacao
 from core.efeitos import api as efeitos
 from core.efeitos.api import (
@@ -123,8 +124,18 @@ def reaplicar_exclusoes(
     return efeitos.reaplicar_exclusoes(diario, chave, aplicar)
 
 
-def liberar(engine: Engine, conta: str, *, recibo: ExclusoesReaplicadas) -> RestauracaoConcluida:
+def liberar(
+    engine: Engine, conta: str, *, recibo: ExclusoesReaplicadas, marcas: RegistroDaMarca
+) -> RestauracaoConcluida:
     """Solta a trava da conta, ou levanta sem mudar nada: `RestauracaoNaoIniciada`,
-    `ExclusoesNaoReaplicadas` ou `ReconciliacaoPendente`."""
+    `ExclusoesNaoReaplicadas` ou `ReconciliacaoPendente`.
+
+    Na mesma transação, a marca do banco alcança a guardada fora (#137, B2): é a liberação que
+    declara o banco restaurado como o atual.
+    """
+    externa = marcas.ler(conta)
     with transacao(engine, conta) as tx:
-        return efeitos.concluir_restauracao(tx, recibo)
+        feita = efeitos.concluir_restauracao(tx, recibo)
+        marca = efeitos.alinhar_marca(tx, externa or 0)
+    marcas.avancar(conta, marca)
+    return feita
