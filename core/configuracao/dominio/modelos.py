@@ -29,7 +29,7 @@ from contracts.proposta import NomeDeIntencao
 
 _SEM_ENTRADA_NO_ERRO = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 _DATA = re.compile(r"-(20\d{2})(-?)(\d{2})\2(\d{2})(?!\d)")
-# Claude sem data: da geração 4.6 em diante o id é a própria versão; antes, é apelido (ADR-122).
+# Claude sem data: da geração 4.6 em diante o id é a própria versão; antes, é apelido (ADR-126).
 _CLAUDE_SEM_DATA = re.compile(r"claude-[a-z]+-([1-9]\d?)(?:-([1-9]\d?))?")
 _LETRAS = str.maketrans("0123456789abcdef", "abcdefghijklmnop")
 
@@ -55,7 +55,7 @@ def _sem_cartao(texto: str) -> str:
 ModeloFixado = Annotated[
     str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"), AfterValidator(_fixado)
 ]
-"""Id de uma versão do modelo que o provedor não muda (ADR-27, ADR-122). Apelido é recusado."""
+"""Id de uma versão do modelo que o provedor não muda (ADR-27, ADR-126). Apelido é recusado."""
 
 Dias = Annotated[int, Field(strict=True, ge=1, le=3650)]
 
