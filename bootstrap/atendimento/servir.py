@@ -15,7 +15,7 @@ import contextlib
 import os
 import secrets
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -174,6 +174,17 @@ def _tamanho_do_pool(contas: int) -> int:
     return THREADS_POR_CONTA * contas
 
 
+def _exigir_contas_no_diretorio(contas: Iterable[str], diretorio: Diretorio) -> None:
+    """Só sobe worker de conta que o diretório conhece: a restauração suspende as contas dele, e
+    uma conta de fora enviaria da outbox restaurada (#137, B1)."""
+    faltando = sorted(set(contas) - set(diretorio.contas()))
+    if faltando:
+        raise SystemExit(
+            f"conta fora do diretório: {', '.join(faltando)}. Rode `preparar` e, depois de um "
+            "restore, `restauracao.iniciar` antes de `servir`"
+        )
+
+
 def montar(ambiente: Mapping[str, str]) -> Montagem:
     configuracao = _configuracao(ambiente)
     cofre, mestra = _cofre(ambiente), _mestra(ambiente)
@@ -192,6 +203,7 @@ def montar(ambiente: Mapping[str, str]) -> Montagem:
         celula=configuracao.celula,
     )
     diretorio.recarregar()
+    _exigir_contas_no_diretorio(chaves, diretorio)
     coletor = coletor_do_destino(ambiente.get(VARIAVEL_DO_DESTINO, "").strip())
     atendimento = Atendimento(
         engine, canais, chaves=chaves, coletor=coletor, relogio=lambda: datetime.now(UTC)

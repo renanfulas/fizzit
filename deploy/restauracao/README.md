@@ -94,16 +94,24 @@ não reordene: a ordem é o que impede um efeito repetido.
 5. **Subir só o banco, sem workers.** Aponte a aplicação restaurada para `<instancia-restaurada>`,
    com o ingress e os workers ainda parados e as credenciais de saída ainda bloqueadas.
 6. **Suspender os efeitos (`bootstrap.restauracao.iniciar`).** Para **todas** as contas do banco,
-   antes de qualquer worker:
+   antes de qualquer worker. A lista de contas não vem de quem opera: sai do diretório restaurado,
+   pela célula (`controle.conta`):
 
    ```python
-   restauracao.iniciar(engine, contas, relogio=agora_utc, limites=limites_do_despacho)
+   diretorio = Diretorio(engine_do_controle, celula=celula)
+   restauracao.iniciar(engine, diretorio, relogio=agora_utc, limites=limites_do_despacho)
    ```
+
+   Falha numa conta não interrompe as outras: ela é tentada de novo no fim e, se continuar
+   falhando, o erro sobe; corrija e repita. Diretório sem conta nenhuma é erro (banco ou célula
+   errados).
 
    Cada conta ganha a trava de efeitos e todo item `pendente`, `em_voo` ou `desconhecida` passa a
    `desconhecida` com motivo `restauracao`; `aceita`, `falhou`, `bloqueada` e `escalada` ficam como
-   estavam. É seguro repetir. **Só passe ao próximo passo com o retorno completo para todas as
-   contas**: conta que ficou de fora enviaria da outbox restaurada.
+   estavam. É seguro repetir. **Só passe ao próximo passo quando a chamada voltar sem erro**:
+   conta que ficou de fora enviaria da outbox restaurada. O `servir` recusa subir com conta que o
+   diretório não conhece; se for o caso, rode `preparar` e repita este passo. Ele **não** percebe
+   sozinho que o passo 6 foi pulado (ver pendências).
 
    Conta que já tem trava de efeitos de **outro motivo** (um incidente, por exemplo) faz o início
    levantar `TravaDeOutroMotivo`, com a conta e o motivo, sem mudar nada: a restauração não herda
@@ -170,6 +178,8 @@ não reordene: a ordem é o que impede um efeito repetido.
 
 - **Medição**: RPO e RTO, ensaio de PITR e tempo de restauração do Postgres gerenciado; dependem da
   instância da ADR-101.
+- **Passo 6 pulado**: nada no código sabe que o banco foi restaurado, então o worker subiria e
+  enviaria. Falta o marcador externo de geração do banco, conferido pelo despachante (#137, B2).
 - **Marcador do item**: o item em dúvida pela restauração é reconhecido pela coluna `motivo`
   (`restauracao`), sem coluna própria nem `CHECK` no banco, porque a tarefa não altera migration.
   Promover a coluna dedicada, com a regra "nunca volta a `pendente`" também no banco, quando houver

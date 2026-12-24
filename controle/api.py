@@ -5,7 +5,8 @@ pelo contrato `contracts.rotas`.
 
 - `aplicar_esquema(conexao)`: DDL do diretório no schema `controle`, com o papel dono.
 - `Diretorio(engine, *, celula)`: `DiretorioDeRotas` e `CadastroDeVinculos` v1 de uma célula, com
-  vínculos fixos (F0, ADR-59); `recarregar()` renova a cópia local em lote.
+  vínculos fixos (F0, ADR-59); `recarregar()` renova a cópia local em lote e `contas()` lista as
+  contas da célula (restauração).
 - `ContaReservada`: `vincular` recusou conta com o prefixo reservado `PREFIXO_RESERVADO`.
 - `CelulaDivergente`: a conta do canal já está em outra célula.
 """
