@@ -11,7 +11,7 @@ from sqlalchemy import Connection, text
 
 from core.autorizacao.dominio.derivados import Cracha
 from core.autorizacao.dominio.escopo import Escopo, TipoDeEscopo
-from core.autorizacao.dominio.matriz import MATRIZ, Acao, Nivel, Papel
+from core.autorizacao.dominio.matriz import Papel
 from core.base.api import conta_da_transacao, novo_id
 
 
@@ -69,7 +69,11 @@ def e_titular_vigente(tx: Connection, cracha_id: uuid.UUID) -> bool:
 
 
 def titulares_vigentes(tx: Connection) -> int:
-    """Conta os titulares vigentes travando as linhas: duas revogações se serializam."""
+    """Conta os titulares vigentes travando as linhas até o fim da transação.
+
+    É a trava da gestão de crachás da conta: conceder e revogar passam por aqui antes de conferir a
+    permissão, sempre na mesma ordem, então se serializam sem travar uma à outra.
+    """
     linhas = tx.execute(
         text(
             "SELECT id FROM core.autorizacao_cracha WHERE tenant_id = :t "
@@ -78,20 +82,6 @@ def titulares_vigentes(tx: Connection) -> int:
         {"t": conta_da_transacao(tx)},
     ).all()
     return len(linhas)
-
-
-def travar_crachas_de_quem_concede(tx: Connection, pessoa_id: uuid.UUID) -> None:
-    """Segura, até o fim da transação, os crachás da pessoa que permitem gerir crachás: uma
-    revogação em paralelo espera a concessão acabar (#134, B8). Só esses papéis, para não cruzar
-    travas com `revogar_cracha`, que trava os titulares antes do crachá revogado."""
-    papeis = [p.value for p in Papel if MATRIZ[p][Acao.GERIR_CRACHAS] is not Nivel.NENHUM]
-    tx.execute(
-        text(
-            "SELECT id FROM core.autorizacao_cracha WHERE tenant_id = :t AND pessoa_id = :p "
-            "AND papel = ANY(:papeis) AND revogado_em IS NULL ORDER BY id FOR SHARE"
-        ),
-        {"t": conta_da_transacao(tx), "p": pessoa_id, "papeis": papeis},
-    )
 
 
 def crachas_vigentes(tx: Connection, pessoa_id: uuid.UUID) -> list[Cracha]:

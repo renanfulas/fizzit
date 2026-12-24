@@ -247,13 +247,13 @@ def conceder_cracha(
     """Concede crachá de gerente, atendente ou bot; só quem gere crachás no escopo concede.
 
     Titular não se concede (não delegável). Sem crachá do concedente que cubra o escopo, ou com
-    escopo que não existe na conta, levanta `PermissionError` sem gravar. O crachá de quem concede
-    fica travado até o fim da transação.
+    escopo que não existe na conta, levanta `PermissionError` sem gravar. Conceder e revogar na
+    mesma conta se serializam até o fim da transação.
     """
     papel = Papel(papel)
     if papel is Papel.TITULAR:
         raise PermissionError("titular não é delegável")
-    repositorio.travar_crachas_de_quem_concede(tx, concedente_id)
+    repositorio.titulares_vigentes(tx)  # trava antes de conferir: a permissão lida é a vigente
     if not pode(tx, concedente_id, Acao.GERIR_CRACHAS, escopo):
         raise PermissionError("sem crachá para conceder neste escopo")
     novo = repositorio.inserir_cracha(tx, pessoa_id, papel, escopo)
@@ -270,10 +270,11 @@ def revogar_cracha(tx: Connection, concedente_id: uuid.UUID, cracha_id: uuid.UUI
 
     A remoção do acesso materializado fora do core é da Plataforma (ADR-56) e não está aqui.
     """
+    # Primeiro trava os titulares, depois confere a permissão e o estado: quem perdeu o crachá
+    # enquanto esperava não revoga, e revogação repetida não levanta.
+    titulares = repositorio.titulares_vigentes(tx)
     if not pode(tx, concedente_id, Acao.GERIR_CRACHAS, Escopo.conta()):
         raise PermissionError("só o titular revoga crachás")
-    # Primeiro trava os titulares, depois confere o estado: revogação repetida não levanta.
-    titulares = repositorio.titulares_vigentes(tx)
     if titulares <= 1 and repositorio.e_titular_vigente(tx, cracha_id):
         raise UltimoTitular("a conta não pode ficar sem titular")
     revogado = repositorio.revogar_cracha(tx, cracha_id)

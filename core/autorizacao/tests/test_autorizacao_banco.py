@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import threading
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import pytest
@@ -398,3 +401,99 @@ def test_contexto_sem_pessoais_recusa_valor_aninhado(engine_app: Engine) -> None
         pytest.raises(TypeError, match="resumo"),
     ):
         api.contexto_do_bot(tx, bot, m.loja1, candidatos)
+
+
+def _titulares_e_gerentes(
+    engine: Engine, conta: str, quantos: int
+) -> tuple[list[uuid.UUID], list[uuid.UUID], uuid.UUID]:
+    """Conta só do teste, com `quantos` titulares e um crachá de gerente por titular."""
+    m = _mundo(engine, conta)
+    titulares = [m.titular] + [uuid.uuid4() for _ in range(quantos - 1)]
+    with transacao(engine, conta) as tx:
+        for pessoa in titulares[1:]:
+            api.criar_titular_da_conta(tx, pessoa)
+        gerentes = [
+            api.conceder_cracha(tx, m.titular, uuid.uuid4(), Papel.GERENTE, Escopo.loja(m.loja1))
+            for _ in titulares
+        ]
+    return titulares, gerentes, m.loja1
+
+
+def _engine_ja_conectado(engine: Engine) -> Engine:
+    url = engine.url.render_as_string(hide_password=False)
+    novo = criar_engine(url, pool_size=1, max_overflow=0, pool_timeout=10)
+    with novo.connect():
+        pass
+    return novo
+
+
+def _esperar_bloqueio(engine_admin: Engine) -> None:
+    """Volta quando alguma transação do banco de teste está parada esperando uma trava."""
+    sql = text(
+        "SELECT count(*) FROM pg_stat_activity "
+        "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    )
+    for _ in range(200):
+        with engine_admin.connect() as conexao:
+            if conexao.execute(sql).scalar_one():
+                return
+        time.sleep(0.05)
+    raise AssertionError("a segunda transação não chegou à trava")
+
+
+def test_duas_trocas_de_papel_ao_mesmo_tempo_nao_travam_uma_a_outra(
+    engine_app: Engine, engine_admin: Engine
+) -> None:
+    conta = "conta-eeeeeeeeeeeeeeeeg"
+    titulares, gerentes, loja = _titulares_e_gerentes(engine_app, conta, 2)
+    primeira_concedeu = threading.Event()
+
+    def trocar(engine: Engine, ordem: int) -> None:
+        if ordem == 1:
+            assert primeira_concedeu.wait(timeout=10)
+        with transacao(engine, conta) as tx:
+            api.conceder_cracha(
+                tx, titulares[ordem], uuid.uuid4(), Papel.ATENDENTE, Escopo.loja(loja)
+            )
+            if ordem == 0:
+                primeira_concedeu.set()
+                _esperar_bloqueio(engine_admin)  # a outra já esbarrou nesta, ainda aberta
+            assert api.revogar_cracha(tx, titulares[ordem], gerentes[ordem])
+
+    engines = [_engine_ja_conectado(engine_app) for _ in range(2)]
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(trocar, engines, (0, 1)))
+    finally:
+        for engine in engines:
+            engine.dispose()
+
+
+def test_titular_revogado_enquanto_esperava_nao_revoga_outro(
+    engine_app: Engine, engine_admin: Engine
+) -> None:
+    conta = "conta-ffffffffffffffffr"
+    (t1, t2, t3), _, _ = _titulares_e_gerentes(engine_app, conta, 3)
+    with transacao(engine_app, conta) as tx:
+        sql = text(
+            "SELECT pessoa_id, id FROM core.autorizacao_cracha "
+            "WHERE papel = 'titular' AND revogado_em IS NULL"
+        )
+        crachas = {uuid.UUID(str(p)): uuid.UUID(str(c)) for p, c in tx.execute(sql).all()}
+
+    segunda = _engine_ja_conectado(engine_app)
+
+    def revogar_como_t2() -> bool:
+        with transacao(segunda, conta) as tx:
+            return api.revogar_cracha(tx, t2, crachas[t3])
+
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transacao(engine_app, conta) as tx:
+                assert api.revogar_cracha(tx, t1, crachas[t2])
+                pedido = pool.submit(revogar_como_t2)
+                _esperar_bloqueio(engine_admin)  # o pedido de T2 chegou antes da confirmação
+            with pytest.raises(PermissionError):
+                pedido.result(timeout=10)
+    finally:
+        segunda.dispose()
