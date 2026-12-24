@@ -11,7 +11,7 @@ import hashlib
 import hmac
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -19,6 +19,7 @@ from contracts.conta import EmpresaRef
 from contracts.dinheiro import Moeda, Money
 from contracts.fakes.canal import CasoDeContrato
 from contracts.pagamento import (
+    EMAIL_DO_PAGADOR_AUSENTE,
     AvisoDePagamento,
     CapacidadesDePagamento,
     Cobranca,
@@ -30,6 +31,7 @@ from contracts.pagamento import (
     Estorno,
     EstornoPorPessoa,
     LeitorDeAvisoDePagamento,
+    Pagador,
     PedidoDeCancelamento,
     PedidoDeCobranca,
     PedidoDeEstorno,
@@ -51,7 +53,7 @@ _E = EstadoDaCobranca
 
 
 def cobranca_ficticia(chave: str = "cobranca-0001", centavos: int = 4800) -> PedidoDeCobranca:
-    """Pedido de cobrança em BRL, com vencimento do ensaio (não é sugestão para loja)."""
+    """Pedido em BRL, com pagador e vencimento do ensaio (não é sugestão para loja)."""
     return PedidoDeCobranca(
         chave=chave,
         empresa=EMPRESA_FICTICIA,
@@ -59,13 +61,25 @@ def cobranca_ficticia(chave: str = "cobranca-0001", centavos: int = 4800) -> Ped
         revisao=2,
         valor=Money(centavos=centavos, moeda=Moeda.BRL),
         expira_em=datetime(2027, 1, 15, 12, 30, tzinfo=UTC),
+        pagador=Pagador(email="cliente@example.com"),
     )
+
+
+@dataclass(frozen=True)
+class AvisoRecebido:
+    """O que chega pela rota do webhook, na ordem dos parâmetros de ``ler``."""
+
+    cabecalhos: Mapping[str, str]
+    corpo: bytes
+    consulta: Mapping[str, str]
 
 
 @dataclass
 class _Estado:
     empresa: EmpresaRef
-    localiza: bool
+    localiza_cobranca: bool
+    localiza_estorno: bool
+    exige_email: bool
     agora: datetime
     segredo: bytes = b"segredo-ficticio"
     cobrancas: dict[str, Cobranca] = field(default_factory=dict)
@@ -104,7 +118,9 @@ class _ProvedorFalso:
 
     def descrever(self) -> CapacidadesDePagamento:
         return CapacidadesDePagamento(
-            localiza_por_chave=self._estado.localiza,
+            localiza_cobranca_por_chave=self._estado.localiza_cobranca,
+            localiza_estorno_por_chave=self._estado.localiza_estorno,
+            exige_email_do_pagador=self._estado.exige_email,
             cancela=True,
             estorna=True,
             estorna_em_parte=True,
@@ -116,6 +132,8 @@ class _ProvedorFalso:
         e = self._estado
         if e.antes(pedido):
             return next(c for c in e.cobrancas.values() if c.chave == pedido.chave)
+        if e.exige_email and pedido.pagador is None:
+            raise OperacaoRecusada(EMAIL_DO_PAGADOR_AUSENTE, definitiva=True)
         if pedido.expira_em <= e.agora:
             raise OperacaoRecusada("vencimento_no_passado", definitiva=True)
         numero = len(e.cobrancas) + 1
@@ -185,7 +203,7 @@ class _ConsultaFalsa:
 
     def consultar_por_chave(self, chave: str) -> Cobranca | NaoLocalizado:
         e = self._estado
-        if not e.localiza:
+        if not e.localiza_cobranca:
             return NaoLocalizado(conclusiva=False)
         e.ler()
         achada = next((c for c in e.cobrancas.values() if c.chave == chave), None)
@@ -193,7 +211,7 @@ class _ConsultaFalsa:
 
     def consultar_estorno(self, cobranca: str, chave: str) -> Estorno | NaoLocalizado:
         e = self._estado
-        if not e.localiza:
+        if not e.localiza_estorno:
             return NaoLocalizado(conclusiva=False)
         e.ler()
         achado = e.estornos.get(chave)
@@ -203,34 +221,54 @@ class _ConsultaFalsa:
 
 
 class _AvisosFalsos:
-    def __init__(self, segredo: bytes) -> None:
+    def __init__(self, segredo: bytes, assina_consulta: bool) -> None:
         self._segredo = segredo
+        self.assina_consulta = assina_consulta
 
-    def ler(self, cabecalhos: Mapping[str, str], corpo: bytes) -> AvisoDePagamento | None:
-        certa = hmac.new(self._segredo, corpo, hashlib.sha256).hexdigest()
+    def assinar(self, corpo: bytes, consulta: Mapping[str, str]) -> str:
+        assinado = consulta.get("cobranca", "").encode() if self.assina_consulta else corpo
+        return hmac.new(self._segredo, assinado, hashlib.sha256).hexdigest()
+
+    def ler(
+        self, cabecalhos: Mapping[str, str], corpo: bytes, consulta: Mapping[str, str]
+    ) -> AvisoDePagamento | None:
+        certa = self.assinar(corpo, consulta)
         if not hmac.compare_digest(certa, cabecalhos.get("x-assinatura", "")):
             raise AvisoNaoAutenticado("assinatura não confere")
-        cobranca = json.loads(corpo).get("cobranca")
+        assinado = consulta if self.assina_consulta else json.loads(corpo)
+        cobranca = assinado.get("cobranca")
         return AvisoDePagamento(cobranca=cobranca) if cobranca else None
 
 
 class PagamentoFalso:
     """Provedor de pagamento de uma empresa, em memória. Contrato: pagamento v1.
 
-    ``localiza_por_chave=False`` simula o provedor que não busca pela nossa chave.
+    ``localiza_cobranca_por_chave`` e ``localiza_estorno_por_chave`` em ``False`` simulam o
+    provedor que não busca pela nossa chave. ``aviso_assina_consulta=True`` assina a query da URL
+    em vez do corpo.
     """
 
     def __init__(
         self,
         empresa: EmpresaRef = EMPRESA_FICTICIA,
         *,
-        localiza_por_chave: bool = True,
+        localiza_cobranca_por_chave: bool = True,
+        localiza_estorno_por_chave: bool = True,
+        exige_email_do_pagador: bool = False,
+        aviso_assina_consulta: bool = False,
         agora: datetime = datetime(2027, 1, 15, 12, 0, tzinfo=UTC),
     ) -> None:
-        self._estado = _Estado(empresa, localiza_por_chave, agora)
+        self._estado = _Estado(
+            empresa,
+            localiza_cobranca_por_chave,
+            localiza_estorno_por_chave,
+            exige_email_do_pagador,
+            agora,
+        )
+        self._avisos = _AvisosFalsos(self._estado.segredo, aviso_assina_consulta)
         self.provedor: ProvedorDePagamento = _ProvedorFalso(self._estado)
         self.consulta: ConsultaDePagamento = _ConsultaFalsa(self._estado)
-        self.avisos: LeitorDeAvisoDePagamento = _AvisosFalsos(self._estado.segredo)
+        self.avisos: LeitorDeAvisoDePagamento = self._avisos
 
     def perder_resposta(self) -> None:
         self._estado.proxima = "perder"
@@ -258,10 +296,18 @@ class PagamentoFalso:
     def estornos_criados(self) -> int:
         return len(self._estado.estornos)
 
-    def aviso(self, cobranca: str) -> tuple[dict[str, str], bytes]:
+    def aviso(self, cobranca: str) -> AvisoRecebido:
         corpo = json.dumps({"cobranca": cobranca, "estado": "paga"}).encode()
-        assinatura = hmac.new(self._estado.segredo, corpo, hashlib.sha256).hexdigest()
-        return {"x-assinatura": assinatura}, corpo
+        consulta = {"cobranca": cobranca}
+        return AvisoRecebido(
+            {"x-assinatura": self._avisos.assinar(corpo, consulta)}, corpo, consulta
+        )
+
+    def aviso_adulterado(self, cobranca: str) -> AvisoRecebido:
+        certo = self.aviso(cobranca)
+        if self._avisos.assina_consulta:
+            return replace(certo, consulta={"cobranca": f"{cobranca}9"})
+        return replace(certo, corpo=certo.corpo + b" ")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -302,8 +348,11 @@ class ImplementacaoDePagamento(Protocol):
     def estornos_criados(self) -> int:
         """Quantos estornos existem no provedor."""
 
-    def aviso(self, cobranca: str) -> tuple[dict[str, str], bytes]:
-        """Cabeçalhos e corpo de um aviso autêntico sobre a cobrança."""
+    def aviso(self, cobranca: str) -> AvisoRecebido:
+        """Um aviso autêntico sobre a cobrança, que pode não existir."""
+
+    def aviso_adulterado(self, cobranca: str) -> AvisoRecebido:
+        """O mesmo aviso, com os mesmos cabeçalhos e o que a assinatura cobre alterado."""
 
 
 def _exigir(condicao: bool, mensagem: str) -> None:
@@ -325,7 +374,8 @@ def _sem_cadeia(erro: BaseException) -> bool:
 def casos_de_contrato(pedido: PedidoDeCobranca | None = None) -> list[CasoDeContrato]:
     """Verificações das três portas de pagamento v1.
 
-    Cada caso recebe uma ``ImplementacaoDePagamento`` da empresa de ``pedido``, sem cobranças. As
+    Cada caso recebe uma ``ImplementacaoDePagamento`` da empresa de ``pedido``, sem cobranças.
+    ``pedido`` leva o pagador se o provedor exige o e-mail. As
     operações que ``descrever`` não declara são puladas.
     """
     p = pedido or cobranca_ficticia()
@@ -359,7 +409,7 @@ def casos_de_contrato(pedido: PedidoDeCobranca | None = None) -> list[CasoDeCont
         perdida = _tentar(lambda: impl.provedor.cobrar(p))
         achada = impl.consulta.consultar_por_chave(p.chave)
         repetida = _tentar(lambda: impl.provedor.cobrar(p))
-        localiza = impl.provedor.descrever().localiza_por_chave
+        localiza = impl.provedor.descrever().localiza_cobranca_por_chave
         return perdida, achada, repetida, localiza, impl.cobrancas_criadas()
 
     def verificar_timeout(saida: Any) -> None:
@@ -403,8 +453,24 @@ def casos_de_contrato(pedido: PedidoDeCobranca | None = None) -> list[CasoDeCont
         _exigir(isinstance(saida[0], OperacaoRecusada), f"recusa virou {saida[0]!r}")
         _exigir(_sem_cadeia(saida[0]) and saida[1] == 0, "recusa com cobrança ou com cadeia")
 
+    def sem_email(impl: ImplementacaoDePagamento) -> Any:
+        if not impl.provedor.descrever().exige_email_do_pagador:
+            return None
+        # Se algo for enviado, o provedor simulado cobra e a contagem denuncia.
+        impl.perder_resposta()
+        anonimo = p.model_copy(update={"pagador": None})
+        return _tentar(lambda: impl.provedor.cobrar(anonimo)), impl.cobrancas_criadas()
+
+    def verificar_sem_email(saida: Any) -> None:
+        if saida is None:
+            return
+        erro, criadas = saida
+        _exigir(isinstance(erro, OperacaoRecusada), f"cobrou sem o e-mail exigido: {erro!r}")
+        _exigir(erro.codigo == EMAIL_DO_PAGADOR_AUSENTE and erro.definitiva, "recusa sem o motivo")
+        _exigir(_sem_cadeia(erro) and criadas == 0, "enviou sem o e-mail, ou erro com cadeia")
+
     def ausente(impl: ImplementacaoDePagamento) -> Any:
-        localiza = impl.provedor.descrever().localiza_por_chave
+        localiza = impl.provedor.descrever().localiza_cobranca_por_chave
         por_id = impl.consulta.consultar("inexistente-0001")
         por_chave = impl.consulta.consultar_por_chave("chave-inexistente")
         impl.derrubar_consulta()
@@ -497,7 +563,7 @@ def casos_de_contrato(pedido: PedidoDeCobranca | None = None) -> list[CasoDeCont
         _exigir(criados == 1, "o tempo esgotado gerou outro estorno")
         _exigir(
             isinstance(achado, Estorno)
-            if capacidades.localiza_por_chave
+            if capacidades.localiza_estorno_por_chave
             else achado == NaoLocalizado(conclusiva=False),
             f"estorno perdido: {achado!r}",
         )
@@ -515,17 +581,39 @@ def casos_de_contrato(pedido: PedidoDeCobranca | None = None) -> list[CasoDeCont
 
     def aviso(impl: ImplementacaoDePagamento) -> Any:
         aberta = impl.provedor.cobrar(p)
-        cabecalhos, corpo = impl.aviso(aberta.id_externo)
-        lido = impl.avisos.ler(cabecalhos, corpo)
-        falsos = (
-            _tentar(lambda: impl.avisos.ler(cabecalhos, corpo + b" ")),
-            _tentar(lambda: impl.avisos.ler({}, corpo)),
+        certo = impl.aviso(aberta.id_externo)
+        outro = impl.aviso(f"{aberta.id_externo}1")
+        adulterado = impl.aviso_adulterado(aberta.id_externo)
+        _exigir(
+            adulterado.cabecalhos == certo.cabecalhos and adulterado != certo,
+            "o ensaio não adulterou o que a assinatura cobre",
         )
-        return aberta, lido, falsos, impl.consulta.consultar(aberta.id_externo)
+
+        def ler(recebido: AvisoRecebido) -> Any:
+            return _tentar(
+                lambda: impl.avisos.ler(recebido.cabecalhos, recebido.corpo, recebido.consulta)
+            )
+
+        falsos = (
+            ler(adulterado),
+            ler(replace(certo, cabecalhos={})),
+            ler(replace(outro, cabecalhos=certo.cabecalhos)),
+        )
+        # Trocar só uma parte pode passar se a assinatura não a cobre, mas nunca muda a resposta.
+        trocados = (
+            ler(replace(certo, corpo=outro.corpo)),
+            ler(replace(certo, consulta=outro.consulta)),
+        )
+        return aberta, ler(certo), falsos, trocados, impl.consulta.consultar(aberta.id_externo)
 
     def verificar_aviso(saida: Any) -> None:
-        aberta, lido, falsos, atual = saida
+        aberta, lido, falsos, trocados, atual = saida
         _exigir(lido == AvisoDePagamento(cobranca=aberta.id_externo), "aviso de outra cobrança")
+        for trocado in trocados:
+            _exigir(
+                trocado == lido or isinstance(trocado, AvisoNaoAutenticado),
+                f"a parte não assinada mudou a resposta: {trocado!r}",
+            )
         for falso in falsos:
             _exigir(isinstance(falso, AvisoNaoAutenticado), f"aviso falso aceito: {falso!r}")
             _exigir(_sem_cadeia(falso), "erro com a cadeia original")
@@ -536,6 +624,7 @@ def casos_de_contrato(pedido: PedidoDeCobranca | None = None) -> list[CasoDeCont
         CasoDeContrato("tempo esgotado é desconhecido e se consulta", timeout, verificar_timeout),
         CasoDeContrato("a mesma chave não cobra duas vezes", repete, verificar_repete),
         CasoDeContrato("recusa provada não cobra", recusa, verificar_recusa),
+        CasoDeContrato("sem o e-mail exigido não envia", sem_email, verificar_sem_email),
         CasoDeContrato("ausência e falha de leitura", ausente, verificar_ausente),
         CasoDeContrato("pagamento tardio avança e não volta", pago, verificar_pago),
         CasoDeContrato("pagamento a menos não quita", valor_errado, verificar_valor_errado),
