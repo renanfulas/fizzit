@@ -43,6 +43,33 @@ def _negada(resposta: object, motivo: MotivoDaRecusa, *itens: str) -> None:
     assert resposta == api.ReservaNegada(motivo, itens)
 
 
+def _em_seguida(
+    cena: Cena, primeira: Callable[[Any], object], segunda: Callable[[Any], object]
+) -> tuple[object, object]:
+    """Roda `segunda` em outra conexão com `primeira` ainda sem confirmar; ela precisa esperar."""
+    rival = outro_engine(cena.engine)
+    respostas: list[object] = []
+
+    def concorrer() -> None:
+        try:
+            with transacao(rival, cena.conta) as tx:
+                respostas.append(segunda(tx))
+        except Exception as erro:
+            respostas.append(erro)
+
+    fio = threading.Thread(target=concorrer)
+    try:
+        with transacao(cena.engine, cena.conta) as tx:
+            resposta = primeira(tx)
+            fio.start()
+            fio.join(timeout=0.5)
+            assert respostas == [], "a segunda transação não esperou a primeira"
+        fio.join(timeout=10)
+    finally:
+        rival.dispose()
+    return resposta, respostas[0]
+
+
 # --- Aceite 1: duas transações pela última unidade, uma vence ------------------------------------
 
 
@@ -339,6 +366,41 @@ def test_o_mesmo_pedido_ao_mesmo_tempo_reserva_uma_vez(engine_app: Engine) -> No
     assert cena.recurso("P").reservado == 1
 
 
+def test_liberar_alcanca_a_reserva_refeita_enquanto_esperava(engine_app: Engine) -> None:
+    cena = nova_cena(engine_app)
+    cena.quantidade("P", 5)
+    pedido = cena.reservado(um())
+
+    def refazer(tx: Any) -> object:
+        api.liberar(tx, pedido, 1, MotivoDaLiberacao.VENCIMENTO, agora=DEPOIS)
+        prazo = DEPOIS + timedelta(minutes=5)
+        return api.reservar(tx, cena.loja, pedido, 1, um(), expira_em=prazo, agora=DEPOIS)
+
+    _, solta = _em_seguida(
+        cena,
+        refazer,
+        lambda tx: api.liberar(tx, pedido, 1, MotivoDaLiberacao.CANCELAMENTO, agora=DEPOIS),
+    )
+    assert isinstance(solta, api.ReservaAplicada) and not solta.repetida
+    assert cena.ler(pedido).estado is api.EstadoDaReserva.LIBERADA
+    assert cena.recurso("P").reservado == 0
+
+
+def test_duas_revisoes_ao_mesmo_tempo_sem_item_em_comum(engine_app: Engine) -> None:
+    cena = nova_cena(engine_app)
+    cena.quantidade("P", 5)
+    cena.quantidade("G", 5)
+    pedido = cena.pedido()
+    primeira, segunda = _em_seguida(
+        cena,
+        lambda tx: api.reservar(tx, cena.loja, pedido, 1, um(), expira_em=PRAZO, agora=AGORA),
+        lambda tx: api.reservar(tx, cena.loja, pedido, 2, um("G"), expira_em=PRAZO, agora=AGORA),
+    )
+    assert isinstance(primeira, api.ReservaAplicada)
+    _negada(segunda, M.OUTRA_REVISAO)
+    assert (cena.recurso("P").reservado, cena.recurso("G").reservado) == (1, 0)
+
+
 def test_pagamento_tardio_exige_reserva_nova(engine_app: Engine) -> None:
     cena = nova_cena(engine_app)
     cena.quantidade("P", 1)
@@ -383,6 +445,19 @@ def test_cobranca_so_se_encerra_pelo_proprio_id(engine_app: Engine) -> None:
     assert isinstance(cena.cobrar(pedido, "cobranca-2"), api.ReservaAplicada)
 
 
+def test_nenhuma_cobranca_fechada_da_reserva_reabre(engine_app: Engine) -> None:
+    cena = nova_cena(engine_app)
+    cena.quantidade("P", 1)
+    pedido = cena.reservado(um())
+    for numero in (1, 2, 3):
+        assert isinstance(cena.cobrar(pedido, f"cobranca-{numero}"), api.ReservaAplicada)
+        cena.encerrar(pedido, DesfechoDaCobranca.FECHADA, f"cobranca-{numero}")
+    for numero in (1, 2, 3):
+        _negada(cena.cobrar(pedido, f"cobranca-{numero}"), M.COBRANCA_DIVERGENTE)
+    # Paga depois de trocada: não muda a reserva; é exceção de quem conduz a cobrança.
+    _negada(cena.encerrar(pedido, DesfechoDaCobranca.PAGA, "cobranca-1"), M.COBRANCA_DIVERGENTE)
+
+
 def test_pagamento_descoberto_depois_de_fechada_vale_e_nao_volta(engine_app: Engine) -> None:
     cena = nova_cena(engine_app)
     cena.quantidade("P", 1)
@@ -410,6 +485,67 @@ def test_consumir_baixa_o_saldo_uma_vez(engine_app: Engine) -> None:
     recurso = cena.recurso("P")
     assert (recurso.controle, recurso.reservado) == (api.PorQuantidade(saldo=3, seguranca=0), 0)
     _negada(cena.liberar(pedido, MotivoDaLiberacao.CANCELAMENTO), M.ENCERRADA)
+
+
+@pytest.mark.parametrize("com_cobranca", [True, False], ids=["paga", "sem-cobranca"])
+def test_pedido_consumido_nao_reserva_nem_baixa_de_novo(
+    engine_app: Engine, com_cobranca: bool
+) -> None:
+    cena = nova_cena(engine_app)
+    cena.quantidade("P", 5)
+    pedido = cena.reservado(um("P", 2))
+    if com_cobranca:
+        cena.cobrar(pedido)
+        cena.encerrar(pedido, DesfechoDaCobranca.PAGA)
+    cena.consumir(pedido)
+    _negada(cena.reservar(pedido, um("P", 2)), M.ENCERRADA)
+    _negada(cena.reservar(pedido, um("P", 1), revisao=2), M.ENCERRADA)
+    _negada(cena.cobrar(pedido, "cobranca-2"), M.ENCERRADA)
+    outra = cena.consumir(pedido)
+    assert isinstance(outra, api.ReservaAplicada) and outra.repetida
+    recurso = cena.recurso("P")
+    assert (recurso.controle, recurso.reservado) == (api.PorQuantidade(saldo=3, seguranca=0), 0)
+
+
+def test_reservar_que_esperou_o_consumo_e_recusado(engine_app: Engine) -> None:
+    cena = nova_cena(engine_app)
+    cena.quantidade("P", 5)
+    pedido = cena.reservado(um())
+    primeira, segunda = _em_seguida(
+        cena,
+        lambda tx: api.consumir(tx, pedido, 1, agora=AGORA),
+        lambda tx: api.reservar(tx, cena.loja, pedido, 1, um(), expira_em=PRAZO, agora=AGORA),
+    )
+    assert isinstance(primeira, api.ReservaAplicada)
+    _negada(segunda, M.ENCERRADA)
+
+
+def test_o_banco_recusa_segunda_reserva_de_pedido_consumido(engine_app: Engine) -> None:
+    cena = nova_cena(engine_app)
+    cena.quantidade("P", 5)
+    pedido = cena.reservado(um())
+    cena.consumir(pedido)
+    for estado in ("ativa", "consumida"):
+        with pytest.raises(IntegrityError), transacao(engine_app, A) as tx:
+            tx.execute(
+                text(
+                    "INSERT INTO core.recursos_reserva (tenant_id, id, pedido_id, revisao, "
+                    "loja_id, criada_em, expira_em, estado, encerrada_em) "
+                    "SELECT tenant_id, :id, pedido_id, revisao, loja_id, criada_em, expira_em, "
+                    "CAST(:e AS text), CASE WHEN :e = 'consumida' THEN criada_em END "
+                    "FROM core.recursos_reserva WHERE pedido_id = :p"
+                ),
+                {"id": uuid.uuid4(), "e": estado, "p": pedido.id},
+            )
+
+
+@pytest.mark.parametrize("controle", [api.PorDisponibilidade(esgotado=False), api.SemControle()])
+def test_consumir_avanca_a_versao_em_todo_modo(engine_app: Engine, controle: api.Controle) -> None:
+    cena = nova_cena(engine_app)
+    antes = cena.controlar("P", controle).versao
+    cena.consumir(cena.reservado(um()))
+    depois = cena.recurso("P")
+    assert (depois.versao, depois.controle) == (antes + 1, controle)
 
 
 # --- Modos de controle e escolha do local --------------------------------------------------------
