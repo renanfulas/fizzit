@@ -224,6 +224,25 @@ def test_segredo_invalido_e_recusado_sem_eco(campos: dict[str, str]) -> None:
     assert "segredo" not in str(erro.value)
 
 
+@pytest.mark.parametrize(
+    "dados",
+    [
+        {"credencial": {"private_key": "segredo"}},
+        {"credencial": ["segredo"]},
+        {"credencial": b"segredo"},
+        {"chave_privada": b"segredo"},
+        ["segredo"],
+        b"segredo",
+    ],
+)
+def test_segredo_fora_de_um_texto_nao_volta_no_erro(dados: object) -> None:
+    with pytest.raises(ValidationError) as erro:
+        SegredosDoGoogleSheets.model_validate(dados)
+    assert "segredo" not in str(erro.value)
+    assert "segredo" not in repr(erro.value.errors())
+    assert "segredo" not in erro.value.json()
+
+
 # O envio de verdade, contra um servidor em 127.0.0.1.
 
 
