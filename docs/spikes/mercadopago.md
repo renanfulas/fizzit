@@ -1,12 +1,13 @@
 # Spike X2.1 · Mercado Pago (Pix)
 
-Leitura da documentação pública em 2026-12-24, sem chamar a API e sem credencial. **A X2.1 parou
-antes do código:** dois pontos impedem cumprir `contracts/pagamento.py` v1 e pedem mudança de
-contrato. "Confirmado" quer dizer escrito na documentação, não ensaiado em sandbox.
+Leitura da documentação pública em 2026-12-24, sem chamar a API e sem credencial. "Confirmado" quer
+dizer escrito na documentação, não ensaiado em sandbox. O levantamento parou a X2.1 em dois pontos; o
+contrato foi ajustado (ADR-123) e o conector está em
+[`connectors/mercadopago/`](../../connectors/mercadopago/README.md).
 
-## O que impede o conector
+## O que impedia o conector (resolvido no contrato)
 
-| # | O contrato v1 exige | A documentação diz | Efeito |
+| # | O contrato v1 exigia | A documentação diz | Efeito |
 | --- | --- | --- | --- |
 | 1 | `PedidoDeCobranca` sem dado do pagador | `payer.email` é obrigatório para Pix, na [Payments API][criar] e na [Orders API][order] | O conector não tem como montar a cobrança. E-mail inventado ou da loja no lugar do pagador não tem apoio na documentação |
 | 2 | `ler(cabecalhos, corpo)` autentica o aviso, e corpo alterado levanta `AvisoNaoAutenticado` (caso "aviso só aponta a cobrança") | A [assinatura][webhook] cobre `data.id` **da query da URL**, `x-request-id` e `ts`; o corpo fica fora | A porta não recebe a query, e corpo adulterado com cabeçalhos válidos não é detectável. O caso não passa sem fingir uma garantia que o provedor não dá |
@@ -15,7 +16,7 @@ O [guia do Pix][pix] também manda enviar tipo e número do documento, mas a ref
 `payer.identification` como obrigatório e os exemplos do guia variam. Se o e-mail basta: não
 confirmado.
 
-## Pontos do contrato que se degradam, sem impedir
+## Pontos que degradavam (resolvidos no contrato)
 
 | # | Ponto | Documentação | Consequência |
 | --- | --- | --- | --- |
@@ -39,24 +40,24 @@ confirmado.
 | Acumulado estornado | **Confirmado** | `transaction_amount_refunded` no pagamento |
 | Valor pago diferente do cobrado | **Não confirmado** | Existem `total_paid_amount` e `overpaid_amount`, sem explicação para Pix |
 | Recusa sem efeito | **Não confirmado** | O 400 é descrito como erro nos dados e o 500 como falha interna. Não diz que 4xx prova que nada foi criado |
+| Chave original | **Confirmado** | `metadata` é um objeto livre enviado ao criar e devolvido em [obter][obter] e [buscar][buscar]. Guarda a `chave` inteira; `external_reference` leva a derivada de 46 caracteres. Limite de tamanho do campo: não achamos |
+| Código Pix na leitura | **Confirmado em parte** | A referência de [obter][obter] não mostra `point_of_interaction`. No [SDK oficial][sdk], a leitura devolve o mesmo tipo da criação, com o campo opcional. Se não vier, a leitura falha com `sem_codigo_pix`: depois de um timeout, uma pessoa resolve |
+| Formato do erro | **Confirmado em parte** | A referência lista os códigos; que eles vêm em `cause` só aparece no SDK oficial |
 | Aviso | **Confirmado** | HMAC-SHA256 em `x-signature` (`ts`, `v1`); reenvio a cada 15 minutos sem resposta em 22 s. Pagamento de teste não gera aviso ([webhooks][webhook]) |
 
 A Orders API não resolve o bloqueio 1. A [busca de orders][ordens] por `external_reference` existe, em
 janelas de até 30 dias.
 
-## Pedido à equipe de contratos
+## O que mudou no contrato
 
-1. **Pagador.** Levar o e-mail em `PedidoDeCobranca`, classificado como dado pessoal e fora do `repr`.
-   Exemplo mínimo: `PedidoDeCobranca(..., pagador=Pagador(email="cliente@example.com"))`. Quem orienta
-   o projeto decide de onde ele vem: pedir ao cliente final muda a conversa e a base legal (LGPD).
-2. **Aviso.** `ler` recebe também a query da URL, e o caso passa a adulterar o que o provedor assina.
-   Exemplo mínimo: `ler(cabecalhos, corpo, consulta={"data.id": "123"})`. O id devolvido deve ser o
-   da query, que é o assinado, nunca o do corpo.
-3. **Capacidade.** Separar "localiza cobrança por chave" de "localiza estorno por chave".
-4. **Chave.** Limitar a chave da cobrança a 64 caracteres de `[A-Za-z0-9_-]`, ou aceitar a recusa.
+`PedidoDeCobranca.pagador` leva o e-mail, `ler` recebe a query da URL, as capacidades de localizar
+cobrança e estorno são separadas e a referência no provedor pode ser derivada da chave.
 
-Os itens 1 e 2 bloqueiam; 3 e 4 convêm entrar na mesma mudança. Antes de ligar, conferir em sandbox
-tudo o que está "não confirmado" ou "em parte".
+## Antes de ligar
+
+1. Decidir de onde vem o e-mail do cliente final: muda a conversa e a base legal (LGPD).
+2. Conferir em sandbox tudo o que está "não confirmado" ou "em parte". Primeiro o código Pix na leitura
+   e o estado do Pix vencido: sem eles, timeout e vencimento viram alerta para uma pessoa.
 
 [criar]: https://www.mercadopago.com.br/developers/pt/reference/online-payments/checkout-api-payments/create-payment/post
 [order]: https://www.mercadopago.com.br/developers/pt/reference/online-payments/checkout-api/create-order/post
@@ -68,3 +69,4 @@ tudo o que está "não confirmado" ou "em parte".
 [cancelar]: https://www.mercadopago.com.br/developers/pt/reference/online-payments/checkout-api-payments/create-cancellation/put
 [estornar]: https://www.mercadopago.com.br/developers/pt/reference/online-payments/checkout-api-payments/create-refund/post
 [estornos]: https://www.mercadopago.com.br/developers/pt/reference/online-payments/checkout-api-payments/get-refunds/get
+[sdk]: https://github.com/mercadopago/sdk-nodejs/blob/master/src/clients/payment/commonTypes.ts

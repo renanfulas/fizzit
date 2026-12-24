@@ -324,8 +324,8 @@ Contratos publicados para a F2 e a F3, sem consumidor ligado:
   (libera C2.3, C2.4, C2.6, C2.7, X2.3 e X2.4 para construção).
 - C2.2 · pagamento: `contracts/pagamento.py` e `contracts/provedor.py`, com `casos_de_contrato()` em
   `contracts/fakes/pagamento.py` (libera C2.5 e X2.1 para construção).
-- X2.1 · Mercado Pago: parada antes do código. O Pix exige o e-mail do pagador e a assinatura do aviso
-  não cobre o corpo; o contrato v1 não atende nenhum dos dois. Evidência e pedido de contrato em
+- X2.1 · Mercado Pago: conector em `connectors/mercadopago/`, só contra provedor simulado e sem
+  ligação no `bootstrap/`. O que falta conferir em sandbox está em
   [`../spikes/mercadopago.md`](../spikes/mercadopago.md).
 
 ### Fases seguintes
