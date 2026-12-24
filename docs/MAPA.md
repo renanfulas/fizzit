@@ -38,7 +38,10 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   reconciliação de envio por leitura.
 - Contratos da F1: catálogo, com fonte, publicação e consulta em portas separadas (C1.1, ADR-120).
   Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Nenhuma
-  implementação ainda (C1.5, C1.6, C1.7, X1.1 e X1.2).
+  implementação no core ainda (C1.5, C1.6 e C1.7), nem no pack (X1.2).
+- Conector de planilha ([`connectors/google_sheets/`](../connectors/google_sheets/README.md), X1.1): lê o
+  catálogo de uma loja e entrega a carga inteira ou a recusa inteira. Testado só com respostas
+  sintéticas; não está ligado no `bootstrap/` nem leu planilha de verdade.
 - Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
@@ -130,7 +133,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 27 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 22 | `AGENTS.md` |
+| `connectors/` | codex | 29 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |
 | `learning/` | codex | 0 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
@@ -138,7 +141,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 ## Conectores e packs
 
 <!-- gerado:inicio plugins -->
-- Conectores: `chatwoot`
+- Conectores: `chatwoot`, `google_sheets`
 - Packs: nenhum ainda
 <!-- gerado:fim plugins -->
 
