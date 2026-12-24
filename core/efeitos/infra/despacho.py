@@ -28,7 +28,8 @@ Garantias:
     a chamada termina, a leitura volta a valer; se ela não termina, a operação escala no prazo de
     reconciliação, com alerta;
   - vagas: teto global (`VAGAS_NO_PROVEDOR`) e teto por conta (`VAGAS_POR_CONTA`); a vaga só volta
-    quando a chamada termina, inclusive a abandonada. Sem vaga nada é chamado: `NAO_TENTADO` com
+    quando a chamada termina, inclusive a abandonada. Envio sem vaga por `prazo_sem_vaga` seguido
+    escala com alerta (#158). Sem vaga nada é chamado: `NAO_TENTADO` com
     o alerta `pool_esgotado`, e a operação tenta de novo depois da espera sem ler antes.
 - Alerta e span sem carga, id externo nem mensagem de erro do provedor (ADR-85). Nada aqui loga.
 - Alerta durável (issue #63): `admitir` e `concluir` gravam o alerta em `core.efeitos_alerta` na
@@ -486,7 +487,7 @@ class Despachante:
                 "proxima_em = :carencia, carencia_ate = CASE WHEN vencidas.tentativa_modo = "
                 "'enviar' THEN :carencia ELSE o.carencia_ate END, "
                 "tentativa_id = NULL, tentativa_modo = NULL, "
-                "em_voo_ate = NULL, atualizada_em = now() "
+                "em_voo_ate = NULL, sem_vaga_desde = NULL, atualizada_em = now() "
                 "FROM vencidas WHERE o.id = vencidas.id "
                 "RETURNING o.id, o.acao, o.classe, vencidas.tentativa_modo AS modo"
             ),
@@ -824,7 +825,7 @@ class Despachante:
         linha = tx.execute(
             text(
                 "SELECT id, origem, acao, classe, tentativa_modo, prazo_de_reconciliacao, recusas, "
-                f"primeira_recusa_em, carencia_ate, motivo FROM {TABELA} "
+                f"primeira_recusa_em, sem_vaga_desde, carencia_ate, motivo FROM {TABELA} "
                 "WHERE id = :i AND tentativa_id = :t FOR UPDATE"
             ),
             {"i": tentativa.operacao_id, "t": tentativa.tentativa_id},
@@ -840,19 +841,30 @@ class Despachante:
             # recomeça) e é seguro repetir. Prazo da tentativa vencido: na próxima volta. Pool sem
             # vaga: depois da espera, para não girar em falso nem gravar alerta a cada volta.
             sem_vaga = desfecho.pool_esgotado is True
-            estado = (
-                EstadoDaOperacao.PENDENTE
-                if tentativa.modo is ModoDaTentativa.ENVIAR
-                else EstadoDaOperacao.DESCONHECIDA
-            )
-            self._gravar(
-                tx,
-                linha,
-                estado,
-                proxima_em=espera if sem_vaga else agora,
-                prazo=linha.prazo_de_reconciliacao,
-                motivo=_motivo_da_restauracao(linha),
-            )
+            enviar = tentativa.modo is ModoDaTentativa.ENVIAR
+            estado = EstadoDaOperacao.PENDENTE if enviar else EstadoDaOperacao.DESCONHECIDA
+            # Só o envio conta: nele nada saiu. A leitura já tem o prazo de reconciliação, e a
+            # operação dela pode ter saído, então nunca escala como "sem vaga".
+            desde = (linha.sem_vaga_desde or (agora if sem_vaga else None)) if enviar else None
+            if sem_vaga and desde is not None and self._cansou_de_esperar_vaga(desde, agora):
+                self._gravar(
+                    tx,
+                    linha,
+                    EstadoDaOperacao.ESCALADA,
+                    motivo=MotivoDoAlerta.SEM_VAGA_ESGOTADA.value,
+                    prazo=agora,
+                )
+                alertas.append(self._alerta(MotivoDoAlerta.SEM_VAGA_ESGOTADA, conta, linha))
+            else:
+                self._gravar(
+                    tx,
+                    linha,
+                    estado,
+                    proxima_em=espera if sem_vaga else agora,
+                    prazo=linha.prazo_de_reconciliacao,
+                    motivo=_motivo_da_restauracao(linha),
+                    sem_vaga_desde=desde,
+                )
             if sem_vaga:
                 # Da conta (não da operação): a janela de silêncio impede uma linha por volta.
                 alertas.append(self._alerta_da_conta(MotivoDoAlerta.POOL_ESGOTADO, conta))
@@ -1063,6 +1075,10 @@ class Despachante:
         )
         alertas.append(self._alerta(MotivoDoAlerta.RESTAURACAO_NAO_EFETIVADA, conta, linha))
 
+    def _cansou_de_esperar_vaga(self, desde: datetime, agora: datetime) -> bool:
+        prazo = self._limites.prazo_sem_vaga or self._limites.prazo_de_reconciliacao
+        return agora - desde >= prazo
+
     def _tentar_de_novo(
         self,
         tx: Connection,
@@ -1106,7 +1122,9 @@ class Despachante:
         proxima_em: datetime | None = None,
         prazo: datetime | None = None,
         carencia_ate: datetime | None = None,
+        sem_vaga_desde: datetime | None = None,
     ) -> None:
+        # Sem `sem_vaga_desde`, o relógio da falta de vaga recomeça (#158).
         tx.execute(
             text(
                 f"UPDATE {TABELA} SET estado = :e, id_externo = coalesce(:x, id_externo), "
@@ -1114,6 +1132,7 @@ class Despachante:
                 "tentativa_id = NULL, tentativa_modo = NULL, em_voo_ate = NULL, "
                 "carencia_ate = CASE WHEN :e = 'desconhecida' "
                 "THEN coalesce(CAST(:car AS timestamptz), carencia_ate) END, "
+                "sem_vaga_desde = CAST(:s AS timestamptz), "
                 "atualizada_em = now() WHERE id = :i"
             ),
             {
@@ -1123,6 +1142,7 @@ class Despachante:
                 "p": proxima_em,
                 "prazo": prazo,
                 "car": carencia_ate,
+                "s": sem_vaga_desde,
                 "i": linha.id,
             },
         )

@@ -94,6 +94,9 @@ class MotivoDoAlerta(StrEnum):
     RESULTADO_DESCONHECIDO = "resultado_desconhecido"
     PRAZO_DE_RECONCILIACAO = "prazo_de_reconciliacao"
     RECUSAS_ESGOTADAS = "recusas_esgotadas"
+    # O envio passou `prazo_sem_vaga` sem conseguir vaga no pool (#158): escala, e a fila do
+    # destinatário segue. Da operação, além do `pool_esgotado` da conta.
+    SEM_VAGA_ESGOTADA = "sem_vaga_esgotada"
     CHAVE_INDISPONIVEL = "chave_indisponivel"  # da conta, sem operação
     CONFERENTE_INDISPONIVEL = "conferente_indisponivel"
     # O transporte devolveu id com WAMID real (issue #67, ADR-98) ou com forma de telefone
@@ -399,6 +402,9 @@ class LimitesDoDespacho:
     # `prazo_de_recusas` desde a primeira (padrão: `prazo_de_reconciliacao`).
     maximo_de_recusas: int = 10
     prazo_de_recusas: timedelta | None = None
+    # Envio sem vaga no pool desde a primeira vez escala depois disto (padrão: `prazo_de_recusas`).
+    # Conta à parte das recusas: pool cheio não soma no `maximo_de_recusas`.
+    prazo_sem_vaga: timedelta | None = None
     # Carência depois de vencer um envio em voo (padrão: `espera`): a primeira leitura só vem
     # depois dela, e `NAO_EFETIVADO` lido antes dela vale como indeterminado.
     carencia: timedelta | None = None
@@ -421,6 +427,8 @@ class LimitesDoDespacho:
             raise ValueError("silencio_da_conta precisa ser intervalo positivo ou None")
         if self.prazo_de_recusas is None:
             object.__setattr__(self, "prazo_de_recusas", self.prazo_de_reconciliacao)
+        if self.prazo_sem_vaga is None:
+            object.__setattr__(self, "prazo_sem_vaga", self.prazo_de_recusas)
         if self.carencia is None:
             object.__setattr__(self, "carencia", self.espera)
         for nome in (
@@ -428,6 +436,7 @@ class LimitesDoDespacho:
             "espera",
             "prazo_de_reconciliacao",
             "prazo_de_recusas",
+            "prazo_sem_vaga",
             "carencia",
             "tempo_limite",
         ):
