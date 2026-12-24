@@ -36,6 +36,8 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   (ADR-108, PR #139), domínio base (C0.10), privacidade com índice cego
   e redação de cartão por bandeira (C0.16, C0.17), rotas (C0.18), interpretador de eventos e
   reconciliação de envio por leitura.
+- Contratos da F1: catálogo, com fonte, publicação e consulta em portas separadas (C1.1, ADR-120).
+  Nenhuma implementação ainda (C1.5 e X1.1).
 - Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
@@ -119,7 +121,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 48 | `AGENTS.md` |
+| `contracts/` | claude | 53 | `AGENTS.md` |
 | `core/` | claude | 158 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 27 | — |
@@ -142,6 +144,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 
 <!-- gerado:inicio contratos -->
 - `contracts/canal.py`
+- `contracts/catalogo.py`
 - `contracts/classificacao.py`
 - `contracts/conta.py`
 - `contracts/dinheiro.py`
@@ -192,7 +195,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 119 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-119.
+- Total: 120 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-120.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 
