@@ -202,7 +202,11 @@ class Ensaio(Cenario):
         super().__post_init__()  # as chaves das contas e o ponto de partida da varredura
         self.a: Caixa = Caixa(CONTA_A, "aaaa", 3001)
         self.b: Caixa = Caixa(CONTA_B, "bbbb", 3002)
-        self.marcas = MarcasEmMemoria()  # fora do banco: sobrevive à queda do processo
+        # Fora do banco: sobrevive à queda do processo. Já criado, como numa instalação em uso,
+        # para as etapas de `NaEtapa` não contarem a leitura da marca da primeira volta.
+        self.marcas = MarcasEmMemoria()
+        for conta in (CONTA_A, CONTA_B):
+            self.marcas.avancar(conta, 0)
         self.reiniciar()
 
     def reiniciar(self, *, sem: str | None = None) -> None:
@@ -304,10 +308,10 @@ class NaEtapa:
         self.vistas = 0
 
     @contextmanager
-    def __call__(self, engine: Engine, conta: str) -> Iterator[Connection]:
+    def __call__(self, engine: Engine, conta: str, **opcoes: Any) -> Iterator[Connection]:
         self.vistas += 1
         agora = self.vistas == self._etapa
-        with transacao(engine, conta) as tx:
+        with transacao(engine, conta, **opcoes) as tx:
             yield tx
             if agora and self._antes:
                 self._acao()

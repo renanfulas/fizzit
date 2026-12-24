@@ -482,8 +482,7 @@ class Tentativa:
 
 
 SEM_REGISTRO_DA_MARCA = -1
-"""`marca_externa` de quem não tem (ou não leu) o registro de fora: com envio já feito no banco,
-nada sai."""
+"""`marca_externa` de quem não tem o registro de fora: com envio já feito no banco, nada sai."""
 
 REGISTRO_DA_MARCA_ILEGIVEL = -2
 """`marca_externa` de quem não conseguiu ler nem criar o registro: nada sai, qualquer que seja o
