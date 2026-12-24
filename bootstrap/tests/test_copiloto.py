@@ -27,7 +27,7 @@ from contracts.fakes.provedor_de_modelo import (
     ProvedorFalso,
 )
 from contracts.pack import EntradaDoPack, ManifestoDoPack, Sugestao
-from contracts.proposta import IntencaoProposta, ItemProposto, Proposta
+from contracts.proposta import IntencaoProposta, ItemProposto, MotivoDePessoa, Proposta
 from contracts.provedor_de_modelo import CodigoDaFalhaDoModelo, PedidoAoModelo, RespostaDoModelo
 from core.agente.api import MotivoSemSugestao, Saida
 from core.autorizacao import api as autorizacao
@@ -450,6 +450,35 @@ def test_turno_que_nao_pode_ir_ao_modelo_vai_a_uma_pessoa(
     assert isinstance(saida, Parada) and saida.motivo is motivo
     assert provedor.pedidos == [] and cenario.alertas() == alertas
     assert linhas(cenario.admin, "kernel_") == []
+
+
+def test_erro_na_preparacao_fecha_o_turno_com_alerta_e_nao_repete(
+    cenario: Cenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Configuração ilegível depois de um deploy, por exemplo."""
+
+    def ilegivel(*_: Any) -> None:
+        raise ValueError("configuração ilegível")
+
+    monkeypatch.setattr(configuracao, "obter", ilegivel)
+    turnos = cenario.turnos(ProvedorFalso())
+    saida = turnos.atender(A)
+    assert isinstance(saida, Parada) and saida.motivo is MotivoDaParada.PREPARO_FALHOU
+    assert cenario.alertas() == ["copiloto_parado"]
+    assert turnos.atender(A) is None
+
+
+def test_pedido_de_pessoa_nao_grava_id_sem_conferir(cenario: Cenario) -> None:
+    item = ItemProposto(candidatos=("de-outra-loja",))
+    proposta = Proposta(
+        intencoes=(IntencaoProposta(nome=INTENCAO_DE_ITEM, itens=(item,)),),
+        pessoa=MotivoDePessoa.PEDIU_PESSOA,
+    )
+    saida = cenario.turnos(ProvedorFalso(proposta)).atender(A)
+    assert isinstance(saida, Aplicada) and saida.saida is Saida.PESSOA
+    gravada = cenario.decisao(saida.turno_id)
+    assert gravada is not None and gravada.conteudo.proposta is not None
+    assert gravada.conteudo.proposta.ids_de_itens == ()
 
 
 def test_com_um_humano_no_controle_o_bot_nao_sugere_nem_alerta(cenario: Cenario) -> None:

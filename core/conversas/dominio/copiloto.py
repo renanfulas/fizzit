@@ -44,6 +44,7 @@ class MotivoDaParada(StrEnum):
     VERSAO_DIVERGENTE = "versao_divergente"  # pack ou tools do deploy não são os publicados
     CARTAO = "cartao"  # número de cartão, inteiro ou dividido em mensagens
     SEM_TEXTO = "sem_texto"  # mídia, mensagem vazia ou longa demais
+    PREPARO_FALHOU = "preparo_falhou"  # configuração ilegível ou defeito antes do modelo
 
 
 class MotivoDaRecusa(StrEnum):

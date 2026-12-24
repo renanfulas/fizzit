@@ -50,6 +50,7 @@ _DO_OPERADOR = frozenset(
         MotivoDaParada.SEM_AUTORIZACAO,
         MotivoDaParada.SEM_CONFIGURACAO,
         MotivoDaParada.VERSAO_DIVERGENTE,
+        MotivoDaParada.PREPARO_FALHOU,
     }
 )
 
@@ -108,7 +109,19 @@ class Copiloto:
     ) -> Preparo | Parada:
         """O que o agente precisa, na transação da reivindicação. Se o modelo não pode ser
         chamado, conclui o turno aqui mesmo e devolve `Parada`. `alvo` é `None` se o canal não tem
-        copiloto."""
+        copiloto.
+
+        Erro aqui não pode subir: desfaria a contagem da tentativa junto com a reivindicação, e a
+        mesma conversa voltaria para sempre, sem alerta e na frente das outras."""
+        try:
+            with ponto_de_salvamento(tx):
+                return self._preparar(tx, reivindicacao, alvo)
+        except Exception:  # noqa: BLE001 - o turno fecha com alerta, seja qual for o defeito
+            return self._parar(tx, reivindicacao, MotivoDaParada.PREPARO_FALHOU)
+
+    def _preparar(
+        self, tx: Connection, reivindicacao: Reivindicacao, alvo: AlvoDoCopiloto | None
+    ) -> Preparo | Parada:
         controle = envio.estado_do_controle(tx, reivindicacao.conversa_id)
         if controle.controle is not envio.Controle.BOT:
             return self._parar(tx, reivindicacao, MotivoDaParada.HUMANO_NO_CONTROLE)

@@ -243,14 +243,16 @@ class Agente:
     def _responder(
         self, escopo: EscopoDoCatalogo, andamento: _Andamento, proposta: Proposta
     ) -> ResultadoDoAgente:
-        andamento.proposta = proposta
+        # Só o que foi conferido no escopo vai para o registro de decisão.
         if proposta.pessoa is not None:  # prevalece, mesmo com as consultas fora do ar
+            andamento.proposta = Proposta(pessoa=proposta.pessoa)
             return _com_resposta(andamento, Encaminhamento(motivo=proposta.pessoa))
         try:
             conferir_proposta(proposta, self._pack.manifesto)
         except PropostaForaDoManifesto:
             raise andamento.parar(MotivoSemSugestao.PROPOSTA_INVALIDA) from None
         itens, informacoes = self._consultar(escopo, andamento, proposta)
+        andamento.proposta = proposta
         entrada = EntradaDoPack(proposta=proposta, itens=itens, informacoes=informacoes)
         return _com_resposta(andamento, self._avaliar(andamento, entrada), itens, informacoes)
 

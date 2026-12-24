@@ -42,7 +42,8 @@ transação. O pipeline está em `bootstrap/atendimento/copiloto.py`.
 - **`preparar(tx, reivindicacao, alvo)`** confere controle, crachá do bot, configuração publicada,
   pack e tools, e monta as falas. Se o modelo não pode ser chamado, conclui o turno e devolve
   `Parada`. Só o controle humano para sem alerta. Cartão, mesmo dividido em mensagens, e mídia vão a
-  uma pessoa.
+  uma pessoa. Erro na própria preparação também fecha o turno, com `copiloto_parado`: se subisse,
+  desfaria a contagem da tentativa e a conversa voltaria para sempre.
 - **`aplicar(tx, preparo, resultado)`** confere de novo reivindicação, controle, crachá, versão da
   configuração, e relê os itens e as informações usados na resposta. Se algo mudou, devolve
   `Recusada`, nada fica gravado e a conversa é solta na hora: o próximo turno recomeça com o dado
@@ -50,7 +51,7 @@ transação. O pipeline está em `bootstrap/atendimento/copiloto.py`.
 - **O que grava:** o turno, o registro de decisão do kernel e, sem sugestão, um alerta durável:
   `copiloto_pessoa`, `copiloto_sem_modelo` ou `copiloto_parado` (só o operador resolve).
 - **Id que a loja não tem:** a proposta não é gravada, nem no registro de decisão. O turno fecha e
-  vai a uma pessoa.
+  vai a uma pessoa. Id não conferido nunca é gravado: proposta que pede uma pessoa guarda só o motivo.
 - **Contexto:** só as mensagens do turno. O que veio antes na conversa ainda não vai ao modelo.
 - Nada é enviado: quem publica a sugestão registra a saída na transação do `aplicar` (C1.9).
 
