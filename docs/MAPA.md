@@ -39,6 +39,8 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 - Contratos da F1: catálogo, com fonte, publicação e consulta em portas separadas (C1.1, ADR-120).
   O core publica, volta e consulta por versão, em [`core/catalogo`](../core/catalogo/README.md)
   (C1.5); faltam a planilha (X1.1) e o adaptador no `bootstrap/` que abre a transação.
+  Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Nenhuma
+  implementação ainda (C1.6, C1.7 e X1.2).
 - Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
@@ -122,7 +124,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 53 | `AGENTS.md` |
+| `contracts/` | claude | 67 | `AGENTS.md` |
 | `core/` | claude | 164 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 27 | — |
@@ -149,11 +151,17 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `contracts/classificacao.py`
 - `contracts/conta.py`
 - `contracts/dinheiro.py`
+- `contracts/esquema_json.py`
+- `contracts/ferramentas.py`
+- `contracts/informacoes.py`
 - `contracts/interpretacao.py`
 - `contracts/leitura.py`
 - `contracts/midia.py`
 - `contracts/modelo.py`
+- `contracts/pack.py`
 - `contracts/privacidade.py`
+- `contracts/proposta.py`
+- `contracts/provedor_de_modelo.py`
 - `contracts/reconciliacao.py`
 - `contracts/rotas.py`
 - `contracts/status_de_entrega.py`
@@ -197,7 +205,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 120 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-120.
+- Total: 121 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-121.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

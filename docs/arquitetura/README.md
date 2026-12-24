@@ -379,7 +379,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | --- | --- | --- |
 | Fazer spike de um provedor | `docs/spikes/<assunto>.md`, com sim, não ou não verificado e evidência anonimizada; código do spike fora do repositório | ADR-01, ADR-70 |
 | Integrar um canal novo | `connectors/<canal>/`, pelo `ChannelTransport` | ADR-07, `connectors/AGENTS.md` |
-| Atender um segmento novo | `packs/<nome>/`, declarando capacidades | ADR-03, ADR-17, `packs/AGENTS.md` |
+| Atender um segmento novo | `packs/<nome>/`, declarando capacidades | ADR-03, ADR-17, ADR-121, `packs/AGENTS.md` |
 | Mudar uma regra de venda | `core/kernel/` (`dominio/`), com teste e caso de eval | ADR-54, ADR-67, ADR-69 |
 | Chamar um provedor com efeito | Operação em `core/efeitos/` e chamada no conector; um só `Despachante` por processo | ADR-50, ADR-68 |
 | Mexer em estoque, agenda ou reserva | `core/recursos/` | ADR-20, ADR-51 |
@@ -393,7 +393,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | Criar tabela | `migrations/core/`, prefixo do módulo dono, RLS forçada, classe de dado | ADR-37, ADR-42, ADR-49, ADR-78 |
 | Agendar tarefa recorrente | Agendador no `bootstrap/`, chamando a `api` do módulo dono | ADR-78 |
 | Escrever texto com preço, horário ou política | Montado pelo servidor a partir do banco, nunca pelo modelo | ADR-24, ADR-69 |
-| Criar uma tool do agente | `core/agente/`, por Protocol de consulta de `contracts/` injetado pelo `bootstrap/`; escopo do servidor, transação curta somente leitura, tipos, limite e eval | ADR-86, ADR-88, ADR-89 |
+| Criar uma tool do agente | `core/agente/`, por Protocol de consulta de `contracts/` injetado pelo `bootstrap/`; escopo do servidor, transação curta somente leitura, tipos, limite e eval | ADR-86, ADR-88, ADR-89, ADR-121 |
 | Instrumentar código | `core/observabilidade/` no core; API do OpenTelemetry nos conectores | ADR-06, ADR-85 |
 | Ler rota de canal ou dado do plano de controle | Contrato de rotas em `contracts/`, implementado em `controle/` | ADR-52, ADR-81 |
 | Escrever teste que precisa de banco | Marcador `banco`, contra Postgres real no CI | ADR-83 |
@@ -425,13 +425,15 @@ C0.9 seguem as condições da ADR-96, incluindo reconciliação após timeout e 
 produção. Um bloqueio residual sobre esses cartões aqui é inconsistência documental e precisa ser
 corrigido antes de a situação ser considerada liberada.
 
+O catálogo de tools do agente foi decidido pela ADR-121: `buscar_itens` e `listar_informacoes`, em
+`contracts/ferramentas.py`.
+
 | Ponto | Situação | Bloqueia |
 | --- | --- | --- |
 | Licença | ADR-30 proposta | Tornar o repositório público |
 | Hospedagem do Langfuse | Adiada e desligada (ADR-94); decidir com custo, região e retenção antes de enviar conteúdo (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
 | Cassete HTTP | ADR-112 aceita: remover; teste de conector usa resposta sintética escrita à mão | X0.8; não corrigir mais casos dele |
 | Cadastro lido como cartão | A ADR-114 resolve o cadastro com pontuação. Só com dígitos, na mesma mensagem, ainda sai redigido em 5% a 8% das vezes; decidir se a F1 pede um dado por mensagem | Coleta de cadastro por texto livre (F1) |
-| Catálogo de tools do agente | Regras fixadas na ADR-86; quais tools existem e o formato de cada uma ficam para a F1a | Agente do copiloto (F1a) |
 
 ## 8. Como manter este guia
 
