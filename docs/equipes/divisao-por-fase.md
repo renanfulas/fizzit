@@ -242,9 +242,10 @@ Tudo abaixo está integrado na `main` e registrado em [`estado-tarefas.yaml`](es
   ADR-87 cumprida), C0.2, C0.10, C0.13, C0.16, C0.17 (PRs #27 e #31), C0.18, C0.4a a C0.4d
   (C0.4d: PRs #62, #66 e #72) e C0.6 (PRs #71, #76, #77, #80, #84, #87 e #93; ADR-100 aceita nos
   PRs #85 e #86). C0.14 dispensada pela ADR-96.
-- **Ressalvas que seguem abertas** sem reabrir as tarefas: #13 (observabilidade),
-  #38 (cifra por conta) e o risco de cartão colado a
-  CVV/validade, fora do aceite da C0.16. A #20 era do saneador, removido na C0.22 (ADR-112).
+- **Ressalvas que seguem abertas** sem reabrir as tarefas: a rotação das chaves da cifra por conta
+  (sem data; `core/base/README.md`) e o risco de cartão colado a CVV/validade, fora do aceite da
+  C0.16. As issues #13 (observabilidade) e #38 (cifra por conta) foram fechadas. A #20 era do
+  saneador, removido na C0.22 (ADR-112).
 - **R3 (fecha as ondas 1 e 2) concluída em 2026-12-15:** os dois P1 do scanner foram corrigidos
   no PR #105 (#74), a Codex revalidou a X0.3b em `main@422c648` (PR #100, #25 fechada) e o
   integrador registrou o marco em `estado-tarefas.yaml`. A X0.4 fica liberada; a X0.6 ainda espera
@@ -273,7 +274,7 @@ Tudo abaixo está integrado na `main` e registrado em [`estado-tarefas.yaml`](es
   a X0.4 segue liberada e a implementação parcial está na branch local da issue #141. O fake comum
   ainda não propaga `Envio.conversa`; a equipe Claude acompanha isso na #144. A outbox tem teste
   PostgreSQL de serialização por destinatário (ADR-79). A prova em sandbox do marcador depende da
-  P0.2. A R5 e a validação N4 continuam na issue #143.
+  P0.2. A R5 e a N4 (issue #143) estão resolvidas na ADR-117.
   O `bootstrap/` (C0.9) fornecerá a conversa do turno ao envio e à consulta.
 - **Pendências de contrato e produto:** finalidade `ID_EVENTO` em `contracts.privacidade`, downloader de
   mídia, aguardando humano (ADR-66) e o aval de quem orienta para 100 ms e 256 KiB do contrato do

@@ -35,10 +35,9 @@ Regras do v1:
 - **Ids opacos.** ``conversa`` e ``midias`` são ids do provedor (a conversa e o anexo no Chatwoot,
   ADR-96), nunca telefone, ``wa_id``, e-mail nem URL. No Chatwoot, ``conversa`` é o id da
   conversa, **nunca** ``contact_inbox.source_id``, que numa inbox do WhatsApp é o ``wa_id`` do
-  cliente (e passa pela barreira de forma de telefone se vier com prefixo ou sufixo). O core
-  guarda os dois em claro para agrupar o turno e capturar a mídia depois do commit. O modelo
-  recusa a forma de telefone na conversa e ``://`` na mídia, mas a garantia é do conector, não
-  da barreira.
+  cliente. O core guarda os dois em claro para agrupar o turno e capturar a mídia depois do
+  commit. O modelo recusa telefone (com ou sem separador), ``@`` e ``wamid.`` na conversa
+  (``IdDaConversa``, ADR-117) e ``://`` na mídia, mas a garantia é do conector, não da barreira.
 - **Campos estruturados intactos.** ``conversa``, ``remetente``, ``id_mensagem``, ``midias`` e
   ``contato`` saem exatamente como o provedor os deu: nunca passam por ``redigir_cartoes``
   (ADR-95; redigir o remetente perderia o cliente sem alerta). ``texto`` sai como o cliente
@@ -211,8 +210,8 @@ class MensagemRecebida(ModeloImutavel):
     """Mensagem do cliente lida do corpo autenticado pelo conector. Versão: v1.
 
     - ``conversa``: id da conversa no provedor (a conversa do Chatwoot, ADR-96). O core o guarda
-      em claro para agrupar o turno: nunca telefone, ``wa_id``, e-mail nem URL. Forma de telefone
-      (``+`` opcional e 10 a 15 dígitos) é recusada.
+      em claro para agrupar o turno: nunca telefone, ``wa_id``, e-mail nem URL. Telefone, ``@`` e
+      ``wamid.`` são recusados (``IdDaConversa``, ADR-117).
     - ``remetente``: id do contato no canal (``wa_id``, telefone). Dado pessoal; o core só o
       guarda cifrado.
     - ``id_mensagem``: id da mensagem no canal de origem (WAMID, que embute o telefone, ADR-98).

@@ -10,6 +10,9 @@ transação (ADR-82) e o único que importa core e conectores juntos.
 | `restauracao.py` | Passos da restauração depois de um restore do banco |
 | `atendimento/` | Conversa do Chatwoot ligada à entrada e à outbox, com resposta fixa (C0.9) |
 
+`fizzit demo` usa o banco de `--url` ou de `FIZZIT_DATABASE_URL` e a conta `empresa-demo` (ou
+`--conta`). Repetir não duplica nada. Não cria conversas.
+
 ## Atendimento (C0.9; ADR-96, ADR-110)
 
 ```text
@@ -28,6 +31,12 @@ Envio aceito não encerra o assunto: o WhatsApp pode recusar a mensagem depois. 
 resposta é relido por até dez minutos, e a recusa vira alerta, sem reenvio (ADR-116;
 `core/efeitos/README.md`).
 
+O processo mantém **um só `Despachante`**, para todas as contas: é nele que vivem as vagas e o
+registro das chamadas abandonadas, e recriá-lo perde a proteção contra reenvio. Há um worker de
+envio por conta, que envia em série, longe do teto `VAGAS_POR_CONTA` (valor ainda sem carga medida,
+ADR-70); a releitura do status usa as mesmas vagas, uma chamada por vez. A proteção vale dentro de um processo: o tempo-limite de rede do provedor precisa ser menor
+que o `em_voo` da outbox.
+
 ### Atendente humano (C0.24; ADR-115)
 
 - **Assume ao escrever.** A primeira mensagem dele na conversa, pelo Chatwoot ou pelo celular, cala o
@@ -37,9 +46,14 @@ resposta é relido por até dez minutos, e a recusa vira alerta, sem reenvio (AD
   lá, a conversa que um atendente assumiu não volta sozinha ao bot, e nenhum cliente real é ligado.
 - **Cliente esperando.** Com o bot calado, quem espera mais de 5 minutos gera `entrada/espera_vencida`,
   inclusive quem perguntou antes de o Chatwoot registrar uma resposta do celular que não viu a
-  pergunta.
+  pergunta. Sai mesmo que o bot já a tivesse respondido: a resposta dele não prova que a viu (#220).
 - **Limite.** Resolver não gera aviso: a resposta do bot que sai antes da leitura seguinte ainda pode
   chegar à conversa recém-resolvida.
+
+Antes de ligar um cliente real, confira que este servidor e o do Chatwoot acertam a hora por NTP. A
+janela de resposta compara os dois relógios: com o do Chatwoot adiantado, a resposta à mensagem
+recém-chegada pode ser recusada como fora da janela. A entrada gera `entrada/relogio_adiantado`
+quando uma mensagem de cliente chega com hora mais de 5 s à frente.
 
 Antes de ligar um canal que já tinha conversas, resolva as antigas no Chatwoot: a que tem mensagem de
 atendente fica com ele, mesmo que seja de antes da ligação. A que tem mais de 200 registros sem
@@ -83,6 +97,7 @@ sobe.
 | Credencial recusada ou Chatwoot fora por mais de 5 min | `entrada/varredura_parada` |
 | Cliente esperando há mais de 5 min | `entrada/espera_vencida` |
 | Conversa que não se deixa ler, ou longa demais para saber quem a atende | `entrada/leitura_falhou` |
+| Relógio do Chatwoot adiantado em relação a este servidor | `entrada/relogio_adiantado` |
 | Mensagem sem turno há mais de 5 min | `conversas/sem_resposta` |
 | Envio com resultado desconhecido | `efeitos/resultado_desconhecido` e, no prazo, `efeitos/prazo_de_reconciliacao` |
 | Conversa de outro contato ou de outra caixa | `efeitos/conversa_de_outro_contato` |
@@ -100,6 +115,8 @@ esperando. Quem opera precisa vigiar o processo e o banco por fora.
   WhatsApp (P0.2), **antes do primeiro cliente real**.
 - Cofre de chaves de produção: hoje é um arquivo local, e o processo só sobe com
   `APP_ENV=development`.
+- Calibrar `VAGAS_POR_CONTA` com carga medida (ADR-70): o valor de hoje é um padrão, e a medição
+  pedida no #159 não foi feita.
 - Retenção de envelopes e de eventos da entrada (#70, A8) e exclusão e exportação de conta (#88,
   I3), antes do primeiro cliente real.
 - Cota de avisos entre processos, cota de turnos por conta e teto de memória das leituras: a cota de

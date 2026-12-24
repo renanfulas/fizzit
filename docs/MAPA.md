@@ -55,6 +55,9 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 outbox, com aviso, varredura, turno, envio e alertas, e responde um texto fixo montado pelo
 servidor, ou o aviso de cartão (ADR-103). Roda só em ambiente de desenvolvimento ([`../bootstrap/README.md`](../bootstrap/README.md)).
 
+**Dados fictícios (C0.12):** `fizzit demo` cria uma conta de demonstração com empresas, marcas, lojas
+e contatos inventados, sem conversas ([`../bootstrap/README.md`](../bootstrap/README.md)).
+
 **Atendente humano (C0.24, ADR-115):** quem responde pelo Chatwoot assume a conversa, e o bot se cala
 nela até uma pessoa encerrar o atendimento.
 
@@ -78,7 +81,7 @@ a C0.15 esperam a sandbox (P0.2); a C0.15 também espera a aprovação de Tech P
 da loja piloto entra por coexistência (ADR-107). As decisões da D3 estão nas ADR-101 a ADR-106.
 A C0.7b, a C0.11 e a C0.12 estão concluídas. A X0.4 entrou pelo PR #146, usando o contrato da ADR-108
 (a reconciliação lê pela conversa do envio), e o marcador saiu do `source_id`, que impedia a entrega (#194);
-a prova com WhatsApp de teste de que a resposta chega e o marcador fica depende da P0.2, e a decisão R5 segue na #143. O Chatwoot não publica atraso máximo; v4.17.1 agenda um job e o atraso de anexos de 2 s
+a prova com WhatsApp de teste de que a resposta chega e o marcador fica depende da P0.2. O id da conversa recusa forma de dado pessoal (ADR-117). O Chatwoot não publica atraso máximo; v4.17.1 agenda um job e o atraso de anexos de 2 s
 não é um limite superior. A C0.8 está parcial:
 código, testes e runbook do restore entregues, e RPO, RTO e ensaio de PITR esperam a instância gerenciada
 da ADR-101.
@@ -181,7 +184,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 116 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-116.
+- Total: 117 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-117.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 
@@ -192,7 +195,7 @@ Desde a R2 (ADR-87 cumprida), todas as verificações abaixo rodam sempre: a lis
 
 | Verificação | Onde | Estado |
 | --- | --- | --- |
-| Lint e tipos | `ruff` e `mypy` | Ativa |
+| Lint, formatação e tipos | `ruff check`, `ruff format --check` e `mypy` | Ativa |
 | Nenhum dado sensível ou nome real | `tests/test_sem_dados_sensiveis.py` | Ativa |
 | Artefatos locais, arquivos forçados no Git e marcadores de merge | `tests/test_repository_hygiene.py` | Ativa |
 | Donos de pasta | `scripts/check_ownership.py` e `tests/test_ownership.py` | Ativa |

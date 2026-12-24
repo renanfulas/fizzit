@@ -19,6 +19,7 @@ from bootstrap.atendimento.preparo import preparar_core, recusar_papel_sem_rls
 from bootstrap.tests.apoio import CONTA_A, CONTA_B, Cenario, Fabrica
 from core.base.api import transacao
 from core.conversas.api import AVISO_DE_CARTAO
+from core.efeitos import api as efeitos
 from core.envio.api import assumir, devolver_ao_bot
 
 pytestmark = pytest.mark.banco
@@ -388,3 +389,26 @@ def test_aviso_de_cartao_refeito_porque_a_conversa_mudou_sai_uma_vez(cenario: Fa
         c.volta(CONTA_A)
 
     assert [p["content"] for p in c.a.enviadas] == [AVISO_DE_CARTAO]
+
+
+def test_um_so_despachante_para_todas_as_contas_e_voltas(
+    cenario: Fabrica, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recriar o despachante apaga o registro de envios abandonados e as vagas (#159)."""
+    criados: list[object] = []
+
+    class Contado(efeitos.Despachante):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            criados.append(self)
+
+    monkeypatch.setattr(efeitos, "Despachante", Contado)
+    c = cenario()
+    c.a.cliente_escreve()
+    c.b.cliente_escreve()
+    for _ in range(3):
+        c.volta()
+
+    assert len(criados) == 1
+    assert len(c.a.enviadas) == 1
+    assert len(c.b.enviadas) == 1

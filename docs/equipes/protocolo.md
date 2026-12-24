@@ -46,7 +46,7 @@ dependente só espera esse PR; o resto segue.
   mudança entra sem branch e PR, nem mesmo de docs.
 - PRs pequenos, um cenário por PR. O CI roda `scripts/check_ownership.py`, que falha se o PR
   tocar pasta da outra equipe.
-- Antes de abrir o PR: testes da pasta, `ruff`, `mypy`, lint de importação, `scripts/check_docs.py`
+- Antes de abrir o PR: testes da pasta, `ruff` (check e format), `mypy`, lint de importação, `scripts/check_docs.py`
   com os docs atualizados (seção "Documentação viva" do `AGENTS.md`) e o bloco de passagem na descrição.
 
 ## 4. Revisão cruzada

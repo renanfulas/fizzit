@@ -279,6 +279,7 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Webhook do Chatwoot perdido | A varredura lê a conversa; passado o prazo sem resposta, alerta | ADR-110 |
 | Varredura parada (credencial recusada, Chatwoot fora) | Marca não avança; alerta fora do WhatsApp; retoma de onde parou | ADR-84, ADR-110 |
 | Cliente ou humano escreve antes de a resposta sair | Conferência recusa sem enviar; o core relê e decide de novo, até o limite; depois, alerta | ADR-110 |
+| Relógio do Chatwoot adiantado | A resposta pode ser recusada como fora da janela; alerta `relogio_adiantado` | ADR-110 |
 | Queda entre gravar e chamar o provedor | A outbox retoma a operação com a mesma chave | ADR-50 |
 | Timeout depois de chamar o provedor | Resultado desconhecido; consulta antes de repetir; alerta se não der | ADR-50 |
 | Canal recusa depois do recibo (Chatwoot `failed`) | O core relê o status de cada envio; falha ou leitura que não fecha no prazo alerta, sem reenvio. | ADR-116 |
@@ -379,7 +380,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | Integrar um canal novo | `connectors/<canal>/`, pelo `ChannelTransport` | ADR-07, `connectors/AGENTS.md` |
 | Atender um segmento novo | `packs/<nome>/`, declarando capacidades | ADR-03, ADR-17, `packs/AGENTS.md` |
 | Mudar uma regra de venda | `core/kernel/` (`dominio/`), com teste e caso de eval | ADR-54, ADR-67, ADR-69 |
-| Chamar um provedor com efeito | Operação em `core/efeitos/` e chamada no conector | ADR-50, ADR-68 |
+| Chamar um provedor com efeito | Operação em `core/efeitos/` e chamada no conector; um só `Despachante` por processo | ADR-50, ADR-68 |
 | Mexer em estoque, agenda ou reserva | `core/recursos/` | ADR-20, ADR-51 |
 | Mexer em cobrança ou estorno | `core/pagamentos/` | ADR-25, ADR-51, ADR-63 |
 | Mandar mensagem à equipe da loja | `core/envio/`, por template e com dado mínimo; comando tem referência assinada e autorização atual, e aviso não libera preparo sozinho | ADR-62, ADR-72, ADR-73, ADR-74, ADR-90, ADR-91, ADR-92 |

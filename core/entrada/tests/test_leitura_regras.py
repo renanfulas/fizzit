@@ -17,12 +17,14 @@ from core.entrada.api import LeituraDoCanal, LimitesDaLeitura, PlanoDeLeitura, V
 from core.entrada.dominio.leitura import (
     Alvo,
     Desfecho,
+    LeituraDaConversa,
     LeituraFeita,
     alcancou,
     corpo_canonico,
     do_cliente,
     espera_que_conta,
     namespace_da_leitura,
+    nao_vista_desde,
 )
 from core.entrada.tests.apoio_ingress import CANAL_A, CANAL_B, INICIO, Relogio
 from core.entrada.tests.apoio_leitura import (
@@ -102,6 +104,28 @@ def test_resposta_atrasada_do_celular_nao_responde_ao_que_o_humano_nao_viu() -> 
     ]
     saida = do_cliente(lidas, INICIO)
     assert [(m.lida.id, m.respondida) for m in saida] == [("m-1", False), ("m-3", False)]
+
+
+def _nao_vista(*mensagens: Any) -> datetime | None:
+    leitura = LeituraDaConversa(Provedor(Relogio()).ref(), Desfecho.LIDA, mensagens)
+    return nao_vista_desde(leitura, do_cliente(mensagens, INICIO))
+
+
+def test_pergunta_que_o_celular_atrasado_nao_viu_fica_nao_vista() -> None:
+    pergunta = mensagem("m-1", INICIO + MINUTO)
+    assert _nao_vista(mensagem("m-2", INICIO, HUMANO), pergunta) == pergunta.escrita_em
+
+
+def test_resposta_do_bot_nao_prova_que_a_pergunta_foi_vista() -> None:
+    pergunta = mensagem("m-1", INICIO + MINUTO)
+    assert (
+        _nao_vista(
+            mensagem("m-3", INICIO, HUMANO),  # escrita antes da pergunta, registrada por último
+            mensagem("m-2", INICIO + 2 * MINUTO, BOT),
+            pergunta,
+        )
+        == pergunta.escrita_em
+    )
 
 
 def test_leitura_volta_ate_a_ultima_tratada_e_nao_ate_uma_hora() -> None:

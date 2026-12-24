@@ -25,6 +25,7 @@ from sqlalchemy import Engine, text
 
 from contracts.leitura import FalhaDeLeitura
 from core.entrada.api import (
+    MODULO_DO_ALERTA,
     ContaDaTransacaoDivergente,
     RefConversa,
     VersoesDoIndice,
@@ -255,6 +256,53 @@ def test_hora_do_provedor_no_futuro_nao_faz_a_varredura_pular(cena: Cena) -> Non
     cena.provedor.definir("conversa-0002", INICIO + timedelta(days=30), None)
     cena.varrer()
     assert marca(cena.admin) <= cena.relogio()
+
+
+@pytest.mark.parametrize("por_aviso", [False, True])
+def test_provedor_com_relogio_adiantado_alerta_uma_vez(cena: Cena, por_aviso: bool) -> None:
+    ler = cena.avisar if por_aviso else cena.varrer
+    cena.provedor.escrever("m-1", ha=-MINUTO)
+    ler()
+    cena.provedor.escrever("m-2", ha=-MINUTO)
+    ler()
+    assert cena.alertas() == ["relogio_adiantado"]
+
+
+def _entregar_alertas(cena: Cena) -> None:
+    from core.base.api import transacao
+    from core.efeitos.api import EntregaDeAlertas, confirmar_alertas, reservar_alertas
+
+    with transacao(cena.engine, A) as tx:
+        reservados = reservar_alertas(
+            tx, modulo=MODULO_DO_ALERTA, agora=cena.relogio(), reserva=MINUTO, limite=100
+        )
+        confirmar_alertas(
+            tx,
+            EntregaDeAlertas(entregues=tuple(a.id for a in reservados)),
+            modulo=MODULO_DO_ALERTA,
+            agora=cena.relogio(),
+            espera=MINUTO,
+        )
+
+
+def test_relogio_adiantado_ja_entregue_so_repete_depois_do_silencio(cena: Cena) -> None:
+    def ler_adiantada(id_mensagem: str) -> int:
+        cena.provedor.escrever(id_mensagem, ha=-MINUTO)
+        cena.varrer()
+        return cena.alertas().count("relogio_adiantado")
+
+    assert ler_adiantada("m-1") == 1
+    _entregar_alertas(cena)
+    cena.relogio.avancar(30 * MINUTO)
+    assert ler_adiantada("m-2") == 0
+    cena.relogio.avancar(31 * MINUTO)
+    assert ler_adiantada("m-3") == 1
+
+
+def test_diferenca_de_segundos_dentro_da_margem_nao_alerta(cena: Cena) -> None:
+    cena.provedor.escrever("m-1", ha=timedelta(seconds=-4))
+    cena.varrer()
+    assert cena.alertas() == []
 
 
 # -- falha não vira silêncio ------------------------------------------------------------------

@@ -20,12 +20,13 @@ Contrato esperado de `core.base.api` (camada 12; sem banco, sem log, sem instrum
   no cofre levanta `ChaveDaContaAusente`; mestra errada ou embrulho de outra conta levantam
   `CifraIlegivel`.
 - `ChaveDaConta`: objeto opaco com `conta: str`; `repr` e `str` nunca mostram o material da chave.
-- `cifrar(chave: ChaveDaConta, dado: bytes) -> bytes`: cifra autenticada (AEAD) com nonce
-  aleatório; o mesmo dado cifrado duas vezes dá resultados diferentes; a conta da chave entra
-  como dado associado. A coluna que guarda o resultado é `bytea`.
-- `decifrar(chave: ChaveDaConta, cifrado: bytes) -> bytes`: devolve o dado só com a chave da conta
-  que cifrou. Chave de outra conta, cifrado alterado, truncado ou vazio levantam `CifraIlegivel`;
-  nunca devolve texto. A mensagem da exceção não traz dado, chave nem cifrado.
+- `cifrar(chave: ChaveDaConta, dado: bytes, *, associado: bytes) -> bytes`: cifra autenticada
+  (AEAD) com nonce aleatório; o mesmo dado cifrado duas vezes dá resultados diferentes; a conta
+  da chave entra como dado associado. A coluna que guarda o resultado é `bytea`.
+- `decifrar(chave: ChaveDaConta, cifrado: bytes, *, associado: bytes) -> bytes`: devolve o dado só
+  com a chave da conta que cifrou. Chave de outra conta, cifrado alterado, truncado ou vazio
+  levantam `CifraIlegivel`; nunca devolve texto. A mensagem da exceção não traz dado, chave nem
+  cifrado.
 - `chave_do_indice(chave: ChaveDaConta, *, versao: int = 1) -> bytes`: chave do índice cego da
   conta, derivada da chave da conta (HKDF), com 32 bytes ou mais; é a que se passa a
   `contracts.privacidade.indice_cego` (ADR-95). Contas diferentes têm chaves de índice diferentes.
@@ -89,22 +90,22 @@ def test_dado_cifrado_com_a_chave_de_uma_conta_nao_abre_com_a_de_outra() -> None
     assert (chave_a.conta, chave_b.conta) == (A, B)
 
     dado = _dado_pessoal()
-    cifrado_a = cifrar(chave_a, dado)
-    assert decifrar(chave_a, cifrado_a) == dado
+    cifrado_a = cifrar(chave_a, dado, associado=b"")
+    assert decifrar(chave_a, cifrado_a, associado=b"") == dado
     assert dado not in cifrado_a and dado.hex().encode() not in cifrado_a
-    assert cifrar(chave_a, dado) != cifrado_a, "cifra determinística vaza igualdade"
+    assert cifrar(chave_a, dado, associado=b"") != cifrado_a, "cifra determinística vaza igualdade"
 
     with pytest.raises(CifraIlegivel) as erro:
-        decifrar(chave_b, cifrado_a)
+        decifrar(chave_b, cifrado_a, associado=b"")
     assert dado.decode() not in str(erro.value)
     with pytest.raises(CifraIlegivel):
-        decifrar(chave_a, cifrar(chave_b, dado))
+        decifrar(chave_a, cifrar(chave_b, dado, associado=b""), associado=b"")
 
     # Cifrado alterado, truncado ou vazio não abre nem com a chave certa.
     alterado = bytes([cifrado_a[0] ^ 1]) + cifrado_a[1:]
     for estragado in (alterado, cifrado_a[:-1], b""):
         with pytest.raises(CifraIlegivel):
-            decifrar(chave_a, estragado)
+            decifrar(chave_a, estragado, associado=b"")
 
     # O embrulho da chave é ligado à conta: copiado para outra conta no cofre, não abre.
     cofre.gravar(B, cofre.guardadas[A])
@@ -137,7 +138,7 @@ def test_sem_chave_da_conta_o_dado_fica_ilegivel() -> None:
     cofre, mestra = _Cofre(), os.urandom(32)
     criar_chave_da_conta(cofre, mestra, A)
     dado = _dado_pessoal()
-    cifrado = cifrar(chave_da_conta(cofre, mestra, A), dado)
+    cifrado = cifrar(chave_da_conta(cofre, mestra, A), dado, associado=b"")
     embrulhada = cofre.guardadas[A]
 
     # Criar de novo não sobrescreve a chave em uso.
@@ -160,4 +161,4 @@ def test_sem_chave_da_conta_o_dado_fica_ilegivel() -> None:
     criar_chave_da_conta(cofre, mestra, A)
     assert cofre.guardadas[A] != embrulhada
     with pytest.raises(CifraIlegivel):
-        decifrar(chave_da_conta(cofre, mestra, A), cifrado)
+        decifrar(chave_da_conta(cofre, mestra, A), cifrado, associado=b"")

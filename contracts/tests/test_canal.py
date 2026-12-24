@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import random
+import re
+import uuid
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -36,6 +40,7 @@ from contracts.midia import MidiaRef, TipoDeMidia
 
 AGORA = datetime.fromisoformat(exemplos.INSTANTE_DO_ENVIO)
 CONTEUDO: TypeAdapter[Conteudo] = TypeAdapter(Conteudo)
+TELEFONE_FICTICIO = "+15555550142"  # NANP 555-0100 a 555-0199, faixa reservada para ficção
 
 
 def whatsapp() -> CapacidadesDoCanal:
@@ -294,16 +299,150 @@ def test_conversa_do_envio_e_interna_e_nao_identifica_o_contato() -> None:
     )
 
 
-@pytest.mark.parametrize("valor", ["0000000000", "+000000000000000", "00000000000"])
-def test_id_da_conversa_com_forma_de_telefone_e_recusado(valor: str) -> None:
+@pytest.mark.parametrize(
+    "valor",
+    [
+        "0000000000",
+        "+000000000000000",
+        "0000000000000000",
+        "+1-555-555-0142",
+        "+1.555.555.0142",
+        "(555)555-0142",
+        "conversa-15555550142",
+        "15555550142/7",
+        "15555550142@example.com",
+        "cliente@example.com",
+        "@",
+        "wamid.ficticio-0001",
+        "WAMID.ficticio-0001",
+        "00000000-0000-0000-0000-000000000000",
+        "0" * 32,
+        "conversa-a0000000-0000-4000-8000-00000000000b",
+        "a0000000-0000-4000-8000-00000000000b-15555550142",
+    ],
+)
+def test_id_da_conversa_com_forma_de_dado_pessoal_e_recusado(valor: str) -> None:
+    """ADR-117: telefone (com ou sem separador), ``@`` e ``wamid.``; UUID só de dígitos também."""
     with pytest.raises(ValidationError) as erro:
         ConversaNoCanal.model_validate(exemplos.CONVERSA | {"id": valor})
     assert valor not in str(erro.value)
 
 
-@pytest.mark.parametrize("valor", ["4217", "000000000", "conversa-0001", "0000000000000000"])
+@pytest.mark.parametrize(
+    ("valor", "motivo"),
+    [
+        ("cliente@example.com", "tem arroba"),
+        ("wamid.ficticio-0001", "prefixo de id de mensagem (WAMID)"),
+        ("conversa-15555550142", "10 ou mais dígitos seguidos"),
+    ],
+)
+def test_erro_do_id_da_conversa_diz_a_regra_sem_repetir_o_valor(valor: str, motivo: str) -> None:
+    with pytest.raises(ValidationError) as erro:
+        ConversaNoCanal.model_validate(exemplos.CONVERSA | {"id": valor})
+    assert motivo in str(erro.value) and valor not in str(erro.value)
+
+
+@pytest.mark.parametrize(
+    "valor",
+    ["4217", "000000000", "conversa-0001", "conta/7/conversa/42", "x-wamid", "000000000/00"],
+)
 def test_id_da_conversa_opaco_aceito(valor: str) -> None:
     assert ConversaNoCanal.model_validate(exemplos.CONVERSA | {"id": valor}).id == valor
+
+
+def test_id_da_conversa_aceita_todo_uuid_com_letra() -> None:
+    """Sem a exceção, cerca de 8% dos UUIDs formariam 10 dígitos seguidos e seriam recusados."""
+    adaptador: TypeAdapter[str] = TypeAdapter(IdDaConversa)
+    sorteio = random.Random(117)
+    com_dez_digitos = 0
+    for _ in range(2_000):
+        valor = uuid.UUID(int=sorteio.getrandbits(128), version=4)
+        com_dez_digitos += re.search(r"[0-9]{10}", valor.hex) is not None
+        for forma in (str(valor), str(valor).upper(), valor.hex):
+            if re.search(r"[a-fA-F]", forma):
+                assert adaptador.validate_python(forma) == forma
+    assert com_dez_digitos > 50  # o sorteio exercita a exceção
+
+
+def _cru[M: BaseModel](modelo: type[M], **campos: Any) -> M:
+    """``model_construct`` do Pydantic, sem a validação de ``ModeloImutavel``."""
+    construir: Any = BaseModel.model_construct
+    instancia: M = construir.__func__(modelo, **campos)
+    return instancia
+
+
+def _adulterar(instancia: BaseModel, campo: str, valor: object) -> BaseModel:
+    object.__setattr__(instancia, campo, valor)
+    return instancia
+
+
+CANAL_VALIDO = CanalRef.model_validate(exemplos.CANAL)
+# O espaço está fora de ``IdExterno`` e de ``IdOpaco``.
+FORA_DO_CONTRATO = f"{TELEFONE_FICTICIO} Cliente Teste"
+
+
+def test_identidade_valida_copia_e_construcao() -> None:
+    """N4 da issue #143: ``IdentidadeNoCanal`` é ``ModeloImutavel``."""
+    identidade = IdentidadeNoCanal.model_validate(exemplos.CONTATO)
+    assert identidade.model_copy(update={"id_no_canal": "9002"}).id_no_canal == "9002"
+    with pytest.raises(ValidationError):
+        identidade.model_copy(update={"id_no_canal": FORA_DO_CONTRATO})
+    with pytest.raises(ValidationError):
+        IdentidadeNoCanal.model_construct(canal=CANAL_VALIDO, id_no_canal=FORA_DO_CONTRATO)
+
+
+@pytest.mark.parametrize(
+    ("campo", "aninhado"),
+    [
+        (
+            "destinatario",
+            lambda: _cru(IdentidadeNoCanal, canal=CANAL_VALIDO, id_no_canal=FORA_DO_CONTRATO),
+        ),
+        ("destinatario", lambda: _cru(IdentidadeNoCanal, canal=CANAL_VALIDO)),
+        (
+            "destinatario",
+            lambda: _adulterar(
+                IdentidadeNoCanal.model_validate(exemplos.CONTATO), "id_no_canal", FORA_DO_CONTRATO
+            ),
+        ),
+        (
+            "destinatario",
+            lambda: _adulterar(
+                IdentidadeNoCanal.model_validate(exemplos.CONTATO),
+                "canal",
+                _cru(CanalRef, tenant_id="empresa-aaaa", id=FORA_DO_CONTRATO),
+            ),
+        ),
+        ("conversa", lambda: _cru(ConversaNoCanal, canal=CANAL_VALIDO, id=TELEFONE_FICTICIO)),
+        (
+            "conversa",
+            lambda: _adulterar(
+                ConversaNoCanal.model_validate(exemplos.CONVERSA), "id", TELEFONE_FICTICIO
+            ),
+        ),
+    ],
+    ids=[
+        "identidade_crua",
+        "identidade_sem_campo",
+        "identidade_adulterada",
+        "canal_adulterado",
+        "conversa_crua",
+        "conversa_adulterada",
+    ],
+)
+def test_envio_recusa_aninhado_que_contornou_a_validacao(
+    campo: str, aninhado: Callable[[], BaseModel]
+) -> None:
+    """N4 da issue #143: a fronteira valida de novo a instância pronta, e o erro não a repete."""
+    # Sem conversa: com ela, a recusa viria da regra do mesmo canal, não da nova validação.
+    valido = Envio.model_validate(exemplos.ENVIO_TEXTO)
+    dados = {nome: getattr(valido, nome) for nome in Envio.model_fields}
+    with pytest.raises(ValidationError) as na_validacao:
+        Envio.model_validate(dados | {campo: aninhado()})
+    with pytest.raises(ValidationError) as na_copia:
+        valido.model_copy(update={campo: aninhado()})
+    for erro in (na_validacao.value, na_copia.value):
+        assert "5555550142" not in str(erro) + repr(erro)
 
 
 def test_id_da_conversa_e_o_mesmo_tipo_da_interpretacao() -> None:
@@ -320,9 +459,6 @@ def test_conversa_de_outro_canal_no_envio_e_recusada() -> None:
                 | {"canal": exemplos.CANAL | {"tenant_id": "empresa-bbbb"}}
             }
         )
-
-
-TELEFONE_FICTICIO = "+15555550142"  # NANP 555-0100 a 555-0199, faixa reservada para ficção
 
 
 @pytest.mark.parametrize(

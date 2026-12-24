@@ -169,36 +169,69 @@ class CanalRef(_Referencia):
     contém nome de provedor nem número.
     """
 
+    # A instância aninhada (na identidade, na conversa, na consulta) é validada de novo (ADR-117).
+    model_config = ConfigDict(revalidate_instances="always")
+
     tipo: Annotated[Literal["canal"], classe(ClasseDeDado.PUBLICA)] = "canal"
 
 
-class IdentidadeNoCanal(BaseModel):
+class IdentidadeNoCanal(ModeloImutavel):
     """Identidade de um contato dentro de um canal da conta (ADR-07). Versão: v1.
 
     ``id_no_canal`` é o identificador que o provedor usa (no WhatsApp pode ser o número), por isso
     é dado pessoal. A mesma pessoa em dois canais tem duas identidades; unir exige verificação
     fora deste contrato.
+
+    Imutável e sem extras (``ModeloImutavel``). O modelo que a recebe pronta (``Envio``) a valida de
+    novo: identidade adulterada por ``object.__setattr__`` ou pelo ``model_construct`` cru do
+    Pydantic levanta ``ValidationError`` ali, sem repetir o valor (ADR-117).
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+    model_config = ConfigDict(
+        frozen=True, extra="forbid", hide_input_in_errors=True, revalidate_instances="always"
+    )
 
     canal: Annotated[CanalRef, classe(ClasseDeDado.INTERNA)]
     id_no_canal: Annotated[IdExterno, classe(ClasseDeDado.PESSOAL)]
 
 
-# Barreira barata, igual à do core na C0.6: o id da conversa fica em claro, então não pode ter a
-# forma de um telefone (``+`` opcional e 10 a 15 dígitos). Ids numéricos curtos ou longos passam.
-_FORMA_DE_TELEFONE = re.compile(r"\+?[0-9]{10,15}")
+# O id da conversa fica em claro (classe ``interna``), então não pode carregar telefone, e-mail nem
+# WAMID (ADR-117). Telefone é procurado sem os separadores com que costuma ser escrito.
+_SEPARADORES_DE_TELEFONE = re.compile(r"[-+.()\s]")
+_DIGITOS_DE_TELEFONE = re.compile(r"[0-9]{10}")
+# UUID canônico ou os mesmos 32 hexadecimais sem hífen, com ao menos uma letra. Sem esta exceção,
+# cerca de 8% dos UUIDs sorteados formariam 10 dígitos seguidos e seriam recusados.
+_UUID = re.compile(
+    r"(?=.*[a-f])(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{32})", re.IGNORECASE
+)
 
 
-def _sem_forma_de_telefone(valor: str) -> str:
-    if _FORMA_DE_TELEFONE.fullmatch(valor):
-        raise ValueError("fora do formato")
+def _sem_dado_pessoal(valor: str) -> str:
+    # A mensagem diz qual regra recusou e nunca repete o valor.
+    if _UUID.fullmatch(valor):
+        return valor
+    if "@" in valor:
+        raise ValueError("fora do formato: tem arroba")
+    if valor.lower().startswith("wamid."):
+        raise ValueError("fora do formato: prefixo de id de mensagem (WAMID)")
+    if _DIGITOS_DE_TELEFONE.search(_SEPARADORES_DE_TELEFONE.sub("", valor)):
+        raise ValueError("fora do formato: 10 ou mais dígitos seguidos")
     return valor
 
 
-IdDaConversa = Annotated[IdExterno, AfterValidator(_sem_forma_de_telefone)]
-"""Id da conversa no provedor: ``IdExterno`` sem a forma de telefone. Versão: v1.
+IdDaConversa = Annotated[IdExterno, AfterValidator(_sem_dado_pessoal)]
+"""Id da conversa no provedor: ``IdExterno`` sem forma de dado pessoal (ADR-117). Versão: v1.
+
+Recusa:
+
+- ``@`` em qualquer posição (e-mail, id de contato do WhatsApp);
+- o prefixo ``wamid.``, em maiúsculas ou minúsculas (o WAMID embute o telefone, ADR-98);
+- 10 ou mais dígitos seguidos depois de tirar ``+ - . ( )`` e espaços, em qualquer parte do id.
+
+Aceita sempre o UUID inteiro, canônico (8-4-4-4-12) ou com 32 hexadecimais, desde que tenha ao menos
+uma letra. Id numérico de até 9 dígitos passa. Outro id com 10 dígitos seguidos é recusado mesmo que
+não seja telefone, inclusive o UUID com prefixo e, de vez em quando, o hexadecimal que não é UUID. O
+conector só tem o id do provedor: canal com id assim não se liga sem antes mudar esta regra.
 
 Definido aqui desde a ADR-108 e reexportado por ``contracts.interpretacao``, onde nasceu
 (``MensagemRecebida.conversa``); as duas importações dão o mesmo tipo.
@@ -216,15 +249,18 @@ class ConversaNoCanal(ModeloImutavel):
       da consulta (``Envio`` e ``ConsultaDeReconciliacao`` recusam conversa de outro canal).
     - ``id``: id opaco da conversa no provedor (no Chatwoot, o id da conversa na conta da
       instalação). **Nunca** telefone, ``wa_id``, e-mail, ``contact_inbox.source_id`` (no WhatsApp
-      é o ``wa_id``) nem id de mensagem (WAMID, ADR-98). Forma de telefone é recusada, mas a
-      garantia é de quem monta, não da barreira.
+      é o ``wa_id``) nem id de mensagem (WAMID, ADR-98). ``IdDaConversa`` recusa essas formas,
+      mas a garantia é de quem monta, não da barreira.
 
     Classe ``interna`` (ADR-37): não identifica pessoa sozinha. Pode ir a log e trace só como
     atributo estruturado, nunca em texto livre; prefira o id da operação ou da conversa do core.
-    Imutável, sem extras, comparável por valor; o ``ValidationError`` não repete o valor.
+    Imutável, sem extras, comparável por valor; o ``ValidationError`` não repete o valor. Quem a
+    recebe pronta (``Envio``, consultas de reconciliação e de status) a valida de novo (ADR-117).
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+    model_config = ConfigDict(
+        frozen=True, extra="forbid", hide_input_in_errors=True, revalidate_instances="always"
+    )
 
     canal: Annotated[CanalRef, classe(ClasseDeDado.INTERNA)]
     id: Annotated[IdDaConversa, classe(ClasseDeDado.INTERNA)]

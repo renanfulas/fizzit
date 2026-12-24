@@ -99,6 +99,7 @@ def entradas_de_outra_equipe(equipe: str, antes: str, depois: str) -> list[str]:
     Esse registro libera dependências entre equipes, então cada equipe só pode escrever e mudar
     as entradas que declaram a própria equipe (antes e depois da mudança).
     """
+
     def ler(texto: str) -> dict[str, dict[str, object]]:
         dados = yaml.safe_load(texto) if texto.strip() else {}
         tarefas = (dados or {}).get("tarefas", {})

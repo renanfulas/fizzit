@@ -67,7 +67,7 @@ def test_chave_da_conta_nao_aceita_atribuir_nem_apagar(atributo: str) -> None:
         delattr(chave_a, atributo)
     assert chave_a.conta == A
     texto = b"dado ficticio"
-    assert decifrar(chave_a, cifrar(chave_a, texto)) == texto
+    assert decifrar(chave_a, cifrar(chave_a, texto, associado=b""), associado=b"") == texto
 
 
 def test_reatribuir_conta_como_no_achado_e_recusado() -> None:
