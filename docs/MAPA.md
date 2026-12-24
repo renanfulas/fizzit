@@ -66,7 +66,8 @@ falha conhecida.
 **O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; o conector
 informar que a conversa foi resolvida (X0.9), sem o que ela não volta sozinha ao bot; e o status de
 entrega do WhatsApp chegando ao core (#204: o contrato está em `contracts/status_de_entrega.py`, ADR-116;
-faltam o conector e o consumo no core). Sem as duas últimas, nenhum cliente real é ligado. As ondas 1 e 2
+o Chatwoot já o lê; falta o consumo
+no core). Sem as duas últimas, nenhum cliente real é ligado. As ondas 1 e 2
 estão fechadas (R3 concluída em 2026-12-15, depois da correção do scanner no #74 e da revalidação
 Codex da X0.3b); o próximo passo é o status de entrega do WhatsApp (#204) e a X0.9.
 A entrada do Chatwoot é por aviso e leitura (ADR-110), na ordem de
@@ -115,7 +116,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 24 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 20 | `AGENTS.md` |
+| `connectors/` | codex | 22 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |
 | `learning/` | codex | 0 | `AGENTS.md` |
 <!-- gerado:fim modulos -->

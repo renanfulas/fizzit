@@ -18,6 +18,7 @@ from contracts.canal import (
     CODIGO_CONVERSA_DE_OUTRO_CONTATO,
     ChaveDeIdempotenciaReutilizada,
     ConteudoNaoSuportado,
+    DeliveryStatus,
     DescricaoDoCanal,
     Envio,
     ForaDaJanela,
@@ -359,7 +360,7 @@ def test_capacidades_nao_verificadas_ficam_sem_suporte() -> None:
     assert capacidades.max_opcoes_lista == 0
     assert capacidades.tipos_de_midia == frozenset()
     assert capacidades.templates is False
-    assert capacidades.status_informados == frozenset()
+    assert capacidades.status_informados == frozenset({DeliveryStatus.FALHOU})
 
 
 @pytest.mark.parametrize("declarada", [None, False, True])
