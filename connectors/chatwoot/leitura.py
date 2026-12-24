@@ -15,6 +15,7 @@ from contracts.interpretacao import MensagemInvalida, MensagemRecebida
 from contracts.leitura import (
     AutorDaMensagem,
     ConversaLida,
+    Encerramento,
     FalhaDeLeitura,
     LeitorDeConversas,
     MensagemLida,
@@ -24,6 +25,7 @@ from contracts.leitura import (
 
 from .client import ChatwootClient, ErroChatwoot, Prazo, id_legivel
 from .mensagens import (
+    PaginaLida,
     Registro,
     ilegivel,
     inexistente,
@@ -36,6 +38,9 @@ from .mensagens import (
 ALTERADAS_PRIMEIRO = "last_activity_at_desc"
 QUEM_ESPERA_PRIMEIRO = "waiting_since_asc"
 """Ordena por ``waiting_since`` crescente, com quem não espera (nulo) no fim."""
+
+_REGRA_DE_AUTOMACAO = ("Automation System", "Sistema de Automação")
+"""Nome que o Chatwoot escreve quando é uma regra que resolve (``automation.system_name``)."""
 
 _SO_O_OPERADOR = frozenset({401, 403})
 _MIDIAS = frozenset({"image", "audio", "video", "file"})
@@ -180,9 +185,41 @@ class LeitorChatwoot(LeitorDeConversas):
             return PaginaDeMensagens(
                 itens=tuple(_mensagem(conversa.id, registro) for registro in pagina.registros),
                 proxima=pagina.proxima,
+                encerramentos=self._encerramentos(pagina, prazo),
             )
 
         return sem_cadeia(consultar, definitivas=_SO_O_OPERADOR)
+
+    def _encerramentos(self, pagina: PaginaLida, prazo: Prazo) -> tuple[Encerramento, ...]:
+        """Os "resolvida" cujo texto traz o nome de uma pessoa da conta (ADR-115).
+
+        Sem prova não há encerramento: o bot segue calado, e o prazo de espera alerta. Por isso
+        a consulta de pessoas que falha não derruba a leitura das mensagens. As pessoas só são
+        pedidas quando a página tem um registro de resolução, dentro do mesmo prazo.
+        """
+        if not pagina.resolucoes or pagina.contato is None:
+            return ()
+        try:
+            perfil = self._client.obter_perfil(prazo=prazo.resta())
+            pessoas = self._client.listar_pessoas(prazo=prazo.resta())
+        except ErroChatwoot:
+            return ()
+        nosso_id, nosso_nome = id_legivel(perfil.get("id")), perfil.get("name")
+        if nosso_id is None or not isinstance(nosso_nome, str):
+            return ()  # sem saber quem é o Fizzit, não há como deixá-lo de fora
+        nomes = {
+            nome.strip()
+            for pessoa in pessoas
+            if isinstance(pessoa, dict)
+            and id_legivel(pessoa.get("id")) not in (None, nosso_id)
+            and isinstance(nome := pessoa.get("name"), str)
+        }
+        vedados = (pagina.contato, nosso_nome, *_REGRA_DE_AUTOMACAO)
+        return tuple(
+            Encerramento(id=str(registro.id), mais_novas=mais_novas)
+            for mais_novas, registro in pagina.resolucoes
+            if _nomeia(registro.dados.get("content"), nomes, vedados)
+        )
 
     def _conferir_caixa_da_conversa(self, conversa: str, prazo: Prazo) -> None:
         """Conversa sem mensagem não diz na página de que caixa é."""
@@ -192,6 +229,30 @@ class LeitorChatwoot(LeitorDeConversas):
             raise ilegivel()
         if caixa != self._inbox_id:
             raise inexistente()
+
+
+def _nomeia(texto: object, pessoas: set[str], vedados: tuple[str, ...]) -> bool:
+    """O texto traz o nome inteiro de uma das ``pessoas``, fora de um nome ``vedado``.
+
+    O Chatwoot não diz quem resolveu a não ser no texto, no idioma da conta; por isso se procura
+    o nome, e não a frase. ``vedados`` são o contato, cujo nome ele escreve quando é o cliente
+    quem resolve (``capitalize``, daí ignorar maiúsculas), o usuário do Fizzit e o nome que ele
+    dá às regras de automação.
+    """
+    if not isinstance(texto, str):
+        return False
+    cobertos = [
+        achado.span()
+        for vedado in vedados
+        if vedado.strip()
+        for achado in re.finditer(re.escape(vedado.strip()), texto, re.IGNORECASE)
+    ]
+    return any(
+        not any(inicio <= achado.start() and achado.end() <= fim for inicio, fim in cobertos)
+        for nome in pessoas
+        if len(nome) > 1  # uma letra só casaria com o artigo do próprio texto
+        for achado in re.finditer(rf"(?<!\w){re.escape(nome)}(?!\w)", texto)
+    )
 
 
 def _alteracao_decrescente(nova: ConversaLida, antiga: ConversaLida) -> bool:

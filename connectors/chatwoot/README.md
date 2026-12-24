@@ -17,6 +17,7 @@ O que está escrito aqui sobre o Chatwoot vem do código público da v4.17.1 e d
 1. **Usuário do token:** um agente só para o Fizzit, membro da caixa e **sem papel personalizado** (recurso da edição Enterprise). Com papel personalizado o Chatwoot esconde conversas da lista sem dar erro, e o conector não tem como perceber. Sem acesso à caixa, a leitura falha como definitiva. Evite administrador: funciona, mas pode mais do que o conector precisa, e para ele o Chatwoot devolve também a configuração do canal no provedor.
 2. **Webhook da conta:** só o evento `message_created`. Os outros são ignorados, e `message_updated` chegaria a cada mudança de status. O segredo aparece na tela do webhook; vai no cofre como `segredos_do_aviso`. Na troca, ponha o novo e o antigo até o Chatwoot usar o novo.
 3. **Canal:** caixa do WhatsApp (`Channel::Whatsapp`, ou Twilio com WhatsApp). Na caixa do tipo API, o Chatwoot não lê o texto como markdown, e as barras de proteção apareceriam para o cliente. Se a caixa é do Twilio, configure `limite_do_texto=1600`; o padrão, 4096, é o da API de nuvem do WhatsApp.
+4. **Nomes:** o bot só volta a uma conversa quando o registro de "resolvida" traz o nome inteiro de uma pessoa da conta. Cadastre cada uma com o nome que a identifica, diferente do nome do usuário do Fizzit.
 
 ## Aviso
 
@@ -57,6 +58,14 @@ Na dúvida é humano, e o bot não fala por cima. Consequências conhecidas:
 - mensagem do bot apagada no painel perde o marcador e passa a ser de humano;
 - na v4.17.1, anexo enviado por regra de automação não traz a regra e conta como de humano;
 - mensagem de campanha também conta como de humano: a API não mostra a campanha.
+
+### Encerramento (ADR-115)
+
+O registro é a atividade com `content_attributes.activity` igual a `conversation_status_changed` e `resolved` ([`ActivityMessageHandler`](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/models/concerns/activity_message_handler.rb), igual na v4.17.1). O Chatwoot grava o mesmo registro quando quem resolve é uma pessoa, o contato, uma regra ou o tempo; só o texto muda, no idioma da conta. Por isso ele só vira `Encerramento` quando o texto traz o nome inteiro de alguém de `GET /agents`, como palavra inteira, fora do nome do contato, do usuário do Fizzit (`GET /api/v1/profile`) e do nome que o Chatwoot dá às regras.
+
+- **Sem prova, o bot segue calado** e o alerta de espera avisa: resolução por tempo, por regra, pelo contato ou pelo usuário do Fizzit, nome não reconhecido (pessoa removida, por exemplo), lista de pessoas fora do ar e conversa sem o nome do contato.
+- As pessoas só são pedidas quando a página tem um registro de resolução, dentro do mesmo tempo-limite. A falha dessa consulta não derruba a leitura das mensagens.
+- **Limites conhecidos.** Quem tem o mesmo nome do contato, ou um nome contido no dele, não encerra aquela conversa. Idioma que cola a partícula ao nome, sem espaço (japonês, por exemplo), não é reconhecido. Pessoa da conta chamada como uma palavra do texto automático faria a resolução automática contar: não cadastre ninguém como "Conversa" ou "Conversation". Falta confirmar o registro na caixa de WhatsApp (P0.2).
 
 ### Conteúdo
 

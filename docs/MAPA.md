@@ -58,20 +58,20 @@ servidor, ou o aviso de cartão (ADR-103). Roda só em ambiente de desenvolvimen
 **Dados fictícios (C0.12):** `fizzit demo` cria uma conta de demonstração com empresas, marcas, lojas
 e contatos inventados, sem conversas ([`../bootstrap/README.md`](../bootstrap/README.md)).
 
-**Atendente humano (C0.24, ADR-115):** quem responde pelo Chatwoot assume a conversa, e o bot se cala
-nela até uma pessoa encerrar o atendimento.
+**Atendente humano (C0.24 e X0.9, ADR-115):** quem responde pelo Chatwoot assume a conversa, e o bot se
+cala nela até uma pessoa encerrar o atendimento. O conector informa o encerramento só quando o registro
+de "resolvida" traz o nome de uma pessoa da conta.
 
 **Evals de integridade (E3):** `evals/core/test_integridade_da_conversa.py` roda essa conversa contra
 Postgres, com o Chatwoot simulado, e a quebra em cada etapa: aviso repetido ou perdido, processos em
 paralelo, queda, atraso, humano, cliente, tempo esgotado e duas contas. Todos os casos passam, sem
 falha conhecida.
 
-**O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; o conector
-informar que a conversa foi resolvida (X0.9), sem o que ela não volta sozinha ao bot, e nenhum
+**O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; e nenhum
 cliente real é ligado. A recusa do WhatsApp depois do recibo já vira alerta: o core relê o status de
 cada resposta enviada (ADR-116, #204), com os dois limites que o ensaio com WhatsApp (P0.2) revê. As ondas 1 e 2
 estão fechadas (R3 concluída em 2026-12-15, depois da correção do scanner no #74 e da revalidação
-Codex da X0.3b); o próximo passo é a X0.9 e o ensaio com WhatsApp (P0.2).
+Codex da X0.3b); o próximo passo é o ensaio com WhatsApp (P0.2).
 A entrada do Chatwoot é por aviso e leitura (ADR-110), na ordem de
 [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
 O mesmo plano diz o que cada gate técnico (#46, #70 e #88) ainda bloqueia (detalhe na

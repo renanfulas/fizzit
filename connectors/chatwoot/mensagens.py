@@ -49,11 +49,18 @@ class Registro:
 
 @dataclass(frozen=True, slots=True)
 class PaginaLida:
-    """Mensagens da conversa, da mais nova para a mais antiga. ``vazia``: nada no Chatwoot."""
+    """Mensagens da conversa, da mais nova para a mais antiga. ``vazia``: nada no Chatwoot.
+
+    ``resolucoes``: os registros de "resolvida" desta página, cada um com quantos ``registros``
+    são mais novos que ele; só ``leitura.py`` os usa. ``contato``: nome do contato da conversa,
+    ``None`` se a resposta não o informa.
+    """
 
     registros: tuple[Registro, ...]
     proxima: str | None = field(repr=False)
     vazia: bool
+    resolucoes: tuple[tuple[int, Registro], ...] = field(default=(), repr=False)
+    contato: str | None = field(default=None, repr=False)
 
 
 def sem_cadeia[T](consultar: Callable[[], T], *, definitivas: frozenset[int]) -> T:
@@ -114,6 +121,30 @@ def autor_da_mensagem(dados: dict[str, Any], atributos: dict[str, Any]) -> Autor
     if dados.get("sender") is None and (tipo == AUTOMATICA or atributos.get("automation_rule_id")):
         return AutorDaMensagem.AUTOMATICA
     return AutorDaMensagem.HUMANO
+
+
+def _e_resolucao(dados: dict[str, Any]) -> bool:
+    """Registro de atividade de "resolvida". O Chatwoot o grava igual quando resolve uma pessoa,
+    o contato, uma regra ou o tempo: quem foi, só o texto diz."""
+    atributos = dados.get("content_attributes")
+    atividade = atributos.get("activity") if isinstance(atributos, dict) else None
+    return (
+        dados.get("message_type") == ATIVIDADE
+        and isinstance(atividade, dict)
+        and atividade.get("type") == "conversation_status_changed"
+        and atividade.get("status") == "resolved"
+    )
+
+
+def _nome_do_contato(corpo: dict[str, Any]) -> str | None:
+    meta = corpo.get("meta")
+    contato = meta.get("contact") if isinstance(meta, dict) else None
+    if not isinstance(contato, dict):
+        return None
+    nome = contato.get("name")
+    if nome is None:
+        return ""
+    return nome if isinstance(nome, str) else None
 
 
 def _escrita_em(registrada_em: datetime, atributos: dict[str, Any]) -> datetime:
@@ -191,8 +222,19 @@ def ler_pagina(
     if len(ids) == POR_PAGINA:
         novo_corte = ids[-SOBREPOSICAO]
         proxima = ".".join(map(str, [novo_corte, *(i for i in ids if i < novo_corte)]))
+    mensagens: list[Registro] = []
+    resolucoes: list[tuple[int, Registro]] = []
+    for lida in lidas:
+        if lida.id in repetidas:
+            continue
+        if lida.autor is not None:
+            mensagens.append(lida)
+        elif _e_resolucao(lida.dados):
+            resolucoes.append((len(mensagens), lida))
     return PaginaLida(
-        registros=tuple(m for m in lidas if m.autor is not None and m.id not in repetidas),
+        registros=tuple(mensagens),
         proxima=proxima,
         vazia=not payload,
+        resolucoes=tuple(resolucoes),
+        contato=_nome_do_contato(corpo),
     )
