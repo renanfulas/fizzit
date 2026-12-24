@@ -35,6 +35,6 @@ pare_se:
 guia:
 - Mudar uma regra de venda
 produz_decisoes: true
-decisoes_produzidas: []
+decisoes_produzidas: [ADR-122]
 requer_decisoes_de:
 - C1.2
