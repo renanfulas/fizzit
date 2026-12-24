@@ -37,8 +37,9 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   e redação de cartão por bandeira (C0.16, C0.17), rotas (C0.18), interpretador de eventos e
   reconciliação de envio por leitura.
 - Contratos da F1: catálogo, com fonte, publicação e consulta em portas separadas (C1.1, ADR-120).
-  Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Nenhuma
-  implementação ainda (C1.5, C1.6, C1.7, X1.1 e X1.2).
+  Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Fatos de
+  medição do copiloto, sem dado pessoal (C1.4, ADR-76). Nenhuma implementação ainda (C1.5, C1.6,
+  C1.7, X1.1, X1.2 e X1.4). A nota privada (C1.3) espera a decisão sobre o controle humano.
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
   pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). Nenhuma implementação ainda
   (C2.3 em diante).
@@ -127,7 +128,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 81 | `AGENTS.md` |
+| `contracts/` | claude | 85 | `AGENTS.md` |
 | `core/` | claude | 158 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 27 | — |
@@ -160,6 +161,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `contracts/informacoes.py`
 - `contracts/interpretacao.py`
 - `contracts/leitura.py`
+- `contracts/medicao.py`
 - `contracts/midia.py`
 - `contracts/modelo.py`
 - `contracts/pack.py`

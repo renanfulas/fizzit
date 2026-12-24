@@ -302,7 +302,7 @@ aplicadas ao guia do líder. O planejamento não aprova a F0 nem ativa cartões 
 | X1.1 · sync de planilha | `dev_conectores` | Contrato de catálogo/carga; core publicado para o ensaio integrado | Contrato em `contracts/catalogo.py` (C1.1), com `casos_da_fonte()`; construção liberada pela ADR-119, sem ligar |
 | X1.2 · restaurante v0 | `dev_packs` | Catálogo, proposta e interface de pack | Contrato em `contracts/pack.py` (C1.2), com `casos_do_pack()`; construção liberada pela ADR-119, sem ligar |
 | X1.3 · notas privadas | `dev_conectores` | Porta privada e controle humano resolvidos; X0.4 | Recorte e prompt preparados; sem presumir suporte no `ChannelTransport` |
-| X1.4 · medição do copiloto | `dev_aprendizado` | Fatos versionados e unidade de comparação definida | Recorte e prompt preparados; holdout F1 por conversa, distinto do marketing |
+| X1.4 · medição do copiloto | `dev_aprendizado` | Fatos versionados e unidade de comparação definida | Contrato em `contracts/medicao.py` (C1.4), com `casos_de_contrato()`; holdout F1 por conversa, distinto do marketing; construção liberada pela ADR-119, sem ligar |
 | X1.5 · kit de contrato | `testador_contratos` | Cada contrato específico publicado | Recorte e prompt preparados; dono dos testes combinado antes de delegar |
 
 As referências acima ainda não são cartões em `tarefas/`; o integrador registra o plano F1 no
