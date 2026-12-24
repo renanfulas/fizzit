@@ -763,6 +763,46 @@ def test_status_que_nao_se_le_ate_o_prazo_gera_alerta(ensaio: Montar) -> None:
     assert c.motivos() == [SEM_LEITURA]
 
 
+def test_releitura_parada_ainda_gera_alerta(ensaio: Montar) -> None:
+    c = ensaio()
+    _resposta_do_bot(c)["status"] = "failed"
+
+    for passo in DEPOIS_DO_PRAZO:  # a etapa de releitura não roda; a vigia e os alertas, sim
+        c.relogio.avancar(passo)
+        c.atendimento.vigiar(CONTA_A)
+        c.atendimento.entregar_alertas(CONTA_A)
+
+    assert SEM_LEITURA in c.motivos()
+
+
+def test_uma_leitura_que_nao_se_grava_nao_segura_as_outras(
+    ensaio: Montar, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = ensaio()
+    for conversa in (1, 2):
+        c.a.cliente_escreve(conversa)
+    c.volta(CONTA_A)
+    for conversa in (1, 2):
+        c.a.chatwoot.mensagens[conversa][-1]["status"] = "failed"
+    despachante = c.atendimento._despachante
+    concluir = despachante.concluir_leitura_de_status
+    vistas: list[uuid.UUID] = []
+
+    def falha_na_primeira(tx: Connection, leitura: Any, lido: Any) -> None:
+        vistas.append(leitura.operacao_id)
+        if len(vistas) == 1:
+            raise RuntimeError("falha injetada")
+        concluir(tx, leitura, lido)
+
+    monkeypatch.setattr(despachante, "concluir_leitura_de_status", falha_na_primeira)
+    c.relogio.avancar(UM_MINUTO)
+    with pytest.raises(RuntimeError, match="1 leitura"):
+        c.atendimento.acompanhar(CONTA_A)
+    c.atendimento.entregar_alertas(CONTA_A)
+
+    assert c.motivos() == [FALHA_NA_ENTREGA]
+
+
 def test_sem_a_releitura_a_recusa_passa_em_silencio(ensaio: Montar) -> None:
     """Prova que o caso acima depende da releitura: sem ela, ninguém fica sabendo."""
     c = ensaio(despacho=replace(LimitesDoAtendimento().despacho, acompanhamento=None))

@@ -135,11 +135,16 @@ Por padrão, a primeira leitura sai 10 s depois do aceite; os intervalos seguint
 | `enviada` ou indeterminada antes do prazo | lê de novo, com recuo | — |
 | `enviada` no fim do prazo | para | — |
 | Indeterminada no fim do prazo, mesmo depois de `enviada` | para | `entrega_sem_leitura` |
-| Sem vaga no pool de chamadas | volta depois de `espera`; a do fim continua sendo a do fim | — |
+| Sem vaga no pool de chamadas | volta depois de `espera`; a do fim continua sendo a do fim | `pool_esgotado` (da conta) |
+| Ninguém conclui: passou `tolerancia` (2 min) do prazo | a vigia (`vigiar_leituras_de_status`) encerra | `entrega_sem_leitura` |
 
 Exceção do leitor, `id_externo` ausente (descartado por ter forma de telefone ou de WAMID) e carga
 que não abre contam como leitura indeterminada. `situacao(tx, id)` traz `status_de_entrega` e
 `codigo_da_falha`. A trava de efeitos não segura a releitura: ler não tem efeito.
+
+A vigia roda fora da etapa de leitura: é ela que alerta quando a etapa para, falha a cada volta ou
+não consegue vaga. Um `falhou` lido atrasado ainda alerta, mesmo depois de o acompanhamento ter
+encerrado. Envios aceitos antes da migration que cria o acompanhamento não são relidos.
 
 **Limites aceitos (ADR-116), revistos na P0.2 antes do primeiro cliente real:** falha que chega
 depois do prazo não é vista, e `enviada` parada não alerta.

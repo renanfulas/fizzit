@@ -3,7 +3,8 @@
 O provedor aceita a mensagem e pode recusá-la depois. O acompanhamento nasce na transação que
 encerra a operação como `aceita` e segue o padrão do despacho: reserva curta, leitura sem transação
 e conclusão curta (ADR-89). A primeira falha alerta e encerra; nada é reenviado. Vencido o prazo sem
-confirmação, a última leitura decide: indeterminada também alerta, mesmo depois de `enviada`.
+confirmação, a última leitura decide: indeterminada também alerta, mesmo depois de `enviada`. Se
+ela nem chega a ser concluída, a vigia encerra o acompanhamento e alerta.
 
 Recebe a transação da etapa e nunca confirma, desfaz nem abre outra (ADR-82).
 """
@@ -11,6 +12,7 @@ Recebe a transação da etapa e nunca confirma, desfaz nem abre outra (ADR-82).
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import Connection, text
@@ -121,12 +123,14 @@ def concluir(
         )
         return None
     if lido.status is DeliveryStatus.FALHOU:
-        # Vale mesmo de uma reserva vencida: o provedor disse que falhou. Uma vez só.
+        # Vale mesmo de uma reserva vencida, inclusive depois de outra leitura ter encerrado: o
+        # provedor disse que falhou. Uma vez só.
         falhou = tx.execute(
             text(
                 f"UPDATE {TABELA} SET status_proxima_em = NULL, status_de_entrega = 'falhou', "
                 "codigo_da_falha = :c, atualizada_em = now() "
-                "WHERE id = :i AND status_proxima_em IS NOT NULL"
+                "WHERE id = :i AND status_vence_em IS NOT NULL "
+                "AND status_de_entrega IS DISTINCT FROM 'falhou'"
             ),
             {**parametros, "c": lido.codigo_erro},
         )
@@ -161,3 +165,20 @@ def concluir(
     if leitura.final and lido.status is None:
         return MotivoDoAlerta.ENTREGA_SEM_LEITURA
     return None
+
+
+def encerrar_parados(tx: Connection, *, agora: datetime, tolerancia: timedelta) -> list[Any]:
+    """Encerra os acompanhamentos com o prazo vencido há mais de `tolerancia` e os devolve.
+
+    Vale para qualquer causa: a etapa de leitura parada ou falhando, sem vaga no pool ou sem chave.
+    """
+    return list(
+        tx.execute(
+            text(
+                f"UPDATE {TABELA} SET status_proxima_em = NULL, atualizada_em = now() "
+                "WHERE status_proxima_em IS NOT NULL AND status_vence_em <= :limite "
+                "RETURNING id, acao, classe"
+            ),
+            {"limite": agora - tolerancia},
+        ).all()
+    )

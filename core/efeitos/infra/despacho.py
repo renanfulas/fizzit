@@ -990,6 +990,32 @@ class Despachante:
                 classe=leitura.classe,
             )
             self._gravar_alertas(tx, [alerta], agora)
+        elif lido is None:
+            # Sem vaga: o mesmo alerta da conta que o envio dá, com a janela de silêncio.
+            esgotado = self._alerta_da_conta(MotivoDoAlerta.POOL_ESGOTADO, conta_da_transacao(tx))
+            self._gravar_alertas(tx, [esgotado], agora)
+
+    def vigiar_leituras_de_status(self, tx: Connection) -> int:
+        """Transação curta, da vigia: acompanhamento que passou do prazo sem ser concluído é
+        encerrado com `entrega_sem_leitura`. Devolve quantos.
+
+        Roda fora da etapa de leitura, porque é o que precisa funcionar quando ela para.
+        """
+        limites = self._limites.acompanhamento
+        if limites is None:
+            return 0
+        conta = conta_da_transacao(tx)
+        agora = self._agora()
+        parados = acompanhamento.encerrar_parados(tx, agora=agora, tolerancia=limites.tolerancia)
+        self._gravar_alertas(
+            tx,
+            [
+                self._alerta(MotivoDoAlerta.ENTREGA_SEM_LEITURA, conta, linha)
+                for linha in sorted(parados, key=lambda linha: linha.id)
+            ],
+            agora,
+        )
+        return len(parados)
 
     def _refeita(self, tx: Connection, linha: Any, motivo: str) -> bool:
         """A resposta caiu porque a conversa mudou, e o dono dela já cuidou das mensagens. O aviso

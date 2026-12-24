@@ -345,12 +345,14 @@ class LimitesDoAcompanhamento:
 
     `acoes`: as que são mensagem num canal que sabe ler o status. `intervalos`: a espera antes de
     cada leitura, a partir do aceite; o último se repete. `prazo`: conta do aceite, com uma leitura
-    no fim dele.
+    no fim dele. `tolerancia`: quanto a vigia espera depois do prazo antes de dar o acompanhamento
+    por parado.
     """
 
     acoes: frozenset[str]
     intervalos: tuple[timedelta, ...] = field(default_factory=_intervalos_da_releitura)
     prazo: timedelta = timedelta(minutes=10)
+    tolerancia: timedelta = timedelta(minutes=2)
 
     def __post_init__(self) -> None:
         if type(self.acoes) is not frozenset or not self.acoes:
@@ -359,9 +361,9 @@ class LimitesDoAcompanhamento:
             raise ValueError("acao fora do formato [a-z_]")
         if type(self.intervalos) is not tuple or not self.intervalos:
             raise ValueError("intervalos precisa ser tupla nao vazia")
-        for valor in (*self.intervalos, self.prazo):
+        for valor in (*self.intervalos, self.prazo, self.tolerancia):
             if not isinstance(valor, timedelta) or valor <= timedelta(0):
-                raise ValueError("intervalos e prazo precisam ser positivos")
+                raise ValueError("intervalos, prazo e tolerancia precisam ser positivos")
 
 
 @dataclass(frozen=True)

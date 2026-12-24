@@ -1,9 +1,9 @@
 """O processo do atendimento: monta a instalação a partir do ambiente e roda as etapas.
 
 `preparar` roda uma vez (e pode repetir): banco, chaves das contas e vínculos das rotas. `servir`
-sobe a rota do aviso e, por conta, quatro threads: o worker (avisos, turnos, envio), a varredura
-de um minuto, a vigia e a entrega dos alertas. Vigia e alertas ficam à parte porque são o que
-precisa funcionar quando a varredura ou o worker travam.
+sobe a rota do aviso e, por conta, cinco threads: o worker (avisos, turnos, envio), a varredura
+de um minuto, a releitura do status dos envios, a vigia e a entrega dos alertas. Vigia e alertas
+ficam à parte porque são o que precisa funcionar quando as outras travam.
 
 Só ambiente de desenvolvimento por enquanto: o cofre das chaves é um arquivo local, fora do
 repositório. Nenhuma linha de log leva mais que o nome da etapa, o id da conta e o tipo do erro.
@@ -172,9 +172,9 @@ def montar(ambiente: Mapping[str, str]) -> Montagem:
         conta.conta: chave_da_conta(cofre, mestra, conta.conta) for conta in configuracao.contas
     }
     canais = [ligar_canal(c, segredos_da_conta(c, ambiente)) for c in configuracao.contas]
-    # Quatro threads por conta, cada uma com uma transação por vez.
+    # Cinco threads por conta, cada uma com uma transação por vez.
     engine = _motor_do_processo(
-        _texto_da_url(_url(ambiente, "DATABASE_URL")), pool_size=4 * len(chaves), max_overflow=2
+        _texto_da_url(_url(ambiente, "DATABASE_URL")), pool_size=5 * len(chaves), max_overflow=2
     )
     _conferir_papel_da_aplicacao(engine)
     diretorio = Diretorio(

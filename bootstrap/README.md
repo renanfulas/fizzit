@@ -87,7 +87,7 @@ sobe.
 | Envio com resultado desconhecido | `efeitos/resultado_desconhecido` e, no prazo, `efeitos/prazo_de_reconciliacao` |
 | Conversa de outro contato ou de outra caixa | `efeitos/conversa_de_outro_contato` |
 | Mensagem aceita pelo Chatwoot e recusada depois | `efeitos/falha_na_entrega` |
-| Status que não se consegue ler até o prazo | `efeitos/entrega_sem_leitura` |
+| Status que não se consegue ler até o prazo, inclusive com a releitura parada | `efeitos/entrega_sem_leitura` |
 | Vigia ou entrega de alertas sem completar por 2 min seguidos (em geral, banco fora) | `atendimento/etapas_falhando`, direto ao destino, sem passar pelo banco |
 
 Processo morto não alerta, e banco congelado com conexão já aberta também não: a etapa fica presa

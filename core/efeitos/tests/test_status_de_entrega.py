@@ -125,6 +125,12 @@ class Loja:
             self.gravar(leitura, self.despachante.ler_status(leitura))
         return len(leituras)
 
+    def vigiar(self, conta: str = A) -> int:
+        with transacao(self.engine, conta) as tx:
+            encerrados = self.despachante.vigiar_leituras_de_status(tx)
+        entregar(self.despachante, self.engine, conta)
+        return int(encerrados)
+
     def passar(self, total: timedelta, passo: timedelta = 5 * SEGUNDO) -> None:
         for _ in range(int(total / passo)):
             self.relogio.avancar(passo)
@@ -221,10 +227,46 @@ def test_sem_vaga_no_pool_a_leitura_volta_e_a_do_fim_continua_do_fim(
 
     loja.gravar(leitura, None)  # nada foi lido
 
-    assert loja.alertas == []
+    assert [a.motivo for a in loja.alertas] == ["pool_esgotado"]
     loja.relogio.avancar(ESPERA)
     loja.acompanhar()
     assert motivos(loja.alertas, operacao) == ["entrega_sem_leitura"]
+
+
+def test_a_vigia_alerta_o_acompanhamento_que_ninguem_conclui(
+    banco: Engine, chaves: dict[str, Any]
+) -> None:
+    """A etapa de leitura parada, falhando ou sem vaga: quem alerta é a vigia."""
+    loja = Loja(banco, chaves, LeitorFalso(StatusLido.falhou("131047")))
+    operacao = loja.enviar()
+    loja.relogio.avancar(PRAZO_DA_ENTREGA + timedelta(minutes=1))
+    loja.reservar()  # reservada e nunca concluída
+    assert loja.vigiar() == 0, "dentro da tolerância, a leitura final ainda pode sair"
+
+    loja.relogio.avancar(timedelta(minutes=1))
+
+    assert (loja.vigiar(B), loja.vigiar(), loja.vigiar()) == (0, 1, 0)
+    assert motivos(loja.alertas, operacao) == ["entrega_sem_leitura"]
+    loja.relogio.avancar(EM_VOO)
+    assert loja.reservar() == []
+
+
+@pytest.mark.parametrize("quem_encerrou", [ENVIADA, ENTREGUE], ids=["enviada", "entregue"])
+def test_falha_lida_por_quem_atrasou_alerta_mesmo_depois_de_outro_encerrar(
+    banco: Engine, chaves: dict[str, Any], quem_encerrou: StatusLido
+) -> None:
+    loja = Loja(banco, chaves, LeitorFalso(quem_encerrou))
+    operacao = loja.enviar()
+    loja.relogio.avancar(PRAZO_DA_ENTREGA)
+    (atrasada,) = loja.reservar()
+    loja.relogio.avancar(EM_VOO)
+    loja.acompanhar()
+    assert loja.alertas == []
+
+    loja.gravar(atrasada, StatusLido.falhou("131047"))
+    loja.gravar(atrasada, StatusLido.falhou("131047"))
+
+    assert motivos(loja.alertas, operacao) == ["falha_na_entrega"]
 
 
 def test_quem_cai_no_meio_nao_perde_a_leitura_nem_duplica_o_alerta(

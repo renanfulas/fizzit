@@ -247,6 +247,8 @@ class Atendimento:
                 self._leitura.vigiar(tx, canal.canal)
         with self._com_alertas(conta) as tx:
             self._turnos.vigiar(tx)
+        with transacao(self._engine, conta) as tx:
+            self._despachante.vigiar_leituras_de_status(tx)
 
     # -- turno --------------------------------------------------------------------------------
 
@@ -349,10 +351,16 @@ class Atendimento:
         """Relê o status dos envios aceitos que estão na hora (ADR-116); devolve quantos."""
         with transacao(self._engine, conta) as tx:
             leituras = self._despachante.reservar_leituras_de_status(tx)
+        sem_conclusao = 0
         for leitura in leituras:
             lido = self._despachante.ler_status(leitura)
-            with transacao(self._engine, conta) as tx:
-                self._despachante.concluir_leitura_de_status(tx, leitura, lido)
+            try:
+                with transacao(self._engine, conta) as tx:
+                    self._despachante.concluir_leitura_de_status(tx, leitura, lido)
+            except Exception:  # noqa: BLE001 - uma que falha não deixa as outras sem conclusão
+                sem_conclusao += 1
+        if sem_conclusao:
+            raise RuntimeError(f"{sem_conclusao} leitura(s) de status sem conclusão")
         return len(leituras)
 
     def _reler(self, conta: str) -> None:
