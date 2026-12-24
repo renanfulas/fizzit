@@ -7,7 +7,8 @@ Cada método alterna transação curta e rede, nunca as duas juntas:
     responder_turnos(conta)  um turno por conversa, com a resposta fixa registrada na outbox
     despachar(conta)         envia o que está na outbox e relê as conversas que mudaram
     acompanhar(conta)        relê o status dos envios aceitos; recusa depois do aceite vira alerta
-    vigiar(conta)            varredura parada e mensagem sem turno viram alerta
+    vigiar(conta)            varredura parada, mensagem sem turno e releitura sem fim viram
+                             alerta
     entregar_alertas(conta)  leva os alertas duráveis ao coletor
 
 Não há modelo aqui: o texto é fixo, montado pelo servidor (ADR-24, ADR-69), e vira o aviso de cartão

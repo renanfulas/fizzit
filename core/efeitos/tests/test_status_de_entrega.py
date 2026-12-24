@@ -242,6 +242,8 @@ def test_a_vigia_alerta_o_acompanhamento_que_ninguem_conclui(
     loja.relogio.avancar(PRAZO_DA_ENTREGA + timedelta(minutes=1))
     loja.reservar()  # reservada e nunca concluída
     assert loja.vigiar() == 0, "dentro da tolerância, a leitura final ainda pode sair"
+    loja.relogio.avancar(timedelta(minutes=1))
+    assert loja.vigiar() == 0, "a vigia ainda não está de pé há a tolerância"
 
     loja.relogio.avancar(timedelta(minutes=1))
 
@@ -249,6 +251,22 @@ def test_a_vigia_alerta_o_acompanhamento_que_ninguem_conclui(
     assert motivos(loja.alertas, operacao) == ["entrega_sem_leitura"]
     loja.relogio.avancar(EM_VOO)
     assert loja.reservar() == []
+
+
+def test_depois_de_uma_parada_a_leitura_final_vem_antes_da_vigia(
+    banco: Engine, chaves: dict[str, Any]
+) -> None:
+    """Na volta, vigia e releitura começam juntas, com mais vencidas do que cabe num lote."""
+    loja = Loja(banco, chaves, LeitorFalso(ENTREGUE))
+    operacoes = [loja.enviar() for _ in range(5)]
+    loja.relogio.avancar(timedelta(hours=1))
+
+    assert loja.vigiar() == 0
+    assert loja.acompanhar() == 3, "o lote da releitura cabe na tolerância da vigia"
+    assert loja.acompanhar() == 2
+
+    assert loja.alertas == []
+    assert {loja.situacao(op).status_de_entrega for op in operacoes} == {"entregue"}
 
 
 @pytest.mark.parametrize("quem_encerrou", [ENVIADA, ENTREGUE], ids=["enviada", "entregue"])

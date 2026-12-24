@@ -346,7 +346,8 @@ class LimitesDoAcompanhamento:
     `acoes`: as que são mensagem num canal que sabe ler o status. `intervalos`: a espera antes de
     cada leitura, a partir do aceite; o último se repete. `prazo`: conta do aceite, com uma leitura
     no fim dele. `tolerancia`: quanto a vigia espera depois do prazo antes de dar o acompanhamento
-    por parado.
+    por parado; é também quanto ela precisa estar de pé, sem intervalo maior que esse, antes de
+    encerrar (`CarenciaDaVigia`), então precisa ser maior que o intervalo entre duas vigias.
     """
 
     acoes: frozenset[str]
@@ -364,6 +365,25 @@ class LimitesDoAcompanhamento:
         for valor in (*self.intervalos, self.prazo, self.tolerancia):
             if not isinstance(valor, timedelta) or valor <= timedelta(0):
                 raise ValueError("intervalos, prazo e tolerancia precisam ser positivos")
+
+
+class CarenciaDaVigia:
+    """Só deixa a vigia encerrar depois de ela estar de pé há `tolerancia` sem interrupção.
+
+    Depois de o processo ou o banco ficarem parados, há acompanhamento vencido que ninguém teve
+    chance de ler: a releitura ganha esse tempo para fazer a leitura final antes. Em memória, por
+    conta, como o processo que ela descreve.
+    """
+
+    def __init__(self) -> None:
+        self._da_conta: dict[str, tuple[datetime, datetime]] = {}
+
+    def liberada(self, conta: str, *, agora: datetime, tolerancia: timedelta) -> bool:
+        desde, ultima = self._da_conta.get(conta, (agora, agora))
+        if agora - ultima > tolerancia:
+            desde = agora
+        self._da_conta[conta] = (desde, agora)
+        return agora - desde >= tolerancia
 
 
 @dataclass(frozen=True)
@@ -415,6 +435,16 @@ class LimitesDoDespacho:
             valor = getattr(self, nome)
             if type(valor) is not int or valor < 1:
                 raise ValueError(f"{nome} precisa ser inteiro positivo")
+        if self.acompanhamento is not None and self.lote_da_releitura < 1:
+            raise ValueError("tolerancia precisa caber ao menos duas leituras de status")
+
+    @property
+    def lote_da_releitura(self) -> int:
+        """As leituras saem em série: quem vence no meio de um lote espera o lote atual e o dele,
+        e os dois precisam caber na `tolerancia` da vigia."""
+        if self.acompanhamento is None:
+            return self.lote
+        return min(self.lote, self.acompanhamento.tolerancia // (2 * self.tempo_limite))
 
 
 @dataclass(frozen=True)

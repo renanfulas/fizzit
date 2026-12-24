@@ -54,6 +54,8 @@ from core.base.api import (
 
 INTERVALO_DO_WORKER = 1.0
 INTERVALO_DA_VARREDURA = 60.0
+THREADS_POR_CONTA = 5
+"""worker, varredura, vigia, alertas e status."""
 
 # Corta conexão nova que não abre e consulta que o servidor, vivo, não termina. Não cobre conexão já
 # aberta com o banco congelado: a etapa fica presa e não alerta (bootstrap/README.md).
@@ -165,6 +167,11 @@ class Montagem:
         return sorted({canal.canal.tenant_id for canal in self.canais})
 
 
+def _tamanho_do_pool(contas: int) -> int:
+    """Uma conexão por thread de `iniciar_trabalhadores`: cada uma faz uma transação por vez."""
+    return THREADS_POR_CONTA * contas
+
+
 def montar(ambiente: Mapping[str, str]) -> Montagem:
     configuracao = _configuracao(ambiente)
     cofre, mestra = _cofre(ambiente), _mestra(ambiente)
@@ -172,9 +179,10 @@ def montar(ambiente: Mapping[str, str]) -> Montagem:
         conta.conta: chave_da_conta(cofre, mestra, conta.conta) for conta in configuracao.contas
     }
     canais = [ligar_canal(c, segredos_da_conta(c, ambiente)) for c in configuracao.contas]
-    # Cinco threads por conta, cada uma com uma transação por vez.
     engine = _motor_do_processo(
-        _texto_da_url(_url(ambiente, "DATABASE_URL")), pool_size=5 * len(chaves), max_overflow=2
+        _texto_da_url(_url(ambiente, "DATABASE_URL")),
+        pool_size=_tamanho_do_pool(len(chaves)),
+        max_overflow=2,
     )
     _conferir_papel_da_aplicacao(engine)
     diretorio = Diretorio(

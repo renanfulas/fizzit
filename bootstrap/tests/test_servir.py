@@ -95,6 +95,18 @@ def test_cada_conta_tem_um_so_worker_de_envio(monkeypatch: pytest.MonkeyPatch) -
     assert sorted(envios) == [(f"worker-{conta}", conta) for conta in contas]
 
 
+def test_o_pool_tem_uma_conexao_por_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    contas = ["empresa-aaaa", "empresa-bbbb", "empresa-cccc"]
+    montagem = MagicMock(contas=contas)
+    monkeypatch.setattr(servir, "_repetir", lambda parar, intervalo, passo: None)
+
+    threads = servir.iniciar_trabalhadores(cast(servir.Montagem, montagem), threading.Event())
+    for thread in threads:
+        thread.join(5)
+
+    assert len(threads) == servir._tamanho_do_pool(len(contas))
+
+
 def test_o_worker_le_poucos_avisos_por_volta_e_guarda_o_resto() -> None:
     fila = FilaDeAvisos()
     for numero in range(30):
