@@ -75,7 +75,8 @@ O Chatwoot não entrega webhook para rede privada: com este processo na mesma m�
 cliente, mas cada resposta espera a varredura, até um minuto.
 
 1. Copie `atendimento/atendimento.exemplo.json` para fora do repositório e ajuste conta, caixa e
-   endereço. O arquivo não leva segredo, só a referência (`env:NOME` ou `file:caminho`).
+   endereço. O id da conta vem de `python -m bootstrap.atendimento novo-id` (ADR-105); ninguém o
+   escolhe, e ele não muda depois. O arquivo não leva segredo, só a referência (`env:NOME` ou `file:caminho`).
 2. Preencha as variáveis da seção de atendimento do `.env.example`.
 3. `python -m bootstrap.atendimento preparar` cria schema, permissões, migrations, chave de cada
    conta e vínculo das rotas. Repetir não muda o que já existe.
