@@ -325,8 +325,8 @@ def test_envio_sem_tempo_de_prazo_volta_a_fila_e_sai_depois(
     c.atendimento.responder_turnos(CONTA_A)
     admitir = c.atendimento._despachante.admitir
 
-    def admitir_e_atrasar(tx: Connection) -> list[Any]:
-        tentativas = admitir(tx)
+    def admitir_e_atrasar(tx: Connection, **opcoes: Any) -> list[Any]:
+        tentativas = admitir(tx, **opcoes)
         c.relogio.avancar(timedelta(seconds=45))  # o que veio antes no lote demorou
         return tentativas
 

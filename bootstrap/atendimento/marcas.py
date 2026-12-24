@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 from pathlib import Path
 from typing import Protocol
 
 _CONTA = re.compile(r"[a-z0-9-]{1,64}")
+_MARCA = re.compile(r"[0-9]{1,18}")
 
 
 class RegistroDaMarca(Protocol):
@@ -37,10 +39,15 @@ class MarcasEmMemoria:
 
 
 class MarcasEmArquivo:
-    """Um arquivo por conta numa pasta local, para desenvolvimento. Nunca para produção."""
+    """Um arquivo por conta numa pasta local, para desenvolvimento. Nunca para produção.
+
+    Um processo do atendimento por conta (F0): a trava é do processo, e dois processos poderiam
+    fazer o registro diminuir.
+    """
 
     def __init__(self, pasta: Path) -> None:
         self._pasta = pasta
+        self._trava = threading.Lock()
 
     def _caminho(self, conta: str) -> Path:
         if not _CONTA.fullmatch(conta):
@@ -49,17 +56,24 @@ class MarcasEmArquivo:
 
     def ler(self, conta: str) -> int | None:
         try:
-            return int(self._caminho(conta).read_text(encoding="ascii"))
+            texto = self._caminho(conta).read_text(encoding="ascii")
         except FileNotFoundError:
             return None
+        if not _MARCA.fullmatch(texto):
+            raise ValueError("registro da marca corrompido")
+        return int(texto)
 
     def avancar(self, conta: str, marca: int) -> None:
+        with self._trava:
+            self._avancar(conta, marca)
+
+    def _avancar(self, conta: str, marca: int) -> None:
         atual = self.ler(conta)
         if atual is not None and atual >= marca:
             return
         caminho = self._caminho(conta)
         self._pasta.mkdir(parents=True, exist_ok=True)
-        temporario = caminho.with_suffix(".tmp")
+        temporario = caminho.with_suffix(f".{os.getpid()}.tmp")
         with temporario.open("w", encoding="ascii") as arquivo:
             arquivo.write(str(marca))
             arquivo.flush()

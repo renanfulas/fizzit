@@ -593,3 +593,15 @@ def test_sem_registro_de_fora_so_envia_quem_nunca_enviou(
     assert admitidas() == 0
     with transacao(banco, A, somente_leitura=True) as tx:
         assert api.marca_do_banco(tx) == 5
+
+
+def test_registro_ilegivel_nao_envia_nem_de_banco_sem_envio(
+    banco: Engine, chaves: dict[str, Any]
+) -> None:
+    c = cena(chaves)
+    registrar(banco, chaves[A], A)
+
+    with transacao(banco, A) as tx:
+        assert c.despachante.admitir(tx, marca_externa=api.REGISTRO_DA_MARCA_ILEGIVEL) == []
+    with transacao(banco, A, somente_leitura=True) as tx:
+        assert api.marca_do_banco(tx) == 0
