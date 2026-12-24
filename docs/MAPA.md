@@ -37,10 +37,13 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   e redação de cartão por bandeira (C0.16, C0.17), rotas (C0.18), interpretador de eventos e
   reconciliação de envio por leitura.
 - Contratos da F1: catálogo, com fonte, publicação e consulta em portas separadas (C1.1, ADR-120).
-  Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Fatos de
-  medição do copiloto, sem dado pessoal (C1.4, ADR-76). Nota privada ao atendente,
-  em porta separada do canal (C1.3, ADR-125). Nenhuma implementação ainda (C1.5, C1.6, C1.7, X1.1
-  a X1.4).
+  Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Há
+  implementação no pack (abaixo); faltam as do core (C1.5, C1.6 e C1.7).
+- Conector de planilha ([`connectors/google_sheets/`](../connectors/google_sheets/README.md), X1.1): lê o
+  catálogo de uma loja e entrega a carga inteira ou a recusa inteira. Testado só com respostas
+  sintéticas; não está ligado no `bootstrap/` nem leu planilha de verdade.
+- Fatos de medição do copiloto, sem dado pessoal (C1.4, ADR-76), e nota privada ao atendente, em
+  porta separada do canal (C1.3, ADR-125). Nenhuma implementação ainda (X1.3 e X1.4).
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
   pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). Nenhuma implementação ainda
   (C2.3 em diante).
@@ -68,20 +71,25 @@ servidor, ou o aviso de cartão (ADR-103). Roda só em ambiente de desenvolvimen
 **Dados fictícios (C0.12):** `fizzit demo` cria uma conta de demonstração com empresas, marcas, lojas
 e contatos inventados, sem conversas ([`../bootstrap/README.md`](../bootstrap/README.md)).
 
-**Atendente humano (C0.24, ADR-115):** quem responde pelo Chatwoot assume a conversa, e o bot se cala
-nela até uma pessoa encerrar o atendimento.
+**Atendente humano (C0.24 e X0.9, ADR-115):** quem responde pelo Chatwoot assume a conversa, e o bot se
+cala nela até uma pessoa encerrar o atendimento. O conector informa o encerramento só quando o registro
+de "resolvida" traz o nome de uma pessoa da conta.
 
 **Evals de integridade (E3):** `evals/core/test_integridade_da_conversa.py` roda essa conversa contra
 Postgres, com o Chatwoot simulado, e a quebra em cada etapa: aviso repetido ou perdido, processos em
 paralelo, queda, atraso, humano, cliente, tempo esgotado e duas contas. Todos os casos passam, sem
 falha conhecida.
 
-**O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; o conector
-informar que a conversa foi resolvida (X0.9), sem o que ela não volta sozinha ao bot, e nenhum
+**Pack restaurante v0 (X1.2):** [`../packs/restaurante/`](../packs/restaurante/README.md) transforma a
+proposta em texto para o atendente, com preço e disponibilidade do catálogo e o texto aprovado pela
+loja; ambiguidade vira pergunta e o que falta vai a uma pessoa. Os evals em `evals/packs/restaurante/`
+usam proposta gravada. Nada o chama ainda (C1.7), e ele não cria pedido.
+
+**O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; e nenhum
 cliente real é ligado. A recusa do WhatsApp depois do recibo já vira alerta: o core relê o status de
 cada resposta enviada (ADR-116, #204), com os dois limites que o ensaio com WhatsApp (P0.2) revê. As ondas 1 e 2
 estão fechadas (R3 concluída em 2026-12-15, depois da correção do scanner no #74 e da revalidação
-Codex da X0.3b); o próximo passo é a X0.9 e o ensaio com WhatsApp (P0.2).
+Codex da X0.3b); o próximo passo é o ensaio com WhatsApp (P0.2).
 A entrada do Chatwoot é por aviso e leitura (ADR-110), na ordem de
 [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
 O mesmo plano diz o que cada gate técnico (#46, #70 e #88) ainda bloqueia (detalhe na
@@ -101,6 +109,9 @@ equipe Claude cobrindo a Codex. Há planos, prompts e cartões (`python scripts/
 para [F1](equipes/plano-f1-corda.md), [F2](equipes/plano-f2-corda.md) e
 [F3](equipes/plano-f3-corda.md). Construir não é ligar: cliente, modelo, cobrança e despacho reais
 continuam dependendo dos gates, e nenhuma dessas tarefas está registrada como concluída.
+Há dois levantamentos só de documentação pública, sem cadastro nem ensaio:
+[entrega com Uber Direct e iFood](spikes/entrega.md) (X3.1) e [geocoding](spikes/geocoding.md)
+(X2.2). O provedor de entrega e a forma de definir a zona são perguntas em aberto para quem orienta.
 
 **Onde está o resto:**
 
@@ -134,16 +145,16 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 27 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 22 | `AGENTS.md` |
-| `packs/` | codex | 0 | `AGENTS.md` |
+| `connectors/` | codex | 29 | `AGENTS.md` |
+| `packs/` | codex | 3 | `AGENTS.md` |
 | `learning/` | codex | 0 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
 
 ## Conectores e packs
 
 <!-- gerado:inicio plugins -->
-- Conectores: `chatwoot`
-- Packs: nenhum ainda
+- Conectores: `chatwoot`, `google_sheets`
+- Packs: `restaurante`
 <!-- gerado:fim plugins -->
 
 ## Contratos publicados
