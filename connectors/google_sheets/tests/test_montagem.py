@@ -118,6 +118,12 @@ def test_nan_no_json_e_ilegivel() -> None:
     assert falha(GoogleSimulado(corpo)).codigo == "resposta-ilegivel"
 
 
+def test_expoente_gigante_no_json_e_ilegivel() -> None:
+    numero = b'{"numberValue": 1e9999999999999999999}'
+    corpo = VALIDA.replace(b'{"stringValue": "S"}', numero)
+    assert falha(GoogleSimulado(corpo)).codigo == "resposta-ilegivel"
+
+
 def test_aba_vazia_e_recusa_e_nao_falha() -> None:
     corpo = _mudada(data=[{}])
     assert not isinstance(fonte(corpo).ler(), CargaDeCatalogo)

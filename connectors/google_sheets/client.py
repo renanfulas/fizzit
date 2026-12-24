@@ -160,7 +160,9 @@ def _recusar_constante(_: str) -> NoReturn:
 
 def _abrir_json(corpo: bytes) -> dict[str, Any] | None:
     # Número com casas vira ``Decimal`` direto do texto: preço nunca passa por ``float``.
-    with suppress(ValueError, RecursionError):
+    with suppress(
+        ValueError, ArithmeticError, RecursionError
+    ):  # ``Decimal`` recusa expoente gigante
         lido = json.loads(corpo, parse_float=Decimal, parse_constant=_recusar_constante)
         return lido if isinstance(lido, dict) else None
     return None
