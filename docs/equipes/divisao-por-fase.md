@@ -274,7 +274,7 @@ Tudo abaixo está integrado na `main` e registrado em [`estado-tarefas.yaml`](es
   a X0.4 segue liberada e a implementação parcial está na branch local da issue #141. O fake comum
   ainda não propaga `Envio.conversa`; a equipe Claude acompanha isso na #144. A outbox tem teste
   PostgreSQL de serialização por destinatário (ADR-79). A prova em sandbox do marcador depende da
-  P0.2. A R5 e a validação N4 continuam na issue #143.
+  P0.2. A R5 e a N4 (issue #143) estão resolvidas na ADR-117.
   O `bootstrap/` (C0.9) fornecerá a conversa do turno ao envio e à consulta.
 - **Pendências de contrato e produto:** finalidade `ID_EVENTO` em `contracts.privacidade`, downloader de
   mídia, aguardando humano (ADR-66) e o aval de quem orienta para 100 ms e 256 KiB do contrato do

@@ -147,6 +147,10 @@ ENVIOS_INVALIDOS: dict[str, dict[str, Any]] = {
     | {"conversa": CONVERSA | {"canal": CANAL | {"id": "canal-0002"}}},
     "conversa com forma de telefone": ENVIO_TEXTO
     | {"conversa": CONVERSA | {"id": "0000000000000"}},
+    "conversa com arroba": ENVIO_TEXTO
+    | {"conversa": CONVERSA | {"id": "contato-ficticio@example.com"}},
+    "conversa com id de mensagem": ENVIO_TEXTO
+    | {"conversa": CONVERSA | {"id": "wamid.ficticio-0001"}},
 }
 DESCRICOES_INVALIDAS: dict[str, dict[str, Any]] = {
     "dono de outra conta": DESCRICAO | {"dono": MARCA | {"tenant_id": "empresa-bbbb"}},
