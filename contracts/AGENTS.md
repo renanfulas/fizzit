@@ -18,6 +18,11 @@ mudanças; não edita.
   da referência (ADR-90, ADR-91). Resultado idempotente distingue recibo histórico de estado atual;
   repetição não se torna nova autorização. Os contratos concretos entram na fase correspondente.
 
+- Modelo com campo `pessoal` ou `sensivel` herda de `SemEntradaNoErro` (`contracts/modelo.py`): o
+  `ValidationError` não guarda a entrada, nem em `errors()`, nem com JSON malformado. Um teste
+  reprova modelo publicado sem ela. JSON se lê com `model_validate_json` do próprio modelo;
+  `TypeAdapter.validate_json` ainda guarda o texto malformado.
+
 ## Privacidade (`contracts.privacidade`, ADR-95, ADR-97)
 
 - Cartão é Luhn válido com comprimento da bandeira do prefixo (tabela IIN); `wa_id` brasileiro não
