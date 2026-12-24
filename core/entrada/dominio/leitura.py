@@ -33,6 +33,8 @@ class LimitesDaLeitura:
       vez por espera.
     - `repetir_alerta`: intervalo mínimo para repetir `varredura_parada` e `colisao`.
     - `frescor`: mensagem escrita há mais que isso entra marcada como atrasada.
+    - `adiantamento_tolerado`: mensagem de cliente com hora à nossa frente por mais que isso gera
+      `relogio_adiantado`; o envio trata entrada no futuro como janela fechada.
     - `falhas_da_conversa`: leituras seguidas com falha até o alerta `leitura_falhou`.
     - `conversas_por_rodada` e `duracao_da_rodada`: no primeiro que vencer, a rodada para de ler; o
       que faltou fica devido e é lido antes de tudo na rodada seguinte.
@@ -48,6 +50,7 @@ class LimitesDaLeitura:
     prazo_de_espera: timedelta = timedelta(minutes=5)
     repetir_alerta: timedelta = timedelta(hours=1)
     frescor: timedelta = timedelta(minutes=10)
+    adiantamento_tolerado: timedelta = timedelta(seconds=5)
     duracao_da_rodada: timedelta = timedelta(seconds=45)
     falhas_da_conversa: int = 3
     conversas_por_rodada: int = 200
@@ -319,7 +322,11 @@ def nao_vista_desde(
     registrado depois dela; `None` se não há.
 
     É a resposta do celular registrada atrasada. O provedor dá a espera por encerrada, então a lista
-    dele não alerta. `lidas` é o que `do_cliente` devolve para a mesma leitura."""
+    dele não alerta. `lidas` é o que `do_cliente` devolve para a mesma leitura.
+
+    A resposta do bot registrada depois da pergunta não a desconta, porque não prova que ele a viu:
+    o turno responde um lote, a pergunta pode chegar entre a conferência e o envio, e a entrega pode
+    falhar. O custo é um alerta à toa (#220)."""
     humana = next(
         (n for n, m in enumerate(leitura.mensagens) if m.autor is AutorDaMensagem.HUMANO), None
     )

@@ -102,3 +102,24 @@ def test_telefone_enorme_falha_rapido_sem_tocar_no_banco(
         with pytest.raises(IdentificadorInvalido), transacao(engine_app, A) as tx:
             buscar_por_telefone(tx, chaves[A], enorme)
     assert time.perf_counter() - inicio < 2.0
+
+
+def test_numero_de_cartao_nao_e_gravado_em_nome_nem_endereco(
+    engine_app: Engine, chaves: dict[str, ChaveDaConta]
+) -> None:
+    pessoa = nova_pessoa()
+    cartao = "4" + "1" * 15  # número de teste público, montado para não virar literal
+    with transacao(engine_app, A) as tx:
+        contato = registrar_contato(
+            tx,
+            chaves[A],
+            telefone=pessoa.telefone,
+            nome=f"{pessoa.nome} {cartao}",
+            endereco=f"{pessoa.endereco}, cartão {cartao}",
+        )
+    with transacao(engine_app, A) as tx:
+        dados = ler_contato(tx, chaves[A], contato)
+
+    assert dados is not None and dados.nome is not None and dados.endereco is not None
+    assert cartao not in dados.nome and cartao not in dados.endereco
+    assert dados.nome.startswith(pessoa.nome) and dados.endereco.startswith(pessoa.endereco)

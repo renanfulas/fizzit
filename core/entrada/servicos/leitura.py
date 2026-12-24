@@ -390,6 +390,7 @@ class LeituraDoCanal:
             sobras = [alvo.conversa.id for alvo in feita.sobras]
             repositorio.deixar_devidas(tx, conta, canal_id, sobras, agora)
             self._alertar_esperas(tx, conta, listagem, agora)
+        self._alertar_relogio(tx, feita, agora)
         return ResultadoDaLeitura(mensagens=novas, completa=completa)
 
     def _fechar(self, tx: Connection, conta: str, listagem: Listagem, agora: datetime) -> bool:
@@ -572,6 +573,23 @@ class LeituraDoCanal:
                 _alertar(tx, MotivoDoAlertaDuravel.ESPERA_VENCIDA, ident)
         for ident in repositorio.vencer_nao_vistas(tx, conta, varredura.canal.id, limite):
             _alertar(tx, MotivoDoAlertaDuravel.ESPERA_VENCIDA, ident)
+
+    def _alertar_relogio(self, tx: Connection, feita: LeituraFeita, agora: datetime) -> None:
+        """Mensagem de cliente à frente do nosso relógio: os dois servidores discordam da hora.
+        `agora` é posterior à leitura, então atraso de rede não produz isso."""
+        limite = agora + self._limites.adiantamento_tolerado
+        if any(
+            m.autor is AutorDaMensagem.CLIENTE and m.escrita_em > limite
+            for leitura in feita.conversas
+            for m in leitura.mensagens
+        ):
+            registrar_alerta(
+                tx,
+                modulo=MODULO_DO_ALERTA,
+                motivo=MotivoDoAlertaDuravel.RELOGIO_ADIANTADO.value,
+                agora=agora,
+                silencio=self._limites.repetir_alerta,
+            )
 
     # -- vigiar: tarefa própria ---------------------------------------------------------------
 

@@ -39,11 +39,9 @@ associado: copiado para outra linha ou outro campo, não abre.
   levanta `core.base.api.ChaveDeOutraConta` antes de tocar na tabela. Nada aqui loga; o teste
   `tests/test_log_sem_dado_pessoal.py` liga o log de SQL com parâmetros e confere que nenhum dado
   pessoal aparece.
-- `nome` e `endereco` **não** são tratados como texto livre: são campos estruturados do cadastro e
-  vão cifrados como chegam, sem `contracts.privacidade.redigir_cartoes` (ADR-95). Quem preenche
-  esses campos a partir de texto do consumidor (por exemplo, extraído da conversa) redige número de
-  cartão antes de chamar `registrar_contato`. Pendência registrada no issue #38 (item 11): a `api` de
-  contatos passará a redigir `nome` e `endereco` com `contracts.privacidade.redigir_cartoes` antes
-  de cifrar, para que a regra "cartão nunca é gravado" não dependa de quem chama; ainda não
-  implementado, sem data.
+- `nome` e `endereco` passam por `contracts.privacidade.redigir_cartoes` antes de cifrar: a regra
+  "cartão nunca é gravado" não depende de quem chama (ADR-95, ADR-111). Telefone e e-mail não
+  passam, porque são campos com formato próprio e índice cego. Falso positivo conhecido: endereço
+  com número, complemento e CEP separados só por espaço pode ser redigido (cerca de 3% em amostra
+  sintética), e quem chama não é avisado.
 - `VERSAO_DO_INDICE = 1`: a rotação grava o índice da versão nova (ADR-95).

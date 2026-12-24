@@ -5,9 +5,10 @@ Outros módulos do core importam só daqui, e só se estiverem numa camada acima
 Contato do consumidor com dado pessoal cifrado pela chave da conta e índice cego por conta
 (ADR-11, ADR-37, ADR-95). Telefone e e-mail têm coluna cifrada e coluna de índice cego
 (`contracts.privacidade.indice_cego` com `core.base.api.chave_do_indice`); nome e endereço ficam só
-cifrados. O índice é calculado aqui e vai ao banco como parâmetro: nenhum valor em claro chega ao
-SQL. Toda função recebe a transação da etapa e nunca confirma nem desfaz (ADR-82); chave de outra
-conta levanta `ChaveDeOutraConta` antes de tocar nas tabelas do módulo. Nada aqui loga.
+cifrados, depois de perder número de cartão (`redigir_cartoes`, ADR-95 e ADR-111). O índice é
+calculado aqui e vai ao banco como parâmetro: nenhum valor em claro chega ao SQL. Toda função
+recebe a transação da etapa e nunca confirma nem desfaz (ADR-82); chave de outra conta levanta
+`ChaveDeOutraConta` antes de tocar nas tabelas do módulo. Nada aqui loga.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from contracts.privacidade import (
     indice_cego,
     normalizar_email,
     normalizar_telefone,
+    redigir_cartoes,
 )
 from core.base.api import (
     ChaveDaConta,
@@ -88,7 +90,7 @@ def registrar_contato(
 
     O mesmo telefone, em qualquer grafia, devolve o id do contato que já existe, sem mudar os dados
     dele. Telefone ou e-mail fora do formato levantam `IdentificadorInvalido` (mensagem sem o
-    valor) antes do banco.
+    valor) antes do banco. Número de cartão em `nome` ou `endereco` sai antes de cifrar.
     """
     telefone_normalizado = normalizar_telefone(telefone)
     email_normalizado = None if email is None else normalizar_email(email)
@@ -100,13 +102,16 @@ def registrar_contato(
             return None
         return cifrar(chave, valor.encode(), associado=_contexto(ident, campo))
 
+    def _sem_cartao(valor: str | None) -> str | None:
+        return None if valor is None else redigir_cartoes(valor)
+
     linha = LinhaCifrada(
         telefone=cifrar(
             chave, telefone_normalizado.encode(), associado=_contexto(ident, "telefone")
         ),
         email=_cifrar("email", email_normalizado),
-        nome=_cifrar("nome", nome),
-        endereco=_cifrar("endereco", endereco),
+        nome=_cifrar("nome", _sem_cartao(nome)),
+        endereco=_cifrar("endereco", _sem_cartao(endereco)),
     )
     telefone_indice = _indice(chave, FinalidadeDoIndice.TELEFONE, telefone_normalizado)
     email_indice = (
