@@ -6,7 +6,7 @@ Este pacote liga uma caixa (inbox) do Chatwoot ao Fizzit, uma por conta. `build_
 | --- | --- | --- |
 | `avisos` (`webhook.py`) | sem contrato: devolve `ConversaNoCanal` | Autentica o aviso e diz qual conversa ler |
 | `leitor` (`leitura.py`) | `LeitorDeConversas` | Lista conversas e lê mensagens; só consulta |
-| `transporte` (`transport.py`) | `ChannelTransport` e `ReconciliadorDeEnvio` | Confere, envia e reconcilia |
+| `transporte` (`transport.py`) | `ChannelTransport`, `ReconciliadorDeEnvio` e `LeitorDeStatusDeEntrega` | Confere, envia, reconcilia e relê o status de um envio |
 
 `mensagens.py` guarda a ordem e a classificação de autor, usadas pela leitura e pela conferência do envio: as duas não podem discordar.
 
@@ -130,13 +130,27 @@ Com `Envio.ultima_vista`, o transporte lê as mensagens mais novas da conversa l
 
 A página é lida sempre, sem o atalho da última mensagem que vem na consulta da conversa: assim a ordem e o autor saem do mesmo código da leitura, e a conferência é a última consulta antes do POST. O custo é uma consulta por resposta. O construtor declara `confere_antes_de_enviar` por conta própria; a configuração não desliga. Mensagem que chega entre a conferência e o POST não é vista, e a varredura a recupera.
 
-O conector declara somente texto como capacidade. Botões, listas, mídia, templates e status posteriores não foram comprovados na sandbox e ficam sem suporte. A política de janela de envio deve vir da descrição configurada do canal e ser coerente com o canal WhatsApp; não se infere a partir de nome de inbox.
+O conector declara somente texto como capacidade e somente `falhou` como status posterior. Botões, listas, mídia, templates, entrega e leitura não foram comprovados na sandbox e ficam sem suporte. A política de janela de envio deve vir da descrição configurada do canal e ser coerente com o canal WhatsApp; não se infere a partir de nome de inbox.
 
-O Chatwoot responde 200 a mensagens que o WhatsApp recusa depois, e aí ninguém fica sabendo (#204). O conector recusa antes do POST as que dá para prever:
+O Chatwoot responde 200 a mensagens que o WhatsApp recusa depois (ver Status de entrega). O conector recusa antes do POST as que dá para prever:
 
 - conversa que vem com `can_reply` falso, porque a janela de 24 horas fechou: `ForaDaJanela`;
 - texto só com espaços: `ConteudoNaoSuportado`;
 - texto maior que `limite_do_texto`: recusa definitiva `texto-acima-do-limite`. Conta o que chega ao cliente, sem as barras de proteção e com emoji valendo dois.
+
+### Status de entrega (ADR-116)
+
+`transporte.ler_status` relê uma mensagem pelo id do recibo, numa consulta (`messages?before=<id+1>`), e precisa da conversa do envio.
+
+| Na mensagem do Chatwoot | Resposta |
+| --- | --- |
+| saída pública desta caixa com `status` `failed`, mesmo apagada depois | `falhou`, com o código se houver |
+| `sent`, `delivered` ou `read` | `enviada` |
+| apagada no painel, nota privada, mensagem de cliente, outra caixa ou conversa, não achada, `status` desconhecido, sem resposta | indeterminado |
+
+Do `content_attributes.external_error` sai só o código, em um de dois formatos: `131047: Re-engagement message`, que o Chatwoot grava com o aviso de status do WhatsApp ([v4.20.3](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/services/whatsapp/incoming_message_base_service.rb)), e `(#131030) ...`, a mensagem da Meta na recusa do próprio envio. Outro texto vira `falhou` sem código. O texto nunca sai do conector.
+
+Tentar de novo no painel pode fazer a mensagem voltar a `sent`: o alerta da primeira falha é de quem consome a porta. O core ainda não a consome (#204).
 
 ### Texto da resposta
 
@@ -154,7 +168,7 @@ O marcador vai em `content_attributes.fizzit_marcador`, **nunca em `source_id`**
 
 Na v4.17.1, tentar de novo uma mensagem que falhou também apaga o marcador.
 
-O registro existir não prova entrega. A leitura só responde `efetivado` para mensagem de saída, não privada e com `status` `sent`, `delivered` ou `read`; `failed` ou campo ausente é `indeterminado`, e uma pessoa decide. O Chatwoot grava `sent` já na criação, antes de entregar: `efetivado` com `sent` prova que ele aceitou a mensagem, e uma recusa posterior do canal não é vista.
+O registro existir não prova entrega. A leitura só responde `efetivado` para mensagem de saída, não privada e com `status` `sent`, `delivered` ou `read`; `failed` ou campo ausente é `indeterminado`, e uma pessoa decide. O Chatwoot grava `sent` já na criação, antes de entregar: `efetivado` com `sent` prova que ele aceitou a mensagem; a recusa posterior do canal só aparece no status de entrega.
 
 Isso é leitura de código e teste com servidor falso que segue as mesmas regras (`tests/test_entrega.py`). No ensaio com WhatsApp de teste (P0.2), confira nesta ordem: a resposta chega e o marcador continua lá; `{{agent.email}}` chega como texto; uma lista `1.`, `3.`, `4.` chega com os mesmos números; a resposta dada pelo celular é lida como de humano; a saudação é lida como automática.
 
@@ -169,7 +183,7 @@ A paginação segue a referência oficial [Get messages do Chatwoot](https://dev
 | Rota HTTP do aviso, contagem das recusas e traces com OpenTelemetry (ADR-85) | C0.9, que liga o conector no `bootstrap/` |
 | Circuit breaker por provedor e por conta (regra 2 do [`connectors/AGENTS.md`](../AGENTS.md)) | Equipe Codex, antes de produção |
 | Id de correlação nas chamadas (regra 2) e desligamento por conta sem redeploy (regra 8) | C0.9, que liga o conector no `bootstrap/` |
-| Falha depois do 200: o recibo diz `enviada` quando o Chatwoot aceita, e a recusa do WhatsApp chega depois, só no `status` da mensagem (`failed`). O contrato de leitura não tem onde pôr isso, e a conversa não volta às listas: a falha aparece só no painel do Chatwoot | Issue #204 (contrato), antes do primeiro cliente real |
+| Alerta da recusa depois do 200: o conector já lê o `failed`, mas o core ainda não relê os envios, então hoje a falha continua aparecendo só no painel do Chatwoot | Issue #204 (core), antes do primeiro cliente real |
 | Captura de mídia: o leitor devolve os ids, e ninguém baixa o arquivo ainda (ADR-55) | Tarefa futura, com a porta de captura |
 | Modo sandbox (regra 3) | P0.2 e X0.6 |
 | Conversa que muda de contato entre a conferência e o POST | Limite do Chatwoot. Antes de produção: procedimento que pare os envios da conta durante fusão de contatos ou restore |
@@ -183,6 +197,6 @@ Cada empresa usa a própria instalação do Chatwoot até o isolamento entre con
 - O dispatcher da outbox serializa efeitos por destinatário no PostgreSQL, conforme ADR-79; essa garantia é da outbox, não do conector isolado. Fora desse caminho, o lock do conector é apenas local ao processo e não serializa instâncias. Após resultado ambíguo, não há retry interno; quem chama deve reconciliar antes de qualquer nova tentativa.
 - Não há limite máximo público para o efeito de um POST já aceito. A [referência de criação de mensagem](https://developers.chatwoot.com/api-reference/messages/create-new-message) descreve a criação do registro, sem prazo de entrega ao canal. No código Chatwoot v4.17.1, [`Message#send_reply`](https://github.com/chatwoot/chatwoot/blob/v4.17.1/app/models/message.rb#L398-L402) enfileira `SendReplyJob` (ou aguarda 2 s para anexos) e o [job](https://github.com/chatwoot/chatwoot/blob/v4.17.1/app/jobs/send_reply_job.rb#L18-L28) delega ao serviço do canal; esses 2 s não são limite superior do processamento.
   Até uma sandbox autorizada medir um limite ponta a ponta na versão implantada, nenhuma ausência de marcador prova `nao_efetivado`: mantenha `marcador_verificado` desligado e não faça retry cego.
-- Botões, listas, mídia, templates e status de entrega ficam declarados sem suporte até ensaio.
+- Botões, listas, mídia, templates, entrega e leitura ficam declarados sem suporte até ensaio. O `failed` e o formato do `external_error` vêm do código público e também esperam a P0.2.
 
 Testes locais usam respostas sintéticas e não acessam rede. Credenciais reais e IDs de instalação ficam fora deste repositório.

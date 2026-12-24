@@ -40,6 +40,7 @@ from contracts.reconciliacao import (
     ReconciliadorDeEnvio,
     ResultadoDaReconciliacao,
 )
+from contracts.status_de_entrega import ConsultaDeStatus, LeitorDeStatusDeEntrega, StatusLido
 
 from .client import (
     CAMPO_DO_MARCADOR,
@@ -50,6 +51,7 @@ from .client import (
     tamanho_entregue,
 )
 from .mensagens import ler_pagina, sem_cadeia
+from .status import ler_status_da_mensagem
 
 MENSAGEM_DE_SAIDA = 1
 """``message_type`` de ``outgoing``, como a leitura do Chatwoot o devolve."""
@@ -90,13 +92,13 @@ _NADA_SAIU = (
 )
 
 
-class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
+class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio, LeitorDeStatusDeEntrega):
     """Transporte por inbox, sempre fixado à conversa gravada no Envio.
 
     ``tempo_limite_do_envio`` vale para ``enviar`` inteiro. Esperar a vez, conferir a conversa e
     ver se ela mudou usam no máximo metade dele, para o POST sempre ter a outra metade: POST sem
     tempo vira resultado desconhecido, que custa uma reconciliação. ``tempo_limite_da_leitura``
-    vale para ``reconciliar`` inteiro.
+    vale para ``reconciliar`` inteiro e para ``ler_status``.
     """
 
     def __init__(
@@ -128,7 +130,7 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
                         "max_opcoes_lista": 0,
                         "tipos_de_midia": frozenset(),
                         "templates": False,
-                        "status_informados": frozenset(),
+                        "status_informados": frozenset({DeliveryStatus.FALHOU}),
                         "confere_antes_de_enviar": True,
                     }
                 )
@@ -402,6 +404,19 @@ class TransporteChatwoot(ChannelTransport, ReconciliadorDeEnvio):
             return ResultadoDaReconciliacao.efetivado(id_externo)
         except Exception:
             return ResultadoDaReconciliacao.indeterminado()
+
+    def ler_status(self, consulta: ConsultaDeStatus) -> StatusLido:
+        canal = self._descricao.canal
+        if consulta.canal != canal or consulta.tenant_id != canal.tenant_id:
+            raise CanalDivergente("consulta de outra conta ou canal")
+        if consulta.conversa is None or consulta.conversa.canal != canal:
+            return StatusLido.indeterminado()
+        prazo = Prazo(self._tempo_limite_da_leitura, self._cronometro)
+        with suppress(Exception):  # nada do Chatwoot sai daqui: nem corpo, nem URL, nem id
+            return ler_status_da_mensagem(
+                self.client, consulta.conversa.id, self._inbox_id, consulta.id_externo, prazo
+            )
+        return StatusLido.indeterminado()
 
     def _conversa_na_inbox_configurada(self, conversation_id: str, prazo: Prazo) -> bool:
         data = self.client.obter_conversa(conversation_id, prazo=prazo.resta())
