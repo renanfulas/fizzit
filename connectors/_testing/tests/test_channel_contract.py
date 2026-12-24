@@ -75,15 +75,13 @@ def _casos_de_reconciliacao() -> list[CasoDeContrato]:
 
 def test_casos_de_reconciliacao_exercitam_falha_de_leitura() -> None:
     assert any(
-        caso.nome == "falha de leitura vira indeterminado"
-        for caso in _casos_de_reconciliacao()
+        caso.nome == "falha de leitura vira indeterminado" for caso in _casos_de_reconciliacao()
     )
 
 
 def test_casos_de_reconciliacao_exercitam_reenvio_seguro() -> None:
     assert any(
-        caso.nome == CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO
-        for caso in _casos_de_reconciliacao()
+        caso.nome == CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO for caso in _casos_de_reconciliacao()
     )
 
 

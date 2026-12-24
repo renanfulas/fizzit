@@ -246,4 +246,5 @@ tarefas:
     equipe: claude
     evidencias:
       - "PR #131 integrado em cb8a0dc: comando fizzit demo gera conta fictícia determinística e idempotente com RLS ativa"
-      - "aceite reduzido: conversas e o uso do gerador pelos testes do core ficaram fora; acompanhamento na issue #135"
+      - "aceite reduzido: conversas e o uso do gerador pelos testes do core ficaram fora (issue #135)"
+      - "aceite reduzido aceito como final por quem orienta o projeto em 2026-12-23"

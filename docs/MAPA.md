@@ -55,6 +55,9 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 outbox, com aviso, varredura, turno, envio e alertas, e responde um texto fixo montado pelo
 servidor, ou o aviso de cartão (ADR-103). Roda só em ambiente de desenvolvimento ([`../bootstrap/README.md`](../bootstrap/README.md)).
 
+**Dados fictícios (C0.12):** `fizzit demo` cria uma conta de demonstração com empresas, marcas, lojas
+e contatos inventados, sem conversas ([`../bootstrap/README.md`](../bootstrap/README.md)).
+
 **Atendente humano (C0.24, ADR-115):** quem responde pelo Chatwoot assume a conversa, e o bot se cala
 nela até uma pessoa encerrar o atendimento.
 
@@ -192,7 +195,7 @@ Desde a R2 (ADR-87 cumprida), todas as verificações abaixo rodam sempre: a lis
 
 | Verificação | Onde | Estado |
 | --- | --- | --- |
-| Lint e tipos | `ruff` e `mypy` | Ativa |
+| Lint, formatação e tipos | `ruff check`, `ruff format --check` e `mypy` | Ativa |
 | Nenhum dado sensível ou nome real | `tests/test_sem_dados_sensiveis.py` | Ativa |
 | Artefatos locais, arquivos forçados no Git e marcadores de merge | `tests/test_repository_hygiene.py` | Ativa |
 | Donos de pasta | `scripts/check_ownership.py` e `tests/test_ownership.py` | Ativa |

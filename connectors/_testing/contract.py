@@ -34,9 +34,7 @@ class CasoVerificavel(Protocol):
     def verificar(self) -> Callable[[Any], None]: ...
 
 
-def verificar_contrato(
-    factory: Callable[[], Any], verificacoes: Iterable[CasoVerificavel]
-) -> None:
+def verificar_contrato(factory: Callable[[], Any], verificacoes: Iterable[CasoVerificavel]) -> None:
     """Executa cada verificação em uma implementação recém-criada.
 
     Testes de conectores devem parametrizar a mesma lista de verificações por factory (fake e
