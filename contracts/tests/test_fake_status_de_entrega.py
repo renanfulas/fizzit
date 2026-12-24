@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -71,7 +72,8 @@ def _casos(**mudancas: Any) -> list[CasoDeContrato]:
         "contar_enviadas": lambda impl: len(impl.enviadas),
         "provocar_entrega": _entregar,
     } | mudancas
-    return casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, **opcoes)
+    relogio = opcoes.pop("relogio", lambda: INSTANTE_PADRAO)
+    return casos_de_contrato(CONTATO, relogio, **opcoes)
 
 
 def _com_conversa() -> list[CasoDeContrato]:
@@ -289,3 +291,9 @@ def test_consulta_de_outro_canal_nao_le() -> None:
     with pytest.raises(CanalDivergente):
         impl.ler_status(consulta_de_status_ficticia(outro, "90017"))
     assert impl.consultas_de_status == []
+
+
+def test_repeticao_do_kit_e_o_mesmo_envio_com_a_mesma_hora() -> None:
+    """Um conector real compara o envio inteiro: hora nova na repetição seria outro envio."""
+    instantes = iter(INSTANTE_PADRAO + timedelta(seconds=n) for n in range(999))
+    assert verificar(TransporteComStatusFalso, _casos(relogio=lambda: next(instantes))) == []

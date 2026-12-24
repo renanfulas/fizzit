@@ -202,16 +202,18 @@ def casos_de_contrato(
             "a leitura de outra caixa"
         )
 
-    def enviar(impl: Any, chave: str) -> Recibo:
+    def montar(impl: Any, chave: str) -> Envio:
         canal = impl.descrever().canal
-        envio = Envio(
+        return Envio(
             destinatario=IdentidadeNoCanal(canal=canal, id_no_canal=id_no_canal),
             conteudo=Texto(corpo="Mensagem de teste do status de entrega."),
             chave_idempotencia=chave,
             ultima_entrada_em=relogio() - timedelta(minutes=1),
             conversa=None if conversa is None else ConversaNoCanal(canal=canal, id=conversa),
         )
-        recibo = impl.enviar(envio)
+
+    def enviar(impl: Any, chave: str, envio: Envio | None = None) -> Recibo:
+        recibo = impl.enviar(envio or montar(impl, chave))
         assert isinstance(recibo, Recibo)
         return recibo
 
@@ -296,10 +298,11 @@ def casos_de_contrato(
         esperar(("indeterminado",), saida, impl, "sem leitura confiável desta mensagem")
 
     def estavel(impl: Any) -> dict[str, Any]:
-        primeiro = enviar(impl, "status-estavel")
+        envio = montar(impl, "status-estavel")  # a repetição é o mesmo envio, com a mesma hora
+        primeiro = enviar(impl, "status-estavel", envio)
         antes = contar_enviadas(impl)
         lidas = [ler(impl, primeiro.id_externo) for _ in range(3)]
-        repetido = enviar(impl, "status-estavel")
+        repetido = enviar(impl, "status-estavel", envio)
         return {
             "primeiro": primeiro,
             "repetido": repetido,
