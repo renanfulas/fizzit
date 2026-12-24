@@ -37,8 +37,8 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   e redação de cartão por bandeira (C0.16, C0.17), rotas (C0.18), interpretador de eventos e
   reconciliação de envio por leitura.
 - Contratos da F1: catálogo, com fonte, publicação e consulta em portas separadas (C1.1, ADR-120).
-  Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Nenhuma
-  implementação no core ainda (C1.5, C1.6 e C1.7), nem no pack (X1.2).
+  Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Há
+  implementação no pack (abaixo); faltam as do core (C1.5, C1.6 e C1.7).
 - Conector de planilha ([`connectors/google_sheets/`](../connectors/google_sheets/README.md), X1.1): lê o
   catálogo de uma loja e entrega a carga inteira ou a recusa inteira. Testado só com respostas
   sintéticas; não está ligado no `bootstrap/` nem leu planilha de verdade.
@@ -72,6 +72,11 @@ de "resolvida" traz o nome de uma pessoa da conta.
 Postgres, com o Chatwoot simulado, e a quebra em cada etapa: aviso repetido ou perdido, processos em
 paralelo, queda, atraso, humano, cliente, tempo esgotado e duas contas. Todos os casos passam, sem
 falha conhecida.
+
+**Pack restaurante v0 (X1.2):** [`../packs/restaurante/`](../packs/restaurante/README.md) transforma a
+proposta em texto para o atendente, com preço e disponibilidade do catálogo e o texto aprovado pela
+loja; ambiguidade vira pergunta e o que falta vai a uma pessoa. Os evals em `evals/packs/restaurante/`
+usam proposta gravada. Nada o chama ainda (C1.7), e ele não cria pedido.
 
 **O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; e nenhum
 cliente real é ligado. A recusa do WhatsApp depois do recibo já vira alerta: o core relê o status de
@@ -134,7 +139,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `bootstrap/` | claude | 27 | — |
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 29 | `AGENTS.md` |
-| `packs/` | codex | 0 | `AGENTS.md` |
+| `packs/` | codex | 3 | `AGENTS.md` |
 | `learning/` | codex | 0 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
 
@@ -142,7 +147,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 
 <!-- gerado:inicio plugins -->
 - Conectores: `chatwoot`, `google_sheets`
-- Packs: nenhum ainda
+- Packs: `restaurante`
 <!-- gerado:fim plugins -->
 
 ## Contratos publicados

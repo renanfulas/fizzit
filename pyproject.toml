@@ -46,6 +46,9 @@ dev = [
 [project.scripts]
 fizzit = "cli.main:main"
 
+[project.entry-points."fizzit.packs"]
+restaurante = "packs.restaurante:PackRestaurante"
+
 [tool.setuptools.packages.find]
 include = [
   "contracts", "contracts.*", "core", "core.*", "bootstrap", "bootstrap.*", "cli", "cli.*",
@@ -58,7 +61,7 @@ namespaces = false
 [tool.pytest.ini_options]
 testpaths = [
   "tests", "contracts", "core", "bootstrap", "cli", "connectors", "packs", "learning", "controle",
-  "evals/core",
+  "evals/core", "evals/packs",
 ]
 addopts = ["--import-mode=importlib"]
 markers = [
@@ -78,7 +81,7 @@ python_version = "3.12"
 strict = true
 files = [
   "contracts", "core", "bootstrap", "cli", "connectors", "packs", "learning", "controle", "scripts",
-  "tests", "evals/core",
+  "tests", "evals/core", "evals/packs",
 ]
 
 # Fronteiras de importação (tabela "Fronteiras de pasta" do AGENTS.md).
