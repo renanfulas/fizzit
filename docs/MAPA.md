@@ -59,8 +59,9 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   (ADR-114), e o aviso ao cliente que manda cartão (#116).
 - Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato (X0.3 a X0.3d, PRs #128
   e #168), levantamento de canais (X0.5) e transporte Chatwoot (X0.4, #146), com aviso
-  autenticado, leitura de conversas e conferência antes do envio (X0.7). O cassete HTTP que
-  acompanhava o kit saiu pela ADR-112 (X0.8): teste de conector usa resposta sintética.
+  autenticado, leitura de conversas e conferência antes do envio (X0.7); casos de catálogo e nota da
+  F1 no kit (X1.5). O cassete HTTP que acompanhava o kit saiu pela ADR-112 (X0.8): teste de
+  conector usa resposta sintética.
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **Conversa ligada (C0.9):** `bootstrap/atendimento` liga o Chatwoot à entrada por leitura e à
@@ -136,7 +137,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 27 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 22 | `AGENTS.md` |
+| `connectors/` | codex | 24 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |
 | `learning/` | codex | 5 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
