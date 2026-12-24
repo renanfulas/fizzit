@@ -22,7 +22,7 @@ _SIMBOLO = {Moeda.BRL: "R$"}
 _NAO_LOCALIZADO = "Não localizei esse item no cardápio desta loja."
 _PARTE_NAO_LOCALIZADA = "Nem tudo o que você citou foi localizado no cardápio desta loja."
 _PERGUNTA = "Qual destas opções você quer?"
-_FALTA_O_RESTO = "Depois respondo o resto da sua mensagem."
+_FALTA_O_RESTO = "Ainda não respondi o resto da sua mensagem."
 
 
 class PackRestaurante:
@@ -60,14 +60,18 @@ class PackRestaurante:
                     # O candidato que sumiu podia ser o que o cliente quis.
                     return Encaminhamento(motivo=MotivoDePessoa.FORA_DO_ALCANCE)
                 else:
-                    linhas.append(_linha(achados[0], proposto.quantidade))
+                    linha = _linha(achados[0], proposto.quantidade)
+                    # Sem quantidade, o mesmo item citado de novo não diz nada novo.
+                    if proposto.quantidade is not None or linha not in linhas:
+                        linhas.append(linha)
                     citados.append(achados[0].id)
             if intencao.nome == CONSULTAR_INFORMACAO and not intencao.informacoes:
                 return Encaminhamento(motivo=MotivoDePessoa.SEM_INFORMACAO)
             for id in intencao.informacoes:
                 if id not in aprovadas:
                     return Encaminhamento(motivo=MotivoDePessoa.SEM_INFORMACAO)
-                linhas.append(aprovadas[id].texto)
+                if aprovadas[id].texto not in linhas:
+                    linhas.append(aprovadas[id].texto)
 
         if ambiguos:
             opcoes = ambiguos[0]
@@ -80,7 +84,7 @@ class PackRestaurante:
 
         if falta_item:
             linhas.append(_PARTE_NAO_LOCALIZADA if linhas else _NAO_LOCALIZADO)
-        texto = "\n".join(dict.fromkeys(linhas))
+        texto = "\n".join(linhas)
         if len(texto) > LIMITE_DO_TEXTO:
             return Encaminhamento(motivo=MotivoDePessoa.FORA_DO_ALCANCE)
         return Sugestao(
@@ -96,7 +100,10 @@ def _linha(item: ItemDeCatalogo, quantidade: int | None = None) -> str:
     Não soma total: total é do pedido, com preço decomposto (ADR-09).
     """
     nome = item.nome
-    if item.variacao and chave_de_texto(item.variacao) not in chave_de_texto(nome):
+    # Por palavra no fim do nome, nunca por trecho: "P", "M" e "G" estão dentro de quase todo nome.
+    if item.variacao and not f" {chave_de_texto(nome)}".endswith(
+        f" {chave_de_texto(item.variacao)}"
+    ):
         nome = f"{nome} ({item.variacao})"
     texto = f"{nome}: {_preco(item.preco)}"
     if quantidade is not None and quantidade > 1:

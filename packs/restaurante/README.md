@@ -32,7 +32,7 @@ Vale a primeira linha que se aplica, para a mensagem inteira:
 | O resto | `Sugestao`: preço, "esgotado agora", texto aprovado sem mudança e o que não foi localizado |
 
 - **Escolha:** pergunta uma ambiguidade por vez. Se a mensagem tinha mais coisa, o texto avisa que o
-  resto será respondido depois.
+  resto ainda não foi respondido.
 - **Quantidade:** aparece como o cliente disse, com o preço da unidade. Total é do pedido (ADR-09).
 - **Item não localizado:** o texto nunca mostra o id nem diz que ele existe em outra loja.
 

@@ -53,8 +53,15 @@ PEQUENA = item_ficticio("P", "Torta pequena", 1250, grupo="Torta", variacao="Peq
 GRANDE = item_ficticio("G", "Torta grande", 2200, grupo="Torta", variacao="Grande")
 ESGOTADA = item_ficticio("G", "Torta grande", 2300, esgotado=True, grupo="Torta", variacao="Grande")
 
+PIZZAS = tuple(
+    item_ficticio(
+        f"Z{tamanho}", "Pizza margherita", centavos, grupo="Pizza margherita", variacao=tamanho
+    )
+    for tamanho, centavos in (("P", 3000), ("M", 4500), ("G", 6000))
+)
+
 CATALOGOS = {
-    NORTE: (PEQUENA, GRANDE),
+    NORTE: (PEQUENA, GRANDE, *PIZZAS),
     SUL: (PEQUENA, ESGOTADA, item_ficticio("S", "Suco de laranja", 750)),
     OUTRA_CONTA: (item_ficticio("P", "Sopa do dia", 1800), item_ficticio("Z", "Pudim", 990)),
 }
@@ -93,6 +100,20 @@ CASOS = [
                 "Qual destas opções você quer?\nTorta pequena: R$ 12,50\nTorta grande: R$ 22,00"
             ),
             opcoes=("P", "G"),
+        ),
+    ),
+    Caso(
+        "R01 tamanhos de uma letra aparecem em cada opção",
+        "Quero uma pizza margherita.",
+        _item("ZP", "ZM", "ZG"),
+        PedidoDeEscolha(
+            texto=(
+                "Qual destas opções você quer?\n"
+                "Pizza margherita (P): R$ 30,00\n"
+                "Pizza margherita (M): R$ 45,00\n"
+                "Pizza margherita (G): R$ 60,00"
+            ),
+            opcoes=("ZP", "ZM", "ZG"),
         ),
     ),
     Caso(

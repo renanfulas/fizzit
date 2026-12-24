@@ -146,6 +146,36 @@ def test_variacao_aparece_quando_o_nome_nao_a_diz() -> None:
     assert resposta.texto == "Bolo (Limão): R$ 9,00\nBolo LIMAO: R$ 9,00"
 
 
+@pytest.mark.parametrize(
+    ("nome", "variacao"),
+    [
+        ("Pizza margherita", "P"),
+        ("Pizza de frango", "M"),
+        ("Queijo meia cura", "Meia"),
+        ("Suco natural", "Natural 1 l"),
+    ],
+)
+def test_tamanho_que_so_aparece_dentro_do_nome_continua_no_texto(nome: str, variacao: str) -> None:
+    unico = item_ficticio("X", nome, 3000, grupo=nome, variacao=variacao)
+    resposta = avaliar(sobre(item("X")), catalogo=(unico,))
+    assert isinstance(resposta, Sugestao)
+    assert resposta.texto == f"{nome} ({variacao}): R$ 30,00"
+
+
+def test_nome_que_termina_na_variacao_nao_a_repete() -> None:
+    unico = item_ficticio("X", "Pizza margherita G", 6000, grupo="Pizza", variacao="g")
+    resposta = avaliar(sobre(item("X")), catalogo=(unico,))
+    assert isinstance(resposta, Sugestao)
+    assert resposta.texto == "Pizza margherita G: R$ 60,00"
+
+
+def test_quantidade_repetida_nao_some() -> None:
+    """Duas vezes duas são quatro: a segunda linha não pode ser engolida como repetida."""
+    resposta = avaliar(sobre(item("G", quantidade=2)), sobre(item("G", quantidade=2)))
+    assert isinstance(resposta, Sugestao)
+    assert resposta.texto == "\n".join(["2 x Torta grande: R$ 22,00 cada"] * 2)
+
+
 def test_item_citado_duas_vezes_sai_uma_vez() -> None:
     resposta = avaliar(sobre(item("S")), sobre(item("S"), item("G")))
     assert resposta == Sugestao(
@@ -183,7 +213,7 @@ def test_escolha_avisa_que_ha_mais_a_responder() -> None:
     resposta = avaliar(sobre(item("P", "G"), item("S")), assunto("horario"))
     assert isinstance(resposta, PedidoDeEscolha)
     assert resposta.opcoes == ("P", "G")
-    assert resposta.texto.endswith("\nDepois respondo o resto da sua mensagem.")
+    assert resposta.texto.endswith("\nAinda não respondi o resto da sua mensagem.")
     assert SUCO.nome not in resposta.texto
 
 
