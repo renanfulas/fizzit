@@ -111,13 +111,13 @@ class ArgumentosDeBuscarItens(ModeloImutavel):
     ] = None
     grupo: Annotated[
         NomeDeCatalogo | None,
-        Field(description="Grupo exato visto num resultado, para listar as variações."),
-        classe(ClasseDeDado.PUBLICA),
+        Field(repr=False, description="Grupo exato visto num resultado, para listar as variações."),
+        classe(ClasseDeDado.PESSOAL),
     ] = None
     categoria: Annotated[
         NomeDeCatalogo | None,
-        Field(description="Categoria exata vista num resultado."),
-        classe(ClasseDeDado.PUBLICA),
+        Field(repr=False, description="Categoria exata vista num resultado."),
+        classe(ClasseDeDado.PESSOAL),
     ] = None
     cursor: Annotated[
         CursorDoCatalogo | None,

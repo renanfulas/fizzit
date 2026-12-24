@@ -15,6 +15,7 @@ from contracts.interpretacao import MensagemInvalida, MensagemRecebida
 from contracts.leitura import (
     AutorDaMensagem,
     ConversaLida,
+    Encerramento,
     FalhaDeLeitura,
     LeitorDeConversas,
     MensagemLida,
@@ -24,6 +25,7 @@ from contracts.leitura import (
 
 from .client import ChatwootClient, ErroChatwoot, Prazo, id_legivel
 from .mensagens import (
+    PaginaLida,
     Registro,
     ilegivel,
     inexistente,
@@ -36,6 +38,16 @@ from .mensagens import (
 ALTERADAS_PRIMEIRO = "last_activity_at_desc"
 QUEM_ESPERA_PRIMEIRO = "waiting_since_asc"
 """Ordena por ``waiting_since`` crescente, com quem não espera (nulo) no fim."""
+
+_RESOLVIDA_POR = (
+    "Conversation was marked resolved by ",  # en
+    "Conversa foi marcada como resolvida por ",  # pt_BR e pt
+    "La conversación fue marcada por ",  # es
+)
+"""``conversations.activity.status.resolved`` sem o nome, que nesses idiomas vem no fim."""
+
+_REGRA_DE_AUTOMACAO = frozenset({"Automation System", "Sistema de Automação"})
+"""Nome que o Chatwoot escreve na mesma frase quando é uma regra que resolve."""
 
 _SO_O_OPERADOR = frozenset({401, 403})
 _MIDIAS = frozenset({"image", "audio", "video", "file"})
@@ -180,9 +192,39 @@ class LeitorChatwoot(LeitorDeConversas):
             return PaginaDeMensagens(
                 itens=tuple(_mensagem(conversa.id, registro) for registro in pagina.registros),
                 proxima=pagina.proxima,
+                encerramentos=self._encerramentos(pagina, prazo),
             )
 
         return sem_cadeia(consultar, definitivas=_SO_O_OPERADOR)
+
+    def _encerramentos(self, pagina: PaginaLida, prazo: Prazo) -> tuple[Encerramento, ...]:
+        """Os registros de "resolvida por" uma pessoa da conta (ADR-115).
+
+        Sem prova não há encerramento: o bot segue calado, e o prazo de espera alerta. As
+        consultas só são feitas quando a página tem um registro de resolução, dentro do mesmo
+        prazo. A falha de uma delas é falha da leitura: devolver a página sem o encerramento faria
+        o core ver de novo, como último sinal, a mensagem antiga do atendente.
+        """
+        if not pagina.resolucoes:
+            return ()
+        nomes = self._nomes_de_pessoa(prazo)
+        return tuple(
+            Encerramento(id=str(registro.id), mais_novas=mais_novas)
+            for mais_novas, registro in pagina.resolucoes
+            if _resolvida_por(registro.dados.get("content"), nomes)
+        )
+
+    def _nomes_de_pessoa(self, prazo: Prazo) -> frozenset[str]:
+        """Nomes que só uma pessoa da conta pode ter deixado num registro."""
+        perfil = self._client.obter_perfil(prazo=prazo.resta())
+        pessoas = self._client.listar_pessoas(prazo=prazo.resta())
+        robos = self._client.listar_robos(prazo=prazo.resta())
+        nosso_id, nosso_nome = id_legivel(perfil.get("id")), perfil.get("name")
+        if nosso_id is None or not isinstance(nosso_nome, str):
+            raise ilegivel()  # sem saber quem é o Fizzit, não há como deixá-lo de fora
+        outros = [p for p in pessoas if not _e_o_de_id(p, nosso_id)]
+        vedados = _nomes(_com_nome(robos)) | _REGRA_DE_AUTOMACAO | {nosso_nome.strip()}
+        return _nomes(outros) - vedados
 
     def _conferir_caixa_da_conversa(self, conversa: str, prazo: Prazo) -> None:
         """Conversa sem mensagem não diz na página de que caixa é."""
@@ -192,6 +234,43 @@ class LeitorChatwoot(LeitorDeConversas):
             raise ilegivel()
         if caixa != self._inbox_id:
             raise inexistente()
+
+
+def _resolvida_por(texto: object, nomes: frozenset[str]) -> bool:
+    """O texto é a frase de "resolvida por" seguida de um dos ``nomes``, e nada mais.
+
+    Procurar o nome no meio do texto aceitaria o motivo livre do Captain, o nome de um robô que o
+    contém e o "pelo sistema" da resolução por tempo. A frase do contato é outra em cada idioma.
+    """
+    if not isinstance(texto, str):
+        return False
+    return any(
+        texto.removeprefix(frase).strip() in nomes
+        for frase in _RESOLVIDA_POR
+        if texto.startswith(frase)
+    )
+
+
+def _e_o_de_id(registro: object, ident: str) -> bool:
+    return isinstance(registro, dict) and id_legivel(registro.get("id")) == ident
+
+
+def _com_nome(robos: list[Any]) -> list[Any]:
+    """O Chatwoot aceita robô sem nome, e esse não deixa nome na frase."""
+    return [robo for robo in robos if not (isinstance(robo, dict) and robo.get("name") is None)]
+
+
+def _nomes(registros: list[Any]) -> frozenset[str]:
+    """Os nomes de uma lista do Chatwoot; item que não se entende é falha da leitura."""
+    nomes: set[str] = set()
+    for registro in registros:
+        if not isinstance(registro, dict) or id_legivel(registro.get("id")) is None:
+            raise ilegivel()
+        nome = registro.get("name")
+        if not isinstance(nome, str):
+            raise ilegivel()
+        nomes.add(nome.strip())
+    return frozenset(nomes - {""})
 
 
 def _alteracao_decrescente(nova: ConversaLida, antiga: ConversaLida) -> bool:
