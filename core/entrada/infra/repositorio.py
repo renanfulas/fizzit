@@ -4,7 +4,8 @@ Tabelas (`migrations/core/202612091100_claude_entrada_quarentena.sql` e
 `202612101400_claude_entrada_id_evento_cifrado.sql`), todas com RLS forçada:
 
 - `core.entrada_evento`: deduplicação durável da admissão na conta, por `(tenant_id, namespace,
-  id_evento_indice)`; nenhum conteúdo.
+  id_evento_indice)`; nenhum conteúdo. Também os registros do atendente já vistos na leitura, no
+  namespace `atendente:<canal>` (ADR-115).
 - `core.entrada_quarentena`: na pseudo-conta da quarentena (`motivo` `sem_rota`) ou, para a
   mensagem que a interpretação recusou, na própria conta (`motivo` `interpretacao`, ADR-100,
   `202612111010_claude_entrada_quarentena_da_conta.sql`); o conteúdo só em `conteudo_cifrado`.

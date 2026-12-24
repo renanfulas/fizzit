@@ -132,14 +132,33 @@ def test_leitura_velha_gravada_depois_da_nova_nao_troca_quem_atende(
     nova = ler_aviso(cena.engine, cena.leitura, cena.provedor)
     assert gravar(cena.engine, cena.leitura, nova).completa
 
-    # Sem a comparação, o humano voltaria ao controle e `m-2` ficaria sem resposta.
+    # A nova já viu o que a velha traz: a velha nem chega a pedir a troca, e é desfeita.
     assert not gravar(cena.engine, cena.leitura, velha).completa
     assert cena.fila() == ["m-2"]
-    cena.controle.trocas.pop()  # a troca da velha foi desfeita com a transação dela
     assert cena.quem() == [*antes, "bot"]
 
     cena.avisar()
     assert cena.quem() == [*antes, "bot"]
+
+
+def test_leitura_velha_com_mensagem_que_a_nova_nao_viu_nao_troca_quem_atende(cena: Cena) -> None:
+    """A velha traz uma mensagem do atendente apagada antes da nova: para ela é um registro novo, e
+    só a comparação com o último sinal aplicado impede a troca."""
+    cena.escrever("m-0", HUMANO)
+    cena.avisar()
+    cena.escrever("m-1", HUMANO)
+    velha = ler_aviso(cena.engine, cena.leitura, cena.provedor)
+    cena.provedor.apagar("m-1")
+    cena.encerrar()
+    cena.escrever("m-2")
+    assert gravar(
+        cena.engine, cena.leitura, ler_aviso(cena.engine, cena.leitura, cena.provedor)
+    ).completa
+
+    assert not gravar(cena.engine, cena.leitura, velha).completa
+    assert cena.fila() == ["m-2"]
+    # O controle anotado não desfaz: o último pedido é o da velha, desfeito com a transação dela.
+    assert cena.quem() == ["humano", "bot", "humano"]
 
 
 def test_encerramento_tira_da_fila_o_que_veio_antes_dele(cena: Cena) -> None:
@@ -196,6 +215,97 @@ def test_atendente_de_antes_da_ligacao_do_canal_tambem_assume(cena: Cena) -> Non
     cena.escrever("m-2")
     cena.varrer()
     assert cena.quem() == ["humano"]
+
+
+def _assumida_e_encerrada(cena: Cena) -> None:
+    """O atendente assume, encerra, e o cliente volta a escrever: a conversa é do bot."""
+    cena.escrever("m-1", HUMANO)
+    cena.avisar()
+    cena.encerrar()
+    cena.escrever("m-2")
+    cena.avisar()
+    assert cena.quem() == ["humano", "bot"]
+
+
+def _reler(cena: Cena) -> None:
+    for _ in range(3):
+        cena.avisar()
+        cena.varrer()
+
+
+def test_releitura_sem_o_encerramento_mantem_o_bot(cena: Cena) -> None:
+    """Issue #244: a mensagem antiga do atendente volta a ser o último sinal e não vale de novo."""
+    _assumida_e_encerrada(cena)
+    cena.provedor.sumir_com_encerramentos()
+    _reler(cena)
+    cena.escrever("m-3")
+    cena.avisar()
+    assert cena.quem() == ["humano", "bot"]
+    assert cena.fila() == ["m-2", "m-3"]
+
+
+def test_mensagem_antiga_fechada_na_primeira_leitura_nao_assume_depois(cena: Cena) -> None:
+    """O atendente e o encerramento chegam na mesma leitura: a mensagem dele nunca foi o último
+    sinal, e mesmo assim já foi vista."""
+    cena.escrever("m-1", HUMANO)
+    cena.encerrar()
+    cena.escrever("m-2")
+    cena.avisar()
+    cena.provedor.sumir_com_encerramentos()
+    _reler(cena)
+    assert cena.quem() == ["bot"]
+    assert cena.fila() == ["m-2"]
+
+
+@pytest.mark.parametrize(
+    "posicao", [0, 1, 2], ids=["no topo", "atrás do cliente", "atrás do atendente antigo"]
+)
+def test_mensagem_nova_do_atendente_toma_o_controle(cena: Cena, posicao: int) -> None:
+    """Chega junto com as antigas, depois de releituras sem o encerramento, no topo ou fora de
+    ordem (resposta do celular registrada atrasada)."""
+    cena.provedor.leitor.por_pagina = 10
+    _assumida_e_encerrada(cena)
+    cena.provedor.sumir_com_encerramentos()
+    _reler(cena)
+
+    cena.escrever("m-3", HUMANO, ha=timedelta(minutes=10), posicao=posicao)
+    cena.avisar()
+    assert cena.quem() == ["humano", "bot", "humano"]
+    _reler(cena)
+    assert cena.quem() == ["humano", "bot", "humano"]
+
+
+def test_atendente_que_aparece_antes_do_encerramento_continua_fechado(cena: Cena) -> None:
+    """Vale a ordem dos registros (ADR-115): o que o provedor registrou antes do encerramento foi
+    fechado por ele, ainda que só apareça agora. Se o encerramento some depois, já foi visto."""
+    cena.provedor.leitor.por_pagina = 10
+    _assumida_e_encerrada(cena)
+    cena.escrever("m-atrasada", HUMANO, posicao=2)  # atrás de `m-1`, anterior ao encerramento
+    cena.avisar()
+    assert cena.quem() == ["humano", "bot"]
+    cena.provedor.sumir_com_encerramentos()
+    _reler(cena)
+    assert cena.quem() == ["humano", "bot"]
+
+
+def test_encerramento_ja_visto_nao_volta_a_valer_se_a_mensagem_do_atendente_some(
+    cena: Cena,
+) -> None:
+    """O contrário também: o bot não volta por um encerramento antigo (critério 5)."""
+    _assumida_e_encerrada(cena)
+    cena.escrever("m-3", HUMANO)
+    cena.avisar()
+    cena.provedor.apagar("m-3")
+    _reler(cena)
+    assert cena.quem() == ["humano", "bot", "humano"]
+
+
+def test_o_mesmo_id_em_outra_conversa_e_outro_registro(cena: Cena) -> None:
+    cena.escrever("m-1", HUMANO)
+    cena.avisar()
+    cena.escrever("m-1", HUMANO, conversa="conversa-0009")
+    cena.varrer()
+    assert cena.controle.trocas == [(CONVERSA, "humano"), ("conversa-0009", "humano")]
 
 
 def test_cliente_que_espera_o_atendente_alem_do_prazo_alerta(cena: Cena) -> None:
@@ -367,3 +477,22 @@ def test_a_marca_do_sinal_so_existe_cifrada(cena: Cena) -> None:
     assert b"mensagem-do-atendente" not in bytes(linha[1])
     assert "mensagem-do-atendente" not in linha[0]
     assert cena.relogio() > INICIO
+
+
+def test_os_registros_do_atendente_so_existem_cifrados(cena: Cena) -> None:
+    cena.escrever("mensagem-do-atendente", HUMANO)
+    cena.encerrar()
+    cena.avisar()
+    with cena.admin.connect() as con:
+        linhas = con.execute(
+            text(
+                "SELECT entrada_evento::text FROM core.entrada_evento "
+                "WHERE tenant_id = :t AND namespace = :n"
+            ),
+            {"t": CANAL_A.tenant_id, "n": f"atendente:{CANAL_A.id}"},
+        ).scalars()
+        registros = list(linhas)
+    assert len(registros) == 2  # a mensagem e o encerramento
+    for registro in registros:
+        assert "mensagem-do-atendente" not in registro
+        assert "encerramento-" not in registro

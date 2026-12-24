@@ -9,7 +9,7 @@ nem conteúdo.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -218,12 +218,29 @@ class ResultadoDaLeitura:
 def namespace_da_leitura(canal_id: str) -> str:
     """Namespace da deduplicação das mensagens lidas do canal.
 
-    O id da mensagem só é único dentro do canal lido. Id de canal que não cabe com o prefixo entra
-    pelo resumo, com outro prefixo, para nunca coincidir com o de outro canal."""
-    direto = f"leitura:{canal_id}"
+    O id da mensagem só é único dentro do canal lido."""
+    return _namespace("leitura", canal_id)
+
+
+def namespace_do_atendente(canal_id: str) -> str:
+    """Namespace dos registros do atendente já vistos no canal (ADR-115), separado do das mensagens
+    do cliente."""
+    return _namespace("atendente", canal_id)
+
+
+def _namespace(prefixo: str, canal_id: str) -> str:
+    """Id de canal que não cabe com o prefixo entra pelo resumo, com outro prefixo, para nunca
+    coincidir com o de outro canal."""
+    direto = f"{prefixo}:{canal_id}"
     if len(direto) <= MAXIMO_NAMESPACE:
         return direto
-    return "leitura-sha256:" + hashlib.sha256(canal_id.encode()).hexdigest()
+    return f"{prefixo}-sha256:" + hashlib.sha256(canal_id.encode()).hexdigest()
+
+
+def id_do_registro(conversa: str, marca: str) -> str:
+    """Id de um registro do atendente na deduplicação. Leva a conversa: o provedor pode repetir o
+    id de um registro em outra, e o da segunda não pode contar como já visto."""
+    return _SEPARADOR.decode().join((conversa, marca))
 
 
 def corpo_canonico(conversa: str, mensagem: MensagemLida) -> bytes:
@@ -341,9 +358,9 @@ def nao_vista_desde(
 
 @dataclass(frozen=True, repr=False)
 class SinalDoAtendente:
-    """O registro mais novo que diz quem atende a conversa (ADR-115): um humano escreveu, e ela é
-    dele, ou encerrou o atendimento, e ela volta ao bot. `marca` reconhece o registro entre
-    leituras; leva o id dele, que é dado pessoal."""
+    """Um registro que diz quem atende a conversa (ADR-115): um humano escreveu, e ela é dele, ou
+    encerrou o atendimento, e ela volta ao bot. `marca` reconhece o registro entre leituras; leva o
+    id dele, que é dado pessoal."""
 
     encerrou: bool
     marca: str
@@ -352,6 +369,44 @@ class SinalDoAtendente:
         return f"SinalDoAtendente(encerrou={self.encerrou})"
 
     __str__ = __repr__
+
+
+def _do_humano(mensagem: MensagemLida) -> SinalDoAtendente:
+    return SinalDoAtendente(encerrou=False, marca=f"mensagem:{mensagem.id}")
+
+
+def _do_encerramento(encerramento: Encerramento) -> SinalDoAtendente:
+    return SinalDoAtendente(encerrou=True, marca=f"encerramento:{encerramento.id}")
+
+
+def registros_do_atendente(leitura: LeituraDaConversa) -> dict[str, datetime | None]:
+    """Cada mensagem de humano e cada encerramento do trecho lido, pela marca, com a hora em que a
+    mensagem foi escrita (o encerramento não tem hora). O que vem em duas páginas conta uma vez."""
+    registros: dict[str, datetime | None] = {
+        _do_humano(m).marca: m.escrita_em
+        for m in leitura.mensagens
+        if m.autor is AutorDaMensagem.HUMANO
+    }
+    registros.update({_do_encerramento(e).marca: None for e in leitura.encerramentos})
+    return registros
+
+
+def troca_do_atendente(
+    leitura: LeituraDaConversa, vistas: Collection[str]
+) -> SinalDoAtendente | None:
+    """A troca de controle que a leitura pede, ou `None`. `vistas`: marcas dos registros que o core
+    já viu. Cada um vale uma vez: o provedor deixa de mostrar um encerramento (ou uma mensagem) e o
+    registro anterior volta a ser o último, sem ter acontecido nada.
+
+    A conversa passa ao humano por qualquer mensagem dele ainda não vista e que nenhum encerramento
+    do trecho fecha, mesmo que não seja a mais nova: a resposta do celular chega fora de ordem.
+    Volta ao bot só pelo encerramento ainda não visto que é o último sinal."""
+    fechadas_de = min((e.mais_novas for e in leitura.encerramentos), default=len(leitura.mensagens))
+    for mensagem in leitura.mensagens[:fechadas_de]:
+        if mensagem.autor is AutorDaMensagem.HUMANO and _do_humano(mensagem).marca not in vistas:
+            return _do_humano(mensagem)
+    sinal = sinal_do_atendente(leitura)
+    return None if sinal is None or sinal.marca in vistas else sinal
 
 
 def sinal_do_atendente(leitura: LeituraDaConversa) -> SinalDoAtendente | None:
@@ -370,9 +425,9 @@ def sinal_do_atendente(leitura: LeituraDaConversa) -> SinalDoAtendente | None:
     )
     encerramento = min(leitura.encerramentos, key=lambda e: e.mais_novas, default=None)
     if encerramento is not None and (humana is None or encerramento.mais_novas <= humana[0]):
-        return SinalDoAtendente(encerrou=True, marca=f"encerramento:{encerramento.id}")
+        return _do_encerramento(encerramento)
     if humana is not None:
-        return SinalDoAtendente(encerrou=False, marca=f"mensagem:{humana[1].id}")
+        return _do_humano(humana[1])
     if leitura.desfecho is Desfecho.TRUNCADA:
         mais_nova = leitura.mensagens[0].id if leitura.mensagens else ""
         return SinalDoAtendente(encerrou=False, marca=f"truncada:{mais_nova}")

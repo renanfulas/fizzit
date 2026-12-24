@@ -193,7 +193,7 @@ def test_humano_respondeu_entre_o_turno_e_o_envio(cenario: Fabrica) -> None:
 
 
 def test_atendente_assume_e_o_bot_se_cala_ate_a_conversa_voltar(cenario: Fabrica) -> None:
-    """O conector ainda não informa o encerramento (X0.9): aqui a devolução é por código."""
+    """A devolução aqui é por código, sem encerramento no Chatwoot, como faria outro caminho."""
     c = cenario()
     c.a.cliente_escreve()
     c.volta(CONTA_A)
@@ -223,6 +223,38 @@ def test_atendente_assume_e_o_bot_se_cala_ate_a_conversa_voltar(cenario: Fabrica
     c.volta(CONTA_A)
     c.volta(CONTA_A)
     assert len(c.a.enviadas) == 2
+
+
+def test_quem_resolveu_renomeado_no_chatwoot_nao_devolve_a_conversa_ao_atendente(
+    cenario: Fabrica,
+) -> None:
+    """Issue #244: sem o nome na conta, o conector deixa de informar o encerramento, e a mensagem
+    antiga do atendente volta a ser o último sinal. O bot segue atendendo."""
+    c = cenario()
+    c.a.cliente_escreve()
+    c.volta(CONTA_A)
+    c.a.atendente_responde()
+    c.volta(CONTA_A)
+    c.a.atendente_resolve()
+    c.a.cliente_escreve(texto="Quero outro")
+    c.volta(CONTA_A)
+    c.volta(CONTA_A)
+    assert len(c.a.enviadas) == 2
+
+    c.a.chatwoot.pessoas = [{**p, "name": "Outro Nome"} for p in c.a.chatwoot.pessoas]
+    for texto in ("E o prazo?", "Alô?"):
+        c.a.cliente_escreve(texto=texto)
+        c.relogio.avancar(timedelta(minutes=1))
+        c.volta(CONTA_A)
+        c.volta(CONTA_A)
+    assert len(c.a.enviadas) == 4
+
+    c.a.atendente_responde()
+    c.volta(CONTA_A)
+    c.a.cliente_escreve(texto="Obrigado")
+    c.volta(CONTA_A)
+    c.volta(CONTA_A)
+    assert len(c.a.enviadas) == 4
 
 
 def test_resposta_atrasada_do_celular_cala_o_bot_mas_a_equipe_e_avisada(cenario: Fabrica) -> None:

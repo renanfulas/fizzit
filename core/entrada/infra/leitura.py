@@ -228,6 +228,21 @@ def anotar_sinal(
     return bool(resultado.rowcount)
 
 
+def sinal_mudou(
+    tx: Connection, conta: str, canal_id: str, conversa: str, anterior: bytes | None
+) -> bool:
+    """`True` se outra leitura trocou o sinal depois do plano que viu `anterior`. Trava a linha da
+    conversa até o fim da transação."""
+    atual = tx.execute(
+        text(
+            "SELECT sinal_do_atendente_cifrado FROM core.entrada_leitura "
+            "WHERE tenant_id = :t AND canal_id = :c AND conversa = :v FOR UPDATE"
+        ),
+        {"t": conta, "c": canal_id, "v": conversa},
+    ).scalar_one_or_none()
+    return (None if atual is None else bytes(atual)) != anterior
+
+
 def vencer_nao_vistas(
     tx: Connection, conta: str, canal_id: str, antes_de: datetime
 ) -> list[uuid.UUID]:
@@ -400,8 +415,8 @@ def cifrar_sinal(chave: ChaveDaConta, ident: uuid.UUID, marca: str) -> bytes:
 
 
 def abrir_sinal(chave: ChaveDaConta, linha: RowMapping | None) -> str | None:
-    """A marca do último sinal aplicado; `None` se não há ou se o cifrado não abre. O sinal então
-    vale de novo, uma vez: uma troca de controle feita por código depois dele seria desfeita."""
+    """A marca do último sinal aplicado; `None` se não há ou se o cifrado não abre. Os registros já
+    vistos continuam reconhecidos pela deduplicação (`core.entrada_evento`)."""
     return _abrir(chave, linha, "sinal_do_atendente_cifrado", b"sinal_do_atendente")
 
 

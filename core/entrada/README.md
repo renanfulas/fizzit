@@ -177,13 +177,19 @@ transação:
   conversa saem dela, inclusive a ilegível. Se o worker está com uma delas na mão, a conversa inteira
   é relida na rodada seguinte e a última vista não avança. Um turno que já as tinha reivindicado não
   se registra. Mensagem do bot não conta: ele pode não ter visto a do cliente.
-- **O atendente assume e devolve (C0.24; ADR-115).** O sinal mais novo do trecho lido diz quem atende:
-  mensagem de humano assume a conversa, e encerramento feito por uma pessoa a devolve ao bot e
-  derruba a resposta que ainda não saiu. `gravar` o passa à porta `ControleDaConversa` na mesma
-  transação, antes de pôr as mensagens na fila. Cada sinal vale uma vez
-  (`sinal_do_atendente_cifrado`): reler a página não desfaz uma troca de controle feita depois por
-  outro caminho. Se outra leitura trocou o sinal depois do plano desta, só esta conversa é desfeita e
-  lida de novo. O encerramento também responde a tudo o que veio antes dele.
+- **O atendente assume e devolve (C0.24; ADR-115).** Vale a ordem dos registros no trecho lido:
+  mensagem de humano que nenhum encerramento fecha assume a conversa, e encerramento feito por uma
+  pessoa, quando é o último sinal, a devolve ao bot e derruba a resposta que ainda não saiu. `gravar`
+  passa a troca à porta `ControleDaConversa` na mesma transação, antes de pôr as mensagens na fila.
+  O encerramento também responde a tudo o que veio antes dele.
+- **Cada registro vale uma vez (#244).** Toda mensagem de humano e todo encerramento lidos ficam em
+  `core.entrada_evento`, no namespace `atendente:<canal>` (marca e conversa, cifradas e por índice
+  cego), tenham trocado o controle ou não. Só o que ainda não foi visto troca quem atende: reler a
+  página não desfaz uma troca feita depois por outro caminho, e o registro que o provedor deixa de
+  mostrar (quem resolveu foi removido ou renomeado, mensagem apagada) não faz o anterior valer de
+  novo. A mensagem de humano nova assume mesmo fora de ordem, atrás de outra já vista.
+  `sinal_do_atendente_cifrado` guarda o último sinal aplicado: se outra leitura o trocou depois do
+  plano desta, só esta conversa é desfeita e lida de novo.
   Humano no histórico, antes de `partida`, conta: a primeira leitura volta até achar um sinal ou até
   o começo da conversa. A leitura que para em `paginas_por_conversa` sem achar sinal deixa a
   conversa com o humano, com `leitura_falhou`: na dúvida, o bot não fala.
@@ -210,13 +216,17 @@ transação:
 
 Limites aceitos: mensagem que fica visível atrás da página da última tratada não é lida (a lista de
 espera alerta); acima de `paginas_por_conversa` a leitura para, com alerta; edição da mensagem no
-provedor não muda o envelope; se a mensagem do atendente some do provedor, vale o sinal anterior a
-ela, que pode ser um encerramento; a varredura que troca o controle de várias conversas pode cruzar
-com a admissão de vários envios, e então o banco desfaz uma das duas: a conversa é lida na rodada
-seguinte, ou o envio volta à fila com o alerta `conferente_indisponivel`.
+provedor não muda o envelope; o registro do atendente que o core nunca leu ainda vale quando aparece
+(uma mensagem antiga pode calar o bot; um encerramento antigo, atrás de uma mensagem que o provedor
+apagou, pode devolvê-lo, mesmo que o controle tenha sido tomado por código depois dele); na primeira
+leitura depois desta mudança, só o último sinal aplicado conta como visto, então uma conversa já
+relida pode voltar ao atendente uma vez; a varredura que troca o controle de várias conversas pode
+cruzar com a admissão de vários envios, e então o banco desfaz uma das duas: a conversa é lida na
+rodada seguinte, ou o envio volta à fila com o alerta `conferente_indisponivel`.
 
-**Retenção:** não apague de `core.entrada_evento` uma mensagem que ainda pode aparecer na última
-página da conversa: ela seria lida e respondida de novo. A limpeza da ADR-49 precisa olhar isso.
+**Retenção:** não apague de `core.entrada_evento` uma mensagem nem um registro do atendente que ainda
+pode aparecer na última página da conversa: a mensagem seria lida e respondida de novo, e o registro
+voltaria a trocar quem atende. A limpeza da ADR-49 precisa olhar isso.
 
 ## Id do evento cifrado e índice cego (issue #54; ADR-95, ADR-97, ADR-98)
 
@@ -460,7 +470,7 @@ o reprocesso pelo operador com o protocolo do #78 (`quarentena_id`, intacto).
 
 | Tabela | Colunas | Observação |
 | --- | --- | --- |
-| `core.entrada_evento` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `resumo` (`pessoal`), `recebido_em`, `admitido_em` | Único por `(tenant_id, namespace, id_evento_indice)`; conta real, nunca `quarentena-` |
+| `core.entrada_evento` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `resumo` (`pessoal`), `recebido_em`, `admitido_em` | Único por `(tenant_id, namespace, id_evento_indice)`; conta real, nunca `quarentena-`; também guarda os registros do atendente já vistos (`atendente:<canal>`) |
 | `core.entrada_quarentena` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `conteudo_cifrado` (`pessoal`), `resumo` (`pessoal`), `recebido_em`, `expira_em`, `motivo` (`interna`) | `quarentena-*` só com `motivo` `sem_rota`, conta real só com `interpretacao` (`202612111010_claude_entrada_quarentena_da_conta.sql`, ADR-100); único por `(tenant_id, namespace, id_evento_indice)` |
 | `core.entrada_quarentena_descarte` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `recebido_em`, `descartado_em`, `motivo` (`interna`) | Sem conteúdo; a mesma amarração conta e motivo; único por `(tenant_id, namespace, id_evento_indice, recebido_em)` |
 | `core.entrada_envelope` | `tenant_id`, `id`, `namespace`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `canal_id`, `conversa`, `remetente_cifrado` (`pessoal`), `id_mensagem_cifrado` (`pessoal`), `texto_cifrado` (`pessoal`), `midias`, `recebido_em`, `atrasado`, `admitido_em`, `consumido_em`, `ilegivel_em`, `contato_cifrado` (`pessoal`) | C0.6 (`202612101200_claude_entrada_envelope.sql`, `202612101410_claude_entrada_envelope_ilegivel.sql`) e C0.20 (contato); único por `(tenant_id, namespace, id_evento_indice)` |
