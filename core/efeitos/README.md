@@ -406,7 +406,10 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
   inteira por um pico curto. A leitura sem vaga já termina no prazo de reconciliação. O processo
   **não se recicla sozinho** quando há chamada abandonada há muito tempo: reiniciar apaga o registro
   que protege contra reenvio (#132), a instalação ainda não tem supervisor que o suba de novo, e o
-  cliente HTTP do canal tem prazo total. Rever quando houver deploy de produção.
+  cliente HTTP do canal tem prazo total. Rever quando houver deploy de produção. Dois limites
+  aceitos: o tempo sem tentativa nenhuma (conta travada, worker parado, conferente fora) entra na
+  contagem, então o primeiro pico depois dele pode escalar cedo (nada saiu); e cada item da fila de
+  um destinatário conta o próprio prazo ao virar a cabeça, então quem avisa é o primeiro alerta.
 - **`id_externo` em claro (B1, issue #67; M2 da revisão de segurança):** resolvido pela ADR-100,
   item 2(a): classe `interna`, com a recusa do WAMID e da forma de telefone como a defesa (seção
   "Privacidade"). A exportação e a exclusão por conta (ADR-39, ADR-60) da carga ainda não têm

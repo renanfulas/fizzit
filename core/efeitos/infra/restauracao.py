@@ -146,6 +146,7 @@ def iniciar_restauracao(tx: Connection, *, agora: datetime, limites: LimitesDoDe
                 f"UPDATE {_TABELA} SET estado = 'desconhecida', motivo = :m, "
                 "tentativa_id = NULL, tentativa_modo = NULL, em_voo_ate = NULL, "
                 "proxima_em = :agora, prazo_de_reconciliacao = :prazo, carencia_ate = :carencia, "
+                "sem_vaga_desde = NULL, "
                 "atualizada_em = now() "
                 "WHERE estado IN ('pendente', 'em_voo', 'desconhecida')"
             ),

@@ -547,3 +547,106 @@ def test_envio_sem_vaga_escala_no_prazo_com_alerta_e_a_fila_segue(
     finally:
         provedor.soltar()
     assert esperar(lambda: despachante.envios_abandonados == 0)
+
+
+def _concluir_direto(
+    monkeypatch: pytest.MonkeyPatch,
+    modo: ModoDaTentativa,
+    desfecho: Desfecho,
+    **campos: Any,
+) -> dict[str, Any]:
+    """`concluir` sem banco sobre uma linha com marca velha de sem vaga: o que grava nela."""
+    despachante = despachante_sem_banco(ProvedorPendurado())
+    agora = datetime(2027, 1, 5, 12, tzinfo=UTC)
+    monkeypatch.setattr(despachante, "_agora", lambda: agora)
+    monkeypatch.setattr(despachante, "_gravar_alertas", lambda tx, a, q: None)
+    monkeypatch.setattr("core.efeitos.infra.despacho.conta_da_transacao", lambda tx: A)
+    item = tentativa(modo)
+    linha = SimpleNamespace(
+        id=item.operacao_id,
+        acao=item.acao,
+        classe="transacional",
+        origem="pedido:1",
+        tentativa_modo=modo.value,
+        prazo_de_reconciliacao=agora + timedelta(minutes=29),
+        sem_vaga_desde=agora - timedelta(days=1),
+        carencia_ate=None,
+        recusas=0,
+        primeira_recusa_em=None,
+        motivo=None,
+    )
+    for nome, valor in campos.items():
+        setattr(linha, nome, valor)
+    tx = MagicMock()
+    tx.execute.return_value.first.return_value = linha
+    despachante.concluir(tx, item, desfecho)
+    gravados = [c.args[1] for c in tx.execute.call_args_list if len(c.args) > 1]
+    return next(g for g in gravados if "s" in g)
+
+
+@pytest.mark.parametrize("motivo", [None, "restauracao"])
+def test_leitura_sem_vaga_nao_escala_por_marca_velha(
+    monkeypatch: pytest.MonkeyPatch, motivo: str | None
+) -> None:
+    """O envio de uma operação desconhecida pode ter saído: nunca vira "sem vaga"."""
+    gravado = _concluir_direto(
+        monkeypatch,
+        ModoDaTentativa.RECONCILIAR,
+        Desfecho(tipo=TipoDeDesfecho.NAO_TENTADO, pool_esgotado=True),
+        motivo=motivo,
+    )
+
+    assert (gravado["e"], gravado["m"], gravado["s"]) == ("desconhecida", motivo, None)
+    assert gravado["prazo"] == datetime(2027, 1, 5, 12, 29, tzinfo=UTC)
+
+
+def test_tentativa_que_teve_vaga_zera_a_contagem(monkeypatch: pytest.MonkeyPatch) -> None:
+    gravado = _concluir_direto(
+        monkeypatch,
+        ModoDaTentativa.ENVIAR,
+        Desfecho(tipo=TipoDeDesfecho.RECUSADO, codigo="limite_de_taxa", definitivo=False),
+    )
+
+    assert (gravado["e"], gravado["s"]) == ("pendente", None)
+
+
+@pytest.mark.banco
+def test_vencimento_em_voo_e_restauracao_zeram_a_marca(
+    banco: Any, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    from core.base.api import transacao
+    from core.efeitos import api
+    from core.efeitos.tests.apoio import EM_VOO, Relogio, admitir, registrar, situacao
+    from core.efeitos.tests.apoio_restauracao import como_administrador, limites
+
+    relogio = Relogio()
+    despachante = despachante_com_banco(ProvedorPendurado(), relogio, chaves, [])
+
+    def marcar(operacao_id: UUID) -> None:
+        como_administrador(
+            engine_admin,
+            "UPDATE core.efeitos_operacao SET sem_vaga_desde = now() WHERE id = :i",
+            i=operacao_id,
+        )
+
+    def marca(operacao_id: UUID) -> object:
+        with engine_admin.connect() as con:
+            return con.execute(
+                text("SELECT sem_vaga_desde FROM core.efeitos_operacao WHERE id = :i"),
+                {"i": operacao_id},
+            ).scalar_one()
+
+    em_voo = registrar(banco, chaves[A], A, destinatario=uuid4())
+    assert len(admitir(despachante, banco, A)) == 1  # admitida e nunca concluída
+    marcar(em_voo.operacao_id)
+    relogio.avancar(EM_VOO + timedelta(seconds=1))
+    admitir(despachante, banco, A)
+    assert situacao(banco, A, em_voo.operacao_id).estado == EstadoDaOperacao.DESCONHECIDA
+    assert marca(em_voo.operacao_id) is None
+
+    pendente = registrar(banco, chaves[A], A, destinatario=uuid4())
+    marcar(pendente.operacao_id)
+    with transacao(banco, A) as tx:
+        api.iniciar_restauracao(tx, agora=relogio(), limites=limites())
+    assert situacao(banco, A, pendente.operacao_id).estado == EstadoDaOperacao.DESCONHECIDA
+    assert marca(pendente.operacao_id) is None

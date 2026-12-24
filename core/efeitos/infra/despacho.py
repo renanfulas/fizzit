@@ -487,7 +487,7 @@ class Despachante:
                 "proxima_em = :carencia, carencia_ate = CASE WHEN vencidas.tentativa_modo = "
                 "'enviar' THEN :carencia ELSE o.carencia_ate END, "
                 "tentativa_id = NULL, tentativa_modo = NULL, "
-                "em_voo_ate = NULL, atualizada_em = now() "
+                "em_voo_ate = NULL, sem_vaga_desde = NULL, atualizada_em = now() "
                 "FROM vencidas WHERE o.id = vencidas.id "
                 "RETURNING o.id, o.acao, o.classe, vencidas.tentativa_modo AS modo"
             ),
@@ -843,8 +843,9 @@ class Despachante:
             sem_vaga = desfecho.pool_esgotado is True
             enviar = tentativa.modo is ModoDaTentativa.ENVIAR
             estado = EstadoDaOperacao.PENDENTE if enviar else EstadoDaOperacao.DESCONHECIDA
-            # A leitura já tem o prazo de reconciliação; o envio conta o dele à parte.
-            desde = linha.sem_vaga_desde or (agora if sem_vaga and enviar else None)
+            # Só o envio conta: nele nada saiu. A leitura já tem o prazo de reconciliação, e a
+            # operação dela pode ter saído, então nunca escala como "sem vaga".
+            desde = (linha.sem_vaga_desde or (agora if sem_vaga else None)) if enviar else None
             if sem_vaga and desde is not None and self._cansou_de_esperar_vaga(desde, agora):
                 self._gravar(
                     tx,
