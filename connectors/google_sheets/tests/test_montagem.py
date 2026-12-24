@@ -124,6 +124,26 @@ def test_expoente_gigante_no_json_e_ilegivel() -> None:
     assert falha(GoogleSimulado(corpo)).codigo == "resposta-ilegivel"
 
 
+@pytest.mark.parametrize(
+    "dados",
+    [
+        lambda chave: {"email_da_conta": EMAIL, "chave_privada": chave.replace("\n", "\\n")},
+        lambda chave: {"email_da_conta": EMAIL, "private_key": chave},
+        lambda chave: {"chave_privada": chave},
+        lambda chave: {"email_da_conta": "sem-arroba", "chave_privada": chave},
+        lambda chave: chave,
+    ],
+    ids=["quebra literal", "nome do arquivo do Google", "falta o e-mail", "e-mail ruim", "solta"],
+)
+def test_chave_nao_sai_nem_nos_detalhes_do_erro(dados: Callable[[str], object]) -> None:
+    chave = chave_em_texto()
+    with pytest.raises(ValidationError) as erro:
+        SegredosDoGoogleSheets.model_validate(dados(chave))
+    miolo = chave.split("\n")[1][:24]
+    for visto in (str(erro.value), repr(erro.value.errors()), erro.value.json()):
+        assert miolo not in visto and "PRIVATE KEY" not in visto
+
+
 def test_aba_vazia_e_recusa_e_nao_falha() -> None:
     corpo = _mudada(data=[{}])
     assert not isinstance(fonte(corpo).ler(), CargaDeCatalogo)

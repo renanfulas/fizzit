@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextlib import suppress
 from typing import Annotated
 
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 from contracts.catalogo import CargaDeCatalogo, CargaRecusada, EscopoDoCatalogo
 
@@ -57,6 +58,17 @@ class SegredosDoGoogleSheets(BaseModel):
 
     email_da_conta: Annotated[SecretStr, AfterValidator(_email_valido)]
     chave_privada: Annotated[SecretStr, AfterValidator(_chave_valida)]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _mascarar(cls, dados: object) -> object:
+        # ``hide_input_in_errors`` só limpa o texto do erro; ``errors()`` e ``json()`` levam o que
+        # foi recebido. Por isso o valor já chega mascarado, mesmo sob um nome de campo errado.
+        if isinstance(dados, str):
+            return SecretStr(dados)
+        if isinstance(dados, Mapping):
+            return {k: SecretStr(v) if isinstance(v, str) else v for k, v in dados.items()}
+        return dados
 
 
 class FonteGoogleSheets:
