@@ -10,6 +10,9 @@ transação (ADR-82) e o único que importa core e conectores juntos.
 | `restauracao.py` | Passos da restauração depois de um restore do banco |
 | `atendimento/` | Conversa do Chatwoot ligada à entrada e à outbox, com resposta fixa (C0.9) |
 
+`fizzit demo` usa o banco de `--url` ou de `FIZZIT_DATABASE_URL` e a conta `empresa-demo` (ou
+`--conta`). Repetir não duplica nada. Não cria conversas.
+
 ## Atendimento (C0.9; ADR-96, ADR-110)
 
 ```text
@@ -23,6 +26,12 @@ O aviso só diz qual conversa ler. A resposta é um texto fixo montado pelo serv
 modelo. Turno em que o cliente mandou número de cartão recebe, no lugar dela, o aviso de não enviar
 e apagar (`core.conversas.api.aviso_de_cartao`, ADR-103). Envio sem resposta do provedor vira resultado desconhecido e só é lido, nunca reenviado
 sozinho; sem o marcador verificado na instalação, ele escala para uma pessoa em dez minutos.
+
+O processo mantém **um só `Despachante`**, para todas as contas: é nele que vivem as vagas e o
+registro das chamadas abandonadas, e recriá-lo perde a proteção contra reenvio. Há um worker de
+envio por conta, que envia em série, longe do teto `VAGAS_POR_CONTA` (valor ainda sem carga medida,
+ADR-70). A proteção vale dentro de um processo: o tempo-limite de rede do provedor precisa ser menor
+que o `em_voo` da outbox.
 
 ### Atendente humano (C0.24; ADR-115)
 

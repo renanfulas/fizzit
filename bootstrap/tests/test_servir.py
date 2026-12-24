@@ -71,6 +71,21 @@ def test_leitura_pendurada_nao_segura_a_entrega_dos_alertas(
             thread.join(5)
 
 
+def test_cada_conta_tem_um_so_worker_de_envio() -> None:
+    """Um worker por conta envia em série: o paralelismo não passa de `VAGAS_POR_CONTA` (#159)."""
+    contas = ["empresa-aaaa", "empresa-bbbb"]
+    montagem = SimpleNamespace(contas=contas)
+    parar = threading.Event()
+    parar.set()  # só interessa quais threads nascem; nenhuma roda passo
+
+    threads = servir.iniciar_trabalhadores(cast(servir.Montagem, montagem), parar)
+    for thread in threads:
+        thread.join(5)
+
+    workers = sorted(t.name for t in threads if t.name.startswith("worker-"))
+    assert workers == [f"worker-{conta}" for conta in contas]
+
+
 def test_o_worker_le_poucos_avisos_por_volta_e_guarda_o_resto() -> None:
     fila = FilaDeAvisos()
     for numero in range(30):
