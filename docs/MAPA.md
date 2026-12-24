@@ -38,8 +38,9 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   reconciliação de envio por leitura.
 - Contratos da F1: catálogo, com fonte, publicação e consulta em portas separadas (C1.1, ADR-120).
   Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Fatos de
-  medição do copiloto, sem dado pessoal (C1.4, ADR-76). Nenhuma implementação ainda (C1.5, C1.6,
-  C1.7, X1.1, X1.2 e X1.4). A nota privada (C1.3) espera a decisão sobre o controle humano.
+  medição do copiloto, sem dado pessoal (C1.4, ADR-76). Nota privada ao atendente,
+  em porta separada do canal (C1.3, ADR-125). Nenhuma implementação ainda (C1.5, C1.6, C1.7, X1.1
+  a X1.4).
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
   pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). Nenhuma implementação ainda
   (C2.3 em diante).
@@ -128,7 +129,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 85 | `AGENTS.md` |
+| `contracts/` | claude | 89 | `AGENTS.md` |
 | `core/` | claude | 158 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 27 | — |
@@ -164,6 +165,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `contracts/medicao.py`
 - `contracts/midia.py`
 - `contracts/modelo.py`
+- `contracts/nota.py`
 - `contracts/pack.py`
 - `contracts/pagamento.py`
 - `contracts/pedido.py`
@@ -213,7 +215,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 124 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-124.
+- Total: 125 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-125.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 
