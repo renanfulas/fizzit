@@ -304,6 +304,13 @@ class ChatwootClient:
         )
         return data if isinstance(data, list) else []
 
+    def listar_robos(self, *, prazo: float | None = None) -> list[Any]:
+        """Os robôs de atendimento (``AgentBot``) que a conta usa."""
+        data = self._request(
+            "GET", f"/api/v1/accounts/{self._account}/agent_bots", prazo=prazo, formato=list
+        )
+        return data if isinstance(data, list) else []
+
     def listar_conversas(
         self, inbox_id: str, *, ordem: str, pagina: int, prazo: float | None = None
     ) -> dict[str, Any]:

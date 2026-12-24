@@ -87,6 +87,7 @@ class ChatwootSimulado:
         self.ao_pedir: Callable[[], None] = lambda: None
         self.pessoas: list[Any] = [ATENDENTE, DO_FIZZIT]
         self.perfil: dict[str, Any] = dict(DO_FIZZIT)
+        self.robos: list[Any] = []
         self._proxima_mensagem = 100
 
     # O que acontece no Chatwoot ---------------------------------------------------------------
@@ -194,6 +195,8 @@ class ChatwootSimulado:
             return Resposta(self.perfil)
         if rota == "agents":
             return Resposta(self.pessoas)
+        if rota == "agent_bots":
+            return Resposta(self.robos)
         if partes[0] == "inboxes":
             if int(partes[1]) not in self.caixas_visiveis:
                 return com_status(401)(request)

@@ -108,7 +108,7 @@ tarefas:
     equipe: claude
     evidencias:
       - "PRs #217 (contrato, integrado em ee54272) e #218 (core): quem responde pelo Chatwoot assume a conversa, e o bot se cala até o encerramento (ADR-115); suíte completa verde no CI, 4379 testes com Postgres"
-      - "duas passadas do revisor-seguranca, aprovação do #218 presa ao commit 439b305; pendências na issue #220; o conector ainda não informa o encerramento (X0.9)"
+      - "duas passadas do revisor-seguranca, aprovação do #218 presa ao commit 439b305; pendências na issue #220"
   C0.22:
     estado: concluida
     equipe: claude

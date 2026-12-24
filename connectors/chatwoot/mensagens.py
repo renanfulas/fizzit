@@ -52,15 +52,13 @@ class PaginaLida:
     """Mensagens da conversa, da mais nova para a mais antiga. ``vazia``: nada no Chatwoot.
 
     ``resolucoes``: os registros de "resolvida" desta página, cada um com quantos ``registros``
-    são mais novos que ele; só ``leitura.py`` os usa. ``contato``: nome do contato da conversa,
-    ``None`` se a resposta não o informa.
+    são mais novos que ele; só ``leitura.py`` os usa.
     """
 
     registros: tuple[Registro, ...]
     proxima: str | None = field(repr=False)
     vazia: bool
     resolucoes: tuple[tuple[int, Registro], ...] = field(default=(), repr=False)
-    contato: str | None = field(default=None, repr=False)
 
 
 def sem_cadeia[T](consultar: Callable[[], T], *, definitivas: frozenset[int]) -> T:
@@ -134,17 +132,6 @@ def _e_resolucao(dados: dict[str, Any]) -> bool:
         and atividade.get("type") == "conversation_status_changed"
         and atividade.get("status") == "resolved"
     )
-
-
-def _nome_do_contato(corpo: dict[str, Any]) -> str | None:
-    meta = corpo.get("meta")
-    contato = meta.get("contact") if isinstance(meta, dict) else None
-    if not isinstance(contato, dict):
-        return None
-    nome = contato.get("name")
-    if nome is None:
-        return ""
-    return nome if isinstance(nome, str) else None
 
 
 def _escrita_em(registrada_em: datetime, atributos: dict[str, Any]) -> datetime:
@@ -236,5 +223,4 @@ def ler_pagina(
         proxima=proxima,
         vazia=not payload,
         resolucoes=tuple(resolucoes),
-        contato=_nome_do_contato(corpo),
     )
