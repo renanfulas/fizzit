@@ -240,7 +240,12 @@ def conferir_proposta(proposta: Proposta, manifesto: ManifestoDoPack) -> None:
 def conferir_resposta(
     entrada: EntradaDoPack, resposta: Sugestao | PedidoDeEscolha | Encaminhamento
 ) -> None:
-    """Levanta ``RespostaForaDoEscopo`` se a resposta cita id que não veio encontrado."""
+    """Levanta ``RespostaForaDoEscopo`` se a resposta cita id que não veio encontrado.
+
+    **O texto não é conferido:** preço ou item escrito nele sem id passa. Isso depende do pack,
+    que é de lista fechada, e de uma pessoa revisar. Antes de qualquer envio sem revisão, o
+    servidor precisa montar ou conferir os valores.
+    """
     if isinstance(resposta, Encaminhamento):
         return
     itens = {i.id for i in entrada.itens.itens} if entrada.itens is not None else set()
