@@ -74,10 +74,10 @@ class Cena:
                 tx, self.loja, pedido, revisao, itens, expira_em=expira_em, agora=agora
             )
 
-    def reservado(self, itens: Sequence[ItemPedido], **opcoes: datetime) -> PedidoRef:
+    def reservado(self, itens: Sequence[ItemPedido], *, expira_em: datetime = PRAZO) -> PedidoRef:
         """Pedido novo com a revisão 1 reservada."""
         pedido = self.pedido()
-        assert isinstance(self.reservar(pedido, itens, **opcoes), api.ReservaAplicada)
+        assert isinstance(self.reservar(pedido, itens, expira_em=expira_em), api.ReservaAplicada)
         return pedido
 
     def liberar(

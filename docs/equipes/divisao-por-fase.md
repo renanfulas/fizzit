@@ -323,6 +323,12 @@ Contratos publicados para a F2 e a F3, sem consumidor ligado:
 - C2.1 · pedido: `contracts/pedido.py`, com `casos_de_contrato()` em `contracts/fakes/pedido.py`
   (libera C2.3, C2.4, C2.6, C2.7, X2.3 e X2.4 para construção).
 
+Core da F2 construído, sem ligar:
+
+- C2.3 · reserva: `core/recursos`, com saldo por local, reserva ligada à revisão e trava por cobrança
+  aberta. O kernel (C2.4) chama `reservar`, `liberar` e `consumir`; a cobrança (C2.5) chama
+  `abrir_cobranca` e `encerrar_cobranca`. Agenda e estoque de sistema externo ficaram de fora.
+
 ### Fases seguintes
 
 O integrador detalha cada fase no mesmo formato (tarefas numeradas, subagente, aceite e prompts

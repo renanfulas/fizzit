@@ -292,6 +292,7 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Humano escreve no canal | O bot se cala na conversa; só volta quando uma pessoa encerra o atendimento | ADR-115 |
 | Ninguém assume a conversa | Aguardando humano com prazo e alerta | ADR-66 |
 | Loja não aceita no prazo | Escalona, avisa o cliente e encerra sem cobrança | ADR-62, ADR-67 |
+| Reserva vence com a cobrança aberta ou sem resposta | O recurso continua preso até a consulta ao provedor provar que ela fechou; a própria tabela recusa soltar | ADR-51 |
 | Pix pago depois de liberar a reserva | Nova reserva atômica ou exceção com estorno pelo teto | ADR-51, ADR-63 |
 | Banco perdido | PITR, banco que voltou no tempo não envia (marca guardada fora dele), restore suspenso (efeitos travados), outbox restaurada em resultado desconhecido (lida no provedor, nunca reenviada sozinha), diário de exclusões reaplicado antes de liberar e reespelhamento; runbook em `deploy/restauracao/`, RPO e RTO pendentes até a instância da ADR-101 | ADR-53, ADR-60, ADR-75, ADR-101, ADR-118 |
 | Mensagem anterior sem resposta do provedor | Segura só aquele destinatário até o prazo de reconciliação; depois segue com alerta | ADR-79 |

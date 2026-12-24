@@ -11,12 +11,14 @@ from typing import Any
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import IntegrityError
 
 from contracts.conta import ContaDivergente
 from contracts.pedido import ItemPedido
 from core.base.api import transacao
 from core.recursos import api
 from core.recursos.api import DesfechoDaCobranca, MotivoDaLiberacao, MotivoDaRecusa
+from core.recursos.infra import repositorio
 from core.recursos.tests.apoio import (
     AGORA,
     AUTOR,
@@ -108,6 +110,18 @@ def test_muitas_transacoes_ao_mesmo_tempo_nunca_passam_do_saldo(engine_app: Engi
     assert (cena.recurso("P").reservado, cena.recurso("G").reservado) == (3, 3)
 
 
+def test_trava_segue_a_mesma_ordem_ao_reservar_e_ao_liberar(engine_app: Engine) -> None:
+    cena = nova_cena(engine_app, locais=2)
+    itens = ["a", "B", "_c", "10", "9"]  # a ordem do idioma e a dos bytes divergem aqui
+    for local in (0, 1):
+        for item in itens:
+            cena.quantidade(item, 1, local=local)
+    with transacao(engine_app, A) as tx:
+        travados = repositorio.travar_recursos(tx, A, cena.locais, itens)
+    ordem = [(r.local, r.item) for r in travados]
+    assert len(ordem) == 10 and ordem == sorted(ordem)
+
+
 def test_local_compartilhado_por_duas_lojas_vende_a_ultima_uma_vez(engine_app: Engine) -> None:
     cena = nova_cena(engine_app)
     cena.quantidade("P", 1)
@@ -146,6 +160,22 @@ def test_vencimento_nao_libera_com_cobranca_aberta(engine_app: Engine) -> None:
     assert isinstance(solta, api.ReservaAplicada) and not solta.repetida
     assert cena.recurso("P").reservado == 0
     cena.reservado(um())
+
+
+def test_o_banco_recusa_soltar_reserva_com_cobranca_aberta(engine_app: Engine) -> None:
+    cena = nova_cena(engine_app)
+    cena.quantidade("P", 1)
+    pedido = cena.reservado(um())
+    cena.cobrar(pedido)
+    with pytest.raises(IntegrityError), transacao(engine_app, A) as tx:
+        tx.execute(
+            text(
+                "UPDATE core.recursos_reserva SET estado = 'liberada', motivo = 'vencimento', "
+                "encerrada_em = now() WHERE pedido_id = :p"
+            ),
+            {"p": pedido.id},
+        )
+    assert cena.ler(pedido).estado is api.EstadoDaReserva.ATIVA
 
 
 def test_vencimento_nunca_libera_reserva_paga(engine_app: Engine) -> None:

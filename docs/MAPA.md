@@ -42,7 +42,9 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Nenhuma
   implementação ainda (C1.6, C1.7, X1.1 e X1.2).
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122).
-  Nenhuma implementação ainda (C2.3 em diante).
+  O estoque por local e a reserva ligada à revisão estão em
+  [`core/recursos`](../core/recursos/README.md) (C2.3), sem quem os chame: faltam o pedido no kernel
+  (C2.4) e a cobrança (C2.5).
 - Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
@@ -127,7 +129,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 71 | `AGENTS.md` |
-| `core/` | claude | 164 | `AGENTS.md` |
+| `core/` | claude | 169 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 27 | — |
 | `cli/` | claude | 1 | — |
@@ -203,6 +205,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612240600_claude_efeitos_sem_vaga.sql`
 - `migrations/core/202612241200_claude_efeitos_marca.sql`
 - `migrations/core/202612241500_claude_catalogo.sql`
+- `migrations/core/202612241800_claude_recursos.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões
