@@ -1,0 +1,212 @@
+"""Contrato de pagamento v1: modelos, exemplos, fake e os casos contra implementações erradas."""
+
+from __future__ import annotations
+
+from itertools import permutations
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from contracts.examples import pagamento as exemplos
+from contracts.fakes.canal import CasoDeContrato
+from contracts.fakes.pagamento import PagamentoFalso, casos_de_contrato, cobranca_ficticia
+from contracts.pagamento import (
+    AvisoDePagamento,
+    Cobranca,
+    ConsultaDePagamento,
+    Estorno,
+    LeitorDeAvisoDePagamento,
+    LeituraDivergente,
+    PedidoDeCobranca,
+    PedidoDeEstorno,
+    ProvedorDePagamento,
+)
+from contracts.provedor import NaoLocalizado, OperacaoDesconhecida
+
+CASOS = casos_de_contrato()
+
+
+def _reprova(nome: str, impl: object) -> None:
+    caso = next(caso for caso in CASOS if caso.nome == nome)
+    with pytest.raises(AssertionError):
+        caso.verificar(caso.executar(impl))
+
+
+def test_exemplos_validos() -> None:
+    PedidoDeCobranca.model_validate(exemplos.PEDIDO_DE_COBRANCA)
+    PedidoDeEstorno.model_validate(exemplos.ESTORNO_AUTOMATICO)
+    assert Cobranca.model_validate(exemplos.PAGA).quitada
+    assert not Cobranca.model_validate(exemplos.ESTORNADA_EM_PARTE).quitada
+
+
+@pytest.mark.parametrize(
+    ("modelo", "dados"),
+    [
+        pytest.param(modelo, dados, id=nome)
+        for modelo, invalidos in (
+            (Cobranca, exemplos.COBRANCAS_INVALIDAS),
+            (PedidoDeCobranca, exemplos.PEDIDOS_INVALIDOS),
+            (PedidoDeEstorno, exemplos.ESTORNOS_INVALIDOS),
+        )
+        for nome, dados in invalidos.items()
+    ],
+)
+def test_exemplos_invalidos(modelo: Any, dados: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        modelo.model_validate(dados)
+
+
+def test_estado_final_nao_depende_da_ordem_das_leituras() -> None:
+    leituras = [
+        Cobranca.model_validate(dados)
+        for dados in (
+            exemplos.ABERTA,
+            exemplos.EXPIRADA,
+            exemplos.PAGA,
+            exemplos.ESTORNADA_EM_PARTE,
+            {**exemplos.ESTORNADA_EM_PARTE, "valor_estornado": {"centavos": 2000, "moeda": "BRL"}},
+        )
+    ]
+    for ordem in permutations(leituras):
+        atual = ordem[0]
+        for leitura in ordem[1:]:
+            atual = atual.avancar(leitura)
+        assert atual == leituras[-1]
+
+
+@pytest.mark.parametrize(
+    "mudanca",
+    [
+        {"id_externo": "prov-0002"},
+        {"chave": "cobranca-0002"},
+        {"valor": {"centavos": 1, "moeda": "BRL"}},
+    ],
+)
+def test_leitura_de_outra_cobranca_nao_avanca(mudanca: dict[str, Any]) -> None:
+    aberta = Cobranca.model_validate(exemplos.ABERTA)
+    with pytest.raises(LeituraDivergente):
+        aberta.avancar(Cobranca.model_validate({**exemplos.PAGA, **mudanca}))
+
+
+def test_estorno_terminado_nao_volta() -> None:
+    base = {k: v for k, v in exemplos.ESTORNO_AUTOMATICO.items() if k != "autorizacao"}
+    base |= {"id_externo": "est-0001", "lido_em": "2027-01-15T12:40:00Z"}
+    solicitado, efetivado, recusado = (
+        Estorno.model_validate({**base, "estado": estado})
+        for estado in ("solicitado", "efetivado", "recusado")
+    )
+    assert solicitado.avancar(efetivado) == efetivado
+    assert efetivado.avancar(solicitado) == efetivado
+    assert efetivado.avancar(recusado) == efetivado
+
+
+def test_aviso_nao_tem_onde_por_estado_nem_valor() -> None:
+    for campo in ("estado", "valor", "chave"):
+        with pytest.raises(ValidationError):
+            AvisoDePagamento.model_validate({"cobranca": "prov-0001", campo: "paga"})
+
+
+def test_codigo_pix_nao_aparece_no_repr() -> None:
+    assert "PIX-FICTICIO" not in repr(Cobranca.model_validate(exemplos.ABERTA))
+
+
+@pytest.mark.parametrize("localiza", [True, False], ids=["localiza", "nao-localiza"])
+@pytest.mark.parametrize("caso", CASOS, ids=lambda c: c.nome)
+def test_fake_cumpre_o_contrato(caso: CasoDeContrato, localiza: bool) -> None:
+    caso.verificar(caso.executar(PagamentoFalso(localiza_por_chave=localiza)))
+
+
+def test_portas_separadas() -> None:
+    falso = PagamentoFalso()
+    assert isinstance(falso.provedor, ProvedorDePagamento)
+    assert isinstance(falso.consulta, ConsultaDePagamento)
+    assert isinstance(falso.avisos, LeitorDeAvisoDePagamento)
+    assert not isinstance(falso.consulta, ProvedorDePagamento)
+
+
+# Os casos precisam reprovar quem quebra o contrato.
+
+
+class _Embrulho:
+    """``PagamentoFalso`` em que cada teste troca uma porta."""
+
+    provedor: Any
+    consulta: Any
+    avisos: Any
+
+    def __init__(self) -> None:
+        self._falso = PagamentoFalso()
+        self.provedor = self._falso.provedor
+        self.consulta = self._falso.consulta
+        self.avisos = self._falso.avisos
+
+    def __getattr__(self, nome: str) -> Any:
+        return getattr(self._falso, nome)
+
+
+class _ProvedorTrocado:
+    def __init__(self, falso: PagamentoFalso) -> None:
+        self._falso = falso
+
+    def __getattr__(self, nome: str) -> Any:
+        return getattr(self._falso.provedor, nome)
+
+
+def test_casos_reprovam_cobranca_nova_depois_do_tempo_esgotado() -> None:
+    class CobraDeNovo(_ProvedorTrocado):
+        def cobrar(self, pedido: PedidoDeCobranca) -> Cobranca:
+            try:
+                return self._falso.provedor.cobrar(pedido)
+            except OperacaoDesconhecida:
+                outra = pedido.model_copy(update={"chave": f"{pedido.chave}-2"})
+                return self._falso.provedor.cobrar(outra)
+
+    impl = _Embrulho()
+    impl.provedor = CobraDeNovo(impl._falso)
+    _reprova("tempo esgotado é desconhecido e se consulta", impl)
+
+
+def test_casos_reprovam_chave_nova_a_cada_chamada() -> None:
+    class ChaveNova(_ProvedorTrocado):
+        vezes = 0
+
+        def cobrar(self, pedido: PedidoDeCobranca) -> Cobranca:
+            self.vezes += 1
+            chave = f"{pedido.chave}-{self.vezes}"
+            criada = self._falso.provedor.cobrar(pedido.model_copy(update={"chave": chave}))
+            return criada.model_copy(update={"chave": pedido.chave})
+
+    impl = _Embrulho()
+    impl.provedor = ChaveNova(impl._falso)
+    _reprova("a mesma chave não cobra duas vezes", impl)
+
+
+def test_casos_reprovam_falha_de_leitura_que_autoriza_cobrar() -> None:
+    class SempreAusente:
+        def consultar(self, cobranca: str) -> None:
+            return None
+
+        def consultar_por_chave(self, chave: str) -> NaoLocalizado:
+            return NaoLocalizado(conclusiva=True)
+
+    impl = _Embrulho()
+    impl.consulta = SempreAusente()
+    _reprova("ausência e falha de leitura", impl)
+
+
+def test_casos_reprovam_aviso_sem_autenticacao() -> None:
+    class ConfiaNoCorpo:
+        def ler(self, cabecalhos: object, corpo: bytes) -> AvisoDePagamento:
+            return AvisoDePagamento(cobranca="prov-0001")
+
+    impl = _Embrulho()
+    impl.avisos = ConfiaNoCorpo()
+    _reprova("aviso só aponta a cobrança", impl)
+
+
+def test_vencimento_no_passado_nao_cobra() -> None:
+    falso = PagamentoFalso(agora=cobranca_ficticia().expira_em)
+    with pytest.raises(Exception, match="vencimento_no_passado"):
+        falso.provedor.cobrar(cobranca_ficticia())
+    assert falso.cobrancas_criadas() == 0

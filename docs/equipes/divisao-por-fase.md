@@ -322,6 +322,8 @@ Contratos publicados para a F2 e a F3, sem consumidor ligado:
 
 - C2.1 · pedido: `contracts/pedido.py`, com `casos_de_contrato()` em `contracts/fakes/pedido.py`
   (libera C2.3, C2.4, C2.6, C2.7, X2.3 e X2.4 para construção).
+- C2.2 · pagamento: `contracts/pagamento.py` e `contracts/provedor.py`, com `casos_de_contrato()` em
+  `contracts/fakes/pagamento.py` (libera C2.5 e X2.1 para construção).
 
 ### Fases seguintes
 
