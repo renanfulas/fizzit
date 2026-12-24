@@ -40,7 +40,9 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Fatos de
   medição do copiloto, sem dado pessoal (C1.4, ADR-76). Nota privada ao atendente,
   em porta separada do canal (C1.3, ADR-125). Nenhuma implementação ainda (C1.5, C1.6, C1.7, X1.1
-  a X1.4).
+  a X1.3).
+- Medição do copiloto (X1.4): registro dos fatos no schema `learning` e métricas com denominador em
+  [`../learning/medicao/`](../learning/medicao/README.md), sem ligar.
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
   pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). Nenhuma implementação ainda
   (C2.3 em diante).
@@ -136,7 +138,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 22 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |
-| `learning/` | codex | 0 | `AGENTS.md` |
+| `learning/` | codex | 5 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
 
 ## Conectores e packs
@@ -210,6 +212,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612240000_claude_efeitos_status_de_entrega.sql`
 - `migrations/core/202612240600_claude_efeitos_sem_vaga.sql`
 - `migrations/core/202612241200_claude_efeitos_marca.sql`
+- `migrations/learning/202612241400_codex_learning_medicao.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões
