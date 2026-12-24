@@ -17,7 +17,7 @@ O que está escrito aqui sobre o Chatwoot vem do código público da v4.17.1 e d
 1. **Usuário do token:** um agente só para o Fizzit, membro da caixa e **sem papel personalizado** (recurso da edição Enterprise). Com papel personalizado o Chatwoot esconde conversas da lista sem dar erro, e o conector não tem como perceber. Sem acesso à caixa, a leitura falha como definitiva. Evite administrador: funciona, mas pode mais do que o conector precisa, e para ele o Chatwoot devolve também a configuração do canal no provedor.
 2. **Webhook da conta:** só o evento `message_created`. Os outros são ignorados, e `message_updated` chegaria a cada mudança de status. O segredo aparece na tela do webhook; vai no cofre como `segredos_do_aviso`. Na troca, ponha o novo e o antigo até o Chatwoot usar o novo.
 3. **Canal:** caixa do WhatsApp (`Channel::Whatsapp`, ou Twilio com WhatsApp). Na caixa do tipo API, o Chatwoot não lê o texto como markdown, e as barras de proteção apareceriam para o cliente. Se a caixa é do Twilio, configure `limite_do_texto=1600`; o padrão, 4096, é o da API de nuvem do WhatsApp.
-4. **Nomes e robôs:** o bot só volta a uma conversa quando o registro de "resolvida" traz o nome de uma pessoa da conta. Não use o Captain (o assistente de IA do Chatwoot), e não dê a um robô, ao usuário do Fizzit e a uma pessoa o mesmo nome.
+4. **Nomes e robôs:** o bot só volta a uma conversa quando o registro de "resolvida" traz o nome de uma pessoa da conta. Quem atende usa o Chatwoot em `pt_BR`, `pt`, `en` ou `es`. Não use o Captain (o assistente de IA do Chatwoot), e não dê a um robô, ao usuário do Fizzit e a uma pessoa o mesmo nome.
 
 ## Aviso
 

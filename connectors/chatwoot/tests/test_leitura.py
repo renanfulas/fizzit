@@ -930,6 +930,12 @@ def test_nome_igual_ao_de_quem_nao_e_pessoa_nao_encerra(
     assert _encerrados(chatwoot) == []
 
 
+def test_robo_sem_nome_nao_trava_a_leitura(chatwoot: ChatwootSimulado) -> None:
+    chatwoot.robos = [{"id": 1, "name": None}]
+    chatwoot.resolver(1, INICIO + 1)
+    assert len(_encerrados(chatwoot)) == 1
+
+
 def test_so_o_registro_de_resolvida_encerra(chatwoot: ChatwootSimulado) -> None:
     texto = RESOLVIDA_POR.format("Atendente Teste")
     marca = {"activity": {"type": "conversation_status_changed", "status": "resolved"}}
@@ -1003,7 +1009,8 @@ def test_falha_na_consulta_de_pessoas_e_falha_da_leitura(
         ("pessoas", ["Atendente Teste"]),
         ("pessoas", [{"name": "Atendente Teste"}]),
         ("pessoas", [{"id": 3, "name": ["Atendente Teste"]}]),
-        ("robos", [{"id": 1}]),
+        ("robos", [{"id": 1, "name": 5}]),
+        ("robos", ["Atendente Teste"]),
     ],
 )
 def test_resposta_de_pessoas_que_nao_se_entende_e_falha(

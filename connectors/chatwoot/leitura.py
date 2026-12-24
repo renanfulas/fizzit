@@ -223,7 +223,8 @@ class LeitorChatwoot(LeitorDeConversas):
         if nosso_id is None or not isinstance(nosso_nome, str):
             raise ilegivel()  # sem saber quem é o Fizzit, não há como deixá-lo de fora
         outros = [p for p in pessoas if not _e_o_de_id(p, nosso_id)]
-        return _nomes(outros) - _nomes(robos) - _REGRA_DE_AUTOMACAO - {nosso_nome.strip()}
+        vedados = _nomes(_com_nome(robos)) | _REGRA_DE_AUTOMACAO | {nosso_nome.strip()}
+        return _nomes(outros) - vedados
 
     def _conferir_caixa_da_conversa(self, conversa: str, prazo: Prazo) -> None:
         """Conversa sem mensagem não diz na página de que caixa é."""
@@ -252,6 +253,11 @@ def _resolvida_por(texto: object, nomes: frozenset[str]) -> bool:
 
 def _e_o_de_id(registro: object, ident: str) -> bool:
     return isinstance(registro, dict) and id_legivel(registro.get("id")) == ident
+
+
+def _com_nome(robos: list[Any]) -> list[Any]:
+    """O Chatwoot aceita robô sem nome, e esse não deixa nome na frase."""
+    return [robo for robo in robos if not (isinstance(robo, dict) and robo.get("name") is None)]
 
 
 def _nomes(registros: list[Any]) -> frozenset[str]:
