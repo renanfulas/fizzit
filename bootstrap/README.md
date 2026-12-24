@@ -37,6 +37,15 @@ envio por conta, que envia em série, longe do teto `VAGAS_POR_CONTA` (valor ain
 ADR-70); a releitura do status usa as mesmas vagas, uma chamada por vez. A proteção vale dentro de um processo: o tempo-limite de rede do provedor precisa ser menor
 que o `em_voo` da outbox.
 
+### Copiloto (C1.7), ainda não ligado
+
+`atendimento/copiloto.py` roda um turno com modelo em três etapas: uma transação curta prepara, o
+modelo, as tools e o pack rodam sem transação, e outra transação curta revalida e grava. Cada
+consulta do agente é uma transação só de leitura, com prazo e com o crachá do bot conferido nela.
+`TurnosDoCopiloto.atender(conta)` devolve a sugestão e não a publica. `servir.py` não o chama: a nota
+privada, o grupo sem sugestão e a troca da resposta fixa são da C1.9. A espera pelo modelo
+(`espera_maxima`, 40 s) precisa caber no prazo da reivindicação (60 s).
+
 ### Atendente humano (C0.24; ADR-115)
 
 - **Assume ao escrever.** A primeira mensagem dele na conversa, pelo Chatwoot ou pelo celular, cala o
@@ -103,6 +112,8 @@ sobe.
 | Envio com resultado desconhecido | `efeitos/resultado_desconhecido` e, no prazo, `efeitos/prazo_de_reconciliacao` |
 | Conversa de outro contato ou de outra caixa | `efeitos/conversa_de_outro_contato` |
 | Envio que passou 10 min sem vaga no pool de chamadas | `efeitos/sem_vaga_esgotada` |
+| Banco atrás da marca guardada fora dele: nada é enviado (ADR-118) | `efeitos/marca_do_banco_divergente` |
+| Registro da marca que não se lê ou não se grava: nada é enviado | `atendimento/marca_indisponivel` |
 | Mensagem aceita pelo Chatwoot e recusada depois | `efeitos/falha_na_entrega` |
 | Status que não se consegue ler até o prazo, inclusive com a releitura parada | `efeitos/entrega_sem_leitura` |
 | Vigia ou entrega de alertas sem completar por 2 min seguidos (em geral, banco fora) | `atendimento/etapas_falhando`, direto ao destino, sem passar pelo banco |
@@ -134,3 +145,5 @@ esperando. Quem opera precisa vigiar o processo e o banco por fora.
 - Dois nomes de DNS para o mesmo servidor passam pela trava de "uma instalação por empresa".
 - Depois de restaurar o banco, rode `restauracao.py` antes de `servir`. Ele suspende todas as contas
   do diretório restaurado, e o `servir` recusa subir com conta fora dele.
+- A marca do banco (ADR-118) fica em `<cofre>.marcas/`, ao lado de `FIZZIT_COFRE_DEV`. **Não** a
+  restaure nem a apague: é ela que percebe o banco que voltou no tempo.

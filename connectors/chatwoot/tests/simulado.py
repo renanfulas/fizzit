@@ -25,6 +25,10 @@ CAIXA = 7
 OUTRA_CAIXA = 8
 TELEFONE = "+12025550123"
 ATENDENTE = {"id": 3, "name": "Atendente Teste", "type": "user"}
+DO_FIZZIT = {"id": 4, "name": "Fizzit Teste"}
+"""O usuário do token."""
+RESOLVIDA_POR = "Conversa foi marcada como resolvida por {}"
+"""``conversations.activity.status.resolved`` em ``pt_BR``."""
 INICIO = 1_798_800_000
 """Hora do primeiro registro, em segundos: 2027-01-01T10:40:00Z."""
 
@@ -81,6 +85,9 @@ class ChatwootSimulado:
         self.pedidos: list[str] = []
         self.posts: list[dict[str, Any]] = []
         self.ao_pedir: Callable[[], None] = lambda: None
+        self.pessoas: list[Any] = [ATENDENTE, DO_FIZZIT]
+        self.perfil: dict[str, Any] = dict(DO_FIZZIT)
+        self.robos: list[Any] = []
         self._proxima_mensagem = 100
 
     # O que acontece no Chatwoot ---------------------------------------------------------------
@@ -145,6 +152,21 @@ class ChatwootSimulado:
         padrao = {"message_type": 0, "sender": contato, "source_id": origem}
         return self.escrever(conversa, hora, **(padrao | campos))
 
+    def resolver(
+        self, conversa: int, hora: float, texto: str | None = None, situacao: str = "resolved"
+    ) -> dict[str, Any]:
+        """Registro de atividade de troca de situação (``ActivityMessageHandler``). O Chatwoot o
+        grava igual para pessoa, contato, regra e tempo; muda só o texto."""
+        self.conversas[conversa]["status"] = situacao
+        atividade = {"type": "conversation_status_changed", "status": situacao}
+        return self.escrever(
+            conversa,
+            hora,
+            message_type=2,
+            content=texto or RESOLVIDA_POR.format(ATENDENTE["name"]),
+            content_attributes={"activity": atividade},
+        )
+
     # Rotas -----------------------------------------------------------------------------------
 
     def __call__(self, request: urllib.request.Request, timeout: float) -> Resposta:
@@ -152,12 +174,16 @@ class ChatwootSimulado:
         assert timeout > 0
         assert request.get_header("Api_access_token") == "token-ficticio"
         prefixo = f"/api/v1/accounts/{CONTA}/"
-        assert url.path.startswith(prefixo)
-        self.pedidos.append(url.path.removeprefix(prefixo))
+        if url.path == "/api/v1/profile":
+            rota = "profile"
+        else:
+            assert url.path.startswith(prefixo)
+            rota = url.path.removeprefix(prefixo)
+        self.pedidos.append(rota)
         falha = self.falhas.pop(0) if self.falhas else None
         if falha is not None:
             return falha(request)
-        resposta = self._responder(request, url.path.removeprefix(prefixo), parse_qs(url.query))
+        resposta = self._responder(request, rota, parse_qs(url.query))
         self.ao_pedir()
         return resposta
 
@@ -165,6 +191,12 @@ class ChatwootSimulado:
         self, request: urllib.request.Request, rota: str, query: dict[str, list[str]]
     ) -> Resposta:
         partes = rota.split("/")
+        if rota == "profile":
+            return Resposta(self.perfil)
+        if rota == "agents":
+            return Resposta(self.pessoas)
+        if rota == "agent_bots":
+            return Resposta(self.robos)
         if partes[0] == "inboxes":
             if int(partes[1]) not in self.caixas_visiveis:
                 return com_status(401)(request)

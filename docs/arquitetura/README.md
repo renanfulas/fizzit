@@ -215,7 +215,8 @@ Durante o turno, o agente consulta tools só de leitura; conta, loja e crachá v
 todo ID que o modelo devolve é conferido contra esse escopo (ADR-86).
 As consultas usam portas segregadas e transações curtas somente leitura. O modelo não recebe uma
 sessão de banco; mudança de versão enquanto ele responde é revalidada na T2, sem aplicar proposta
-antiga silenciosamente (ADR-88, ADR-89).
+antiga silenciosamente (ADR-88, ADR-89). O agente e essas etapas existem e ainda não estão ligados
+(C1.7; [`core/agente/README.md`](../../core/agente/README.md)).
 O dispatcher ordena a submissão por destinatário, mas aceite pelo provedor não prova ordem de
 entrega ou de visualização. Um envio com resultado desconhecido pode chegar depois do próximo,
 inclusive após o prazo de reconciliação (ADR-79, ADR-90). A interface mostra o estado atual.
@@ -249,7 +250,8 @@ sequenceDiagram
   Note over F,MP: Pix vencido: fecha e consulta a cobrança antes de liberar a reserva
 ```
 
-Decisões do fluxo: ADR-51, ADR-62, ADR-63, ADR-67, ADR-69, ADR-73, ADR-90, ADR-91.
+Decisões do fluxo: ADR-51, ADR-62, ADR-63, ADR-67, ADR-69, ADR-73, ADR-90, ADR-91,
+ADR-122. Estados, ações e quem pode cada uma estão em `contracts/pedido.py`.
 
 O aviso de pagamento, mesmo recebido uma vez só, pode estar atrasado. A equipe inicia o preparo
 somente após a ação no servidor: ela exige identidade/crachá válidos, revisão e versão de estado
@@ -282,6 +284,7 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Queda entre gravar e chamar o provedor | A outbox retoma a operação com a mesma chave | ADR-50 |
 | Timeout depois de chamar o provedor | Resultado desconhecido; consulta antes de repetir; alerta se não der | ADR-50 |
 | Canal recusa depois do recibo (Chatwoot `failed`) | O core relê o status de cada envio; falha ou leitura que não fecha no prazo alerta, sem reenvio. | ADR-116 |
+| Carga de catálogo com linha inválida ou versão esperada antiga | Nada é publicado; a versão anterior segue valendo inteira | ADR-64, ADR-120 |
 | Modelo fora, lento ou sem orçamento | Modo sem LLM por botões e listas | ADR-04 |
 | Rota vencida ou conta desconhecida | Quarentena cifrada com limites e alerta | ADR-57, ADR-59, ADR-71 |
 | Mídia indisponível ou expirada | ACK não espera; turno recebe alternativa ou handoff | ADR-55 |
@@ -290,7 +293,7 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Ninguém assume a conversa | Aguardando humano com prazo e alerta | ADR-66 |
 | Loja não aceita no prazo | Escalona, avisa o cliente e encerra sem cobrança | ADR-62, ADR-67 |
 | Pix pago depois de liberar a reserva | Nova reserva atômica ou exceção com estorno pelo teto | ADR-51, ADR-63 |
-| Banco perdido | PITR, restore suspenso (efeitos travados), outbox restaurada em resultado desconhecido (lida no provedor, nunca reenviada sozinha), diário de exclusões reaplicado antes de liberar e reespelhamento; runbook em `deploy/restauracao/`, RPO e RTO pendentes até a instância da ADR-101 | ADR-53, ADR-60, ADR-75, ADR-101 |
+| Banco perdido | PITR, banco que voltou no tempo não envia (marca guardada fora dele), restore suspenso (efeitos travados), outbox restaurada em resultado desconhecido (lida no provedor, nunca reenviada sozinha), diário de exclusões reaplicado antes de liberar e reespelhamento; runbook em `deploy/restauracao/`, RPO e RTO pendentes até a instância da ADR-101 | ADR-53, ADR-60, ADR-75, ADR-101, ADR-118 |
 | Mensagem anterior sem resposta do provedor | Segura só aquele destinatário até o prazo de reconciliação; depois segue com alerta | ADR-79 |
 | Aviso antigo de pagamento chega após cancelamento | Aviso não autoriza preparo; ação no servidor recusa revisão/estado incompatíveis | ADR-90 |
 | Iniciar preparo disputa com cancelar | Uma transição vence; repetição não reexecuta, e devolve recibo mais estado atual | ADR-90 |
@@ -377,11 +380,11 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | --- | --- | --- |
 | Fazer spike de um provedor | `docs/spikes/<assunto>.md`, com sim, não ou não verificado e evidência anonimizada; código do spike fora do repositório | ADR-01, ADR-70 |
 | Integrar um canal novo | `connectors/<canal>/`, pelo `ChannelTransport` | ADR-07, `connectors/AGENTS.md` |
-| Atender um segmento novo | `packs/<nome>/`, declarando capacidades | ADR-03, ADR-17, `packs/AGENTS.md` |
-| Mudar uma regra de venda | `core/kernel/` (`dominio/`), com teste e caso de eval | ADR-54, ADR-67, ADR-69 |
-| Chamar um provedor com efeito | Operação em `core/efeitos/` e chamada no conector; um só `Despachante` por processo | ADR-50, ADR-68 |
+| Atender um segmento novo | `packs/<nome>/`, declarando capacidades | ADR-03, ADR-17, ADR-121, `packs/AGENTS.md` |
+| Mudar uma regra de venda | `core/kernel/` (`dominio/`), com teste e caso de eval | ADR-54, ADR-67, ADR-69, ADR-122 |
+| Chamar um provedor com efeito | Operação em `core/efeitos/` e chamada no conector; um só `Despachante` por processo | ADR-50, ADR-68, ADR-123; entrega: ADR-124 |
 | Mexer em estoque, agenda ou reserva | `core/recursos/` | ADR-20, ADR-51 |
-| Mexer em cobrança ou estorno | `core/pagamentos/` | ADR-25, ADR-51, ADR-63 |
+| Mexer em cobrança ou estorno | `core/pagamentos/` | ADR-25, ADR-51, ADR-63, ADR-123 |
 | Mandar mensagem à equipe da loja | `core/envio/`, por template e com dado mínimo; comando tem referência assinada e autorização atual, e aviso não libera preparo sozinho | ADR-62, ADR-72, ADR-73, ADR-74, ADR-90, ADR-91, ADR-92 |
 | Tratar handoff ou espera por humano | `core/conversas/`, tomada pela `api` de `core/envio/` | ADR-54, ADR-66, ADR-115 |
 | Receber webhook de um provedor | `core/entrada/` | ADR-02, ADR-55, ADR-71, ADR-110 |
@@ -391,7 +394,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | Criar tabela | `migrations/core/`, prefixo do módulo dono, RLS forçada, classe de dado | ADR-37, ADR-42, ADR-49, ADR-78 |
 | Agendar tarefa recorrente | Agendador no `bootstrap/`, chamando a `api` do módulo dono | ADR-78 |
 | Escrever texto com preço, horário ou política | Montado pelo servidor a partir do banco, nunca pelo modelo | ADR-24, ADR-69 |
-| Criar uma tool do agente | `core/agente/`, por Protocol de consulta de `contracts/` injetado pelo `bootstrap/`; escopo do servidor, transação curta somente leitura, tipos, limite e eval | ADR-86, ADR-88, ADR-89 |
+| Criar uma tool do agente | `core/agente/`, por Protocol de consulta de `contracts/` injetado pelo `bootstrap/`; escopo do servidor, transação curta somente leitura, tipos, limite e eval | ADR-86, ADR-88, ADR-89, ADR-121 |
 | Instrumentar código | `core/observabilidade/` no core; API do OpenTelemetry nos conectores | ADR-06, ADR-85 |
 | Ler rota de canal ou dado do plano de controle | Contrato de rotas em `contracts/`, implementado em `controle/` | ADR-52, ADR-81 |
 | Escrever teste que precisa de banco | Marcador `banco`, contra Postgres real no CI | ADR-83 |
@@ -423,13 +426,15 @@ C0.9 seguem as condições da ADR-96, incluindo reconciliação após timeout e 
 produção. Um bloqueio residual sobre esses cartões aqui é inconsistência documental e precisa ser
 corrigido antes de a situação ser considerada liberada.
 
+O catálogo de tools do agente foi decidido pela ADR-121: `buscar_itens` e `listar_informacoes`, em
+`contracts/ferramentas.py`.
+
 | Ponto | Situação | Bloqueia |
 | --- | --- | --- |
 | Licença | ADR-30 proposta | Tornar o repositório público |
 | Hospedagem do Langfuse | Adiada e desligada (ADR-94); decidir com custo, região e retenção antes de enviar conteúdo (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
 | Cassete HTTP | ADR-112 aceita: remover; teste de conector usa resposta sintética escrita à mão | X0.8; não corrigir mais casos dele |
 | Cadastro lido como cartão | A ADR-114 resolve o cadastro com pontuação. Só com dígitos, na mesma mensagem, ainda sai redigido em 5% a 8% das vezes; decidir se a F1 pede um dado por mensagem | Coleta de cadastro por texto livre (F1) |
-| Catálogo de tools do agente | Regras fixadas na ADR-86; quais tools existem e o formato de cada uma ficam para a F1a | Agente do copiloto (F1a) |
 
 ## 8. Como manter este guia
 

@@ -1,0 +1,46 @@
+id: C1.7
+titulo: Agente, contexto, consultas e aplicação da proposta
+onda: 3
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+depende_de:
+- C1.2
+- C1.5
+- C1.6
+prompt: F1 · Dev core e evals
+anexos:
+- '### F1 · Regras comuns dos executores'
+pode_editar:
+- core/
+- migrations/core/
+- docs/decisoes.md
+- docs/arquitetura/
+- docs/MAPA.md
+- docs/equipes/
+- bootstrap/
+- evals/core/
+adrs:
+- ADR-04
+- ADR-86
+- ADR-88
+- ADR-89
+aceite:
+- Modelo lento não retém conexão nem lock
+- Proposta obsoleta, id fora do escopo ou autorização revogada não grava nada
+- Falha ou teto do modelo leva ao modo sem LLM ou a uma pessoa
+comandos:
+- python -m pytest core/agente core/conversas evals/core -q
+- python -m pytest -m banco -rs
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- O agente precisar importar módulo de escrita
+guia:
+- Criar uma tool do agente
+modulos:
+- agente
+- conversas
+requer_decisoes_de:
+- C1.2

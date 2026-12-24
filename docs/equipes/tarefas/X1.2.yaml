@@ -1,0 +1,37 @@
+id: X1.2
+titulo: Pack restaurante v0
+onda: 2
+equipe: codex
+agente: dev_packs
+modelo: forte
+risco: alto
+depende_de:
+- C1.2
+prompt: F1 · Dev packs
+anexos:
+- '### F1 · Regras comuns dos executores'
+pode_editar:
+- packs/restaurante/
+- evals/packs/
+- pyproject.toml
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-03
+- ADR-09
+- ADR-17
+- ADR-24
+- ADR-33
+aceite:
+- Nenhuma regra por conta; o modelo nunca é fonte de preço, horário ou política
+- Ambiguidade e item fora da loja pedem escolha ou uma pessoa
+comandos:
+- python -m pytest packs/restaurante evals/packs -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- A interface de pack não comportar o caso
+guia:
+- Atender um segmento novo
+requer_decisoes_de:
+- C1.2

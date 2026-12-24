@@ -1,0 +1,31 @@
+id: X1.4
+titulo: Medição do copiloto
+onda: 2
+equipe: codex
+agente: dev_aprendizado
+modelo: padrao
+risco: normal
+depende_de:
+- C1.4
+prompt: F1 · Dev aprendizado
+anexos:
+- '### F1 · Regras comuns dos executores'
+pode_editar:
+- learning/
+- migrations/learning/
+- pyproject.toml
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-05
+- ADR-70
+- ADR-76
+aceite:
+- Repetição não muda contagem nem grupo; outra conta não compartilha fatos
+- Métrica sem denominador sai como indisponível, nunca zero
+comandos:
+- python -m pytest learning -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- A métrica precisar de dado pessoal

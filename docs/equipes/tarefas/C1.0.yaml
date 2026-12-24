@@ -1,0 +1,29 @@
+id: C1.0
+titulo: Planos, cartões e gerador de contexto da F1 à F3
+onda: 0
+equipe: claude
+agente: integrador
+modelo: padrao
+risco: normal
+depende_de: []
+prompt: F1 · Integrador
+anexos:
+- '### F1 · Regras comuns dos executores'
+pode_editar:
+- scripts/
+- tests/
+- docs/equipes/
+- docs/decisoes.md
+- docs/MAPA.md
+adrs:
+- ADR-93
+- ADR-119
+aceite:
+- Todos os cartões passam em contexto.py --verificar sem cortar regra obrigatória
+- Cartão que depende de decisão ainda não publicada fica bloqueado
+comandos:
+- python -m pytest tests/test_contexto.py -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- Um pacote só couber no orçamento se uma regra for cortada

@@ -209,6 +209,15 @@ nenhum envio dela é admitido. Outras contas não são afetadas. O motivo `resta
 iniciada por outra conexão entre as duas instruções teria a trava dela apagada (teste com duas
 conexões em `test_restauracao.py`).
 
+## Marca do banco (ADR-118)
+
+`admitir(tx, marca_externa=)` compara a marca da conta (`core.efeitos_marca`) com a que o
+`bootstrap/` guarda fora do banco. Banco atrás dela, ou `SEM_REGISTRO_DA_MARCA` com envio já
+feito: a volta só lê, como na trava, e alerta `marca_do_banco_divergente`. Admitido um envio, a
+marca soma um e vai em `Tentativa.marca`, que quem chama grava fora **depois do commit e antes de
+executar**. `alinhar_marca` só é chamada pela liberação da restauração. `marca_externa=None`
+desliga a conferência e é só para teste do kernel.
+
 ## Restauração depois de um restore (C0.8, parcial; ADR-53, ADR-60, ADR-75)
 
 Restaurar o banco devolve a outbox a um ponto anterior ao que os provedores já viram: um item que o

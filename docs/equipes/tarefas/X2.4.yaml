@@ -1,0 +1,34 @@
+id: X2.4
+titulo: Templates de serviço da equipe e do cliente
+onda: 3
+equipe: codex
+agente: dev_packs
+modelo: padrao
+risco: normal
+depende_de:
+- C2.1
+- X1.2
+prompt: F2 · Dev packs
+anexos:
+- '### F2 · Regras comuns dos executores'
+pode_editar:
+- packs/restaurante/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-62
+- ADR-73
+- ADR-74
+aceite:
+- Template da equipe não leva telefone, endereço, documento nem texto livre
+comandos:
+- python -m pytest packs/restaurante -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- O texto pedir promessa que não vem de dado aprovado
+guia:
+- Mandar mensagem à equipe da loja
+requer_decisoes_de:
+- C1.2
+- C2.1

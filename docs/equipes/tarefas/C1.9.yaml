@@ -1,0 +1,41 @@
+id: C1.9
+titulo: Integração do copiloto em desenvolvimento
+onda: 4
+equipe: claude
+agente: integrador
+modelo: forte
+risco: alto
+depende_de:
+- C1.3
+- C1.7
+- X1.1
+- X1.2
+- X1.3
+- X1.4
+- E1.1
+prompt: F1 · Integrador
+anexos:
+- '### F1 · Regras comuns dos executores'
+pode_editar:
+- bootstrap/
+- evals/core/
+- cli/
+- tests/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-58
+- ADR-76
+aceite:
+- Mensagem de teste gera sugestão em nota privada, sem resposta automática
+- Conversa de holdout não gera nota, nem em repetição ou recuperação
+comandos:
+- python -m pytest bootstrap evals/core -q
+- python -m pytest -m banco -rs
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- Faltar gate operacional para ligar fora de desenvolvimento
+requer_decisoes_de:
+- C1.2
+- C1.3

@@ -329,5 +329,43 @@ def efeitos_travados(tx: Connection) -> bool:
     return bool(tx.execute(text("SELECT EXISTS (SELECT 1 FROM core.efeitos_trava)")).scalar_one())
 
 
+def marca_do_banco(tx: Connection) -> int:
+    """A marca da conta no banco: 0 se nenhum envio foi admitido (#137, B2)."""
+    return int(
+        tx.execute(text("SELECT coalesce(max(marca), 0) FROM core.efeitos_marca")).scalar_one()
+    )
+
+
+def avancar_marca(tx: Connection) -> int:
+    """Soma um à marca da conta e devolve a nova."""
+    return int(
+        tx.execute(
+            text(
+                "INSERT INTO core.efeitos_marca (tenant_id, marca) VALUES (:c, 1) "
+                "ON CONFLICT (tenant_id) DO UPDATE SET marca = core.efeitos_marca.marca + 1 "
+                "RETURNING marca"
+            ),
+            {"c": conta_da_transacao(tx)},
+        ).scalar_one()
+    )
+
+
+def alinhar_marca(tx: Connection, marca: int) -> int:
+    """Leva a marca da conta pelo menos até `marca` e devolve a que ficou. Só a liberação de uma
+    restauração chama: é ela que declara o banco restaurado como o atual."""
+    if type(marca) is not int or marca < 0:
+        raise ValueError("marca precisa ser um inteiro a partir de 0")
+    return int(
+        tx.execute(
+            text(
+                "INSERT INTO core.efeitos_marca (tenant_id, marca) VALUES (:c, :m) "
+                "ON CONFLICT (tenant_id) DO UPDATE "
+                "SET marca = greatest(core.efeitos_marca.marca, excluded.marca) RETURNING marca"
+            ),
+            {"c": conta_da_transacao(tx), "m": marca},
+        ).scalar_one()
+    )
+
+
 def precondicoes_da_linha(linha: Any) -> Mapping[str, Precondicao]:
     return _precondicoes(linha.precondicoes)
