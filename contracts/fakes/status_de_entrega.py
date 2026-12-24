@@ -29,6 +29,7 @@ from contracts.canal import (
     Texto,
 )
 from contracts.fakes.canal import CasoDeContrato
+from contracts.fakes.conta import outra_conta_ficticia
 from contracts.fakes.reconciliacao import TransporteReconciliavelFalso
 from contracts.status_de_entrega import ConsultaDeStatus, StatusLido
 
@@ -339,7 +340,7 @@ def casos_de_contrato(
         canal = impl.descrever().canal
         alheios = (
             CanalRef(tenant_id=canal.tenant_id, id=f"{canal.id}-outro"),
-            CanalRef(tenant_id=f"{canal.tenant_id}-outra", id=canal.id),
+            CanalRef(tenant_id=outra_conta_ficticia(canal.tenant_id), id=canal.id),
         )
         return [
             _ler(impl, consulta_de_status_ficticia(alheio, recibo.id_externo)) for alheio in alheios

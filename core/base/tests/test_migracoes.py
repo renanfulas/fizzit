@@ -231,3 +231,20 @@ def test_funcao_de_politica_nao_e_security_definer(engine_app: Engine) -> None:
             {"f": "core.base_conta_atual()"},
         ).one()
     assert not definidor and volatil == "s"
+
+
+@pytest.mark.banco
+def test_toda_tabela_de_conta_exige_o_formato_do_id(conexao_dono: Connection) -> None:
+    """Tabela nova com `tenant_id` traz o `CHECK` do formato (ADR-105)."""
+    sem_formato = conexao_dono.execute(
+        text(
+            "SELECT c.relname FROM pg_class c "
+            "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'tenant_id' "
+            "AND NOT a.attisdropped "
+            "WHERE c.relnamespace = 'core'::regnamespace AND c.relkind IN ('r', 'p') "
+            "AND NOT c.relispartition AND NOT EXISTS (SELECT 1 FROM pg_constraint k "
+            "WHERE k.conrelid = c.oid AND k.contype = 'c' "
+            "AND position('conta-[0-9a-hjkmnp-tv-z]{17}' IN pg_get_constraintdef(k.oid)) > 0)"
+        )
+    ).scalars()
+    assert list(sem_formato) == []

@@ -23,11 +23,10 @@ from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.pool import ConnectionPoolEntry, PoolResetState
 
 from core.base.dominio.cifra import ChaveDaConta, ChaveDeOutraConta
-from core.base.dominio.conta import FORMATO_CONTA, SemConta, validar_conta
+from core.base.dominio.conta import SemConta, validar_conta
 
 __all__ = [
     "EXPRESSAO_DA_POLITICA",
-    "FORMATO_CONTA",
     "EngineSemLimpeza",
     "SemConta",
     "conta_da_transacao",

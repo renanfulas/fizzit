@@ -10,7 +10,7 @@ transação (ADR-82) e o único que importa core e conectores juntos.
 | `restauracao.py` | Passos da restauração depois de um restore do banco |
 | `atendimento/` | Conversa do Chatwoot ligada à entrada e à outbox, com resposta fixa (C0.9) |
 
-`fizzit demo` usa o banco de `--url` ou de `FIZZIT_DATABASE_URL` e a conta `empresa-demo` (ou
+`fizzit demo` usa o banco de `--url` ou de `FIZZIT_DATABASE_URL` e a conta `conta-000000000000dem03` (ou
 `--conta`). Repetir não duplica nada. Não cria conversas.
 
 ## Atendimento (C0.9; ADR-96, ADR-110)
