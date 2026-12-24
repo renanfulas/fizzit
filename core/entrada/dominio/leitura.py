@@ -243,6 +243,17 @@ def id_do_registro(conversa: str, marca: str) -> str:
     return _SEPARADOR.decode().join((conversa, marca))
 
 
+def versao_do_registro(conversa: str, marca: str, escrita_em: datetime | None) -> str:
+    """O registro com a hora em que a mensagem foi escrita, em segundos. O provedor reinstalado ou
+    voltando a um backup reemite ids: o mesmo id com outra hora é outra mensagem. O encerramento não
+    tem hora, e a versão é o próprio id."""
+    ident = id_do_registro(conversa, marca)
+    if escrita_em is None:
+        return ident
+    hora = escrita_em.astimezone(UTC).replace(microsecond=0).isoformat()
+    return _SEPARADOR.decode().join((ident, hora))
+
+
 def corpo_canonico(conversa: str, mensagem: MensagemLida) -> bytes:
     """O que identifica a mensagem lida, para notar um id reaproveitado (alerta `colisao`).
 

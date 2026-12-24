@@ -188,6 +188,9 @@ transação:
   página não desfaz uma troca feita depois por outro caminho, e o registro que o provedor deixa de
   mostrar (quem resolveu foi removido ou renomeado, mensagem apagada) não faz o anterior valer de
   novo. A mensagem de humano nova assume mesmo fora de ordem, atrás de outra já vista.
+  O registro cobre também a hora de escrita, em segundos: o provedor reinstalado ou voltando a um
+  backup reemite ids, e o mesmo id com outra hora é outra mensagem, que assume o controle e gera
+  `colisao`, uma vez por hora nova.
   `sinal_do_atendente_cifrado` guarda o último sinal aplicado: se outra leitura o trocou depois do
   plano desta, só esta conversa é desfeita e lida de novo.
   Humano no histórico, antes de `partida`, conta: a primeira leitura volta até achar um sinal ou até
@@ -212,7 +215,8 @@ transação:
   `leitura_falhou`, porque o humano pode estar no trecho não lido. `conversas_a_reler(tx, limite=)`
   dá ao worker as que ele deve ler já; as que falharam ficam com a varredura.
 - **Colisão.** O resumo cobre só conversa, id e hora de escrita. Texto, mídia, contato e remetente
-  mudam sozinhos no provedor e não disparam o alerta.
+  mudam sozinhos no provedor e não disparam o alerta. A hora não muda entre leituras da mesma
+  mensagem; no Chatwoot ela é `created_at` ou `external_created_at`.
 
 Limites aceitos: mensagem que fica visível atrás da página da última tratada não é lida (a lista de
 espera alerta); acima de `paginas_por_conversa` a leitura para, com alerta; edição da mensagem no
@@ -220,13 +224,18 @@ provedor não muda o envelope; o registro do atendente que o core nunca leu aind
 (uma mensagem antiga pode calar o bot; um encerramento antigo, atrás de uma mensagem que o provedor
 apagou, pode devolvê-lo, mesmo que o controle tenha sido tomado por código depois dele); na primeira
 leitura depois desta mudança, só o último sinal aplicado conta como visto, então uma conversa já
-relida pode voltar ao atendente uma vez; a varredura que troca o controle de várias conversas pode
-cruzar com a admissão de vários envios, e então o banco desfaz uma das duas: a conversa é lida na
-rodada seguinte, ou o envio volta à fila com o alerta `conferente_indisponivel`.
+relida pode voltar ao atendente uma vez; o encerramento não tem hora, então um id de encerramento
+reemitido conta como visto e a conversa segue com o humano até outro; se o provedor reescrever a
+hora de uma mensagem do atendente (no Chatwoot, se `external_created_at` sumir da mensagem, por
+exemplo ao apagá-la; não verificado), ela assume o controle uma vez, com `colisao`; a varredura que
+troca o controle de várias conversas pode cruzar com a admissão de vários envios, e então o banco
+desfaz uma das duas: a conversa é lida na rodada seguinte, ou o envio volta à fila com o alerta
+`conferente_indisponivel`.
 
 **Retenção:** não apague de `core.entrada_evento` uma mensagem nem um registro do atendente que ainda
 pode aparecer na última página da conversa: a mensagem seria lida e respondida de novo, e o registro
-voltaria a trocar quem atende. A limpeza da ADR-49 precisa olhar isso.
+voltaria a trocar quem atende. A limpeza futura da ADR-49 faz os registros apagados voltarem a
+"nunca vistos" e precisa de teste que cubra isso.
 
 ## Id do evento cifrado e índice cego (issue #54; ADR-95, ADR-97, ADR-98)
 

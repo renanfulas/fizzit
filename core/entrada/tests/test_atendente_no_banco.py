@@ -300,6 +300,37 @@ def test_encerramento_ja_visto_nao_volta_a_valer_se_a_mensagem_do_atendente_some
     assert cena.quem() == ["humano", "bot", "humano"]
 
 
+@pytest.mark.parametrize("encerrada", [True, False], ids=["depois de encerrar", "ultimo sinal"])
+def test_id_reemitido_pelo_provedor_toma_o_controle(cena: Cena, encerrada: bool) -> None:
+    """Provedor reinstalado ou voltando a um backup, no mesmo canal: a mensagem nova do atendente
+    ganha um id já visto na conversa. A hora de escrita a separa da antiga."""
+    cena.escrever("m-1", HUMANO)
+    cena.avisar()
+    antes = ["humano"]
+    if encerrada:
+        cena.encerrar()
+        cena.escrever("m-2")
+        cena.avisar()
+        antes.append("bot")
+    cena.provedor.sumir_com_encerramentos()
+    cena.provedor.apagar("m-1")
+    cena.escrever("m-1", HUMANO)
+    cena.avisar()
+    assert cena.quem() == [*antes, "humano"]
+    assert alertas(cena.engine) == ["colisao"]
+
+    # A hora nova fica registrada: reler não assume de novo, nem depois de encerrar.
+    _reler(cena)
+    assert cena.quem() == [*antes, "humano"]
+    cena.encerrar()
+    cena.escrever("m-3")
+    cena.avisar()
+    cena.provedor.sumir_com_encerramentos()
+    _reler(cena)
+    assert cena.quem() == [*antes, "humano", "bot"]
+    assert alertas(cena.engine) == ["colisao"]
+
+
 def test_o_mesmo_id_em_outra_conversa_e_outro_registro(cena: Cena) -> None:
     cena.escrever("m-1", HUMANO)
     cena.avisar()
