@@ -36,6 +36,21 @@ absoluta, não interrompe parser travado nem libera X0.4, R3, o `bootstrap/` ou 
 brechas e a política de medição do monitor estão documentadas em
 `contracts/fakes/interpretacao.py`; o conector real ainda precisa fornecer e passar suas amostras.
 
+## Casos de catálogo e nota (F1)
+
+- `contracts.fakes.catalogo.casos_da_fonte()`, para quem implementa `FonteDeCatalogo`. A factory
+  devolve um `CenarioDaFonte` com as fontes preparadas no formato do conector
+  (`cenario_da_fonte_falsa` é o modelo).
+- `contracts.fakes.nota.casos_de_contrato(pedido)`, para quem implementa a nota privada. A factory
+  devolve uma `ImplementacaoDeNota`: as duas portas mais os ganchos, armados no cliente falso do
+  conector. Quem não busca por chave passa nos casos respondendo `NaoLocalizado(conclusiva=False)`.
+- `contracts.fakes.catalogo.casos_de_contrato(escopos)` é de consulta e publicação, que o core
+  implementa.
+
+`tests/test_catalogo_contract.py` e `tests/test_nota_contract.py` rodam os casos no fake e mostram
+implementações quebradas reprovando. Eles não provam RLS, restauração nem a visibilidade real da
+nota no provedor.
+
 ## Respostas do provedor nos testes
 
 O kit não grava nem reproduz tráfego HTTP: o cassete saiu pela ADR-112. Teste de conector monta a
