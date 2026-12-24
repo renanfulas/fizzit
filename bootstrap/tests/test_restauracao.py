@@ -362,3 +362,18 @@ def test_iniciar_recusa_conta_com_incidente_e_repetir_depois_de_soltar_e_seguro(
         B: 1,
     }
     assert restauracao.situacao(banco, B).em_curso is True
+
+
+def test_liberar_leva_a_marca_do_banco_ate_a_de_fora(banco: Engine, chaves: dict[str, Any]) -> None:
+    restauracao.iniciar(banco, _Contas(A), relogio=cena(chaves).relogio, limites=limites())
+    recibo = restauracao.reaplicar_exclusoes(
+        banco, A, chave=chaves[A], diario=DiarioEmMemoria(), aplicadores={}
+    )
+    marcas = MarcasEmMemoria()
+    marcas.avancar(A, 9)
+
+    restauracao.liberar(banco, A, recibo=recibo, marcas=marcas)
+
+    with transacao(banco, A, somente_leitura=True) as tx:
+        assert api.marca_do_banco(tx) == 9
+    assert marcas.ler(A) == 9
