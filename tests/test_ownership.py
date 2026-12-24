@@ -71,8 +71,10 @@ def test_estado_de_tarefa_so_pode_ser_escrito_pela_equipe_da_entrada(
 def test_trocar_a_equipe_de_uma_entrada_existente_e_barrado() -> None:
     from check_ownership import entradas_de_outra_equipe
 
-    depois = ANTES.replace("T2:\n    estado: concluida\n    equipe: codex",
-                           "T2:\n    estado: concluida\n    equipe: claude")
+    depois = ANTES.replace(
+        "T2:\n    estado: concluida\n    equipe: codex",
+        "T2:\n    estado: concluida\n    equipe: claude",
+    )
     assert entradas_de_outra_equipe("claude", ANTES, depois) == ["T2"]
     assert entradas_de_outra_equipe("codex", ANTES, depois) == ["T2"]
 

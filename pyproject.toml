@@ -36,7 +36,8 @@ dev = [
   "pytest",
   # Opcional: `pytest -n auto` roda em paralelo, cada worker com banco isolado (scripts/banco_teste.py).
   "pytest-xdist>=3.6",
-  "ruff",
+  # Série fixada: versão nova pode mudar a formatação que o CI confere.
+  "ruff>=0.17,<0.18",
   "mypy",
   "import-linter",
   "types-PyYAML",
