@@ -64,6 +64,8 @@ class ItemProposto(ModeloImutavel):
         Field(
             min_length=1,
             max_length=LIMITE_DE_CANDIDATOS,
+            # Id não conferido pode ser um telefone ou outro número: fora do repr e do log.
+            repr=False,
             description="Ids do catálogo. Mais de um só se não dá para saber qual o cliente quer.",
         ),
         classe(ClasseDeDado.INTERNA),

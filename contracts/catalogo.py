@@ -383,8 +383,8 @@ class VersaoInexistente(ModeloImutavel):
 class FiltroDeCatalogo(ModeloImutavel):
     """O que buscar; os campos se somam, e vazio lista tudo. Versão: v1.
 
-    ``termo`` é fala do cliente ou palavra escolhida pelo modelo: dado, nunca instrução nem trecho
-    de SQL. Pode carregar dado pessoal por engano, por isso não vai a log.
+    Os três campos são fala do cliente ou palavra escolhida pelo modelo: dado, nunca instrução nem
+    trecho de SQL. Podem carregar dado pessoal por engano, por isso não vão a log nem ao ``repr``.
     """
 
     model_config = _SEM_ENTRADA_NO_ERRO
@@ -392,8 +392,10 @@ class FiltroDeCatalogo(ModeloImutavel):
     termo: Annotated[
         str | None, Field(min_length=1, max_length=120, repr=False), classe(ClasseDeDado.PESSOAL)
     ] = None
-    grupo: Annotated[NomeDeCatalogo | None, classe(ClasseDeDado.PUBLICA)] = None
-    categoria: Annotated[NomeDeCatalogo | None, classe(ClasseDeDado.PUBLICA)] = None
+    grupo: Annotated[NomeDeCatalogo | None, Field(repr=False), classe(ClasseDeDado.PESSOAL)] = None
+    categoria: Annotated[NomeDeCatalogo | None, Field(repr=False), classe(ClasseDeDado.PESSOAL)] = (
+        None
+    )
 
 
 class SemCatalogo(ModeloImutavel):

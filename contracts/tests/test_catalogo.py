@@ -124,3 +124,8 @@ def test_toda_consulta_exige_o_escopo() -> None:
     for metodo in (ConsultaDeCatalogo.obter, ConsultaDeCatalogo.buscar):
         escopo = list(inspect.signature(metodo).parameters.values())[1]
         assert escopo.name == "escopo" and escopo.default is inspect.Parameter.empty
+
+
+def test_filtro_nao_mostra_o_que_o_modelo_escreveu() -> None:
+    filtro = FiltroDeCatalogo(termo="torta", grupo="falo sobre mim", categoria="meu endereco")
+    assert not [t for t in ("torta", "falo sobre mim", "meu endereco") if t in repr(filtro)]
