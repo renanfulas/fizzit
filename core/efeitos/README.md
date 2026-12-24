@@ -94,6 +94,7 @@ resolve as chaves antes e entrega um mapa em memória.
 | Recusa transitória | `pendente`, mesma chave, depois de `espera`; segura a fila | — |
 | Tentativa sem efeito número `maximo_de_recusas` (padrão 10), ou depois de `prazo_de_recusas` desde a primeira; contam a recusa transitória e a leitura `NAO_EFETIVADO` que devolveria a operação a pendente | `escalada`, motivo `recusas_esgotadas`; a fila segue | `recusas_esgotadas` |
 | Tempo esgotado ou exceção | `desconhecida`, prazo `relogio() + prazo_de_reconciliacao`, leitura depois de `espera`, carência até `relogio() + carencia` | `resultado_desconhecido` |
+| Envio sem vaga seguido por `prazo_sem_vaga` (padrão: `prazo_de_recusas`) desde a primeira vez (#158) | `escalada`, motivo `sem_vaga_esgotada`; a fila segue. Qualquer tentativa que teve vaga zera a contagem | `sem_vaga_esgotada` (da operação) |
 | Leitura `NAO_EFETIVADO` antes da carência (envio vencido ou tempo esgotado) | segue `desconhecida`, como indeterminada | — |
 | Leitura `NAO_EFETIVADO` com a chamada de envio abandonada ainda viva (mesmo processo, issue #132) | segue `desconhecida`, como indeterminada, até a chamada terminar; no prazo de reconciliação escala | `prazo_de_reconciliacao`, se escalar |
 | Sem vaga no pool de chamadas, no envio ou na leitura (issue #133) | volta como estava (`pendente` ou `desconhecida`, prazo de reconciliação intacto) e tenta de novo depois da `espera`; nada foi chamado, então repete direto, sem ler antes | `pool_esgotado` (da conta) |
@@ -399,10 +400,16 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
   `pool_esgotado` (da conta, sujeito à janela de silêncio), e a operação volta como estava para
   tentar de novo depois da `espera`, sem passar por leitura (o contrário de `DESCONHECIDO`, que manda
   ler antes de repetir uma chamada que pode ter saído). **Valores a confirmar:** `VAGAS_POR_CONTA`
-  é um padrão conservador derivado do pool, ainda sem carga medida (ADR-70). **Pendência de
-  decisão:** com o pool cheio por tempo indefinido (thread presa para sempre), a operação fica
-  `pendente`, sem teto de recusas nem escalada, e só o alerta da conta se repete a cada janela de
-  silêncio; contar isso no teto de recusas escalaria as operações da conta para uma pessoa.
+  é um padrão conservador derivado do pool, ainda sem carga medida (ADR-70). **Pool cheio por tempo
+  indefinido (#158):** o envio sem vaga por `prazo_sem_vaga` seguido escala com alerta da operação,
+  e a fila do destinatário segue (ADR-79); não soma no `maximo_de_recusas`, que escalaria a conta
+  inteira por um pico curto. A leitura sem vaga já termina no prazo de reconciliação. O processo
+  **não se recicla sozinho** quando há chamada abandonada há muito tempo: reiniciar apaga o registro
+  que protege contra reenvio (#132), a instalação ainda não tem supervisor que o suba de novo, e o
+  cliente HTTP do canal tem prazo total. Rever quando houver deploy de produção. Dois limites
+  aceitos: o tempo sem tentativa nenhuma (conta travada, worker parado, conferente fora) entra na
+  contagem, então o primeiro pico depois dele pode escalar cedo (nada saiu); e cada item da fila de
+  um destinatário conta o próprio prazo ao virar a cabeça, então quem avisa é o primeiro alerta.
 - **`id_externo` em claro (B1, issue #67; M2 da revisão de segurança):** resolvido pela ADR-100,
   item 2(a): classe `interna`, com a recusa do WAMID e da forma de telefone como a defesa (seção
   "Privacidade"). A exportação e a exclusão por conta (ADR-39, ADR-60) da carga ainda não têm
