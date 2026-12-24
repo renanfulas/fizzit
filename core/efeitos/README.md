@@ -209,6 +209,10 @@ nenhum envio dela é admitido. Outras contas não são afetadas. O motivo `resta
 iniciada por outra conexão entre as duas instruções teria a trava dela apagada (teste com duas
 conexões em `test_restauracao.py`).
 
+Com a restauração em curso, `travar_efeitos` com outro motivo levanta `RestauracaoEmCurso` (#137,
+M3). A conta tem uma trava só; engolir o incidente faria `concluir_restauracao` soltar os efeitos
+com ele aberto. Quem trava por incidente repete depois que a restauração for concluída.
+
 ## Marca do banco (ADR-118)
 
 `admitir(tx, marca_externa=)` compara a marca da conta (`core.efeitos_marca`) com a que o
