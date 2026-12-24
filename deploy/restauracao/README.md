@@ -114,8 +114,9 @@ não reordene: a ordem é o que impede um efeito repetido.
    `desconhecida` com motivo `restauracao`; `aceita`, `falhou`, `bloqueada` e `escalada` ficam como
    estavam. É seguro repetir. **Só passe ao próximo passo quando a chamada voltar sem erro**:
    conta que ficou de fora enviaria da outbox restaurada. O `servir` recusa subir com conta que o
-   diretório não conhece; se for o caso, rode `preparar` e repita este passo. Ele **não** percebe
-   sozinho que o passo 6 foi pulado (ver pendências).
+   diretório não conhece; se for o caso, rode `preparar` e repita este passo. O despachante ainda
+   percebe o banco que voltou no tempo e não envia (ADR-118), mas não em todo caso: não pule este
+   passo (ver pendências).
 
    Conta que já tem trava de efeitos de **outro motivo** (um incidente, por exemplo) faz o início
    levantar `TravaDeOutroMotivo`, com a conta e o motivo, sem mudar nada: a restauração não herda
@@ -189,7 +190,12 @@ não reordene: a ordem é o que impede um efeito repetido.
 - **Passo 6 pulado**: o despachante percebe o banco que voltou no tempo pela marca guardada fora
   dele (ADR-118), não envia e alerta `marca_do_banco_divergente`; falta então rodar o passo 6.
   Não percebe quando nenhum envio foi admitido depois do ponto do restore: aí não há o que
-  duplicar, mas um item pendente pode sair com o contexto antigo. O registro da marca de produção
+  duplicar entre os marcados, mas um item pendente pode sair com o contexto antigo. Também não
+  percebe restore para antes de envios feitos antes da ADR-118 (sem marca), nem registro perdido
+  junto com banco sem marca.
+- **Registro das marcas perdido com o banco são**: o envio para (`marca_do_banco_divergente`).
+  Confirme que não houve restore e faça o ritual da conta (passos 6, 7, 8 e 10); a liberação
+  recria o registro. O registro da marca de produção
   (fora do banco, como o cofre) ainda não existe: hoje é uma pasta local, só em desenvolvimento.
 - **Passo 7**: não existe como subir só o despachante; `servir` sobe a rota, os turnos e o envio
   juntos. A trava segura o envio, mas os turnos registram respostas novas em `pendente`, que saem
@@ -199,8 +205,7 @@ não reordene: a ordem é o que impede um efeito repetido.
   Promover a coluna dedicada, com a regra "nunca volta a `pendente`" também no banco, quando houver
   migration autorizada.
 - **Janela entre o restore e o passo 6**: a defesa é a ordem (workers parados e credenciais de saída
-  bloqueadas). Um marcador externo de "geração do banco", lido pelo despachante antes de enviar,
-  fecharia a janela; não existe ainda.
+  bloqueadas); a marca do banco (ADR-118) é a segunda barreira, com os limites acima.
 - **Exclusão de conta inteira recusada até a issue #134**: o diário sela cada entrada com a chave da
   própria conta, e a exclusão da conta inteira apaga essa chave (ADR-11); depois disso a entrada não
   abre. Por isso `registrar_exclusao(tipo="conta")` levanta `ExclusaoDeContaInteiraRecusada` e nada
