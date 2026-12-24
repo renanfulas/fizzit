@@ -21,11 +21,12 @@ from pydantic import AfterValidator, ConfigDict, Field, model_validator
 
 from contracts.catalogo import AutorDaPublicacao, EscopoDoCatalogo
 from contracts.classificacao import ClasseDeDado, classe
+from contracts.ferramentas import FERRAMENTAS
 from contracts.informacoes import LIMITE_DE_INFORMACOES, InformacaoAprovada
 from contracts.modelo import ModeloImutavel
 from contracts.pack import ManifestoDoPack
 from contracts.privacidade import contem_cartao
-from contracts.proposta import NomeDeIntencao
+from contracts.proposta import NomeDeIntencao, esquema_da_proposta
 
 _SEM_ENTRADA_NO_ERRO = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 _DATA = re.compile(r"-(20\d{2})(-?)(\d{2})\2(\d{2})(?!\d)")
@@ -71,6 +72,8 @@ class ConfiguracaoDoCopiloto(ModeloImutavel):
     """Todo o comportamento do copiloto numa loja e marca. Nenhum campo tem valor padrão.
 
     - `instrucoes`: o texto inteiro que o modelo recebe como regra, do core e do pack.
+    - `ferramentas`: resumo do que o código também manda ao modelo, de `fixar_ferramentas`.
+    - `prazo_em_segundos`: a espera pelo modelo no turno inteiro, somadas as chamadas de tool.
     - `informacoes`: a política aprovada, em textos que a loja aprovou (ADR-24).
     - `retencao_no_provedor_em_dias`: a contratada com o provedor; zero se ele não guarda (ADR-34).
     - `retencao_da_decisao_em_dias`: por quanto tempo o registro de decisão fica guardado.
@@ -101,6 +104,7 @@ class ConfiguracaoDoCopiloto(ModeloImutavel):
         classe(ClasseDeDado.INTERNA),
     ]
     pack: Annotated[PackFixado, classe(ClasseDeDado.INTERNA)]
+    ferramentas: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$"), classe(ClasseDeDado.INTERNA)]
     informacoes: Annotated[
         tuple[InformacaoAprovada, ...],
         Field(max_length=LIMITE_DE_INFORMACOES),
@@ -190,6 +194,10 @@ class PackDivergente(ErroDeConfiguracao):
     """O pack instalado não é o que a configuração publicada fixou."""
 
 
+class FerramentasDivergentes(ErroDeConfiguracao):
+    """As tools ou o schema da proposta não são os que a configuração publicada fixou."""
+
+
 # --- Identificadores -----------------------------------------------------------------------------
 
 
@@ -201,11 +209,20 @@ def fixar_pack(manifesto: ManifestoDoPack) -> PackFixado:
     return PackFixado(nome=manifesto.nome, versao=manifesto.versao, resumo=_resumo(dados))
 
 
+def fixar_ferramentas(manifesto: ManifestoDoPack) -> str:
+    """Resumo das definições das tools e do schema da proposta, que o modelo lê como as instruções.
+
+    Mudam com o código, não com a configuração. Fixadas, a mudança passa por evals e publicação.
+    """
+    esquema = esquema_da_proposta(intencao.nome for intencao in manifesto.intencoes)
+    return _resumo([[f.model_dump(mode="json") for f in FERRAMENTAS], esquema])
+
+
 def versoes_de(conteudo: ConfiguracaoDoCopiloto) -> VersoesFixadas:
     informacoes = [item.model_dump(mode="json") for item in conteudo.informacoes]
     return VersoesFixadas(
         modelo=conteudo.modelo,
-        prompt=f"prompt-{_letras(conteudo.instrucoes)}",
+        prompt=f"prompt-{_letras([conteudo.instrucoes, conteudo.ferramentas])}",
         pack=conteudo.pack.nome,
         versao_do_pack=conteudo.pack.versao,
         politica=f"politica-{_letras(informacoes)}",

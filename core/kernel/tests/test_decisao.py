@@ -86,6 +86,7 @@ def _publicado(engine: Engine, conta: str = A, *, retencao: int = 30) -> EscopoD
         maximo_de_chamadas=4,
         instrucoes="Interprete a fala.",
         pack=configuracao.fixar_pack(PackFalso().manifesto),
+        ferramentas=configuracao.fixar_ferramentas(PackFalso().manifesto),
         informacoes=(),
         retencao_da_decisao_em_dias=retencao,
     )

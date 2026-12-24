@@ -10,7 +10,9 @@ from pydantic import ValidationError
 
 from contracts.fakes.informacoes import HORARIO_FICTICIO
 from contracts.fakes.pack import PackFalso
-from core.configuracao.api import ConfiguracaoDoCopiloto, fixar_pack
+from contracts.ferramentas import FERRAMENTAS
+from core.configuracao.api import ConfiguracaoDoCopiloto, fixar_ferramentas, fixar_pack
+from core.configuracao.dominio import modelos
 from core.configuracao.dominio.modelos import versoes_de
 from core.configuracao.tests.apoio import configuracao_ficticia
 
@@ -91,3 +93,16 @@ def test_resumo_do_pack_acusa_manifesto_mudado_na_mesma_versao() -> None:
     assert fixar_pack(manifesto) == fixar_pack(PackFalso().manifesto)
     assert fixar_pack(mudado).versao == manifesto.versao
     assert fixar_pack(mudado) != fixar_pack(manifesto)
+
+
+def test_mudar_uma_tool_ou_o_schema_da_proposta_muda_o_identificador(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    manifesto = PackFalso().manifesto
+    antes, base = fixar_ferramentas(manifesto), versoes_de(configuracao_ficticia())
+    menos = manifesto.model_copy(update={"intencoes": manifesto.intencoes[:1]})
+    assert fixar_ferramentas(menos) != antes
+    mudada = FERRAMENTAS[0].model_copy(update={"descricao": "Outra descrição."})
+    monkeypatch.setattr(modelos, "FERRAMENTAS", (mudada, *FERRAMENTAS[1:]))
+    assert fixar_ferramentas(manifesto) != antes
+    assert versoes_de(configuracao_ficticia()).prompt != base.prompt

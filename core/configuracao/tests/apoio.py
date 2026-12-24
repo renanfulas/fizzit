@@ -36,6 +36,7 @@ def configuracao_ficticia(**mudancas: Any) -> ConfiguracaoDoCopiloto:
         "maximo_de_chamadas": 4,
         "instrucoes": "Interprete a fala e proponha ids e intenções.",
         "pack": api.fixar_pack(PackFalso().manifesto),
+        "ferramentas": api.fixar_ferramentas(PackFalso().manifesto),
         "informacoes": (HORARIO_FICTICIO,),
         "retencao_da_decisao_em_dias": 30,
     }
