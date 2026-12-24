@@ -54,6 +54,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import Connection, text
 
 from contracts.canal import CODIGO_CONVERSA_DE_OUTRO_CONTATO
+from contracts.status_de_entrega import StatusLido
 from core.base.api import (
     ChaveDaConta,
     CifraIlegivel,
@@ -73,6 +74,7 @@ from core.efeitos.dominio.modelos import (
     EfeitoRecusado,
     EntregaDeAlertas,
     EstadoDaOperacao,
+    LeituraDeStatus,
     LimitesDoDespacho,
     ModoDaTentativa,
     MotivoDoAlerta,
@@ -89,6 +91,7 @@ from core.efeitos.dominio.restauracao import (
     MOTIVO_DA_RESTAURACAO,
     MOTIVO_NAO_EFETIVADO_NA_RESTAURACAO,
 )
+from core.efeitos.infra import acompanhamento
 from core.efeitos.infra import alertas as alertas_duraveis
 from core.efeitos.infra.repositorio import (
     TABELA,
@@ -118,6 +121,15 @@ class ProvedorDeEfeito(Protocol):
 
     def reconciliar(self, efeito: Efeito) -> Reconciliado:
         """Lê no provedor, sem efeito, se a operação com esta chave saiu."""
+        ...
+
+
+class LeitorDeStatusDoEfeito(Protocol):
+    """Porta de leitura do status de entrega, ligada pelo `bootstrap/` ao conector (ADR-116)."""
+
+    def ler_status(self, efeito: Efeito, id_externo: str) -> StatusLido:
+        """Sem efeito. Com `id_externo` do aceite e a carga registrada, o que o provedor diz agora;
+        `indeterminado` quando não deu para saber."""
         ...
 
 
@@ -264,9 +276,13 @@ class Despachante:
         relogio: Callable[[], datetime],
         limites: LimitesDoDespacho,
         refaz: RefazResposta | None = None,
+        leitor_de_status: LeitorDeStatusDoEfeito | None = None,
     ) -> None:
         if not isinstance(limites, LimitesDoDespacho):
             raise TypeError("limites precisa ser LimitesDoDespacho")
+        if limites.acompanhamento is not None and leitor_de_status is None:
+            raise ValueError("acompanhamento de status exige leitor_de_status")
+        self._leitor_de_status = leitor_de_status
         self._provedor = provedor
         self._conferente = conferente
         self._chaves = chaves
@@ -841,6 +857,7 @@ class Despachante:
         elif tentativa.modo is ModoDaTentativa.ENVIAR:
             if tipo is TipoDeDesfecho.ACEITO:
                 self._gravar(tx, linha, EstadoDaOperacao.ACEITA, id_externo=desfecho.id_externo)
+                self._acompanhar(tx, linha, agora)
                 self._alertar_id_fora(desfecho, conta, linha, alertas)
             elif tipo is TipoDeDesfecho.RECUSADO and desfecho.definitivo:
                 motivo = codigo_seguro(desfecho.codigo, "recusado")
@@ -870,6 +887,7 @@ class Despachante:
                 alertas.append(self._alerta(MotivoDoAlerta.RESULTADO_DESCONHECIDO, conta, linha))
         elif tipo is TipoDeDesfecho.EFETIVADO:
             self._gravar(tx, linha, EstadoDaOperacao.ACEITA, id_externo=desfecho.id_externo)
+            self._acompanhar(tx, linha, agora)
             self._alertar_id_fora(desfecho, conta, linha, alertas)
         elif tipo is TipoDeDesfecho.NAO_EFETIVADO and (
             linha.carencia_ate is None or agora >= linha.carencia_ate
@@ -893,6 +911,85 @@ class Despachante:
                 motivo=_motivo_da_restauracao(linha),
             )
         self._gravar_alertas(tx, alertas, agora)
+
+    def _acompanhar(self, tx: Connection, linha: Any, agora: datetime) -> None:
+        # Na transação do aceite: nenhum envio aceito fica sem releitura agendada (critério 6).
+        if self._limites.acompanhamento is not None:
+            acompanhamento.agendar(tx, linha.id, agora=agora, limites=self._limites.acompanhamento)
+
+    # -- status depois do aceite (ADR-116) ------------------------------------------------------
+
+    def reservar_leituras_de_status(self, tx: Connection) -> list[LeituraDeStatus]:
+        """Transação curta: reserva as releituras devidas da conta, até `lote`, por `em_voo`.
+
+        A trava de efeitos não as segura: ler não tem efeito.
+        """
+        if self._limites.acompanhamento is None:
+            return []
+        conta = conta_da_transacao(tx)
+        agora = self._agora()
+        try:
+            chave = self._chaves(conta)
+            exigir_chave_da_transacao(tx, chave)
+        except Exception:  # noqa: BLE001 - qualquer falha da chave aborta a volta
+            self._gravar_alertas(
+                tx, [self._alerta_da_conta(MotivoDoAlerta.CHAVE_INDISPONIVEL, conta)], agora
+            )
+            return []
+        return acompanhamento.reservar(
+            tx,
+            conta,
+            chave,
+            agora=agora,
+            reserva=self._limites.em_voo,
+            limite=self._limites.lote,
+        )
+
+    def ler_status(self, leitura: LeituraDeStatus) -> StatusLido | None:
+        """Lê no provedor, sem transação. `None`: não havia vaga no pool e nada foi chamado."""
+        leitor, id_externo = self._leitor_de_status, leitura.id_externo
+        if leitor is None or id_externo is None or not leitura.carga:
+            return StatusLido.indeterminado()
+        efeito = Efeito(
+            conta=leitura.conta,
+            operacao_id=leitura.operacao_id,
+            acao=leitura.acao,
+            chave_idempotencia=leitura.chave_idempotencia,
+            destinatario=leitura.destinatario,
+            prazo=leitura.reservada_ate,
+            carga=leitura.carga,
+        )
+        try:
+            with retomar_contexto(leitura.traceparent):
+                lido = self._com_tempo_limite(
+                    lambda alvo: leitor.ler_status(alvo, id_externo), efeito
+                )
+        except _SemVaga:
+            return None
+        except Exception:  # noqa: BLE001 - leitura que falha é leitura indeterminada
+            return StatusLido.indeterminado()
+        return lido if isinstance(lido, StatusLido) else StatusLido.indeterminado()
+
+    def concluir_leitura_de_status(
+        self, tx: Connection, leitura: LeituraDeStatus, lido: StatusLido | None
+    ) -> None:
+        """Transação curta: grava o status e, na mesma transação, o alerta que ele pede."""
+        limites = self._limites.acompanhamento
+        if limites is None:
+            return
+        agora = self._agora()
+        motivo = acompanhamento.concluir(
+            tx, leitura, lido, agora=agora, limites=limites, espera=self._limites.espera
+        )
+        if motivo is not None:
+            alerta = Alerta(
+                motivo=motivo,
+                conta=conta_da_transacao(tx),
+                operacao_id=leitura.operacao_id,
+                acao=leitura.acao,
+                classe=leitura.classe,
+            )
+            self._gravar_alertas(tx, [alerta], agora)
 
     def _refeita(self, tx: Connection, linha: Any, motivo: str) -> bool:
         """A resposta caiu porque a conversa mudou, e o dono dela já cuidou das mensagens. O aviso

@@ -30,6 +30,12 @@ alertas do despacho são gravados na transação da transição e entregues depo
 `reservar_alertas(tx)`, `entregar_alertas(alertas)` sem transação e `confirmar_alertas(tx,
 entrega)`.
 
+Status de entrega depois do aceite (ADR-116), também pelo worker: com
+`LimitesDoDespacho.acompanhamento` e a porta `LeitorDeStatusDoEfeito`,
+`Despachante.reservar_leituras_de_status(tx)`, `ler_status(leitura)` sem transação e
+`concluir_leitura_de_status(tx, leitura, lido)`. Recusa depois do aceite e prazo vencido sem
+leitura viram alerta; nada é reenviado.
+
 Restauração da conta depois de um restore do banco (ADR-53, ADR-60), chamada pelo `bootstrap/` antes
 de subir qualquer worker: `iniciar_restauracao(tx, agora=, limites=)` trava os efeitos e põe todo
 item da outbox ainda não terminado em resultado desconhecido (nunca reenviado sozinho: a leitura
@@ -67,6 +73,8 @@ from core.efeitos.dominio.modelos import (
     EfeitoRecusado,
     EntregaDeAlertas,
     EstadoDaOperacao,
+    LeituraDeStatus,
+    LimitesDoAcompanhamento,
     LimitesDoDespacho,
     ModoDaTentativa,
     MotivoDoAlerta,
@@ -110,6 +118,7 @@ from core.efeitos.infra.alertas import (
 from core.efeitos.infra.despacho import (
     ConferenteDePrecondicoes,
     Despachante,
+    LeitorDeStatusDoEfeito,
     ProvedorDeEfeito,
     RefazResposta,
 )
@@ -158,6 +167,9 @@ __all__ = [
     "EntregaDeAlertas",
     "ExclusaoDeContaInteiraRecusada",
     "EstadoDaOperacao",
+    "LeitorDeStatusDoEfeito",
+    "LeituraDeStatus",
+    "LimitesDoAcompanhamento",
     "ExclusoesNaoReaplicadas",
     "ExclusoesReaplicadas",
     "LimitesDoDespacho",

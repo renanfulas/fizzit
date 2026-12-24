@@ -6,6 +6,7 @@ Cada método alterna transação curta e rede, nunca as duas juntas:
     ler_conversa(conversa)   o mesmo, só para a conversa avisada
     responder_turnos(conta)  um turno por conversa, com a resposta fixa registrada na outbox
     despachar(conta)         envia o que está na outbox e relê as conversas que mudaram
+    acompanhar(conta)        relê o status dos envios aceitos; recusa depois do aceite vira alerta
     vigiar(conta)            varredura parada e mensagem sem turno viram alerta
     entregar_alertas(conta)  leva os alertas duráveis ao coletor
 
@@ -49,6 +50,7 @@ def _despacho_padrao() -> efeitos.LimitesDoDespacho:
         lote=10,
         carencia=timedelta(seconds=60),
         tempo_limite=timedelta(seconds=20),
+        acompanhamento=efeitos.LimitesDoAcompanhamento(acoes=frozenset({envio.ACAO_RESPOSTA})),
     )
 
 
@@ -114,11 +116,13 @@ class Atendimento:
             alertar=self._guardar_alerta_do_turno,
         )
         # Um só por processo: as vagas e as chamadas abandonadas vivem na instância.
+        provedor = ProvedorDosCanais(
+            {ref: canal.chatwoot.transporte for ref, canal in self._canais.items()},
+            relogio=relogio,
+        )
         self._despachante = efeitos.Despachante(
-            provedor=ProvedorDosCanais(
-                {ref: canal.chatwoot.transporte for ref, canal in self._canais.items()},
-                relogio=relogio,
-            ),
+            provedor=provedor,
+            leitor_de_status=provedor,
             conferente=envio.ConferenteDoControle(),
             chaves=self._chave,
             alertar=self._alertar_do_despacho,
@@ -340,6 +344,16 @@ class Atendimento:
         if sem_conclusao:
             raise RuntimeError(f"{sem_conclusao} envio(s) sem conclusão")
         return len(tentativas)
+
+    def acompanhar(self, conta: str) -> int:
+        """Relê o status dos envios aceitos que estão na hora (ADR-116); devolve quantos."""
+        with transacao(self._engine, conta) as tx:
+            leituras = self._despachante.reservar_leituras_de_status(tx)
+        for leitura in leituras:
+            lido = self._despachante.ler_status(leitura)
+            with transacao(self._engine, conta) as tx:
+                self._despachante.concluir_leitura_de_status(tx, leitura, lido)
+        return len(leituras)
 
     def _reler(self, conta: str) -> None:
         """Lê já a conversa cuja resposta caiu porque mudou; a varredura sozinha faria o cliente

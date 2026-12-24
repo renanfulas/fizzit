@@ -8,6 +8,8 @@ conversa vira uma linha do tempo, na ordem em que as mensagens aparecem no Chatw
     B depois de H             o bot fala por cima do humano (critério 5)
     C no fim, ou C não lida   cliente sem resposta; só vale com alerta (critério 6)
 
+Um `B` que o canal recusa depois do recibo também é cliente sem resposta: só vale com alerta.
+
 Depois de um `H`, o `C` no fim espera o humano, não o bot.
 
 As cinco proteções da ADR-110 (`tests/test_modelo_entrada_por_leitura.py`) são retiradas uma a uma,
@@ -109,6 +111,9 @@ class TransporteSemConferir:
 
     def reconciliar(self, consulta: Any) -> Any:
         return self._transporte.reconciliar(consulta)
+
+    def ler_status(self, consulta: Any) -> Any:
+        return self._transporte.ler_status(consulta)
 
 
 # -- o mundo ----------------------------------------------------------------------------------
@@ -713,6 +718,59 @@ def test_tempo_esgotado_na_conferencia_nao_envia_e_tenta_de_novo(ensaio: Montar)
 
     c.seguir(UM_MINUTO, UM_MINUTO)
     assert (c.linha(), c.operacoes(CONTA_A)) == ("CB", ["aceita"])
+
+
+# -- recusa depois do recibo (ADR-116) ---------------------------------------------------------
+
+FALHA_NA_ENTREGA = ("efeitos", "falha_na_entrega")
+SEM_LEITURA = ("efeitos", "entrega_sem_leitura")
+DEPOIS_DO_PRAZO = (UM_MINUTO, DOIS_MINUTOS, DOIS_MINUTOS, timedelta(minutes=6), DOIS_MINUTOS)
+
+
+def _resposta_do_bot(c: Ensaio) -> dict[str, Any]:
+    """Responde à primeira mensagem e devolve a mensagem do bot, como o Chatwoot a guarda."""
+    c.a.cliente_escreve()
+    c.volta(CONTA_A)
+    assert (c.linha(), c.operacoes(CONTA_A), c.motivos()) == ("CB", ["aceita"], [])
+    return c.a.chatwoot.mensagens[1][-1]
+
+
+def test_recusa_posterior_ao_recibo_gera_um_alerta_e_nada_e_reenviado(ensaio: Montar) -> None:
+    c = ensaio()
+    resposta = _resposta_do_bot(c)
+    resposta["status"] = "failed"
+    resposta["content_attributes"] = resposta["content_attributes"] | {
+        "external_error": "131047: texto do provedor"
+    }
+    c.seguir(*DEPOIS_DO_PRAZO, contas=(CONTA_A, CONTA_B))
+
+    assert c.linha() == "CB"
+    assert [(a.conta, a.modulo, a.motivo) for a in c.alertas] == [(CONTA_A, *FALHA_NA_ENTREGA)]
+    assert c.consulta("SELECT status_de_entrega, codigo_da_falha FROM core.efeitos_operacao") == [
+        ("falhou", "131047")
+    ]
+
+
+def test_status_que_nao_se_le_ate_o_prazo_gera_alerta(ensaio: Montar) -> None:
+    c = ensaio()
+    resposta = _resposta_do_bot(c)
+    c.a.chatwoot.mensagens[1].remove(resposta)  # a leitura não a acha mais
+
+    c.seguir(UM_MINUTO, DOIS_MINUTOS)
+    assert c.motivos() == [], "antes do prazo, só tenta de novo"
+    c.seguir(*DEPOIS_DO_PRAZO)
+
+    assert c.motivos() == [SEM_LEITURA]
+
+
+def test_sem_a_releitura_a_recusa_passa_em_silencio(ensaio: Montar) -> None:
+    """Prova que o caso acima depende da releitura: sem ela, ninguém fica sabendo."""
+    c = ensaio(despacho=replace(LimitesDoAtendimento().despacho, acompanhamento=None))
+    _resposta_do_bot(c)["status"] = "failed"
+
+    c.seguir(*DEPOIS_DO_PRAZO)
+
+    assert c.motivos() == []
 
 
 # -- duas contas ------------------------------------------------------------------------------

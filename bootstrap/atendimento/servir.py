@@ -217,6 +217,11 @@ def passo_do_worker(montagem: Montagem, conta: str) -> None:
     _tentar("envio", conta, lambda: atendimento.despachar(conta))
 
 
+def passo_do_status(montagem: Montagem, conta: str) -> None:
+    """Em thread própria: reler envios antigos não pode atrasar a resposta de quem espera."""
+    _tentar("status de entrega", conta, lambda: montagem.atendimento.acompanhar(conta))
+
+
 def passo_dos_alertas(montagem: Montagem, conta: str) -> None:
     """Em thread própria: com o Chatwoot pendurado, o worker demora e o alerta não pode esperar."""
     entregou = _tentar(
@@ -250,6 +255,7 @@ def iniciar_trabalhadores(montagem: Montagem, parar: threading.Event) -> list[th
             ),
             ("vigia", INTERVALO_DA_VARREDURA, lambda c=conta: passo_da_vigia(montagem, c)),  # type: ignore[misc]
             ("alertas", INTERVALO_DO_WORKER, lambda c=conta: passo_dos_alertas(montagem, c)),  # type: ignore[misc]
+            ("status", INTERVALO_DO_WORKER, lambda c=conta: passo_do_status(montagem, c)),  # type: ignore[misc]
         )
         for nome, intervalo, passo in passos:
             thread = threading.Thread(
