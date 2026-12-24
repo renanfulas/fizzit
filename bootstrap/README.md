@@ -105,6 +105,9 @@ sobe.
 | Status que não se consegue ler até o prazo, inclusive com a releitura parada | `efeitos/entrega_sem_leitura` |
 | Vigia ou entrega de alertas sem completar por 2 min seguidos (em geral, banco fora) | `atendimento/etapas_falhando`, direto ao destino, sem passar pelo banco |
 
+Processo que reinicia antes de 2 min, toda vez, não encerra releitura parada pela vigia: ela conta
+o prazo de espera em memória.
+
 Processo morto não alerta, e banco congelado com conexão já aberta também não: a etapa fica presa
 esperando. Quem opera precisa vigiar o processo e o banco por fora.
 
