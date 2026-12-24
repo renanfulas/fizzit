@@ -1,4 +1,4 @@
-"""``build_chatwoot``: as três portas da mesma caixa, sem segredo à vista."""
+"""``build_chatwoot``: as portas da mesma caixa, sem segredo à vista."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from connectors.chatwoot import (
     AvisosDoChatwoot,
     ConfiguracaoDoChatwoot,
     LeitorChatwoot,
+    NotasDoChatwoot,
     SegredosDoChatwoot,
     TransporteChatwoot,
     build_chatwoot,
@@ -44,6 +45,7 @@ def test_monta_as_portas_do_contrato_sem_mostrar_segredo() -> None:
     assert isinstance(canal.leitor, LeitorChatwoot)
     assert isinstance(canal.leitor, LeitorDeConversas)
     assert isinstance(canal.avisos, AvisosDoChatwoot)
+    assert isinstance(canal.notas, NotasDoChatwoot)
     for visto in (repr(canal), repr(segredos), segredos.model_dump_json()):
         assert not any(s in visto for s in ("token-ficticio", "sintetico-", "segredo-ficticio"))
 

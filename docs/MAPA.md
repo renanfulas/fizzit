@@ -45,7 +45,8 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   catálogo de uma loja e entrega a carga inteira ou a recusa inteira. Testado só com respostas
   sintéticas; não está ligado no `bootstrap/` nem leu planilha de verdade.
 - Fatos de medição do copiloto, sem dado pessoal (C1.4, ADR-76), e nota privada ao atendente, em
-  porta separada do canal (C1.3, ADR-125). Nenhuma implementação ainda (X1.3 e X1.4).
+  porta separada do canal (C1.3, ADR-125). A nota já está no conector do Chatwoot, sem ligar
+  (X1.3); a medição ainda não tem implementação (X1.4).
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
   pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). Nenhuma implementação ainda
   (C2.3 em diante).
@@ -147,7 +148,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 27 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 29 | `AGENTS.md` |
+| `connectors/` | codex | 31 | `AGENTS.md` |
 | `packs/` | codex | 3 | `AGENTS.md` |
 | `learning/` | codex | 0 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
