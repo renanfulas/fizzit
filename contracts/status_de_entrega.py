@@ -152,6 +152,7 @@ class LeitorDeStatusDeEntrega(Protocol):
            taxa, credencial, resposta ilegível), mensagem não achada ou apagada, conversa de outra
            inbox, mensagem que não é de saída para o cliente (entrada, nota privada), situação que o
            conector não reconhece e, no provedor que só lista por conversa, ``conversa`` ``None``.
+           Exceção: mensagem apagada que o provedor ainda dá como falha pode sair ``falhou``.
         6. Termina dentro de um tempo-limite total configurado; vencido, ``None``. Sem retry
            interno.
         7. Nada mais da resposta do provedor (conteúdo, contato, texto do erro) sai do conector nem
