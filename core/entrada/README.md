@@ -125,8 +125,8 @@ Decisões desta tarefa (regra mais segura):
   de contrato quando a busca por eles existir.
 - **Conversa e mídias em claro:** são ids opacos do provedor (conversa do Chatwoot, id de mídia) e
   a fila agrupa por conversa sem chave. Barreira barata, agora no modelo do contrato (revisão
-  B4): conversa com forma de telefone (`^\+?\d{10,15}$`) e id de mídia com `://` dão
-  `MensagemInvalida`, sem eco do valor. O contrato v1 fixa `conversa` e `midias` como ids opacos
+  B4): conversa com telefone (10 dígitos seguidos, mesmo com separadores), `@` ou `wamid.`
+  (`IdDaConversa`, ADR-117) e id de mídia com `://` dão `MensagemInvalida`, sem eco do valor. O contrato v1 fixa `conversa` e `midias` como ids opacos
   do provedor, nunca telefone nem URL; a barreira não substitui essa garantia do conector.
 - **Envelope consumido:** `consumido_em` marca a saída da fila, por turno ou porque um humano já
   respondeu (C0.20); o envelope fica para o histórico
@@ -521,8 +521,7 @@ A lista inteira segue valendo para canal que só manda webhook.
   de telefone com mais de 512 caracteres cai em "longo demais"), **I2** (`hashtext` na trava da
   quarentena da conta; a da célula já não o usa) e **I3** (sem rotina de exclusão e exportação de
   conta para conferir ADR-39 e ADR-60).
-- #70, A5 a A8: deduplicação também pelo WAMID, `conversa` com forma de telefone com separadores,
-  ordem da fila pelo relógio do ingress e retenção de `core.entrada_envelope` e
+- #70, A5, A7 e A8: deduplicação também pelo WAMID, ordem da fila pelo relógio do ingress e retenção de `core.entrada_envelope` e
   `core.entrada_captura`.
 - Issue #54 feito no core (id do evento cifrado e por índice cego); falta o teste do conector
   provando que o WAMID não vai a log nem a trace (ADR-98, gate do #46).
