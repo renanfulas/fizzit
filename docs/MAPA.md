@@ -45,6 +45,8 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
   pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). Nenhuma implementação ainda
   (C2.3 em diante).
+- Contrato da F3: entrega, neutro, com cotação, despacho, consulta e aviso (C3.1, ADR-124). O
+  provedor não foi escolhido, e nada o implementa ainda.
 - Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
@@ -136,7 +138,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 77 | `AGENTS.md` |
+| `contracts/` | claude | 81 | `AGENTS.md` |
 | `core/` | claude | 158 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 27 | — |
@@ -163,6 +165,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `contracts/classificacao.py`
 - `contracts/conta.py`
 - `contracts/dinheiro.py`
+- `contracts/entrega.py`
 - `contracts/esquema_json.py`
 - `contracts/ferramentas.py`
 - `contracts/informacoes.py`
@@ -219,7 +222,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 123 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-123.
+- Total: 124 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-124.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 
