@@ -90,10 +90,10 @@ def test_traceback_com_variaveis_locais_nao_mostra_chave() -> None:
     ]
 
     erros: list[BaseException] = []
-    cifrado = cifrar(chave, b"dado ficticio")
+    cifrado = cifrar(chave, b"dado ficticio", associado=b"")
     for estragado in (bytes([cifrado[0]]) + cifrado[1:-1] + bytes([cifrado[-1] ^ 1]), b""):
         with pytest.raises(CifraIlegivel) as erro:
-            decifrar(chave, estragado)
+            decifrar(chave, estragado, associado=b"")
         erros.append(erro.value)
     # Embrulho adulterado: a mestra percorre o caminho que falha.
     cofre.guardadas[A] = cofre.guardadas[A][:-1] + bytes([cofre.guardadas[A][-1] ^ 1])
@@ -144,12 +144,12 @@ def test_nonce_de_12_bytes_aleatorios_por_cifragem(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(os, "urandom", _espiao)
     for _ in range(50):
         antes = len(pedidos)
-        cifrado = cifrar(chave, b"dado ficticio")
+        cifrado = cifrar(chave, b"dado ficticio", associado=b"")
         novos = pedidos[antes:]
         assert [t for t, _ in novos] == [12], "um sorteio de 96 bits por cifragem"
         assert cifrado[1:13] == novos[0][1], "o nonce gravado é o sorteado"
     monkeypatch.undo()
-    nonces = {cifrar(chave, b"x")[1:13] for _ in range(500)}
+    nonces = {cifrar(chave, b"x", associado=b"")[1:13] for _ in range(500)}
     assert len(nonces) == 500 and all(len(n) == 12 for n in nonces)
 
 

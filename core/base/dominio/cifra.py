@@ -264,16 +264,16 @@ def _aad_do_dado(chave: ChaveDaConta, associado: bytes) -> bytes:
     return _SEPARADOR.join((_AAD_DADO, chave.conta.encode(), associado))
 
 
-def cifrar(chave: ChaveDaConta, dado: bytes, *, associado: bytes = b"") -> bytes:
+def cifrar(chave: ChaveDaConta, dado: bytes, *, associado: bytes) -> bytes:
     """Cifra `dado` com a chave da conta (AES-GCM, nonce aleatório); resultado vai em `bytea`.
 
     `associado` liga o cifrado a um contexto (tabela, linha, coluna): `decifrar` precisa do mesmo.
-    Código de produção sempre passa `associado`; o padrão vazio existe pelo contrato dos aceites.
+    Não tem padrão: sem contexto o cifrado muda de linha ou de campo dentro da conta e ainda abre.
     """
     return _selar(chave._dado, bytes(dado), _aad_do_dado(chave, bytes(associado)))
 
 
-def decifrar(chave: ChaveDaConta, cifrado: bytes, *, associado: bytes = b"") -> bytes:
+def decifrar(chave: ChaveDaConta, cifrado: bytes, *, associado: bytes) -> bytes:
     """Abre o cifrado só com a chave da conta que cifrou e o mesmo `associado`.
 
     Chave de outra conta, contexto diferente, cifrado alterado, truncado ou vazio levantam
