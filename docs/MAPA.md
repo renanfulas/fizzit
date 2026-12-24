@@ -42,6 +42,8 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 - Conector de planilha ([`connectors/google_sheets/`](../connectors/google_sheets/README.md), X1.1): lê o
   catálogo de uma loja e entrega a carga inteira ou a recusa inteira. Testado só com respostas
   sintéticas; não está ligado no `bootstrap/` nem leu planilha de verdade.
+- Fatos de medição do copiloto, sem dado pessoal (C1.4, ADR-76), e nota privada ao atendente, em
+  porta separada do canal (C1.3, ADR-125). Nenhuma implementação ainda (X1.3 e X1.4).
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
   pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). Nenhuma implementação ainda
   (C2.3 em diante).
@@ -138,7 +140,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 81 | `AGENTS.md` |
+| `contracts/` | claude | 89 | `AGENTS.md` |
 | `core/` | claude | 158 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 27 | — |
@@ -171,8 +173,10 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `contracts/informacoes.py`
 - `contracts/interpretacao.py`
 - `contracts/leitura.py`
+- `contracts/medicao.py`
 - `contracts/midia.py`
 - `contracts/modelo.py`
+- `contracts/nota.py`
 - `contracts/pack.py`
 - `contracts/pagamento.py`
 - `contracts/pedido.py`
@@ -222,7 +226,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 124 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-124.
+- Total: 125 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-125.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

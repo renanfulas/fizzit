@@ -32,4 +32,4 @@ pare_se:
 guia:
 - Tratar handoff ou espera por humano
 produz_decisoes: true
-decisoes_produzidas: []
+decisoes_produzidas: [ADR-125]
