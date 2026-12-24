@@ -50,6 +50,17 @@ from core.efeitos.tests.apoio_restauracao import (
 
 pytestmark = pytest.mark.banco
 
+
+class _Contas:
+    """O diretório restaurado, para os testes: as contas da célula."""
+
+    def __init__(self, *contas: str) -> None:
+        self._contas = list(contas)
+
+    def contas(self) -> list[str]:
+        return self._contas
+
+
 CONTATOS = "teste_restauracao.contato"
 
 
@@ -150,7 +161,7 @@ def test_restaurar_antes_de_uma_exclusao_a_reaplica_antes_de_liberar(
     assert _contatos(engine_admin, A) == {apagado, mantido}, "o restore trouxe o dado de volta"
     assert diario.cabeca(A) == 1, "o diário não é do banco restaurável: a exclusão não se perdeu"
 
-    restauracao.iniciar(banco, [A], relogio=c.relogio, limites=limites())
+    restauracao.iniciar(banco, _Contas(A), relogio=c.relogio, limites=limites())
     # Sem o recibo da reaplicação a conta não é liberada, e o dado apagado segue no banco.
     with pytest.raises(api.ExclusoesNaoReaplicadas):
         restauracao.liberar(banco, A, recibo=None)  # type: ignore[arg-type]
@@ -185,7 +196,7 @@ def test_a_conta_nao_e_liberada_com_tipo_sem_aplicador_nem_com_diario_fora_do_ar
     api.registrar_exclusao(
         diario, chaves[A], tipo="midia", identificador="midia-0001", em=c.relogio()
     )
-    restauracao.iniciar(banco, [A], relogio=c.relogio, limites=limites())
+    restauracao.iniciar(banco, _Contas(A), relogio=c.relogio, limites=limites())
     contatos = AplicadorDeContatos()
 
     # Ninguém sabe reaplicar `midia`: a entrada não é pulada, a conta fica suspensa.
@@ -251,8 +262,12 @@ def test_ensaio_com_envio_exclusao_e_conta_vizinha(
     vizinho = registrar(banco, chaves[B], B, destinatario=uuid4())
     novo = cena(chaves, provedor=antigo.provedor, relogio=antigo.relogio, alertas=antigo.alertas)
 
-    assert restauracao.iniciar(banco, [A], relogio=antigo.relogio, limites=limites()) == {A: 2}
-    assert restauracao.iniciar(banco, [A], relogio=antigo.relogio, limites=limites()) == {A: 0}
+    assert restauracao.iniciar(banco, _Contas(A), relogio=antigo.relogio, limites=limites()) == {
+        A: 2
+    }
+    assert restauracao.iniciar(banco, _Contas(A), relogio=antigo.relogio, limites=limites()) == {
+        A: 0
+    }
     ciclos(novo.despachante, banco, antigo.relogio, A, B, voltas=2)
 
     # O vizinho não foi suspenso e seguiu enviando; o item da restaurada foi fechado pela leitura.
@@ -302,7 +317,7 @@ def test_liberar_exige_conta_em_restauracao_e_nada_a_reconciliar(
     with pytest.raises(api.RestauracaoNaoIniciada):
         restauracao.liberar(banco, A, recibo=recibo)
 
-    restauracao.iniciar(banco, [A], relogio=c.relogio, limites=limites())
+    restauracao.iniciar(banco, _Contas(A), relogio=c.relogio, limites=limites())
     with pytest.raises(api.ReconciliacaoPendente) as erro:
         restauracao.liberar(banco, A, recibo=recibo)
     assert erro.value.pendentes == 1
@@ -330,7 +345,7 @@ def test_iniciar_recusa_conta_com_incidente_e_repetir_depois_de_soltar_e_seguro(
         api.travar_efeitos(tx, "incidente")
 
     with pytest.raises(api.TravaDeOutroMotivo) as erro:
-        restauracao.iniciar(banco, [A, B], relogio=c.relogio, limites=limites())
+        restauracao.iniciar(banco, _Contas(A, B), relogio=c.relogio, limites=limites())
 
     # A conta que veio antes ficou suspensa; a do incidente não foi tocada nem herdada.
     assert (erro.value.conta, erro.value.motivo) == (B, "incidente")
@@ -341,5 +356,8 @@ def test_iniciar_recusa_conta_com_incidente_e_repetir_depois_de_soltar_e_seguro(
     # Uma pessoa solta a trava do incidente, de forma explícita; repetir é seguro.
     with transacao(banco, B) as tx:
         api.liberar_efeitos(tx)
-    assert restauracao.iniciar(banco, [A, B], relogio=c.relogio, limites=limites()) == {A: 0, B: 1}
+    assert restauracao.iniciar(banco, _Contas(A, B), relogio=c.relogio, limites=limites()) == {
+        A: 0,
+        B: 1,
+    }
     assert restauracao.situacao(banco, B).em_curso is True

@@ -131,4 +131,5 @@ esperando. Quem opera precisa vigiar o processo e o banco por fora.
 - Permissões do banco: só as duas trilhas da entrada são de acréscimo; nas demais tabelas a
   aplicação ainda pode apagar (#46).
 - Dois nomes de DNS para o mesmo servidor passam pela trava de "uma instalação por empresa".
-- Depois de restaurar o banco, rode `restauracao.py` antes de `servir`.
+- Depois de restaurar o banco, rode `restauracao.py` antes de `servir`. Ele suspende todas as contas
+  do diretório restaurado, e o `servir` recusa subir com conta fora dele.

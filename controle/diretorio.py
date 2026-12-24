@@ -71,6 +71,9 @@ _CARREGAR = text(
     "SELECT id, namespace, conexao, tenant_id, canal_id, celula, geracao "
     "FROM controle.vinculo WHERE celula = :celula"
 )
+_CONTAS_DA_CELULA = text(
+    "SELECT tenant_id FROM controle.conta WHERE celula = :celula ORDER BY tenant_id"
+)
 _INSERIR_CELULA = text(
     "INSERT INTO controle.celula (id) VALUES (:celula) ON CONFLICT (id) DO NOTHING"
 )
@@ -121,6 +124,12 @@ class Diretorio:
     @property
     def celula(self) -> str:
         return self._celula
+
+    def contas(self) -> list[str]:
+        """Todas as contas da célula, lidas do banco: quem a restauração precisa suspender."""
+        with self._engine.connect() as conexao:
+            linhas = conexao.execute(_CONTAS_DA_CELULA, {"celula": self._celula}).scalars().all()
+        return [str(conta) for conta in linhas]
 
     def recarregar(self) -> None:
         """Renova em lote a cópia local dos vínculos da célula (uma consulta só)."""
