@@ -103,7 +103,7 @@ def _erro_guarda_a_resposta(fonte: FonteDeCatalogo) -> CargaDeCatalogo | CargaRe
 
 def _outra_conta(fonte: FonteDeCatalogo) -> CargaDeCatalogo | CargaRecusada:
     """Mesmo id de loja e de marca, noutra conta."""
-    return fonte.ler().model_copy(update={"escopo": escopo_ficticio("empresa-bbbb")})
+    return fonte.ler().model_copy(update={"escopo": escopo_ficticio("conta-bbbbbbbbbbbbbbbbr")})
 
 
 def _presume_a_moeda(fonte: FonteDeCatalogo) -> CargaDeCatalogo | CargaRecusada:

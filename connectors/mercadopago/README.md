@@ -48,3 +48,5 @@ Não há circuit breaker nem desligamento por empresa aqui: são de quem chama.
 
 `python -m pytest connectors/mercadopago -q` roda os casos do contrato contra `tests/simulado.py`, com
 respostas sintéticas. Só o transporte abre conexão, com um servidor em loopback.
+
+Ids de conta nos testes usam o formato da ADR-105 (`conta-` seguido de 17 caracteres, com verificador).

@@ -23,7 +23,7 @@ from learning.medicao.relatorio import (
     situacao_da_amostra,
 )
 
-CONTA = TenantContext(tenant_id="empresa-aaaa", fuso_horario="America/Sao_Paulo")
+CONTA = TenantContext(tenant_id="conta-aaaaaaaaaaaaaaaag", fuso_horario="America/Sao_Paulo")
 INICIO = datetime(2027, 1, 1, tzinfo=UTC)
 FIM = datetime(2027, 3, 1, tzinfo=UTC)
 COM, SEM = GrupoDaConversa.COM_SUGESTAO, GrupoDaConversa.SEM_SUGESTAO
@@ -243,7 +243,7 @@ def test_sem_fato_nenhum_nao_ha_recorte() -> None:
 def test_fato_de_outra_conta_e_recusado() -> None:
     f = Fatos()
     with pytest.raises(ContaDivergente):
-        _medir([f("conversa_atribuida", 1, conta="empresa-bbbb")])
+        _medir([f("conversa_atribuida", 1, conta="conta-bbbbbbbbbbbbbbbbr")])
 
 
 def test_conversa_em_dois_grupos_nao_se_mede() -> None:

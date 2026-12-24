@@ -95,7 +95,7 @@ def test_chave_longa_volta_original_em_toda_leitura(cenario: CenarioMercadoPago)
 
 
 def test_referencia_separa_chaves_e_empresas() -> None:
-    outra = EmpresaRef(tenant_id="empresa-bbbb", id="empresa-0001")
+    outra = EmpresaRef(tenant_id="conta-bbbbbbbbbbbbbbbbr", id="empresa-0001")
     chaves = ("a" * 127 + "b", "a" * 127 + "c", "a.b", "a:b")
     todas = {referencia_da_cobranca(e, c) for e in (EMPRESA_FICTICIA, outra) for c in chaves}
     assert len(todas) == 8
