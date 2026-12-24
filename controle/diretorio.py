@@ -127,8 +127,9 @@ def _rota(linha: RowMapping, origem: OrigemAutenticada) -> RotaResolvida:
 class Diretorio:
     """`DiretorioDeRotas` e `CadastroDeVinculos` v1 de uma célula, sobre o schema `controle`.
 
-    O `engine` é do papel `fizzit_controle`. O `bootstrap/` entrega ao core só uma visão com
-    `resolver`; este objeto, que também cadastra, fica no provisionamento.
+    O `engine` é do papel `fizzit_controle` e esconde os parâmetros no erro
+    (`hide_parameters=True`), porque o apelido vai como parâmetro. O `bootstrap/` entrega ao
+    core só uma visão com `resolver`; este objeto, que também cadastra, fica no provisionamento.
     """
 
     def __init__(self, engine: Engine, *, celula: str) -> None:
