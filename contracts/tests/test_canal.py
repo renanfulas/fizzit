@@ -423,11 +423,11 @@ def test_envio_recusa_aninhado_que_contornou_a_validacao(
     # Sem conversa: com ela, a recusa viria da regra do mesmo canal, não da nova validação.
     valido = Envio.model_validate(exemplos.ENVIO_TEXTO)
     dados = {nome: getattr(valido, nome) for nome in Envio.model_fields}
-    with pytest.raises(ValidationError) as no_construtor:
-        Envio(**(dados | {campo: aninhado()}))
+    with pytest.raises(ValidationError) as na_validacao:
+        Envio.model_validate(dados | {campo: aninhado()})
     with pytest.raises(ValidationError) as na_copia:
         valido.model_copy(update={campo: aninhado()})
-    for erro in (no_construtor.value, na_copia.value):
+    for erro in (na_validacao.value, na_copia.value):
         assert "5555550142" not in str(erro) + repr(erro)
 
 
