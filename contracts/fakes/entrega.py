@@ -11,7 +11,7 @@ import hashlib
 import hmac
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
@@ -40,6 +40,7 @@ from contracts.entrega import (
     SemCobertura,
 )
 from contracts.fakes.canal import CasoDeContrato
+from contracts.fakes.pagamento import AvisoRecebido
 from contracts.pedido import PedidoRef
 from contracts.provedor import (
     AvisoNaoAutenticado,
@@ -210,14 +211,22 @@ class _ConsultaFalsa:
 
 
 class _AvisosFalsos:
-    def __init__(self, segredo: bytes) -> None:
+    def __init__(self, segredo: bytes, assina_consulta: bool) -> None:
         self._segredo = segredo
+        self.assina_consulta = assina_consulta
 
-    def ler(self, cabecalhos: Mapping[str, str], corpo: bytes) -> AvisoDeEntrega | None:
-        certa = hmac.new(self._segredo, corpo, hashlib.sha256).hexdigest()
+    def assinar(self, corpo: bytes, consulta: Mapping[str, str]) -> str:
+        assinado = consulta.get("entrega", "").encode() if self.assina_consulta else corpo
+        return hmac.new(self._segredo, assinado, hashlib.sha256).hexdigest()
+
+    def ler(
+        self, cabecalhos: Mapping[str, str], corpo: bytes, consulta: Mapping[str, str]
+    ) -> AvisoDeEntrega | None:
+        certa = self.assinar(corpo, consulta)
         if not hmac.compare_digest(certa, cabecalhos.get("x-assinatura", "")):
             raise AvisoNaoAutenticado("assinatura não confere")
-        entrega = json.loads(corpo).get("entrega")
+        assinado = consulta if self.assina_consulta else json.loads(corpo)
+        entrega = assinado.get("entrega")
         return AvisoDeEntrega(entrega=entrega) if entrega else None
 
 
@@ -225,6 +234,7 @@ class EntregaFalsa:
     """Provedor de entrega de uma loja, em memória. Contrato: entrega v1.
 
     ``localiza_por_chave=False`` simula o provedor que não busca pela nossa chave.
+    ``aviso_assina_consulta=True`` assina a query da URL em vez do corpo.
     """
 
     def __init__(
@@ -232,12 +242,14 @@ class EntregaFalsa:
         loja: LojaRef = LOJA_FICTICIA,
         *,
         localiza_por_chave: bool = True,
+        aviso_assina_consulta: bool = False,
         agora: datetime = datetime(2027, 1, 15, 12, 0, tzinfo=UTC),
     ) -> None:
         self._estado = _Estado(loja, localiza_por_chave, agora)
+        self._avisos = _AvisosFalsos(self._estado.segredo, aviso_assina_consulta)
         self.provedor: ProvedorDeEntrega = _ProvedorFalso(self._estado)
         self.consulta: ConsultaDeEntrega = _ConsultaFalsa(self._estado)
-        self.avisos: LeitorDeAvisoDeEntrega | None = _AvisosFalsos(self._estado.segredo)
+        self.avisos: LeitorDeAvisoDeEntrega | None = self._avisos
 
     def perder_resposta(self) -> None:
         self._estado.proxima = "perder"
@@ -264,10 +276,18 @@ class EntregaFalsa:
     def entregas_criadas(self) -> int:
         return len(self._estado.entregas)
 
-    def aviso(self, entrega: str) -> tuple[dict[str, str], bytes]:
+    def aviso(self, entrega: str) -> AvisoRecebido:
         corpo = json.dumps({"entrega": entrega, "estado": "entregue"}).encode()
-        assinatura = hmac.new(self._estado.segredo, corpo, hashlib.sha256).hexdigest()
-        return {"x-assinatura": assinatura}, corpo
+        consulta = {"entrega": entrega}
+        return AvisoRecebido(
+            {"x-assinatura": self._avisos.assinar(corpo, consulta)}, corpo, consulta
+        )
+
+    def aviso_adulterado(self, entrega: str) -> AvisoRecebido:
+        certo = self.aviso(entrega)
+        if self._avisos.assina_consulta:
+            return replace(certo, consulta={"entrega": f"{entrega}9"})
+        return replace(certo, corpo=certo.corpo + b" ")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -309,8 +329,11 @@ class ImplementacaoDeEntrega(Protocol):
     def entregas_criadas(self) -> int:
         """Quantas entregas existem no provedor."""
 
-    def aviso(self, entrega: str) -> tuple[dict[str, str], bytes]:
-        """Cabeçalhos e corpo de um aviso autêntico; só chamado se há ``avisos``."""
+    def aviso(self, entrega: str) -> AvisoRecebido:
+        """Um aviso autêntico, de entrega que pode não existir; só chamado se há ``avisos``."""
+
+    def aviso_adulterado(self, entrega: str) -> AvisoRecebido:
+        """O mesmo aviso, com os mesmos cabeçalhos e o que a assinatura cobre alterado."""
 
 
 def _exigir(condicao: bool, mensagem: str) -> None:
@@ -531,19 +554,41 @@ def casos_de_contrato(cotado: PedidoDeCotacao | None = None) -> list[CasoDeContr
         if avisos is None:
             return None
         entrega = impl.provedor.despachar(preparar(impl))
-        cabecalhos, corpo = impl.aviso(entrega.id_externo)
-        lido = avisos.ler(cabecalhos, corpo)
-        falsos = (
-            _tentar(lambda: avisos.ler(cabecalhos, corpo + b" ")),
-            _tentar(lambda: avisos.ler({}, corpo)),
+        certo = impl.aviso(entrega.id_externo)
+        outro = impl.aviso(f"{entrega.id_externo}1")
+        adulterado = impl.aviso_adulterado(entrega.id_externo)
+        _exigir(
+            adulterado.cabecalhos == certo.cabecalhos and adulterado != certo,
+            "o ensaio não adulterou o que a assinatura cobre",
         )
-        return entrega, lido, falsos, impl.consulta.consultar(entrega.id_externo)
+
+        def ler(recebido: AvisoRecebido) -> Any:
+            return _tentar(
+                lambda: avisos.ler(recebido.cabecalhos, recebido.corpo, recebido.consulta)
+            )
+
+        falsos = (
+            ler(adulterado),
+            ler(replace(certo, cabecalhos={})),
+            ler(replace(outro, cabecalhos=certo.cabecalhos)),
+        )
+        # Trocar só uma parte pode passar se a assinatura não a cobre, mas nunca muda a resposta.
+        trocados = (
+            ler(replace(certo, corpo=outro.corpo)),
+            ler(replace(certo, consulta=outro.consulta)),
+        )
+        return entrega, ler(certo), falsos, trocados, impl.consulta.consultar(entrega.id_externo)
 
     def verificar_aviso(saida: Any) -> None:
         if saida is None:
             return
-        entrega, lido, falsos, atual = saida
+        entrega, lido, falsos, trocados, atual = saida
         _exigir(lido == AvisoDeEntrega(entrega=entrega.id_externo), "aviso de outra entrega")
+        for trocado in trocados:
+            _exigir(
+                trocado == lido or isinstance(trocado, AvisoNaoAutenticado),
+                f"a parte não assinada mudou a resposta: {trocado!r}",
+            )
         for falso in falsos:
             _exigir(isinstance(falso, AvisoNaoAutenticado), f"aviso falso aceito: {falso!r}")
             _exigir(_sem_cadeia(falso), "erro com a cadeia original")

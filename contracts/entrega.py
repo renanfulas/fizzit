@@ -413,10 +413,16 @@ class LeitorDeAvisoDeEntrega(Protocol):
     Provedor sem webhook não a oferece: o core só consulta.
     """
 
-    def ler(self, cabecalhos: Mapping[str, str], corpo: bytes) -> AvisoDeEntrega | None:
+    def ler(
+        self, cabecalhos: Mapping[str, str], corpo: bytes, consulta: Mapping[str, str]
+    ) -> AvisoDeEntrega | None:
         """Autentica o aviso e diz qual entrega consultar; ``None`` se não é sobre entrega.
 
-        Levanta ``AvisoNaoAutenticado`` antes de interpretar o corpo. O estado que o corpo diz
-        ter é ignorado, e nada dele vai a log. A conta vem da rota, nunca do corpo.
+        ``consulta`` são os parâmetros da query da URL, já decodificados; vazio se não há. A
+        assinatura pode cobrir a query, o corpo ou os dois: o id devolvido sai só do que ela
+        cobre, e o resto não muda a resposta.
+
+        Levanta ``AvisoNaoAutenticado`` antes de interpretar o aviso. O estado que ele diz ter é
+        ignorado, e nada dele vai a log. A conta vem da rota, nunca do aviso.
         """
         ...

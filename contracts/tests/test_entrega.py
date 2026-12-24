@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 from typing import Any
 
@@ -24,6 +25,7 @@ from contracts.entrega import (
 from contracts.examples import entrega as exemplos
 from contracts.fakes.canal import CasoDeContrato
 from contracts.fakes.entrega import EntregaFalsa, casos_de_contrato
+from contracts.fakes.pagamento import AvisoRecebido
 from contracts.provedor import OperacaoDesconhecida
 
 CASOS = casos_de_contrato()
@@ -97,10 +99,17 @@ def test_aviso_nao_tem_onde_por_estado() -> None:
         AvisoDeEntrega.model_validate({"entrega": "ent-0001", "estado": "entregue"})
 
 
-@pytest.mark.parametrize("localiza", [True, False], ids=["localiza", "nao-localiza"])
+VARIANTES: dict[str, dict[str, bool]] = {
+    "padrao": {},
+    "nao localiza": {"localiza_por_chave": False},
+    "assina a query": {"aviso_assina_consulta": True},
+}
+
+
+@pytest.mark.parametrize("opcoes", VARIANTES.values(), ids=VARIANTES.keys())
 @pytest.mark.parametrize("caso", CASOS, ids=lambda c: c.nome)
-def test_fake_cumpre_o_contrato(caso: CasoDeContrato, localiza: bool) -> None:
-    caso.verificar(caso.executar(EntregaFalsa(localiza_por_chave=localiza)))
+def test_fake_cumpre_o_contrato(caso: CasoDeContrato, opcoes: dict[str, Any]) -> None:
+    caso.verificar(caso.executar(EntregaFalsa(**opcoes)))
 
 
 def test_casos_aceitam_provedor_sem_webhook() -> None:
@@ -126,11 +135,13 @@ class _Embrulho:
 
     provedor: Any
     consulta: Any
+    avisos: Any
 
-    def __init__(self) -> None:
-        self._falsa = EntregaFalsa()
+    def __init__(self, **opcoes: Any) -> None:
+        self._falsa = EntregaFalsa(**opcoes)
         self.provedor = self._falsa.provedor
         self.consulta = self._falsa.consulta
+        self.avisos = self._falsa.avisos
 
     def __getattr__(self, nome: str) -> Any:
         return getattr(self._falsa, nome)
@@ -189,6 +200,41 @@ def test_casos_reprovam_estado_que_volta() -> None:
     impl = _Embrulho()
     impl.consulta = SemprePrimeira(impl._falsa)
     _reprova("o estado avança e não volta", impl)
+
+
+def test_casos_reprovam_aviso_sem_autenticacao() -> None:
+    class ConfiaNoCorpo:
+        def ler(self, cabecalhos: object, corpo: bytes, consulta: object) -> AvisoDeEntrega:
+            return AvisoDeEntrega(entrega="ent-0001")
+
+    impl = _Embrulho()
+    impl.avisos = ConfiaNoCorpo()
+    _reprova("aviso só aponta a entrega", impl)
+
+
+@pytest.mark.parametrize("assina_consulta", [True, False], ids=["query", "corpo"])
+def test_casos_reprovam_id_tirado_do_que_a_assinatura_nao_cobre(assina_consulta: bool) -> None:
+    class UsaAOutraParte:
+        def __init__(self, falsa: EntregaFalsa) -> None:
+            self._falsa = falsa
+
+        def ler(self, cabecalhos: Any, corpo: bytes, consulta: Any) -> AvisoDeEntrega:
+            assert self._falsa.avisos is not None
+            self._falsa.avisos.ler(cabecalhos, corpo, consulta)
+            solta = json.loads(corpo) if assina_consulta else consulta
+            return AvisoDeEntrega(entrega=solta["entrega"])
+
+    impl = _Embrulho(aviso_assina_consulta=assina_consulta)
+    impl.avisos = UsaAOutraParte(impl._falsa)
+    _reprova("aviso só aponta a entrega", impl)
+
+
+def test_casos_reprovam_ensaio_que_nao_adultera_o_aviso() -> None:
+    class NaoAdultera(_Embrulho):
+        def aviso_adulterado(self, entrega: str) -> AvisoRecebido:
+            return self._falsa.aviso(entrega)
+
+    _reprova("aviso só aponta a entrega", NaoAdultera())
 
 
 @pytest.mark.parametrize(
