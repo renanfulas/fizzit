@@ -172,11 +172,19 @@ class Cobranca(ModeloImutavel):
 
         Leitura igual, anterior ou fora de ordem devolve a própria cobrança; entre estornos
         parciais vale o maior acumulado. Levanta ``LeituraDivergente`` se chave, empresa, id ou
-        valor não são os mesmos.
+        valor não são os mesmos, ou se uma leitura mais nova contradiz o que já se sabe: outro
+        valor pago, ou cobrança aberta de novo depois de vencida ou cancelada.
         """
         iguais = ("chave", "empresa", "id_externo", "valor")
         if any(getattr(self, campo) != getattr(leitura, campo) for campo in iguais):
             raise LeituraDivergente("leitura de outra cobrança")
+        if leitura.lida_em > self.lida_em:
+            pagos = (self.valor_pago, leitura.valor_pago)
+            if None not in pagos and pagos[0] != pagos[1]:
+                raise LeituraDivergente("outro valor pago na mesma cobrança")
+            sem_pagar = (EstadoDaCobranca.EXPIRADA, EstadoDaCobranca.CANCELADA)
+            if self.estado in sem_pagar and leitura.estado is EstadoDaCobranca.ABERTA:
+                raise LeituraDivergente("cobrança encerrada voltou a aceitar pagamento")
         return leitura if leitura._posicao() > self._posicao() else self
 
     def _posicao(self) -> tuple[int, int]:
