@@ -58,5 +58,7 @@ RESPOSTAS_INVALIDAS: dict[str, dict[str, Any]] = {
     },
     "número longo no código": {"status": "falhou", "codigo_erro": "0000000000000"},
     "código vazio": {"status": "falhou", "codigo_erro": ""},
+    "nome como código": {"status": "falhou", "codigo_erro": "Cliente.Teste"},
+    "id de mensagem como código": {"status": "falhou", "codigo_erro": "wamid.ficticio-0001"},
     "texto do erro à parte": {"status": "falhou", "erro": "janela vencida"},
 }

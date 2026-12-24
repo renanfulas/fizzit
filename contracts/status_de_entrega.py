@@ -24,8 +24,9 @@ O que quem chama garante:
 - O primeiro ``falhou`` gera alerta durável (critério 6) e vale: uma pessoa pode mandar tentar de
   novo no painel do provedor, e a mensagem sai de ``falhou``. Por isso nada é reenviado sozinho por
   causa dele, o que duplicaria a mensagem.
-- Vencido o prazo só com respostas indeterminadas, também alerta: leitura quebrada não esconde
-  falha.
+- Vencido o prazo sem confirmação e com a última leitura indeterminada, também alerta, mesmo que
+  antes tenha lido ``enviada``: leitura quebrada não esconde falha. Por isso lê uma vez no fim do
+  prazo.
 - O aviso de status do provedor (``message_updated``) só antecipa a leitura; não é prova.
 
 Regras do v1:
@@ -42,32 +43,18 @@ from __future__ import annotations
 
 from typing import Annotated, Protocol, Self, runtime_checkable
 
-from pydantic import AfterValidator, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from contracts.canal import CanalRef, ConversaNoCanal, DeliveryStatus
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import IdExterno, TenantId
 from contracts.modelo import ModeloImutavel
 
-MAX_DIGITOS_DO_CODIGO = 6
-"""Os códigos de erro da Meta têm 6 dígitos; um telefone tem mais."""
-
-
-def _sem_forma_de_telefone(valor: str) -> str:
-    if sum(caractere.isdigit() for caractere in valor) > MAX_DIGITOS_DO_CODIGO:
-        raise ValueError("código de falha com dígitos demais")
-    return valor
-
-
-CodigoDeFalha = Annotated[
-    str,
-    Field(min_length=1, max_length=32, pattern=r"^[A-Za-z0-9_.-]{1,32}$"),
-    AfterValidator(_sem_forma_de_telefone),
-]
+CodigoDeFalha = Annotated[str, Field(pattern=r"^[0-9]{1,6}$")]
 """Código de erro do provedor. Versão: v1.
 
-Letras ASCII, dígitos e ``_ . -``, até 32 caracteres e no máximo 6 dígitos: sem espaço, não leva
-frase; com o limite de dígitos, não leva telefone. Serve como ``Recibo.codigo_erro``.
+Só dígitos, até 6 (os da Meta têm 6): não leva texto do provedor, nome nem telefone. O que não
+couber fica ``None``. Serve como ``Recibo.codigo_erro``.
 """
 
 _CONFIG = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
@@ -79,14 +66,15 @@ class ConsultaDeStatus(ModeloImutavel):
     - ``tenant_id``: a conta do envio; ``canal`` é da mesma conta.
     - ``canal``: o canal configurado pelo qual a mensagem saiu.
     - ``id_externo``: o id que o provedor deu à mensagem, o do ``Recibo`` ou o de uma
-      reconciliação ``efetivado``. Pode embutir o telefone (WAMID): dado pessoal (ADR-98), fora do
-      ``repr``, de log e de trace.
+      reconciliação ``efetivado``. A ADR-98 segue valendo (o ``Recibo.id_externo`` nunca carrega
+      WAMID); aqui ele é tratado como dado pessoal por precaução e fica fora do ``repr``.
     - ``conversa``: a do ``Envio.conversa`` registrado (ADR-108); ``None`` se o envio não tinha.
       Conversa de outro canal levanta ``ValidationError``. Quem chama nunca a troca pela conversa
       atual do contato.
 
-    Imutável, sem campos extras; ``model_copy`` e ``model_construct`` revalidam, e o
-    ``ValidationError`` não repete o valor recebido.
+    Imutável, sem campos extras; ``model_copy`` e ``model_construct`` revalidam. O ``str()`` do
+    ``ValidationError`` não repete o valor recebido, mas ``errors()`` e ``json()`` repetem: do erro,
+    quem consome loga só o tipo.
     """
 
     model_config = _CONFIG

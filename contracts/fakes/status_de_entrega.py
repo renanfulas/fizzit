@@ -113,7 +113,15 @@ CASO_DECLARA_FALHOU = "quem lê status declara falhou"
 CASO_ACEITA_NAO_E_ENTREGA = "mensagem recém-aceita não é falha nem entrega"
 CASO_FALHA_DEPOIS_DO_RECIBO = "falha depois do recibo é lida como falhou"
 CASO_FALHA_E_SO_DA_MENSAGEM = "a falha de uma mensagem não passa para outra"
-CASO_CONFIRMACAO = "confirmação de entrega é lida"
+CASO_CONFIRMACAO = "confirmação de entrega é só da mensagem confirmada"
+CASO_FALHA_SEM_CODIGO = "falha sem código não leva texto"
+CASO_INEXISTENTE = "mensagem inexistente é indeterminada"
+CASO_APAGADA = "mensagem apagada é indeterminada"
+CASO_SEM_EFEITO = "leitura é estável e não envia"
+CASO_LEITURA_QUEBRADA = "falha de leitura vira indeterminado e não fica guardada"
+CASO_OUTRO_CANAL = "recusa consulta de outro canal ou conta"
+CASO_SEM_CONVERSA = "sem a conversa a leitura é indeterminada"
+CASO_OUTRA_INBOX = "conversa de outra inbox é indeterminada"
 
 
 def _exigir(condicao: bool, mensagem: str) -> None:
@@ -155,7 +163,11 @@ def casos_de_contrato(
     relogio: Callable[[], datetime] = lambda: datetime.now(UTC),
     *,
     provocar_falha_de_entrega: Callable[[Any, str], None],
+    codigo_da_falha: str | None,
+    provocar_falha_sem_codigo: Callable[[Any, str], None],
     provocar_falha_de_leitura: Callable[[Any], None],
+    provocar_exclusao: Callable[[Any, str], None],
+    contar_enviadas: Callable[[Any], int],
     conversa: str | None = None,
     conversas_de_outra_inbox: tuple[str, ...] = (),
     provocar_entrega: Callable[[Any, str], None] | None = None,
@@ -164,14 +176,25 @@ def casos_de_contrato(
 
     - ``provocar_falha_de_entrega(impl, id_externo)``: o provedor passa a mostrar a mensagem como
       falha, como faz depois do recibo (no conector, o cassete com ``status`` ``failed`` e o texto
-      do erro do provedor).
+      do erro do provedor com um código dentro).
+    - ``codigo_da_falha``: o código que essa falha deve dar, ou ``None`` no provedor sem códigos.
+      Reprova quem descarta o código e quem devolve outra coisa no lugar.
+    - ``provocar_falha_sem_codigo(impl, id_externo)``: a mensagem falha e o provedor só dá texto,
+      sem código. O resultado é ``falhou`` sem código: o texto não sai do conector.
     - ``provocar_falha_de_leitura(impl)``: só a próxima leitura de status falha no provedor.
+    - ``provocar_exclusao(impl, id_externo)``: a mensagem some do provedor.
+    - ``contar_enviadas(impl)``: quantas mensagens o provedor aceitou (no conector, os POSTs). É o
+      que reprova a leitura que escreve ou reenvia.
     - ``conversa``: só para o conector cujo provedor lê mensagens por conversa (Chatwoot), com
       uma conversa fictícia que ele aceita. Envios e consultas passam a levá-la, e
       ``conversas_de_outra_inbox`` (inexistentes ou de outra inbox) é obrigatório: a falta levanta
       ``ValueError``.
     - ``provocar_entrega(impl, id_externo)``: o provedor confirma a entrega. Obrigatório para quem
-      declara ``entregue`` ou ``lida``: sem ele o caso ``CASO_CONFIRMACAO`` reprova.
+      declara ``entregue`` ou ``lida``: sem ele o caso ``CASO_CONFIRMACAO`` reprova. Quem não os
+      declara e passa o gancho prova que a confirmação sai como ``enviada``.
+
+    Os casos não provam o tempo-limite total (garantia 6) nem que o conector não loga a resposta do
+    provedor (garantia 7): os testes do próprio conector provam as duas.
     """
     if conversa is not None and not conversas_de_outra_inbox:
         raise ValueError(
@@ -192,15 +215,19 @@ def casos_de_contrato(
         assert isinstance(recibo, Recibo)
         return recibo
 
-    def consulta(impl: Any, id_externo: str, na: str | None = conversa) -> ConsultaDeStatus:
-        return consulta_de_status_ficticia(impl.descrever().canal, id_externo, conversa=na)
+    def ler(impl: Any, id_externo: str, na: str | None = conversa) -> Any:
+        canal = impl.descrever().canal
+        return _ler(impl, consulta_de_status_ficticia(canal, id_externo, conversa=na))
 
-    def esperar(situacoes: tuple[str, ...], saida: Any, impl: Any, contexto: str) -> None:
+    def esperar(situacoes: tuple[str, ...], saida: Any, impl: Any, contexto: str) -> StatusLido:
         lido = _exigir_lido(saida, impl)
         _exigir(
             _situacao(lido) in situacoes,
             f"{contexto}: esperava {' ou '.join(situacoes)}, veio {_situacao(lido)}",
         )
+        return lido
+
+    nada_ainda = ("enviada", "indeterminado")
 
     def declara(impl: Any) -> Any:
         return impl.descrever().capacidades.status_informados
@@ -213,39 +240,53 @@ def casos_de_contrato(
 
     def aceita(impl: Any) -> tuple[Any, Any]:
         recibo = enviar(impl, "status-aceita")
-        return _ler(impl, consulta(impl, recibo.id_externo)), impl
+        return ler(impl, recibo.id_externo), impl
 
     def verificar_aceita(resultado: tuple[Any, Any]) -> None:
         saida, impl = resultado
-        esperar(("enviada", "indeterminado"), saida, impl, "mensagem recém-aceita")
+        esperar(nada_ainda, saida, impl, "mensagem recém-aceita")
 
-    def falha(impl: Any) -> tuple[Any, Any]:
+    def falha(impl: Any) -> tuple[Any, Any, Any]:
         recibo = enviar(impl, "status-falha")
+        antes = ler(impl, recibo.id_externo)
         provocar_falha_de_entrega(impl, recibo.id_externo)
-        return _ler(impl, consulta(impl, recibo.id_externo)), impl
+        return antes, ler(impl, recibo.id_externo), impl
 
-    def verificar_falha(resultado: tuple[Any, Any]) -> None:
+    def verificar_falha(resultado: tuple[Any, Any, Any]) -> None:
+        antes, depois, impl = resultado
+        esperar(nada_ainda, antes, impl, "antes de o provedor marcar a falha")
+        lido = esperar(("falhou",), depois, impl, "o provedor marcou a mensagem já lida como falha")
+        _exigir(lido.codigo_erro == codigo_da_falha, "código de erro diferente do esperado")
+
+    def sem_codigo(impl: Any) -> tuple[Any, Any]:
+        recibo = enviar(impl, "status-sem-codigo")
+        provocar_falha_sem_codigo(impl, recibo.id_externo)
+        return ler(impl, recibo.id_externo), impl
+
+    def verificar_sem_codigo(resultado: tuple[Any, Any]) -> None:
         saida, impl = resultado
-        esperar(("falhou",), saida, impl, "o provedor marcou a mensagem como falha")
+        lido = esperar(("falhou",), saida, impl, "falha sem código do provedor")
+        _exigir(lido.codigo_erro is None, "o provedor não deu código e veio um")
 
     def so_uma(impl: Any) -> tuple[Any, Any, Any]:
         primeira = enviar(impl, "status-primeira")
         segunda = enviar(impl, "status-segunda")
         provocar_falha_de_entrega(impl, primeira.id_externo)
-        return (
-            _ler(impl, consulta(impl, segunda.id_externo)),
-            _ler(impl, consulta(impl, primeira.id_externo)),
-            impl,
-        )
+        return ler(impl, segunda.id_externo), ler(impl, primeira.id_externo), impl
 
     def verificar_so_uma(resultado: tuple[Any, Any, Any]) -> None:
         segunda, primeira, impl = resultado
-        esperar(("enviada", "indeterminado"), segunda, impl, "a mensagem que não falhou")
+        esperar(nada_ainda, segunda, impl, "a mensagem que não falhou")
         esperar(("falhou",), primeira, impl, "a mensagem que falhou")
 
     def inexistente(impl: Any) -> tuple[Any, Any]:
         enviar(impl, "status-outra")
-        return _ler(impl, consulta(impl, ID_INEXISTENTE)), impl
+        return ler(impl, ID_INEXISTENTE), impl
+
+    def apagada(impl: Any) -> tuple[Any, Any]:
+        recibo = enviar(impl, "status-apagada")
+        provocar_exclusao(impl, recibo.id_externo)
+        return ler(impl, recibo.id_externo), impl
 
     def verificar_indeterminado(resultado: tuple[Any, Any]) -> None:
         saida, impl = resultado
@@ -253,23 +294,36 @@ def casos_de_contrato(
 
     def estavel(impl: Any) -> dict[str, Any]:
         primeiro = enviar(impl, "status-estavel")
-        lidas = [_ler(impl, consulta(impl, primeiro.id_externo)) for _ in range(3)]
-        return {"primeiro": primeiro, "repetido": enviar(impl, "status-estavel"), "lidas": lidas}
+        antes = contar_enviadas(impl)
+        lidas = [ler(impl, primeiro.id_externo) for _ in range(3)]
+        repetido = enviar(impl, "status-estavel")
+        return {
+            "primeiro": primeiro,
+            "repetido": repetido,
+            "lidas": lidas,
+            "escritas": contar_enviadas(impl) - antes,
+        }
 
     def verificar_estavel(resultado: dict[str, Any]) -> None:
         lidas = resultado["lidas"]
         _exigir(all(type(lida) is StatusLido for lida in lidas), "leitura fora do contrato")
         _exigir(len(set(lidas)) == 1, "leitura repetida sem mudança no provedor deu outro status")
+        _exigir(resultado["escritas"] == 0, "a leitura de status enviou mensagem ao provedor")
         _exigir(
             resultado["repetido"] == resultado["primeiro"],
             "repetir o envio depois da leitura não devolveu o mesmo recibo",
         )
 
-    def leitura_quebrada(impl: Any) -> tuple[Any, Any]:
+    def leitura_quebrada(impl: Any) -> tuple[Any, Any, Any]:
         recibo = enviar(impl, "status-quebrada")
         provocar_falha_de_entrega(impl, recibo.id_externo)
         provocar_falha_de_leitura(impl)
-        return _ler(impl, consulta(impl, recibo.id_externo)), impl
+        return ler(impl, recibo.id_externo), ler(impl, recibo.id_externo), impl
+
+    def verificar_leitura_quebrada(resultado: tuple[Any, Any, Any]) -> None:
+        quebrada, seguinte, impl = resultado
+        esperar(("indeterminado",), quebrada, impl, "a leitura que falhou no provedor")
+        esperar(("falhou",), seguinte, impl, "a leitura seguinte à que falhou")
 
     def outro_canal(impl: Any) -> list[Any]:
         recibo = enviar(impl, "status-outro-canal")
@@ -289,52 +343,64 @@ def casos_de_contrato(
                 f"consulta de outro canal aceita: {type(saida).__name__}",
             )
 
-    def confirmacao(impl: Any) -> tuple[Any, Any] | None:
+    def confirmacao(impl: Any) -> dict[str, Any] | None:
         declarados = impl.descrever().capacidades.status_informados or frozenset()
-        if not declarados & _CONFIRMACOES:
-            return None
+        confirma = bool(declarados & _CONFIRMACOES)
         if provocar_entrega is None:
-            return "falta o gancho", impl
-        recibo = enviar(impl, "status-entregue")
-        provocar_entrega(impl, recibo.id_externo)
-        return _ler(impl, consulta(impl, recibo.id_externo)), impl
+            return {"falta": True} if confirma else None
+        confirmada = enviar(impl, "status-confirmada")
+        outra = enviar(impl, "status-nao-confirmada")
+        provocar_entrega(impl, confirmada.id_externo)
+        sem_confirmacao = ler(impl, outra.id_externo)
+        provocar_falha_de_entrega(impl, outra.id_externo)
+        return {
+            "confirma": confirma,
+            "confirmada": ler(impl, confirmada.id_externo),
+            "sem_confirmacao": sem_confirmacao,
+            "falha": ler(impl, outra.id_externo),
+            "impl": impl,
+        }
 
-    def verificar_confirmacao(resultado: tuple[Any, Any] | None) -> None:
+    def verificar_confirmacao(resultado: dict[str, Any] | None) -> None:
         if resultado is None:
             return
-        saida, impl = resultado
         _exigir(
-            saida != "falta o gancho",
+            "falta" not in resultado,
             "o canal declara entregue ou lida e falta o gancho provocar_entrega",
         )
-        esperar(("entregue", "lida"), saida, impl, "o provedor confirmou a entrega")
+        impl = resultado["impl"]
+        esperadas = ("entregue", "lida") if resultado["confirma"] else nada_ainda
+        esperar(esperadas, resultado["confirmada"], impl, "o provedor confirmou a entrega")
+        esperar(nada_ainda, resultado["sem_confirmacao"], impl, "a mensagem sem confirmação")
+        esperar(
+            ("falhou",), resultado["falha"], impl, "a mensagem que falhou depois de outra chegar"
+        )
 
     casos = [
         CasoDeContrato(CASO_DECLARA_FALHOU, declara, verificar_declara),
         CasoDeContrato(CASO_ACEITA_NAO_E_ENTREGA, aceita, verificar_aceita),
         CasoDeContrato(CASO_FALHA_DEPOIS_DO_RECIBO, falha, verificar_falha),
+        CasoDeContrato(CASO_FALHA_SEM_CODIGO, sem_codigo, verificar_sem_codigo),
         CasoDeContrato(CASO_FALHA_E_SO_DA_MENSAGEM, so_uma, verificar_so_uma),
-        CasoDeContrato(
-            "mensagem inexistente é indeterminada", inexistente, verificar_indeterminado
-        ),
-        CasoDeContrato("leitura é estável e sem efeito", estavel, verificar_estavel),
-        CasoDeContrato(
-            "falha de leitura vira indeterminado", leitura_quebrada, verificar_indeterminado
-        ),
-        CasoDeContrato(
-            "recusa consulta de outro canal ou conta", outro_canal, verificar_outro_canal
-        ),
+        CasoDeContrato(CASO_INEXISTENTE, inexistente, verificar_indeterminado),
+        CasoDeContrato(CASO_APAGADA, apagada, verificar_indeterminado),
+        CasoDeContrato(CASO_SEM_EFEITO, estavel, verificar_estavel),
+        CasoDeContrato(CASO_LEITURA_QUEBRADA, leitura_quebrada, verificar_leitura_quebrada),
+        CasoDeContrato(CASO_OUTRO_CANAL, outro_canal, verificar_outro_canal),
         CasoDeContrato(CASO_CONFIRMACAO, confirmacao, verificar_confirmacao),
     ]
 
     if conversa is not None:
 
+        def sem_conversa(impl: Any) -> tuple[Any, Any]:
+            recibo = enviar(impl, "status-sem-conversa")
+            return ler(impl, recibo.id_externo, na=None), impl
+
         def outra_inbox(impl: Any) -> tuple[list[Any], Any]:
             recibo = enviar(impl, "status-outra-inbox")
             provocar_falha_de_entrega(impl, recibo.id_externo)
             return [
-                _ler(impl, consulta(impl, recibo.id_externo, na=alheia))
-                for alheia in conversas_de_outra_inbox
+                ler(impl, recibo.id_externo, na=alheia) for alheia in conversas_de_outra_inbox
             ], impl
 
         def verificar_outra_inbox(resultado: tuple[list[Any], Any]) -> None:
@@ -342,9 +408,6 @@ def casos_de_contrato(
             for saida in saidas:
                 esperar(("indeterminado",), saida, impl, "conversa de outra inbox")
 
-        casos.append(
-            CasoDeContrato(
-                "conversa de outra inbox é indeterminada", outra_inbox, verificar_outra_inbox
-            )
-        )
+        casos.append(CasoDeContrato(CASO_SEM_CONVERSA, sem_conversa, verificar_indeterminado))
+        casos.append(CasoDeContrato(CASO_OUTRA_INBOX, outra_inbox, verificar_outra_inbox))
     return casos

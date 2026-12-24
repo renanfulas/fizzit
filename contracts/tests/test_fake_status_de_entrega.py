@@ -17,10 +17,14 @@ from contracts.fakes.canal import (
 )
 from contracts.fakes.status_de_entrega import (
     CASO_ACEITA_NAO_E_ENTREGA,
+    CASO_APAGADA,
     CASO_CONFIRMACAO,
     CASO_DECLARA_FALHOU,
     CASO_FALHA_DEPOIS_DO_RECIBO,
     CASO_FALHA_E_SO_DA_MENSAGEM,
+    CASO_LEITURA_QUEBRADA,
+    CASO_SEM_CONVERSA,
+    CASO_SEM_EFEITO,
     TransporteComStatusFalso,
     casos_de_contrato,
     consulta_de_status_ficticia,
@@ -53,10 +57,18 @@ def _entregar(impl: Any, id_externo: str) -> None:
     impl.mudar_status(id_externo, DeliveryStatus.ENTREGUE)
 
 
+def _falhar_sem_codigo(impl: Any, id_externo: str) -> None:
+    impl.mudar_status(id_externo, DeliveryStatus.FALHOU)
+
+
 def _casos(**mudancas: Any) -> list[CasoDeContrato]:
     opcoes: dict[str, Any] = {
         "provocar_falha_de_entrega": _falhar,
+        "codigo_da_falha": "131047",
+        "provocar_falha_sem_codigo": _falhar_sem_codigo,
         "provocar_falha_de_leitura": _falhar_leitura,
+        "provocar_exclusao": lambda impl, id_externo: impl.apagar_mensagem(id_externo),
+        "contar_enviadas": lambda impl: len(impl.enviadas),
         "provocar_entrega": _entregar,
     } | mudancas
     return casos_de_contrato(CONTATO, lambda: INSTANTE_PADRAO, **opcoes)
@@ -128,19 +140,88 @@ class _ErroViraFalha(TransporteComStatusFalso):
         return StatusLido.falhou() if lido.status is None else lido
 
 
+class _GuardaAPrimeiraLeitura(TransporteComStatusFalso):
+    """Lê uma vez por mensagem: o ``enviada`` do começo vale para sempre."""
+
+    def ler_status(self, consulta: ConsultaDeStatus) -> StatusLido:
+        guardadas: dict[str, StatusLido] = self.__dict__.setdefault("_guardadas", {})
+        if consulta.id_externo not in guardadas:
+            guardadas[consulta.id_externo] = super().ler_status(consulta)
+        return guardadas[consulta.id_externo]
+
+
+class _ConfirmacaoDeQualquerUma(TransporteComStatusFalso):
+    def ler_status(self, consulta: ConsultaDeStatus) -> StatusLido:
+        lido = super().ler_status(consulta)
+        entregues = [s for s in self._status.values() if s.status is DeliveryStatus.ENTREGUE]
+        return entregues[0] if entregues else lido
+
+
+class _LeituraReenvia(TransporteComStatusFalso):
+    def ler_status(self, consulta: ConsultaDeStatus) -> StatusLido:
+        lido = super().ler_status(consulta)
+        self.enviadas.extend(self.enviadas[-1:])
+        return lido
+
+
+class _DescartaOCodigo(TransporteComStatusFalso):
+    def ler_status(self, consulta: ConsultaDeStatus) -> StatusLido:
+        lido = super().ler_status(consulta)
+        return StatusLido.falhou() if lido.status is DeliveryStatus.FALHOU else lido
+
+
+class _ApagadaViraEntregue(TransporteComStatusFalso):
+    def ler_status(self, consulta: ConsultaDeStatus) -> StatusLido:
+        if consulta.id_externo in self._apagadas:
+            return StatusLido(status=DeliveryStatus.ENTREGUE)
+        return super().ler_status(consulta)
+
+
 @pytest.mark.parametrize(
     ("errado", "caso"),
     [
         (_NuncaVeFalha, CASO_FALHA_DEPOIS_DO_RECIBO),
         (_AceiteViraEntrega, CASO_ACEITA_NAO_E_ENTREGA),
         (_FalhaDeQualquerUma, CASO_FALHA_E_SO_DA_MENSAGEM),
-        (_ErroViraFalha, "falha de leitura vira indeterminado"),
+        (_ErroViraFalha, CASO_LEITURA_QUEBRADA),
+        (_GuardaAPrimeiraLeitura, CASO_FALHA_DEPOIS_DO_RECIBO),
+        (_ConfirmacaoDeQualquerUma, CASO_CONFIRMACAO),
+        (_LeituraReenvia, CASO_SEM_EFEITO),
+        (_DescartaOCodigo, CASO_FALHA_DEPOIS_DO_RECIBO),
+        (_ApagadaViraEntregue, CASO_APAGADA),
     ],
 )
 def test_casos_reprovam_o_conector_errado(
     errado: type[TransporteComStatusFalso], caso: str
 ) -> None:
     assert caso in verificar(errado, _casos())
+
+
+class _SemConversaViraEntregue(TransporteComStatusFalso):
+    def ler_status(self, consulta: ConsultaDeStatus) -> StatusLido:
+        if consulta.conversa is None:
+            return StatusLido(status=DeliveryStatus.ENTREGUE)
+        return super().ler_status(consulta)
+
+
+def test_casos_por_conversa_reprovam_quem_responde_sem_ela() -> None:
+    def novo() -> TransporteComStatusFalso:
+        return _SemConversaViraEntregue(leitura_por_conversa=True)
+
+    assert CASO_SEM_CONVERSA in verificar(novo, _com_conversa())
+
+
+def test_quem_so_declara_falhou_nao_passa_confirmacao_adiante() -> None:
+    class _ConfirmaSemDeclarar(TransporteComStatusFalso):
+        def ler_status(self, consulta: ConsultaDeStatus) -> StatusLido:
+            lido = super().ler_status(consulta)
+            achado = self._status.get(consulta.id_externo)
+            entregue = achado is not None and achado.status is DeliveryStatus.ENTREGUE
+            return StatusLido(status=DeliveryStatus.ENTREGUE) if entregue else lido
+
+    descricao = _declarando(frozenset({DeliveryStatus.FALHOU}))().descricao
+    reprovados = verificar(lambda: _ConfirmaSemDeclarar(descricao=descricao), _casos())
+    assert reprovados == [CASO_CONFIRMACAO]
 
 
 def test_reprova_quem_nao_declara_falhou() -> None:
