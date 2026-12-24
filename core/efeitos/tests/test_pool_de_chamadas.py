@@ -580,7 +580,9 @@ def _concluir_direto(
     tx = MagicMock()
     tx.execute.return_value.first.return_value = linha
     despachante.concluir(tx, item, desfecho)
-    gravados = [c.args[1] for c in tx.execute.call_args_list if len(c.args) > 1]
+    gravados: list[dict[str, Any]] = [
+        c.args[1] for c in tx.execute.call_args_list if len(c.args) > 1
+    ]
     return next(g for g in gravados if "s" in g)
 
 
