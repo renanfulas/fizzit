@@ -162,9 +162,10 @@ Pistas de resumo de busca, para quem for conferir no navegador. **Todas não ver
 - **Estados:** o contrato define os próprios e o conector traduz. Precisa existir devolução depois da
   coleta e falha sem entregador (gatilho do plano B).
 - **Aviso:** só indica o recurso. Reconciliação por leitura é obrigatória, porque aviso se perde.
-- **Dado pessoal:** nome, telefone e endereço do cliente vão ao provedor; nome, telefone, posição e
-  placa do entregador voltam e também são dado pessoal. Imagem de prova, documento e código de
-  entrega idem: guardar referência ou indicador, nunca em log ou template.
+- **Dado pessoal:** nome, telefone e endereço do cliente vão ao provedor. O que voltar sobre o
+  entregador (a Uber publica a posição; nome, telefone e placa não foram verificados) também é dado
+  pessoal. Imagem de prova, documento e código de entrega idem: guardar referência ou indicador,
+  nunca em log ou template.
 
 ### Se for Uber Direct
 
