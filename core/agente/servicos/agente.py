@@ -60,14 +60,7 @@ _DO_PROVEDOR = frozenset(
 
 
 class _Parou(Exception):
-    """O turno terminou sem sugestão."""
-
-    def __init__(
-        self, motivo: MotivoSemSugestao, falha: CodigoDaFalhaDoModelo | None = None
-    ) -> None:
-        super().__init__(motivo.value)
-        self.motivo = motivo
-        self.falha = falha
+    """O turno terminou sem sugestão; o porquê está no andamento."""
 
 
 @dataclass
@@ -76,13 +69,21 @@ class _Andamento:
     modelo: str | None = None
     uso: UsoDeTokens | None = None
     proposta: Proposta | None = field(default=None, repr=False)
+    motivo: MotivoSemSugestao | None = None
+    falha: CodigoDaFalhaDoModelo | None = None
 
-    def somar(self, uso: UsoDeTokens | None) -> None:
-        if uso is not None:
-            antes = self.uso or UsoDeTokens(entrada=0, saida=0)
-            self.uso = UsoDeTokens(
-                entrada=antes.entrada + uso.entrada, saida=antes.saida + uso.saida
-            )
+    def somar(self, uso: UsoDeTokens) -> None:
+        antes = self.uso or UsoDeTokens(entrada=0, saida=0)
+        self.uso = UsoDeTokens(entrada=antes.entrada + uso.entrada, saida=antes.saida + uso.saida)
+
+    def parar(
+        self, motivo: MotivoSemSugestao, falha: CodigoDaFalhaDoModelo | None = None
+    ) -> _Parou:
+        self.motivo, self.falha = motivo, falha
+        return _Parou()
+
+    def falhar(self, codigo: CodigoDaFalhaDoModelo) -> _Parou:
+        return self.parar(MotivoSemSugestao.FALHA_DO_MODELO, codigo)
 
 
 class Agente:
@@ -142,8 +143,8 @@ class Agente:
             try:
                 proposta = self._conversar(regras, andamento, self._relogio() + prazo)
                 resultado = self._responder(regras.escopo, andamento, proposta)
-            except _Parou as parada:
-                resultado = _sem_sugestao(andamento, parada)
+            except _Parou:
+                resultado = _sem_sugestao(andamento)
             span.definir_atributo(
                 "fizzit.resultado",
                 {Saida.SUGESTAO: "ok", Saida.SEM_LLM: "sem_llm", Saida.PESSOA: "handoff"}[
@@ -156,7 +157,7 @@ class Agente:
 
     def _conversar(self, regras: RegrasDoTurno, andamento: _Andamento, ate: float) -> Proposta:
         if not self._pode_gastar():
-            raise _Parou(MotivoSemSugestao.MODELO_DESLIGADO)
+            raise andamento.parar(MotivoSemSugestao.MODELO_DESLIGADO)
         esquema = esquema_da_proposta(i.nome for i in self._pack.manifesto.intencoes)
         chamadas = 0
         while True:
@@ -167,7 +168,7 @@ class Agente:
                 return resposta.proposta
             chamadas += len(resposta.chamadas)
             if chamadas > regras.maximo_de_chamadas:
-                raise _Parou(MotivoSemSugestao.TETO_DE_CHAMADAS)
+                raise andamento.parar(MotivoSemSugestao.TETO_DE_CHAMADAS)
             andamento.mensagens.append(ChamadasDoModelo(chamadas=resposta.chamadas))
             andamento.mensagens.extend(
                 self._ferramentas.executar(regras.escopo, chamada) for chamada in resposta.chamadas
@@ -183,7 +184,7 @@ class Agente:
         self, regras: RegrasDoTurno, andamento: _Andamento, esquema: str, restante: float
     ) -> RespostaDoModelo:
         if restante <= 0:
-            raise _falha(CodigoDaFalhaDoModelo.TEMPO_ESGOTADO)
+            raise andamento.falhar(CodigoDaFalhaDoModelo.TEMPO_ESGOTADO)
         try:
             pedido = PedidoAoModelo(
                 modelo=regras.modelo,
@@ -195,10 +196,9 @@ class Agente:
                 prazo_em_segundos=restante,
             )
         except ValidationError:  # o modelo repetiu o id de uma chamada
-            raise _falha(CodigoDaFalhaDoModelo.SAIDA_INVALIDA) from None
+            raise andamento.falhar(CodigoDaFalhaDoModelo.SAIDA_INVALIDA) from None
         if not self._disjuntor.permite():
-            raise _Parou(MotivoSemSugestao.DISJUNTOR_ABERTO)
-        codigo, uso = CodigoDaFalhaDoModelo.INDISPONIVEL, None
+            raise andamento.parar(MotivoSemSugestao.DISJUNTOR_ABERTO)
         with iniciar_span(
             "agente.modelo",
             {
@@ -217,7 +217,7 @@ class Agente:
                 if not isinstance(resposta, RespostaDoModelo):
                     raise TypeError
             except FalhaDoModelo as erro:
-                codigo, uso = erro.codigo, erro.uso
+                codigo = erro.codigo
             except TimeoutError:
                 codigo = CodigoDaFalhaDoModelo.TEMPO_ESGOTADO
             except Exception:  # noqa: BLE001 - o provedor só pode levantar `FalhaDoModelo`
@@ -236,8 +236,7 @@ class Agente:
             span.definir_atributo("fizzit.resultado", "tempo_esgotado" if esgotou else "erro")
         # Falha deste pedido prova que o provedor responde.
         self._disjuntor.registrar(ok=codigo not in _DO_PROVEDOR)
-        andamento.somar(uso)
-        raise _falha(codigo)
+        raise andamento.falhar(codigo)
 
     # -- proposta e pack ----------------------------------------------------------------------
 
@@ -250,13 +249,13 @@ class Agente:
         try:
             conferir_proposta(proposta, self._pack.manifesto)
         except PropostaForaDoManifesto:
-            raise _Parou(MotivoSemSugestao.PROPOSTA_INVALIDA) from None
-        itens, informacoes = self._consultar(escopo, proposta)
+            raise andamento.parar(MotivoSemSugestao.PROPOSTA_INVALIDA) from None
+        itens, informacoes = self._consultar(escopo, andamento, proposta)
         entrada = EntradaDoPack(proposta=proposta, itens=itens, informacoes=informacoes)
-        return _com_resposta(andamento, self._avaliar(entrada), itens, informacoes)
+        return _com_resposta(andamento, self._avaliar(andamento, entrada), itens, informacoes)
 
     def _consultar(
-        self, escopo: EscopoDoCatalogo, proposta: Proposta
+        self, escopo: EscopoDoCatalogo, andamento: _Andamento, proposta: Proposta
     ) -> tuple[ItensConsultados | None, InformacoesAprovadas | None]:
         """Lê pelo servidor o que a proposta cita. Um id que a loja não tem recusa a proposta."""
         ids, assuntos = proposta.ids_de_itens, proposta.ids_de_informacoes
@@ -264,20 +263,20 @@ class Agente:
             itens = self._catalogo.obter(escopo, ids) if ids else None
             informacoes = self._informacoes.listar(escopo) if assuntos else None
         except Exception:  # noqa: BLE001 - sem consulta não há o que responder
-            raise _Parou(MotivoSemSugestao.CONSULTA_FALHOU) from None
+            raise andamento.parar(MotivoSemSugestao.CONSULTA_FALHOU) from None
         if itens is not None and (
             not isinstance(itens, ItensConsultados)
             or itens.escopo != escopo
             or set(ids) != {item.id for item in itens.itens}
         ):
-            raise _Parou(MotivoSemSugestao.FORA_DO_ESCOPO)
+            raise andamento.parar(MotivoSemSugestao.FORA_DO_ESCOPO)
         if informacoes is not None and (
             informacoes.escopo != escopo or not set(assuntos) <= {i.id for i in informacoes.itens}
         ):
-            raise _Parou(MotivoSemSugestao.FORA_DO_ESCOPO)
+            raise andamento.parar(MotivoSemSugestao.FORA_DO_ESCOPO)
         return itens, informacoes
 
-    def _avaliar(self, entrada: EntradaDoPack) -> RespostaDoPack:
+    def _avaliar(self, andamento: _Andamento, entrada: EntradaDoPack) -> RespostaDoPack:
         if self._disjuntor_do_pack.permite():
             try:
                 resposta = _RESPOSTA.validate_python(
@@ -289,25 +288,21 @@ class Agente:
             else:
                 self._disjuntor_do_pack.registrar(ok=True)
                 return resposta
-        raise _Parou(MotivoSemSugestao.PACK_FALHOU)
+        raise andamento.parar(MotivoSemSugestao.PACK_FALHOU)
 
 
-def _falha(codigo: CodigoDaFalhaDoModelo) -> _Parou:
-    return _Parou(MotivoSemSugestao.FALHA_DO_MODELO, codigo)
-
-
-def _sem_sugestao(andamento: _Andamento, parada: _Parou) -> ResultadoDoAgente:
-    sem_modelo = parada.motivo in (
+def _sem_sugestao(andamento: _Andamento) -> ResultadoDoAgente:
+    sem_modelo = andamento.motivo in (
         MotivoSemSugestao.MODELO_DESLIGADO,
         MotivoSemSugestao.DISJUNTOR_ABERTO,
-    ) or (parada.falha is not None and parada.falha not in _PARA_PESSOA)
+    ) or (andamento.falha is not None and andamento.falha not in _PARA_PESSOA)
     return ResultadoDoAgente(
         saida=Saida.SEM_LLM if sem_modelo else Saida.PESSOA,
-        motivo=parada.motivo,
+        motivo=andamento.motivo,
         mensagens=tuple(andamento.mensagens),
         modelo=andamento.modelo,
         uso=andamento.uso,
-        falha=parada.falha,
+        falha=andamento.falha,
         proposta=andamento.proposta,
     )
 

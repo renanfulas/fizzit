@@ -34,7 +34,7 @@ O modo sem LLM por botões é da C2.7. Até lá, `sem_llm` quer dizer turno sem 
 - **Disjuntor:** três falhas seguidas do provedor, de uma tool ou do pack param as chamadas por 30 s
   (`LimitesDoAgente`). Valores ainda sem medição (ADR-70).
 - **Gasto da conta:** `modelo_ligado` diz se pode chamar. O consumo por conta ainda não é somado por
-  ninguém (ADR-15); o do turno sai em `uso`.
+  ninguém (ADR-15); o do turno sai em `uso`, sem os tokens da chamada que falhou.
 - **O texto do pack não é conferido.** `conferir_resposta` só olha os ids: uma pessoa revisa antes
   de enviar.
 

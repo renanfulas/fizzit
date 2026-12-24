@@ -54,10 +54,8 @@ _DO_OPERADOR = frozenset(
 )
 
 
-class _Recusa(Exception):
-    def __init__(self, motivo: MotivoDaRecusa) -> None:
-        super().__init__(motivo.value)
-        self.motivo = motivo
+class _Desfazer(Exception):
+    """Desfaz o ponto de salvamento do `aplicar`."""
 
 
 def bot_autorizado(tx: Connection, bot_id: uuid.UUID, escopo: EscopoDoCatalogo) -> bool:
@@ -176,16 +174,20 @@ class Copiloto:
         vai a uma pessoa. Não registra saída nenhuma.
         """
         reivindicacao = preparo.reivindicacao
+        recusa: MotivoDaRecusa | None = None
         try:
             with ponto_de_salvamento(tx):
                 registrado = self._turnos.concluir(tx, reivindicacao)
                 if registrado is None:
                     return Recusada(MotivoDaRecusa.REIVINDICACAO_PERDIDA)
-                self._revalidar(tx, preparo, resultado)
+                recusa = self._revalidar(tx, preparo, resultado)
+                if recusa is not None:
+                    raise _Desfazer
                 self._gravar(tx, preparo, resultado, registrado.turno_id)
-        except _Recusa as recusa:
+        except _Desfazer:
+            assert recusa is not None
             self._turnos.soltar(tx, reivindicacao)
-            return Recusada(recusa.motivo)
+            return Recusada(recusa)
         return Aplicada(
             turno_id=registrado.turno_id,
             saida=resultado.saida,
@@ -193,27 +195,31 @@ class Copiloto:
             resposta=resultado.resposta,
         )
 
-    def _revalidar(self, tx: Connection, preparo: Preparo, resultado: ResultadoDoAgente) -> None:
+    def _revalidar(
+        self, tx: Connection, preparo: Preparo, resultado: ResultadoDoAgente
+    ) -> MotivoDaRecusa | None:
+        """O que mudou desde a etapa 1 e as consultas do agente; `None` se tudo ainda vale."""
         escopo = preparo.alvo.escopo
         if not envio.bot_no_controle(
             tx, preparo.reivindicacao.conversa_id, preparo.versao_do_controle
         ):
-            raise _Recusa(MotivoDaRecusa.CONTROLE_MUDOU)
+            return MotivoDaRecusa.CONTROLE_MUDOU
         if not bot_autorizado(tx, preparo.alvo.bot_id, escopo):
-            raise _Recusa(MotivoDaRecusa.SEM_AUTORIZACAO)
+            return MotivoDaRecusa.SEM_AUTORIZACAO
         vigente = configuracao.obter(tx, escopo)
         if vigente is None or vigente.versao != preparo.configuracao_versao:
-            raise _Recusa(MotivoDaRecusa.CONFIGURACAO_MUDOU)
+            return MotivoDaRecusa.CONFIGURACAO_MUDOU
         # A resposta foi escrita com estes dados: relidos, precisam ser os mesmos, na mesma versão.
         if (
             resultado.informacoes is not None
             and configuracao.listar_informacoes(tx, escopo) != resultado.informacoes
         ):
-            raise _Recusa(MotivoDaRecusa.CONFIGURACAO_MUDOU)
+            return MotivoDaRecusa.CONFIGURACAO_MUDOU
         if resultado.itens is not None:
             ids = [item.id for item in resultado.itens.itens]
             if not ids or catalogo.obter(tx, escopo, ids) != resultado.itens:
-                raise _Recusa(MotivoDaRecusa.CATALOGO_MUDOU)
+                return MotivoDaRecusa.CATALOGO_MUDOU
+        return None
 
     def _gravar(
         self, tx: Connection, preparo: Preparo, resultado: ResultadoDoAgente, turno_id: uuid.UUID
