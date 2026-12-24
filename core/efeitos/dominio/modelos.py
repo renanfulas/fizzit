@@ -107,6 +107,11 @@ class MotivoDoAlerta(StrEnum):
     # a operação segue como estava e tenta de novo depois da espera. É da conta, sem operação, e
     # respeita a janela de silêncio. Só o fato, sem carga.
     POOL_ESGOTADO = "pool_esgotado"
+    # O provedor aceitou a mensagem e depois a recusou (ADR-116). Nada é reenviado.
+    FALHA_NA_ENTREGA = "falha_na_entrega"
+    # Venceu o prazo sem confirmação e a última leitura do status não disse nada: uma recusa pode
+    # estar escondida.
+    ENTREGA_SEM_LEITURA = "entrega_sem_leitura"
     # Linha gravada com motivo fora deste catálogo (motivo renomeado num deploy, linha antiga):
     # entregue assim, sem derrubar a entrega das outras.
     MOTIVO_DESCONHECIDO = "motivo_desconhecido"
@@ -270,6 +275,9 @@ class SituacaoDaOperacao:
     prazo_de_reconciliacao: datetime | None
     # Alertas gravados para esta operação e ainda não entregues ao coletor.
     alertas_pendentes: int = 0
+    # Último status que o provedor informou depois do aceite, e o código se ele recusou (ADR-116).
+    status_de_entrega: str | None = None
+    codigo_da_falha: str | None = None
 
 
 @dataclass(frozen=True)
@@ -327,6 +335,37 @@ class Conferencia:
     versao_controle: int | None
 
 
+def _intervalos_da_releitura() -> tuple[timedelta, ...]:
+    return tuple(timedelta(seconds=s) for s in (10, 30, 60, 120, 300))
+
+
+@dataclass(frozen=True)
+class LimitesDoAcompanhamento:
+    """Releitura do status de entrega depois de um envio aceito (ADR-116).
+
+    `acoes`: as que são mensagem num canal que sabe ler o status. `intervalos`: a espera antes de
+    cada leitura, a partir do aceite; o último se repete. `prazo`: conta do aceite, com uma leitura
+    no fim dele. `tolerancia`: quanto a vigia espera depois do prazo antes de dar o acompanhamento
+    por parado.
+    """
+
+    acoes: frozenset[str]
+    intervalos: tuple[timedelta, ...] = field(default_factory=_intervalos_da_releitura)
+    prazo: timedelta = timedelta(minutes=10)
+    tolerancia: timedelta = timedelta(minutes=2)
+
+    def __post_init__(self) -> None:
+        if type(self.acoes) is not frozenset or not self.acoes:
+            raise ValueError("acoes precisa ser conjunto nao vazio")
+        if not all(type(acao) is str and ACAO.fullmatch(acao) for acao in self.acoes):
+            raise ValueError("acao fora do formato [a-z_]")
+        if type(self.intervalos) is not tuple or not self.intervalos:
+            raise ValueError("intervalos precisa ser tupla nao vazia")
+        for valor in (*self.intervalos, self.prazo, self.tolerancia):
+            if not isinstance(valor, timedelta) or valor <= timedelta(0):
+                raise ValueError("intervalos, prazo e tolerancia precisam ser positivos")
+
+
 @dataclass(frozen=True)
 class LimitesDoDespacho:
     em_voo: timedelta
@@ -348,6 +387,8 @@ class LimitesDoDespacho:
     # ou indeterminado (leitura), nunca nova tentativa no turno. Vale no máximo metade de
     # `em_voo`, para a chamada terminar antes do prazo da tentativa.
     tempo_limite: timedelta = timedelta(seconds=20)
+    # Releitura do status depois do aceite (ADR-116). `None`: nenhum canal sabe ler.
+    acompanhamento: LimitesDoAcompanhamento | None = None
 
     def __post_init__(self) -> None:
         if self.silencio_da_conta is not None and (
@@ -390,6 +431,23 @@ class Tentativa:
     prazo: datetime = field(repr=False)
     carga: bytes = field(repr=False)
     # Contexto do trace gravado com a operação; o despachante o retoma (ADR-85).
+    traceparent: str | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class LeituraDeStatus:
+    """Uma releitura reservada. `final`: é a do fim do prazo (ADR-116)."""
+
+    conta: str
+    operacao_id: UUID
+    acao: str
+    classe: ClasseDoEfeito
+    destinatario: UUID | None
+    final: bool
+    chave_idempotencia: str = field(repr=False)
+    id_externo: str | None = field(repr=False)
+    carga: bytes = field(repr=False)
+    reservada_ate: datetime = field(repr=False)
     traceparent: str | None = field(default=None, repr=False)
 
 

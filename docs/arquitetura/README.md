@@ -282,7 +282,7 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Relógio do Chatwoot adiantado | A resposta pode ser recusada como fora da janela; alerta `relogio_adiantado` | ADR-110 |
 | Queda entre gravar e chamar o provedor | A outbox retoma a operação com a mesma chave | ADR-50 |
 | Timeout depois de chamar o provedor | Resultado desconhecido; consulta antes de repetir; alerta se não der | ADR-50 |
-| Canal recusa depois do recibo (Chatwoot `failed`) | O core relê o status de cada envio; falha ou leitura que não fecha no prazo alerta, sem reenvio. Contrato publicado; o core ainda não relê os envios (#204) | ADR-116 |
+| Canal recusa depois do recibo (Chatwoot `failed`) | O core relê o status de cada envio; falha ou leitura que não fecha no prazo alerta, sem reenvio. | ADR-116 |
 | Modelo fora, lento ou sem orçamento | Modo sem LLM por botões e listas | ADR-04 |
 | Rota vencida ou conta desconhecida | Quarentena cifrada com limites e alerta | ADR-57, ADR-59, ADR-71 |
 | Mídia indisponível ou expirada | ACK não espera; turno recebe alternativa ou handoff | ADR-55 |

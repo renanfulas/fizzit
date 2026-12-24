@@ -67,12 +67,11 @@ paralelo, queda, atraso, humano, cliente, tempo esgotado e duas contas. Todos os
 falha conhecida.
 
 **O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; o conector
-informar que a conversa foi resolvida (X0.9), sem o que ela não volta sozinha ao bot; e o status de
-entrega do WhatsApp chegando ao core (#204: o contrato está em `contracts/status_de_entrega.py`, ADR-116;
-o Chatwoot já o lê; falta o consumo
-no core). Sem as duas últimas, nenhum cliente real é ligado. As ondas 1 e 2
+informar que a conversa foi resolvida (X0.9), sem o que ela não volta sozinha ao bot, e nenhum
+cliente real é ligado. A recusa do WhatsApp depois do recibo já vira alerta: o core relê o status de
+cada resposta enviada (ADR-116, #204), com os dois limites que o ensaio com WhatsApp (P0.2) revê. As ondas 1 e 2
 estão fechadas (R3 concluída em 2026-12-15, depois da correção do scanner no #74 e da revalidação
-Codex da X0.3b); o próximo passo é o status de entrega do WhatsApp (#204) e a X0.9.
+Codex da X0.3b); o próximo passo é a X0.9 e o ensaio com WhatsApp (P0.2).
 A entrada do Chatwoot é por aviso e leitura (ADR-110), na ordem de
 [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
 O mesmo plano diz o que cada gate técnico (#46, #70 e #88) ainda bloqueia (detalhe na
@@ -115,7 +114,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 48 | `AGENTS.md` |
-| `core/` | claude | 155 | `AGENTS.md` |
+| `core/` | claude | 157 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 24 | — |
 | `cli/` | claude | 1 | — |
@@ -179,6 +178,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612221310_claude_conversas_refeitas.sql`
 - `migrations/core/202612221320_claude_efeitos_agregado_em_aberto.sql`
 - `migrations/core/202612232200_claude_entrada_atendente.sql`
+- `migrations/core/202612240000_claude_efeitos_status_de_entrega.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões

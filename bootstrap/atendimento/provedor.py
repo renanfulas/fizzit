@@ -25,6 +25,7 @@ from contracts.reconciliacao import (
     ConsultaDeReconciliacao,
     ResultadoDaReconciliacao,
 )
+from contracts.status_de_entrega import ConsultaDeStatus, StatusLido
 from core.efeitos.api import (
     Efeito,
     EfeitoDesconhecido,
@@ -42,6 +43,8 @@ class Transporte(Protocol):
     def enviar(self, envio: Envio) -> Recibo: ...
 
     def reconciliar(self, consulta: ConsultaDeReconciliacao) -> ResultadoDaReconciliacao: ...
+
+    def ler_status(self, consulta: ConsultaDeStatus) -> StatusLido: ...
 
 
 class ProvedorDosCanais:
@@ -85,6 +88,20 @@ class ProvedorDosCanais:
         except ResultadoDesconhecido:
             raise EfeitoDesconhecido from None
         return str(recibo.id_externo)
+
+    def ler_status(self, efeito: Efeito, id_externo: str) -> StatusLido:
+        try:
+            envio, transporte = self._envio(efeito)
+        except EfeitoRecusado:
+            return StatusLido.indeterminado()
+        return transporte.ler_status(
+            ConsultaDeStatus(
+                tenant_id=efeito.conta,
+                canal=envio.destinatario.canal,
+                id_externo=id_externo,
+                conversa=envio.conversa,
+            )
+        )
 
     def reconciliar(self, efeito: Efeito) -> Reconciliado:
         try:

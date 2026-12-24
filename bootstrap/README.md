@@ -19,7 +19,7 @@ transação (ADR-82) e o único que importa core e conectores juntos.
 aviso do Chatwoot ──> rota HTTP ──> fila em memória ─┐
                                                      ├─> leitura ──> fila do turno ──> resposta fixa
 varredura, uma por minuto e por canal ───────────────┘                                na outbox
-outbox ──> conferir a conversa ──> POST no Chatwoot
+outbox ──> conferir a conversa ──> POST no Chatwoot ──> releitura do status
 ```
 
 O aviso só diz qual conversa ler. A resposta é um texto fixo montado pelo servidor: nada vem de
@@ -27,10 +27,14 @@ modelo. Turno em que o cliente mandou número de cartão recebe, no lugar dela, 
 e apagar (`core.conversas.api.aviso_de_cartao`, ADR-103). Envio sem resposta do provedor vira resultado desconhecido e só é lido, nunca reenviado
 sozinho; sem o marcador verificado na instalação, ele escala para uma pessoa em dez minutos.
 
+Envio aceito não encerra o assunto: o WhatsApp pode recusar a mensagem depois. O status de cada
+resposta é relido por até dez minutos, e a recusa vira alerta, sem reenvio (ADR-116;
+`core/efeitos/README.md`).
+
 O processo mantém **um só `Despachante`**, para todas as contas: é nele que vivem as vagas e o
 registro das chamadas abandonadas, e recriá-lo perde a proteção contra reenvio. Há um worker de
 envio por conta, que envia em série, longe do teto `VAGAS_POR_CONTA` (valor ainda sem carga medida,
-ADR-70). A proteção vale dentro de um processo: o tempo-limite de rede do provedor precisa ser menor
+ADR-70); a releitura do status usa as mesmas vagas, uma chamada por vez. A proteção vale dentro de um processo: o tempo-limite de rede do provedor precisa ser menor
 que o `em_voo` da outbox.
 
 ### Atendente humano (C0.24; ADR-115)
@@ -76,7 +80,7 @@ cliente, mas cada resposta espera a varredura, até um minuto.
 3. `python -m bootstrap.atendimento preparar` cria schema, permissões, migrations, chave de cada
    conta e vínculo das rotas. Repetir não muda o que já existe.
 4. `python -m bootstrap.atendimento servir` sobe a rota e, por conta, o worker, a varredura, a
-   vigia e a entrega de alertas. Os dois comandos recusam um `DATABASE_URL` que ignore ou possa
+   vigia, a releitura de status e a entrega de alertas. Os dois comandos recusam um `DATABASE_URL` que ignore ou possa
    desligar a RLS.
 
 Mensagem escrita antes da primeira varredura é histórico e nunca é respondida: suba o processo
@@ -97,6 +101,8 @@ sobe.
 | Mensagem sem turno há mais de 5 min | `conversas/sem_resposta` |
 | Envio com resultado desconhecido | `efeitos/resultado_desconhecido` e, no prazo, `efeitos/prazo_de_reconciliacao` |
 | Conversa de outro contato ou de outra caixa | `efeitos/conversa_de_outro_contato` |
+| Mensagem aceita pelo Chatwoot e recusada depois | `efeitos/falha_na_entrega` |
+| Status que não se consegue ler até o prazo, inclusive com a releitura parada | `efeitos/entrega_sem_leitura` |
 | Vigia ou entrega de alertas sem completar por 2 min seguidos (em geral, banco fora) | `atendimento/etapas_falhando`, direto ao destino, sem passar pelo banco |
 
 Processo morto não alerta, e banco congelado com conexão já aberta também não: a etapa fica presa
@@ -104,9 +110,9 @@ esperando. Quem opera precisa vigiar o processo e o banco por fora.
 
 ### O que ainda falta
 
-- **Recusa do WhatsApp depois do recibo** (#204): o Chatwoot aceita a mensagem e o WhatsApp pode
-  recusá-la depois. Não há contrato que leve esse status ao core, então não há alerta. **Nenhum
-  cliente real é ligado enquanto isso não existir.**
+- **Recusa do WhatsApp depois do prazo** (ADR-116): a releitura dura dez minutos, o Chatwoot só
+  informa `falhou`, e `enviada` parada não alerta. Os dois limites são revistos no ensaio com
+  WhatsApp (P0.2), **antes do primeiro cliente real**.
 - Cofre de chaves de produção: hoje é um arquivo local, e o processo só sobe com
   `APP_ENV=development`.
 - Calibrar `VAGAS_POR_CONTA` com carga medida (ADR-70): o valor de hoje é um padrão, e a medição

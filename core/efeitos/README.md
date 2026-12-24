@@ -114,9 +114,44 @@ aviso transacional, nunca. A resposta nova é outra operação, com origem e cha
 `alertas_pendentes`, o número de alertas dela gravados e ainda não entregues. A sequência ordena
 admissão e envio, não a exibição ao cliente (ADR-79).
 
+## Status de entrega depois do aceite (ADR-116, #204)
+
+O provedor pode aceitar a mensagem e recusá-la depois. Com `LimitesDoDespacho.acompanhamento`
+(`acoes`, `intervalos`, `prazo`) e a porta `LeitorDeStatusDoEfeito`, a operação de uma dessas ações
+que termina `aceita`, por envio ou por reconciliação, agenda a releitura **na mesma transação**. O
+worker a faz em três passos, como o despacho: `reservar_leituras_de_status(tx)` (curta, até `lote`,
+por `em_voo`, `FOR UPDATE SKIP LOCKED`), `ler_status(leitura)` sem transação, com o tempo-limite do
+despacho, e `concluir_leitura_de_status(tx, leitura, lido)` (curta, com o alerta na mesma
+transação). A operação continua `aceita`: nada é reenviado, porque uma pessoa pode reenviar pelo
+painel do canal.
+
+Por padrão, a primeira leitura sai 10 s depois do aceite; os intervalos seguintes são 30 s, 1, 2 e
+5 min, e há uma leitura no fim do prazo de 10 min.
+
+| Leitura | O que acontece | Alerta |
+| --- | --- | --- |
+| `falhou`, a qualquer momento | grava o status e o código (só dígitos) e para | `falha_na_entrega`, uma vez |
+| `entregue` ou `lida` | grava e para | — |
+| `enviada` ou indeterminada antes do prazo | lê de novo, com recuo | — |
+| `enviada` no fim do prazo | para | — |
+| Indeterminada no fim do prazo, mesmo depois de `enviada` | para | `entrega_sem_leitura` |
+| Sem vaga no pool de chamadas | volta depois de `espera`; a do fim continua sendo a do fim | `pool_esgotado` (da conta) |
+| Ninguém conclui: passou `tolerancia` (2 min) do prazo | a vigia (`vigiar_leituras_de_status`) encerra | `entrega_sem_leitura` |
+
+Exceção do leitor, `id_externo` ausente (descartado por ter forma de telefone ou de WAMID) e carga
+que não abre contam como leitura indeterminada. `situacao(tx, id)` traz `status_de_entrega` e
+`codigo_da_falha`. A trava de efeitos não segura a releitura: ler não tem efeito.
+
+A vigia roda fora da etapa de leitura: é ela que alerta quando a etapa para, falha a cada volta ou
+não consegue vaga. Um `falhou` lido atrasado ainda alerta, mesmo depois de o acompanhamento ter
+encerrado. Envios aceitos antes da migration que cria o acompanhamento não são relidos.
+
+**Limites aceitos (ADR-116), revistos na P0.2 antes do primeiro cliente real:** falha que chega
+depois do prazo não é vista, e `enviada` parada não alerta.
+
 ## Alertas duráveis (issue #63)
 
-Toda transição que alerta (tabela acima, mais `precondicao_invalida`, `conferente_indisponivel`,
+Toda transição que alerta (tabelas acima, mais `precondicao_invalida`, `conferente_indisponivel`,
 `chave_indisponivel` e `pool_esgotado`) grava o alerta em `core.efeitos_alerta` **na mesma transação**, sem chamar o
 coletor. Desfeita a transação, o alerta some com a transição; confirmada, ele sobrevive ao coletor
 fora do ar e fica em `listar_alertas_pendentes(tx)`. Depois do commit, o worker entrega em três

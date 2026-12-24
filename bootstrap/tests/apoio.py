@@ -204,6 +204,7 @@ class Cenario:
             self.atendimento.varrer(conta)
             self.atendimento.responder_turnos(conta)
             self.atendimento.despachar(conta)
+            self.atendimento.acompanhar(conta)
             self.atendimento.entregar_alertas(conta)
 
     def motivos(self) -> list[tuple[str, str]]:

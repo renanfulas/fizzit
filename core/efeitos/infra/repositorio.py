@@ -66,7 +66,7 @@ def _trava_da_origem(tx: Connection, conta: str, origem: str) -> None:
 _COLUNAS = (
     "id, acao, classe, agregado_tipo, agregado_id, revisao, versao, precondicoes, "
     "versao_controle, destinatario, sequencia, chave_idempotencia, estado, id_externo, motivo, "
-    "prazo_de_reconciliacao, "
+    "prazo_de_reconciliacao, status_de_entrega, codigo_da_falha, "
     # Alertas desta operação gravados e ainda não entregues (issue #63).
     "(SELECT count(*) FROM core.efeitos_alerta a WHERE a.modulo = 'efeitos' "
     "AND a.referencia = efeitos_operacao.id AND a.entregue_em IS NULL) AS alertas_pendentes"
@@ -97,6 +97,8 @@ def situacao_da_linha(linha: Any) -> SituacaoDaOperacao:
         motivo=linha.motivo,
         prazo_de_reconciliacao=linha.prazo_de_reconciliacao,
         alertas_pendentes=int(linha.alertas_pendentes),
+        status_de_entrega=linha.status_de_entrega,
+        codigo_da_falha=linha.codigo_da_falha,
     )
 
 

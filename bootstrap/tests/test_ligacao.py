@@ -63,6 +63,9 @@ class _Transporte:
     def reconciliar(self, consulta: Any) -> Any:
         raise self.erro
 
+    def ler_status(self, consulta: Any) -> Any:
+        raise self.erro
+
 
 @pytest.mark.parametrize(
     ("erro", "codigo", "definitivo"),
