@@ -139,6 +139,7 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         self._tempo_limite = tempo_limite
         self._relogio = relogio
         self._chaves = _Chaves()
+        self._estornos_confirmados: set[str] = set()
 
     def descrever(self) -> CapacidadesDePagamento:
         return CapacidadesDePagamento(
@@ -228,7 +229,9 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         prazo = Prazo(self._tempo_limite)
         enviado = False
         try:
-            self._conferir_saldo(self._cobranca(prazo, pedido.cobranca), pedido.valor)
+            cobranca = self._cobranca(prazo, pedido.cobranca)
+            self._conferir_estorno_sem_dono(prazo, cobranca, pedido.valor)
+            self._conferir_saldo(cobranca, pedido.valor)
             enviado = True
         finally:
             if not enviado:
@@ -249,6 +252,7 @@ class ProvedorMercadoPago(ProvedorDePagamento):
             estorno = ler_estorno(resposta, pedido, self._relogio())
         if estorno is None:
             raise OperacaoDesconhecida
+        self._estornos_confirmados.add(estorno.id_externo)
         return estorno
 
     def _mesma_empresa(self, empresa: EmpresaRef) -> None:
@@ -263,7 +267,20 @@ class ProvedorMercadoPago(ProvedorDePagamento):
             return "vencimento_fora_do_limite"
         return None
 
-    def _ler_antes(self, ler: Callable[[], Cobranca | None]) -> Cobranca | None:
+    def _conferir_estorno_sem_dono(self, prazo: Prazo, cobranca: Cobranca, valor: Money) -> None:
+        """Depois de reiniciar, um estorno igual pode ser o desta chave, de resposta perdida.
+
+        Reenviar devolveria duas vezes e recusar diria que nada aconteceu: uma pessoa confere.
+        """
+        if cobranca.valor_estornado is None or not cobranca.valor_estornado.centavos:
+            return
+        iguais = self._ler_antes(
+            lambda: self._consulta.estornos_de_valor(prazo, cobranca.id_externo, valor)
+        )
+        if iguais - self._estornos_confirmados:
+            raise OperacaoDesconhecida
+
+    def _ler_antes[T](self, ler: Callable[[], T]) -> T:
         """Sem conseguir ler, não se sabe se a chave já teve efeito: nada mais é enviado."""
         try:
             return ler()

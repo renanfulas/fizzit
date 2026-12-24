@@ -309,6 +309,28 @@ def test_estorno_em_parte_acumula(cenario: CenarioMercadoPago) -> None:
     assert lida is not None and lida.estado is EstadoDaCobranca.ESTORNADA
 
 
+@pytest.mark.parametrize("centavos", [1000, 4800], ids=["parte", "total"])
+def test_estorno_perdido_nao_se_repete_nem_vira_recusa_depois_de_reiniciar(
+    cenario: CenarioMercadoPago, centavos: int
+) -> None:
+    paga = _paga(cenario)
+    cenario.perder_resposta()
+    with pytest.raises(OperacaoDesconhecida):
+        cenario.provedor.estornar(_estorno(paga, centavos))
+    cenario.reiniciar()
+    cenario.servidor.idempotencia.clear()  # a API não diz por quanto tempo guarda a chave
+    with pytest.raises(OperacaoDesconhecida):
+        cenario.provedor.estornar(_estorno(paga, centavos))
+    assert cenario.estornos_criados() == 1
+
+
+def test_dois_estornos_do_mesmo_valor_no_mesmo_processo(cenario: CenarioMercadoPago) -> None:
+    paga = _paga(cenario)
+    cenario.provedor.estornar(_estorno(paga, 1000))
+    cenario.provedor.estornar(_estorno(paga, 1000, "estorno-0002"))
+    assert cenario.estornos_criados() == 2
+
+
 def test_estorno_de_cobranca_aberta_e_recusado(cenario: CenarioMercadoPago) -> None:
     aberta = cenario.provedor.cobrar(cobranca_ficticia())
     with pytest.raises(OperacaoRecusada) as recusa:

@@ -165,6 +165,11 @@ class ClienteMercadoPago:
         corpo = b'{"status":"cancelled"}'
         return self._pedir(prazo, "PUT", f"/v1/payments/{pagamento}", corpo, idempotencia)
 
+    def listar_estornos(self, prazo: Prazo, pagamento: str) -> Resposta | None:
+        if not _ID_NO_CAMINHO.fullmatch(pagamento):
+            return Resposta(404, b"")
+        return self._pedir(prazo, "GET", f"/v1/payments/{pagamento}/refunds")
+
     def estornar(
         self, prazo: Prazo, pagamento: str, corpo: bytes, idempotencia: str
     ) -> Resposta | None:

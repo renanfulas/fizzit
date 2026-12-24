@@ -33,8 +33,11 @@ conferido em sandbox** e nada está ligado no `bootstrap/`. A base é a document
   somar uma folga, porque o tempo entre o pedido e o envio já deixa o prazo abaixo do mínimo.
 - **Cancelar** confirma o resultado com uma leitura; se o cliente pagou antes, devolve `paga`.
 - **Estornar** sempre manda o valor. Estorno desconhecido só uma pessoa resolve: o provedor não guarda
-  referência nossa. A repetição da chave é barrada na memória do processo; depois de reiniciar, valem a
-  regra da outbox (ADR-123) e a idempotência do provedor.
+  referência nossa. A repetição da chave é barrada na memória do processo; depois de reiniciar, o conector
+  lista os estornos da cobrança e, achando um de mesmo valor que este processo não confirmou, devolve
+  desconhecido em vez de enviar ou recusar. Por isso um segundo estorno legítimo de mesmo valor também
+  vai a uma pessoa depois de reiniciar. O formato da lista e o atraso dela são para conferir em
+  sandbox; a regra da outbox (ADR-123) continua sendo a barreira principal.
 - **Estado** sem tradução certa (disputa, análise, contestação, pago a mais) é `ConsultaIndisponivel`.
 - **Aviso:** a assinatura cobre o id da query, não o corpo; corpo e tipo são ignorados. A hora assinada
   não tem tolerância: aviso repetido só gera outra consulta.

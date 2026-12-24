@@ -188,6 +188,16 @@ def ler_estorno(resposta: Resposta, pedido: PedidoDeEstorno, lido_em: datetime) 
     return _sem_cadeia(ler)
 
 
+def _ids_de_estorno(resposta: Resposta, valor: Money) -> frozenset[str]:
+    def ler() -> frozenset[str]:
+        dados = resposta.json()
+        if not isinstance(dados, list):
+            raise _Ilegivel("lista_de_estornos_ilegivel")
+        return frozenset(_id(item["id"]) for item in dados if _dinheiro(item["amount"]) == valor)
+
+    return _sem_cadeia(ler)
+
+
 class ConsultaMercadoPago(ConsultaDePagamento):
     """Leitura na conta de uma empresa, sem efeito."""
 
@@ -224,6 +234,11 @@ class ConsultaMercadoPago(ConsultaDePagamento):
         if lida is not None and lida.id_externo != cobranca:
             raise ConsultaIndisponivel("cobranca_divergente")
         return lida
+
+    def estornos_de_valor(self, prazo: Prazo, cobranca: str, valor: Money) -> frozenset[str]:
+        """Ids dos estornos já feitos na cobrança com este valor."""
+        resposta = _lida(self._cliente.listar_estornos(prazo, cobranca))
+        return _ids_de_estorno(resposta, valor)
 
     def localizar(self, prazo: Prazo, chave: str) -> Cobranca | None:
         esperada = referencia_da_cobranca(self._empresa, chave)

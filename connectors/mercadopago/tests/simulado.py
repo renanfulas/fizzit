@@ -62,6 +62,9 @@ class ServidorSimulado:
                 raise ConnectionError(f"queda com {TOKEN}")
             if partes == ["search"]:
                 return self._buscar(parse_qs(url.query))
+            if partes[1:] == ["refunds"]:
+                feitos = self.estornos.values()
+                return self._json(200, [e for e in feitos if str(e["payment_id"]) == partes[0]])
             pagamento = self.pagamentos.get(partes[0])
             return self._json(200, pagamento) if pagamento else _erro(404, 2000)
         if self.recusa is not None:
