@@ -210,3 +210,20 @@ def test_vencimento_no_passado_nao_cobra() -> None:
     with pytest.raises(Exception, match="vencimento_no_passado"):
         falso.provedor.cobrar(cobranca_ficticia())
     assert falso.cobrancas_criadas() == 0
+
+
+@pytest.mark.parametrize(
+    ("antes", "depois"),
+    [
+        (exemplos.PAGA, {**exemplos.PAGA, "valor_pago": {"centavos": 1, "moeda": "BRL"}}),
+        (exemplos.EXPIRADA, exemplos.ABERTA),
+    ],
+    ids=["outro valor pago", "aberta de novo"],
+)
+def test_leitura_mais_nova_que_contradiz_e_alerta(
+    antes: dict[str, Any], depois: dict[str, Any]
+) -> None:
+    sabido = Cobranca.model_validate(antes)
+    mais_nova = Cobranca.model_validate({**depois, "lida_em": "2027-01-15T13:00:00Z"})
+    with pytest.raises(LeituraDivergente):
+        sabido.avancar(mais_nova)
