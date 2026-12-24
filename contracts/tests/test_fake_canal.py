@@ -291,7 +291,7 @@ def test_resultado_desconhecido_nao_registra_chave_e_pode_duplicar() -> None:
 
 
 def test_destinatario_de_outra_conta() -> None:
-    fake = TransporteFalso(descricao=descricao_ficticia("empresa-bbbb"))
+    fake = TransporteFalso(descricao=descricao_ficticia("conta-bbbbbbbbbbbbbbbbr"))
     with pytest.raises(CanalDivergente):
         fake.enviar(Envio.model_validate(exemplos.ENVIO_TEXTO))
 
@@ -431,7 +431,8 @@ def test_envio_revalida_model_copy_e_model_construct() -> None:
     """R2: conversa de outra conta não entra pelo ``model_copy`` nem pelo ``model_construct``."""
     envio = Envio.model_validate(exemplos.ENVIO_NA_CONVERSA)
     alheia = ConversaNoCanal(
-        canal=CanalRef(tenant_id="empresa-bbbb", id=envio.destinatario.canal.id), id="4217"
+        canal=CanalRef(tenant_id="conta-bbbbbbbbbbbbbbbbr", id=envio.destinatario.canal.id),
+        id="4217",
     )
     with pytest.raises(ValidationError):
         envio.model_copy(update={"conversa": alheia})
@@ -445,7 +446,9 @@ def test_transporte_recusa_conversa_de_outro_canal_mesmo_fora_do_contrato() -> N
     """Defesa do item 7a: envio montado pela implementação crua do ``BaseModel``."""
     fake = TransporteFalso()
     envio = Envio.model_validate(exemplos.ENVIO_TEXTO)
-    alheia = ConversaNoCanal(canal=CanalRef(tenant_id="empresa-aaaa", id="canal-0002"), id="4217")
+    alheia = ConversaNoCanal(
+        canal=CanalRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id="canal-0002"), id="4217"
+    )
     construir_cru = BaseModel.model_construct.__func__  # type: ignore[attr-defined]
     dados = {nome: getattr(envio, nome) for nome in Envio.model_fields} | {"conversa": alheia}
     forjado = construir_cru(Envio, **dados)

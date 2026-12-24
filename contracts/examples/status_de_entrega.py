@@ -1,19 +1,23 @@
 """Exemplos do status de entrega v1: consulta e respostas, com casos de borda.
 
-Conta fictícia ``empresa-aaaa``; canal, conversa e ids externos são sintéticos. Nenhum telefone,
-nome nem texto de mensagem.
+Conta fictícia ``conta-aaaaaaaaaaaaaaaag``; canal, conversa e ids externos são sintéticos. Nenhum
+telefone, nome nem texto de mensagem.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-CANAL: dict[str, Any] = {"tipo": "canal", "tenant_id": "empresa-aaaa", "id": "canal-0001"}
+CANAL: dict[str, Any] = {
+    "tipo": "canal",
+    "tenant_id": "conta-aaaaaaaaaaaaaaaag",
+    "id": "canal-0001",
+}
 CONVERSA: dict[str, Any] = {"canal": CANAL, "id": "4217"}
 
 # Caminho feliz: o envio teve recibo (enviada) com este id; um tempo depois o core pergunta por ele.
 CONSULTA: dict[str, Any] = {
-    "tenant_id": "empresa-aaaa",
+    "tenant_id": "conta-aaaaaaaaaaaaaaaag",
     "canal": CANAL,
     "id_externo": "90017",
     "conversa": CONVERSA,
@@ -37,7 +41,7 @@ CONSULTA_SEM_CONVERSA: dict[str, Any] = {k: v for k, v in CONSULTA.items() if k 
 
 # Borda: consultas recusadas com ValidationError, sem repetir o valor no erro.
 CONSULTAS_INVALIDAS: dict[str, dict[str, Any]] = {
-    "canal de outra conta": CONSULTA | {"canal": CANAL | {"tenant_id": "empresa-bbbb"}},
+    "canal de outra conta": CONSULTA | {"canal": CANAL | {"tenant_id": "conta-bbbbbbbbbbbbbbbbr"}},
     "conversa de outro canal": CONSULTA
     | {"conversa": CONVERSA | {"canal": CANAL | {"id": "canal-0002"}}},
     "sem id": {k: v for k, v in CONSULTA.items() if k != "id_externo"},

@@ -22,7 +22,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import Engine, text
 
-A = "empresa-aaaa"
+A = "conta-aaaaaaaaaaaaaaaag"
 INICIO = datetime(2027, 1, 4, 12, 0, tzinfo=UTC)
 ESPERA = timedelta(seconds=10)
 

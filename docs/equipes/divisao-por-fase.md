@@ -326,6 +326,9 @@ Contratos publicados para a F2 e a F3, sem consumidor ligado:
   `contracts/fakes/pagamento.py` (libera C2.5 e X2.1 para construção).
 - C3.1 · entrega: `contracts/entrega.py`, com `casos_de_contrato()` em `contracts/fakes/entrega.py`
   (libera C3.2 para construção; a X3.2 espera a escolha do provedor).
+- X2.1 · Mercado Pago: conector em `connectors/mercadopago/`, só contra provedor simulado e sem
+  ligação no `bootstrap/`. O que falta conferir em sandbox está em
+  [`../spikes/mercadopago.md`](../spikes/mercadopago.md).
 
 ### Fases seguintes
 

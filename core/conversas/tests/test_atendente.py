@@ -167,7 +167,7 @@ def test_reler_o_encerramento_nao_desfaz_a_tomada_feita_por_codigo(loja: Loja) -
 
 def test_conversa_de_outra_conta_nao_muda_de_controle(loja: Loja) -> None:
     with (
-        transacao(loja.engine, "empresa-bbbb") as tx,
+        transacao(loja.engine, "conta-bbbbbbbbbbbbbbbbr") as tx,
         pytest.raises(ValueError, match="outra conta"),
     ):
         ControlePeloCanal().assumir(tx, REF)

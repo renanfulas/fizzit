@@ -143,13 +143,13 @@ def test_papel_da_aplicacao_nao_pula_a_rls(app: psycopg.Connection) -> None:
 
 def test_duas_contas_nao_se_veem_nem_se_alteram(app: psycopg.Connection) -> None:
     with app.transaction():
-        _conta(app, "empresa-aaaa")
-        _pedido(app, "empresa-aaaa", UM)
+        _conta(app, "conta-aaaaaaaaaaaaaaaag")
+        _pedido(app, "conta-aaaaaaaaaaaaaaaag", UM)
     with app.transaction():
-        _conta(app, "empresa-bbbb")
-        _pedido(app, "empresa-bbbb", DOIS)
+        _conta(app, "conta-bbbbbbbbbbbbbbbbr")
+        _pedido(app, "conta-bbbbbbbbbbbbbbbbr", DOIS)
     with app.transaction():
-        _conta(app, "empresa-aaaa")
+        _conta(app, "conta-aaaaaaaaaaaaaaaag")
         ids = [
             str(r[0])
             for r in app.execute(sql.SQL("SELECT id FROM {}.pedido").format(sql.Identifier(SCHEMA)))
@@ -163,8 +163,8 @@ def test_duas_contas_nao_se_veem_nem_se_alteram(app: psycopg.Connection) -> None
 
 def test_escrita_em_outra_conta_e_recusada(app: psycopg.Connection) -> None:
     with pytest.raises(errors.InsufficientPrivilege), app.transaction():
-        _conta(app, "empresa-aaaa")
-        _pedido(app, "empresa-bbbb", UM)
+        _conta(app, "conta-aaaaaaaaaaaaaaaag")
+        _pedido(app, "conta-bbbbbbbbbbbbbbbbr", UM)
 
 
 def test_consulta_sem_conta_falha_e_nao_devolve_vazio(app: psycopg.Connection) -> None:
@@ -174,22 +174,22 @@ def test_consulta_sem_conta_falha_e_nao_devolve_vazio(app: psycopg.Connection) -
     app.rollback()
     # Depois de um SET LOCAL encerrado o parâmetro fica vazio na conexão; ainda deve falhar.
     with app.transaction():
-        _conta(app, "empresa-aaaa")
+        _conta(app, "conta-aaaaaaaaaaaaaaaag")
     with pytest.raises(errors.InsufficientPrivilege):
         app.execute(consulta)
 
 
 def test_fk_composta_nao_atravessa_conta(app: psycopg.Connection) -> None:
     with app.transaction():
-        _conta(app, "empresa-aaaa")
-        _pedido(app, "empresa-aaaa", TRES)
+        _conta(app, "conta-aaaaaaaaaaaaaaaag")
+        _pedido(app, "conta-aaaaaaaaaaaaaaaag", TRES)
     with pytest.raises(errors.ForeignKeyViolation), app.transaction():
-        _conta(app, "empresa-bbbb")
+        _conta(app, "conta-bbbbbbbbbbbbbbbbr")
         app.execute(
             sql.SQL("INSERT INTO {}.item (tenant_id, id, pedido_id) VALUES (%s, %s, %s)").format(
                 sql.Identifier(SCHEMA)
             ),
-            ("empresa-bbbb", DOIS, TRES),
+            ("conta-bbbbbbbbbbbbbbbbr", DOIS, TRES),
         )
 
 

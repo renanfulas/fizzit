@@ -9,8 +9,8 @@ Nada aqui importa a implementação nova no carregamento: `api()` busca o módul
 execução, para que cada teste falhe sozinho enquanto a api não existe e o `mypy` passe antes e
 depois.
 
-Dados fictícios: conta `empresa-aaaa`, "Cliente Teste" e WAMID sintético (menos de 24 caracteres
-depois de `wamid.`).
+Dados fictícios: conta `conta-aaaaaaaaaaaaaaaag`, "Cliente Teste" e WAMID sintético (menos de 24
+caracteres depois de `wamid.`).
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from contracts.interpretacao import MensagemRecebida
 from contracts.rotas import OrigemAutenticada, RotaResolvida
 from core.entrada.api import EventoAdmitido
 
-A = "empresa-aaaa"
+A = "conta-aaaaaaaaaaaaaaaag"
 CANAL_A = CanalRef(tenant_id=A, id="canal-0001")
 ORIGEM_A = OrigemAutenticada(namespace="chatwoot:instalacao-aaaa", conexao="inbox-0001")
 ROTA_A = RotaResolvida(

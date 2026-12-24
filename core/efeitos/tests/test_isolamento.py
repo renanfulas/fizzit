@@ -3,7 +3,8 @@
 Contrato completo no topo de `test_outbox.py`. O que este teste fixa:
 
 - Origem, sequência e deduplicação são por conta: a mesma origem e o mesmo destinatário em
-  `empresa-aaaa` e `empresa-bbbb` geram duas operações, cada uma com sequência 1.
+  `conta-aaaaaaaaaaaaaaaag` e `conta-bbbbbbbbbbbbbbbbr` geram duas operações, cada uma com sequência
+  1.
 - Na transação de uma conta, `situacao`, `listar_pendencias`, `total_de_uso`, `admitir` e o SQL
   cru do papel da aplicação só alcançam linhas dela; atualizar linha da outra conta não afeta nada.
 - Chave da conta de outra conta é recusada (`ChaveDeOutraConta`) sem gravar nada.

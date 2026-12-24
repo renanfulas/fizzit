@@ -9,7 +9,8 @@
 - `despachante_com_banco`: o despachante dos testes de ciclo completo (`banco`).
 - `abandonar_envios`: satura vagas do pool com envios que estouram o tempo-limite e ficam presos.
 
-Dados fictícios: contas `empresa-aaaa` e `empresa-bbbb`, ids e chaves sintéticos.
+Dados fictícios: contas `conta-aaaaaaaaaaaaaaaag` e `conta-bbbbbbbbbbbbbbbbr`, ids e chaves
+sintéticos.
 """
 
 from __future__ import annotations
