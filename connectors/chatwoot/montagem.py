@@ -1,4 +1,4 @@
-"""Monta as três portas de uma caixa do Chatwoot com a configuração e os segredos da conta."""
+"""Monta as portas de uma caixa do Chatwoot com a configuração e os segredos da conta."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from contracts.canal import DescricaoDoCanal
 
 from .client import AbrirURL, ChatwootClient, conferir_endereco
 from .leitura import LeitorChatwoot
+from .nota import NotasDoChatwoot
 from .transport import LIMITE_DO_TEXTO, TransporteChatwoot
 from .webhook import AvisosDoChatwoot
 
@@ -52,6 +53,7 @@ class CanalChatwoot:
     transporte: TransporteChatwoot
     leitor: LeitorChatwoot
     avisos: AvisosDoChatwoot
+    notas: NotasDoChatwoot
 
 
 def build_chatwoot(
@@ -90,5 +92,13 @@ def build_chatwoot(
             descricao.canal,
             inbox_id=configuracao.inbox_id,
             segredos=[segredo.get_secret_value() for segredo in segredos.segredos_do_aviso],
+        ),
+        notas=NotasDoChatwoot(
+            client,
+            descricao.canal,
+            inbox_id=configuracao.inbox_id,
+            chave_marcador=segredos.chave_marcador.get_secret_value(),
+            tempo_limite=configuracao.tempo_limite_do_envio,
+            tempo_limite_da_leitura=configuracao.tempo_limite_da_leitura,
         ),
     )
