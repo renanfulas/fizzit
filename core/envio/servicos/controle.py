@@ -37,6 +37,7 @@ from core.envio.infra import repositorio
 __all__ = [
     "ConferenteDoControle",
     "assumir",
+    "bot_no_controle",
     "conversas_com_resposta_em_aberto",
     "devolver_ao_bot",
     "encerrar_atendimento",
@@ -64,6 +65,13 @@ def estado_do_controle(tx: Connection, conversa_id: uuid.UUID) -> EstadoDoContro
     if linha is None:
         return EstadoDoControle(conversa_id=conversa_id, controle=Controle.BOT, versao=0)
     return EstadoDoControle(conversa_id=conversa_id, controle=Controle(linha[0]), versao=linha[1])
+
+
+def bot_no_controle(tx: Connection, conversa_id: uuid.UUID, versao: int) -> bool:
+    """O bot ainda está no controle, na versão que o turno leu? Trava a linha até o fim da
+    transação: quem assumir depois espera, e quem assumiu antes é visto (ADR-54)."""
+    controle, atual = repositorio.travar(tx, conta_da_transacao(tx), _id(conversa_id))
+    return controle == Controle.BOT.value and atual == versao
 
 
 def _trocar(

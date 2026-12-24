@@ -1,6 +1,6 @@
 """Aceites da C1.7 contra Postgres: o turno do copiloto em três etapas (ADR-88, ADR-89).
 
-O pool tem uma conexão só. O modelo falso, no meio do turno, abre outra transação e trava a conversa:
+O pool tem uma conexão só. O modelo falso, no meio do turno, abre outra transação e trava tudo:
 se a etapa do modelo segurasse conexão ou lock, o teste esgotaria o tempo.
 """
 
@@ -26,7 +26,7 @@ from contracts.fakes.provedor_de_modelo import (
     PROPOSTA_FICTICIA,
     ProvedorFalso,
 )
-from contracts.pack import ManifestoDoPack, Sugestao
+from contracts.pack import EntradaDoPack, ManifestoDoPack, Sugestao
 from contracts.proposta import IntencaoProposta, ItemProposto, Proposta
 from contracts.provedor_de_modelo import CodigoDaFalhaDoModelo, PedidoAoModelo, RespostaDoModelo
 from core.agente.api import MotivoSemSugestao, Saida
@@ -64,6 +64,17 @@ class ProvedorComMeio(ProvedorFalso):
         if self.durante is not None:
             self.durante()
         return super().completar(pedido)
+
+
+class PackComMeio(PackFalso):
+    """Roda `durante` depois da última leitura do catálogo e antes da gravação."""
+
+    durante: Acao | None = None
+
+    def avaliar(self, entrada: EntradaDoPack) -> Any:
+        if self.durante is not None:
+            self.durante()
+        return super().avaliar(entrada)
 
 
 @dataclass
@@ -173,7 +184,8 @@ class Cenario:
     def alertas(self) -> list[str]:
         with self.admin.connect() as con:
             return [
-                str(m) for m in con.execute(text("SELECT motivo FROM core.efeitos_alerta")).scalars()
+                str(m)
+                for m in con.execute(text("SELECT motivo FROM core.efeitos_alerta")).scalars()
             ]
 
     def decisao(self, turno: uuid.UUID) -> kernel.DecisaoRegistrada | None:
@@ -212,7 +224,7 @@ def cenario(engine_app: Engine, engine_admin: Engine) -> Iterator[Cenario]:
     engine.dispose()
 
 
-# --- Aceite 1: modelo lento não retém conexão nem lock ---------------------------------------------
+# --- Aceite 1: modelo lento não retém conexão nem lock --------------------------------------------
 
 
 def test_modelo_lento_nao_retem_conexao_nem_lock(cenario: Cenario) -> None:
@@ -242,13 +254,13 @@ def test_modelo_lento_nao_retem_conexao_nem_lock(cenario: Cenario) -> None:
 
 
 def test_pack_tambem_roda_sem_transacao(cenario: Cenario) -> None:
-    class PackQueOlha(PackFalso):
-        def avaliar(self, entrada: Any) -> Any:
-            with transacao(cenario.engine, A) as tx:
-                tx.execute(text("SELECT 1 FROM core.conversas_conversa FOR UPDATE NOWAIT")).all()
-            return super().avaliar(entrada)
+    def olha() -> None:
+        with transacao(cenario.engine, A) as tx:
+            tx.execute(text("SELECT 1 FROM core.conversas_conversa FOR UPDATE NOWAIT")).all()
 
-    saida = cenario.turnos(ProvedorFalso(PROPOSTA_FICTICIA), pack=PackQueOlha()).atender(A)
+    pack = PackComMeio()
+    pack.durante = olha
+    saida = cenario.turnos(ProvedorFalso(PROPOSTA_FICTICIA), pack=pack).atender(A)
     assert isinstance(saida, Aplicada) and saida.saida is Saida.SUGESTAO
 
 
@@ -265,7 +277,7 @@ def test_turno_aplicado_registra_a_decisao_e_nao_envia_nada(cenario: Cenario) ->
     assert turnos.atender(A) is None
 
 
-# --- Aceite 2: proposta obsoleta, fora do escopo ou sem autorização não grava nada -----------------
+# --- Aceite 2: proposta obsoleta, fora do escopo ou sem autorização não grava nada ----------------
 
 
 @pytest.mark.parametrize(
@@ -285,24 +297,51 @@ def test_turno_aplicado_registra_a_decisao_e_nao_envia_nada(cenario: Cenario) ->
         ),
     ],
 )
-def test_mudanca_durante_o_modelo_nao_grava_nada(
+def test_mudanca_antes_da_gravacao_nao_grava_nada(
     cenario: Cenario, mudanca: Callable[[Cenario], None], motivo: MotivoDaRecusa
 ) -> None:
-    provedor = ProvedorComMeio(PROPOSTA_FICTICIA)
-    provedor.durante = lambda: mudanca(cenario)
-    assert cenario.turnos(provedor).atender(A) == Recusada(motivo)
+    pack = PackComMeio()
+    pack.durante = lambda: mudanca(cenario)
+    turnos = cenario.turnos(ProvedorFalso(PROPOSTA_FICTICIA), pack=pack)
+    assert turnos.atender(A) == Recusada(motivo)
     assert cenario.gravado() == []
 
 
-def test_proposta_obsoleta_e_refeita_com_o_dado_novo(cenario: Cenario) -> None:
-    provedor = ProvedorComMeio(PROPOSTA_FICTICIA, PROPOSTA_FICTICIA)
+def test_preco_que_muda_enquanto_o_modelo_pensa_sai_novo(cenario: Cenario) -> None:
+    """O servidor lê o preço depois do modelo: não há o que refazer."""
+    provedor = ProvedorComMeio((CHAMADA_FICTICIA,), PROPOSTA_FICTICIA)
 
     def muda() -> None:
         provedor.durante = None
         cenario.publicar_catalogo(1, 2450)
 
     provedor.durante = muda
-    turnos = cenario.turnos(provedor)
+    saida = cenario.turnos(provedor).atender(A)
+    assert isinstance(saida, Aplicada) and isinstance(saida.resposta, Sugestao)
+    assert "R$ 24,50" in saida.resposta.texto
+
+
+def test_cracha_revogado_enquanto_o_modelo_pensa_nao_grava_nada(cenario: Cenario) -> None:
+    provedor = ProvedorComMeio((CHAMADA_FICTICIA,), PROPOSTA_FICTICIA)
+
+    def revoga() -> None:
+        provedor.durante = None
+        cenario.revogar()
+
+    provedor.durante = revoga
+    assert cenario.turnos(provedor).atender(A) == Recusada(MotivoDaRecusa.SEM_AUTORIZACAO)
+    assert cenario.gravado() == []
+
+
+def test_proposta_obsoleta_e_refeita_com_o_dado_novo(cenario: Cenario) -> None:
+    pack = PackComMeio()
+
+    def muda() -> None:
+        pack.durante = None
+        cenario.publicar_catalogo(1, 2450)
+
+    pack.durante = muda
+    turnos = cenario.turnos(ProvedorFalso(PROPOSTA_FICTICIA, PROPOSTA_FICTICIA), pack=pack)
     assert isinstance(turnos.atender(A), Recusada)
     saida = turnos.atender(A)  # sem esperar a reivindicação vencer
     assert isinstance(saida, Aplicada) and isinstance(saida.resposta, Sugestao)
@@ -316,9 +355,9 @@ def test_proposta_sempre_obsoleta_para_no_teto_de_tentativas(cenario: Cenario) -
         cenario.publicar_catalogo(versao[0], 2200 + versao[0])
         versao[0] += 1
 
-    provedor = ProvedorComMeio(*[PROPOSTA_FICTICIA] * 5)
-    provedor.durante = muda
-    turnos = cenario.turnos(provedor, tentativas=2)
+    provedor, pack = ProvedorFalso(*[PROPOSTA_FICTICIA] * 5), PackComMeio()
+    pack.durante = muda
+    turnos = cenario.turnos(provedor, pack=pack, tentativas=2)
     assert [type(turnos.atender(A)) for _ in range(3)] == [Recusada, Recusada, type(None)]
     assert len(provedor.pedidos) == 2
 
@@ -349,7 +388,7 @@ def test_id_fora_do_escopo_nao_grava_a_proposta_e_chama_uma_pessoa(
     assert cenario.alertas() == ["copiloto_pessoa"]
 
 
-# --- Aceite 3: falha ou teto leva ao modo sem LLM ou a uma pessoa ----------------------------------
+# --- Aceite 3: falha ou teto leva ao modo sem LLM ou a uma pessoa ---------------------------------
 
 
 @pytest.mark.parametrize(
@@ -370,7 +409,7 @@ def test_falha_do_modelo_fecha_o_turno_com_alerta(
     assert cenario.alertas() == [alerta]
 
 
-# --- Antes do modelo -------------------------------------------------------------------------------
+# --- Antes do modelo ------------------------------------------------------------------------------
 
 
 class OutroPack(PackFalso):
