@@ -86,6 +86,12 @@ não é um limite superior. A C0.8 está parcial:
 código, testes e runbook do restore entregues, e RPO, RTO e ensaio de PITR esperam a instância gerenciada
 da ADR-101.
 
+**F1 a F3 (ADR-119, 2026-12-24):** quem orienta mandou construir as três fases antes dos gates, com a
+equipe Claude cobrindo a Codex. Há planos, prompts e cartões (`python scripts/contexto.py --listar`)
+para [F1](equipes/plano-f1-corda.md), [F2](equipes/plano-f2-corda.md) e
+[F3](equipes/plano-f3-corda.md). Construir não é ligar: cliente, modelo, cobrança e despacho reais
+continuam dependendo dos gates, e nenhuma dessas tarefas está registrada como concluída.
+
 **Onde está o resto:**
 
 - System design, regras que não se quebram e pontos em aberto: [`arquitetura/README.md`](arquitetura/README.md).
@@ -186,7 +192,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 118 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-118.
+- Total: 119 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-119.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

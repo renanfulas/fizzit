@@ -29,6 +29,10 @@ STATUS:
 
 # C.O.R.D.A. · F1 — copiloto
 
+> **2026-12-24 (ADR-119):** este plano virou a entrada do gerador de contexto da F1. Os cartões estão em
+> `tarefas/` (C1.x, X1.x, E1.1). A construção está autorizada antes do gate F0; ligar qualquer coisa,
+> não. O texto abaixo, escrito antes, continua valendo para ordem, aceites e prompts.
+
 ## C · Contexto
 
 Esta branch reúne o plano F1 e os [pedidos de fechamento da F0](pedidos-claude-fechamento-f0.md)

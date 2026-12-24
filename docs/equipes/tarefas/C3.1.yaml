@@ -1,0 +1,36 @@
+id: C3.1
+titulo: Contrato de entrega
+onda: 1
+equipe: claude
+agente: arquiteto-contratos
+modelo: forte
+risco: alto
+depende_de:
+- C2.1
+prompt: F3 · Arquiteto de contratos
+anexos:
+- '### F3 · Regras comuns dos executores'
+pode_editar:
+- contracts/
+- docs/decisoes.md
+- docs/arquitetura/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-45
+- ADR-50
+- ADR-68
+aceite:
+- Mesma chave não despacha duas vezes e estado não volta
+- Cotação tem validade; aviso só indica o recurso a consultar
+comandos:
+- python -m pytest contracts -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- O contrato precisar de campo específico de um provedor
+guia:
+- Chamar um provedor com efeito
+requer_decisoes_de:
+- C1.2
+- C2.1

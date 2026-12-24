@@ -1,0 +1,37 @@
+id: X2.3
+titulo: Ações de pedido no pack restaurante
+onda: 3
+equipe: codex
+agente: dev_packs
+modelo: forte
+risco: alto
+depende_de:
+- C2.1
+- X1.2
+prompt: F2 · Dev packs
+anexos:
+- '### F2 · Regras comuns dos executores'
+pode_editar:
+- packs/restaurante/
+- evals/packs/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-09
+- ADR-10
+- ADR-24
+- ADR-69
+aceite:
+- O resumo sai da revisão gravada, nunca do modelo
+- Item pausado ou esgotado não entra no pedido
+comandos:
+- python -m pytest packs/restaurante evals/packs -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- A ação precisar de dado que o contrato não oferece
+guia:
+- Atender um segmento novo
+requer_decisoes_de:
+- C1.2
+- C2.1

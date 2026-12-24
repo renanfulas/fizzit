@@ -1,0 +1,31 @@
+id: E3.1
+titulo: Evals de entrega
+onda: 3
+equipe: claude
+agente: engenheiro-evals
+modelo: forte
+risco: alto
+depende_de:
+- C3.2
+prompt: F3 · Evals
+anexos:
+- '### F3 · Regras comuns dos executores'
+pode_editar:
+- evals/core/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-50
+- ADR-68
+aceite:
+- Duplicidade, atraso, cancelamento e outra conta sem violação
+comandos:
+- python -m pytest evals/core -q
+- python -m pytest -m banco -rs
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- Um ensaio exigir provedor real
+requer_decisoes_de:
+- C1.2
+- C2.1

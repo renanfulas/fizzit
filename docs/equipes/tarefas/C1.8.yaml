@@ -1,0 +1,37 @@
+id: C1.8
+titulo: Transcrição de áudio como entrada não confiável
+onda: 3
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+depende_de:
+- C1.6
+prompt: F1 · Dev core e evals
+anexos:
+- '### F1 · Regras comuns dos executores'
+pode_editar:
+- core/
+- migrations/core/
+- docs/decisoes.md
+- docs/arquitetura/
+- docs/MAPA.md
+- docs/equipes/
+- bootstrap/
+adrs:
+- ADR-14
+- ADR-55
+aceite:
+- Transcrição é redigida antes de persistir ou chegar ao modelo
+- Prazo vencido ou falha tem alternativa e alerta
+comandos:
+- python -m pytest core/midia core/conversas -q
+- python -m pytest -m banco -rs
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- Não houver provedor de transcrição decidido para o caso real
+modulos:
+- midia
+requer_decisoes_de:
+- C1.2
