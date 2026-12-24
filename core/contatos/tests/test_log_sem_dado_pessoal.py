@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.banco
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 
 
 def _chaves(cofre: CofreFicticio, *contas: str) -> dict[str, ChaveDaConta]:

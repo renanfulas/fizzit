@@ -53,7 +53,7 @@ from contracts.rotas import (
 
 pytestmark = pytest.mark.banco
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 CELULA = "celula-0001"
 CANAL_A = CanalRef(tenant_id=A, id="canal-0001")
 OUTRO_CANAL_A = CanalRef(tenant_id=A, id="canal-0002")

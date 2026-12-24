@@ -18,7 +18,8 @@ antes e depois da implementação.
 - `receber`: o papel da rota HTTP do `bootstrap/`: `preparar` sem transação, `gravar` numa
   transação curta da conta do `Preparado`, e o código HTTP só depois do commit.
 
-Dados fictícios: contas `empresa-aaaa` e `empresa-bbbb`, "Cliente Teste", ids sintéticos (WAMID
+Dados fictícios: contas `conta-aaaaaaaaaaaaaaaag` e `conta-bbbbbbbbbbbbbbbbr`, "Cliente Teste", ids
+sintéticos (WAMID
 com menos de 24 caracteres depois de `wamid.`) e números montados em tempo de execução.
 """
 
@@ -49,7 +50,7 @@ from core.entrada.api import (
 )
 from core.entrada.tests.apoio import ChavesSobDemanda, CifraFalsa
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 CELULA = "celula-0001"
 NS_A = "chatwoot:instalacao-aaaa"
 NS_B = "chatwoot:instalacao-bbbb"

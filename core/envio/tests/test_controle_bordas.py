@@ -157,7 +157,7 @@ def test_outra_conta_com_o_mesmo_conversa_id_nao_toca_o_controle(banco: Engine) 
 
     envio = api("core.envio.api")
     efeitos = api("core.efeitos.api")
-    b = "empresa-bbbb"
+    b = "conta-bbbbbbbbbbbbbbbbr"
     chaves = chaves_ficticias((A, b))
     conversa = uuid4()
     with transacao(banco, A) as tx:

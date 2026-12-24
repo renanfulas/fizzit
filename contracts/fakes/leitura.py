@@ -89,8 +89,8 @@ class CenarioDeLeitura:
 
 
 def cenario_ficticio() -> CenarioDeLeitura:
-    """Cenário que ``LeitorFalso`` traz por padrão (conta ``empresa-aaaa``)."""
-    canal = CanalRef(tenant_id="empresa-aaaa", id="canal-0001")
+    """Cenário que ``LeitorFalso`` traz por padrão (conta ``conta-aaaaaaaaaaaaaaaag``)."""
+    canal = CanalRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id="canal-0001")
 
     def ha(minutos: int) -> datetime:
         return INSTANTE_PADRAO - timedelta(minutes=minutos)

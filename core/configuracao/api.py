@@ -29,6 +29,7 @@ from core.configuracao.dominio.modelos import (
     ConfiguracaoDoCopiloto,
     ConfiguracaoPublicada,
     ErroDeConfiguracao,
+    FerramentasDivergentes,
     PackDivergente,
     PackFixado,
     TipoDeVerificacao,
@@ -36,6 +37,7 @@ from core.configuracao.dominio.modelos import (
     VersaoInexistente,
     VersaoObsoleta,
     VersoesFixadas,
+    fixar_ferramentas,
     fixar_pack,
     identificador,
     versoes_de,
@@ -51,6 +53,7 @@ __all__ = [
     "ConfiguracaoDoCopiloto",
     "ConfiguracaoPublicada",
     "ErroDeConfiguracao",
+    "FerramentasDivergentes",
     "PackDivergente",
     "PackFixado",
     "TipoDeVerificacao",
@@ -58,7 +61,9 @@ __all__ = [
     "VersaoInexistente",
     "VersaoObsoleta",
     "VersoesFixadas",
+    "conferir_ferramentas",
     "conferir_pack",
+    "fixar_ferramentas",
     "fixar_pack",
     "listar_informacoes",
     "obter",
@@ -201,6 +206,15 @@ def conferir_pack(configuracao: ConfiguracaoPublicada, manifesto: ManifestoDoPac
     """
     if fixar_pack(manifesto) != configuracao.conteudo.pack:
         raise PackDivergente("o pack instalado não é o da configuração publicada")
+
+
+def conferir_ferramentas(configuracao: ConfiguracaoPublicada, manifesto: ManifestoDoPack) -> None:
+    """Levanta `FerramentasDivergentes` se as tools ou o schema da proposta mudaram no deploy.
+
+    Chamada junto com `conferir_pack`, antes do modelo.
+    """
+    if fixar_ferramentas(manifesto) != configuracao.conteudo.ferramentas:
+        raise FerramentasDivergentes("as tools do código não são as da configuração publicada")
 
 
 def _conferir_evidencia(evidencia: str) -> None:

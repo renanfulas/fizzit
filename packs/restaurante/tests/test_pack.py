@@ -114,7 +114,10 @@ def test_mesma_resposta_em_qualquer_conta_e_loja() -> None:
                 proposta, GRANDE, informacoes=(HORARIO_FICTICIO,), escopo=escopo_ficticio(*onde)
             )
         )
-        for onde in [("empresa-aaaa", "loja-norte"), ("empresa-bbbb", "loja-sul")]
+        for onde in [
+            ("conta-aaaaaaaaaaaaaaaag", "loja-norte"),
+            ("conta-bbbbbbbbbbbbbbbbr", "loja-sul"),
+        ]
     ]
     assert respostas[0] == respostas[1]
 

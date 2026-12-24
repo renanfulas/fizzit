@@ -33,7 +33,7 @@ def _id(tenant_id: str, tipo: str, ordem: int) -> str:
 
 
 def conta_ficticia(
-    tenant_id: str = "empresa-aaaa", *, lojas: int = 1, fuso_horario: str = FUSO_PADRAO
+    tenant_id: str = "conta-aaaaaaaaaaaaaaaag", *, lojas: int = 1, fuso_horario: str = FUSO_PADRAO
 ) -> ContaFicticia:
     """Monta uma conta fictícia válida.
 

@@ -17,9 +17,9 @@ from core.organizacao import api as org
 
 pytestmark = pytest.mark.banco
 
-A, B = "empresa-aaaa", "empresa-bbbb"
-D = "empresa-dddd"  # conta do teste de revogação repetida
-C = "empresa-cccc"  # conta só deste teste: o último titular não se mistura com os outros
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
+D = "conta-dddddddddddddddd8"  # conta do teste de revogação repetida
+C = "conta-cccccccccccccccc0"  # conta só deste teste: o último titular não se mistura com os outros
 
 
 @dataclass

@@ -8,8 +8,8 @@
 - A4: qualquer exceção do interpretador vira `MensagemInvalida` genérica sem cadeia; entrega acima
   do teto gera `interpretacao_lenta`.
 
-Dados fictícios: `empresa-aaaa`, `empresa-bbbb`, WAMID sintético (menos de 24 caracteres depois de
-`wamid.`), marcadores montados em tempo de execução.
+Dados fictícios: `conta-aaaaaaaaaaaaaaaag`, `conta-bbbbbbbbbbbbbbbbr`, WAMID sintético (menos de 24
+caracteres depois de `wamid.`), marcadores montados em tempo de execução.
 """
 
 from __future__ import annotations
@@ -484,7 +484,7 @@ def test_indice_do_id_evento_igual_ao_indice_cego_do_contrato(
     finalidade = _FinalidadeIdEvento()
     normalizadores: dict[Any, Any] = privacidade._NORMALIZADORES
     monkeypatch.setitem(normalizadores, finalidade, lambda valor: valor)
-    chave = ChavesSobDemanda()("empresa-aaaa")
+    chave = ChavesSobDemanda()("conta-aaaaaaaaaaaaaaaag")
     esperado = privacidade.indice_cego(
         finalidade,  # type: ignore[arg-type]
         id_evento,

@@ -6,7 +6,7 @@ mensagem vai para a quarentena da conta, ADR-100). Um corpo hostil que faz o con
 `TEMPO_LIMITE_DO_INTERPRETADOR` (100 ms) e o teto da entrega (500 ms) e depois falhar gera os dois
 alertas, sem corpo, sem `resumo_para_log` e sem id; a exceção segue exata, sem cadeia.
 
-Dados fictícios: `empresa-aaaa` e marcadores montados em tempo de execução.
+Dados fictícios: `conta-aaaaaaaaaaaaaaaag` e marcadores montados em tempo de execução.
 """
 
 from __future__ import annotations
