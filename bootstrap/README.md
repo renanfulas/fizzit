@@ -103,6 +103,8 @@ esperando. Quem opera precisa vigiar o processo e o banco por fora.
   cliente real é ligado enquanto isso não existir.**
 - Cofre de chaves de produção: hoje é um arquivo local, e o processo só sobe com
   `APP_ENV=development`.
+- Calibrar `VAGAS_POR_CONTA` com carga medida (ADR-70): o valor de hoje é um padrão, e a medição
+  pedida no #159 não foi feita.
 - Retenção de envelopes e de eventos da entrada (#70, A8) e exclusão e exportação de conta (#88,
   I3), antes do primeiro cliente real.
 - Cota de avisos entre processos, cota de turnos por conta e teto de memória das leituras: a cota de

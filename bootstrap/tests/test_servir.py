@@ -82,8 +82,9 @@ def test_cada_conta_tem_um_so_worker_de_envio() -> None:
     for thread in threads:
         thread.join(5)
 
-    workers = sorted(t.name for t in threads if t.name.startswith("worker-"))
-    assert workers == [f"worker-{conta}" for conta in contas]
+    # o conjunto inteiro: um segundo remetente com outro nome também reprova
+    etapas = ["worker", "varredura", "vigia", "alertas"]
+    assert sorted(t.name for t in threads) == sorted(f"{e}-{c}" for c in contas for e in etapas)
 
 
 def test_o_worker_le_poucos_avisos_por_volta_e_guarda_o_resto() -> None:
