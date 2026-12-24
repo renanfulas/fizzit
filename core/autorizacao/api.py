@@ -14,7 +14,8 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
 
 from sqlalchemy import Connection
 
@@ -80,6 +81,17 @@ def _hierarquia(tx: Connection, alvo: Escopo) -> Hierarquia | None:
     return Hierarquia(empresa_id, frozenset(organizacao.marcas_da_loja(tx, alvo.id)))
 
 
+def _alvo_existe(tx: Connection, alvo: Escopo, hierarquia: Hierarquia | None) -> bool:
+    """O dono do escopo é da conta da transação? A conta inteira sempre é."""
+    if alvo.tipo is TipoDeEscopo.LOJA:
+        return hierarquia is not None
+    if alvo.tipo is TipoDeEscopo.EMPRESA:
+        return alvo.id is not None and organizacao.empresa_existe(tx, alvo.id)
+    if alvo.tipo is TipoDeEscopo.MARCA:
+        return alvo.id is not None and organizacao.marca_existe(tx, alvo.id)
+    return True
+
+
 def _crachas(
     tx: Connection, pessoa_id: uuid.UUID, relacoes: Iterable[RelacaoDaAgencia]
 ) -> list[Cracha]:
@@ -114,11 +126,12 @@ def nivel_concedido(
 ) -> Nivel:
     """Maior nível que os crachás vigentes da pessoa dão na ação, sobre o alvo.
 
-    Alvo de loja que não existe na conta, ou pessoa sem crachá que o cubra, dá `NENHUM`.
+    Alvo (empresa, marca ou loja) que não existe na conta, ou pessoa sem crachá que o cubra, dá
+    `NENHUM`.
     """
     acao = Acao(acao)
     hierarquia = _hierarquia(tx, alvo)
-    if alvo.tipo is TipoDeEscopo.LOJA and hierarquia is None:
+    if not _alvo_existe(tx, alvo, hierarquia):
         return Nivel.NENHUM
     return _nivel(_crachas(tx, pessoa_id, relacoes), acao, alvo, hierarquia)
 
@@ -157,8 +170,9 @@ def escopos_visiveis(
         return frozenset()
     crachas = _crachas(tx, pessoa_id, relacoes)
     visiveis: set[uuid.UUID] = set()
+    marcas = organizacao.marcas_por_loja(tx)
     for loja_id, empresa_id in organizacao.lojas_da_conta(tx):
-        hierarquia = Hierarquia(empresa_id, frozenset(organizacao.marcas_da_loja(tx, loja_id)))
+        hierarquia = Hierarquia(empresa_id, marcas.get(loja_id, frozenset()))
         if _nivel(crachas, acao, Escopo.loja(loja_id), hierarquia) >= pedido:
             visiveis.add(loja_id)
     return frozenset(visiveis)
@@ -232,12 +246,14 @@ def conceder_cracha(
 ) -> uuid.UUID:
     """Concede crachá de gerente, atendente ou bot; só quem gere crachás no escopo concede.
 
-    Titular não se concede (não delegável). Sem crachá do concedente que cubra o escopo, levanta
-    `PermissionError` sem gravar. Alvo de loja ou escopo que não existe na conta falha no banco.
+    Titular não se concede (não delegável). Sem crachá do concedente que cubra o escopo, ou com
+    escopo que não existe na conta, levanta `PermissionError` sem gravar. O crachá de quem concede
+    fica travado até o fim da transação.
     """
     papel = Papel(papel)
     if papel is Papel.TITULAR:
         raise PermissionError("titular não é delegável")
+    repositorio.travar_crachas_de_quem_concede(tx, concedente_id)
     if not pode(tx, concedente_id, Acao.GERIR_CRACHAS, escopo):
         raise PermissionError("sem crachá para conceder neste escopo")
     novo = repositorio.inserir_cracha(tx, pessoa_id, papel, escopo)
@@ -277,6 +293,23 @@ class Campo:
     valor: object
 
 
+# Valor que não esconde outro campo dentro dele. Texto livre continua dependendo da classe.
+_ESCALARES = (str, int, float, Decimal, date, uuid.UUID, type(None))
+
+
+def _sem_pessoais(campos: Sequence[Campo]) -> dict[str, object]:
+    """Campos de classe não pessoal, só com valor escalar: um dicionário, lista ou modelo levaria
+    dado pessoal aninhado sob uma classe inocente (#134, B3)."""
+    saida: dict[str, object] = {}
+    for campo in campos:
+        if campo.classe in CLASSES_PESSOAIS:
+            continue
+        if not isinstance(campo.valor, _ESCALARES):
+            raise TypeError(f"campo {campo.nome}: sem dados pessoais só aceita valor escalar")
+        saida[campo.nome] = campo.valor
+    return saida
+
+
 def contexto_do_bot(
     tx: Connection,
     bot_id: uuid.UUID,
@@ -286,8 +319,9 @@ def contexto_do_bot(
     """Contexto do modelo montado pelo mesmo ponto de decisão (ADR-21).
 
     Para cada área candidata: sem nível sobre a loja, a área some; `AGREGADO` não entrega campo
-    de linha; `SEM_PESSOAIS` tira as classes pessoal e sensível; `COMPLETO` entrega tudo. Campo
-    que o modelo não pode ver nunca chega a ele.
+    de linha; `SEM_PESSOAIS` tira as classes pessoal e sensível e levanta `TypeError` se um campo
+    que sobra não for escalar; `COMPLETO` entrega tudo. Campo que o modelo não pode ver nunca chega
+    a ele.
     """
     alvo = Escopo.loja(loja_id)
     hierarquia = _hierarquia(tx, alvo)
@@ -303,7 +337,7 @@ def contexto_do_bot(
         if nivel is Nivel.AGREGADO:
             saida[acao] = {}
         elif nivel is Nivel.SEM_PESSOAIS:
-            saida[acao] = {c.nome: c.valor for c in campos if c.classe not in CLASSES_PESSOAIS}
+            saida[acao] = _sem_pessoais(campos)
         else:
             saida[acao] = {c.nome: c.valor for c in campos}
     return saida

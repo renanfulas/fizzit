@@ -12,7 +12,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from contracts.classificacao import ClasseDeDado
 from core.autorizacao import api
 from core.autorizacao.api import Acao, Campo, Escopo, Nivel, Papel, RelacaoDaAgencia
-from core.base.api import classes_das_colunas, transacao
+from core.base.api import classes_das_colunas, criar_engine, transacao
 from core.organizacao import api as org
 
 pytestmark = pytest.mark.banco
@@ -351,3 +351,50 @@ def test_revogacao_repetida_do_titular_e_idempotente(engine_app: Engine) -> None
         assert api.revogar_cracha(tx, outro, antigo)
         assert not api.revogar_cracha(tx, outro, antigo)  # já revogado: False, sem UltimoTitular
         assert api.pode(tx, outro, Acao.GERIR_CRACHAS, Escopo.conta())
+
+
+def test_alvo_de_empresa_ou_marca_que_nao_existe_e_recusado(engine_app: Engine) -> None:
+    m = _mundo(engine_app)
+    with transacao(engine_app, A) as tx:
+        for alvo in (Escopo.empresa(uuid.uuid4()), Escopo.marca(uuid.uuid4())):
+            assert not api.pode(tx, m.titular, Acao.LER_PEDIDOS, alvo)
+            with pytest.raises(PermissionError):
+                api.conceder_cracha(tx, m.titular, uuid.uuid4(), Papel.GERENTE, alvo)
+        assert api.pode(tx, m.titular, Acao.LER_PEDIDOS, Escopo.marca(m.marca))
+        assert api.pode(tx, m.titular, Acao.LER_PEDIDOS, Escopo.empresa(m.empresa2))
+
+
+def test_auditoria_recusa_acao_fora_da_matriz(engine_app: Engine) -> None:
+    sql = text(
+        "INSERT INTO core.autorizacao_auditoria "
+        "(tenant_id, id, pessoa_id, acao, escopo_tipo, permitido) "
+        "VALUES (:t, :i, :p, 'acao_inventada', 'conta', true)"
+    )
+    with pytest.raises(IntegrityError), transacao(engine_app, A) as tx:
+        tx.execute(sql, {"t": A, "i": uuid.uuid4(), "p": uuid.uuid4()})
+
+
+def test_revogacao_em_paralelo_espera_a_concessao_acabar(engine_app: Engine) -> None:
+    m = _mundo(engine_app)
+    url = engine_app.url.render_as_string(hide_password=False)
+    segunda = criar_engine(url, pool_size=1, max_overflow=0, pool_timeout=3)
+    try:
+        with transacao(engine_app, A) as tx:
+            api.conceder_cracha(tx, m.titular, uuid.uuid4(), Papel.ATENDENTE, Escopo.loja(m.loja1))
+            with pytest.raises(DBAPIError, match="lock timeout"), transacao(segunda, A) as outra:
+                outra.execute(text("SET LOCAL lock_timeout = '300ms'"))
+                api.revogar_cracha(outra, m.titular, uuid.uuid4())
+    finally:
+        segunda.dispose()
+
+
+def test_contexto_sem_pessoais_recusa_valor_aninhado(engine_app: Engine) -> None:
+    m = _mundo(engine_app)
+    bot = _com_cracha(engine_app, m, Papel.BOT, Escopo.loja(m.loja1))
+    aninhado = {"itens": 2, "telefone": "cru"}
+    candidatos = {Acao.LER_PEDIDOS: [Campo("resumo", ClasseDeDado.INTERNA, aninhado)]}
+    with (
+        transacao(engine_app, A, somente_leitura=True) as tx,
+        pytest.raises(TypeError, match="resumo"),
+    ):
+        api.contexto_do_bot(tx, bot, m.loja1, candidatos)

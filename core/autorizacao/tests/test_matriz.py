@@ -188,3 +188,15 @@ def test_relacao_normaliza_tipos_e_recusa_titular_e_bot_em_conta() -> None:
         RelacaoDaAgencia(pessoa, Papel.GERENTE, "loja")  # type: ignore[arg-type]
     with pytest.raises(ValueError):
         RelacaoDaAgencia(pessoa, "agencia", loja)  # type: ignore[arg-type]
+
+
+def test_lista_de_acoes_do_banco_acompanha_a_matriz() -> None:
+    import re
+    from pathlib import Path
+
+    from core.autorizacao.dominio.matriz import Acao
+
+    raiz = Path(__file__).resolve().parents[3]
+    sql = (raiz / "migrations/core/202612242100_claude_autorizacao_acao.sql").read_text("utf-8")
+    lista = sql.split("CHECK (acao IN (")[1]
+    assert set(re.findall(r"'([a-z_]+)'", lista)) == {acao.value for acao in Acao}
