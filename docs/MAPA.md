@@ -37,8 +37,8 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   e redação de cartão por bandeira (C0.16, C0.17), rotas (C0.18), interpretador de eventos e
   reconciliação de envio por leitura.
 - Contratos da F1: catálogo, com fonte, publicação e consulta em portas separadas (C1.1, ADR-120).
-  Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Nenhuma
-  implementação ainda (C1.5, C1.6, C1.7, X1.1 e X1.2).
+  Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Só o pack tem
+  implementação (abaixo); faltam C1.5, C1.6, C1.7 e X1.1.
 - Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
@@ -68,6 +68,11 @@ nela até uma pessoa encerrar o atendimento.
 Postgres, com o Chatwoot simulado, e a quebra em cada etapa: aviso repetido ou perdido, processos em
 paralelo, queda, atraso, humano, cliente, tempo esgotado e duas contas. Todos os casos passam, sem
 falha conhecida.
+
+**Pack restaurante v0 (X1.2):** [`../packs/restaurante/`](../packs/restaurante/README.md) transforma a
+proposta em texto para o atendente, com preço e disponibilidade do catálogo e o texto aprovado pela
+loja; ambiguidade vira pergunta e o que falta vai a uma pessoa. Os evals em `evals/packs/restaurante/`
+usam proposta gravada. Nada o chama ainda (C1.7), e ele não cria pedido.
 
 **O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; o conector
 informar que a conversa foi resolvida (X0.9), sem o que ela não volta sozinha ao bot, e nenhum
@@ -128,7 +133,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `bootstrap/` | claude | 27 | — |
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 22 | `AGENTS.md` |
-| `packs/` | codex | 0 | `AGENTS.md` |
+| `packs/` | codex | 3 | `AGENTS.md` |
 | `learning/` | codex | 0 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
 
@@ -136,7 +141,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 
 <!-- gerado:inicio plugins -->
 - Conectores: `chatwoot`
-- Packs: nenhum ainda
+- Packs: `restaurante`
 <!-- gerado:fim plugins -->
 
 ## Contratos publicados
