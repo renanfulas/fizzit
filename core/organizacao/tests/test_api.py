@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 
 
 def test_fuso_invalido_falha_antes_do_banco() -> None:

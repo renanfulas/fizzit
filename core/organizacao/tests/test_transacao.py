@@ -14,13 +14,13 @@ def test_excecao_desfaz_a_transacao(engine_app: Engine) -> None:
     from core.base.api import transacao
 
     nome = f"desfeita-{uuid.uuid4()}"
-    with pytest.raises(RuntimeError), transacao(engine_app, "empresa-aaaa") as tx:
+    with pytest.raises(RuntimeError), transacao(engine_app, "conta-aaaaaaaaaaaaaaaag") as tx:
         tx.execute(
             text("INSERT INTO core.organizacao_empresa (tenant_id, id, nome) VALUES (:t,:i,:n)"),
-            {"t": "empresa-aaaa", "i": uuid.uuid4(), "n": nome},
+            {"t": "conta-aaaaaaaaaaaaaaaag", "i": uuid.uuid4(), "n": nome},
         )
         raise RuntimeError("falha no meio da etapa")
-    with transacao(engine_app, "empresa-aaaa") as tx:
+    with transacao(engine_app, "conta-aaaaaaaaaaaaaaaag") as tx:
         achou = tx.execute(
             text("SELECT count(*) FROM core.organizacao_empresa WHERE nome = :n"), {"n": nome}
         ).scalar_one()

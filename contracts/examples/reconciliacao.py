@@ -1,19 +1,23 @@
 """Exemplos da reconciliação de envio v1: consulta e resultados, com casos de borda.
 
-Conta fictícia ``empresa-aaaa``; canal, chaves, destinatário e ids externos são ids sintéticos.
-Nenhum telefone, nome nem texto de mensagem: a consulta não tem dado pessoal.
+Conta fictícia ``conta-aaaaaaaaaaaaaaaag``; canal, chaves, destinatário e ids externos são ids
+sintéticos. Nenhum telefone, nome nem texto de mensagem: a consulta não tem dado pessoal.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-CANAL: dict[str, Any] = {"tipo": "canal", "tenant_id": "empresa-aaaa", "id": "canal-0001"}
+CANAL: dict[str, Any] = {
+    "tipo": "canal",
+    "tenant_id": "conta-aaaaaaaaaaaaaaaag",
+    "id": "canal-0001",
+}
 
 # Caminho feliz: o envio da chave abaixo deu tempo esgotado (ResultadoDesconhecido). A outbox
 # segura a fila do destinatário e pede a leitura antes de qualquer reenvio (ADR-96, condição 1).
 CONSULTA: dict[str, Any] = {
-    "tenant_id": "empresa-aaaa",
+    "tenant_id": "conta-aaaaaaaaaaaaaaaag",
     "canal": CANAL,
     "chave_idempotencia": "efeito:0b6f3c1e-2d4a-4e8b-9c7d-1a2b3c4d5e6f",
     "destinatario": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
@@ -52,7 +56,7 @@ DUPLICATA_OU_MARCADOR_SOBRESCRITO: dict[str, Any] = INDETERMINADO
 
 # Borda: consulta recusada com ValidationError, sem repetir o valor recebido no erro.
 CONSULTAS_INVALIDAS: dict[str, dict[str, Any]] = {
-    "canal de outra conta": CONSULTA | {"canal": CANAL | {"tenant_id": "empresa-bbbb"}},
+    "canal de outra conta": CONSULTA | {"canal": CANAL | {"tenant_id": "conta-bbbbbbbbbbbbbbbbr"}},
     "destinatário com forma de telefone": CONSULTA | {"destinatario": "0000000000000"},
     "destinatário com espaço": CONSULTA | {"destinatario": "identidade 0001"},
     "classe desconhecida": CONSULTA | {"classe_do_efeito": "financeira"},
@@ -62,7 +66,7 @@ CONSULTAS_INVALIDAS: dict[str, dict[str, Any]] = {
     "conversa de outro canal": CONSULTA
     | {"conversa": CONVERSA | {"canal": CANAL | {"id": "canal-0002"}}},
     "conversa de outra conta": CONSULTA
-    | {"conversa": CONVERSA | {"canal": CANAL | {"tenant_id": "empresa-bbbb"}}},
+    | {"conversa": CONVERSA | {"canal": CANAL | {"tenant_id": "conta-bbbbbbbbbbbbbbbbr"}}},
     "conversa com forma de telefone": CONSULTA | {"conversa": CONVERSA | {"id": "+0000000000000"}},
     "conversa com espaço": CONSULTA | {"conversa": CONVERSA | {"id": "conversa 0001"}},
     "conversa sem canal": CONSULTA | {"conversa": {"id": "4217"}},

@@ -69,8 +69,10 @@ def test_excecao_solta_na_thread_principal(escrito: io.StringIO) -> None:
 
 
 def test_linhas_do_fizzit_saem_inteiras(escrito: io.StringIO) -> None:
-    saida.falha("varredura", "empresa-aaaa", "OperationalError")
+    saida.falha("varredura", "conta-aaaaaaaaaaaaaaaag", "OperationalError")
     saida.avisos({"aceito": 2})
 
-    assert "varredura da conta empresa-aaaa falhou: OperationalError" in escrito.getvalue()
+    assert (
+        "varredura da conta conta-aaaaaaaaaaaaaaaag falhou: OperationalError" in escrito.getvalue()
+    )
     assert "avisos desde a partida: {'aceito': 2}" in escrito.getvalue()

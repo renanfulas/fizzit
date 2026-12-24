@@ -91,7 +91,7 @@ def test_concluir_em_outra_conta_nao_registra(banco: Engine) -> None:
     with transacao(banco, A) as tx:
         reivindicacao = turnos.reivindicar(tx)
     assert reivindicacao is not None
-    with transacao(banco, "empresa-bbbb") as tx:
+    with transacao(banco, "conta-bbbbbbbbbbbbbbbbr") as tx:
         assert turnos.concluir(tx, reivindicacao) is None
     with transacao(banco, A) as tx:
         assert turnos.concluir(tx, reivindicacao) is not None
@@ -158,7 +158,7 @@ def test_envelope_ilegivel_sai_da_fila_so_depois_de_n_falhas_e_volta_pelo_operad
     assert len(alertas) == 2
 
     # O operador devolve à fila: outra conta não muda nada; na conta, volta com as falhas zeradas.
-    with transacao(banco, "empresa-bbbb") as tx:
+    with transacao(banco, "conta-bbbbbbbbbbbbbbbbr") as tx:
         assert entrada.devolver_a_fila(tx, [ilegivel]) == 0
     with transacao(banco, A) as tx:
         assert entrada.devolver_a_fila(tx, [ilegivel]) == 1
@@ -243,7 +243,7 @@ def test_turno_que_nunca_conclui_para_com_alerta_ate_rearmar(banco: Engine) -> N
         assert turnos.reivindicar(tx) is None
     assert len(alertas) == 2
     # O operador rearma: volta ao worker, e concluir zera as tentativas.
-    with transacao(banco, "empresa-bbbb") as tx:
+    with transacao(banco, "conta-bbbbbbbbbbbbbbbbr") as tx:
         assert rearmar(tx, conversa_id) is False
     with transacao(banco, A) as tx:
         assert rearmar(tx, conversa_id) is True
