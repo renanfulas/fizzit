@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 _BASE: dict[str, Any] = {
-    "tenant_id": "empresa-aaaa",
+    "tenant_id": "conta-aaaaaaaaaaaaaaaag",
     "conversa": "0c000000-0000-4000-8000-00000000000a",
     "grupo": "com_sugestao",
     "versoes": {

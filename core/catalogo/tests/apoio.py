@@ -28,7 +28,7 @@ from core.base.api import criar_engine, transacao
 from core.catalogo import api
 from core.organizacao import api as organizacao
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 TABELAS = ("catalogo_vigente", "catalogo_publicacao", "catalogo_item")
 
 

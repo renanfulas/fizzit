@@ -42,7 +42,7 @@ from core.kernel import api
 from core.kernel.api import DecisaoDoCopiloto
 from core.organizacao import api as organizacao
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 AGORA = datetime(2026, 12, 24, 12, tzinfo=UTC)
 FALA = "Quero a torta de MARCADOR-DA-FALA"
 SUGESTAO = "Temos a torta MARCADOR-DA-SUGESTAO"
