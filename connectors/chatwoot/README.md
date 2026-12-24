@@ -199,4 +199,4 @@ Cada empresa usa a própria instalação do Chatwoot até o isolamento entre con
   Até uma sandbox autorizada medir um limite ponta a ponta na versão implantada, nenhuma ausência de marcador prova `nao_efetivado`: mantenha `marcador_verificado` desligado e não faça retry cego.
 - Botões, listas, mídia, templates, entrega e leitura ficam declarados sem suporte até ensaio. O `failed` e o formato do `external_error` vêm do código público e também esperam a P0.2.
 
-Testes locais usam respostas sintéticas e não acessam rede. Credenciais reais e IDs de instalação ficam fora deste repositório.
+Testes locais usam respostas sintéticas e não acessam rede. Credenciais reais e IDs de instalação ficam fora deste repositório. Os ids de conta dos testes seguem o formato da ADR-105 (`conta-aaaaaaaaaaaaaaaag`).
