@@ -30,7 +30,13 @@ from sqlalchemy import Engine
 
 from core.base.api import transacao
 from core.efeitos import api
-from core.efeitos.api import Desfecho, EstadoDaOperacao, ExclusoesReaplicadas, TipoDeDesfecho
+from core.efeitos.api import (
+    Desfecho,
+    EstadoDaOperacao,
+    ExclusoesReaplicadas,
+    MotivoDoAlerta,
+    TipoDeDesfecho,
+)
 from core.efeitos.tests.apoio import (
     EM_VOO,
     ESPERA,
@@ -43,6 +49,7 @@ from core.efeitos.tests.apoio import (
     ciclos,
     concluir,
     contar,
+    entregar,
     gravar_estado,
     motivos,
     registrar,
@@ -519,3 +526,70 @@ def test_data_da_restauracao_precisa_ser_utc(banco: Engine, chaves: dict[str, An
         api.iniciar_restauracao(tx, agora=sem_fuso, limites=limites())
     com_fuso = datetime(2027, 1, 4, 12, 0, tzinfo=UTC)
     assert _iniciar(banco, A, com_fuso) == 0
+
+
+# -- marca do banco (#137, B2) -----------------------------------------------------------------
+
+
+def _volta(c: Any, banco: Engine, marcas: dict[str, int]) -> int:
+    """Uma volta do worker com a marca guardada fora, como o `bootstrap/` faz."""
+    with transacao(banco, A) as tx:
+        tentativas = c.despachante.admitir(tx, marca_externa=marcas.get(A, 0))
+    entregar(c.despachante, banco, A)
+    marcas[A] = max([marcas.get(A, 0), *(t.marca for t in tentativas)])
+    for item in tentativas:
+        concluir(c.despachante, banco, A, item, c.despachante.executar(item))
+    return len(tentativas)
+
+
+def test_banco_que_voltou_no_tempo_nao_envia_sem_ninguem_iniciar_a_restauracao(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    c = cena(chaves)
+    marcas: dict[str, int] = {}
+    registro = registrar(banco, chaves[A], A)
+    fotografar(engine_admin)
+    assert _volta(c, banco, marcas) == 1
+    assert marcas[A] == 1
+    restaurar(engine_admin)  # o passo da suspensão é pulado
+    assert _estado(banco, A, registro)[0] == EstadoDaOperacao.PENDENTE
+
+    for _ in range(3):
+        assert _volta(c, banco, marcas) == 0
+
+    assert c.provedor.executadas() == [registro.operacao_id]
+    assert _estado(banco, A, registro)[0] == EstadoDaOperacao.PENDENTE
+    assert MotivoDoAlerta.MARCA_DIVERGENTE in [a.motivo for a in c.alertas]
+
+    # O ritual: suspender, ler no provedor, liberar. A liberação alcança a marca de fora.
+    _iniciar(banco, A, c.relogio())
+    assert _volta(c, banco, marcas) == 1  # só a leitura
+    assert _estado(banco, A, registro)[0] == EstadoDaOperacao.ACEITA
+    recibo = _recibo(chaves, A)
+    with transacao(banco, A) as tx:
+        api.concluir_restauracao(tx, recibo)
+        assert api.alinhar_marca(tx, marcas[A]) == 1
+
+    novo = registrar(banco, chaves[A], A)
+    assert _volta(c, banco, marcas) == 1
+    assert c.provedor.executadas() == [registro.operacao_id, novo.operacao_id]
+    assert marcas[A] == 2
+
+
+def test_sem_registro_de_fora_so_envia_quem_nunca_enviou(
+    banco: Engine, chaves: dict[str, Any]
+) -> None:
+    c = cena(chaves)
+    registrar(banco, chaves[A], A)
+
+    def admitidas() -> int:
+        with transacao(banco, A) as tx:
+            feitas = c.despachante.admitir(tx, marca_externa=api.SEM_REGISTRO_DA_MARCA)
+        return len(feitas)
+
+    with transacao(banco, A) as tx:
+        assert api.alinhar_marca(tx, 5) == 5
+        assert api.alinhar_marca(tx, 3) == 5  # nunca diminui
+    assert admitidas() == 0
+    with transacao(banco, A, somente_leitura=True) as tx:
+        assert api.marca_do_banco(tx) == 5

@@ -24,6 +24,7 @@ from bootstrap.atendimento.alertas import AlertaExterno
 from bootstrap.atendimento.canais import CanalLigado
 from bootstrap.atendimento.ciclo import Atendimento, LimitesDoAtendimento
 from bootstrap.atendimento.configuracao import ContaNoAtendimento, ligar_canal
+from bootstrap.atendimento.marcas import MarcasEmMemoria
 from connectors.chatwoot import SegredosDoChatwoot
 from connectors.chatwoot.tests.simulado import ATENDENTE, CAIXA, ChatwootSimulado, Resposta
 from core.base.api import ChaveDaConta, chave_da_conta, criar_chave_da_conta
@@ -181,6 +182,7 @@ class Cenario:
         for conta in (CONTA_A, CONTA_B):
             criar_chave_da_conta(cofre, mestra, conta)
             self.chaves[conta] = chave_da_conta(cofre, mestra, conta)
+        self.marcas = MarcasEmMemoria()
         self.atendimento = self.novo_atendimento()
         # A varredura já rodava antes da primeira mensagem: o que veio antes dela é histórico.
         self.relogio.avancar(timedelta(minutes=-2))
@@ -195,6 +197,7 @@ class Cenario:
             chaves=self.chaves,
             coletor=self.alertas.append,
             relogio=self.relogio,
+            marcas=self.marcas,
             limites=LimitesDoAtendimento(**limites),
         )
 

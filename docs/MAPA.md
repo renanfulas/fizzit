@@ -116,7 +116,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `contracts/` | claude | 48 | `AGENTS.md` |
 | `core/` | claude | 158 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
-| `bootstrap/` | claude | 25 | — |
+| `bootstrap/` | claude | 27 | — |
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 22 | `AGENTS.md` |
 | `packs/` | codex | 0 | `AGENTS.md` |
@@ -180,12 +180,13 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612232200_claude_entrada_atendente.sql`
 - `migrations/core/202612240000_claude_efeitos_status_de_entrega.sql`
 - `migrations/core/202612240600_claude_efeitos_sem_vaga.sql`
+- `migrations/core/202612241200_claude_efeitos_marca.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 117 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-117.
+- Total: 118 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-118.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

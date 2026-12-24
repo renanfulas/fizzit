@@ -112,6 +112,9 @@ class MotivoDoAlerta(StrEnum):
     POOL_ESGOTADO = "pool_esgotado"
     # O provedor aceitou a mensagem e depois a recusou (ADR-116). Nada é reenviado.
     FALHA_NA_ENTREGA = "falha_na_entrega"
+    # O banco está atrás da marca guardada fora dele, ou a marca de fora sumiu: o banco pode ter
+    # voltado no tempo. Nenhum envio sai até a restauração ser feita (#137, B2). Da conta.
+    MARCA_DIVERGENTE = "marca_do_banco_divergente"
     # Venceu o prazo sem confirmação e a última leitura do status não disse nada: uma recusa pode
     # estar escondida.
     ENTREGA_SEM_LEITURA = "entrega_sem_leitura"
@@ -474,6 +477,13 @@ class Tentativa:
     carga: bytes = field(repr=False)
     # Contexto do trace gravado com a operação; o despachante o retoma (ADR-85).
     traceparent: str | None = field(default=None, repr=False)
+    # Só no envio: a marca do banco que o worker grava fora dele antes de chamar (#137, B2).
+    marca: int = field(default=0, repr=False)
+
+
+SEM_REGISTRO_DA_MARCA = -1
+"""`marca_externa` de quem não tem (ou não leu) o registro de fora: com envio já feito no banco,
+nada sai."""
 
 
 @dataclass(frozen=True)

@@ -81,7 +81,8 @@ não reordene: a ordem é o que impede um efeito repetido.
    sem sobrescrever a original até conferir. Os três bancos lógicos no **mesmo** ponto. O Chatwoot é
    restaurado **inteiro**: não há restore por conta (ADR-96, condição 3). Registre a hora em que o
    restore terminou e o último estado durável recuperado (insumo do RPO).
-3. **Chaves.** Confirme que o cofre está como estava no incidente: **não** restaure o cofre a um
+3. **Chaves e marcas.** O registro das marcas do banco (ADR-118) também **não** é restaurado.
+   Confirme que o cofre está como estava no incidente: **não** restaure o cofre a um
    ponto anterior. Apagar a chave de uma conta é o que torna ilegível o dado dela, inclusive nos
    backups (ADR-11); um cofre antigo ressuscitaria chave de conta já excluída, e o diário atual não
    consegue provar essa exclusão (ver pendências: a entrada de conta inteira é selada com a chave
@@ -152,8 +153,12 @@ não reordene: a ordem é o que impede um efeito repetido.
 10. **Liberar, conta a conta, por quem tem o papel.**
 
     ```python
-    restauracao.liberar(engine, conta, recibo=recibo)
+    restauracao.liberar(engine, conta, recibo=recibo, marcas=marcas)
     ```
+
+    `marcas` é o mesmo registro que o `servir` usa (`MarcasEmArquivo`, em `<cofre>.marcas/`): a
+    liberação leva a marca do banco até a de fora. Registro ilegível faz a liberação falhar; apague
+    o arquivo da conta e repita.
 
     Levanta, sem mudar nada, se a conta não está em restauração, se falta o recibo do diário desta
     conta ou se algum item ainda está desconhecido. Itens `escalada` não bloqueiam e voltam em
@@ -181,11 +186,11 @@ não reordene: a ordem é o que impede um efeito repetido.
 
 - **Medição**: RPO e RTO, ensaio de PITR e tempo de restauração do Postgres gerenciado; dependem da
   instância da ADR-101.
-- **Passo 6 pulado**: nada no código sabe que o banco foi restaurado, então o worker subiria e
-  enviaria. O mesmo vale para a conta que entra no diretório depois do passo 6 (bancos em pontos
-  diferentes, seguidos de `preparar`): o `servir` confere o diretório, não a suspensão. Falta o
-  marcador externo de geração do banco, conferido pelo despachante **conta por conta** contra a
-  suspensão (#137, B2).
+- **Passo 6 pulado**: o despachante percebe o banco que voltou no tempo pela marca guardada fora
+  dele (ADR-118), não envia e alerta `marca_do_banco_divergente`; falta então rodar o passo 6.
+  Não percebe quando nenhum envio foi admitido depois do ponto do restore: aí não há o que
+  duplicar, mas um item pendente pode sair com o contexto antigo. O registro da marca de produção
+  (fora do banco, como o cofre) ainda não existe: hoje é uma pasta local, só em desenvolvimento.
 - **Passo 7**: não existe como subir só o despachante; `servir` sobe a rota, os turnos e o envio
   juntos. A trava segura o envio, mas os turnos registram respostas novas em `pendente`, que saem
   na liberação.

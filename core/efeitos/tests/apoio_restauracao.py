@@ -31,6 +31,7 @@ TABELAS_DE_EFEITOS = (
     "core.efeitos_sequencia",
     "core.efeitos_uso",
     "core.efeitos_trava",
+    "core.efeitos_marca",
     "core.efeitos_alerta",
 )
 

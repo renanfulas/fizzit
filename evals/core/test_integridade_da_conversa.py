@@ -37,6 +37,7 @@ from sqlalchemy import Connection, Engine, text
 from bootstrap.atendimento import ciclo
 from bootstrap.atendimento.canais import CanalLigado
 from bootstrap.atendimento.ciclo import RESPOSTA_FIXA, Atendimento, LimitesDoAtendimento
+from bootstrap.atendimento.marcas import MarcasEmMemoria
 from bootstrap.tests.apoio import CONTA_A, CONTA_B, Cenario, Instalacao
 from connectors.chatwoot.tests.simulado import ATENDENTE, Resposta, com_status, sem_resposta
 from contracts.canal import ConversaNoCanal, Envio, Recibo
@@ -206,6 +207,7 @@ class Ensaio(Cenario):
     def reiniciar(self, *, sem: str | None = None) -> None:
         """Processo novo: do anterior só fica o que está no banco e no Chatwoot."""
         self.a.sem = sem
+        self.marcas = MarcasEmMemoria()
         self.atendimento = self.novo_atendimento(**self.limites)
 
     def trabalhador(self, engine: Engine) -> Atendimento:
@@ -216,6 +218,7 @@ class Ensaio(Cenario):
             chaves=self.chaves,
             coletor=self.alertas.append,
             relogio=self.relogio,
+            marcas=self.marcas,
             limites=LimitesDoAtendimento(**self.limites),
         )
 

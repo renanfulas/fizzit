@@ -25,6 +25,7 @@ import pytest
 from sqlalchemy import Connection, Engine, text
 
 from bootstrap import restauracao
+from bootstrap.atendimento.marcas import MarcasEmMemoria
 from core.base.api import conta_da_transacao, transacao
 from core.efeitos import api
 from core.efeitos.api import EntradaDeExclusao, EstadoDaOperacao, RestauracaoConcluida
@@ -164,7 +165,7 @@ def test_restaurar_antes_de_uma_exclusao_a_reaplica_antes_de_liberar(
     restauracao.iniciar(banco, _Contas(A), relogio=c.relogio, limites=limites())
     # Sem o recibo da reaplicação a conta não é liberada, e o dado apagado segue no banco.
     with pytest.raises(api.ExclusoesNaoReaplicadas):
-        restauracao.liberar(banco, A, recibo=None)  # type: ignore[arg-type]
+        restauracao.liberar(banco, A, recibo=None, marcas=MarcasEmMemoria())  # type: ignore[arg-type]
     assert _travada(banco, A) is True
     assert _contatos(engine_admin, A) == {apagado, mantido}
 
@@ -176,7 +177,7 @@ def test_restaurar_antes_de_uma_exclusao_a_reaplica_antes_de_liberar(
     assert _contatos(engine_admin, A) == {mantido}, "a exclusão foi reaplicada antes de liberar"
     assert (recibo.conta, recibo.ate, recibo.total) == (A, 1, 1)
 
-    concluida = restauracao.liberar(banco, A, recibo=recibo)
+    concluida = restauracao.liberar(banco, A, recibo=recibo, marcas=MarcasEmMemoria())
     assert concluida == RestauracaoConcluida(conta=A, escaladas=0, exclusoes_reaplicadas=1)
     assert _travada(banco, A) is False
     # O diário não tem dado em claro: nem o identificador nem o e-mail de um cliente.
@@ -230,7 +231,7 @@ def test_a_conta_nao_e_liberada_com_tipo_sem_aplicador_nem_com_diario_fora_do_ar
         aplicadores={"contato": contatos, "midia": AplicadorDeContatos()},
     )
     assert recibo.total == 2
-    assert restauracao.liberar(banco, A, recibo=recibo).conta == A
+    assert restauracao.liberar(banco, A, recibo=recibo, marcas=MarcasEmMemoria()).conta == A
     assert _travada(banco, A) is False
 
 
@@ -288,7 +289,7 @@ def test_ensaio_com_envio_exclusao_e_conta_vizinha(
         banco, A, chave=chaves[A], diario=diario, aplicadores={"contato": AplicadorDeContatos()}
     )
     assert _contatos(engine_admin, A) == {mantido}
-    concluida = restauracao.liberar(banco, A, recibo=recibo)
+    concluida = restauracao.liberar(banco, A, recibo=recibo, marcas=MarcasEmMemoria())
     assert (concluida.escaladas, concluida.exclusoes_reaplicadas) == (1, 1)
 
     # Liberada a conta, o que nasce depois sai, uma vez; o escalado e o já enviado não se repetem.
@@ -315,11 +316,11 @@ def test_liberar_exige_conta_em_restauracao_e_nada_a_reconciliar(
     )
 
     with pytest.raises(api.RestauracaoNaoIniciada):
-        restauracao.liberar(banco, A, recibo=recibo)
+        restauracao.liberar(banco, A, recibo=recibo, marcas=MarcasEmMemoria())
 
     restauracao.iniciar(banco, _Contas(A), relogio=c.relogio, limites=limites())
     with pytest.raises(api.ReconciliacaoPendente) as erro:
-        restauracao.liberar(banco, A, recibo=recibo)
+        restauracao.liberar(banco, A, recibo=recibo, marcas=MarcasEmMemoria())
     assert erro.value.pendentes == 1
     assert _travada(banco, A) is True
 
@@ -328,11 +329,11 @@ def test_liberar_exige_conta_em_restauracao_e_nada_a_reconciliar(
         banco, B, chave=chaves[B], diario=diario, aplicadores={}
     )
     with pytest.raises(api.ExclusoesNaoReaplicadas):
-        restauracao.liberar(banco, A, recibo=outro)
+        restauracao.liberar(banco, A, recibo=outro, marcas=MarcasEmMemoria())
 
     c.provedor.efeitos[f"fz-{item.operacao_id.hex}"].append("externo-0001")
     ciclo(c.despachante, banco, A)
-    assert restauracao.liberar(banco, A, recibo=recibo).escaladas == 0
+    assert restauracao.liberar(banco, A, recibo=recibo, marcas=MarcasEmMemoria()).escaladas == 0
 
 
 def test_iniciar_recusa_conta_com_incidente_e_repetir_depois_de_soltar_e_seguro(

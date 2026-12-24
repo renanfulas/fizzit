@@ -47,7 +47,7 @@ import threading
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturoTimeout
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 from uuid import UUID, uuid4
@@ -66,6 +66,7 @@ from core.base.api import (
 )
 from core.efeitos.dominio.modelos import (
     MOTIVO_CONVERSA_MUDOU,
+    SEM_REGISTRO_DA_MARCA,
     Alerta,
     AlertaGravado,
     ClasseDoEfeito,
@@ -98,7 +99,9 @@ from core.efeitos.infra import alertas as alertas_duraveis
 from core.efeitos.infra.repositorio import (
     TABELA,
     associado_da_carga,
+    avancar_marca,
     efeitos_travados,
+    marca_do_banco,
     precondicoes_da_linha,
 )
 from core.observabilidade.api import iniciar_span, retomar_contexto
@@ -244,6 +247,12 @@ class _Volta:
     chave: ChaveDaConta
     alertas: list[Alerta]
     chave_ok: bool = False
+
+
+def _banco_atrasado(no_banco: int, externa: int) -> bool:
+    if externa == SEM_REGISTRO_DA_MARCA:
+        return no_banco > 0
+    return no_banco < externa
 
 
 class Despachante:
@@ -426,8 +435,15 @@ class Despachante:
 
     # -- admissão -----------------------------------------------------------------------------
 
-    def admitir(self, tx: Connection) -> list[Tentativa]:
-        """Admite até `lote` tentativas da conta da transação; uma em voo por destinatário."""
+    def admitir(self, tx: Connection, *, marca_externa: int | None = None) -> list[Tentativa]:
+        """Admite até `lote` tentativas da conta da transação; uma em voo por destinatário.
+
+        `marca_externa` é a marca da conta guardada fora do banco (#137, B2), ou
+        `SEM_REGISTRO_DA_MARCA`. Banco atrás dela voltou no tempo: a volta só lê, como na trava, e
+        alerta `marca_do_banco_divergente`. Admitido um envio, a marca do banco avança e vai em
+        `Tentativa.marca`; quem chama grava esse valor fora **depois** do commit e **antes** de
+        executar. `None` desliga a conferência (testes do kernel).
+        """
         conta = conta_da_transacao(tx)
         agora = self._agora()
         try:
@@ -448,7 +464,10 @@ class Despachante:
         volta = _Volta(conta=conta, agora=agora, chave=chave, alertas=[])
         self._vencer_em_voo(tx, conta, agora, volta.alertas)
         self._escalar(tx, conta, agora, volta.alertas)
-        travada = efeitos_travados(tx)
+        atrasado = marca_externa is not None and _banco_atrasado(marca_do_banco(tx), marca_externa)
+        if atrasado:
+            volta.alertas.append(self._alerta_da_conta(MotivoDoAlerta.MARCA_DIVERGENTE, conta))
+        travada = atrasado or efeitos_travados(tx)
         tentativas: list[Tentativa] = []
         candidatas = self._cabecas(tx, agora, travada)
         try:
@@ -469,6 +488,12 @@ class Despachante:
             volta.alertas.append(self._alerta_da_conta(MotivoDoAlerta.CHAVE_INDISPONIVEL, conta))
             self._gravar_alertas(tx, volta.alertas, agora)
             return []
+        if marca_externa is not None and any(t.modo is ModoDaTentativa.ENVIAR for t in tentativas):
+            marca = avancar_marca(tx)
+            tentativas = [
+                replace(t, marca=marca) if t.modo is ModoDaTentativa.ENVIAR else t
+                for t in tentativas
+            ]
         self._gravar_alertas(tx, volta.alertas, agora)
         return tentativas
 
