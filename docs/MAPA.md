@@ -91,6 +91,9 @@ equipe Claude cobrindo a Codex. Há planos, prompts e cartões (`python scripts/
 para [F1](equipes/plano-f1-corda.md), [F2](equipes/plano-f2-corda.md) e
 [F3](equipes/plano-f3-corda.md). Construir não é ligar: cliente, modelo, cobrança e despacho reais
 continuam dependendo dos gates, e nenhuma dessas tarefas está registrada como concluída.
+Há dois levantamentos só de documentação pública, sem cadastro nem ensaio:
+[entrega com Uber Direct e iFood](spikes/entrega.md) (X3.1) e [geocoding](spikes/geocoding.md)
+(X2.2). O provedor de entrega e a forma de definir a zona são perguntas em aberto para quem orienta.
 
 **Onde está o resto:**
 
