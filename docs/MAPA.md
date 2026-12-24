@@ -40,13 +40,19 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   O core publica, volta e consulta por versão, em [`core/catalogo`](../core/catalogo/README.md)
   (C1.5); falta o adaptador no `bootstrap/` que abre a transação e liga a planilha.
   Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Há
-  implementação no pack (abaixo); faltam as do core (C1.6 e C1.7).
+  implementação no pack (abaixo); falta o agente do core (C1.7).
 - Conector de planilha ([`connectors/google_sheets/`](../connectors/google_sheets/README.md), X1.1): lê o
   catálogo de uma loja e entrega a carga inteira ou a recusa inteira. Testado só com respostas
   sintéticas; não está ligado no `bootstrap/` nem leu planilha de verdade.
 - Fatos de medição do copiloto, sem dado pessoal (C1.4, ADR-76), e nota privada ao atendente, em
   porta separada do canal (C1.3, ADR-125). A nota já está no conector do Chatwoot, sem ligar
-  (X1.3); a medição ainda não tem implementação (X1.4).
+  (X1.3).
+- Medição do copiloto (X1.4): registro dos fatos no schema `learning` e métricas com denominador em
+  [`../learning/medicao/`](../learning/medicao/README.md), sem ligar.
+- Configuração do copiloto versionada, que só vale publicada depois de evals e simulação aprovadas,
+  em [`core/configuracao`](../core/configuracao/README.md), e registro de decisão cifrado e com
+  retenção, em [`core/kernel`](../core/kernel/README.md) (C1.6). Faltam quem rode as verificações e
+  o agendador que apaga os registros vencidos.
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
   pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). Nenhuma implementação ainda
   (C2.3 em diante).
@@ -63,8 +69,9 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   (ADR-114), e o aviso ao cliente que manda cartão (#116).
 - Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato (X0.3 a X0.3d, PRs #128
   e #168), levantamento de canais (X0.5) e transporte Chatwoot (X0.4, #146), com aviso
-  autenticado, leitura de conversas e conferência antes do envio (X0.7). O cassete HTTP que
-  acompanhava o kit saiu pela ADR-112 (X0.8): teste de conector usa resposta sintética.
+  autenticado, leitura de conversas e conferência antes do envio (X0.7); casos de catálogo e nota da
+  F1 no kit (X1.5). O cassete HTTP que acompanhava o kit saiu pela ADR-112 (X0.8): teste de
+  conector usa resposta sintética.
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **Conversa ligada (C0.9):** `bootstrap/atendimento` liga o Chatwoot à entrada por leitura e à
@@ -144,13 +151,13 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 89 | `AGENTS.md` |
-| `core/` | claude | 164 | `AGENTS.md` |
+| `core/` | claude | 172 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 27 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 31 | `AGENTS.md` |
+| `connectors/` | codex | 33 | `AGENTS.md` |
 | `packs/` | codex | 3 | `AGENTS.md` |
-| `learning/` | codex | 0 | `AGENTS.md` |
+| `learning/` | codex | 5 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
 
 ## Conectores e packs
@@ -225,13 +232,16 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612240600_claude_efeitos_sem_vaga.sql`
 - `migrations/core/202612241200_claude_efeitos_marca.sql`
 - `migrations/core/202612241500_claude_catalogo.sql`
+- `migrations/core/202612241600_claude_configuracao.sql`
+- `migrations/core/202612241610_claude_kernel_decisao.sql`
 - `migrations/core/202612242200_claude_autorizacao_acao.sql`
+- `migrations/learning/202612241400_codex_learning_medicao.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 125 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-125.
+- Total: 126 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-126.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 
