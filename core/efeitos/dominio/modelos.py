@@ -485,6 +485,10 @@ SEM_REGISTRO_DA_MARCA = -1
 """`marca_externa` de quem não tem (ou não leu) o registro de fora: com envio já feito no banco,
 nada sai."""
 
+REGISTRO_DA_MARCA_ILEGIVEL = -2
+"""`marca_externa` de quem não conseguiu ler nem criar o registro: nada sai, qualquer que seja o
+banco. Quem chama alerta; o kernel não sabe se o banco voltou."""
+
 
 @dataclass(frozen=True)
 class LeituraDeStatus:

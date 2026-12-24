@@ -202,12 +202,12 @@ class Ensaio(Cenario):
         super().__post_init__()  # as chaves das contas e o ponto de partida da varredura
         self.a: Caixa = Caixa(CONTA_A, "aaaa", 3001)
         self.b: Caixa = Caixa(CONTA_B, "bbbb", 3002)
+        self.marcas = MarcasEmMemoria()  # fora do banco: sobrevive à queda do processo
         self.reiniciar()
 
     def reiniciar(self, *, sem: str | None = None) -> None:
-        """Processo novo: do anterior só fica o que está no banco e no Chatwoot."""
+        """Processo novo: do anterior só fica o banco, as marcas de fora dele e o Chatwoot."""
         self.a.sem = sem
-        self.marcas = MarcasEmMemoria()
         self.atendimento = self.novo_atendimento(**self.limites)
 
     def trabalhador(self, engine: Engine) -> Atendimento:

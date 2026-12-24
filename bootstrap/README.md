@@ -103,7 +103,7 @@ sobe.
 | Conversa de outro contato ou de outra caixa | `efeitos/conversa_de_outro_contato` |
 | Envio que passou 10 min sem vaga no pool de chamadas | `efeitos/sem_vaga_esgotada` |
 | Banco atrás da marca guardada fora dele: nada é enviado (ADR-118) | `efeitos/marca_do_banco_divergente` |
-| Registro da marca que não grava: nada é enviado | `atendimento/marca_nao_gravada` |
+| Registro da marca que não se lê ou não se grava: nada é enviado | `atendimento/marca_indisponivel` |
 | Mensagem aceita pelo Chatwoot e recusada depois | `efeitos/falha_na_entrega` |
 | Status que não se consegue ler até o prazo, inclusive com a releitura parada | `efeitos/entrega_sem_leitura` |
 | Vigia ou entrega de alertas sem completar por 2 min seguidos (em geral, banco fora) | `atendimento/etapas_falhando`, direto ao destino, sem passar pelo banco |

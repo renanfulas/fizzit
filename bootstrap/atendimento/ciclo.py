@@ -18,6 +18,7 @@ conexão entre chamadas; contas diferentes podem rodar em threads diferentes.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import threading
@@ -357,7 +358,8 @@ class Atendimento:
         return len(tentativas)
 
     def _marca_externa(self, conta: str) -> int:
-        """A marca guardada fora do banco (#137, B2). Sem leitura, nada sai de quem já enviou."""
+        """A marca guardada fora do banco (#137, B2). Registro que não se lê ou não se cria não é
+        registro ausente: nada sai, mesmo de um banco sem envio nenhum."""
         try:
             marca = self._marcas.ler(conta)
             if marca is not None:
@@ -369,8 +371,9 @@ class Atendimento:
             # O registro nasce antes do primeiro envio: queda no meio não deixa a conta sem ele.
             self._marcas.avancar(conta, 0)
             return 0
-        except Exception:  # noqa: BLE001 - registro ilegível vale como ausente
-            return efeitos.SEM_REGISTRO_DA_MARCA
+        except Exception:  # noqa: BLE001 - sem registro legível, o envio não sai
+            self._alertar_marca(conta)
+            return efeitos.REGISTRO_DA_MARCA_ILEGIVEL
 
     def _guardar_marca(self, conta: str, tentativas: Sequence[efeitos.Tentativa]) -> bool:
         """Grava a marca fora do banco depois da admissão e antes de qualquer envio."""
@@ -378,14 +381,29 @@ class Atendimento:
         if marca == 0:
             return True
         try:
-            self._marcas.avancar(conta, marca)
+            registrada = self._marcas.ler(conta)
+            # A marca admitida é sempre nova. Já registrada: o banco está atrás, ou outro
+            # processo usou o número; nos dois casos nada sai nesta volta.
+            usada = registrada is not None and registrada >= marca
+            if not usada:
+                self._marcas.avancar(conta, marca)
         except Exception:  # noqa: BLE001 - sem a marca gravada, o envio não sai
-            with transacao(self._engine, conta) as tx:
-                efeitos.registrar_alerta(
-                    tx, modulo=MODULO, motivo=MotivoDoAtendimento.MARCA_NAO_GRAVADA.value
-                )
-            return False
-        return True
+            usada = True
+        if usada:
+            self._alertar_marca(conta)
+        return not usada
+
+    def _alertar_marca(self, conta: str) -> None:
+        # Se o alerta também não grava, as tentativas ainda precisam ser concluídas; a etapa
+        # falha e o alerta direto do processo cobre o banco fora.
+        with contextlib.suppress(Exception), transacao(self._engine, conta) as tx:
+            efeitos.registrar_alerta(
+                tx,
+                modulo=MODULO,
+                motivo=MotivoDoAtendimento.MARCA_INDISPONIVEL.value,
+                agora=self._relogio(),
+                silencio=self._limites.despacho.silencio_da_conta,
+            )
 
     @property
     def lote_da_releitura(self) -> int:

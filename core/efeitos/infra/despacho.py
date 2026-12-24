@@ -66,6 +66,7 @@ from core.base.api import (
 )
 from core.efeitos.dominio.modelos import (
     MOTIVO_CONVERSA_MUDOU,
+    REGISTRO_DA_MARCA_ILEGIVEL,
     SEM_REGISTRO_DA_MARCA,
     Alerta,
     AlertaGravado,
@@ -250,6 +251,8 @@ class _Volta:
 
 
 def _banco_atrasado(no_banco: int, externa: int) -> bool:
+    if externa == REGISTRO_DA_MARCA_ILEGIVEL:
+        return True
     if externa == SEM_REGISTRO_DA_MARCA:
         return no_banco > 0
     return no_banco < externa
@@ -465,7 +468,7 @@ class Despachante:
         self._vencer_em_voo(tx, conta, agora, volta.alertas)
         self._escalar(tx, conta, agora, volta.alertas)
         atrasado = marca_externa is not None and _banco_atrasado(marca_do_banco(tx), marca_externa)
-        if atrasado:
+        if atrasado and marca_externa != REGISTRO_DA_MARCA_ILEGIVEL:
             volta.alertas.append(self._alerta_da_conta(MotivoDoAlerta.MARCA_DIVERGENTE, conta))
         travada = atrasado or efeitos_travados(tx)
         tentativas: list[Tentativa] = []
