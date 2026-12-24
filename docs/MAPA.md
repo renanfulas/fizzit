@@ -37,8 +37,10 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   e redação de cartão por bandeira (C0.16, C0.17), rotas (C0.18), interpretador de eventos e
   reconciliação de envio por leitura.
 - Contratos da F1: catálogo, com fonte, publicação e consulta em portas separadas (C1.1, ADR-120).
+  O core publica, volta e consulta por versão, em [`core/catalogo`](../core/catalogo/README.md)
+  (C1.5); falta o adaptador no `bootstrap/` que abre a transação e liga a planilha.
   Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Há
-  implementação no pack (abaixo); faltam as do core (C1.5, C1.6 e C1.7).
+  implementação no pack (abaixo); faltam as do core (C1.6 e C1.7).
 - Conector de planilha ([`connectors/google_sheets/`](../connectors/google_sheets/README.md), X1.1): lê o
   catálogo de uma loja e entrega a carga inteira ou a recusa inteira. Testado só com respostas
   sintéticas; não está ligado no `bootstrap/` nem leu planilha de verdade.
@@ -85,7 +87,7 @@ proposta em texto para o atendente, com preço e disponibilidade do catálogo e 
 loja; ambiguidade vira pergunta e o que falta vai a uma pessoa. Os evals em `evals/packs/restaurante/`
 usam proposta gravada. Nada o chama ainda (C1.7), e ele não cria pedido.
 
-**O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; e nenhum
+**O que ainda não existe:** modelo, catálogo ligado a uma fonte e pedido; cofre de chaves de produção; e nenhum
 cliente real é ligado. A recusa do WhatsApp depois do recibo já vira alerta: o core relê o status de
 cada resposta enviada (ADR-116, #204), com os dois limites que o ensaio com WhatsApp (P0.2) revê. As ondas 1 e 2
 estão fechadas (R3 concluída em 2026-12-15, depois da correção do scanner no #74 e da revalidação
@@ -141,7 +143,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 89 | `AGENTS.md` |
-| `core/` | claude | 158 | `AGENTS.md` |
+| `core/` | claude | 164 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 27 | — |
 | `cli/` | claude | 1 | — |
@@ -221,6 +223,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612240000_claude_efeitos_status_de_entrega.sql`
 - `migrations/core/202612240600_claude_efeitos_sem_vaga.sql`
 - `migrations/core/202612241200_claude_efeitos_marca.sql`
+- `migrations/core/202612241500_claude_catalogo.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões
