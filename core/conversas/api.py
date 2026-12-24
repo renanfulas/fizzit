@@ -13,6 +13,10 @@ Outros módulos do core importam só daqui, e só se estiverem numa camada acima
   `core.efeitos.api.RefazResposta` do despachante.
 - Atendente humano (C0.24; ADR-115): `ControlePeloCanal` é a porta `ControleDaConversa` da leitura:
   quem escreve no canal assume a conversa, e quem encerra o atendimento a devolve ao bot.
+- Copiloto (C1.7; ADR-88, ADR-89): `Copiloto.preparar(tx, ...)` é a etapa 1 do turno com modelo e
+  `Copiloto.aplicar(tx, preparo, resultado)`, a etapa 3, que revalida tudo antes de gravar. Entre as
+  duas, sem transação, roda `core.agente.api.Agente`. `bot_autorizado(tx, bot_id, escopo)` diz se o
+  bot ainda pode ler as conversas e o catálogo da loja.
 - Cartão no chat (ADR-103): `aviso_de_cartao(reivindicacao.envelopes)` devolve o texto fixo de
   segurança, ou `None` se o cliente não mandou cartão.
 """
@@ -20,6 +24,16 @@ Outros módulos do core importam só daqui, e só se estiverem numa camada acima
 from __future__ import annotations
 
 from core.conversas.dominio.aviso_de_cartao import AVISO_DE_CARTAO, aviso_de_cartao
+from core.conversas.dominio.copiloto import (
+    AlvoDoCopiloto,
+    Aplicada,
+    MotivoDaParada,
+    MotivoDaRecusa,
+    MotivoDoAlertaDoCopiloto,
+    Parada,
+    Preparo,
+    Recusada,
+)
 from core.conversas.dominio.turno import (
     MODULO_DO_ALERTA,
     AlertaDoTurno,
@@ -30,19 +44,30 @@ from core.conversas.dominio.turno import (
     origem_da_resposta,
 )
 from core.conversas.servicos.atendente import ControlePeloCanal
+from core.conversas.servicos.copiloto import Copiloto, bot_autorizado
 from core.conversas.servicos.turnos import Turnos, listar_turnos, rearmar
 
 __all__ = [
     "AVISO_DE_CARTAO",
     "MODULO_DO_ALERTA",
     "AlertaDoTurno",
+    "AlvoDoCopiloto",
+    "Aplicada",
     "ControlePeloCanal",
+    "Copiloto",
     "LimitesDoTurno",
+    "MotivoDaParada",
+    "MotivoDaRecusa",
+    "MotivoDoAlertaDoCopiloto",
     "MotivoDoAlertaDoTurno",
+    "Parada",
+    "Preparo",
+    "Recusada",
     "Reivindicacao",
     "TurnoRegistrado",
     "Turnos",
     "aviso_de_cartao",
+    "bot_autorizado",
     "listar_turnos",
     "origem_da_resposta",
     "rearmar",

@@ -37,6 +37,15 @@ envio por conta, que envia em série, longe do teto `VAGAS_POR_CONTA` (valor ain
 ADR-70); a releitura do status usa as mesmas vagas, uma chamada por vez. A proteção vale dentro de um processo: o tempo-limite de rede do provedor precisa ser menor
 que o `em_voo` da outbox.
 
+### Copiloto (C1.7), ainda não ligado
+
+`atendimento/copiloto.py` roda um turno com modelo em três etapas: uma transação curta prepara, o
+modelo, as tools e o pack rodam sem transação, e outra transação curta revalida e grava. Cada
+consulta do agente é uma transação só de leitura, com prazo e com o crachá do bot conferido nela.
+`TurnosDoCopiloto.atender(conta)` devolve a sugestão e não a publica. `servir.py` não o chama: a nota
+privada, o grupo sem sugestão e a troca da resposta fixa são da C1.9. A espera pelo modelo
+(`espera_maxima`, 40 s) precisa caber no prazo da reivindicação (60 s).
+
 ### Atendente humano (C0.24; ADR-115)
 
 - **Assume ao escrever.** A primeira mensagem dele na conversa, pelo Chatwoot ou pelo celular, cala o
