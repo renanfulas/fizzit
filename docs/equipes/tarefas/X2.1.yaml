@@ -1,0 +1,40 @@
+id: X2.1
+titulo: Conector Mercado Pago
+onda: 2
+equipe: codex
+agente: dev_conectores
+modelo: forte
+risco: alto
+depende_de:
+- C2.2
+prompt: F2 · Dev conectores
+anexos:
+- '### F2 · Regras comuns dos executores'
+pode_editar:
+- connectors/mercadopago/
+- docs/spikes/
+- pyproject.toml
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-25
+- ADR-45
+- ADR-50
+- ADR-63
+aceite:
+- Casos de contrato passam sem rede
+- Credencial não sai em log, repr nem mensagem de erro
+- Timeout depois do envio devolve desconhecido, sem segunda cobrança
+comandos:
+- python -m pytest connectors/mercadopago -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- A documentação pública não confirmar um comportamento que o contrato exige
+guia:
+- Chamar um provedor com efeito
+- Receber webhook de um provedor
+requer_decisoes_de:
+- C1.2
+- C2.1
+- C2.2

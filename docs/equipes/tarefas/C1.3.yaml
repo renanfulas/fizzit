@@ -1,0 +1,35 @@
+id: C1.3
+titulo: Contrato da nota privada do copiloto
+onda: 1
+equipe: claude
+agente: arquiteto-contratos
+modelo: forte
+risco: alto
+depende_de:
+- C1.0
+prompt: F1 · Arquiteto de contratos
+anexos:
+- '### F1 · Regras comuns dos executores'
+pode_editar:
+- contracts/
+- docs/decisoes.md
+- docs/arquitetura/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-54
+- ADR-58
+- ADR-96
+aceite:
+- A nota nunca vira mensagem pública, em nenhuma falha
+- Timeout devolve desconhecido e reconcilia antes de repetir
+comandos:
+- python -m pytest contracts -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- A decisão sobre a nota sob controle humano não estiver registrada
+guia:
+- Tratar handoff ou espera por humano
+produz_decisoes: true
+decisoes_produzidas: []

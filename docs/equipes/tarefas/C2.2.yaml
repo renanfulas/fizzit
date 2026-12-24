@@ -1,0 +1,41 @@
+id: C2.2
+titulo: Contrato de pagamento
+onda: 1
+equipe: claude
+agente: arquiteto-contratos
+modelo: forte
+risco: alto
+depende_de:
+- C2.1
+prompt: F2 · Arquiteto de contratos
+anexos:
+- '### F2 · Regras comuns dos executores'
+pode_editar:
+- contracts/
+- docs/decisoes.md
+- docs/arquitetura/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-25
+- ADR-45
+- ADR-50
+- ADR-63
+- ADR-68
+aceite:
+- Timeout é desconhecido e se consulta com a mesma chave
+- Estado só avança e aviso só indica o recurso a consultar
+comandos:
+- python -m pytest contracts -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- O contrato precisar de campo específico de um provedor
+guia:
+- Mexer em cobrança ou estorno
+- Chamar um provedor com efeito
+produz_decisoes: true
+decisoes_produzidas: []
+requer_decisoes_de:
+- C1.2
+- C2.1

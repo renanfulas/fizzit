@@ -1,0 +1,34 @@
+id: X1.3
+titulo: Nota privada no Chatwoot
+onda: 2
+equipe: codex
+agente: dev_conectores
+modelo: forte
+risco: alto
+depende_de:
+- C1.3
+- X0.4
+prompt: F1 · Dev conectores
+anexos:
+- '### F1 · Regras comuns dos executores'
+pode_editar:
+- connectors/chatwoot/
+- docs/spikes/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-58
+- ADR-96
+aceite:
+- A nota sai sempre privada e nunca como mensagem pública
+- Timeout devolve desconhecido e a consulta acha a nota antes de repetir
+comandos:
+- python -m pytest connectors/chatwoot -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- A privacidade da nota não puder ser conferida no contrato do provedor
+guia:
+- Tratar handoff ou espera por humano
+requer_decisoes_de:
+- C1.3

@@ -310,6 +310,14 @@ gerador e publica os cartões depois do gate F0. A situação vigente continua n
 e no estado canônico, com evidências por equipe. A implementação Claude mantém seus próprios
 cartões e revisões; o plano mostra os pontos de consumo necessários à equipe Codex.
 
+### Planos executáveis da F1 à F3 · 2026-12-24
+
+Pela ADR-119, F1, F2 e F3 podem ser construídas antes dos gates, sem ligar efeito real. As tarefas,
+dependências, aceites e prompts estão em [`plano-f1-corda.md`](plano-f1-corda.md),
+[`plano-f2-corda.md`](plano-f2-corda.md) e [`plano-f3-corda.md`](plano-f3-corda.md), com um cartão
+por tarefa em `tarefas/`. Enquanto a equipe Codex está de férias, a equipe Claude faz as tarefas
+dela, na pasta e no prefixo de branch da dona.
+
 ### Fases seguintes
 
 O integrador detalha cada fase no mesmo formato (tarefas numeradas, subagente, aceite e prompts

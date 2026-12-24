@@ -1,0 +1,45 @@
+id: C2.4
+titulo: Rascunho, confirmação, aceite, preparo e cancelamento
+onda: 3
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+depende_de:
+- C2.1
+- C2.3
+prompt: F2 · Dev core
+anexos:
+- '### F2 · Regras comuns dos executores'
+pode_editar:
+- core/
+- migrations/core/
+- docs/decisoes.md
+- docs/arquitetura/
+- docs/MAPA.md
+- docs/equipes/
+- evals/core/
+adrs:
+- ADR-54
+- ADR-67
+- ADR-69
+- ADR-90
+aceite:
+- Revisão velha não confirma; só o aceite da revisão vigente libera cobrança
+- 'Preparo e cancelamento concorrem na mesma versão: um vence'
+- Prazo de aceite vencido encerra sem cobrar, com alerta
+comandos:
+- python -m pytest core/kernel tests -q
+- python -m pytest -m banco -rs
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- Uma transição precisar de mais de uma transação
+guia:
+- Mudar uma regra de venda
+- Criar tabela
+modulos:
+- kernel
+requer_decisoes_de:
+- C1.2
+- C2.1
