@@ -216,7 +216,8 @@ Durante o turno, o agente consulta tools só de leitura; conta, loja e crachá v
 todo ID que o modelo devolve é conferido contra esse escopo (ADR-86).
 As consultas usam portas segregadas e transações curtas somente leitura. O modelo não recebe uma
 sessão de banco; mudança de versão enquanto ele responde é revalidada na T2, sem aplicar proposta
-antiga silenciosamente (ADR-88, ADR-89).
+antiga silenciosamente (ADR-88, ADR-89). O agente e essas etapas existem e ainda não estão ligados
+(C1.7; [`core/agente/README.md`](../../core/agente/README.md)).
 O dispatcher ordena a submissão por destinatário, mas aceite pelo provedor não prova ordem de
 entrega ou de visualização. Um envio com resultado desconhecido pode chegar depois do próximo,
 inclusive após o prazo de reconciliação (ADR-79, ADR-90). A interface mostra o estado atual.
@@ -284,6 +285,7 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Queda entre gravar e chamar o provedor | A outbox retoma a operação com a mesma chave | ADR-50 |
 | Timeout depois de chamar o provedor | Resultado desconhecido; consulta antes de repetir; alerta se não der | ADR-50 |
 | Canal recusa depois do recibo (Chatwoot `failed`) | O core relê o status de cada envio; falha ou leitura que não fecha no prazo alerta, sem reenvio. | ADR-116 |
+| Carga de catálogo com linha inválida ou versão esperada antiga | Nada é publicado; a versão anterior segue valendo inteira | ADR-64, ADR-120 |
 | Modelo fora, lento ou sem orçamento | Modo sem LLM por botões e listas | ADR-04 |
 | Rota vencida ou conta desconhecida | Quarentena cifrada com limites e alerta | ADR-57, ADR-59, ADR-71 |
 | Mídia indisponível ou expirada | ACK não espera; turno recebe alternativa ou handoff | ADR-55 |
@@ -381,7 +383,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | Integrar um canal novo | `connectors/<canal>/`, pelo `ChannelTransport` | ADR-07, `connectors/AGENTS.md` |
 | Atender um segmento novo | `packs/<nome>/`, declarando capacidades | ADR-03, ADR-17, ADR-121, `packs/AGENTS.md` |
 | Mudar uma regra de venda | `core/kernel/` (`dominio/`), com teste e caso de eval | ADR-54, ADR-67, ADR-69, ADR-122 |
-| Chamar um provedor com efeito | Operação em `core/efeitos/` e chamada no conector; um só `Despachante` por processo | ADR-50, ADR-68, ADR-123 |
+| Chamar um provedor com efeito | Operação em `core/efeitos/` e chamada no conector; um só `Despachante` por processo | ADR-50, ADR-68, ADR-123; entrega: ADR-124 |
 | Mexer em estoque, agenda ou reserva | `core/recursos/` | ADR-20, ADR-51 |
 | Mexer em cobrança ou estorno | `core/pagamentos/` | ADR-25, ADR-51, ADR-63, ADR-123 |
 | Mandar mensagem à equipe da loja | `core/envio/`, por template e com dado mínimo; comando tem referência assinada e autorização atual, e aviso não libera preparo sozinho | ADR-62, ADR-72, ADR-73, ADR-74, ADR-90, ADR-91, ADR-92 |

@@ -236,6 +236,7 @@ class ChatwootClient:
         path: str,
         payload: dict[str, object] | None = None,
         prazo: float | None = None,
+        formato: type[dict[str, Any]] | type[list[Any]] = dict,
     ) -> Any:
         """``prazo`` é o que resta do limite de quem chama; vale o menor entre ele e ``timeout``."""
         limite = self._timeout if prazo is None else min(self._timeout, prazo)
@@ -278,7 +279,7 @@ class ChatwootClient:
         parsed_body: Any = None
         with suppress(ValueError, RecursionError):  # JSON quebrado ou fundo demais, UTF-8 inválido
             parsed_body = json.loads(raw, parse_int=_inteiro) if raw else {}
-        if not isinstance(parsed_body, dict):
+        if not isinstance(parsed_body, formato):
             raise ErroChatwoot(status)
         return parsed_body
 
@@ -289,6 +290,26 @@ class ChatwootClient:
             "GET", f"/api/v1/accounts/{self._account}/inboxes/{caixa}", prazo=prazo
         )
         return data if isinstance(data, dict) else {}
+
+    def obter_perfil(self, *, prazo: float | None = None) -> dict[str, Any]:
+        """O usuário do token, que é o do próprio Fizzit (ADR-110). A resposta traz o token: não a
+        guarde nem a repita."""
+        data = self._request("GET", "/api/v1/profile", prazo=prazo)
+        return data if isinstance(data, dict) else {}
+
+    def listar_pessoas(self, *, prazo: float | None = None) -> list[Any]:
+        """As pessoas da conta: agentes e administradores."""
+        data = self._request(
+            "GET", f"/api/v1/accounts/{self._account}/agents", prazo=prazo, formato=list
+        )
+        return data if isinstance(data, list) else []
+
+    def listar_robos(self, *, prazo: float | None = None) -> list[Any]:
+        """Os robôs de atendimento (``AgentBot``) que a conta usa."""
+        data = self._request(
+            "GET", f"/api/v1/accounts/{self._account}/agent_bots", prazo=prazo, formato=list
+        )
+        return data if isinstance(data, list) else []
 
     def listar_conversas(
         self, inbox_id: str, *, ordem: str, pagina: int, prazo: float | None = None
@@ -344,6 +365,35 @@ class ChatwootClient:
         data = self._request(
             "GET",
             f"/api/v1/accounts/{self._account}/conversations/{cid}/messages{query}",
+            prazo=prazo,
+        )
+        return data if isinstance(data, dict) else {}
+
+    def criar_nota(
+        self,
+        conversation_id: str,
+        content: str,
+        atributos: dict[str, str],
+        *,
+        prazo: float | None = None,
+    ) -> dict[str, Any]:
+        """Cria uma nota interna, que o Chatwoot não entrega ao canal. Sempre ``private``.
+
+        Quem chama confere o ``private`` da resposta. O texto leva a mesma proteção de
+        ``criar_mensagem``, e ``mention://`` é partido: numa nota, ele notifica o atendente citado
+        e o põe na conversa, e o texto pode repetir o que o cliente escreveu.
+        """
+        cid = urllib.parse.quote(conversation_id, safe="")
+        texto = _sem_template(_sem_marcacao(content)).replace("mention://", "mention:\u2060//")
+        data = self._request(
+            "POST",
+            f"/api/v1/accounts/{self._account}/conversations/{cid}/messages",
+            {
+                "content": texto,
+                "message_type": "outgoing",
+                "private": True,
+                "content_attributes": atributos,
+            },
             prazo=prazo,
         )
         return data if isinstance(data, dict) else {}
