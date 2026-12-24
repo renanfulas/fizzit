@@ -39,7 +39,7 @@ from contracts.leitura import (
     PaginaDeConversas,
 )
 
-CANAL = CanalRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id="canal-0001")
+CANAL = CanalRef(tenant_id="empresa-aaaa", id="canal-0001")
 MARCADOR = "fz-" + "a" * 43
 CLIENTE, HUMANO = AutorDaMensagem.CLIENTE, AutorDaMensagem.HUMANO
 BOT, AUTOMATICA = AutorDaMensagem.BOT, AutorDaMensagem.AUTOMATICA
