@@ -36,4 +36,4 @@ guia:
 - Criar uma tool do agente
 - Atender um segmento novo
 produz_decisoes: true
-decisoes_produzidas: []
+decisoes_produzidas: [ADR-121]

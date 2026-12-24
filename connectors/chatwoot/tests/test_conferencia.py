@@ -289,3 +289,13 @@ def test_recusa_nao_mostra_id_texto_nem_telefone(
     vistos += [repr(canal), repr(resposta(lida))]
     for segredo in (TELEFONE, "wamid.", "pães", "Mudei de ideia", "token-ficticio", "sintetico-"):
         assert not any(segredo in visto for visto in vistos), segredo
+
+
+def test_resolucao_depois_da_ultima_vista_nao_recusa_o_envio(
+    chatwoot: ChatwootSimulado, canal: CanalChatwoot
+) -> None:
+    """O registro de resolução é atividade: não é mensagem da conversa (ADR-115)."""
+    envio = resposta(ultima(canal))
+    chatwoot.resolver(1, INICIO + 2)
+    canal.transporte.enviar(envio)
+    assert len(chatwoot.posts) == 1
