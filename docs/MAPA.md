@@ -65,7 +65,8 @@ falha conhecida.
 
 **O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; o conector
 informar que a conversa foi resolvida (X0.9), sem o que ela não volta sozinha ao bot; e o status de
-entrega do WhatsApp chegando ao core (#204). Sem as duas últimas, nenhum cliente real é ligado. As ondas 1 e 2
+entrega do WhatsApp chegando ao core (#204: o contrato está em `contracts/status_de_entrega.py`, ADR-116;
+faltam o conector e o consumo no core). Sem as duas últimas, nenhum cliente real é ligado. As ondas 1 e 2
 estão fechadas (R3 concluída em 2026-12-15, depois da correção do scanner no #74 e da revalidação
 Codex da X0.3b); o próximo passo é o status de entrega do WhatsApp (#204) e a X0.9.
 A entrada do Chatwoot é por aviso e leitura (ADR-110), na ordem de
@@ -109,7 +110,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 43 | `AGENTS.md` |
+| `contracts/` | claude | 48 | `AGENTS.md` |
 | `core/` | claude | 155 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 24 | — |
@@ -142,6 +143,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `contracts/privacidade.py`
 - `contracts/reconciliacao.py`
 - `contracts/rotas.py`
+- `contracts/status_de_entrega.py`
 <!-- gerado:fim contratos -->
 
 ## Migrations
@@ -178,7 +180,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 115 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-115.
+- Total: 116 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-116.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 
