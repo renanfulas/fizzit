@@ -246,14 +246,17 @@ def casos_de_contrato(
         saida, impl = resultado
         esperar(nada_ainda, saida, impl, "mensagem recém-aceita")
 
-    def falha(impl: Any) -> tuple[Any, Any, Any]:
+    def falha(impl: Any) -> tuple[Any, Any, int, Any]:
         recibo = enviar(impl, "status-falha")
+        aceitas = contar_enviadas(impl)
         antes = ler(impl, recibo.id_externo)
         provocar_falha_de_entrega(impl, recibo.id_externo)
-        return antes, ler(impl, recibo.id_externo), impl
+        depois = ler(impl, recibo.id_externo)
+        return antes, depois, contar_enviadas(impl) - aceitas, impl
 
-    def verificar_falha(resultado: tuple[Any, Any, Any]) -> None:
-        antes, depois, impl = resultado
+    def verificar_falha(resultado: tuple[Any, Any, int, Any]) -> None:
+        antes, depois, escritas, impl = resultado
+        _exigir(escritas == 0, "a leitura de uma falha enviou mensagem ao provedor")
         esperar(nada_ainda, antes, impl, "antes de o provedor marcar a falha")
         lido = esperar(("falhou",), depois, impl, "o provedor marcou a mensagem já lida como falha")
         _exigir(lido.codigo_erro == codigo_da_falha, "código de erro diferente do esperado")
@@ -314,14 +317,17 @@ def casos_de_contrato(
             "repetir o envio depois da leitura não devolveu o mesmo recibo",
         )
 
-    def leitura_quebrada(impl: Any) -> tuple[Any, Any, Any]:
+    def leitura_quebrada(impl: Any) -> tuple[Any, Any, int, Any]:
         recibo = enviar(impl, "status-quebrada")
+        aceitas = contar_enviadas(impl)
         provocar_falha_de_entrega(impl, recibo.id_externo)
         provocar_falha_de_leitura(impl)
-        return ler(impl, recibo.id_externo), ler(impl, recibo.id_externo), impl
+        quebrada, seguinte = ler(impl, recibo.id_externo), ler(impl, recibo.id_externo)
+        return quebrada, seguinte, contar_enviadas(impl) - aceitas, impl
 
-    def verificar_leitura_quebrada(resultado: tuple[Any, Any, Any]) -> None:
-        quebrada, seguinte, impl = resultado
+    def verificar_leitura_quebrada(resultado: tuple[Any, Any, int, Any]) -> None:
+        quebrada, seguinte, escritas, impl = resultado
+        _exigir(escritas == 0, "a leitura que falhou enviou mensagem ao provedor")
         esperar(("indeterminado",), quebrada, impl, "a leitura que falhou no provedor")
         esperar(("falhou",), seguinte, impl, "a leitura seguinte à que falhou")
 

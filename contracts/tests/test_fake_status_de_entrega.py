@@ -164,6 +164,14 @@ class _LeituraReenvia(TransporteComStatusFalso):
         return lido
 
 
+class _ReenviaAoVerFalha(TransporteComStatusFalso):
+    def ler_status(self, consulta: ConsultaDeStatus) -> StatusLido:
+        lido = super().ler_status(consulta)
+        if lido.status is DeliveryStatus.FALHOU:
+            self.enviadas.extend(self.enviadas[-1:])
+        return lido
+
+
 class _DescartaOCodigo(TransporteComStatusFalso):
     def ler_status(self, consulta: ConsultaDeStatus) -> StatusLido:
         lido = super().ler_status(consulta)
@@ -188,6 +196,7 @@ class _ApagadaViraEntregue(TransporteComStatusFalso):
         (_ConfirmacaoDeQualquerUma, CASO_CONFIRMACAO),
         (_LeituraReenvia, CASO_SEM_EFEITO),
         (_DescartaOCodigo, CASO_FALHA_DEPOIS_DO_RECIBO),
+        (_ReenviaAoVerFalha, CASO_FALHA_DEPOIS_DO_RECIBO),
         (_ApagadaViraEntregue, CASO_APAGADA),
     ],
 )
