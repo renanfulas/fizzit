@@ -39,7 +39,7 @@ def test_outra_conta_nao_ve_nem_le_o_contato(
     engine_app: Engine, chaves: dict[str, ChaveDaConta], pessoa: PessoaFicticia
 ) -> None:
     with transacao(engine_app, A) as tx:
-        contato = registrar_contato(tx, chaves[A], telefone=pessoa.telefone, nome=pessoa.nome)
+        contato = registrar_contato(tx, chaves[A], telefone=pessoa.telefone, nome=pessoa.nome).id
     with transacao(engine_app, B) as tx:
         assert buscar_por_telefone(tx, chaves[B], pessoa.telefone) is None
         assert ler_contato(tx, chaves[B], contato) is None
@@ -58,8 +58,8 @@ def test_cifrado_trocado_entre_contatos_ou_campos_nao_abre(
     with transacao(engine_app, A) as tx:
         id_um = registrar_contato(
             tx, chaves[A], telefone=um.telefone, nome=um.nome, endereco=um.endereco
-        )
-        id_outro = registrar_contato(tx, chaves[A], telefone=outro.telefone, nome=outro.nome)
+        ).id
+        id_outro = registrar_contato(tx, chaves[A], telefone=outro.telefone, nome=outro.nome).id
         tx.execute(
             text(
                 "UPDATE core.contatos_contato SET nome_cifrado = ("
@@ -82,10 +82,10 @@ def test_registrar_de_novo_nao_sobrescreve_os_dados(
     engine_app: Engine, chaves: dict[str, ChaveDaConta], pessoa: PessoaFicticia
 ) -> None:
     with transacao(engine_app, A) as tx:
-        contato = registrar_contato(tx, chaves[A], telefone=pessoa.telefone, nome=pessoa.nome)
+        contato = registrar_contato(tx, chaves[A], telefone=pessoa.telefone, nome=pessoa.nome).id
         repetido = registrar_contato(
             tx, chaves[A], telefone=pessoa.telefone_nacional, nome=nova_pessoa().nome
-        )
+        ).id
         dados = ler_contato(tx, chaves[A], contato)
     assert repetido == contato
     assert dados is not None and dados.nome == pessoa.nome
@@ -116,7 +116,7 @@ def test_numero_de_cartao_nao_e_gravado_em_nome_nem_endereco(
             telefone=pessoa.telefone,
             nome=f"{pessoa.nome} {cartao}",
             endereco=f"{pessoa.endereco}, cartão {cartao}",
-        )
+        ).id
     with transacao(engine_app, A) as tx:
         dados = ler_contato(tx, chaves[A], contato)
 

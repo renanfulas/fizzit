@@ -7,11 +7,11 @@ de execução (`apoio.nova_pessoa`). Cifra, cofre e chave do índice seguem o co
 Contrato esperado de `core.contatos.api`:
 
 - `registrar_contato(tx, chave: ChaveDaConta, *, telefone: str, nome: str | None = None,
-  email: str | None = None, endereco: str | None = None) -> uuid.UUID`: grava o contato da conta
-  da transação. Telefone e e-mail ganham coluna cifrada com a chave da conta (`bytea`, classe
-  `pessoal`) e coluna de índice cego (`text`, classe `pessoal`, valor `v<n>:<64 hex>`) calculada
-  por `contracts.privacidade.indice_cego` com `core.base.api.chave_do_indice(chave)`. Nome e
-  endereço ficam só cifrados (`bytea`, classe `pessoal`): não se busca por eles. O índice é
+  email: str | None = None, endereco: str | None = None) -> ContatoRegistrado`: grava o contato
+  da conta da transação. Telefone e e-mail ganham coluna cifrada com a chave da conta (`bytea`,
+  classe `pessoal`) e coluna de índice cego (`text`, classe `pessoal`, valor `v<n>:<64 hex>`)
+  calculada por `contracts.privacidade.indice_cego` com `core.base.api.chave_do_indice(chave)`.
+  Nome e endereço ficam só cifrados (`bytea`, classe `pessoal`): não se busca por eles. O índice é
   calculado na aplicação e vai ao banco como parâmetro; nenhum valor em claro vai ao SQL, nem como
   parâmetro. Unicidade por `(tenant_id, índice do telefone)`: registrar de novo o mesmo telefone
   (em qualquer grafia) devolve o mesmo id. Telefone ou e-mail fora do formato levantam
@@ -120,7 +120,7 @@ def test_busca_por_telefone_usa_indice_cego_e_nunca_valor_em_claro(
             nome=pessoa.nome,
             email=pessoa.email,
             endereco=pessoa.endereco,
-        )
+        ).id
     assert _em_claro(gravacao, pessoa) == []
 
     esperado = _indice_esperado(chaves[A], pessoa.telefone)
@@ -136,7 +136,7 @@ def test_busca_por_telefone_usa_indice_cego_e_nunca_valor_em_claro(
     # A coluna cifrada abre com a chave da conta e devolve o dado normalizado.
     with transacao(engine_app, A) as tx:
         dados = ler_contato(tx, chaves[A], contato)
-        repetido = registrar_contato(tx, chaves[A], telefone=pessoa.telefone_normalizado)
+        repetido = registrar_contato(tx, chaves[A], telefone=pessoa.telefone_normalizado).id
         outro = buscar_por_telefone(tx, chaves[A], nova_pessoa().telefone)
     assert dados is not None
     assert (dados.telefone, dados.nome, dados.endereco) == (
@@ -164,9 +164,9 @@ def test_mesmo_telefone_em_duas_contas_gera_indices_diferentes(
     assert indice_a != indice_b
 
     with transacao(engine_app, A) as tx:
-        contato_a = registrar_contato(tx, chaves[A], telefone=pessoa.telefone)
+        contato_a = registrar_contato(tx, chaves[A], telefone=pessoa.telefone).id
     with transacao(engine_app, B) as tx:
-        contato_b = registrar_contato(tx, chaves[B], telefone=pessoa.telefone)
+        contato_b = registrar_contato(tx, chaves[B], telefone=pessoa.telefone).id
     assert contato_a != contato_b
 
     # Cada conta guarda o índice da própria chave, e só ele.
