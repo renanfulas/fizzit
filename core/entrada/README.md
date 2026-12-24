@@ -479,6 +479,9 @@ em `core.entrada_evento` e no item `interpretacao`, a da pseudo-conta `quarenten
 `sem_rota`. Derivação: HMAC de `chave_do_indice(chave, versao=1)` com o rótulo
 `fizzit/entrada/resumo-do-corpo/v1`, separado das mensagens do índice cego; a versão é fixa e não
 acompanha a rotação de `VersoesDoIndice` (senão a repetição de evento antigo daria falsa colisão).
+A troca da chave mestra só reembrulha a chave da conta, sem mudar o material dela, então o resumo
+não muda. Se um dia a chave da conta for trocada (#228), o resumo já gravado deixa de bater e a
+repetição do evento daria falsa colisão.
 Classe `pessoal` (pseudônimo do conteúdo). Antes era o SHA-256 sem chave, que deixava confirmar
 um corpo curto por tentativa offline. A migration `202612121000_claude_entrada_resumo_com_chave.sql`
 falha fechada se `core.entrada_evento` ou `core.entrada_quarentena` tiver linha (o SQL não tem a

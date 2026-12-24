@@ -189,7 +189,8 @@ operação, ação e classe; nunca carga, `id_externo`, telefone nem mensagem de
 **Para outros módulos (reuso pelo `bootstrap/`):** a `api` expõe o mesmo padrão sem o despachante:
 `registrar_alerta(tx, modulo=, motivo=, referencia=, acao=, classe=, agora=, silencio=)` na
 transação da transição (códigos `[a-z_]` e referência UUID; qualquer outra coisa levanta
-`ValueError`). `motivo` é um código do catálogo do módulo (um `StrEnum` como `MotivoDoAlerta`),
+`ValueError`). Com referência, cada chamada grava um alerta; `enquanto_pendente=True` devolve o que ainda
+espera entrega para o mesmo módulo, motivo e referência (quem chama serializa). `motivo` é um código do catálogo do módulo (um `StrEnum` como `MotivoDoAlerta`),
 nunca texto livre, nome, telefone ou mensagem de erro; no módulo `efeitos` só valem os valores de
 `MotivoDoAlerta`, e linha antiga fora dele é entregue como `motivo_desconhecido`. Depois vêm
 `reservar_alertas(tx, modulo=, agora=, reserva=, limite=)`, `entregar_alertas(alertas, coletor,
