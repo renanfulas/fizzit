@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -188,3 +189,20 @@ def test_casos_reprovam_estado_que_volta() -> None:
     impl = _Embrulho()
     impl.consulta = SemprePrimeira(impl._falsa)
     _reprova("o estado avança e não volta", impl)
+
+
+@pytest.mark.parametrize(
+    "fim",
+    [
+        EstadoDaEntrega.SEM_ENTREGADOR,
+        EstadoDaEntrega.CANCELADA,
+        EstadoDaEntrega.DEVOLVIDA,
+    ],
+)
+def test_entrega_viva_lida_depois_do_fim_e_alerta(fim: EstadoDaEntrega) -> None:
+    entregue, coletada = (Entrega.model_validate(d) for d in (exemplos.ENTREGUE, exemplos.COLETADA))
+    terminada = entregue.model_copy(update={"estado": fim})
+    mais_nova = coletada.model_copy(update={"lida_em": terminada.lida_em + timedelta(minutes=5)})
+    with pytest.raises(LeituraDeEntregaDivergente):
+        terminada.avancar(mais_nova)
+    assert terminada.avancar(coletada) == terminada  # leitura atrasada continua sem efeito

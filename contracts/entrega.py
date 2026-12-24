@@ -278,14 +278,16 @@ class Entrega(ModeloImutavel):
 
         Leitura anterior ou fora de ordem devolve a própria entrega. No mesmo estado vale a mais
         recente, que pode trazer previsão nova. Levanta ``LeituraDeEntregaDivergente`` se chave,
-        loja ou id não são os mesmos, ou se as duas dizem fins diferentes: pode haver entregador
-        onde se pensava que não.
+        loja ou id não são os mesmos, se as duas dizem fins diferentes, ou se uma leitura mais
+        nova mostra viva uma entrega terminada: pode haver entregador onde se pensava que não.
         """
         iguais = ("chave", "loja", "id_externo")
         if any(getattr(self, campo) != getattr(leitura, campo) for campo in iguais):
             raise LeituraDeEntregaDivergente("leitura de outra entrega")
         if self.terminou and leitura.terminou and self.estado is not leitura.estado:
             raise LeituraDeEntregaDivergente("dois fins para a mesma entrega")
+        if self.terminou and not leitura.terminou and leitura.lida_em > self.lida_em:
+            raise LeituraDeEntregaDivergente("entrega terminada voltou a ter entregador")
         antes = (_ORDEM[self.estado], self.lida_em)
         return leitura if (_ORDEM[leitura.estado], leitura.lida_em) > antes else self
 
