@@ -145,7 +145,7 @@ que não abre contam como leitura indeterminada. `situacao(tx, id)` traz `status
 **Depois de uma parada**, há acompanhamento vencido que ninguém teve chance de ler. A vigia conta a
 `tolerancia` desde a primeira vez que este processo o viu vencido (`VencidosDaVigia`, em memória,
 por conta), e nesse tempo a releitura faz a leitura final. Volta que falha ou demora não reinicia a
-conta. Um processo que caia antes de completar esse tempo, toda vez, não encerra nada pela vigia;
+conta, então o que já tinha sido visto vencido antes de o banco cair não ganha outra espera. Um processo que caia antes de completar esse tempo, toda vez, não encerra nada pela vigia;
 uma fila que a releitura não esvazie nele é encerrada como sem leitura.
 
 As leituras saem em série, então cada volta reserva no máximo `lote_da_releitura`: quem vence no

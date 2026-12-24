@@ -370,9 +370,10 @@ class VencidosDaVigia:
     """Guarda desde quando a vigia vê cada acompanhamento vencido e libera os que ela vê há
     `tolerancia`.
 
-    A espera conta da primeira vez que este processo o viu, não do prazo: depois de o processo ou o
-    banco ficarem parados, a releitura ainda tem a `tolerancia` para fazer a leitura final. Volta
-    que falha ou demora não reinicia a conta. Em memória, por conta.
+    A espera conta da primeira vez que este processo o viu vencido, não do prazo: o que venceu com o
+    processo ou o banco parados ainda tem a `tolerancia` para a leitura final. O que já tinha sido
+    visto antes de o banco cair não ganha outra: volta que falha ou demora não reinicia a conta. Em
+    memória, por conta.
     """
 
     def __init__(self) -> None:
