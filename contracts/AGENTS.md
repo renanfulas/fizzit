@@ -16,7 +16,7 @@ mudanças; não edita.
   conexão, commit ou método com efeito. O bootstrap liga os adaptadores concretos.
 - Comandos autenticados declaram ação, conta, escopo, pedido, revisão, versão esperada e validade
   da referência (ADR-90, ADR-91). Resultado idempotente distingue recibo histórico de estado atual;
-  repetição não se torna nova autorização. Os contratos concretos entram na fase correspondente.
+  repetição não se torna nova autorização.
 - Modelo com campo `pessoal` ou `sensivel` herda de `SemEntradaNoErro`.
 
 ## Privacidade (`contracts.privacidade`, ADR-95, ADR-97)
