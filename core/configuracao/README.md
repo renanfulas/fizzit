@@ -26,6 +26,7 @@ ADR-64). Regras gerais em [`core/AGENTS.md`](../AGENTS.md). Dado operacional (pr
 | `obter(tx, escopo, versao=None)` | A versão pedida, ou a vigente |
 | `listar_informacoes(tx, escopo)` | Textos aprovados, para o adaptador de `ConsultaDeInformacoes` |
 | `fixar_pack(manifesto)`, `conferir_pack(configuracao, manifesto)` | Prende a configuração ao pack |
+| `fixar_ferramentas(manifesto)`, `conferir_ferramentas(configuracao, manifesto)` | Prende a configuração às tools e ao schema da proposta |
 
 Toda função recebe a transação do ponto de entrada (ADR-82). Erro de escrita é exceção, e nada foi
 gravado. Autorizar quem registra, aprova e publica é de quem chama, antes.
@@ -37,10 +38,12 @@ gravado. Autorizar quem registra, aprova e publica é de quem chama, antes.
 
 - **Modelo:** id do provedor com data (`-AAAAMMDD` ou `-AAAA-MM-DD`). Id sem data é recusado, mesmo
   que o provedor diga que ele é fixo (ADR-27).
-- **Prompt e política:** o identificador sai do resumo do texto. Texto novo é identificador novo, e
+- **Prompt e política:** o identificador sai do resumo do texto; o do prompt inclui as tools. Texto novo é identificador novo, e
   ninguém o digita. Só tem letras, porque a medição recusa versão com dez dígitos seguidos.
 - **Pack:** nome, versão e resumo do manifesto. Quem monta o turno chama `conferir_pack` antes do
   modelo; pack trocado no deploy levanta `PackDivergente` até haver publicação.
+- **Tools:** o resumo das definições e do schema da proposta, que vêm do código. Mudá-los no deploy
+  para o copiloto, com `FerramentasDivergentes`, até haver publicação.
 - **`versao` recomeça em 1 a cada marca e loja.** Para comparar na conta, use `identificador`.
 
 `instrucoes` é o texto inteiro que o modelo recebe como regra, do core e do pack. Compor o texto é de

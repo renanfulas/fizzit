@@ -19,8 +19,8 @@ etapa.
    rápidas agrupadas) e grava prazo (`relogio() + reivindicacao`), geração nova e mais uma
    tentativa. Devolve `Reivindicacao(conta, conversa_id, conversa, geracao, envelopes)` (`repr` sem
    envelopes) ou `None`.
-2. Modelo e rede, fora de qualquer transação: F1. Hoje o turno só é registrado, e o
-   `bootstrap/atendimento` monta a resposta fixa na mesma transação do `concluir` (C0.9).
+2. Modelo e rede, fora de qualquer transação: o copiloto (abaixo), ainda não ligado. No atendimento
+   ligado, o `bootstrap/atendimento` monta a resposta fixa na mesma transação do `concluir` (C0.9).
 3. `concluir(tx, reivindicacao)`, transação curta de escrita: trava a conversa e revalida a mesma
    geração com prazo em vigor; se perdeu, `None` e nada muda. Se vale, registra o turno (único por
    conversa e geração), liga cada envelope ao turno (um envelope em um só turno que vale), tira-os
@@ -33,6 +33,26 @@ conversa_id)` para cada conversa (até `varredura`) cujo envelope pendente mais 
 (`recebido_em`) há mais de `sem_resposta`, e devolve quantas. `rearmar(tx, conversa_id)` é a ação
 do operador que zera as tentativas e as refeitas e libera a conversa parada (`False` se não é da
 conta).
+
+### Copiloto (C1.7; ADR-88, ADR-89)
+
+`Copiloto` tem as duas etapas com banco; entre elas roda o [`core/agente`](../agente/README.md), sem
+transação. O pipeline está em `bootstrap/atendimento/copiloto.py`.
+
+- **`preparar(tx, reivindicacao, alvo)`** confere controle, crachá do bot, configuração publicada,
+  pack e tools, e monta as falas. Se o modelo não pode ser chamado, conclui o turno e devolve
+  `Parada`. Só o controle humano para sem alerta. Cartão, mesmo dividido em mensagens, e mídia vão a
+  uma pessoa.
+- **`aplicar(tx, preparo, resultado)`** confere de novo reivindicação, controle, crachá, versão da
+  configuração, e relê os itens e as informações usados na resposta. Se algo mudou, devolve
+  `Recusada`, nada fica gravado e a conversa é solta na hora: o próximo turno recomeça com o dado
+  novo, até o teto de tentativas.
+- **O que grava:** o turno, o registro de decisão do kernel e, sem sugestão, um alerta durável:
+  `copiloto_pessoa`, `copiloto_sem_modelo` ou `copiloto_parado` (só o operador resolve).
+- **Id que a loja não tem:** a proposta não é gravada, nem no registro de decisão. O turno fecha e
+  vai a uma pessoa.
+- **Contexto:** só as mensagens do turno. O que veio antes na conversa ainda não vai ao modelo.
+- Nada é enviado: quem publica a sugestão registra a saída na transação do `aplicar` (C1.9).
 
 ### Conversa que mudou antes do envio (C0.21; ADR-110)
 
