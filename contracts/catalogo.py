@@ -423,7 +423,11 @@ class ItensConsultados(ModeloImutavel):
         tuple[ItemDeCatalogo, ...], Field(max_length=LIMITE_DE_IDS), classe(ClasseDeDado.PUBLICA)
     ]
     nao_encontrados: Annotated[
-        tuple[IdOpaco, ...], Field(max_length=LIMITE_DE_IDS), classe(ClasseDeDado.INTERNA)
+        tuple[IdOpaco, ...],
+        Field(
+            max_length=LIMITE_DE_IDS, repr=False
+        ),  # id proposto pelo modelo: pode ser um telefone
+        classe(ClasseDeDado.INTERNA),
     ] = ()
 
     @model_validator(mode="after")
