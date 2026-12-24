@@ -95,7 +95,7 @@ def test_sem_gravar_a_marca_nada_sai_e_ha_alerta(monkeypatch: pytest.MonkeyPatch
     atendimento._despachante.executar.assert_not_called()
     desfecho = atendimento._despachante.concluir.call_args.args[2]
     assert desfecho.tipo is efeitos.TipoDeDesfecho.NAO_TENTADO
-    assert alerta.call_args.kwargs["motivo"] == "marca_nao_gravada"
+    assert alerta.call_args.kwargs["motivo"] == "marca_indisponivel"
 
 
 @pytest.mark.parametrize(
@@ -113,10 +113,41 @@ def test_sem_registro_ele_nasce_so_para_quem_nunca_enviou(
     assert marcas.ler(CONTA) == registro
 
 
-def test_registro_ilegivel_vale_como_ausente(
+def test_registro_ilegivel_nao_vale_como_ausente(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    (tmp_path / f"{CONTA}.marca").write_text("lixo", encoding="ascii")
-    atendimento = _atendimento(monkeypatch, MarcasEmArquivo(tmp_path))
+    for conteudo in ("lixo", "-5", ""):
+        (tmp_path / f"{CONTA}.marca").write_text(conteudo, encoding="ascii")
+        atendimento = _atendimento(monkeypatch, MarcasEmArquivo(tmp_path))
+        alerta = MagicMock()
+        monkeypatch.setattr("bootstrap.atendimento.ciclo.efeitos.registrar_alerta", alerta)
 
-    assert atendimento._marca_externa(CONTA) == efeitos.SEM_REGISTRO_DA_MARCA
+        assert atendimento._marca_externa(CONTA) == efeitos.REGISTRO_DA_MARCA_ILEGIVEL
+        assert alerta.call_args.kwargs["motivo"] == "marca_indisponivel"
+
+
+def test_sem_conseguir_criar_o_registro_nada_sai(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Cheio(MarcasEmMemoria):
+        def avancar(self, conta: str, marca: int) -> None:
+            raise OSError("disco cheio")
+
+    atendimento = _atendimento(monkeypatch, Cheio())
+    monkeypatch.setattr("bootstrap.atendimento.ciclo.efeitos.marca_do_banco", lambda tx: 0)
+    monkeypatch.setattr("bootstrap.atendimento.ciclo.efeitos.registrar_alerta", MagicMock())
+
+    assert atendimento._marca_externa(CONTA) == efeitos.REGISTRO_DA_MARCA_ILEGIVEL
+
+
+def test_marca_que_ja_esta_no_registro_nao_envia(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A leitura do começo da volta falhou ou enganou: o registro ainda barra o envio."""
+    marcas = MarcasEmMemoria()
+    marcas.avancar(CONTA, 500)
+    atendimento = _atendimento(monkeypatch, marcas)
+    atendimento._despachante.admitir.return_value = [_envio(1)]
+    monkeypatch.setattr("bootstrap.atendimento.ciclo.efeitos.registrar_alerta", MagicMock())
+
+    with pytest.raises(RuntimeError, match="envio adiado"):
+        atendimento.despachar(CONTA)
+
+    atendimento._despachante.executar.assert_not_called()
+    assert marcas.ler(CONTA) == 500
