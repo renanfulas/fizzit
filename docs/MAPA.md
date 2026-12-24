@@ -159,7 +159,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `controle/` | claude | 6 | `AGENTS.md` |
 | `bootstrap/` | claude | 29 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 33 | `AGENTS.md` |
+| `connectors/` | codex | 40 | `AGENTS.md` |
 | `packs/` | codex | 3 | `AGENTS.md` |
 | `learning/` | codex | 5 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
@@ -167,7 +167,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 ## Conectores e packs
 
 <!-- gerado:inicio plugins -->
-- Conectores: `chatwoot`, `google_sheets`
+- Conectores: `chatwoot`, `google_sheets`, `mercadopago`
 - Packs: `restaurante`
 <!-- gerado:fim plugins -->
 
