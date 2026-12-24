@@ -6,8 +6,8 @@ sem diferenciar maiúsculas) antes de gravar ou devolver; o valor não aparece n
 `Desfecho`, na `SituacaoDaOperacao`, no alerta nem em exceção. Id sintético curto e id do Chatwoot
 seguem valendo.
 
-Dados fictícios: `empresa-aaaa`; o WAMID de forma real é montado em tempo de execução (nunca
-literal no repositório) e não tem telefone embutido.
+Dados fictícios: `conta-aaaaaaaaaaaaaaaag`; o WAMID de forma real é montado em tempo de execução
+(nunca literal no repositório) e não tem telefone embutido.
 """
 
 from __future__ import annotations

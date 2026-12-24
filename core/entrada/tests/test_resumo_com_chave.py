@@ -5,7 +5,7 @@ O `resumo` (alerta `colisao`) mora em coluna `pessoal` de `core.entrada_evento` 
 é HMAC com chave derivada da chave da conta do escopo da linha (a da conta da rota; na quarentena
 sem conta, a da pseudo-conta). A migração falha fechada se houver linha antiga.
 
-Dados fictícios: `empresa-aaaa`, `empresa-bbbb`, ids sintéticos.
+Dados fictícios: `conta-aaaaaaaaaaaaaaaag`, `conta-bbbbbbbbbbbbbbbbr`, ids sintéticos.
 """
 
 from __future__ import annotations

@@ -267,6 +267,13 @@ class Turnos:
         repositorio.liberar(tx, conta, conversa_id)
         return TurnoRegistrado(turno_id=turno_id, conversa_id=conversa_id, envelopes=ids)
 
+    def soltar(self, tx: Connection, reivindicacao: Reivindicacao) -> None:
+        """Desiste do turno sem concluir. As mensagens seguem na fila, a conversa fica livre já e a
+        tentativa conta: quem desiste sempre para no teto, com alerta."""
+        conta = conta_da_transacao(tx)
+        if conta == reivindicacao.conta:
+            repositorio.soltar(tx, conta, reivindicacao.conversa_id, reivindicacao.geracao)
+
     def refazer(self, tx: Connection, origem: str) -> bool:
         """`core.efeitos.api.RefazResposta`; ver o docstring do módulo. `False` se `origem` não é de
         um turno da conta que ainda vale."""

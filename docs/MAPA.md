@@ -40,7 +40,7 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   O core publica, volta e consulta por versão, em [`core/catalogo`](../core/catalogo/README.md)
   (C1.5); falta o adaptador no `bootstrap/` que abre a transação e liga a planilha.
   Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Há
-  implementação no pack (abaixo); falta o agente do core (C1.7).
+  implementação no pack (abaixo) e no agente do core.
 - Conector de planilha ([`connectors/google_sheets/`](../connectors/google_sheets/README.md), X1.1): lê o
   catálogo de uma loja e entrega a carga inteira ou a recusa inteira. Testado só com respostas
   sintéticas; não está ligado no `bootstrap/` nem leu planilha de verdade.
@@ -53,6 +53,10 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   em [`core/configuracao`](../core/configuracao/README.md), e registro de decisão cifrado e com
   retenção, em [`core/kernel`](../core/kernel/README.md) (C1.6). Faltam quem rode as verificações e
   o agendador que apaga os registros vencidos.
+- Agente do copiloto, com teto, prazo e disjuntor, em [`core/agente`](../core/agente/README.md), e o
+  turno em três etapas com revalidação antes de gravar, em `core/conversas` e
+  `bootstrap/atendimento/copiloto.py` (C1.7). Testado com modelo e pack falsos e ainda não ligado:
+  a nota privada e a ligação são da C1.9.
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
   pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). Nenhuma implementação ainda
   (C2.3 em diante).
@@ -128,6 +132,8 @@ Há dois levantamentos só de documentação pública, sem cadastro nem ensaio:
 - System design, regras que não se quebram e pontos em aberto: [`arquitetura/README.md`](arquitetura/README.md).
 - Metas, campos de medição pendentes e gates do piloto:
   [`equipes/criterios-piloto.md`](equipes/criterios-piloto.md). Meta documentada não é medição feita.
+- Proposta ainda não aprovada, pausar item nos apps de venda pela conversa do gerente:
+  [`equipes/proposta-pausa-nos-apps.md`](equipes/proposta-pausa-nos-apps.md).
 - Prompts e ordem das ondas da F0 (entrada do gerador de contexto):
   [`equipes/plano-f0-corda.md`](equipes/plano-f0-corda.md) e
   [`equipes/plano-f0-onda3.md`](equipes/plano-f0-onda3.md), com o complemento
@@ -151,11 +157,11 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 89 | `AGENTS.md` |
-| `core/` | claude | 172 | `AGENTS.md` |
+| `core/` | claude | 179 | `AGENTS.md` |
 | `controle/` | claude | 6 | `AGENTS.md` |
-| `bootstrap/` | claude | 27 | — |
+| `bootstrap/` | claude | 29 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 33 | `AGENTS.md` |
+| `connectors/` | codex | 40 | `AGENTS.md` |
 | `packs/` | codex | 3 | `AGENTS.md` |
 | `learning/` | codex | 5 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
@@ -163,7 +169,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 ## Conectores e packs
 
 <!-- gerado:inicio plugins -->
-- Conectores: `chatwoot`, `google_sheets`
+- Conectores: `chatwoot`, `google_sheets`, `mercadopago`
 - Packs: `restaurante`
 <!-- gerado:fim plugins -->
 

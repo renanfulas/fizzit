@@ -491,7 +491,7 @@ def test_refazer_so_uma_vez_e_so_na_conta_do_turno(loja: Loja) -> None:
     with transacao(loja.engine, A) as tx:
         [turno] = listar_turnos(tx, conversa_id)
     origem = f"conversas:turno:{turno.turno_id}"
-    with transacao(loja.engine, "empresa-bbbb") as tx:
+    with transacao(loja.engine, "conta-bbbbbbbbbbbbbbbbr") as tx:
         assert not loja.turnos.refazer(tx, origem)
     with transacao(loja.engine, A) as tx:
         assert not loja.turnos.refazer(tx, f"kernel:confirmacao:{turno.turno_id}")

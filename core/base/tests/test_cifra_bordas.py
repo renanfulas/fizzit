@@ -26,7 +26,7 @@ from core.base.api import (
     decifrar,
 )
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 
 
 class _Cofre:
@@ -134,7 +134,7 @@ def test_mestra_e_conta_invalidas_falham_sem_mostrar_a_chave() -> None:
     with pytest.raises(ChaveMestraInvalida) as erro:
         criar_chave_da_conta(_Cofre(), curta, A)
     assert curta.hex() not in str(erro.value)
-    for conta in ("", "Empresa XXXX", " empresa-aaaa"):
+    for conta in ("", "Empresa XXXX", " conta-aaaaaaaaaaaaaaaag"):
         with pytest.raises(SemConta):
             criar_chave_da_conta(_Cofre(), os.urandom(32), conta)
 

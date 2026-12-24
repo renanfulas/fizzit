@@ -16,7 +16,7 @@ from connectors.chatwoot.tests.simulado import CAIXA, INICIO, OUTRA_CAIXA, TELEF
 from connectors.chatwoot.webhook import MAX_AVISO_BYTES, AvisoRecusado, AvisosDoChatwoot
 from contracts.canal import CanalRef
 
-CANAL = CanalRef(tenant_id="empresa-aaaa", id="canal-0001")
+CANAL = CanalRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id="canal-0001")
 SEGREDO = "segredo-ficticio-0001"
 
 CORPO: dict[str, Any] = {

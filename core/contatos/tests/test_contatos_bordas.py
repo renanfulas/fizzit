@@ -25,7 +25,7 @@ from core.contatos.tests.apoio import CofreFicticio, PessoaFicticia, nova_pessoa
 
 pytestmark = pytest.mark.banco
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 
 
 @pytest.fixture

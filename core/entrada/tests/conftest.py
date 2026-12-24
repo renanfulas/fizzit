@@ -7,7 +7,8 @@ testes da C0.4c definem no próprio arquivo.
   com pool de uma conexão e espera curta: se a `api` abrir conexão própria por fora da transação
   recebida, o teste falha em segundos em vez de travar.
 - `novo_engine`: mais engines iguais, para as threads dos testes de concorrência.
-- `chaves`: chave da conta de `empresa-aaaa` e `empresa-bbbb`, com mestra sorteada por teste.
+- `chaves`: chave da conta de `conta-aaaaaaaaaaaaaaaag` e `conta-bbbbbbbbbbbbbbbbr`, com mestra
+  sorteada por teste.
 """
 
 from __future__ import annotations

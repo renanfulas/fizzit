@@ -20,7 +20,7 @@ from core.efeitos.dominio.modelos import (
 )
 from core.efeitos.infra import despacho
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 INICIO = datetime(2027, 1, 5, 12, tzinfo=UTC)
 TOLERANCIA = timedelta(minutes=2)
 MINUTO = timedelta(minutes=1)
