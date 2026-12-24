@@ -23,9 +23,15 @@ CARTAO = "4111111111111111"  # número de teste publicado
         "modelo-ficticio-2026-01-01",
         "modelo-ficticio-20260101",
         "fornecedor.modelo-20260101-v1:0",
+        "claude-haiku-4-5-20251001",
+        # Sem data: na Claude, da geração 4.6 em diante, o id é a própria versão.
+        "claude-opus-4-6",
+        "claude-sonnet-5",
+        "claude-sonnet-5-6",
+        "claude-haiku-5-5",
     ],
 )
-def test_modelo_datado_e_aceito(modelo: str) -> None:
+def test_versao_fixa_e_aceita(modelo: str) -> None:
     assert configuracao_ficticia(modelo=modelo).modelo == modelo
 
 
@@ -34,13 +40,23 @@ def test_modelo_datado_e_aceito(modelo: str) -> None:
     [
         "modelo-ficticio",
         "modelo-ficticio-latest",
+        "modelo-ficticio-20260101-latest",
         "modelo-4-5",
+        "modelo-5-6",  # o formato sem data só vale para a Claude
         "modelo-2026-13-01",
         "modelo-2026-0101",
         "modelo-202601011",
+        # Apelidos das gerações anteriores à 4.6.
+        "claude-haiku-4-5",
+        "claude-sonnet-4-5",
+        "claude-opus-4-1",
+        "claude-sonnet-4-0",
+        "claude-3-7-sonnet-latest",
+        "claude-sonnet-5-6-latest",
+        "claude-haiku",
     ],
 )
-def test_apelido_sem_data_e_recusado(modelo: str) -> None:
+def test_apelido_e_recusado(modelo: str) -> None:
     with pytest.raises(ValidationError):
         configuracao_ficticia(modelo=modelo)
 

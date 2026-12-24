@@ -29,15 +29,20 @@ from contracts.proposta import NomeDeIntencao
 
 _SEM_ENTRADA_NO_ERRO = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 _DATA = re.compile(r"-(20\d{2})(-?)(\d{2})\2(\d{2})(?!\d)")
+# Claude sem data: da geração 4.6 em diante o id é a própria versão; antes, é apelido (ADR-122).
+_CLAUDE_SEM_DATA = re.compile(r"claude-[a-z]+-([1-9]\d?)(?:-([1-9]\d?))?")
 _LETRAS = str.maketrans("0123456789abcdef", "abcdefghijklmnop")
 
 
-def _datado(valor: str) -> str:
-    achado = _DATA.search(valor)
-    if achado is None:
-        raise ValueError("modelo sem data na versão")
-    ano, _, mes, dia = achado.groups()
-    date(int(ano), int(mes), int(dia))
+def _fixado(valor: str) -> str:
+    data = _DATA.search(valor)
+    if data is not None:
+        ano, _, mes, dia = data.groups()
+        date(int(ano), int(mes), int(dia))
+    claude = _CLAUDE_SEM_DATA.fullmatch(valor)
+    fixo_sem_data = claude is not None and (int(claude[1]), int(claude[2] or 0)) >= (4, 6)
+    if valor.endswith("-latest") or not (data or fixo_sem_data):
+        raise ValueError("modelo sem versão fixa")
     return valor
 
 
@@ -47,10 +52,10 @@ def _sem_cartao(texto: str) -> str:
     return texto
 
 
-ModeloDatado = Annotated[
-    str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"), AfterValidator(_datado)
+ModeloFixado = Annotated[
+    str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"), AfterValidator(_fixado)
 ]
-"""Id do modelo no provedor, com a data da versão (ADR-27). Apelido sem data é recusado."""
+"""Id de uma versão do modelo que o provedor não muda (ADR-27, ADR-122). Apelido é recusado."""
 
 Dias = Annotated[int, Field(strict=True, ge=1, le=3650)]
 
@@ -86,7 +91,7 @@ class ConfiguracaoDoCopiloto(ModeloImutavel):
     retencao_no_provedor_em_dias: Annotated[
         int, Field(strict=True, ge=0, le=3650), classe(ClasseDeDado.INTERNA)
     ]
-    modelo: Annotated[ModeloDatado, classe(ClasseDeDado.INTERNA)]
+    modelo: Annotated[ModeloFixado, classe(ClasseDeDado.INTERNA)]
     maximo_de_tokens: Annotated[int, Field(strict=True, ge=1), classe(ClasseDeDado.INTERNA)]
     prazo_em_segundos: Annotated[
         int, Field(strict=True, ge=1, le=300), classe(ClasseDeDado.INTERNA)

@@ -35,7 +35,9 @@ gravado. Autorizar quem registra, aprova e publica é de quem chama, antes.
 `ConfiguracaoPublicada.versoes` traz modelo, prompt, pack, versão do pack e política;
 `identificador` nomeia a própria versão. Os nomes seguem os dos fatos de medição (C1.4).
 
-- **Modelo:** id do provedor com data (`-AAAAMMDD` ou `-AAAA-MM-DD`). Id sem data é recusado, mesmo
+- **Modelo:** id do provedor com data (`-AAAAMMDD` ou `-AAAA-MM-DD`) ou, só na Claude da geração
+  4.6 em diante, sem data, porque o próprio id é a versão (`claude-sonnet-5-6`, `claude-haiku-5-5`;
+  ADR-122, ainda proposta). Apelido (`-latest`, `claude-haiku-4-5`) é recusado; outro id sem data também, mesmo
   que o provedor diga que ele é fixo (ADR-27).
 - **Prompt e política:** o identificador sai do resumo do texto. Texto novo é identificador novo, e
   ninguém o digita. Só tem letras, porque a medição recusa versão com dez dígitos seguidos.
