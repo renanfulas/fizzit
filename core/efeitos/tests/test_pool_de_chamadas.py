@@ -16,8 +16,10 @@ from __future__ import annotations
 
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FuturoTimeout
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -460,6 +462,88 @@ def test_chamada_que_nao_terminou_no_limite_continua_abandonada() -> None:
         (desfecho,) = abandonar_envios(despachante, provedor, [A])
         assert desfecho.tipo is TipoDeDesfecho.DESCONHECIDO
         assert desfecho.chamada_em_curso is True
+    finally:
+        provedor.soltar()
+    assert esperar(lambda: despachante.envios_abandonados == 0)
+
+
+def _concluir_sem_vaga(
+    monkeypatch: pytest.MonkeyPatch, sem_vaga_desde: datetime | None, *, depois: timedelta
+) -> tuple[dict[str, Any], list[str]]:
+    """`concluir` de um envio sem vaga, sem banco: o que grava na operação e o que alerta."""
+    despachante = despachante_sem_banco(ProvedorPendurado())
+    agora = datetime(2027, 1, 5, 12, tzinfo=UTC) + depois
+    alertas: list[str] = []
+    monkeypatch.setattr(despachante, "_agora", lambda: agora)
+    monkeypatch.setattr(
+        despachante, "_gravar_alertas", lambda tx, a, q: alertas.extend(x.motivo.value for x in a)
+    )
+    monkeypatch.setattr("core.efeitos.infra.despacho.conta_da_transacao", lambda tx: A)
+    item = tentativa(ModoDaTentativa.ENVIAR)
+    linha = SimpleNamespace(
+        id=item.operacao_id,
+        acao=item.acao,
+        classe="transacional",
+        origem="pedido:1",
+        tentativa_modo="enviar",
+        prazo_de_reconciliacao=None,
+        sem_vaga_desde=sem_vaga_desde,
+        motivo=None,
+    )
+    tx = MagicMock()
+    tx.execute.return_value.first.return_value = linha
+    despachante.concluir(tx, item, Desfecho(tipo=TipoDeDesfecho.NAO_TENTADO, pool_esgotado=True))
+    return tx.execute.call_args_list[-1].args[1], alertas
+
+
+def test_envio_sem_vaga_marca_a_primeira_vez_e_escala_no_prazo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    inicio = datetime(2027, 1, 5, 12, tzinfo=UTC)
+
+    gravado, alertas = _concluir_sem_vaga(monkeypatch, None, depois=timedelta())
+    assert (gravado["e"], gravado["s"]) == ("pendente", inicio)
+    assert alertas == ["pool_esgotado"]
+
+    gravado, alertas = _concluir_sem_vaga(monkeypatch, inicio, depois=timedelta(minutes=29))
+    assert (gravado["e"], gravado["s"]) == ("pendente", inicio), "a primeira vez não se move"
+
+    gravado, alertas = _concluir_sem_vaga(monkeypatch, inicio, depois=timedelta(days=1))
+    assert (gravado["e"], gravado["m"]) == ("escalada", "sem_vaga_esgotada")
+    assert alertas == ["sem_vaga_esgotada", "pool_esgotado"]
+
+
+@pytest.mark.banco
+def test_envio_sem_vaga_escala_no_prazo_com_alerta_e_a_fila_segue(
+    banco: Any, chaves: dict[str, Any]
+) -> None:
+    from core.efeitos.tests.apoio import PRAZO, Relogio, ciclo, motivos, registrar, situacao
+
+    provedor = ProvedorPendurado()
+    relogio = Relogio()
+    alertas: list[Any] = []
+    despachante = despachante_com_banco(provedor, relogio, chaves, alertas)
+    destinatario = uuid4()
+    try:
+        abandonar_envios(despachante, provedor, [A] * VAGAS_POR_CONTA)
+        primeira = registrar(banco, chaves[A], A, destinatario=destinatario)
+        segunda = registrar(banco, chaves[A], A, destinatario=destinatario)
+        ciclo(despachante, banco, A)
+        relogio.avancar(PRAZO - timedelta(seconds=1))
+        ciclo(despachante, banco, A)
+        assert situacao(banco, A, primeira.operacao_id).estado == EstadoDaOperacao.PENDENTE
+        assert situacao(banco, A, segunda.operacao_id).estado == EstadoDaOperacao.PENDENTE
+
+        relogio.avancar(timedelta(minutes=1))
+        ciclo(despachante, banco, A)
+        ciclo(despachante, banco, A)
+
+        assert situacao(banco, A, primeira.operacao_id).estado == EstadoDaOperacao.ESCALADA
+        assert motivos(alertas, primeira.operacao_id) == ["sem_vaga_esgotada"]
+        # A cabeça saiu da fila; a seguinte conta o prazo dela.
+        assert situacao(banco, A, segunda.operacao_id).estado == EstadoDaOperacao.PENDENTE
+        assert motivos(alertas, segunda.operacao_id) == []
+        assert primeira.operacao_id not in provedor.operacoes
     finally:
         provedor.soltar()
     assert esperar(lambda: despachante.envios_abandonados == 0)

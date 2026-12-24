@@ -101,6 +101,7 @@ sobe.
 | Mensagem sem turno há mais de 5 min | `conversas/sem_resposta` |
 | Envio com resultado desconhecido | `efeitos/resultado_desconhecido` e, no prazo, `efeitos/prazo_de_reconciliacao` |
 | Conversa de outro contato ou de outra caixa | `efeitos/conversa_de_outro_contato` |
+| Envio que passou 10 min sem vaga no pool de chamadas | `efeitos/sem_vaga_esgotada` |
 | Mensagem aceita pelo Chatwoot e recusada depois | `efeitos/falha_na_entrega` |
 | Status que não se consegue ler até o prazo, inclusive com a releitura parada | `efeitos/entrega_sem_leitura` |
 | Vigia ou entrega de alertas sem completar por 2 min seguidos (em geral, banco fora) | `atendimento/etapas_falhando`, direto ao destino, sem passar pelo banco |
@@ -117,8 +118,8 @@ esperando. Quem opera precisa vigiar o processo e o banco por fora.
   `APP_ENV=development`.
 - Calibrar `VAGAS_POR_CONTA` com carga medida (ADR-70): o valor de hoje é um padrão, e a medição
   pedida no #159 não foi feita.
-- Retenção de envelopes e de eventos da entrada (#70, A8) e exclusão e exportação de conta (#88,
-  I3), antes do primeiro cliente real.
+- Retenção de envelopes e de eventos da entrada e exclusão e exportação de conta (#230), antes do
+  primeiro cliente real.
 - Cota de avisos entre processos, cota de turnos por conta e teto de memória das leituras: a cota de
   avisos é por processo, conta só os assinados (o limite bruto é do proxy) e cada leitura do
   Chatwoot aceita até 64 MiB.
