@@ -131,6 +131,9 @@ class NotasDoChatwoot(PublicadorDeNota, ConsultaDeNota):
             achada = self._achar(pedido.conversa, pedido.chave, leitura)
         except ConsultaIndisponivel as erro:
             falha = erro.codigo
+        if falha in ("privacidade_ilegivel", "nota_duplicada"):
+            # Já há nota com a chave, talvez exposta: "nada aconteceu" liberaria criar outra.
+            raise OperacaoDesconhecida
         if falha is not None:
             raise OperacaoRecusada(falha, definitiva=falha in _DEFINITIVOS)
         impressao = self._assinar("texto", pedido.texto)

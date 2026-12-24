@@ -189,6 +189,7 @@ A paginação segue a referência oficial [Get messages do Chatwoot](https://dev
 | `private: false` | `NotaExposta` | `NotaExposta` |
 | campo ausente ou de outro tipo | `OperacaoDesconhecida` | `ConsultaIndisponivel` |
 | erro HTTP de qualquer status, tempo esgotado ou resposta ilegível | `OperacaoDesconhecida` | `ConsultaIndisponivel` |
+| mais de uma nota com a chave | `OperacaoDesconhecida` | `ConsultaIndisponivel` |
 | nenhuma mensagem com a chave | cria a nota | `NaoLocalizado(conclusiva=False)`, sempre |
 
 - **422 não é recusa.** O [`MessagesController`](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/controllers/api/v1/accounts/conversations/messages_controller.rb) devolve 422 a qualquer erro da criação, inclusive um que ocorra depois de a mensagem ser gravada. Recusa só existe antes do POST: conversa inexistente ou de outra caixa, texto em branco, leitura que falhou.

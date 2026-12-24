@@ -313,6 +313,20 @@ def test_leitura_sem_o_campo_de_privacidade_nao_da_recibo() -> None:
         consultar(ensaio)
 
 
+@pytest.mark.parametrize("estrago", ["sem_privacidade", "duplicada"])
+def test_publicar_sobre_nota_que_ja_existe_e_desconhecido(estrago: str) -> None:
+    ensaio = Ensaio()
+    ensaio.publicar(NOTA)
+    if estrago == "duplicada":
+        copia = {k: ensaio.mensagens()[-1][k] for k in ("private", "content_attributes")}
+        ensaio.chatwoot.escrever(CONVERSA, INICIO + 50, **copia)
+    else:
+        del ensaio.mensagens()[-1]["private"]
+    with pytest.raises(OperacaoDesconhecida):
+        ensaio.publicar(NOTA)
+    assert ensaio.criadas() == 1
+
+
 def test_nota_apagada_no_painel_nao_vira_prova_de_ausencia() -> None:
     ensaio = Ensaio()
     ensaio.publicar(NOTA)
