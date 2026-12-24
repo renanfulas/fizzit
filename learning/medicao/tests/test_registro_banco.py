@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
@@ -138,6 +139,26 @@ def test_concorrencia_com_conteudos_diferentes_grava_um(registro: _ComContagem) 
     assert saidas.count(OrigemReutilizada) == 7
     for tabela in TABELAS:
         assert _contar(registro.engine, CONTA.tenant_id, tabela) == 1
+
+
+def test_primeiros_fatos_de_uma_conversa_ao_mesmo_tempo(registro: _ComContagem) -> None:
+    """A corrida na chave do grupo não vira erro. Repete muito: a falha é rara."""
+    largada = threading.Barrier(8, timeout=30)
+
+    def registrar(fato: FatoDeMedicao) -> ResultadoDoRegistro:
+        largada.wait()
+        return registro.registrar(CONTA, fato)
+
+    with ThreadPoolExecutor(8) as executor:
+        for rodada in range(200):
+            numero = f"{rodada:012}"
+            fato = _fato(
+                exemplos.ATRIBUIDA,
+                conversa=f"0d000000-0000-4000-8000-{numero}",
+                origem=f"0e000000-0000-4000-8000-{numero}",
+            )
+            saidas = list(executor.map(registrar, [fato] * 8))
+            assert saidas.count(ResultadoDoRegistro.REGISTRADO) == 1
 
 
 def test_conta_so_ve_os_proprios_fatos(registro: _ComContagem) -> None:

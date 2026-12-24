@@ -33,9 +33,10 @@ _COLUNAS = (
     + _PROPRIOS
 )
 
+# Sem alvo: numa corrida, a segunda chave única (com o grupo) também pode acusar o conflito.
 _FIXAR_GRUPO = text(
     "INSERT INTO learning.medicao_conversas (tenant_id, conversa, grupo) "
-    "VALUES (:tenant_id, :conversa, :grupo) ON CONFLICT (tenant_id, conversa) DO NOTHING"
+    "VALUES (:tenant_id, :conversa, :grupo) ON CONFLICT DO NOTHING"
 )
 _LER_GRUPO = text(
     "SELECT grupo FROM learning.medicao_conversas "
