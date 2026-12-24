@@ -318,6 +318,11 @@ dependências, aceites e prompts estão em [`plano-f1-corda.md`](plano-f1-corda.
 por tarefa em `tarefas/`. Enquanto a equipe Codex está de férias, a equipe Claude faz as tarefas
 dela, na pasta e no prefixo de branch da dona.
 
+Contratos publicados para a F2 e a F3, sem consumidor ligado:
+
+- C2.1 · pedido: `contracts/pedido.py`, com `casos_de_contrato()` em `contracts/fakes/pedido.py`
+  (libera C2.3, C2.4, C2.6, C2.7, X2.3 e X2.4 para construção).
+
 ### Fases seguintes
 
 O integrador detalha cada fase no mesmo formato (tarefas numeradas, subagente, aceite e prompts
