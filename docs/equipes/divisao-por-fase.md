@@ -299,7 +299,7 @@ aplicadas ao guia do líder. O planejamento não aprova a F0 nem ativa cartões 
 
 | Referência de preparação | Dono Codex | Dependência específica | Situação desta entrega |
 | --- | --- | --- | --- |
-| X1.1 · sync de planilha | `dev_conectores` | Contrato de catálogo/carga; core publicado para o ensaio integrado | Contrato em `contracts/catalogo.py` (C1.1), com `casos_da_fonte()`; construção liberada pela ADR-119, sem ligar |
+| X1.1 · sync de planilha | `dev_conectores` | Contrato de catálogo/carga; core publicado para o ensaio integrado | Contrato em `contracts/catalogo.py` (C1.1), com `casos_da_fonte()`; publicação em `core/catalogo` (C1.5), ainda sem o adaptador do `bootstrap/`; construção liberada pela ADR-119, sem ligar |
 | X1.2 · restaurante v0 | `dev_packs` | Catálogo, proposta e interface de pack | Contrato em `contracts/pack.py` (C1.2), com `casos_do_pack()`; construção liberada pela ADR-119, sem ligar |
 | X1.3 · notas privadas | `dev_conectores` | Porta privada e controle humano resolvidos; X0.4 | Recorte e prompt preparados; sem presumir suporte no `ChannelTransport` |
 | X1.4 · medição do copiloto | `dev_aprendizado` | Fatos versionados e unidade de comparação definida | Recorte e prompt preparados; holdout F1 por conversa, distinto do marketing |
