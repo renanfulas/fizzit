@@ -80,10 +80,12 @@ def test_gera_conta_completa_e_repetir_nao_muda(engine_app: Engine, tmp_path: Pa
 def test_mesma_semente_gera_os_mesmos_nomes_em_outra_conta(
     engine_app: Engine, tmp_path: Path
 ) -> None:
-    gerar(engine_app, "empresa-aaaa", 3, CofreEmArquivo(tmp_path / "a.json"))
-    gerar(engine_app, "empresa-bbbb", 3, CofreEmArquivo(tmp_path / "b.json"))
-    assert _nomes(engine_app, "empresa-aaaa") == _nomes(engine_app, "empresa-bbbb")
-    assert _contagens(engine_app, "empresa-aaaa")["contatos_contato"] == 5
+    gerar(engine_app, "conta-aaaaaaaaaaaaaaaag", 3, CofreEmArquivo(tmp_path / "a.json"))
+    gerar(engine_app, "conta-bbbbbbbbbbbbbbbbr", 3, CofreEmArquivo(tmp_path / "b.json"))
+    assert _nomes(engine_app, "conta-aaaaaaaaaaaaaaaag") == _nomes(
+        engine_app, "conta-bbbbbbbbbbbbbbbbr"
+    )
+    assert _contagens(engine_app, "conta-aaaaaaaaaaaaaaaag")["contatos_contato"] == 5
 
 
 @pytest.mark.banco

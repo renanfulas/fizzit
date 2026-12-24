@@ -107,7 +107,7 @@ def capacidades_completas() -> CapacidadesDoCanal:
 
 
 def descricao_ficticia(
-    tenant_id: str = "empresa-aaaa",
+    tenant_id: str = "conta-aaaaaaaaaaaaaaaag",
     canal_id: str = "canal-0001",
     capacidades: CapacidadesDoCanal | None = None,
 ) -> DescricaoDoCanal:

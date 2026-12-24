@@ -77,7 +77,7 @@ def test_cada_conta_tem_um_so_worker_de_envio(monkeypatch: pytest.MonkeyPatch) -
 
     Olha quem chama `despachar`, não o nome das threads: outra etapa não reprova, outro remetente
     sim."""
-    contas = ["empresa-aaaa", "empresa-bbbb"]
+    contas = ["conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"]
     montagem = MagicMock(contas=contas)
     montagem.fila.tirar.return_value = []
     montagem.rota.contagem = {}
@@ -96,7 +96,7 @@ def test_cada_conta_tem_um_so_worker_de_envio(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_o_pool_tem_uma_conexao_por_thread(monkeypatch: pytest.MonkeyPatch) -> None:
-    contas = ["empresa-aaaa", "empresa-bbbb", "empresa-cccc"]
+    contas = ["conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr", "conta-cccccccccccccccc0"]
     montagem = MagicMock(contas=contas)
     monkeypatch.setattr(servir, "_repetir", lambda parar, intervalo, passo: None)
 

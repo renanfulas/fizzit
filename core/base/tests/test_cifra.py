@@ -42,7 +42,7 @@ import secrets
 
 import pytest
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 
 
 class _Cofre:

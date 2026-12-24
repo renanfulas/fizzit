@@ -167,14 +167,16 @@ def test_o_alerta_do_pool_existe_no_catalogo_de_efeitos() -> None:
 
 def test_vagas_respeitam_o_teto_da_conta_e_o_global_e_nao_acumulam_contas() -> None:
     vagas = _Vagas(total=3, por_conta=2)
-    assert vagas.tomar("empresa-aaaa") and vagas.tomar("empresa-aaaa")
-    assert not vagas.tomar("empresa-aaaa")  # teto da conta
-    assert vagas.tomar("empresa-bbbb")
-    assert not vagas.tomar("empresa-cccc")  # teto global, mesmo para conta que não usou nada
-    for conta in ("empresa-aaaa", "empresa-aaaa", "empresa-bbbb"):
+    assert vagas.tomar("conta-aaaaaaaaaaaaaaaag") and vagas.tomar("conta-aaaaaaaaaaaaaaaag")
+    assert not vagas.tomar("conta-aaaaaaaaaaaaaaaag")  # teto da conta
+    assert vagas.tomar("conta-bbbbbbbbbbbbbbbbr")
+    assert not vagas.tomar(
+        "conta-cccccccccccccccc0"
+    )  # teto global, mesmo para conta que não usou nada
+    for conta in ("conta-aaaaaaaaaaaaaaaag", "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"):
         vagas.devolver(conta)
-    assert vagas.tomar("empresa-cccc")
-    vagas.devolver("empresa-cccc")
+    assert vagas.tomar("conta-cccccccccccccccc0")
+    vagas.devolver("conta-cccccccccccccccc0")
     assert vagas._em_uso == 0
     assert vagas._da_conta == {}  # o dicionário não cresce com as contas que passaram
 

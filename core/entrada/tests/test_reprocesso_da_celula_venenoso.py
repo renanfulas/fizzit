@@ -7,8 +7,8 @@ Agora a cópia vai para a quarentena **da conta** (ADR-100, (1)(a)), pelo mesmo 
 "interpretacao")` leva o id do item da célula, que só então pode ser apagado. Se a cópia na conta
 não persiste, a resposta é a recusa do motivo e o item da célula fica.
 
-Dados fictícios: `empresa-aaaa`, `empresa-bbbb`, ids sintéticos e marcadores montados em tempo de
-execução.
+Dados fictícios: `conta-aaaaaaaaaaaaaaaag`, `conta-bbbbbbbbbbbbbbbbr`, ids sintéticos e marcadores
+montados em tempo de execução.
 """
 
 from __future__ import annotations

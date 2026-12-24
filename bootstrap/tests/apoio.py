@@ -28,8 +28,8 @@ from connectors.chatwoot import SegredosDoChatwoot
 from connectors.chatwoot.tests.simulado import ATENDENTE, CAIXA, ChatwootSimulado, Resposta
 from core.base.api import ChaveDaConta, chave_da_conta, criar_chave_da_conta
 
-CONTA_A = "empresa-aaaa"
-CONTA_B = "empresa-bbbb"
+CONTA_A = "conta-aaaaaaaaaaaaaaaag"
+CONTA_B = "conta-bbbbbbbbbbbbbbbbr"
 
 
 class Relogio:

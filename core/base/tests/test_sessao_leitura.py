@@ -14,10 +14,10 @@ def test_somente_leitura_recusa_escrita(engine_app: Engine) -> None:
 
     with (
         pytest.raises(DBAPIError) as erro,
-        transacao(engine_app, "empresa-aaaa", somente_leitura=True) as tx,
+        transacao(engine_app, "conta-aaaaaaaaaaaaaaaag", somente_leitura=True) as tx,
     ):
         assert tx.execute(text("SELECT current_setting('app.tenant_id')")).scalar_one() == (
-            "empresa-aaaa"
+            "conta-aaaaaaaaaaaaaaaag"
         )
         tx.execute(text("CREATE TEMP TABLE escrita_proibida (x int)"))
     assert getattr(erro.value.orig, "sqlstate", None) == "25006"
@@ -26,12 +26,12 @@ def test_somente_leitura_recusa_escrita(engine_app: Engine) -> None:
 def test_conta_da_transacao(engine_app: Engine) -> None:
     from core.base.api import conta_da_transacao, transacao
 
-    with transacao(engine_app, "empresa-bbbb") as tx:
-        assert conta_da_transacao(tx) == "empresa-bbbb"
+    with transacao(engine_app, "conta-bbbbbbbbbbbbbbbbr") as tx:
+        assert conta_da_transacao(tx) == "conta-bbbbbbbbbbbbbbbbr"
 
 
 def test_conta_com_espaco_nas_bordas_e_recusada(engine_app: Engine) -> None:
     from core.base.api import SemConta, transacao
 
-    with pytest.raises(SemConta), transacao(engine_app, " empresa-aaaa"):
+    with pytest.raises(SemConta), transacao(engine_app, " conta-aaaaaaaaaaaaaaaag"):
         pass

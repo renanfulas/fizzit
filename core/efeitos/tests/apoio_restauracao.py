@@ -9,7 +9,8 @@ está aqui. Estes testes simulam o *estado* que um restore deixa, sem prometer P
 - `DiarioEmMemoria`: a porta `DiarioDeExclusoes` fora do banco, só de acréscimo.
 - `LIMITES`: os limites do despacho que a `cena` de `apoio.py` usa.
 
-Dados fictícios: contas `empresa-aaaa` e `empresa-bbbb`, "Cliente Teste" e identificadores opacos.
+Dados fictícios: contas `conta-aaaaaaaaaaaaaaaag` e `conta-bbbbbbbbbbbbbbbbr`, "Cliente Teste" e
+identificadores opacos.
 """
 
 from __future__ import annotations
