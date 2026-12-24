@@ -41,5 +41,7 @@ associado: copiado para outra linha ou outro campo, não abre.
   pessoal aparece.
 - `nome` e `endereco` passam por `contracts.privacidade.redigir_cartoes` antes de cifrar: a regra
   "cartão nunca é gravado" não depende de quem chama (ADR-95, ADR-111). Telefone e e-mail não
-  passam, porque são campos com formato próprio e índice cego.
+  passam, porque são campos com formato próprio e índice cego. Falso positivo conhecido: endereço
+  com número, complemento e CEP separados só por espaço pode ser redigido (cerca de 3% em amostra
+  sintética), e quem chama não é avisado.
 - `VERSAO_DO_INDICE = 1`: a rotação grava o índice da versão nova (ADR-95).

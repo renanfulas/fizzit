@@ -116,27 +116,15 @@ def test_pergunta_que_o_celular_atrasado_nao_viu_fica_nao_vista() -> None:
     assert _nao_vista(mensagem("m-2", INICIO, HUMANO), pergunta) == pergunta.escrita_em
 
 
-def test_pergunta_que_o_bot_ja_respondeu_nao_fica_nao_vista() -> None:
+def test_resposta_do_bot_nao_prova_que_a_pergunta_foi_vista() -> None:
+    pergunta = mensagem("m-1", INICIO + MINUTO)
     assert (
         _nao_vista(
             mensagem("m-3", INICIO, HUMANO),  # escrita antes da pergunta, registrada por último
             mensagem("m-2", INICIO + 2 * MINUTO, BOT),
-            mensagem("m-1", INICIO + MINUTO),
+            pergunta,
         )
-        is None
-    )
-
-
-def test_pergunta_depois_da_resposta_do_bot_continua_nao_vista() -> None:
-    nova = mensagem("m-3", INICIO + 3 * MINUTO)
-    assert (
-        _nao_vista(
-            mensagem("m-4", INICIO, HUMANO),
-            nova,
-            mensagem("m-2", INICIO + 2 * MINUTO, BOT),
-            mensagem("m-1", INICIO + MINUTO),
-        )
-        == nova.escrita_em
+        == pergunta.escrita_em
     )
 
 

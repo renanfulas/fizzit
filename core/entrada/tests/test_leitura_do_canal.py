@@ -25,6 +25,7 @@ from sqlalchemy import Engine, text
 
 from contracts.leitura import FalhaDeLeitura
 from core.entrada.api import (
+    MODULO_DO_ALERTA,
     ContaDaTransacaoDivergente,
     RefConversa,
     VersoesDoIndice,
@@ -265,6 +266,37 @@ def test_provedor_com_relogio_adiantado_alerta_uma_vez(cena: Cena, por_aviso: bo
     cena.provedor.escrever("m-2", ha=-MINUTO)
     ler()
     assert cena.alertas() == ["relogio_adiantado"]
+
+
+def _entregar_alertas(cena: Cena) -> None:
+    from core.base.api import transacao
+    from core.efeitos.api import EntregaDeAlertas, confirmar_alertas, reservar_alertas
+
+    with transacao(cena.engine, A) as tx:
+        reservados = reservar_alertas(
+            tx, modulo=MODULO_DO_ALERTA, agora=cena.relogio(), reserva=MINUTO, limite=100
+        )
+        confirmar_alertas(
+            tx,
+            EntregaDeAlertas(entregues=tuple(a.id for a in reservados)),
+            modulo=MODULO_DO_ALERTA,
+            agora=cena.relogio(),
+            espera=MINUTO,
+        )
+
+
+def test_relogio_adiantado_ja_entregue_so_repete_depois_do_silencio(cena: Cena) -> None:
+    def ler_adiantada(id_mensagem: str) -> int:
+        cena.provedor.escrever(id_mensagem, ha=-MINUTO)
+        cena.varrer()
+        return cena.alertas().count("relogio_adiantado")
+
+    assert ler_adiantada("m-1") == 1
+    _entregar_alertas(cena)
+    cena.relogio.avancar(30 * MINUTO)
+    assert ler_adiantada("m-2") == 0
+    cena.relogio.avancar(31 * MINUTO)
+    assert ler_adiantada("m-3") == 1
 
 
 def test_diferenca_de_segundos_dentro_da_margem_nao_alerta(cena: Cena) -> None:

@@ -33,7 +33,7 @@ sozinho; sem o marcador verificado na instalação, ele escala para uma pessoa e
   lá, a conversa que um atendente assumiu não volta sozinha ao bot, e nenhum cliente real é ligado.
 - **Cliente esperando.** Com o bot calado, quem espera mais de 5 minutos gera `entrada/espera_vencida`,
   inclusive quem perguntou antes de o Chatwoot registrar uma resposta do celular que não viu a
-  pergunta (se o bot já tinha respondido a ela, não).
+  pergunta. Sai mesmo que o bot já a tivesse respondido: a resposta dele não prova que a viu (#220).
 - **Limite.** Resolver não gera aviso: a resposta do bot que sai antes da leitura seguinte ainda pode
   chegar à conversa recém-resolvida.
 

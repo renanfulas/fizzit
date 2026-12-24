@@ -324,18 +324,15 @@ def nao_vista_desde(
     É a resposta do celular registrada atrasada. O provedor dá a espera por encerrada, então a lista
     dele não alerta. `lidas` é o que `do_cliente` devolve para a mesma leitura.
 
-    Não conta o que o bot já respondeu: a resposta dele só sai se a conversa não mudou (C0.21),
-    então a registrada depois da pergunta a viu, e o cliente não está sem resposta."""
+    A resposta do bot registrada depois da pergunta não a desconta, porque não prova que ele a viu:
+    o turno responde um lote, a pergunta pode chegar entre a conferência e o envio, e a entrega pode
+    falhar. O custo é um alerta à toa (#220)."""
     humana = next(
         (n for n, m in enumerate(leitura.mensagens) if m.autor is AutorDaMensagem.HUMANO), None
     )
     if humana is None:
         return None
-    primeira_do_bot = next(
-        (n for n, m in enumerate(leitura.mensagens) if m.autor is AutorDaMensagem.BOT),
-        len(leitura.mensagens),
-    )
-    atras = {m.id for m in leitura.mensagens[humana:primeira_do_bot]}
+    atras = {m.id for m in leitura.mensagens[humana:]}
     return min(
         (m.lida.escrita_em for m in lidas if not m.respondida and m.lida.id in atras),
         default=None,
