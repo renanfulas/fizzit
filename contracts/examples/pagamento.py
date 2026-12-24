@@ -20,6 +20,12 @@ PEDIDO_DE_COBRANCA: dict[str, Any] = {
     "expira_em": "2027-01-15T12:30:00Z",
 }
 
+# Provedor que exige o e-mail de quem paga. É sempre o do próprio pagador, nunca um padrão.
+PEDIDO_COM_PAGADOR: dict[str, Any] = {
+    **PEDIDO_DE_COBRANCA,
+    "pagador": {"email": "cliente@example.com"},
+}
+
 ABERTA: dict[str, Any] = {
     "chave": "cobranca-0001",
     "empresa": EMPRESA,
@@ -74,6 +80,8 @@ PEDIDOS_INVALIDOS: dict[str, dict[str, Any]] = {
         **PEDIDO_DE_COBRANCA,
         "empresa": {**EMPRESA, "tenant_id": "empresa-bbbb"},
     },
+    "pagador sem e-mail": {**PEDIDO_DE_COBRANCA, "pagador": {}},
+    "e-mail sem domínio": {**PEDIDO_DE_COBRANCA, "pagador": {"email": "cliente@"}},
 }
 ESTORNOS_INVALIDOS: dict[str, dict[str, Any]] = {
     "acima do teto": {**ESTORNO_AUTOMATICO, "valor": _brl(10001)},
