@@ -19,7 +19,7 @@ caminho de máquina, token e chave reais ficam no runbook privado da instalaçã
 | PITR de 7 dias e backup base diário ligados na instância | **Pendente**: a instância da ADR-101 não está provisionada |
 | Ensaio de restore, **RPO** e **RTO** medidos | **Pendente: não medido, aguarda a instância da ADR-101** |
 | Ensaio do Chatwoot (PITR do banco inteiro) e do reespelhamento (ADR-75) | **Pendente** |
-| Worker do despachante e adaptador do cofre ligados no `bootstrap/` | **Pendente**: o ritual abaixo chama as funções, mas não há processo que as rode |
+| Despachante ligado no `bootstrap/` (`servir`) | Pronto só em desenvolvimento; o adaptador do cofre de produção está **pendente**, e o ritual abaixo ainda é chamado à mão |
 
 Os testes do repositório **simulam o estado** que um restore deixa (o banco volta no tempo, o
 provedor falso não): provam que o código não repete efeito e não libera a conta antes da hora. Não
@@ -102,6 +102,9 @@ não reordene: a ordem é o que impede um efeito repetido.
    restauracao.iniciar(engine, diretorio, relogio=agora_utc, limites=limites_do_despacho)
    ```
 
+   A `celula` é a do arquivo de configuração do atendimento (`FIZZIT_ATENDIMENTO_CONFIG`), copiada
+   dele: uma célula errada que tenha contas suspende as dela e volta sem erro.
+
    Falha numa conta não interrompe as outras: ela é tentada de novo no fim e, se continuar
    falhando, o erro sobe; corrija e repita. Diretório sem conta nenhuma é erro (banco ou célula
    errados).
@@ -179,7 +182,13 @@ não reordene: a ordem é o que impede um efeito repetido.
 - **Medição**: RPO e RTO, ensaio de PITR e tempo de restauração do Postgres gerenciado; dependem da
   instância da ADR-101.
 - **Passo 6 pulado**: nada no código sabe que o banco foi restaurado, então o worker subiria e
-  enviaria. Falta o marcador externo de geração do banco, conferido pelo despachante (#137, B2).
+  enviaria. O mesmo vale para a conta que entra no diretório depois do passo 6 (bancos em pontos
+  diferentes, seguidos de `preparar`): o `servir` confere o diretório, não a suspensão. Falta o
+  marcador externo de geração do banco, conferido pelo despachante **conta por conta** contra a
+  suspensão (#137, B2).
+- **Passo 7**: não existe como subir só o despachante; `servir` sobe a rota, os turnos e o envio
+  juntos. A trava segura o envio, mas os turnos registram respostas novas em `pendente`, que saem
+  na liberação.
 - **Marcador do item**: o item em dúvida pela restauração é reconhecido pela coluna `motivo`
   (`restauracao`), sem coluna própria nem `CHECK` no banco, porque a tarefa não altera migration.
   Promover a coluna dedicada, com a regra "nunca volta a `pendente`" também no banco, quando houver

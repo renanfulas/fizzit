@@ -60,15 +60,17 @@ def test_suspende_todas_as_contas_do_diretorio(monkeypatch: pytest.MonkeyPatch) 
     assert feitas == dict.fromkeys(TRES, 1)
 
 
-def test_falha_que_persiste_sobe_depois_de_as_outras_serem_suspensas(
+def test_falha_que_persiste_sobe_depois_de_todas_serem_tentadas_de_novo(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tentadas: list[str] = []
+    falhas = ["empresa-aaaa"] * 3 + ["empresa-bbbb"]
 
     with pytest.raises(RuntimeError, match="empresa-aaaa"):
-        _iniciar(monkeypatch, _diretorio(*TRES), tentadas, ["empresa-aaaa", "empresa-aaaa"])
+        _iniciar(monkeypatch, _diretorio(*TRES), tentadas, falhas)
 
-    assert tentadas == [*TRES, "empresa-aaaa"]
+    # A falha persistente da primeira não impede a repetição da segunda.
+    assert tentadas == [*TRES, "empresa-aaaa", "empresa-bbbb", "empresa-aaaa"]
 
 
 def test_falha_passageira_se_resolve_na_segunda_passada(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -94,3 +96,26 @@ def test_worker_nao_sobe_com_conta_fora_do_diretorio() -> None:
         servir._exigir_contas_no_diretorio(
             ["empresa-aaaa", "empresa-cccc"], _diretorio("empresa-aaaa")
         )
+
+
+def test_montar_recusa_conta_fora_do_diretorio(monkeypatch: pytest.MonkeyPatch) -> None:
+    configuracao = MagicMock(contas=[MagicMock(conta="empresa-cccc")], celula="celula-0001")
+    monkeypatch.setattr(servir, "_configuracao", lambda ambiente: configuracao)
+    for nome in (
+        "_cofre",
+        "_mestra",
+        "chave_da_conta",
+        "segredos_da_conta",
+        "ligar_canal",
+        "_url",
+        "_texto_da_url",
+        "_motor_do_processo",
+        "_conferir_papel_da_aplicacao",
+    ):
+        monkeypatch.setattr(f"bootstrap.atendimento.servir.{nome}", MagicMock())
+    monkeypatch.setattr(
+        "bootstrap.atendimento.servir.Diretorio", lambda *_, **__: _diretorio("empresa-aaaa")
+    )
+
+    with pytest.raises(SystemExit, match="empresa-cccc"):
+        servir.montar({})

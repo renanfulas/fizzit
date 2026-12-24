@@ -15,8 +15,8 @@ qualquer worker de efeito da conta restaurada:
 4. `liberar(...)`: solta a trava se, e só se, não há mais nada a reconciliar e há o recibo do
    diário desta conta.
 
-O que **não** está aqui, por depender da instância gerenciada da ADR-101 (ainda não provisionada)
-e do worker do despachante (ainda não ligado): a medição de RPO e RTO, o ensaio de PITR e o
+O que **não** está aqui, por depender da instância gerenciada da ADR-101 (ainda não
+provisionada): a medição de RPO e RTO, o ensaio de PITR e o
 adaptador real do diário (objetos em outra conta). Nada aqui loga nem recebe credencial.
 """
 
@@ -62,7 +62,7 @@ def iniciar(
     (#137, B1). Diretório sem conta nenhuma levanta `ValueError`.
 
     Uma transação por conta. A falha de uma conta não interrompe as outras: todas são tentadas, e
-    as que falharam são tentadas de novo no fim; a que continuar falhando levanta o erro como veio.
+    todas as que falharam são tentadas de novo; se sobrar alguma, o erro da primeira sobe como veio.
     Repetir a chamada é seguro (conta já iniciada devolve 0) e **nenhum worker sobe até ela voltar
     sem erro**. Conta com trava de outro motivo (um incidente) levanta `TravaDeOutroMotivo`, com a
     conta e o motivo: uma pessoa solta a trava de forma explícita (`liberar_efeitos`) e repete.
@@ -76,13 +76,15 @@ def iniciar(
             return efeitos.iniciar_restauracao(tx, agora=relogio(), limites=limites)
 
     iniciadas: dict[str, int] = {}
-    falharam: list[str] = []
-    for conta in contas:
-        try:
-            iniciadas[conta] = suspender(conta)
-        except Exception:  # noqa: BLE001 - as outras contas precisam ser suspensas
-            falharam.append(conta)
-    for conta in falharam:
+    restantes = contas
+    for _ in range(2):  # a passada e a repetição: todas as que sobraram são tentadas nas duas
+        tentar, restantes = restantes, []
+        for conta in tentar:
+            try:
+                iniciadas[conta] = suspender(conta)
+            except Exception:  # noqa: BLE001 - as outras contas precisam ser suspensas
+                restantes.append(conta)
+    for conta in restantes:
         iniciadas[conta] = suspender(conta)  # sem captura: aqui o erro sobe
     return iniciadas
 
