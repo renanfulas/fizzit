@@ -38,7 +38,8 @@ a primeira pode ser publicada. Quantidade e reserva são de `recursos` (ADR-20).
 - **Uma publicação por vez no escopo.** A segunda espera na linha do ponteiro e recebe
   `VersaoObsoleta`.
 - **Versão imutável.** Um gatilho recusa `UPDATE` em versão e item. Apagar versão antiga é possível,
-  para retenção e exclusão de conta; a vigente é protegida por chave estrangeira.
+  para retenção e exclusão de conta; a linha da publicação vigente é protegida por chave estrangeira,
+  mas os itens dela não: apagar versão antiga precisa filtrar pela versão.
 - **Segunda barreira.** Os `CHECK` recusam preço zero, nome vazio e grupo sem variação mesmo que a
   carga tenha escapado da validação do contrato, e a transação inteira cai.
 - **Cartão.** Número de cartão em nome, grupo, variação, categoria ou descrição é trocado pelo
