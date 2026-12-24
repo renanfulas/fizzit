@@ -7,7 +7,7 @@ carga, o id externo nem dado do cliente; só o nome do campo ou um código curto
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -348,8 +348,8 @@ class LimitesDoAcompanhamento:
 
     `acoes`: as que são mensagem num canal que sabe ler o status. `intervalos`: a espera antes de
     cada leitura, a partir do aceite; o último se repete. `prazo`: conta do aceite, com uma leitura
-    no fim dele. `tolerancia`: quanto a vigia espera depois do prazo antes de dar o acompanhamento
-    por parado.
+    no fim dele. `tolerancia`: quanto a vigia espera, depois de ver o acompanhamento vencido, antes
+    de dá-lo por parado (`VencidosDaVigia`).
     """
 
     acoes: frozenset[str]
@@ -367,6 +367,29 @@ class LimitesDoAcompanhamento:
         for valor in (*self.intervalos, self.prazo, self.tolerancia):
             if not isinstance(valor, timedelta) or valor <= timedelta(0):
                 raise ValueError("intervalos, prazo e tolerancia precisam ser positivos")
+
+
+class VencidosDaVigia:
+    """Guarda desde quando a vigia vê cada acompanhamento vencido e libera os que ela vê há
+    `tolerancia`.
+
+    A espera conta da primeira vez que este processo o viu vencido, não do prazo: o que venceu com o
+    processo ou o banco parados ainda tem a `tolerancia` para a leitura final. O que já tinha sido
+    visto antes de o banco cair não ganha outra: volta que falha ou demora não reinicia a conta. Em
+    memória, por conta.
+    """
+
+    def __init__(self) -> None:
+        self._da_conta: dict[str, dict[UUID, datetime]] = {}
+
+    def liberados(
+        self, conta: str, vencidos: Iterable[UUID], *, agora: datetime, tolerancia: timedelta
+    ) -> list[UUID]:
+        """`vencidos` são todos os da conta agora; quem saiu da lista é esquecido."""
+        antes = self._da_conta.get(conta, {})
+        vistos = {i: antes.get(i, agora) for i in vencidos}
+        self._da_conta[conta] = vistos
+        return [i for i, desde in vistos.items() if agora - desde >= tolerancia]
 
 
 @dataclass(frozen=True)
@@ -424,6 +447,16 @@ class LimitesDoDespacho:
             valor = getattr(self, nome)
             if type(valor) is not int or valor < 1:
                 raise ValueError(f"{nome} precisa ser inteiro positivo")
+        if self.acompanhamento is not None and self.lote_da_releitura < 1:
+            raise ValueError("tolerancia precisa caber ao menos duas leituras de status")
+
+    @property
+    def lote_da_releitura(self) -> int:
+        """As leituras saem em série: quem vence no meio de um lote espera o lote atual e o dele,
+        e os dois precisam caber na `tolerancia` da vigia."""
+        if self.acompanhamento is None:
+            return self.lote
+        return min(self.lote, self.acompanhamento.tolerancia // (2 * self.tempo_limite))
 
 
 @dataclass(frozen=True)

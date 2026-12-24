@@ -54,6 +54,10 @@ from core.base.api import (
 
 INTERVALO_DO_WORKER = 1.0
 INTERVALO_DA_VARREDURA = 60.0
+THREADS_POR_CONTA = 5
+"""worker, varredura, vigia, alertas e status."""
+SEM_ESPERA = object()
+"""Devolvido por um passo que tem mais a fazer já."""
 
 # Corta conexão nova que não abre e consulta que o servidor, vivo, não termina. Não cobre conexão já
 # aberta com o banco congelado: a etapa fica presa e não alerta (bootstrap/README.md).
@@ -165,6 +169,11 @@ class Montagem:
         return sorted({canal.canal.tenant_id for canal in self.canais})
 
 
+def _tamanho_do_pool(contas: int) -> int:
+    """Uma conexão por thread de `iniciar_trabalhadores`: cada uma faz uma transação por vez."""
+    return THREADS_POR_CONTA * contas
+
+
 def montar(ambiente: Mapping[str, str]) -> Montagem:
     configuracao = _configuracao(ambiente)
     cofre, mestra = _cofre(ambiente), _mestra(ambiente)
@@ -172,9 +181,10 @@ def montar(ambiente: Mapping[str, str]) -> Montagem:
         conta.conta: chave_da_conta(cofre, mestra, conta.conta) for conta in configuracao.contas
     }
     canais = [ligar_canal(c, segredos_da_conta(c, ambiente)) for c in configuracao.contas]
-    # Cinco threads por conta, cada uma com uma transação por vez.
     engine = _motor_do_processo(
-        _texto_da_url(_url(ambiente, "DATABASE_URL")), pool_size=5 * len(chaves), max_overflow=2
+        _texto_da_url(_url(ambiente, "DATABASE_URL")),
+        pool_size=_tamanho_do_pool(len(chaves)),
+        max_overflow=2,
     )
     _conferir_papel_da_aplicacao(engine)
     diretorio = Diretorio(
@@ -217,9 +227,20 @@ def passo_do_worker(montagem: Montagem, conta: str) -> None:
     _tentar("envio", conta, lambda: atendimento.despachar(conta))
 
 
-def passo_do_status(montagem: Montagem, conta: str) -> None:
-    """Em thread própria: reler envios antigos não pode atrasar a resposta de quem espera."""
-    _tentar("status de entrega", conta, lambda: montagem.atendimento.acompanhar(conta))
+def passo_do_status(montagem: Montagem, conta: str) -> object:
+    """Em thread própria: reler envios antigos não pode atrasar a resposta de quem espera.
+
+    Com o lote cheio há mais na fila, e a próxima volta sai sem esperar (`SEM_ESPERA`).
+    """
+    cheio = False
+
+    def reler() -> None:
+        nonlocal cheio
+        atendimento = montagem.atendimento
+        cheio = atendimento.acompanhar(conta) >= atendimento.lote_da_releitura
+
+    _tentar("status de entrega", conta, reler)
+    return SEM_ESPERA if cheio else None
 
 
 def passo_dos_alertas(montagem: Montagem, conta: str) -> None:
@@ -239,8 +260,8 @@ def passo_da_vigia(montagem: Montagem, conta: str) -> None:
 
 def _repetir(parar: threading.Event, intervalo: float, passo: Callable[[], object]) -> None:
     while not parar.is_set():
-        passo()
-        parar.wait(intervalo)
+        if passo() is not SEM_ESPERA:
+            parar.wait(intervalo)
 
 
 def iniciar_trabalhadores(montagem: Montagem, parar: threading.Event) -> list[threading.Thread]:

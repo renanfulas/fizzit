@@ -84,6 +84,7 @@ from core.efeitos.dominio.modelos import (
     RefAgregado,
     Tentativa,
     TipoDeDesfecho,
+    VencidosDaVigia,
     codigo_seguro,
     id_externo_fora_do_contrato,
     id_externo_valido,
@@ -284,6 +285,7 @@ class Despachante:
         if limites.acompanhamento is not None and leitor_de_status is None:
             raise ValueError("acompanhamento de status exige leitor_de_status")
         self._leitor_de_status = leitor_de_status
+        self._vencidos_da_vigia = VencidosDaVigia()
         self._provedor = provedor
         self._conferente = conferente
         self._chaves = chaves
@@ -931,7 +933,8 @@ class Despachante:
     # -- status depois do aceite (ADR-116) ------------------------------------------------------
 
     def reservar_leituras_de_status(self, tx: Connection) -> list[LeituraDeStatus]:
-        """Transação curta: reserva as releituras devidas da conta, até `lote`, por `em_voo`.
+        """Transação curta: reserva as releituras devidas da conta, até `lote_da_releitura`, por
+        `em_voo`.
 
         A trava de efeitos não as segura: ler não tem efeito.
         """
@@ -953,7 +956,7 @@ class Despachante:
             chave,
             agora=agora,
             reserva=self._limites.em_voo,
-            limite=self._limites.lote,
+            limite=self._limites.lote_da_releitura,
         )
 
     def ler_status(self, leitura: LeituraDeStatus) -> StatusLido | None:
@@ -1010,14 +1013,22 @@ class Despachante:
         """Transação curta, da vigia: acompanhamento que passou do prazo sem ser concluído é
         encerrado com `entrega_sem_leitura`. Devolve quantos.
 
-        Roda fora da etapa de leitura, porque é o que precisa funcionar quando ela para.
+        Roda fora da etapa de leitura, porque é o que precisa funcionar quando ela para. Só encerra
+        o que já vê vencido há `tolerancia`, para a releitura fazer antes a leitura final do que
+        venceu enquanto o processo estava parado.
         """
         limites = self._limites.acompanhamento
         if limites is None:
             return 0
         conta = conta_da_transacao(tx)
         agora = self._agora()
-        parados = acompanhamento.encerrar_parados(tx, agora=agora, tolerancia=limites.tolerancia)
+        liberados = self._vencidos_da_vigia.liberados(
+            conta,
+            acompanhamento.vencidos(tx, agora=agora),
+            agora=agora,
+            tolerancia=limites.tolerancia,
+        )
+        parados = acompanhamento.encerrar_parados(tx, liberados)
         self._gravar_alertas(
             tx,
             [
