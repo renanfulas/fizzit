@@ -17,11 +17,7 @@ mudanças; não edita.
 - Comandos autenticados declaram ação, conta, escopo, pedido, revisão, versão esperada e validade
   da referência (ADR-90, ADR-91). Resultado idempotente distingue recibo histórico de estado atual;
   repetição não se torna nova autorização. Os contratos concretos entram na fase correspondente.
-
-- Modelo com campo `pessoal` ou `sensivel` herda de `SemEntradaNoErro` (`contracts/modelo.py`): o
-  `ValidationError` não guarda a entrada, nem em `errors()`, nem com JSON malformado. Um teste
-  reprova modelo publicado sem ela. JSON se lê com `model_validate_json` do próprio modelo;
-  `TypeAdapter.validate_json` ainda guarda o texto malformado.
+- Modelo com campo `pessoal` ou `sensivel` herda de `SemEntradaNoErro`.
 
 ## Privacidade (`contracts.privacidade`, ADR-95, ADR-97)
 
@@ -89,8 +85,8 @@ mudanças; não edita.
   `contracts.fakes.leitura`, uma vez por tipo de falha; o docstring de `CenarioDeLeitura` diz o
   que o provedor de teste precisa ter.
 - Erro, página truncada ou acima do limite é `FalhaDeLeitura`, nunca página vazia nem mais curta,
-  levantada fora do `except`. Loga-se só o tipo e o `codigo`: `errors()` do Pydantic repete o
-  valor. Conversa inexistente ou de outra caixa do provedor também é falha, e não é listada.
+  levantada fora do `except`. Loga-se só o tipo e o `codigo`. Conversa
+  inexistente ou de outra caixa do provedor também é falha, e não é listada.
 - `MensagemLida.id` reconhece a mensagem já lida e vai em `Envio.ultima_vista`. A ordem é a de
   registro no provedor, nunca a de `escrita_em`. Id de mensagem, `contato` e cursor de mensagens
   são dado pessoal.
