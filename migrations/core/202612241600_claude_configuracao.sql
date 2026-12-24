@@ -78,18 +78,34 @@ CREATE TABLE core.configuracao_vigente (
 CREATE FUNCTION core.configuracao_imutavel() RETURNS trigger
     LANGUAGE plpgsql AS $$
 BEGIN
-    RAISE EXCEPTION 'configuração registrada não se altera';
+    RAISE EXCEPTION 'configuração registrada não se altera nem se apaga';
 END;
 $$;
 CREATE TRIGGER configuracao_candidata_imutavel
-    BEFORE UPDATE ON core.configuracao_candidata
+    BEFORE UPDATE OR DELETE ON core.configuracao_candidata
     FOR EACH ROW EXECUTE FUNCTION core.configuracao_imutavel();
 CREATE TRIGGER configuracao_verificacao_imutavel
-    BEFORE UPDATE ON core.configuracao_verificacao
+    BEFORE UPDATE OR DELETE ON core.configuracao_verificacao
     FOR EACH ROW EXECUTE FUNCTION core.configuracao_imutavel();
 CREATE TRIGGER configuracao_publicacao_imutavel
-    BEFORE UPDATE ON core.configuracao_publicacao
+    BEFORE UPDATE OR DELETE ON core.configuracao_publicacao
     FOR EACH ROW EXECUTE FUNCTION core.configuracao_imutavel();
+
+-- O ponteiro só anda para a frente, uma versão por vez: voltar é publicar de novo, com trilha.
+CREATE FUNCTION core.configuracao_ponteiro_avanca() RETURNS trigger
+    LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' OR NEW.versao <> OLD.versao + 1
+        OR (NEW.tenant_id, NEW.marca_id, NEW.loja_id)
+            IS DISTINCT FROM (OLD.tenant_id, OLD.marca_id, OLD.loja_id) THEN
+        RAISE EXCEPTION 'o ponteiro da configuração vigente só avança uma versão';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER configuracao_vigente_avanca
+    BEFORE UPDATE OR DELETE ON core.configuracao_vigente
+    FOR EACH ROW EXECUTE FUNCTION core.configuracao_ponteiro_avanca();
 
 -- Segunda barreira: nem SQL direto publica candidata sem evals e simulação aprovadas (ADR-22).
 CREATE FUNCTION core.configuracao_exige_aprovacao() RETURNS trigger

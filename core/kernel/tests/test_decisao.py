@@ -315,3 +315,17 @@ def test_rls_esconde_o_registro_de_outra_conta(
         assert tx.execute(text(f"SELECT count(*) FROM {onde}"), alvo).scalar_one() == 0
         assert tx.execute(text(f"DELETE FROM {onde}"), alvo).rowcount == 0
     assert _ler(engine_app, chaves[A], turno) is not None
+
+
+@pytest.mark.banco
+def test_rls_recusa_gravar_o_registro_em_nome_de_outra_conta(engine_app: Engine) -> None:
+    escopo = _publicado(engine_app)
+    with pytest.raises(DBAPIError, match="row-level security"), transacao(engine_app, B) as tx:
+        tx.execute(
+            text(
+                "INSERT INTO core.kernel_decisao (tenant_id, turno_id, conversa_id, marca_id, "
+                "loja_id, configuracao_versao, conteudo, registrada_em, expira_em) VALUES "
+                "(:t, :u, :u, :m, :l, 1, 'x', now(), now() + interval '1 day')"
+            ),
+            {"t": A, "u": uuid.uuid4(), "m": escopo.marca.id, "l": escopo.loja.id},
+        )
