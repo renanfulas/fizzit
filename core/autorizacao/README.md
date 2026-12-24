@@ -51,7 +51,7 @@ consulta; revogada ou vencida não gera crachá, e titular nunca é derivado. A 
 | Tabela | Observação |
 | --- | --- |
 | `core.autorizacao_cracha` | `pessoa_id`, `papel`, `escopo_tipo` e exatamente o dono do escopo, com FKs compostas para empresa, marca e loja; `revogado_em` tira o acesso na hora. |
-| `core.autorizacao_auditoria` | Só ids e categorias (`pessoa_id`, `acao`, escopo, `objeto_id`, `permitido`), nunca o dado. Gatilho recusa `UPDATE` e `DELETE`; `acao` só aceita o que está na matriz (`202612242100_claude_autorizacao_acao.sql`). |
+| `core.autorizacao_auditoria` | Só ids e categorias (`pessoa_id`, `acao`, escopo, `objeto_id`, `permitido`), nunca o dado. Gatilho recusa `UPDATE` e `DELETE`; `acao` só aceita o que está na matriz (`202612242200_claude_autorizacao_acao.sql`). |
 
 Todas as colunas são classe `interna`; RLS forçada com a política por conta.
 

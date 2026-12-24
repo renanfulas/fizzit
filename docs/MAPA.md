@@ -225,7 +225,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612240600_claude_efeitos_sem_vaga.sql`
 - `migrations/core/202612241200_claude_efeitos_marca.sql`
 - `migrations/core/202612241500_claude_catalogo.sql`
-- `migrations/core/202612242100_claude_autorizacao_acao.sql`
+- `migrations/core/202612242200_claude_autorizacao_acao.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões
