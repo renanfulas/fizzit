@@ -76,7 +76,7 @@ class EmpresaDivergente(ErroDePagamento):
 
 
 class LeituraDivergente(ErroDePagamento):
-    """A leitura é de outra cobrança ou estorno, de outro valor, ou volta atrás do que já se sabe.
+    """A leitura é de outra cobrança ou estorno, de outro valor, ou contradiz o que já se sabe.
 
     Alerte; não mude o estado.
     """
@@ -324,11 +324,20 @@ class Estorno(ModeloImutavel):
     lido_em: Annotated[AwareDatetime, classe(ClasseDeDado.INTERNA)]
 
     def avancar(self, leitura: Estorno) -> Estorno:
-        """Só sai de ``solicitado``. Levanta ``LeituraDivergente`` se a leitura é de outro."""
+        """Só sai de ``solicitado``; depois do fim, devolve o próprio estorno.
+
+        Levanta ``LeituraDivergente`` se a leitura é de outro estorno, ou se uma mais nova
+        (``lido_em``) mostra outro estado depois do fim: o dinheiro pode ter saído onde se pensava
+        que não, ou o contrário.
+        """
         iguais = ("chave", "empresa", "cobranca", "id_externo", "valor")
         if any(getattr(self, campo) != getattr(leitura, campo) for campo in iguais):
             raise LeituraDivergente("leitura de outro estorno")
-        return leitura if self.estado is EstadoDoEstorno.SOLICITADO else self
+        if self.estado is EstadoDoEstorno.SOLICITADO:
+            return leitura
+        if leitura.lido_em > self.lido_em and leitura.estado is not self.estado:
+            raise LeituraDivergente("estorno terminado mudou de estado")
+        return self
 
 
 # ---------------------------------------------------------------------------------------------

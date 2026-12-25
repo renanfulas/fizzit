@@ -99,16 +99,29 @@ def test_leitura_de_outra_cobranca_nao_avanca(mudanca: dict[str, Any]) -> None:
         aberta.avancar(Cobranca.model_validate({**exemplos.PAGA, **mudanca}))
 
 
-def test_estorno_terminado_nao_volta() -> None:
+def _estorno(estado: str, hora: str) -> Estorno:
     base = {k: v for k, v in exemplos.ESTORNO_AUTOMATICO.items() if k != "autorizacao"}
-    base |= {"id_externo": "est-0001", "lido_em": "2027-01-15T12:40:00Z"}
-    solicitado, efetivado, recusado = (
-        Estorno.model_validate({**base, "estado": estado})
-        for estado in ("solicitado", "efetivado", "recusado")
+    lido_em = f"2027-01-15T{hora}:00Z"
+    return Estorno.model_validate(
+        {**base, "id_externo": "est-0001", "estado": estado, "lido_em": lido_em}
     )
-    assert solicitado.avancar(efetivado) == efetivado
-    assert efetivado.avancar(solicitado) == efetivado
-    assert efetivado.avancar(recusado) == efetivado
+
+
+@pytest.mark.parametrize("lido", ["solicitado", "efetivado", "recusado"])
+@pytest.mark.parametrize("fim", ["efetivado", "recusado"])
+def test_estorno_terminado_nao_volta_e_a_contradicao_mais_nova_e_alerta(
+    fim: str, lido: str
+) -> None:
+    solicitado, terminado = _estorno("solicitado", "13:00"), _estorno(fim, "13:00")
+    assert solicitado.avancar(terminado) is terminado
+    for hora in ("12:59", "13:00"):
+        assert terminado.avancar(_estorno(lido, hora)) is terminado
+    mais_nova = _estorno(lido, "13:01")
+    if lido == fim:
+        assert terminado.avancar(mais_nova) is terminado
+    else:
+        with pytest.raises(LeituraDivergente):
+            terminado.avancar(mais_nova)
 
 
 def test_aviso_nao_tem_onde_por_estado_nem_valor() -> None:
