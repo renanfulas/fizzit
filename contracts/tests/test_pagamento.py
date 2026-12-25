@@ -107,21 +107,22 @@ def _estorno(estado: str, hora: str) -> Estorno:
     )
 
 
-@pytest.mark.parametrize("lido", ["solicitado", "efetivado", "recusado"])
-@pytest.mark.parametrize("fim", ["efetivado", "recusado"])
-def test_estorno_terminado_nao_volta_e_a_contradicao_mais_nova_e_alerta(
-    fim: str, lido: str
+@pytest.mark.parametrize("hora", ["12:59", "13:00", "13:01"])
+@pytest.mark.parametrize(("fim", "outro"), [("efetivado", "recusado"), ("recusado", "efetivado")])
+def test_estorno_terminado_nao_volta_e_a_contradicao_e_alerta(
+    fim: str, outro: str, hora: str
 ) -> None:
-    solicitado, terminado = _estorno("solicitado", "13:00"), _estorno(fim, "13:00")
-    assert solicitado.avancar(terminado) is terminado
-    for hora in ("12:59", "13:00"):
-        assert terminado.avancar(_estorno(lido, hora)) is terminado
-    mais_nova = _estorno(lido, "13:01")
-    if lido == fim:
-        assert terminado.avancar(mais_nova) is terminado
-    else:
+    terminado = _estorno(fim, "13:00")
+    assert _estorno("solicitado", hora).avancar(terminado) is terminado
+    assert terminado.avancar(_estorno(fim, hora)) is terminado
+    with pytest.raises(LeituraDivergente):
+        terminado.avancar(_estorno(outro, hora))
+    solicitado = _estorno("solicitado", hora)
+    if hora == "13:01":
         with pytest.raises(LeituraDivergente):
-            terminado.avancar(mais_nova)
+            terminado.avancar(solicitado)
+    else:
+        assert terminado.avancar(solicitado) is terminado
 
 
 def test_aviso_nao_tem_onde_por_estado_nem_valor() -> None:

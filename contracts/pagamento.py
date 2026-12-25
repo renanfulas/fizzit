@@ -333,17 +333,20 @@ class Estorno(ModeloImutavel):
     def avancar(self, leitura: Estorno) -> Estorno:
         """Só sai de ``solicitado``; depois do fim, devolve o próprio estorno.
 
-        Levanta ``LeituraDivergente`` se a leitura é de outro estorno, ou se uma mais nova
-        (``lido_em``) mostra outro estado depois do fim: o dinheiro pode ter saído onde se pensava
-        que não, ou o contrário.
+        Levanta ``LeituraDivergente``, em qualquer ordem de leitura, se a leitura é de outro estorno
+        ou diz outro fim: o dinheiro pode ter saído onde se pensava que não, ou o contrário. Levanta
+        também se ela é mais nova (``lido_em``) e volta a ``solicitado``.
         """
         iguais = ("chave", "empresa", "cobranca", "id_externo", "valor")
         if any(getattr(self, campo) != getattr(leitura, campo) for campo in iguais):
             raise LeituraDivergente("leitura de outro estorno")
         if self.estado is EstadoDoEstorno.SOLICITADO:
             return leitura
-        if leitura.lido_em > self.lido_em and leitura.estado is not self.estado:
-            raise LeituraDivergente("estorno terminado mudou de estado")
+        if leitura.estado is EstadoDoEstorno.SOLICITADO:
+            if leitura.lido_em > self.lido_em:
+                raise LeituraDivergente("estorno terminado voltou a solicitado")
+        elif leitura.estado is not self.estado:
+            raise LeituraDivergente("dois fins para o mesmo estorno")
         return self
 
 
