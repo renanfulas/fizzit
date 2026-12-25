@@ -15,7 +15,7 @@ from banco_teste import BancoIsolado
 from sqlalchemy import Engine, text
 
 from bootstrap.atendimento import __main__ as comando
-from bootstrap.atendimento import catalogos, saida
+from bootstrap.atendimento import catalogos, saida, servir
 from bootstrap.atendimento.alertas import AlertaExterno
 from bootstrap.atendimento.configuracao import (
     CatalogoDaLoja,
@@ -23,10 +23,18 @@ from bootstrap.atendimento.configuracao import (
     SegredoAusente,
     segredos_da_planilha,
 )
+from bootstrap.catalogo import sincronizar_catalogo
 from bootstrap.tests.apoio import CONTA_A, CONTA_B, Instalacao
 from connectors.google_sheets.client import Resposta
 from connectors.google_sheets.tests import simulado
-from contracts.catalogo import EscopoDoCatalogo, FiltroDeCatalogo, PaginaDeCatalogo
+from contracts.catalogo import (
+    CargaDeCatalogo,
+    EscopoDoCatalogo,
+    FiltroDeCatalogo,
+    PaginaDeCatalogo,
+    VersaoObsoleta,
+)
+from contracts.fakes.catalogo import AUTOR_FICTICIO, carga_ficticia, item_ficticio
 from controle.api import gerar_id_de_conta
 from core.base.api import transacao
 from core.catalogo import api as catalogo
@@ -288,6 +296,24 @@ def test_o_comando_le_a_planilha_uma_vez(
     assert "não mudou" in caplog.text and "campo=preco" in caplog.text
 
 
+@pytest.mark.banco
+def test_o_que_se_leu_antes_de_outra_publicacao_nao_entra(engine_app: Engine) -> None:
+    escopo = novos_escopos(engine_app).norte
+
+    class _FonteLenta:
+        def ler(self) -> CargaDeCatalogo:
+            # Outra leitura publica enquanto esta ainda está na rede.
+            with transacao(engine_app, escopo.tenant_id) as tx:
+                nova = carga_ficticia(escopo, item_ficticio("P", "Torta", 1200))
+                catalogo.publicar(tx, nova, esperada=None, autor=AUTOR_FICTICIO)
+            return carga_ficticia(escopo, item_ficticio("P", "Torta", 1100))
+
+    atrasada = sincronizar_catalogo(engine_app, escopo, _FonteLenta())
+
+    assert isinstance(atrasada, VersaoObsoleta)
+    assert _publicado(engine_app, escopo) == (1, 1)
+
+
 # --- Configuração e credencial, sem banco --------------------------------------------------------
 
 
@@ -336,6 +362,24 @@ def test_catalogo_incoerente_e_recusado(catalogos_: list[CatalogoDaLoja], motivo
 def test_loja_fora_da_forma_do_cadastro_e_recusada(loja: str) -> None:
     with pytest.raises(ValueError, match="cadastro"):
         _catalogo(loja=loja)
+
+
+def test_forcar_em_loja_de_duas_marcas_exige_a_marca(tmp_path: Path) -> None:
+    outra_marca = str(uuid.UUID(int=3))
+    arquivo = tmp_path / "atendimento.json"
+    arquivo.write_text(
+        json.dumps(
+            _configuracao(_catalogo().model_dump(), _catalogo(marca=outra_marca).model_dump())
+        ),
+        encoding="utf-8",
+    )
+    ambiente = {"FIZZIT_ATENDIMENTO_CONFIG": str(arquivo)}
+
+    with pytest.raises(SystemExit, match="--marca"):
+        servir.sincronizar_agora(ambiente, forcar=True, conta=CONTA_A, loja=LOJA)
+    # Com a marca, a recusa passa: o que falta agora é a credencial deste ambiente vazio.
+    with pytest.raises(SegredoAusente):
+        servir.sincronizar_agora(ambiente, forcar=True, conta=CONTA_A, loja=LOJA, marca=MARCA)
 
 
 def test_a_credencial_e_o_json_que_o_google_entrega() -> None:
