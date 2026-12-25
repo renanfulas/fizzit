@@ -15,10 +15,14 @@ from core.conversas.dominio.turno import Reivindicacao
 
 @dataclass(frozen=True, slots=True)
 class AlvoDoCopiloto:
-    """Por quem o copiloto fala num canal: vem do servidor, nunca da mensagem nem do modelo."""
+    """Por quem o copiloto fala num canal: vem do servidor, nunca da mensagem nem do modelo.
+
+    `provedor` é o nome do que está ligado, para conferir com o publicado (ADR-34).
+    """
 
     escopo: EscopoDoCatalogo
     bot_id: uuid.UUID
+    provedor: str
     manifesto: ManifestoDoPack = field(repr=False)
 
 
@@ -41,10 +45,11 @@ class MotivoDaParada(StrEnum):
     HUMANO_NO_CONTROLE = "humano_no_controle"  # o único sem alerta: já há uma pessoa
     SEM_AUTORIZACAO = "sem_autorizacao"
     SEM_CONFIGURACAO = "sem_configuracao"
-    VERSAO_DIVERGENTE = "versao_divergente"  # pack ou tools do deploy não são os publicados
+    CONFIGURACAO_RECUSADA = "configuracao_recusada"  # a publicada não passa no validador atual
+    VERSAO_DIVERGENTE = "versao_divergente"  # pack, tools ou provedor ligado não é o publicado
     CARTAO = "cartao"  # número de cartão, inteiro ou dividido em mensagens
     SEM_TEXTO = "sem_texto"  # mídia, mensagem vazia ou longa demais
-    PREPARO_FALHOU = "preparo_falhou"  # configuração ilegível ou defeito antes do modelo
+    PREPARO_FALHOU = "preparo_falhou"  # defeito antes do modelo
 
 
 class MotivoDaRecusa(StrEnum):

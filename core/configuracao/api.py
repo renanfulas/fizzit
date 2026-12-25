@@ -12,7 +12,7 @@ que levanta erro não gravou nada. Transação de uma conta com escopo de outra 
 from __future__ import annotations
 
 import uuid
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, suppress
 from datetime import UTC
 
 from pydantic import TypeAdapter, ValidationError
@@ -28,6 +28,7 @@ from core.configuracao.dominio.modelos import (
     CandidataSemAprovacao,
     ConfiguracaoDoCopiloto,
     ConfiguracaoPublicada,
+    ConfiguracaoRecusada,
     ErroDeConfiguracao,
     FerramentasDivergentes,
     PackDivergente,
@@ -52,6 +53,7 @@ __all__ = [
     "CandidataSemAprovacao",
     "ConfiguracaoDoCopiloto",
     "ConfiguracaoPublicada",
+    "ConfiguracaoRecusada",
     "ErroDeConfiguracao",
     "FerramentasDivergentes",
     "PackDivergente",
@@ -163,7 +165,7 @@ def voltar(
 ) -> ConfiguracaoPublicada:
     """Publica de novo o conteúdo da versão `para`, como versão nova, sem repetir a aprovação.
 
-    Levanta `VersaoObsoleta` e `VersaoInexistente`.
+    Levanta `VersaoObsoleta`, `VersaoInexistente` e `ConfiguracaoRecusada`.
     """
     with _span("configuracao.voltar", "publicar", escopo) as span:
         interno = _escopo(tx, escopo)
@@ -179,7 +181,10 @@ def voltar(
 def obter(
     tx: Connection, escopo: EscopoDoCatalogo, versao: int | None = None
 ) -> ConfiguracaoPublicada | None:
-    """A versão pedida, ou a vigente. `None` se não foi publicada: o copiloto não roda."""
+    """A versão pedida, ou a vigente. `None` se não foi publicada: o copiloto não roda.
+
+    Levanta `ConfiguracaoRecusada` se o validador ficou mais estrito e não aceita mais a gravada.
+    """
     interno = _escopo(tx, escopo)
     if interno is None:
         return None
@@ -258,6 +263,11 @@ def _ler(
     linha = repositorio.ler_publicada(tx, interno, versao)
     if linha is None:
         return None
+    conteudo = None
+    with suppress(ValidationError):  # fora do `except`, o erro não leva o conteúdo na cadeia
+        conteudo = ConfiguracaoDoCopiloto.model_validate(linha.conteudo)
+    if conteudo is None:
+        raise ConfiguracaoRecusada("a versão gravada não passa no validador atual")
     return ConfiguracaoPublicada(
         escopo=escopo,
         versao=int(linha.versao),
@@ -270,7 +280,7 @@ def _ler(
             versao_do_pack=linha.versao_do_pack,
             politica=linha.politica,
         ),
-        conteudo=ConfiguracaoDoCopiloto.model_validate(linha.conteudo),
+        conteudo=conteudo,
         autor=AutorDaPublicacao(tipo=linha.autor_tipo, id=linha.autor_id),
         publicada_em=linha.publicada_em.astimezone(UTC),
         restaura=linha.restaura,

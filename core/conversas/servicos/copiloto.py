@@ -49,6 +49,7 @@ _DO_OPERADOR = frozenset(
     {
         MotivoDaParada.SEM_AUTORIZACAO,
         MotivoDaParada.SEM_CONFIGURACAO,
+        MotivoDaParada.CONFIGURACAO_RECUSADA,
         MotivoDaParada.VERSAO_DIVERGENTE,
         MotivoDaParada.PREPARO_FALHOU,
     }
@@ -129,9 +130,14 @@ class Copiloto:
             return self._parar(tx, reivindicacao, MotivoDaParada.SEM_CONFIGURACAO)
         if not bot_autorizado(tx, alvo.bot_id, alvo.escopo):
             return self._parar(tx, reivindicacao, MotivoDaParada.SEM_AUTORIZACAO)
-        publicada = configuracao.obter(tx, alvo.escopo)
+        try:
+            publicada = configuracao.obter(tx, alvo.escopo)
+        except configuracao.ConfiguracaoRecusada:
+            return self._parar(tx, reivindicacao, MotivoDaParada.CONFIGURACAO_RECUSADA)
         if publicada is None:
             return self._parar(tx, reivindicacao, MotivoDaParada.SEM_CONFIGURACAO)
+        if publicada.conteudo.provedor != alvo.provedor:
+            return self._parar(tx, reivindicacao, MotivoDaParada.VERSAO_DIVERGENTE)
         try:
             configuracao.conferir_pack(publicada, alvo.manifesto)
             configuracao.conferir_ferramentas(publicada, alvo.manifesto)
@@ -219,7 +225,10 @@ class Copiloto:
             return MotivoDaRecusa.CONTROLE_MUDOU
         if not bot_autorizado(tx, preparo.alvo.bot_id, escopo):
             return MotivoDaRecusa.SEM_AUTORIZACAO
-        vigente = configuracao.obter(tx, escopo)
+        try:
+            vigente = configuracao.obter(tx, escopo)
+        except configuracao.ConfiguracaoRecusada:
+            vigente = None  # publicada no meio do turno; o próximo para com alerta
         if vigente is None or vigente.versao != preparo.configuracao_versao:
             return MotivoDaRecusa.CONFIGURACAO_MUDOU
         # A resposta foi escrita com estes dados: relidos, precisam ser os mesmos, na mesma versão.

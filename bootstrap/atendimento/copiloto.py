@@ -42,11 +42,16 @@ type AbrirTransacao = Callable[[str], AbstractContextManager[Connection]]
 
 @dataclass(frozen=True)
 class LigacaoDoCopiloto:
-    """O copiloto de um canal. `modelo_ligado` é a flag ou o teto de gasto da conta (ADR-04)."""
+    """O copiloto de um canal. `modelo_ligado` é a flag ou o teto de gasto da conta (ADR-04).
+
+    `nome_do_provedor` é o de `provedor`, como na configuração: se a publicada disser outro, o turno
+    para antes de mandar a fala do cliente (ADR-34).
+    """
 
     escopo: EscopoDoCatalogo
     bot_id: uuid.UUID
     pack: Pack = field(repr=False)
+    nome_do_provedor: str
     provedor: ProvedorDeModelo = field(repr=False)
     modelo_ligado: Callable[[], bool] = field(default=lambda: True, repr=False)
 
@@ -99,6 +104,10 @@ class TurnosDoCopiloto:
 
     `turnos` é o mesmo `Turnos` do atendimento e `limites`, os dele. `abrir` troca a transação das
     etapas 1 e 3 por uma que também grave os alertas de `turnos` (`Atendimento` tem a dele).
+
+    Levanta `ValueError` se o agente pode passar do prazo da reivindicação: o turno pronto seria
+    recusado sempre. A conta usa uma consulta no limite por leitura; quem garante que turno vencido
+    não grava é a etapa 3.
     """
 
     def __init__(
@@ -114,6 +123,13 @@ class TurnosDoCopiloto:
         espera_maxima: timedelta = timedelta(seconds=40),
         abrir: AbrirTransacao | None = None,
     ) -> None:
+        limites = LimitesDoAgente() if limites is None else limites
+        # Depois da espera: o que já tinha começado, a leitura do que a proposta cita e o pack.
+        folga = max(timedelta(seconds=limites.folga_do_provedor), tempo_da_consulta)
+        do_pack = timedelta(seconds=limites.tempo_do_pack)
+        pior = espera_maxima + folga + 2 * tempo_da_consulta + do_pack
+        if pior >= turnos.limites.reivindicacao:
+            raise ValueError("o turno do copiloto não cabe no prazo da reivindicação")
         self._turnos = turnos
         self._espera = espera_maxima
         self._abrir: AbrirTransacao = abrir or (lambda conta: transacao(engine, conta))
@@ -130,7 +146,10 @@ class TurnosDoCopiloto:
             )
             self._ligados[canal] = _Ligado(
                 alvo=conversas.AlvoDoCopiloto(
-                    ligacao.escopo, ligacao.bot_id, ligacao.pack.manifesto
+                    ligacao.escopo,
+                    ligacao.bot_id,
+                    ligacao.nome_do_provedor,
+                    ligacao.pack.manifesto,
                 ),
                 agente=Agente(
                     provedor=ligacao.provedor,
