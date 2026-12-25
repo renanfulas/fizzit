@@ -34,6 +34,7 @@ from .cliente import ClienteMercadoPago, Prazo, Resposta
 from .leitura import (
     CAMPO_DA_CHAVE,
     ConsultaMercadoPago,
+    ContaNoProvedor,
     ler_cobranca,
     ler_estorno,
     referencia,
@@ -128,14 +129,17 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         self,
         cliente: ClienteMercadoPago,
         consulta: ConsultaMercadoPago,
-        empresa: EmpresaRef,
+        conta: ContaNoProvedor,
         *,
+        ligada: Callable[[], bool],
         tempo_limite: float,
         relogio: Callable[[], datetime],
     ) -> None:
         self._cliente = cliente
         self._consulta = consulta
-        self._empresa = empresa
+        self._conta = conta
+        self._empresa = conta.empresa
+        self._ligada = ligada
         self._tempo_limite = tempo_limite
         self._relogio = relogio
         self._chaves = _Chaves()
@@ -167,6 +171,9 @@ class ProvedorMercadoPago(ProvedorDePagamento):
             return existente
         if not self._chaves.reservar(pedido.chave, assinatura):
             raise OperacaoDesconhecida
+        if not self._cobra_agora():
+            self._chaves.soltar(pedido.chave)
+            raise OperacaoRecusada("cobranca_desligada", definitiva=False)
         motivo = self._vencimento_recusado(pedido.expira_em)
         if motivo is not None:
             self._chaves.soltar(pedido.chave)
@@ -190,7 +197,7 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         )
         criada = None
         with suppress(ConsultaIndisponivel):
-            criada = ler_cobranca(resposta, self._empresa, self._relogio())
+            criada = ler_cobranca(resposta, self._conta, self._relogio())
         if criada is None or (criada.chave, criada.valor, criada.expira_em) != (
             pedido.chave,
             pedido.valor,
@@ -230,7 +237,7 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         enviado = False
         try:
             cobranca = self._cobranca(prazo, pedido.cobranca)
-            self._conferir_estorno_sem_dono(prazo, cobranca, pedido.valor)
+            self._conferir_estornos_feitos(prazo, cobranca, pedido.valor)
             self._conferir_saldo(cobranca, pedido.valor)
             enviado = True
         finally:
@@ -259,6 +266,12 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         if empresa != self._empresa:
             raise EmpresaDivergente("pedido de outra empresa")
 
+    def _cobra_agora(self) -> bool:
+        """Sem conseguir ler o desligamento, não emite cobrança nova."""
+        with suppress(Exception):
+            return self._ligada() is True
+        return False
+
     def _vencimento_recusado(self, expira_em: datetime) -> str | None:
         if expira_em.microsecond % 1000:
             return "vencimento_com_fracao_de_milissegundo"  # a API não a guardaria
@@ -267,16 +280,18 @@ class ProvedorMercadoPago(ProvedorDePagamento):
             return "vencimento_fora_do_limite"
         return None
 
-    def _conferir_estorno_sem_dono(self, prazo: Prazo, cobranca: Cobranca, valor: Money) -> None:
-        """Depois de reiniciar, um estorno igual pode ser o desta chave, de resposta perdida.
+    def _conferir_estornos_feitos(self, prazo: Prazo, cobranca: Cobranca, valor: Money) -> None:
+        """Lista e acumulado precisam fechar, e nenhum estorno igual pode ser de outro processo.
 
-        Reenviar devolveria duas vezes e recusar diria que nada aconteceu: uma pessoa confere.
+        O desta chave pode ter saído numa resposta perdida: aparecer só na lista, só no acumulado
+        ou nos dois. Reenviar devolveria duas vezes e recusar diria que nada aconteceu: uma pessoa
+        confere.
         """
-        if cobranca.valor_estornado is None or not cobranca.valor_estornado.centavos:
-            return
-        iguais = self._ler_antes(
-            lambda: self._consulta.estornos_de_valor(prazo, cobranca.id_externo, valor)
-        )
+        feitos = self._ler_antes(lambda: self._consulta.estornos(prazo, cobranca.id_externo))
+        acumulado = cobranca.valor_estornado or Money.zero(valor.moeda)
+        if sum(feito.centavos for feito in feitos.values()) != acumulado.centavos:
+            raise OperacaoDesconhecida
+        iguais = {id_externo for id_externo, feito in feitos.items() if feito == valor}
         if iguais - self._estornos_confirmados:
             raise OperacaoDesconhecida
 

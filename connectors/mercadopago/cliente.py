@@ -1,4 +1,7 @@
-"""HTTP da Payments API, sem log, sem retry e sem exceção que carregue pedido ou resposta."""
+"""HTTP da Payments API, sem log, sem retry e sem exceção que carregue pedido ou resposta.
+
+Cada chamada abre um span e leva o `traceparent` dele (ADR-85): é o id de correlação da operação.
+"""
 
 from __future__ import annotations
 
@@ -10,11 +13,13 @@ from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from decimal import Decimal
-from threading import Thread
+from threading import Lock, Thread
 from typing import Any
 from urllib.parse import urlencode
 
 import aiohttp
+from opentelemetry import trace
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from pydantic import SecretStr
 
 BASE = "https://api.mercadopago.com"
@@ -23,6 +28,8 @@ BASE = "https://api.mercadopago.com"
 MAX_RESPOSTA_BYTES = 4 * 1_048_576
 
 _ID_NO_CAMINHO = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_PAGAMENTO = "/v1/payments/{id}"
+_ESTORNOS = "/v1/payments/{id}/refunds"
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +76,40 @@ class Prazo:
         return max(0.0, self._fim - time.monotonic())
 
 
+class Disjuntor:
+    """Abre depois de ``falhas`` seguidas. Passada a ``pausa``, uma chamada ensaia a volta.
+
+    Só conta falha do provedor: sem resposta, 429 ou 5xx. Recusa e credencial errada são respostas.
+    """
+
+    def __init__(
+        self, falhas: int, pausa: float, relogio: Callable[[], float] = time.monotonic
+    ) -> None:
+        self._limite = falhas
+        self._pausa = pausa
+        self._relogio = relogio
+        self._trava = Lock()
+        self._seguidas = 0
+        self._aberto_ate = 0.0
+
+    def permite(self) -> bool:
+        with self._trava:
+            if self._seguidas < self._limite:
+                return True
+            agora = self._relogio()
+            if agora < self._aberto_ate:
+                return False
+            self._aberto_ate = agora + self._pausa  # os outros esperam o resultado deste ensaio
+            return True
+
+    def registrar(self, resposta: Resposta | None) -> None:
+        falhou = resposta is None or resposta.status == 429 or resposta.status >= 500
+        with self._trava:
+            self._seguidas = self._seguidas + 1 if falhou else 0
+            if self._seguidas >= self._limite:
+                self._aberto_ate = self._relogio() + self._pausa
+
+
 async def _enviar(requisicao: Requisicao, limite: float) -> Resposta:
     # ``ceil_threshold`` maior que o total impede o aiohttp de arredondar o limite para cima.
     tempo = aiohttp.ClientTimeout(total=limite, ceil_threshold=limite + 1)
@@ -110,22 +151,29 @@ def abrir_pela_rede(requisicao: Requisicao, limite: float) -> Resposta:
 
 
 class ClienteMercadoPago:
-    """Chamadas à conta de uma empresa. ``None`` é resposta perdida: pode ter tido efeito."""
+    """Chamadas à conta de uma empresa. ``None`` é resposta perdida: pode ter tido efeito.
 
-    def __init__(self, token: SecretStr, abrir: Abrir) -> None:
+    Com o disjuntor aberto também é ``None``, sem sair à rede: quem chama já trata o pior caso.
+    """
+
+    def __init__(self, token: SecretStr, abrir: Abrir, disjuntor: Disjuntor) -> None:
         self._token = token
         self._abrir = abrir
+        self._disjuntor = disjuntor
 
     def _pedir(
         self,
         prazo: Prazo,
+        operacao: str,
         metodo: str,
-        caminho: str,
+        rota: str,
+        pagamento: str = "",
+        filtro: str = "",
         corpo: bytes | None = None,
         idempotencia: str | None = None,
     ) -> Resposta | None:
         limite = prazo.resta()
-        if limite <= 0:  # no aiohttp, zero desliga o limite
+        if limite <= 0 or not self._disjuntor.permite():  # no aiohttp, zero desliga o limite
             return None
         cabecalhos = {
             "Authorization": f"Bearer {self._token.get_secret_value()}",
@@ -135,17 +183,36 @@ class ClienteMercadoPago:
             cabecalhos["Content-Type"] = "application/json"
         if idempotencia is not None:
             cabecalhos["X-Idempotency-Key"] = idempotencia
-        with suppress(Exception):
-            return self._abrir(Requisicao(metodo, f"{BASE}{caminho}", cabecalhos, corpo), limite)
-        return None
+        url = f"{BASE}{rota.replace('{id}', pagamento)}{filtro}"
+        resposta = None
+        with trace.get_tracer(__name__).start_as_current_span(
+            "mercadopago.http",
+            kind=trace.SpanKind.CLIENT,
+            attributes={
+                "fizzit.provedor": "mercado_pago",
+                "fizzit.operacao": operacao,
+                "http.request.method": metodo,
+                "http.route": rota,  # o modelo da rota, sem o id
+            },
+        ) as span:
+            TraceContextTextMapPropagator().inject(cabecalhos)
+            with suppress(Exception):
+                resposta = self._abrir(Requisicao(metodo, url, cabecalhos, corpo), limite)
+            if resposta is not None:
+                span.set_attribute("http.response.status_code", resposta.status)
+            span.set_attribute("fizzit.resultado", "ok" if resposta and resposta.ok else "erro")
+        self._disjuntor.registrar(resposta)
+        return resposta
 
     def criar(self, prazo: Prazo, corpo: bytes, idempotencia: str) -> Resposta | None:
-        return self._pedir(prazo, "POST", "/v1/payments", corpo, idempotencia)
+        return self._pedir(
+            prazo, "cobrar", "POST", "/v1/payments", corpo=corpo, idempotencia=idempotencia
+        )
 
     def obter(self, prazo: Prazo, pagamento: str) -> Resposta | None:
         if not _ID_NO_CAMINHO.fullmatch(pagamento):  # ``..`` ou ``/`` mudariam a rota
             return Resposta(404, b"")
-        return self._pedir(prazo, "GET", f"/v1/payments/{pagamento}")
+        return self._pedir(prazo, "consultar", "GET", _PAGAMENTO, pagamento)
 
     def buscar(self, prazo: Prazo, referencia: str) -> Resposta | None:
         """Pela nossa referência, em todo o período que a API pesquisa (12 meses)."""
@@ -159,19 +226,27 @@ class ClienteMercadoPago:
                 "end_date": "NOW",
             }
         )
-        return self._pedir(prazo, "GET", f"/v1/payments/search?{filtro}")
+        return self._pedir(prazo, "consultar", "GET", "/v1/payments/search", filtro=f"?{filtro}")
 
     def cancelar(self, prazo: Prazo, pagamento: str, idempotencia: str) -> Resposta | None:
-        corpo = b'{"status":"cancelled"}'
-        return self._pedir(prazo, "PUT", f"/v1/payments/{pagamento}", corpo, idempotencia)
+        return self._pedir(
+            prazo,
+            "cancelar",
+            "PUT",
+            _PAGAMENTO,
+            pagamento,
+            corpo=b'{"status":"cancelled"}',
+            idempotencia=idempotencia,
+        )
 
     def listar_estornos(self, prazo: Prazo, pagamento: str) -> Resposta | None:
         if not _ID_NO_CAMINHO.fullmatch(pagamento):
             return Resposta(404, b"")
-        return self._pedir(prazo, "GET", f"/v1/payments/{pagamento}/refunds")
+        return self._pedir(prazo, "consultar", "GET", _ESTORNOS, pagamento)
 
     def estornar(
         self, prazo: Prazo, pagamento: str, corpo: bytes, idempotencia: str
     ) -> Resposta | None:
-        caminho = f"/v1/payments/{pagamento}/refunds"
-        return self._pedir(prazo, "POST", caminho, corpo, idempotencia)
+        return self._pedir(
+            prazo, "estornar", "POST", _ESTORNOS, pagamento, corpo=corpo, idempotencia=idempotencia
+        )
