@@ -78,7 +78,8 @@ class EmpresaDivergente(ErroDePagamento):
 class LeituraDivergente(ErroDePagamento):
     """A leitura é de outra cobrança ou estorno, de outro valor, ou contradiz o que já se sabe.
 
-    Alerte; não mude o estado.
+    Alerte; não mude o estado. Duas leituras podem se cruzar: vale consultar de novo uma vez antes
+    de chamar uma pessoa.
     """
 
 
@@ -165,6 +166,9 @@ class Cobranca(ModeloImutavel):
       o pedido está pago.
     - ``valor_estornado`` é o acumulado, inclusive o que alguém estornou no painel do provedor.
     - ``pix`` existe sempre em ``aberta``, também na leitura que recupera uma resposta perdida.
+    - ``lida_em`` é o instante antes de a chamada ao provedor sair, não o da resposta. Assim uma
+      consulta lenta, feita antes do pagamento, não parece mais nova que a leitura que já mostrou
+      ``paga``.
     """
 
     model_config = _SEM_ENTRADA_NO_ERRO
@@ -311,7 +315,10 @@ class EstadoDoEstorno(StrEnum):
 
 
 class Estorno(ModeloImutavel):
-    """Um estorno nosso como o provedor o mostra. Versão: v1."""
+    """Um estorno nosso como o provedor o mostra. Versão: v1.
+
+    ``lido_em`` é o instante antes de a chamada ao provedor sair, como em ``Cobranca.lida_em``.
+    """
 
     model_config = _SEM_ENTRADA_NO_ERRO
 
