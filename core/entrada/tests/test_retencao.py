@@ -36,7 +36,9 @@ from core.entrada.tests.apoio_ingress import (
 )
 from core.entrada.tests.apoio_leitura import (
     CONVERSA,
+    HUMANO,
     MINUTO,
+    ControleAnotado,
     Provedor,
     alertas,
     montar_leitura,
@@ -88,7 +90,8 @@ class Cena:
     def __init__(self, engine: Engine, admin: Engine, chaves: dict[str, Any]) -> None:
         self.engine, self.admin, self.chaves = engine, admin, chaves
         self.relogio = Relogio()
-        self.leitura = montar_leitura(chaves, self.relogio)
+        self.controle = ControleAnotado()
+        self.leitura = montar_leitura(chaves, self.relogio, controle=self.controle)
         self.provedores = {
             A: Provedor(self.relogio),
             B: Provedor(self.relogio, canal=CANAL_B),
@@ -103,6 +106,10 @@ class Cena:
     def chega(self, id_mensagem: str, conta: str = A, **campos: Any) -> int:
         self.provedores[conta].escrever(id_mensagem, **campos)
         return self.varrer(conta)
+
+    def quem(self) -> list[str]:
+        """As trocas de controle, na ordem."""
+        return [quem for _, quem in self.controle.trocas]
 
     def varrer(self, conta: str = A) -> int:
         return int(varrer(self.engine, self.leitura, self.provedores[conta]).mensagens)
@@ -194,6 +201,8 @@ def test_registro_apagado_nao_faz_responder_de_novo_a_mensagem_antiga(cena: Cena
 @pytest.mark.parametrize("canal", ["canal-x", "canal-" + "x" * 200], ids=["direto", "resumo"])
 def test_registro_do_atendente_nao_sai_nem_conta_como_atraso(cena: Cena, canal: str) -> None:
     """Apagado, o que o atendente fez voltaria a contar como novo e trocaria quem atende (#244)."""
+    from core.base.api import transacao
+
     envelhecer(cena.admin, "entrada_evento", "recebido_em")
     with cena.admin.begin() as con:
         con.execute(
@@ -203,7 +212,48 @@ def test_registro_do_atendente_nao_sai_nem_conta_como_atraso(cena: Cena, canal: 
     da_entrada = retencao(cena.chaves, cena.relogio)
     assert not atrasada(cena.engine, da_entrada)
     limpar(cena.engine, da_entrada)
+    # O filtro da limpeza não é a única barreira: quem o esquecer para no banco, até o papel dono.
+    apagar = text("DELETE FROM core.entrada_evento")
+    recusa = "registro do atendente não se apaga"
+    with pytest.raises(DBAPIError, match=recusa), transacao(cena.engine, A) as tx:
+        tx.execute(apagar)
+    with pytest.raises(DBAPIError, match=recusa), cena.admin.begin() as con:
+        con.execute(apagar)
     assert cena.contas_em("entrada_evento") == [A, B]
+
+
+@pytest.mark.banco
+@pytest.mark.parametrize("dono", ["bot", "humano"])
+def test_limpeza_nao_troca_quem_atende_quando_a_conversa_e_relida(cena: Cena, dono: str) -> None:
+    """Meses depois, o último sinal some do provedor e o anterior volta a ser o último. Ele já foi
+    visto e não vale de novo, mesmo com a limpeza no meio (#244, critério 5)."""
+    provedor = cena.provedores[A]
+    provedor.leitor.por_pagina = 10  # a releitura alcança a conversa inteira
+    cena.relogio.avancar(MINUTO)
+    cena.chega("h-1", autor=HUMANO)
+    provedor.leitor.encerrar(CONVERSA)
+    cena.relogio.avancar(MINUTO)
+    cena.chega("m-2")
+    if dono == "humano":
+        cena.relogio.avancar(MINUTO)
+        cena.chega("h-2", autor=HUMANO)
+    antes = cena.quem()
+    assert antes == ["humano", "bot", "humano"][: 2 if dono == "bot" else 3]
+    cena.consumir()
+
+    envelhecer(cena.admin, "entrada_envelope", "consumido_em")
+    envelhecer(cena.admin, "entrada_evento", "recebido_em")
+    cena.relogio.avancar(timedelta(days=200))
+    limpar(cena.engine, retencao(cena.chaves, cena.relogio))
+    # Saíram as mensagens do cliente; ficou um registro por ato do atendente.
+    assert cena.contas_em("entrada_evento") == [*[A] * len(antes), B]
+
+    if dono == "bot":
+        provedor.sumir_com_encerramentos()
+    else:
+        provedor.apagar("h-2")
+    assert cena.chega("m-3") == 1, "só a nova entra"
+    assert cena.quem() == antes
 
 
 @pytest.mark.banco

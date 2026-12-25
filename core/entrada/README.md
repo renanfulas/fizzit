@@ -258,12 +258,13 @@ numa transação curta, repete enquanto algum lote vier cheio e alerta quando `a
   dias, qualquer que seja a configuração. A aplicação não tem `UPDATE` nelas, então também não
   envelhece a linha para apagá-la. O envelope não tem gatilho: o prazo dele (mínimo de um dia) é
   conferido também no relógio do banco, o mesmo de `consumido_em`.
-- **Exclusão de conta (#134):** o gatilho barra até o papel dono. As duas trilhas precisam do mesmo
-  caminho controlado que a exclusão der a `autorizacao_auditoria`.
+- **Exclusão de conta (#134):** os gatilhos barram até o papel dono. As duas trilhas precisam do
+  mesmo caminho controlado que a exclusão der a `autorizacao_auditoria`.
 - **O que não vence:** envelope pendente e envelope ilegível, porque há cliente sem resposta, com
   alerta; e, em `core.entrada_evento`, o registro do que o atendente fez (namespace que começa com
-  `atendente`, #244): apagado, ele voltaria a trocar quem atende a conversa. Só sai na exclusão da
-  conta, até haver uma regra que o trate como histórico.
+  `atendente`, #244): apagado, ele voltaria a trocar quem atende a conversa. A limpeza o pula, e um
+  gatilho próprio recusa apagá-lo com qualquer idade. Só sai na exclusão da conta, até haver uma
+  regra que o trate como histórico.
 - **Atraso** é medido nos dados (algo passou do prazo há mais de `tolerancia`, um dia), não na
   memória do processo: limpeza que nunca roda também alerta. Processo religado depois de mais de um
   dia parado pode alertar uma vez, antes da primeira limpeza.
