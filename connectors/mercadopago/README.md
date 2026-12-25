@@ -56,8 +56,9 @@ conferido em sandbox** e nada está ligado no `bootstrap/`. A base é a document
   5xx, nada sai à rede por `pausa` segundos; depois, uma chamada ensaia a volta. Aberto, a consulta é
   `ConsultaIndisponivel` e a operação é desconhecida, como numa queda.
 - **Correlação (ADR-85):** cada chamada abre o span `mercadopago.http` e leva o `traceparent` dele, nunca
-  o `tracestate`. O span tem operação, modelo da rota, status e `fizzit.resultado` (`ok`, `erro` ou
-  `disjuntor_aberto`), nunca o id, o valor ou o endereço completo.
+  o `tracestate`. O span tem operação, modelo da rota, status e `fizzit.resultado` (`ok` ou `erro`), e
+  com o disjuntor aberto `fizzit.motivo=provedor_indisponivel`; nunca o id, o valor ou o endereço
+  completo.
 - **Estado** sem tradução certa (disputa, análise, contestação, pago a mais) é `ConsultaIndisponivel`.
 - **Aviso:** a assinatura cobre o id da query, não o corpo; corpo e tipo são ignorados. A hora assinada
   não tem tolerância: aviso repetido só gera outra consulta.

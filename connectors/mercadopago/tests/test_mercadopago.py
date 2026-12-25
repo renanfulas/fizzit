@@ -220,10 +220,10 @@ def test_empresa_desligada_nao_cobra_e_o_resto_segue(cenario: CenarioMercadoPago
     assert cenario.provedor.cobrar(cobranca_ficticia("nova-0001")).chave == "nova-0001"
 
 
-@pytest.mark.parametrize("defeito", [None, "sim", 1], ids=["erro", "texto", "numero"])
+@pytest.mark.parametrize("defeito", [..., None, 0, "sim", 1], ids=repr)
 def test_sem_ler_o_desligamento_nao_cobra(cenario: CenarioMercadoPago, defeito: Any) -> None:
-    del cenario.ligada
-    if defeito is not None:
+    del cenario.ligada  # `...`: a própria leitura falha
+    if defeito is not ...:
         cenario.ligada = defeito
     with pytest.raises(OperacaoRecusada) as recusa:
         cenario.provedor.cobrar(cobranca_ficticia())
@@ -337,8 +337,9 @@ def test_falha_e_disjuntor_aberto_aparecem_no_span(monkeypatch: pytest.MonkeyPat
         with pytest.raises(ConsultaIndisponivel):
             cenario.consulta.consultar("123")
     feitos = exportador.get_finished_spans()
-    resultados = [(span.attributes or {})["fizzit.resultado"] for span in feitos]
-    assert resultados == ["erro", "disjuntor_aberto"]
+    vistos = [span.attributes or {} for span in feitos]
+    assert [visto["fizzit.resultado"] for visto in vistos] == ["erro", "erro"]
+    assert [visto.get("fizzit.motivo") for visto in vistos] == [None, "provedor_indisponivel"]
     assert all(span.status.status_code is trace.StatusCode.ERROR for span in feitos)
 
 

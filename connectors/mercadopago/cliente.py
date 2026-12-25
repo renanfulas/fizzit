@@ -202,7 +202,8 @@ class ClienteMercadoPago:
             },
         ) as span:
             if not disjuntor.permite():
-                span.set_attribute("fizzit.resultado", "disjuntor_aberto")
+                span.set_attribute("fizzit.resultado", "erro")
+                span.set_attribute("fizzit.motivo", "provedor_indisponivel")
                 span.set_status(StatusCode.ERROR)
                 return None
             TraceContextTextMapPropagator().inject(cabecalhos)
