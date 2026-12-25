@@ -42,6 +42,21 @@ def id_da_conversa(tx: Connection, conta: str, canal_id: str, conversa: str) -> 
     return None if valor is None else uuid.UUID(str(valor))
 
 
+def ref_da_conversa(tx: Connection, conta: str, conversa_id: uuid.UUID) -> RowMapping | None:
+    """`canal_id` e `conversa` da conversa do core, sem trava."""
+    return (
+        tx.execute(
+            text(
+                "SELECT canal_id, conversa FROM core.conversas_conversa "
+                "WHERE tenant_id = :t AND id = :i"
+            ),
+            {"t": conta, "i": conversa_id},
+        )
+        .mappings()
+        .first()
+    )
+
+
 def ocupadas(
     tx: Connection, conta: str, agora: datetime, em_aberto: Sequence[uuid.UUID], limite: int
 ) -> Sequence[RowMapping]:
@@ -165,6 +180,23 @@ def inserir_envelope_do_turno(
             "VALUES (:t, :e, :u, :p)"
         ),
         {"t": conta, "e": envelope_id, "u": turno_id, "p": posicao},
+    )
+
+
+def ha_turno_posterior(tx: Connection, conta: str, turno_id: uuid.UUID) -> bool:
+    """Se a conversa já tem, depois desse, outro turno que vale."""
+    return bool(
+        tx.execute(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM core.conversas_turno u "
+                "JOIN core.conversas_turno d ON d.tenant_id = u.tenant_id "
+                "AND d.conversa_id = u.conversa_id AND d.geracao > u.geracao "
+                "JOIN core.conversas_turno_envelope e ON e.tenant_id = d.tenant_id "
+                "AND e.turno_id = d.id AND e.refeitas IS NULL "
+                "WHERE u.tenant_id = :t AND u.id = :u)"
+            ),
+            {"t": conta, "u": turno_id},
+        ).scalar_one()
     )
 
 

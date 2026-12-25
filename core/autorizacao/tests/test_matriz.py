@@ -29,6 +29,8 @@ ESPERADO = [
     (Papel.TITULAR, Acao.LER_RELATORIOS, C),
     (Papel.TITULAR, Acao.EXPORTAR, C),
     (Papel.TITULAR, Acao.GERIR_CRACHAS, C),
+    (Papel.TITULAR, Acao.REENVIAR_ENVIO, N),
+    (Papel.TITULAR, Acao.DESCARTAR_ENVIO, N),
     (Papel.GERENTE, Acao.LER_CONVERSAS, C),
     (Papel.GERENTE, Acao.LER_PEDIDOS, C),
     (Papel.GERENTE, Acao.LER_ESTOQUE, C),
@@ -38,6 +40,8 @@ ESPERADO = [
     (Papel.GERENTE, Acao.LER_RELATORIOS, C),
     (Papel.GERENTE, Acao.EXPORTAR, N),
     (Papel.GERENTE, Acao.GERIR_CRACHAS, N),
+    (Papel.GERENTE, Acao.REENVIAR_ENVIO, C),
+    (Papel.GERENTE, Acao.DESCARTAR_ENVIO, C),
     (Papel.ATENDENTE, Acao.LER_CONVERSAS, C),
     (Papel.ATENDENTE, Acao.LER_PEDIDOS, C),
     (Papel.ATENDENTE, Acao.LER_ESTOQUE, A),
@@ -47,6 +51,8 @@ ESPERADO = [
     (Papel.ATENDENTE, Acao.LER_RELATORIOS, N),
     (Papel.ATENDENTE, Acao.EXPORTAR, N),
     (Papel.ATENDENTE, Acao.GERIR_CRACHAS, N),
+    (Papel.ATENDENTE, Acao.REENVIAR_ENVIO, N),
+    (Papel.ATENDENTE, Acao.DESCARTAR_ENVIO, N),
     (Papel.BOT, Acao.LER_CONVERSAS, C),
     (Papel.BOT, Acao.LER_PEDIDOS, S),
     (Papel.BOT, Acao.LER_ESTOQUE, C),
@@ -56,6 +62,8 @@ ESPERADO = [
     (Papel.BOT, Acao.LER_RELATORIOS, N),
     (Papel.BOT, Acao.EXPORTAR, N),
     (Papel.BOT, Acao.GERIR_CRACHAS, N),
+    (Papel.BOT, Acao.REENVIAR_ENVIO, N),
+    (Papel.BOT, Acao.DESCARTAR_ENVIO, N),
 ]
 
 
@@ -75,10 +83,18 @@ def test_so_o_titular_exporta_e_gere_crachas() -> None:
             assert (MATRIZ[papel][acao] is not N) == (papel is Papel.TITULAR)
 
 
+def test_so_o_gerente_decide_o_envio_escalado() -> None:
+    for papel in Papel:
+        for acao in (Acao.REENVIAR_ENVIO, Acao.DESCARTAR_ENVIO):
+            assert (MATRIZ[papel][acao] is not N) == (papel is Papel.GERENTE)
+
+
 def test_auditoria_de_dado_pessoal_financeiro_e_exportacao() -> None:
     assert exige_auditoria(Acao.LER_CONVERSAS, C)
     assert exige_auditoria(Acao.LER_FINANCEIRO, A)
     assert exige_auditoria(Acao.EXPORTAR, C)
+    assert exige_auditoria(Acao.REENVIAR_ENVIO, C)
+    assert exige_auditoria(Acao.DESCARTAR_ENVIO, C)
     assert exige_auditoria(Acao.LER_PEDIDOS, C)
     assert not exige_auditoria(Acao.LER_PEDIDOS, S)
     assert not exige_auditoria(Acao.LER_CATALOGO, C)
@@ -235,6 +251,11 @@ def test_lista_de_acoes_do_banco_acompanha_a_matriz() -> None:
     from core.autorizacao.dominio.matriz import Acao
 
     raiz = Path(__file__).resolve().parents[3]
-    sql = (raiz / "migrations/core/202612242200_claude_autorizacao_acao.sql").read_text("utf-8")
-    lista = sql.split("CHECK (acao IN (")[1]
+    # A última migration que define a lista é a que vale no banco.
+    definicoes = [
+        sql.split("CHECK (acao IN (")[1]
+        for sql in (p.read_text("utf-8") for p in sorted((raiz / "migrations/core").glob("*.sql")))
+        if "ADD CONSTRAINT autorizacao_auditoria_acao_conhecida" in sql
+    ]
+    lista = definicoes[-1]
     assert set(re.findall(r"'([a-z_]+)'", lista)) == {acao.value for acao in Acao}

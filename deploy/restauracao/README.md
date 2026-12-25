@@ -111,8 +111,8 @@ não reordene: a ordem é o que impede um efeito repetido.
    errados).
 
    Cada conta ganha a trava de efeitos e todo item `pendente`, `em_voo` ou `desconhecida` passa a
-   `desconhecida` com motivo `restauracao`; `aceita`, `falhou`, `bloqueada` e `escalada` ficam como
-   estavam. **Este passo é obrigatório depois de cada restore**, mesmo que `situacao` já mostre
+   `desconhecida` com motivo `restauracao`; `aceita`, `falhou` e `bloqueada` ficam como
+   estavam, e a `escalada` segue à espera de decisão, agora com o aviso de que pode ter saído. **Este passo é obrigatório depois de cada restore**, mesmo que `situacao` já mostre
    `em_curso=True`: o banco pode ter voltado para dentro de uma restauração anterior, com itens que
    saíram depois dela. Repetir é seguro, mas invalida o recibo do passo 8 (refaça-o) e marca também
    as respostas registradas durante a trava, que escalam se a leitura mostrar que não saíram.
@@ -137,7 +137,8 @@ não reordene: a ordem é o que impede um efeito repetido.
    `a_reconciliar` precisa chegar a zero. Leitura que acha o efeito fecha o item como `aceita`.
    Leitura que diz que nada saiu, ou prazo vencido sem resposta (o Chatwoot no modo transporte
    responde `INDETERMINADO` até o marcador da mensagem ser ensaiado com WhatsApp de teste), **escala com alerta**: uma
-   pessoa decide caso a caso se o cliente ainda precisa da mensagem. Nunca reenviar em lote.
+   pessoa decide caso a caso se o cliente ainda precisa da mensagem. Nunca reenviar em lote. Quem
+   decide é o gerente da conta, depois da liberação, com `bootstrap.escalados` (ADR-131).
    Callbacks posteriores a `T_ponto` (status, pagamento) se recuperam consultando o provedor
    (ADR-50), não por cópia local.
 8. **Reaplicar o diário de exclusões**, por conta:
@@ -221,8 +222,6 @@ não reordene: a ordem é o que impede um efeito repetido.
   chega ao diário. O registro de conta inteira precisa de um selo com chave de instalação, legível
   sem a chave da conta (ADR-60 pede só o id da conta); até lá, o cofre nunca volta no tempo e a
   conta sem chave não é liberada.
-- **Item escalado sem caminho de decisão**: não há comando, com autorização e auditoria, para
-  reenviar ou descartar o item que a restauração escalou.
 - **Diário corrompido de forma permanente**: a conta fica presa, sem caminho registrado para uma
   pessoa assumir o risco e liberá-la. Fim do diário apagado no armazenamento não é detectado; a
   defesa é a retenção imutável (ADR-65).
