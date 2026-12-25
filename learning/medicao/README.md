@@ -27,3 +27,5 @@ O provisionamento cria o schema `learning` com o papel dono, dá `USAGE` no sche
 `INSERT` nas tabelas ao papel da aplicação e aplica as migrations. O executor de `core/base` cuida
 só do histórico do core; o de `learning` ainda não existe. Exclusão e retenção por conta (ADR-39,
 ADR-49) precisam de um papel com `DELETE`, ainda não definido.
+
+- Tabela de conta do schema `learning` leva o CHECK `<tabela>_formato_do_id` (ADR-105).
