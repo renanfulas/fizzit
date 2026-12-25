@@ -9,6 +9,7 @@ from collections.abc import Iterable, Iterator
 
 from contracts.catalogo import (
     LIMITE_DE_ITENS,
+    CargaDeCatalogo,
     CursorInvalido,
     EscopoDoCatalogo,
     FiltroDeCatalogo,
@@ -32,6 +33,24 @@ def sem_cartao(item: ItemDeCatalogo) -> ItemDeCatalogo:
         if texto is not None and (redigido := redigir_cartoes(texto)) != texto:
             mudados[campo] = redigido[:limite].rstrip()
     return item.model_copy(update=mudados) if mudados else item
+
+
+def resumo_da_carga(carga: CargaDeCatalogo) -> bytes:
+    """Impressão digital do que seria publicado: 32 bytes, igual para a mesma carga em outra ordem.
+
+    Calculada sobre os itens já sem número de cartão, para o cartão não entrar no resumo.
+    """
+    itens = sorted((sem_cartao(item) for item in carga.itens), key=lambda item: item.id)
+    canonico = json.dumps(
+        {
+            "moeda": carga.moeda.value,
+            "itens": [item.model_dump(mode="json", exclude_none=True) for item in itens],
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonico.encode()).digest()
 
 
 def ordenar(itens: Iterable[ItemDeCatalogo]) -> Iterator[tuple[int, ItemDeCatalogo]]:
