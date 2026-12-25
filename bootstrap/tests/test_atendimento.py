@@ -389,6 +389,32 @@ def test_limpeza_que_falha_numa_tabela_segue_nas_outras_e_o_atraso_alerta(
     assert c.motivos().count(("atendimento", "retencao_atrasada")) == 1
 
 
+def test_o_texto_da_resposta_vence_como_a_mensagem_e_nada_sai_de_novo(cenario: Fabrica) -> None:
+    c = cenario()
+    c.a.cliente_escreve()
+    c.volta(CONTA_A)
+    c.relogio.avancar(timedelta(minutes=11))
+    c.volta(CONTA_A)  # a última leitura do status encerra o acompanhamento da entrega
+    com_texto = "SELECT count(*) FROM core.efeitos_operacao WHERE carga_cifrada IS NOT NULL"
+    assert c.atendimento.reter(CONTA_A) == Limpeza(cheia=False)
+    assert c.consulta(com_texto)[0][0] == 1
+
+    with c.admin.begin() as con:
+        con.execute(text("UPDATE core.efeitos_operacao SET atualizada_em = '2025-01-01Z'"))
+    c.atendimento.vigiar(CONTA_A)
+    c.atendimento.entregar_alertas(CONTA_A)
+    assert c.motivos().count(("atendimento", "retencao_atrasada")) == 1
+
+    assert c.atendimento.reter(CONTA_A) == Limpeza(cheia=False)
+    assert c.consulta(com_texto)[0][0] == 0
+    c.volta(CONTA_A)
+    assert c.operacoes(CONTA_A) == ["aceita"] and len(c.a.enviadas) == 1
+    c.relogio.avancar(timedelta(days=2))
+    c.atendimento.vigiar(CONTA_A)
+    c.atendimento.entregar_alertas(CONTA_A)
+    assert c.motivos().count(("atendimento", "retencao_atrasada")) == 1
+
+
 def test_envio_sem_tempo_de_prazo_volta_a_fila_e_sai_depois(
     cenario: Fabrica, monkeypatch: pytest.MonkeyPatch
 ) -> None:
