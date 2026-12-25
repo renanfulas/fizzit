@@ -213,19 +213,19 @@ class Cobranca(ModeloImutavel):
         cobrança; entre estornos parciais vale o maior acumulado. ``expirada`` e ``cancelada``
         têm a mesma posição: uma não troca nem contradiz a outra.
 
-        Levanta ``LeituraDivergente`` se chave, empresa, id ou valor não são os mesmos, ou se uma
-        leitura mais nova (``lida_em``) contradiz o que já se sabe: outro valor pago, estado
-        anterior na ordem de ``EstadoDaCobranca`` ou acumulado estornado menor.
+        Levanta ``LeituraDivergente``, em qualquer ordem de leitura, se chave, empresa, id ou valor
+        não são os mesmos ou se as duas trazem valor pago e ele difere. Levanta também se a
+        ``leitura`` é mais nova (``lida_em``) e volta atrás: estado anterior na ordem de
+        ``EstadoDaCobranca`` ou acumulado estornado menor.
         """
         iguais = ("chave", "empresa", "id_externo", "valor")
         if any(getattr(self, campo) != getattr(leitura, campo) for campo in iguais):
             raise LeituraDivergente("leitura de outra cobrança")
-        if leitura.lida_em > self.lida_em:
-            pagos = (self.valor_pago, leitura.valor_pago)
-            if None not in pagos and pagos[0] != pagos[1]:
-                raise LeituraDivergente("outro valor pago na mesma cobrança")
-            if leitura._posicao() < self._posicao():
-                raise LeituraDivergente("leitura mais nova volta atrás do que já se sabe")
+        pagos = (self.valor_pago, leitura.valor_pago)
+        if None not in pagos and pagos[0] != pagos[1]:
+            raise LeituraDivergente("outro valor pago na mesma cobrança")
+        if leitura.lida_em > self.lida_em and leitura._posicao() < self._posicao():
+            raise LeituraDivergente("leitura mais nova volta atrás do que já se sabe")
         return leitura if leitura._posicao() > self._posicao() else self
 
     def _posicao(self) -> tuple[int, int]:

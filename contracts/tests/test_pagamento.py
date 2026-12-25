@@ -387,8 +387,14 @@ def test_so_a_leitura_mais_nova_que_volta_atras_e_alerta(
         assert atual.avancar(mais_nova) is (mais_nova if avanca else atual)
 
 
-def test_outro_valor_pago_na_leitura_mais_nova_e_alerta() -> None:
-    paga = Cobranca.model_validate(exemplos.PAGA)
-    outro = {"valor_pago": {"centavos": 1, "moeda": "BRL"}, "lida_em": "2027-01-15T13:00:00Z"}
+@pytest.mark.parametrize("hora", ["12:59", "13:00", "13:01"])
+@pytest.mark.parametrize("lido", [exemplos.PAGA, _estornada(1000)], ids=["paga", "estornada"])
+@pytest.mark.parametrize("sabido", [exemplos.PAGA, _estornada(1000)], ids=["paga", "estornada"])
+def test_outro_valor_pago_e_alerta_em_qualquer_ordem(
+    sabido: dict[str, Any], lido: dict[str, Any], hora: str
+) -> None:
+    atual = Cobranca.model_validate({**sabido, "lida_em": "2027-01-15T13:00:00Z"})
+    outro = {"valor_pago": {"centavos": 9600, "moeda": "BRL"}}
+    leitura = Cobranca.model_validate({**lido, **outro, "lida_em": f"2027-01-15T{hora}:00Z"})
     with pytest.raises(LeituraDivergente):
-        paga.avancar(Cobranca.model_validate({**exemplos.PAGA, **outro}))
+        atual.avancar(leitura)
