@@ -173,6 +173,32 @@ def test_template_a_partir_de_modelo_pydantic() -> None:
         validar_modelo_da_equipe(Ruim)
 
 
+def test_template_da_equipe_confere_os_campos_de_dentro() -> None:
+    from typing import Annotated
+
+    from pydantic import BaseModel
+
+    from contracts.classificacao import classe
+    from core.autorizacao.api import validar_modelo_da_equipe
+
+    class ItemLimpo(BaseModel):
+        nome: Annotated[str, classe(ClasseDeDado.INTERNA)]
+
+    class ItemComTextoDoCliente(BaseModel):
+        nome: Annotated[str, classe(ClasseDeDado.INTERNA)]
+        observacao: Annotated[str, classe(ClasseDeDado.PESSOAL)]
+
+    class Limpa(BaseModel):
+        itens: Annotated[list[ItemLimpo], classe(ClasseDeDado.INTERNA)]
+
+    class Suja(BaseModel):
+        itens: Annotated[list[ItemComTextoDoCliente] | None, classe(ClasseDeDado.INTERNA)]
+
+    validar_modelo_da_equipe(Limpa)
+    with pytest.raises(TemplateDaEquipeReprovado, match="itens.observacao"):
+        validar_modelo_da_equipe(Suja)
+
+
 def test_relacao_de_outra_pessoa_e_ignorada_e_valida_papel_e_escopo() -> None:
     agora = datetime(2027, 1, 1, tzinfo=UTC)
     loja = Escopo.loja(uuid.uuid4())

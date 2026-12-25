@@ -38,7 +38,7 @@ Toda função recebe a transação aberta pelo ponto de entrada e nunca confirma
 | `contexto_do_bot(tx, bot, loja, candidatos)` | Só crachás de papel `bot` que cobrem a loja contam; sem eles o contexto sai vazio. Filtra os campos candidatos do modelo pelo crachá do bot: área sem nível some, `AGREGADO` não leva campo, `SEM_PESSOAIS` tira classe pessoal e sensível e recusa (`TypeError`) valor que não seja escalar no que sobra. |
 | `conceder_cracha`, `revogar_cracha`, `criar_titular_da_conta` | Só quem gere crachás concede ou revoga; titular não se concede. Conceder e revogar se serializam por conta (trava nas linhas dos titulares, antes de conferir a permissão). Ambas gravam auditoria (`gerir_crachas`, `objeto_id` = id do crachá); revogar o último titular vigente levanta `UltimoTitular`. A remoção em destino remoto (ADR-56) é da Plataforma. |
 | `participa_do_canal_da_equipe(tx, pessoa, loja, *, relacoes)` | Derivada dos crachás; bot não participa. |
-| `validar_template_da_equipe`, `validar_modelo_da_equipe` | Só passam os campos `numero_pedido`, `loja`, `itens`, `total` e `botoes`, com classe não pessoal (ADR-74). Campo novo entra em `CAMPOS_PERMITIDOS`, com revisão. |
+| `validar_template_da_equipe`, `validar_modelo_da_equipe` | Só passam os campos `numero_pedido`, `loja`, `itens`, `total` e `botoes`, com classe não pessoal (ADR-74). Campo novo entra em `CAMPOS_PERMITIDOS`, com revisão. Nos modelos de dentro, todo campo precisa de classe não pessoal; tipo aberto (`dict`, `Any`) não é inspecionado. |
 
 ## Derivados, nunca gravados (ADR-47)
 
@@ -60,9 +60,10 @@ conta.
 
 - A matriz de níveis é decisão de produto. O bot lê a conversa completa, com o telefone; a
   restrição ao contato do turno fica na porta de consulta (ADR-86), não na matriz.
-- O contexto do bot não gera auditoria própria: o registro de decisão do turno (ADR-34) guarda,
-  cifrado e com retenção, o que o modelo recebeu. Exceção: turno recusado por citar id fora da
-  loja não grava registro, só o alerta.
+- O contexto do bot não gera auditoria própria: no turno aplicado, o registro de decisão (ADR-34)
+  guarda, cifrado e com retenção, o que o modelo recebeu. Não fica registro da tentativa recusada na
+  revalidação (controle assumido por pessoa, crachá, configuração ou catálogo mudados,
+  reivindicação perdida), da interrompida antes de gravar nem do turno que citou id fora da loja.
 
 ## Limites desta tarefa
 

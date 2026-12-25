@@ -11,7 +11,8 @@ novo entra aqui, com revisão.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from typing import get_args
 
 from pydantic import BaseModel
 
@@ -42,5 +43,36 @@ def validar_template_da_equipe(campos: Mapping[str, ClasseDeDado | None]) -> Non
 
 
 def validar_modelo_da_equipe(modelo: type[BaseModel]) -> None:
-    """Mesma regra sobre os campos de um modelo Pydantic com `classe(...)` (`contracts`)."""
+    """Mesma regra sobre um modelo Pydantic com `classe(...)` (`contracts`).
+
+    A lista vale para os campos da mensagem; nos modelos de dentro (um item, por exemplo), todo
+    campo precisa de classe permitida. Tipo aberto (`dict`, `Any`) não é inspecionado.
+    """
     validar_template_da_equipe({n: classe_do_campo(modelo, n) for n in modelo.model_fields})
+    ruins = sorted(_ruins_por_dentro(modelo, "", set()))
+    if ruins:
+        raise TemplateDaEquipeReprovado(
+            "campos fora das classes permitidas no canal da equipe: " + ", ".join(ruins)
+        )
+
+
+def _submodelos(tipo: object) -> Iterator[type[BaseModel]]:
+    """Modelos Pydantic dentro de uma anotação (lista, opcional, união, mapa)."""
+    if isinstance(tipo, type) and issubclass(tipo, BaseModel):
+        yield tipo
+    for argumento in get_args(tipo):
+        yield from _submodelos(argumento)
+
+
+def _ruins_por_dentro(
+    modelo: type[BaseModel], caminho: str, vistos: set[type[BaseModel]]
+) -> Iterator[str]:
+    for nome, campo in modelo.model_fields.items():
+        for sub in _submodelos(campo.annotation):
+            if sub in vistos:
+                continue
+            vistos.add(sub)
+            for interno in sub.model_fields:
+                if classe_do_campo(sub, interno) not in CLASSES_PERMITIDAS:
+                    yield f"{caminho}{nome}.{interno}"
+            yield from _ruins_por_dentro(sub, f"{caminho}{nome}.", vistos)

@@ -24,7 +24,7 @@ O core não importa esta pasta: o `bootstrap/` entrega a `core/entrada` só uma 
 | --- | --- | --- |
 | `celula` | `id`, `criada_em` | |
 | `conta` | `tenant_id`, `apelido`, `celula`, `criada_em` | `CHECK` aceita só `conta-` (ADR-105), nunca `quarentena-`. Schema criado antes não ganha a coluna nem o `CHECK`: não há dado real a migrar |
-| `vinculo` | `id`, `namespace`, `conexao`, `tenant_id`, `canal_id`, `celula`, `geracao`, `criado_em` | Único por `(namespace, conexao)`, `COLLATE "C"` (byte a byte). O papel `fizzit_controle` lê e insere; `aplicar_esquema` tira dele `UPDATE`, `DELETE` e `TRUNCATE`. Diretório criado antes disso precisa do mesmo `REVOKE` à mão. |
+| `vinculo` | `id`, `namespace`, `conexao`, `tenant_id`, `canal_id`, `celula`, `geracao`, `criado_em` | Único por `(namespace, conexao)`, `COLLATE "C"` (byte a byte). O papel `fizzit_controle` lê e insere; `aplicar_esquema`, rodado por outro papel (o dono), tira dele `UPDATE`, `DELETE` e `TRUNCATE`; no `preparar` de desenvolvimento do `bootstrap/` o próprio papel cria as tabelas e continua podendo alterá-las. Diretório criado antes disso precisa do mesmo `REVOKE` à mão. |
 
 Toda coluna com `classe:interna` (classes de `contracts.rotas.CLASSES_DO_DIRETORIO`); nenhum
 `json`, `jsonb` ou `bytea`, nenhuma coluna de conversa, pedido ou cliente.
