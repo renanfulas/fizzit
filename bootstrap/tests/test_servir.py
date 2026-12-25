@@ -62,6 +62,7 @@ def test_leitura_pendurada_nao_segura_a_entrega_dos_alertas(
         falhas_da_entrega=VigiaDasFalhas(lambda alerta: None),
         diretorio=SimpleNamespace(recarregar=lambda: None),
         rota=SimpleNamespace(contagem={}),
+        sincronia=None,
     )
     parar = threading.Event()
     threads = servir.iniciar_trabalhadores(cast(servir.Montagem, montagem), parar)
@@ -217,3 +218,38 @@ def test_limpeza_com_lote_cheio_continua_sem_esperar_uma_hora(
 
     assert parar.wait.called is not cheia
     assert registradas == [("retenção (envelopes)", "c", "RuntimeError")]
+
+
+def _sincronia(*contas: str) -> MagicMock:
+    sincronia = MagicMock(contas=frozenset(contas))
+    sincronia.da_conta.side_effect = lambda conta: ["loja-um", "loja-dois"]
+    return sincronia
+
+
+def test_so_a_conta_com_planilha_ganha_a_thread_do_catalogo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    contas = ["conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"]
+    montagem = MagicMock(contas=contas, sincronia=_sincronia(contas[1]))
+    monkeypatch.setattr(servir, "_repetir", lambda parar, intervalo, passo: None)
+
+    threads = servir.iniciar_trabalhadores(cast(servir.Montagem, montagem), threading.Event())
+    for thread in threads:
+        thread.join(5)
+
+    assert [t.name for t in threads if t.name.startswith("catalogo")] == [f"catalogo-{contas[1]}"]
+    assert len(threads) == servir._tamanho_do_pool(len(contas), 1)
+
+
+def test_loja_que_falha_nao_impede_a_outra_e_conta_como_falha(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conta = "conta-aaaaaaaaaaaaaaaag"
+    sincronia = _sincronia(conta)
+    sincronia.sincronizar.side_effect = [RuntimeError("detalhe-interno"), None]
+    monkeypatch.setattr(servir, "saida", MagicMock())
+
+    servir.passo_do_catalogo(sincronia, conta)
+
+    assert [c.args[0] for c in sincronia.sincronizar.call_args_list] == ["loja-um", "loja-dois"]
+    sincronia.falhas.registrar.assert_called_once_with(conta, False)
