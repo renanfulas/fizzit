@@ -246,6 +246,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612250100_claude_efeitos_restauracao.sql`
 - `migrations/learning/202612241400_codex_learning_medicao.sql`
 - `migrations/learning/202612242310_codex_learning_formato_do_id.sql`
+- `migrations/learning/202612251600_codex_learning_versoes_dos_fatos.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões

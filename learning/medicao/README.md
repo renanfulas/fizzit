@@ -29,3 +29,5 @@ s처 do hist처rico do core; o de `learning` ainda n찾o existe. Exclus찾o e reten�
 ADR-49) precisam de um papel com `DELETE`, ainda n찾o definido.
 
 - Tabela de conta do schema `learning` leva o CHECK `<tabela>_formato_do_id` (ADR-105).
+- `medicao_fatos_versao_sem_contato` repete no banco as regras de `VersaoPublicada`. Se o contrato
+  mudar, a migration nova muda junto.
