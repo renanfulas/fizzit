@@ -37,6 +37,9 @@ fila as mensagens da resposta que caiu porque a conversa mudou; `espera_releitur
 exigida ainda não veio, e `conversas_a_reler` lista as que a esperam, para o worker lê-las já
 (C0.21). `ControleDaConversa` é a porta por onde a leitura avisa que um humano assumiu a conversa ou
 a encerrou (C0.24, ADR-115); quem a cumpre é `core.conversas`.
+
+Retenção (issue #230, ADR-127): `RetencaoDaEntrada.etapas` apaga, um lote por transação da conta, o
+que passou dos prazos de `LimitesDaRetencao`; `atrasada` diz ao `bootstrap/` se a limpeza parou.
 """
 
 from __future__ import annotations
@@ -94,6 +97,7 @@ from core.entrada.dominio.modelos import (
     ResultadoDaEntrada,
     VersoesDoIndice,
 )
+from core.entrada.dominio.retencao import RETENCAO_MINIMA_DAS_TRILHAS, LimitesDaRetencao
 from core.entrada.infra.cifra import CifraDaQuarentenaPorChave
 from core.entrada.servicos.admissao import (
     LIMITE_DE_LISTAGEM,
@@ -128,6 +132,7 @@ from core.entrada.servicos.leitura import (
     fixar_vista,
     ultima_vista,
 )
+from core.entrada.servicos.retencao import RetencaoDaEntrada
 
 __all__ = [
     "FALHAS_DE_LEITURA_PADRAO",
@@ -138,6 +143,7 @@ __all__ = [
     "MAXIMO_EXCLUIDAS",
     "MODULO_DO_ALERTA",
     "PREFIXO_DA_QUARENTENA",
+    "RETENCAO_MINIMA_DAS_TRILHAS",
     "TAMANHO_DE_REFERENCIA",
     "TEMPO_LIMITE_DO_INTERPRETADOR",
     "Admitida",
@@ -166,6 +172,7 @@ __all__ = [
     "LimitesDaEntrada",
     "LimitesDaLeitura",
     "LimitesDaQuarentenaDaConta",
+    "LimitesDaRetencao",
     "LimitesPorConta",
     "Listagem",
     "MensagemInvalida",
@@ -185,6 +192,7 @@ __all__ = [
     "RequisicaoDeEntrada",
     "ResultadoDaEntrada",
     "ResultadoDaLeitura",
+    "RetencaoDaEntrada",
     "Varredura",
     "VersoesDoIndice",
     "capturas_pendentes",

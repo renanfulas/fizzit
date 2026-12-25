@@ -25,9 +25,10 @@ resposta do pack.
   (ADR-95). As falas já chegam redigidas, pelo contrato.
 - Autorizar quem lê é de quem chama.
 
-**O que falta:** o agendador que chama `apagar_decisoes_vencidas` em cada conta, no `bootstrap/`. Sem
-ele o registro vencido não se lê, mas continua gravado: não ligue o copiloto com dado real antes. A
-exclusão a pedido do cliente (ADR-39) também precisará alcançar esta tabela.
+O `bootstrap/` apaga as vencidas de cada conta de hora em hora e alerta quando
+`ha_decisao_vencida(tx, antes=)` mostra atraso (ADR-127).
+
+**O que falta:** a exclusão a pedido do cliente (ADR-39) precisará alcançar esta tabela.
 
 ## Testes
 

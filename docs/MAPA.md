@@ -51,8 +51,9 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   [`../learning/medicao/`](../learning/medicao/README.md), sem ligar.
 - Configuração do copiloto versionada, que só vale publicada depois de evals e simulação aprovadas,
   em [`core/configuracao`](../core/configuracao/README.md), e registro de decisão cifrado e com
-  retenção, em [`core/kernel`](../core/kernel/README.md) (C1.6). Faltam quem rode as verificações e
-  o agendador que apaga os registros vencidos.
+  retenção, em [`core/kernel`](../core/kernel/README.md) (C1.6). Falta quem rode as verificações.
+- Limpeza do que passou do prazo na entrada e no registro de decisão, de hora em hora, com alerta de
+  atraso (#230, ADR-127). Os prazos padrão esperam confirmação antes do primeiro cliente real.
 - Agente do copiloto, com teto, prazo e disjuntor, em [`core/agente`](../core/agente/README.md), e o
   turno em três etapas com revalidação antes de gravar, em `core/conversas` e
   `bootstrap/atendimento/copiloto.py` (C1.7). Testado com modelo e pack falsos e ainda não ligado:
@@ -157,7 +158,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 91 | `AGENTS.md` |
-| `core/` | claude | 182 | `AGENTS.md` |
+| `core/` | claude | 186 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 30 | — |
 | `cli/` | claude | 1 | — |
@@ -243,6 +244,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612242000_claude_base_formato_do_id_de_conta.sql`
 - `migrations/core/202612242200_claude_autorizacao_acao.sql`
 - `migrations/core/202612242300_claude_entrada_relogio_por_canal.sql`
+- `migrations/core/202612250200_claude_entrada_retencao.sql`
 - `migrations/learning/202612241400_codex_learning_medicao.sql`
 - `migrations/learning/202612242310_codex_learning_formato_do_id.sql`
 <!-- gerado:fim migracoes -->
@@ -250,7 +252,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 126 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-126.
+- Total: 127 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-127.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 
