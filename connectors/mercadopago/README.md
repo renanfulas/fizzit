@@ -59,6 +59,8 @@ conferido em sandbox** e nada está ligado no `bootstrap/`. A base é a document
   o `tracestate`. O span tem operação, modelo da rota, status e `fizzit.resultado` (`ok` ou `erro`), e
   com o disjuntor aberto `fizzit.motivo=provedor_indisponivel`; nunca o id, o valor ou o endereço
   completo.
+- **Hora da leitura** (`lida_em`, `lido_em`): a de antes da chamada. Consulta lenta, feita antes do
+  pagamento, não parece mais nova que o aviso dele.
 - **Estado** sem tradução certa (disputa, análise, contestação, pago a mais) é `ConsultaIndisponivel`.
 - **Aviso:** a assinatura cobre o id da query, não o corpo; corpo e tipo são ignorados. A hora assinada
   não tem tolerância: aviso repetido só gera outra consulta.

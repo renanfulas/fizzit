@@ -244,10 +244,13 @@ class ConsultaMercadoPago(ConsultaDePagamento):
         return NaoLocalizado(conclusiva=False)
 
     def obter(self, prazo: Prazo, cobranca: str) -> Cobranca | None:
+        antes = (
+            self._relogio()
+        )  # consulta lenta não pode parecer mais nova que o aviso do pagamento
         resposta = self._cliente.obter(prazo, cobranca)
         if resposta is not None and resposta.status == 404:
             return None
-        lida = ler_cobranca(_lida(resposta), self._conta, self._relogio())
+        lida = ler_cobranca(_lida(resposta), self._conta, antes)
         if lida is not None and lida.id_externo != cobranca:
             raise ConsultaIndisponivel("cobranca_divergente")
         return lida

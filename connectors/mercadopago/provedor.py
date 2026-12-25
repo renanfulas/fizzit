@@ -193,12 +193,13 @@ class ProvedorMercadoPago(ProvedorDePagamento):
             }
         )
         corpo = f'{{"transaction_amount":{_numero(pedido.valor)},{resto[1:]}'.encode()
+        antes = self._relogio()
         resposta = self._confirmada(
             pedido.chave, self._cliente.criar(prazo, corpo, nossa), _COBRANCA_NAO_CRIADA
         )
         criada = None
         with suppress(ConsultaIndisponivel):
-            criada = ler_cobranca(resposta, self._conta, self._relogio())
+            criada = ler_cobranca(resposta, self._conta, antes)
         if criada is None or (criada.chave, criada.valor, criada.expira_em) != (
             pedido.chave,
             pedido.valor,
@@ -249,6 +250,7 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         finally:
             if not enviado:
                 self._chaves.soltar(pedido.chave)
+        antes = self._relogio()
         resposta = self._confirmada(
             pedido.chave,
             self._cliente.estornar(
@@ -262,7 +264,7 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         )
         estorno = None
         with suppress(ConsultaIndisponivel):
-            estorno = ler_estorno(resposta, pedido, self._relogio())
+            estorno = ler_estorno(resposta, pedido, antes)
         if estorno is None:
             raise OperacaoDesconhecida
         self._estornos_confirmados.add(estorno.id_externo)

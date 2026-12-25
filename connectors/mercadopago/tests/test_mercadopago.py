@@ -24,7 +24,7 @@ from pydantic import SecretStr, ValidationError
 from connectors.mercadopago import SegredosDoMercadoPago
 from connectors.mercadopago.cliente import Disjuntor, Requisicao, Resposta, abrir_pela_rede
 from connectors.mercadopago.leitura import CAMPO_DA_CHAVE, referencia_da_cobranca
-from connectors.mercadopago.tests.simulado import SEGREDO, TOKEN, CenarioMercadoPago
+from connectors.mercadopago.tests.simulado import AGORA, SEGREDO, TOKEN, CenarioMercadoPago
 from contracts.conta import EmpresaRef
 from contracts.dinheiro import Moeda, Money
 from contracts.fakes.canal import CasoDeContrato
@@ -193,6 +193,28 @@ def test_recusa_provada_deixa_tentar_de_novo(
         cenario.provedor.cobrar(cobranca_ficticia())
     assert recusa.value.codigo == codigo
     assert cenario.provedor.cobrar(cobranca_ficticia()).estado is EstadoDaCobranca.ABERTA
+
+
+def test_a_hora_da_leitura_e_a_de_antes_da_chamada(
+    cenario: CenarioMercadoPago, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Consulta lenta, feita antes do pagamento, não pode parecer mais nova que o aviso dele."""
+    agora, abrir = [AGORA - timedelta(minutes=1)], cenario.servidor.abrir
+
+    def demorada(requisicao: Requisicao, limite: float) -> Resposta:
+        agora[0] += timedelta(seconds=3)
+        return abrir(requisicao, limite)
+
+    monkeypatch.setattr(cenario.provedor._cliente, "_abrir", demorada)
+    for parte in (cenario.provedor, cenario.consulta):
+        monkeypatch.setattr(parte, "_relogio", lambda: agora[0])
+    criada = cenario.provedor.cobrar(cobranca_ficticia())
+    assert criada.lida_em == agora[0] - timedelta(seconds=3)
+    cenario.pagar(criada.id_externo)
+    lida = cenario.consulta.consultar(criada.id_externo)
+    assert lida is not None and lida.lida_em == agora[0] - timedelta(seconds=3)
+    estorno = cenario.provedor.estornar(_estorno(criada.id_externo, 100))
+    assert estorno.lido_em == agora[0] - timedelta(seconds=3)
 
 
 def test_cobranca_criada_em_outra_conta_nao_e_entregue(cenario: CenarioMercadoPago) -> None:
