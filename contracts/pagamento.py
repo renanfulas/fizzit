@@ -8,7 +8,8 @@ ADR-68 (efeito e reconciliação), ADR-63 (estorno) e ADR-123.
 - **Desconhecido se consulta com a mesma chave** e nunca autoriza outra cobrança; ver
   ``contracts/provedor.py``.
 - **O estado só avança** (``Cobranca.avancar``). Pagamento descoberto depois do vencimento ou do
-  cancelamento avança para ``paga``: dinheiro recebido nunca é ignorado.
+  cancelamento avança para ``paga``: dinheiro recebido nunca é ignorado. Leitura mais nova que
+  volta atrás é ``LeituraDivergente``: alerta, nunca silêncio.
 - **Aviso só diz qual cobrança consultar.** Não traz estado nem valor.
 - **Nada tem valor padrão:** vencimento e teto de estorno são configuração da loja (ADR-119).
 - **O e-mail do pagador é dado pessoal:** vai ao provedor e a mais ninguém. Não aparece em ``repr``,
@@ -75,7 +76,10 @@ class EmpresaDivergente(ErroDePagamento):
 
 
 class LeituraDivergente(ErroDePagamento):
-    """A leitura é de outra cobrança ou estorno, ou de outro valor. Alerte; não mude o estado."""
+    """A leitura é de outra cobrança ou estorno, de outro valor, ou volta atrás do que já se sabe.
+
+    Alerte; não mude o estado.
+    """
 
 
 # ---------------------------------------------------------------------------------------------
@@ -205,10 +209,13 @@ class Cobranca(ModeloImutavel):
     def avancar(self, leitura: Cobranca) -> Cobranca:
         """A mais avançada entre esta e a ``leitura`` da mesma cobrança.
 
-        Leitura igual, anterior ou fora de ordem devolve a própria cobrança; entre estornos
-        parciais vale o maior acumulado. Levanta ``LeituraDivergente`` se chave, empresa, id ou
-        valor não são os mesmos, ou se uma leitura mais nova contradiz o que já se sabe: outro
-        valor pago, ou cobrança aberta de novo depois de vencida ou cancelada.
+        Leitura que não avança, se igual, mais antiga ou da mesma hora, devolve a própria
+        cobrança; entre estornos parciais vale o maior acumulado. ``expirada`` e ``cancelada``
+        têm a mesma posição: uma não troca nem contradiz a outra.
+
+        Levanta ``LeituraDivergente`` se chave, empresa, id ou valor não são os mesmos, ou se uma
+        leitura mais nova (``lida_em``) contradiz o que já se sabe: outro valor pago, estado
+        anterior na ordem de ``EstadoDaCobranca`` ou acumulado estornado menor.
         """
         iguais = ("chave", "empresa", "id_externo", "valor")
         if any(getattr(self, campo) != getattr(leitura, campo) for campo in iguais):
@@ -217,9 +224,8 @@ class Cobranca(ModeloImutavel):
             pagos = (self.valor_pago, leitura.valor_pago)
             if None not in pagos and pagos[0] != pagos[1]:
                 raise LeituraDivergente("outro valor pago na mesma cobrança")
-            sem_pagar = (EstadoDaCobranca.EXPIRADA, EstadoDaCobranca.CANCELADA)
-            if self.estado in sem_pagar and leitura.estado is EstadoDaCobranca.ABERTA:
-                raise LeituraDivergente("cobrança encerrada voltou a aceitar pagamento")
+            if leitura._posicao() < self._posicao():
+                raise LeituraDivergente("leitura mais nova volta atrás do que já se sabe")
         return leitura if leitura._posicao() > self._posicao() else self
 
     def _posicao(self) -> tuple[int, int]:

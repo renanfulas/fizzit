@@ -344,18 +344,51 @@ def test_vencimento_no_passado_nao_cobra() -> None:
     assert falso.cobrancas_criadas() == 0
 
 
-@pytest.mark.parametrize(
-    ("antes", "depois"),
-    [
-        (exemplos.PAGA, {**exemplos.PAGA, "valor_pago": {"centavos": 1, "moeda": "BRL"}}),
-        (exemplos.EXPIRADA, exemplos.ABERTA),
-    ],
-    ids=["outro valor pago", "aberta de novo"],
-)
-def test_leitura_mais_nova_que_contradiz_e_alerta(
-    antes: dict[str, Any], depois: dict[str, Any]
+def _estornada(centavos: int) -> dict[str, Any]:
+    estado = "estornada" if centavos == 4800 else "estornada_em_parte"
+    valor = {"centavos": centavos, "moeda": "BRL"}
+    return {**exemplos.PAGA, "estado": estado, "valor_estornado": valor}
+
+
+CANCELADA = {**exemplos.EXPIRADA, "estado": "cancelada"}
+# Cada degrau é mais avançado que o anterior; dentro dele, uma leitura não muda a outra.
+DEGRAUS: list[dict[str, dict[str, Any]]] = [
+    {"aberta": exemplos.ABERTA},
+    {"expirada": exemplos.EXPIRADA, "cancelada": CANCELADA},
+    {"paga": exemplos.PAGA},
+    {"estorno de 1000": _estornada(1000)},
+    {"estorno de 2000": _estornada(2000)},
+    {"estornada": _estornada(4800)},
+]
+LEITURAS = [
+    pytest.param(degrau, dados, id=nome)
+    for degrau, iguais in enumerate(DEGRAUS)
+    for nome, dados in iguais.items()
+]
+
+
+@pytest.mark.parametrize(("degrau_lido", "lido"), LEITURAS)
+@pytest.mark.parametrize(("degrau_sabido", "sabido"), LEITURAS)
+def test_so_a_leitura_mais_nova_que_volta_atras_e_alerta(
+    degrau_sabido: int, sabido: dict[str, Any], degrau_lido: int, lido: dict[str, Any]
 ) -> None:
-    sabido = Cobranca.model_validate(antes)
-    mais_nova = Cobranca.model_validate({**depois, "lida_em": "2027-01-15T13:00:00Z"})
+    atual = Cobranca.model_validate({**sabido, "lida_em": "2027-01-15T13:00:00Z"})
+    antiga, mesma_hora, mais_nova = (
+        Cobranca.model_validate({**lido, "lida_em": f"2027-01-15T{hora}:00Z"})
+        for hora in ("12:59", "13:00", "13:01")
+    )
+    avanca = degrau_lido > degrau_sabido
+    for leitura in (antiga, mesma_hora):
+        assert atual.avancar(leitura) is (leitura if avanca else atual)
+    if degrau_lido < degrau_sabido:
+        with pytest.raises(LeituraDivergente):
+            atual.avancar(mais_nova)
+    else:
+        assert atual.avancar(mais_nova) is (mais_nova if avanca else atual)
+
+
+def test_outro_valor_pago_na_leitura_mais_nova_e_alerta() -> None:
+    paga = Cobranca.model_validate(exemplos.PAGA)
+    outro = {"valor_pago": {"centavos": 1, "moeda": "BRL"}, "lida_em": "2027-01-15T13:00:00Z"}
     with pytest.raises(LeituraDivergente):
-        sabido.avancar(mais_nova)
+        paga.avancar(Cobranca.model_validate({**exemplos.PAGA, **outro}))
