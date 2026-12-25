@@ -21,8 +21,8 @@ Regras do v1:
 - **Ordem.** "Mais nova" é a ordem em que o provedor registrou a mensagem, nunca ``escrita_em``: a
   resposta dada pelo aplicativo do celular pode chegar ao provedor minutos depois de escrita.
 - **Log.** ``repr`` e ``str`` dos modelos e do ``ValidationError`` não mostram id de mensagem,
-  cursor nem conteúdo, mas ``errors()`` e ``json()`` do ``ValidationError`` repetem o valor
-  recebido. Do erro, quem consome loga só o tipo e o ``codigo``.
+  cursor nem conteúdo; nos modelos com dado pessoal, ``errors()`` e ``json()`` também não
+  (``SemEntradaNoErro``). Do erro, quem consome loga só o tipo e o ``codigo``.
 - **Erro sem cadeia.** O leitor levanta ``FalhaDeLeitura`` fora do ``except``, sem ``__cause__`` nem
   ``__context__``: a exceção original (de JSON, de Pydantic, da biblioteca HTTP) guarda o corpo.
   ``raise ... from None`` não basta. Nenhuma outra exceção escapa, nem ``MensagemInvalida``.
@@ -40,7 +40,7 @@ from contracts.canal import ConversaNoCanal, ErroDeCanal
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import IdExterno
 from contracts.interpretacao import MensagemRecebida
-from contracts.modelo import ModeloImutavel
+from contracts.modelo import ModeloImutavel, SemEntradaNoErro
 
 CursorDePagina = Annotated[str, Field(min_length=1, max_length=1024, pattern=r"^[!-~]+$")]
 """Cursor opaco da página seguinte: ASCII imprimível sem espaço, até 1024. Versão: v1."""
@@ -78,7 +78,7 @@ class AutorDaMensagem(StrEnum):
     AUTOMATICA = "automatica"
 
 
-class MensagemLida(ModeloImutavel):
+class MensagemLida(SemEntradaNoErro, ModeloImutavel):
     """Uma mensagem da conversa, como está no provedor. Versão: v1.
 
     - ``id``: id da mensagem no provedor da leitura. Estável entre leituras: é por ele que se
@@ -108,7 +108,7 @@ class MensagemLida(ModeloImutavel):
         return self
 
 
-class Encerramento(ModeloImutavel):
+class Encerramento(SemEntradaNoErro, ModeloImutavel):
     """Uma pessoa da equipe encerrou o atendimento neste ponto da conversa. Versão: v1.
 
     - ``id``: id do registro no provedor. Estável entre leituras: é por ele que se reconhece o
@@ -135,7 +135,7 @@ class Encerramento(ModeloImutavel):
     mais_novas: Annotated[int, Field(strict=True, ge=0), classe(ClasseDeDado.INTERNA)]
 
 
-class PaginaDeMensagens(ModeloImutavel):
+class PaginaDeMensagens(SemEntradaNoErro, ModeloImutavel):
     """Página de ``ler_mensagens``. ``proxima`` pode conter id de mensagem: pessoal. Versão: v1.
 
     ``encerramentos`` vem do mais novo para o mais antigo. O que cai entre duas páginas vem numa

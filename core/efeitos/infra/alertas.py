@@ -90,6 +90,7 @@ def registrar_alerta(
     classe: ClasseDoEfeito | None = None,
     agora: datetime | None = None,
     silencio: timedelta | None = None,
+    enquanto_pendente: bool = False,
 ) -> UUID:
     """Grava o alerta na transação recebida e devolve o id dele.
 
@@ -99,6 +100,10 @@ def registrar_alerta(
     Alerta da conta inteira (sem `referencia`) não se repete enquanto o anterior com o mesmo
     módulo e motivo não for entregue: devolve o id do que já espera. Com `silencio` (e `agora`),
     também não se repete se um igual foi entregue há menos de `silencio`: devolve o id dele.
+
+    Com `referencia` o padrão é gravar sempre. `enquanto_pendente=True` devolve o id do alerta de
+    mesmo módulo, motivo e referência que ainda espera entrega, sem gravar outro; quem chama
+    precisa serializar as gravações dessa referência (trava), porque não há índice único.
     """
     _modulo(modulo)
     if type(motivo) is not str or not CODIGO.fullmatch(motivo):
@@ -128,6 +133,16 @@ def registrar_alerta(
         "VALUES (:c, :id, :mod, :mot, :ref, :acao, :classe)"
     )
     if referencia is not None:
+        if enquanto_pendente:
+            pendente = tx.execute(
+                text(
+                    f"SELECT id FROM {TABELA_ALERTA} WHERE modulo = :mod AND motivo = :mot "
+                    "AND referencia = :ref AND entregue_em IS NULL LIMIT 1"
+                ),
+                parametros,
+            ).scalar_one_or_none()
+            if pendente is not None:
+                return UUID(str(pendente))
         tx.execute(text(inserir), parametros)
         return UUID(str(parametros["id"]))
     if silencio is not None and agora is not None:

@@ -41,7 +41,7 @@ from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import IdExterno, IdOpaco, LojaRef, MarcaRef, _Referencia
 from contracts.midia import MidiaRef, TipoDeMidia
-from contracts.modelo import ModeloImutavel
+from contracts.modelo import ModeloImutavel, SemEntradaNoErro
 
 # Quantidade declarada por um canal: 0 é "sem suporte"; ``None`` no campo é "não verificado".
 Limite = Annotated[int, Field(strict=True, ge=0)]
@@ -175,7 +175,7 @@ class CanalRef(_Referencia):
     tipo: Annotated[Literal["canal"], classe(ClasseDeDado.PUBLICA)] = "canal"
 
 
-class IdentidadeNoCanal(ModeloImutavel):
+class IdentidadeNoCanal(SemEntradaNoErro, ModeloImutavel):
     """Identidade de um contato dentro de um canal da conta (ADR-07). Versão: v1.
 
     ``id_no_canal`` é o identificador que o provedor usa (no WhatsApp pode ser o número), por isso
@@ -351,7 +351,7 @@ class Recibo(BaseModel):
 # ---------------------------------------------------------------------------------------------
 
 
-class _Conteudo(BaseModel):
+class _Conteudo(SemEntradaNoErro):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
 
@@ -362,7 +362,7 @@ class Texto(_Conteudo):
     corpo: Annotated[TextoDaMensagem, classe(ClasseDeDado.PESSOAL)]
 
 
-class Opcao(BaseModel):
+class Opcao(SemEntradaNoErro):
     """Uma opção de escolha. ``id`` volta ao core quando o contato escolhe. Versão: v1.
 
     O ``id`` é opaco para o conector (por exemplo ``confirmar:<rascunho>:<revisão>``) e deve
@@ -577,7 +577,7 @@ class DescricaoDoCanal(BaseModel):
 # ---------------------------------------------------------------------------------------------
 
 
-class Envio(ModeloImutavel):
+class Envio(SemEntradaNoErro, ModeloImutavel):
     """Pedido de envio de uma mensagem a um contato num canal. Versão: v1.
 
     - ``chave_idempotencia``: vem da outbox e fica associada a este envio para sempre; nunca é
@@ -615,7 +615,8 @@ class Envio(ModeloImutavel):
 
     Imutável e sem extras (``ModeloImutavel``): ``model_copy(update=...)`` e ``model_construct``
     validam como o construtor, inclusive a conversa do mesmo canal. O ``ValidationError`` não
-    repete o valor recebido (``hide_input_in_errors``), porque o envio tem dado pessoal.
+    repete o valor recebido, nem em ``errors()`` (``SemEntradaNoErro``), porque o envio tem
+    dado pessoal.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
