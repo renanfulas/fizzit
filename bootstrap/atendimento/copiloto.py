@@ -44,14 +44,15 @@ type AbrirTransacao = Callable[[str], AbstractContextManager[Connection]]
 class LigacaoDoCopiloto:
     """O copiloto de um canal. `modelo_ligado` é a flag ou o teto de gasto da conta (ADR-04).
 
-    `nome_do_provedor` é o de `provedor`, como na configuração: se a publicada disser outro, o turno
-    para antes de mandar a fala do cliente (ADR-34).
+    `destino` descreve `provedor` com os nomes da configuração, e só quem monta sabe se é verdade.
+    Se a publicada disser outro provedor, região ou retenção, o turno para antes de mandar a fala
+    do cliente (ADR-34).
     """
 
     escopo: EscopoDoCatalogo
     bot_id: uuid.UUID
     pack: Pack = field(repr=False)
-    nome_do_provedor: str
+    destino: conversas.ProvedorLigado
     provedor: ProvedorDeModelo = field(repr=False)
     modelo_ligado: Callable[[], bool] = field(default=lambda: True, repr=False)
 
@@ -105,9 +106,10 @@ class TurnosDoCopiloto:
     `turnos` é o mesmo `Turnos` do atendimento e `limites`, os dele. `abrir` troca a transação das
     etapas 1 e 3 por uma que também grave os alertas de `turnos` (`Atendimento` tem a dele).
 
-    Levanta `ValueError` se o agente pode passar do prazo da reivindicação: o turno pronto seria
-    recusado sempre. A conta usa uma consulta no limite por leitura; quem garante que turno vencido
-    não grava é a etapa 3.
+    Levanta `ValueError` se os limites somados já passam do prazo da reivindicação: o turno pronto
+    seria recusado sempre. A conta é por baixo: `tempo_da_consulta` vale por comando, e cada leitura
+    tem cerca de dez; a espera por conexão também fica de fora. Quem garante que turno vencido não
+    grava é a etapa 3, e quem alerta é o teto de tentativas.
     """
 
     def __init__(
@@ -148,7 +150,7 @@ class TurnosDoCopiloto:
                 alvo=conversas.AlvoDoCopiloto(
                     ligacao.escopo,
                     ligacao.bot_id,
-                    ligacao.nome_do_provedor,
+                    ligacao.destino,
                     ligacao.pack.manifesto,
                 ),
                 agente=Agente(

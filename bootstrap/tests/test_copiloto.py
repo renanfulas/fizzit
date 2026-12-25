@@ -112,7 +112,7 @@ class Cenario:
                     escopo=self.escopo,
                     bot_id=self.bot,
                     pack=pack or PackFalso(),
-                    nome_do_provedor="fake",
+                    destino=conversas.ProvedorLigado("fake", "sao-paulo", 0),
                     provedor=provedor,
                 )
             },
@@ -439,11 +439,18 @@ class OutroPack(PackFalso):
             MotivoDaParada.VERSAO_DIVERGENTE,
             ["copiloto_parado"],
         ),
-        (
-            lambda c: c.publicar_configuracao(1, provedor="outro"),
-            None,
-            MotivoDaParada.VERSAO_DIVERGENTE,
-            ["copiloto_parado"],
+        *(
+            (
+                lambda c, m=mudanca: c.publicar_configuracao(1, **m),
+                None,
+                MotivoDaParada.VERSAO_DIVERGENTE,
+                ["copiloto_parado"],
+            )
+            for mudanca in (
+                {"provedor": "outro"},
+                {"regiao": "outra-regiao"},
+                {"retencao_no_provedor_em_dias": 365},
+            )
         ),
         (
             lambda c: (c.cliente(2, "4111 1111"), c.cliente(3, "1111 1111")),
@@ -518,6 +525,26 @@ def test_configuracao_recusada_no_meio_do_turno_nao_grava_e_alerta_no_proximo(
     saida = turnos.atender(A)
     assert isinstance(saida, Parada) and saida.motivo is MotivoDaParada.CONFIGURACAO_RECUSADA
     assert cenario.alertas() == ["copiloto_parado"]
+
+
+def test_configuracao_recusada_entre_as_duas_releituras_nao_escapa(
+    cenario: Cenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Outra conexão publica entre a leitura da versão e a das informações."""
+
+    def recusada(*_: Any) -> None:
+        raise configuracao.ConfiguracaoRecusada
+
+    pack = PackComMeio()
+    pack.durante = lambda: monkeypatch.setattr(configuracao, "listar_informacoes", recusada)
+    proposta = Proposta(
+        intencoes=(
+            IntencaoProposta(nome=INTENCAO_DE_INFORMACAO, informacoes=(HORARIO_FICTICIO.id,)),
+        )
+    )
+    turnos = cenario.turnos(ProvedorFalso(proposta), pack=pack)
+    assert turnos.atender(A) == Recusada(MotivoDaRecusa.CONFIGURACAO_MUDOU)
+    assert cenario.gravado() == []
 
 
 def test_turno_que_nao_cabe_na_reivindicacao_nem_monta(cenario: Cenario) -> None:

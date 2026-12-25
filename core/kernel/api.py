@@ -59,8 +59,9 @@ def registrar_decisao(
     """Grava a decisão do turno; `False` se ela já estava gravada igual.
 
     A retenção é a da versão publicada que valeu no turno, fixada aqui: publicar outro prazo não
-    muda registro antigo. Levanta `ConfiguracaoNaoPublicada` se a versão não existe no escopo e
-    `DecisaoDivergente` se o turno já tem outro registro.
+    muda registro antigo. Levanta `ConfiguracaoNaoPublicada` se a versão não existe no escopo,
+    `configuracao.ConfiguracaoRecusada` se ela não passa no validador atual e `DecisaoDivergente` se
+    o turno já tem outro registro.
     """
     conta = exigir_chave_da_transacao(tx, chave)
     agora = _utc(agora)

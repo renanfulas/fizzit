@@ -22,7 +22,7 @@ from contracts.catalogo import AutorDaPublicacao, EscopoDesconhecido, EscopoDoCa
 from contracts.conta import ContaDivergente, IdOpaco
 from contracts.informacoes import InformacoesAprovadas
 from contracts.pack import ManifestoDoPack
-from core.base.api import conta_da_transacao, novo_id
+from core.base.api import conta_da_transacao, novo_id, ponto_de_salvamento
 from core.configuracao.dominio.modelos import (
     CandidataInexistente,
     CandidataSemAprovacao,
@@ -143,7 +143,8 @@ def publicar(
 
     `esperada` é a versão vigente que o autor viu (`None`: nada publicado). Publicações do mesmo
     escopo se enfileiram até o fim da transação. Levanta `CandidataInexistente`,
-    `CandidataSemAprovacao` e `VersaoObsoleta`.
+    `CandidataSemAprovacao`, `VersaoObsoleta` e, se o validador ficou mais estrito desde o registro,
+    `ConfiguracaoRecusada`.
     """
     with _span("configuracao.publicar", "publicar", escopo) as span:
         interno = _escopo_da_candidata(tx, escopo, candidata)
@@ -247,11 +248,13 @@ def _publicar(
     restaura: int | None,
     span: SpanSeguro,
 ) -> ConfiguracaoPublicada:
-    versao = repositorio.avancar(tx, interno, atual)
-    if versao is None:
-        raise VersaoObsoleta(repositorio.ler_vigente(tx, interno))
-    repositorio.inserir_publicacao(tx, interno, versao, candidata, autor, restaura)
-    publicada = _ler(tx, escopo, interno, versao)
+    # A releitura pode recusar o que acabou de gravar: quem captura o erro e confirma não publica.
+    with ponto_de_salvamento(tx):
+        versao = repositorio.avancar(tx, interno, atual)
+        if versao is None:
+            raise VersaoObsoleta(repositorio.ler_vigente(tx, interno))
+        repositorio.inserir_publicacao(tx, interno, versao, candidata, autor, restaura)
+        publicada = _ler(tx, escopo, interno, versao)
     assert publicada is not None
     span.definir_atributos({"fizzit.versao": versao})
     return publicada

@@ -14,15 +14,24 @@ from core.conversas.dominio.turno import Reivindicacao
 
 
 @dataclass(frozen=True, slots=True)
+class ProvedorLigado:
+    """Para onde a fala do cliente vai de fato, com os nomes da configuração (ADR-34)."""
+
+    nome: str
+    regiao: str
+    retencao_em_dias: int
+
+
+@dataclass(frozen=True, slots=True)
 class AlvoDoCopiloto:
     """Por quem o copiloto fala num canal: vem do servidor, nunca da mensagem nem do modelo.
 
-    `provedor` é o nome do que está ligado, para conferir com o publicado (ADR-34).
+    `provedor` precisa ser o publicado: a fala não vai a outro provedor, região ou retenção.
     """
 
     escopo: EscopoDoCatalogo
     bot_id: uuid.UUID
-    provedor: str
+    provedor: ProvedorLigado
     manifesto: ManifestoDoPack = field(repr=False)
 
 

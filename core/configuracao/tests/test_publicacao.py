@@ -230,6 +230,7 @@ def test_versao_que_o_validador_nao_aceita_mais_e_erro_do_modulo(
     escopo = novo_escopo(engine_app)
     publicar(engine_app, escopo, aprovada(engine_app, escopo), None)
     nova = aprovada(engine_app, escopo, modelo="modelo-ficticio-2026-02-01")
+    recusada = aprovada(engine_app, escopo)
     validar = api.ConfiguracaoDoCopiloto.model_validate
 
     def mais_estrito(dados: Any) -> Any:
@@ -246,7 +247,10 @@ def test_versao_que_o_validador_nao_aceita_mais_e_erro_do_modulo(
             ler(tx)
         assert isinstance(erro.value, api.ErroDeConfiguracao)
         assert erro.value.__cause__ is None and erro.value.__context__ is None
-    # A recusada não prende o escopo: publica-se outra por cima.
+    # Quem captura o erro dentro da transação e confirma não publicou nada.
+    with transacao(engine_app, A) as tx, pytest.raises(api.ConfiguracaoRecusada):
+        api.publicar(tx, escopo, recusada, esperada=1, autor=AUTOR_FICTICIO)
+    # A recusada não prende o escopo: publica-se outra por cima, na versão seguinte.
     assert publicar(engine_app, escopo, nova, 1).versao == 2
 
 
