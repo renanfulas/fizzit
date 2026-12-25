@@ -153,7 +153,8 @@ class ResultadoDesconhecido(ErroDeCanal):
     O transporte não promete deduplicar no provedor depois deste erro: repetir com a mesma chave
     pode gerar mensagem duplicada. Por isso quem chama não repete: segura a fila do destinatário
     e reconcilia por leitura (``ReconciliadorDeEnvio``); só volta a enviar com a mesma chave se a
-    leitura responder ``nao_efetivado`` (ADR-50, ADR-68, ADR-79).
+    leitura responder ``nao_efetivado`` (ADR-50, ADR-68, ADR-79). A única exceção é a decisão
+    registrada de uma pessoa: item c de ``ChannelTransport.enviar`` (ADR-131).
     """
 
 
@@ -660,8 +661,12 @@ class ChannelTransport(Protocol):
         a. A chave fica associada a um único envio para sempre; nunca é reusada para outro.
         b. A mesma chave só volta ao ``enviar`` com o mesmo envio, e só depois de
            ``RecusadoPeloProvedor`` não definitivo ou de uma leitura do ``ReconciliadorDeEnvio``
-           que responda ``nao_efetivado`` (nada saiu).
-        c. Depois de ``ResultadoDesconhecido``, quem chama reconcilia por leitura e não repete.
+           que responda ``nao_efetivado`` (nada saiu). Única exceção: a do item c.
+        c. Depois de ``ResultadoDesconhecido``, quem chama reconcilia por leitura e, sozinho,
+           não repete sem ``nao_efetivado``. Única exceção (ADR-131): a leitura não resolveu
+           até o prazo, ou um restore pôs o envio em dúvida, e uma pessoa decidiu reenviar, com
+           a decisão registrada e aceitando que a mensagem pode se repetir. Vai o mesmo envio,
+           com a mesma chave.
         d. A durabilidade da associação entre chave e envio, entre reinícios, é de quem chama.
         e. Tradução dos erros para a outbox: ``RecusadoPeloProvedor`` vira recusa com o mesmo
            ``definitivo``; ``CanalDivergente``, ``ConteudoNaoSuportado``, ``ForaDaJanela`` e
@@ -691,8 +696,9 @@ class ChannelTransport(Protocol):
            Depois de ``RecusadoPeloProvedor``, uma nova chamada com a mesma chave e o mesmo envio
            é tentada normalmente, sem recusa e sem devolver nada sem tentar. Depois de
            ``ResultadoDesconhecido``, a nova chamada só acontece quando quem chama provou
-           ``nao_efetivado`` por leitura (item c), e o transporte a trata do mesmo jeito,
-           sem recusa. Casos de contrato: a recusa em ``CASO_DEPOIS_DA_RECUSA``
+           ``nao_efetivado`` por leitura ou quando uma pessoa decidiu reenviar (item c). O
+           transporte não sabe qual dos dois foi e a trata do mesmo jeito, sem recusa.
+           Casos de contrato: a recusa em ``CASO_DEPOIS_DA_RECUSA``
            (``contracts/fakes/canal.py``); a repetição depois do desconhecido, que lê antes de
            repetir, em ``CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO``
            (``contracts/fakes/reconciliacao.py``), para quem oferece as duas portas. Nenhum

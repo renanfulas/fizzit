@@ -32,7 +32,7 @@ NAO_EFETIVADO: dict[str, Any] = {"situacao": "nao_efetivado"}
 
 # Borda: o provedor não respondeu, respondeu erro ou o mecanismo de consulta não foi ensaiado.
 # Resposta legítima e padrão seguro: a outbox lê de novo depois e, vencido o prazo, escala com
-# alerta (ADR-79). Nunca reenvia.
+# alerta (ADR-79). Sozinha, nunca reenvia; depois do prazo, uma pessoa decide (ADR-131).
 INDETERMINADO: dict[str, Any] = {"situacao": "indeterminado"}
 
 # Borda: quem chama já conhece o id externo (por exemplo de um aviso de status). Se a leitura não
