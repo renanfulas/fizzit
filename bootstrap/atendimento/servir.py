@@ -270,14 +270,17 @@ def passo_do_status(montagem: Montagem, conta: str) -> object:
 
 def passo_da_retencao(montagem: Montagem, conta: str) -> object:
     """Em thread própria: apagar o acumulado de meses não pode atrasar a leitura nem a resposta."""
-    cheio = False
+    cheia = False
 
     def reter() -> None:
-        nonlocal cheio
-        cheio = montagem.atendimento.reter(conta)
+        nonlocal cheia
+        feita = montagem.atendimento.reter(conta)
+        cheia = feita.cheia
+        for etapa, erro in feita.falhas:
+            saida.falha(f"retenção ({etapa})", conta, erro)
 
     _tentar("retenção", conta, reter)
-    return SEM_ESPERA if cheio else None
+    return SEM_ESPERA if cheia else None
 
 
 def passo_dos_alertas(montagem: Montagem, conta: str) -> None:

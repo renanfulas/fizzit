@@ -4,7 +4,7 @@ desfaz (ADR-82). `antes` é o corte: sai o que é anterior a ele."""
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import Connection, bindparam, text
@@ -15,16 +15,23 @@ _IDS = bindparam("ids", type_=ARRAY(UUID(as_uuid=True)))
 _EVENTO_COM_PRAZO = "NOT starts_with(namespace, 'atendente')"
 
 
-def apagar_envelopes(tx: Connection, conta: str, antes: datetime, lote: int) -> int:
+def apagar_envelopes(
+    tx: Connection, conta: str, antes: datetime, prazo: timedelta, lote: int
+) -> int:
     """Apaga até `lote` envelopes consumidos antes do corte, com as capturas de cada um. O que
-    outra transação está devolvendo à fila é pulado."""
+    outra transação está devolvendo à fila é pulado.
+
+    `consumido_em` é do relógio do banco, então o `prazo` vale também nele: processo com o relógio
+    adiantado não apaga o que acabou de ser consumido.
+    """
     ids: list[uuid.UUID] = list(
         tx.execute(
             text(
                 "SELECT id FROM core.entrada_envelope WHERE tenant_id = :t AND consumido_em < :a "
-                "ORDER BY consumido_em, id LIMIT :l FOR UPDATE SKIP LOCKED"
+                "AND consumido_em < now() - :p ORDER BY consumido_em, id LIMIT :l "
+                "FOR UPDATE SKIP LOCKED"
             ),
-            {"t": conta, "a": antes, "l": lote},
+            {"t": conta, "a": antes, "p": prazo, "l": lote},
         ).scalars()
     )
     if ids:

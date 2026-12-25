@@ -231,16 +231,21 @@ numa transação curta, repete enquanto algum lote vier cheio e alerta quando `a
   conversa a faria ser lida e respondida de novo. Por isso a leitura trata como histórico a mensagem
   sem registro escrita há mais de `LimitesDaLeitura.idade_maxima` (30 dias), e o registro dura no
   mínimo 90 dias. Consequência: processo parado por mais de 30 dias não responde o que ficou para
-  trás dessa idade.
+  trás dessa idade. `espera_vencida` alerta se o provedor ainda mostra o cliente esperando; se um bot
+  escreveu depois dele, não há resposta nem alerta.
 - **O banco segura o mínimo.** Um gatilho recusa apagar das duas trilhas a linha com menos de 90
   dias, qualquer que seja a configuração. A aplicação não tem `UPDATE` nelas, então também não
-  envelhece a linha para apagá-la.
+  envelhece a linha para apagá-la. O envelope não tem gatilho: o prazo dele (mínimo de um dia) é
+  conferido também no relógio do banco, o mesmo de `consumido_em`.
+- **Exclusão de conta (#134):** o gatilho barra até o papel dono. As duas trilhas precisam do mesmo
+  caminho controlado que a exclusão der a `autorizacao_auditoria`.
 - **O que não vence:** envelope pendente e envelope ilegível, porque há cliente sem resposta, com
   alerta; e, em `core.entrada_evento`, o registro do que o atendente fez (namespace que começa com
   `atendente`, #244): apagado, ele voltaria a trocar quem atende a conversa. Só sai na exclusão da
   conta, até haver uma regra que o trate como histórico.
 - **Atraso** é medido nos dados (algo passou do prazo há mais de `tolerancia`, um dia), não na
-  memória do processo: limpeza que nunca roda também alerta.
+  memória do processo: limpeza que nunca roda também alerta. Processo religado depois de mais de um
+  dia parado pode alertar uma vez, antes da primeira limpeza.
 - Fica de fora a quarentena **sem conta** (`Entrada.descartar_vencidas`) e a trilha de descarte dela:
   precisam da chave da célula e entram com o canal por webhook (#231).
 

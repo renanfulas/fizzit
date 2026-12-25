@@ -239,14 +239,29 @@ def _descarte(admin: Engine) -> None:
 
 @pytest.mark.banco
 def test_cada_conta_tem_o_seu_prazo(cena: Cena) -> None:
-    ontem = cena.relogio() - timedelta(days=10)
-    envelhecer(cena.admin, "entrada_envelope", "consumido_em", ontem)
+    cena.relogio.agora = datetime.now(UTC)  # o prazo do envelope vale também no relógio do banco
+    envelhecer(
+        cena.admin, "entrada_envelope", "consumido_em", cena.relogio.agora - timedelta(days=10)
+    )
     da_entrada = retencao(
         cena.chaves, cena.relogio, a=LimitesDaRetencao(envelope=timedelta(days=5))
     )
     for conta in (A, B):
         limpar(cena.engine, da_entrada, conta)
     assert cena.contas_em("entrada_envelope") == [B]
+
+
+@pytest.mark.banco
+def test_relogio_do_processo_adiantado_nao_apaga_o_que_acabou_de_sair_da_fila(cena: Cena) -> None:
+    from core.base.api import transacao
+
+    cena.relogio.avancar(timedelta(days=3650))
+    da_entrada = retencao(cena.chaves, cena.relogio)
+    with transacao(cena.engine, A) as tx:
+        assert not da_entrada.etapas[1](tx)
+    with pytest.raises(DBAPIError, match="no prazo de retenção"):  # nas trilhas, o gatilho segura
+        limpar(cena.engine, da_entrada)
+    assert cena.contas_em("entrada_envelope") == [A, B] == cena.contas_em("entrada_captura")
 
 
 @pytest.mark.banco
@@ -291,7 +306,7 @@ def test_quarentena_vencida_da_conta_sai_so_com_a_chave_dela(
     "monta",
     [
         lambda: LimitesDaRetencao(lote=0),
-        lambda: LimitesDaRetencao(envelope=timedelta(0)),
+        lambda: LimitesDaRetencao(envelope=timedelta(hours=23)),
         lambda: LimitesDaRetencao(tolerancia=timedelta(0)),
         lambda: LimitesDaRetencao(evento=timedelta(days=90)),
         lambda: LimitesDaRetencao(descarte=timedelta(days=90)),

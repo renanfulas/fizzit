@@ -32,9 +32,10 @@ class LimitesDaRetencao:
     def __post_init__(self) -> None:
         if isinstance(self.lote, bool) or not isinstance(self.lote, int) or self.lote < 1:
             raise ValueError("lote precisa ser inteiro positivo")
-        for nome in ("envelope", "tolerancia"):
-            if getattr(self, nome) <= timedelta(0):
-                raise ValueError(f"{nome} precisa ser uma duração positiva")
+        if self.envelope < timedelta(days=1):
+            raise ValueError("envelope precisa ser de ao menos 1 dia")
+        if self.tolerancia <= timedelta(0):
+            raise ValueError("tolerancia precisa ser uma duração positiva")
         for nome in ("evento", "descarte"):
             if getattr(self, nome) < RETENCAO_MINIMA_DAS_TRILHAS:
                 raise ValueError(f"{nome} precisa ser de ao menos 91 dias")

@@ -62,8 +62,8 @@ class RetencaoDaEntrada:
 
     def _envelopes(self, tx: Connection) -> bool:
         conta, limites, agora = self._da_conta(tx)
-        corte = agora - limites.envelope
-        return repositorio.apagar_envelopes(tx, conta, corte, limites.lote) >= limites.lote
+        corte, prazo = agora - limites.envelope, limites.envelope
+        return repositorio.apagar_envelopes(tx, conta, corte, prazo, limites.lote) >= limites.lote
 
     def _eventos(self, tx: Connection) -> bool:
         conta, limites, agora = self._da_conta(tx)

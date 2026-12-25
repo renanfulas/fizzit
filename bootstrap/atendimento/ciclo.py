@@ -64,6 +64,15 @@ def _turno_padrao() -> conversas.LimitesDoTurno:
 
 
 @dataclass(frozen=True)
+class Limpeza:
+    """Uma volta da retenção. `cheia`: algum lote veio cheio, e há mais a apagar. `falhas`: etapa e
+    tipo do erro das que não concluíram, sem a mensagem, que pode trazer dado do cliente."""
+
+    cheia: bool
+    falhas: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
 class LimitesDoAtendimento:
     turno: conversas.LimitesDoTurno = field(default_factory=_turno_padrao)
     leitura: entrada.LimitesDaLeitura = field(default_factory=entrada.LimitesDaLeitura)
@@ -265,22 +274,20 @@ class Atendimento:
 
     # -- retenção -----------------------------------------------------------------------------
 
-    def reter(self, conta: str) -> bool:
-        """Apaga um lote de cada tabela com prazo (ADR-127); `True` se algum veio cheio, e há mais a
-        apagar. Uma tabela que falha não impede as outras."""
-        cheio = False
-        falhas = 0
+    def reter(self, conta: str) -> Limpeza:
+        """Apaga um lote de cada tabela com prazo (ADR-127). Uma que falha não para nem atrasa as
+        outras; o atraso dela vira alerta em `vigiar`."""
+        cheia = False
+        falhas = []
         for etapa in (*self._retencao.etapas, self._apagar_decisoes):
             try:
                 with transacao(self._engine, conta) as tx:
                     encheu = etapa(tx)
-            except Exception:  # noqa: BLE001 - contada abaixo; o atraso vira alerta em `vigiar`
-                falhas += 1
+            except Exception as erro:  # noqa: BLE001 - quem chama registra
+                falhas.append((etapa.__name__.strip("_"), type(erro).__name__))
             else:
-                cheio = encheu or cheio
-        if falhas:
-            raise RuntimeError(f"{falhas} etapa(s) da retenção sem conclusão")
-        return cheio
+                cheia = encheu or cheia
+        return Limpeza(cheia, tuple(falhas))
 
     def _apagar_decisoes(self, tx: Connection) -> bool:
         lote = self._limites.retencao.lote

@@ -365,8 +365,9 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
   métrica o estoque de alertas pendentes por idade (`listar_alertas_pendentes`, com
   `tentativas_de_entrega`) e alertar, por outro canal, quando o mais antigo passar de um limite:
   é o sinal de coletor fora do ar.
-- **Retenção dos alertas entregues (ADR-49):** as linhas entregues ficam na tabela; a limpeza em
-  lotes por conta, com a retenção da classe, fica pendente para a tarefa de retenção.
+- **Retenção (ADR-49, ADR-127):** os alertas entregues e a carga cifrada das operações terminadas
+  (`efeitos_operacao.carga_cifrada`, o texto da resposta) ainda não têm prazo. A limpeza em lotes por
+  conta fica na #230, antes do primeiro cliente real.
 - **Ponto de salvamento no conferente (M2):** o conferente roda dentro de
   `core.base.api.ponto_de_salvamento(tx)`, que desfaz só o bloco e nunca confirma nem desfaz a
   transação de quem chama; o `SAVEPOINT` fica em `core/base`. **Pendência do integrador:**
