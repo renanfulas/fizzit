@@ -114,6 +114,24 @@ def test_apaga_em_lotes_da_mais_antiga_e_so_depois_do_prazo(
 
 
 @pytest.mark.banco
+def test_operacao_travada_por_outra_transacao_e_pulada_e_sai_depois(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    travada, livre = (registrar(banco, chaves[A], A).operacao_id for _ in range(2))
+    for operacao in (travada, livre):
+        _levar(engine_admin, operacao, EstadoDaOperacao.ACEITA)
+    outra = engine_admin.execution_options(isolation_level="READ COMMITTED")
+    with outra.begin() as con:
+        con.execute(
+            text("SELECT 1 FROM core.efeitos_operacao WHERE id = :i FOR UPDATE"), {"i": travada}
+        )
+        assert _apagar(banco) == 1
+        assert _sem_carga(engine_admin) == {livre}
+    assert _apagar(banco) == 1
+    assert _sem_carga(engine_admin) == {travada, livre}
+
+
+@pytest.mark.banco
 def test_sem_a_carga_o_mesmo_pedido_nao_vira_outro_envio(
     banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
 ) -> None:
@@ -180,10 +198,14 @@ def test_a_prova_da_chave_pula_a_carga_apagada(
 
     ciclos(c.despachante, banco, c.relogio, A, voltas=1)
 
-    esperado = EstadoDaOperacao.FALHOU if ha_outra else EstadoDaOperacao.PENDENTE
-    assert situacao(banco, A, estragada).estado is esperado
-    motivo = "carga_ilegivel" if ha_outra else "chave_indisponivel"
-    assert [str(alerta.motivo) for alerta in c.alertas] == [motivo]
+    lida = situacao(banco, A, estragada)
+    alertas = [str(alerta.motivo) for alerta in c.alertas]
+    if ha_outra:
+        assert (lida.estado, lida.motivo) == (EstadoDaOperacao.FALHOU, "carga_ilegivel")
+        assert alertas == ["recusado"]
+    else:
+        assert (lida.estado, lida.motivo) == (EstadoDaOperacao.PENDENTE, None)
+        assert alertas == ["chave_indisponivel"]
 
 
 @pytest.mark.parametrize(

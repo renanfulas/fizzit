@@ -208,10 +208,12 @@ relógio do banco; `ha_carga_vencida(tx, antes=)` mostra o atraso. O `bootstrap/
 prazo da mensagem do cliente (90 dias por padrão), de hora em hora.
 
 - **A linha fica**, com origem, chave, estado, uso e `id_externo`: sem ela, o mesmo pedido viraria
-  outro envio (critério 4).
+  outro envio (critério 4). Ficam também a conversa (`agregado_id`) e o `destinatario`, pseudônimo que
+  a chave da conta religa à pessoa; os dois saem com a exclusão de conta (#134).
 - **Só perde a carga** a operação `aceita`, `falhou` ou `bloqueada` sem entrega acompanhada. O
   `CHECK` `efeitos_operacao_sem_carga_ck` recusa o resto, então operação sem carga nunca volta à fila.
-- **A `escalada` conserva a carga**, sem prazo, até existir o comando de reenviar ou descartar (#137).
+- **A `escalada` conserva a carga**, qualquer que seja o motivo, até existir o comando de reenviar ou
+  descartar (#137). Não tem prazo nem conta como atraso; resolver antes do primeiro cliente real (#230).
 
 ## Trava da conta (ADR-53)
 
