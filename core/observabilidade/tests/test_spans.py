@@ -143,8 +143,7 @@ def test_mascara_e_defesa_em_profundidade(chave: str, valor: str) -> None:
         ("fizzit.canal", "whatsapp"),
         ("fizzit.etapa", "proposta"),
         ("fizzit.etapa", "fechamento"),
-        ("fizzit.tenant", "empresa-xxxx"),
-        ("fizzit.tenant", "empresa-aaaa"),
+        ("fizzit.tenant", "conta-aaaaaaaaaaaaaaaag"),
         # Id fixo: o valor sorteado no id do teste muda a coleta entre workers do pytest-xdist.
         pytest.param("fizzit.pedido_id", str(uuid.uuid4()), id="fizzit.pedido_id-uuid4"),
         ("gen_ai.operation.name", "chat"),
@@ -275,7 +274,7 @@ def test_id_fora_de_uuid_v4_ou_v7_nao_sai_cru(chave: str, indice: int) -> None:
     assert api.sanitizar_atributos({chave: valor}) in ({}, {chave: api.MASCARA}), (chave, valor)
 
 
-# `fizzit.tenant` aceita só o formato de id de conta (`[a-z0-9-]`, até 64); nunca texto livre.
+# `fizzit.tenant` aceita só o id de conta do contrato (ADR-105); nunca nome nem texto livre.
 @pytest.mark.parametrize(
     "valor",
     [
@@ -287,6 +286,9 @@ def test_id_fora_de_uuid_v4_ou_v7_nao_sai_cru(chave: str, indice: int) -> None:
         "Empresa-xxxx",
         "e" * 65,
         "empresa--xxxx",
+        "empresa-xxxx",
+        "maria-souza",
+        "conta-aaaaaaaaaaaaaaaa0",  # verificador errado
         "",
     ],
 )
@@ -295,6 +297,14 @@ def test_tenant_fora_do_formato_de_id_de_conta_nao_passa(valor: str) -> None:
         {},
         {"fizzit.tenant": api.MASCARA},
     )
+
+
+@pytest.mark.parametrize(
+    "valor",
+    ["conta-aaaaaaaaaaaaaaaag", "conta-00000000000000000", "quarentena-celula-a"],
+)
+def test_tenant_no_formato_sai_inteiro_mesmo_com_muitos_digitos(valor: str) -> None:
+    assert api.sanitizar_atributos({"fizzit.tenant": valor}) == {"fizzit.tenant": valor}
 
 
 # M-2: data em qualquer chave de texto (id, rota, rótulo) é tratada como possível nascimento.

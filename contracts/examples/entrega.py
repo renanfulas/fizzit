@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-LOJA: dict[str, Any] = {"tenant_id": "empresa-aaaa", "id": "loja-norte"}
+LOJA: dict[str, Any] = {"tenant_id": "conta-aaaaaaaaaaaaaaaag", "id": "loja-norte"}
 
 
 def _brl(centavos: int) -> dict[str, Any]:
@@ -36,7 +36,7 @@ COTACAO: dict[str, Any] = {
 DESPACHO: dict[str, Any] = {
     "chave": "despacho-0001",
     "loja": LOJA,
-    "pedido": {"tenant_id": "empresa-aaaa", "id": "pedido-0001"},
+    "pedido": {"tenant_id": "conta-aaaaaaaaaaaaaaaag", "id": "pedido-0001"},
     "revisao": 2,
     "ordem": 1,
     "cotacao": COTACAO,
@@ -76,7 +76,7 @@ DESPACHOS_INVALIDOS: dict[str, dict[str, Any]] = {
     "custo negativo": {**DESPACHO, "cotacao": {**COTACAO, "custo": _brl(-1)}},
     "pedido de outra conta": {
         **DESPACHO,
-        "pedido": {"tenant_id": "empresa-bbbb", "id": "pedido-0001"},
+        "pedido": {"tenant_id": "conta-bbbbbbbbbbbbbbbbr", "id": "pedido-0001"},
     },
     "campo de um provedor": {**DESPACHO, "manifest_reference": "x"},
 }

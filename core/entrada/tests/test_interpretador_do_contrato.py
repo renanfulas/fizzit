@@ -10,8 +10,8 @@
   alerta `interpretacao_lenta`, mesmo com a entrega inteira abaixo do teto da `Entrada`.
 - O fake publicado (`contracts.fakes.interpretacao.InterpretadorFalso`) passa pela borda inteira.
 
-Dados fictícios: `empresa-aaaa`, "Cliente Teste", WAMID sintético e marcadores montados em tempo
-de execução.
+Dados fictícios: `conta-aaaaaaaaaaaaaaaag`, "Cliente Teste", WAMID sintético e marcadores montados
+em tempo de execução.
 """
 
 from __future__ import annotations

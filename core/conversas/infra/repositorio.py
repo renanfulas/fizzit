@@ -130,6 +130,17 @@ def liberar(tx: Connection, conta: str, ident: uuid.UUID) -> bool:
     return valor is not None
 
 
+def soltar(tx: Connection, conta: str, ident: uuid.UUID, geracao: int) -> None:
+    """Encerra a reivindicação `geracao` sem concluir: as tentativas continuam contadas."""
+    tx.execute(
+        text(
+            "UPDATE core.conversas_conversa SET reivindicada_ate = NULL "
+            "WHERE tenant_id = :t AND id = :i AND geracao = :g"
+        ),
+        {"t": conta, "i": ident, "g": geracao},
+    )
+
+
 def inserir_turno(
     tx: Connection, conta: str, ident: uuid.UUID, conversa_id: uuid.UUID, geracao: int
 ) -> bool:

@@ -131,7 +131,11 @@ def test_escolha_e_midia_conforme_capacidade() -> None:
     audio = CONTEUDO.validate_python(
         {
             "tipo": "midia",
-            "midia": {"tenant_id": "empresa-aaaa", "id": "midia-0001", "tipo_de_midia": "audio"},
+            "midia": {
+                "tenant_id": "conta-aaaaaaaaaaaaaaaag",
+                "id": "midia-0001",
+                "tipo_de_midia": "audio",
+            },
         }
     )
     capacidades.conferir_conteudo(audio)
@@ -186,10 +190,12 @@ def test_falha_e_terminal_e_so_vem_de_enviada() -> None:
 
 
 def test_canal_e_midia_sao_referencias_da_conta() -> None:
-    contexto = TenantContext(tenant_id="empresa-aaaa", fuso_horario="America/Sao_Paulo")
+    contexto = TenantContext(tenant_id="conta-aaaaaaaaaaaaaaaag", fuso_horario="America/Sao_Paulo")
     canal = CanalRef.model_validate(exemplos.CANAL)
     assert contexto.conferir(canal) is canal
-    alheio = MidiaRef(tenant_id="empresa-bbbb", id="midia-0001", tipo_de_midia=TipoDeMidia.IMAGEM)
+    alheio = MidiaRef(
+        tenant_id="conta-bbbbbbbbbbbbbbbbr", id="midia-0001", tipo_de_midia=TipoDeMidia.IMAGEM
+    )
     with pytest.raises(ContaDivergente):
         contexto.conferir(alheio)
 
@@ -410,7 +416,7 @@ def test_identidade_valida_copia_e_construcao() -> None:
             lambda: _adulterar(
                 IdentidadeNoCanal.model_validate(exemplos.CONTATO),
                 "canal",
-                _cru(CanalRef, tenant_id="empresa-aaaa", id=FORA_DO_CONTRATO),
+                _cru(CanalRef, tenant_id="conta-aaaaaaaaaaaaaaaag", id=FORA_DO_CONTRATO),
             ),
         ),
         ("conversa", lambda: _cru(ConversaNoCanal, canal=CANAL_VALIDO, id=TELEFONE_FICTICIO)),
@@ -456,7 +462,7 @@ def test_conversa_de_outro_canal_no_envio_e_recusada() -> None:
             exemplos.ENVIO_NA_CONVERSA
             | {
                 "conversa": exemplos.CONVERSA
-                | {"canal": exemplos.CANAL | {"tenant_id": "empresa-bbbb"}}
+                | {"canal": exemplos.CANAL | {"tenant_id": "conta-bbbbbbbbbbbbbbbbr"}}
             }
         )
 

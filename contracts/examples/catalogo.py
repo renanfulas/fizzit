@@ -9,8 +9,8 @@ from __future__ import annotations
 from typing import Any
 
 ESCOPO: dict[str, Any] = {
-    "marca": {"tenant_id": "empresa-aaaa", "id": "marca-0001"},
-    "loja": {"tenant_id": "empresa-aaaa", "id": "loja-norte"},
+    "marca": {"tenant_id": "conta-aaaaaaaaaaaaaaaag", "id": "marca-0001"},
+    "loja": {"tenant_id": "conta-aaaaaaaaaaaaaaaag", "id": "loja-norte"},
 }
 
 TORTA_PEQUENA: dict[str, Any] = {
@@ -82,6 +82,6 @@ CARGAS_INVALIDAS: dict[str, dict[str, Any]] = {
     "moeda fora do enum": {**CARGA, "moeda": "XXX"},
     "marca de outra conta": {
         **CARGA,
-        "escopo": {**ESCOPO, "marca": {"tenant_id": "empresa-bbbb", "id": "marca-0001"}},
+        "escopo": {**ESCOPO, "marca": {"tenant_id": "conta-bbbbbbbbbbbbbbbbr", "id": "marca-0001"}},
     },
 }

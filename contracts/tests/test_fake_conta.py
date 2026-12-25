@@ -9,7 +9,7 @@ from contracts.fakes.conta import FUSO_PADRAO, conta_ficticia
 
 def test_conta_de_uma_loja_nasce_com_um_de_cada() -> None:
     conta = conta_ficticia()
-    assert conta.contexto.tenant_id == "empresa-aaaa"
+    assert conta.contexto.tenant_id == "conta-aaaaaaaaaaaaaaaag"
     assert conta.contexto.fuso_horario == FUSO_PADRAO
     assert len(conta.lojas) == 1
     assert len(conta.locais_estoque) == 1
@@ -25,8 +25,8 @@ def test_ids_sao_deterministicos_e_unicos() -> None:
 
 
 def test_contas_diferentes_nao_compartilham_id_e_se_recusam() -> None:
-    aaaa = conta_ficticia("empresa-aaaa")
-    bbbb = conta_ficticia("empresa-bbbb")
+    aaaa = conta_ficticia("conta-aaaaaaaaaaaaaaaag")
+    bbbb = conta_ficticia("conta-bbbbbbbbbbbbbbbbr")
     assert aaaa.lojas[0].id != bbbb.lojas[0].id
     with pytest.raises(ContaDivergente):
         aaaa.contexto.conferir(bbbb.lojas[0])
@@ -46,6 +46,6 @@ def test_erros_do_fake() -> None:
 
 
 def test_ids_do_fake_cumprem_o_formato_do_contrato() -> None:
-    conta = conta_ficticia("empresa-bbbb", lojas=3)
+    conta = conta_ficticia("conta-bbbbbbbbbbbbbbbbr", lojas=3)
     for referencia in (conta.empresa, conta.marca, *conta.lojas, *conta.locais_estoque):
         assert LojaRef.model_validate({"tenant_id": referencia.tenant_id, "id": referencia.id})

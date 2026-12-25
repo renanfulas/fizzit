@@ -49,7 +49,7 @@ from core.entrada.tests.apoio import (
     requisicao,
 )
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 CANAL_A = CanalRef(tenant_id=A, id="canal-0001")
 TABELAS = ("entrada_evento", "entrada_quarentena", "entrada_quarentena_descarte")
 

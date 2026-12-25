@@ -15,7 +15,7 @@ from contracts.rotas import CanalInvalido, ContaDesconhecida, ReatribuicaoDesabi
 
 pytestmark = pytest.mark.banco
 
-CANAL_A = CanalRef(tenant_id="empresa-aaaa", id="canal-0001")
+CANAL_A = CanalRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id="canal-0001")
 RESERVADO = CanalRef(tenant_id="quarentena-celula-0001", id="canal-0001")
 
 
@@ -74,11 +74,11 @@ def test_celula_so_carrega_os_proprios_vinculos(
     assert outra.resolver(origem) == ContaDesconhecida(origem=origem)
     # Na outra célula, a mesma origem não pode ser vinculada: a unicidade é global.
     with pytest.raises(ReatribuicaoDesabilitada):
-        outra.vincular(origem, CanalRef(tenant_id="empresa-bbbb", id="canal-0001"))
+        outra.vincular(origem, CanalRef(tenant_id="conta-bbbbbbbbbbbbbbbbr", id="canal-0001"))
     # A recusa desfaz a transação inteira: a conta nova não ficou cadastrada.
     with engine_admin_controle.connect() as con:
         contas = con.execute(text("SELECT tenant_id FROM controle.conta ORDER BY 1")).all()
-    assert [c[0] for c in contas] == ["empresa-aaaa"]
+    assert [c[0] for c in contas] == ["conta-aaaaaaaaaaaaaaaag"]
 
 
 def test_origem_que_difere_por_espaco_unicode_ou_pontuacao_e_outra(
@@ -88,7 +88,8 @@ def test_origem_que_difere_por_espaco_unicode_ou_pontuacao_e_outra(
     criada = diretorio.vincular(origem_ficticia("inbox-0001"), CANAL_A)
     for variante in ("inbox-0001.", "inbox_0001", "inbox-00001", "Inbox-0001"):
         outra = diretorio.vincular(
-            origem_ficticia(variante), CanalRef(tenant_id="empresa-bbbb", id="canal-0001")
+            origem_ficticia(variante),
+            CanalRef(tenant_id="conta-bbbbbbbbbbbbbbbbr", id="canal-0001"),
         )
         assert outra.vinculo != criada.vinculo
 

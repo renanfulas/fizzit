@@ -48,7 +48,7 @@ def _iniciar(
     )
 
 
-TRES = ("empresa-aaaa", "empresa-bbbb", "empresa-cccc")
+TRES = ("conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr", "conta-cccccccccccccccc0")
 
 
 def test_suspende_todas_as_contas_do_diretorio(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -64,21 +64,26 @@ def test_falha_que_persiste_sobe_depois_de_todas_serem_tentadas_de_novo(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tentadas: list[str] = []
-    falhas = ["empresa-aaaa"] * 3 + ["empresa-bbbb"]
+    falhas = ["conta-aaaaaaaaaaaaaaaag"] * 3 + ["conta-bbbbbbbbbbbbbbbbr"]
 
-    with pytest.raises(RuntimeError, match="empresa-aaaa"):
+    with pytest.raises(RuntimeError, match="conta-aaaaaaaaaaaaaaaag"):
         _iniciar(monkeypatch, _diretorio(*TRES), tentadas, falhas)
 
     # A falha persistente da primeira não impede a repetição da segunda.
-    assert tentadas == [*TRES, "empresa-aaaa", "empresa-bbbb", "empresa-aaaa"]
+    assert tentadas == [
+        *TRES,
+        "conta-aaaaaaaaaaaaaaaag",
+        "conta-bbbbbbbbbbbbbbbbr",
+        "conta-aaaaaaaaaaaaaaaag",
+    ]
 
 
 def test_falha_passageira_se_resolve_na_segunda_passada(monkeypatch: pytest.MonkeyPatch) -> None:
     tentadas: list[str] = []
 
-    feitas = _iniciar(monkeypatch, _diretorio(*TRES), tentadas, ["empresa-bbbb"])
+    feitas = _iniciar(monkeypatch, _diretorio(*TRES), tentadas, ["conta-bbbbbbbbbbbbbbbbr"])
 
-    assert tentadas == [*TRES, "empresa-bbbb"]
+    assert tentadas == [*TRES, "conta-bbbbbbbbbbbbbbbbr"]
     assert feitas == dict.fromkeys(TRES, 1)
 
 
@@ -90,16 +95,22 @@ def test_diretorio_vazio_nao_passa_por_restauracao_feita(
 
 
 def test_worker_nao_sobe_com_conta_fora_do_diretorio() -> None:
-    servir._exigir_contas_no_diretorio(["empresa-aaaa"], _diretorio("empresa-aaaa", "empresa-bbbb"))
+    servir._exigir_contas_no_diretorio(
+        ["conta-aaaaaaaaaaaaaaaag"],
+        _diretorio("conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"),
+    )
 
-    with pytest.raises(SystemExit, match="empresa-cccc"):
+    with pytest.raises(SystemExit, match="conta-cccccccccccccccc0"):
         servir._exigir_contas_no_diretorio(
-            ["empresa-aaaa", "empresa-cccc"], _diretorio("empresa-aaaa")
+            ["conta-aaaaaaaaaaaaaaaag", "conta-cccccccccccccccc0"],
+            _diretorio("conta-aaaaaaaaaaaaaaaag"),
         )
 
 
 def test_montar_recusa_conta_fora_do_diretorio(monkeypatch: pytest.MonkeyPatch) -> None:
-    configuracao = MagicMock(contas=[MagicMock(conta="empresa-cccc")], celula="celula-0001")
+    configuracao = MagicMock(
+        contas=[MagicMock(conta="conta-cccccccccccccccc0")], celula="celula-0001"
+    )
     monkeypatch.setattr(servir, "_configuracao", lambda ambiente: configuracao)
     for nome in (
         "_cofre",
@@ -114,8 +125,9 @@ def test_montar_recusa_conta_fora_do_diretorio(monkeypatch: pytest.MonkeyPatch) 
     ):
         monkeypatch.setattr(f"bootstrap.atendimento.servir.{nome}", MagicMock())
     monkeypatch.setattr(
-        "bootstrap.atendimento.servir.Diretorio", lambda *_, **__: _diretorio("empresa-aaaa")
+        "bootstrap.atendimento.servir.Diretorio",
+        lambda *_, **__: _diretorio("conta-aaaaaaaaaaaaaaaag"),
     )
 
-    with pytest.raises(SystemExit, match="empresa-cccc"):
+    with pytest.raises(SystemExit, match="conta-cccccccccccccccc0"):
         servir.montar({})

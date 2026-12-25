@@ -395,7 +395,7 @@ origem.
   `servicos/admissao.py`; quem chama de fora usa só a `api`.
 - Mora no schema `core`, sob a pseudo-conta reservada `quarentena-<celula>`
   (`Entrada.conta_da_quarentena`), com a RLS por conta de sempre. A célula precisa caber no formato
-  da conta (`[a-z0-9-]`, até 53). Nenhuma rota leva a ela: o diretório recusa vincular conta com o
+  da conta (`quarentena-` e a célula em `[a-z0-9-]`, até 53). Nenhuma rota leva a ela: o diretório recusa vincular conta com o
   prefixo `quarentena-`, rota recebida para conta reservada vai para a quarentena, e o banco recusa
   o prefixo trocado nos dois sentidos.
 - O conteúdo cifrado leva a origem e o id do evento junto do corpo: um cifrado copiado para outra
