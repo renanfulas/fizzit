@@ -413,6 +413,20 @@ def test_conversas_de_id_recusado_nao_tomam_a_vaga_das_outras(
     assert cena.fila() == ["m-1"]
 
 
+def test_id_recusado_no_rodizio_nao_abre_vaga_a_mais(nova_cena: Callable[..., Cena]) -> None:
+    cena = nova_cena(repescagem_por_rodada=1)
+    for n, conversa in enumerate(("contato@example.com", "conversa-1", "conversa-2")):
+        conversa_devida(cena, conversa)
+        if n:
+            cena.provedor.escrever(f"m-{n}", conversa=conversa)
+        cena.relogio.avancar(MINUTO)
+    cena.provedor.leitor.conversas.clear()  # só o rodízio as traz, não a listagem
+    with cena.admin.connect() as con:
+        con.execute(text("UPDATE core.entrada_leitura SET falhas = 3, tentada_em = devida_em"))
+    assert cena.varrer().mensagens == 1, "uma vaga, uma conversa"
+    assert cena.varrer().mensagens == 1
+
+
 def test_falha_passageira_nao_poe_a_conversa_no_rodizio(nova_cena: Callable[..., Cena]) -> None:
     cena = nova_cena(repescagem_por_rodada=1)
     for n in range(4):
