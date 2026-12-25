@@ -190,6 +190,19 @@ def test_registro_apagado_nao_faz_responder_de_novo_a_mensagem_antiga(cena: Cena
 
 
 @pytest.mark.banco
+@pytest.mark.parametrize("prefixo", ["atendente", "atendente-sha256"])
+def test_registro_do_atendente_nao_sai_nem_conta_como_atraso(cena: Cena, prefixo: str) -> None:
+    """Apagado, o que o atendente fez voltaria a contar como novo e trocaria quem atende (#244)."""
+    envelhecer(cena.admin, "entrada_evento", "recebido_em")
+    with cena.admin.begin() as con:
+        con.execute(text("UPDATE core.entrada_evento SET namespace = :n"), {"n": f"{prefixo}:x"})
+    da_entrada = retencao(cena.chaves, cena.relogio)
+    assert not atrasada(cena.engine, da_entrada)
+    limpar(cena.engine, da_entrada)
+    assert cena.contas_em("entrada_evento") == [A, B]
+
+
+@pytest.mark.banco
 @pytest.mark.parametrize(
     ("tabela", "coluna"),
     [("entrada_evento", "recebido_em"), ("entrada_quarentena_descarte", "descartado_em")],

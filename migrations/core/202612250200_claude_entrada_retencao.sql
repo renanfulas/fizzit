@@ -22,9 +22,11 @@ CREATE TRIGGER entrada_quarentena_descarte_no_prazo
     BEFORE DELETE ON core.entrada_quarentena_descarte
     FOR EACH ROW EXECUTE FUNCTION core.entrada_trilha_no_prazo('descartado_em');
 
--- O que já venceu, do mais antigo.
+-- O que já venceu, do mais antigo. O registro do que o atendente fez (namespace `atendente...`) não
+-- entra: apagado, ele voltaria a trocar quem atende a conversa (ADR-115).
 CREATE INDEX entrada_envelope_consumido_idx
     ON core.entrada_envelope (tenant_id, consumido_em, id) WHERE consumido_em IS NOT NULL;
-CREATE INDEX entrada_evento_recebido_idx ON core.entrada_evento (tenant_id, recebido_em, id);
+CREATE INDEX entrada_evento_recebido_idx
+    ON core.entrada_evento (tenant_id, recebido_em, id) WHERE NOT starts_with(namespace, 'atendente');
 CREATE INDEX entrada_quarentena_descarte_em_idx
     ON core.entrada_quarentena_descarte (tenant_id, descartado_em, id);

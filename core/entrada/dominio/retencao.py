@@ -16,7 +16,8 @@ class LimitesDaRetencao:
 
     - `envelope`: mensagem já consumida (texto cifrado) e as capturas de mídia dela, contado do
       consumo. A pendente e a ilegível não saem: há cliente sem resposta, com alerta.
-    - `evento`: o registro que impede admitir a mesma mensagem duas vezes, contado da hora dela.
+    - `evento`: o registro que impede admitir a mesma mensagem duas vezes, contado da hora dela. O
+      do que o atendente fez (`atendente:<canal>`) não sai.
     - `descarte`: o registro, sem conteúdo, do que venceu na quarentena.
     - `lote`: linhas por tabela em cada transação.
     - `tolerancia`: quanto a limpeza pode atrasar antes de `RetencaoDaEntrada.atrasada`.

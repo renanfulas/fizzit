@@ -235,7 +235,10 @@ numa transação curta, repete enquanto algum lote vier cheio e alerta quando `a
 - **O banco segura o mínimo.** Um gatilho recusa apagar das duas trilhas a linha com menos de 90
   dias, qualquer que seja a configuração. A aplicação não tem `UPDATE` nelas, então também não
   envelhece a linha para apagá-la.
-- **O que não vence:** envelope pendente e envelope ilegível. Há cliente sem resposta, com alerta.
+- **O que não vence:** envelope pendente e envelope ilegível, porque há cliente sem resposta, com
+  alerta; e, em `core.entrada_evento`, o registro do que o atendente fez (namespace que começa com
+  `atendente`, #244): apagado, ele voltaria a trocar quem atende a conversa. Só sai na exclusão da
+  conta, até haver uma regra que o trate como histórico.
 - **Atraso** é medido nos dados (algo passou do prazo há mais de `tolerancia`, um dia), não na
   memória do processo: limpeza que nunca roda também alerta.
 - Fica de fora a quarentena **sem conta** (`Entrada.descartar_vencidas`) e a trilha de descarte dela:

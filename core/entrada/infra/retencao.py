@@ -11,6 +11,8 @@ from sqlalchemy import Connection, bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 
 _IDS = bindparam("ids", type_=ARRAY(UUID(as_uuid=True)))
+# O registro do que o atendente fez não tem prazo: apagado, voltaria a trocar quem atende (ADR-115).
+_EVENTO_COM_PRAZO = "NOT starts_with(namespace, 'atendente')"
 
 
 def apagar_envelopes(tx: Connection, conta: str, antes: datetime, lote: int) -> int:
@@ -37,7 +39,8 @@ def apagar_envelopes(tx: Connection, conta: str, antes: datetime, lote: int) -> 
 
 
 def apagar_eventos(tx: Connection, conta: str, antes: datetime, lote: int) -> int:
-    return _apagar_da_trilha(tx, "entrada_evento", "recebido_em", conta, antes, lote)
+    tabela, coluna = "entrada_evento", "recebido_em"
+    return _apagar_da_trilha(tx, tabela, coluna, conta, antes, lote, filtro=_EVENTO_COM_PRAZO)
 
 
 def apagar_descartes(tx: Connection, conta: str, antes: datetime, lote: int) -> int:
@@ -46,14 +49,21 @@ def apagar_descartes(tx: Connection, conta: str, antes: datetime, lote: int) -> 
 
 
 def _apagar_da_trilha(
-    tx: Connection, tabela: str, coluna: str, conta: str, antes: datetime, lote: int
+    tx: Connection,
+    tabela: str,
+    coluna: str,
+    conta: str,
+    antes: datetime,
+    lote: int,
+    *,
+    filtro: str = "true",
 ) -> int:
     # Sem `FOR UPDATE`: a aplicação não tem `UPDATE` nas trilhas. `MATERIALIZED` escolhe o lote uma
     # vez só; sem isso o plano pode reavaliar a subconsulta e apagar além dele.
     resultado: Any = tx.execute(
         text(
             f"WITH alvo AS MATERIALIZED (SELECT id FROM core.{tabela} WHERE tenant_id = :t "
-            f"AND {coluna} < :a ORDER BY {coluna}, id LIMIT :l) "
+            f"AND {coluna} < :a AND {filtro} ORDER BY {coluna}, id LIMIT :l) "
             f"DELETE FROM core.{tabela} x USING alvo WHERE x.tenant_id = :t AND x.id = alvo.id"
         ),
         {"t": conta, "a": antes, "l": lote},
@@ -79,7 +89,7 @@ def ha_vencido(
                 "OR EXISTS (SELECT 1 FROM core.entrada_envelope "
                 "WHERE tenant_id = :t AND consumido_em < :n) "
                 "OR EXISTS (SELECT 1 FROM core.entrada_evento "
-                "WHERE tenant_id = :t AND recebido_em < :e) "
+                f"WHERE tenant_id = :t AND recebido_em < :e AND {_EVENTO_COM_PRAZO}) "
                 "OR EXISTS (SELECT 1 FROM core.entrada_quarentena_descarte "
                 "WHERE tenant_id = :t AND descartado_em < :d)"
             ),
