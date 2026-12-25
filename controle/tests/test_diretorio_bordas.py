@@ -140,3 +140,19 @@ def test_commit_que_falha_nao_deixa_rota_na_copia_local(
     # Depois de um commit bom, resolve.
     rota = diretorio.vincular(origem, CANAL_A)
     assert diretorio.resolver(origem) == rota
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "UPDATE controle.vinculo SET geracao = 2",
+        "DELETE FROM controle.vinculo",
+        "TRUNCATE controle.vinculo",
+    ],
+    ids=["altera", "apaga", "trunca"],
+)
+def test_papel_da_aplicacao_nao_altera_nem_apaga_vinculo(
+    engine_controle: Callable[[], Engine], sql: str
+) -> None:
+    with pytest.raises(DBAPIError, match="permission denied"), engine_controle().begin() as con:
+        con.execute(text(sql))
