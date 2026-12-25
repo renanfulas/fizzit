@@ -507,8 +507,8 @@ def test_leitura_nao_muda_nada() -> None:
 def test_consulta_de_outro_canal_e_recusada_sem_ler() -> None:
     fake = TransporteReconciliavelFalso(leitura_confiavel=True)
     for alheio in (
-        CanalRef(tenant_id="empresa-aaaa", id="canal-0002"),
-        CanalRef(tenant_id="empresa-bbbb", id="canal-0001"),
+        CanalRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id="canal-0002"),
+        CanalRef(tenant_id="conta-bbbbbbbbbbbbbbbbr", id="canal-0001"),
     ):
         with pytest.raises(CanalDivergente) as erro:
             fake.reconciliar(consulta_ficticia(alheio))

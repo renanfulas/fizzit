@@ -1,12 +1,13 @@
 # Conector Chatwoot
 
-Este pacote liga uma caixa (inbox) do Chatwoot ao Fizzit, uma por conta. `build_chatwoot(descricao, configuracao, segredos)` devolve as três peças que o `bootstrap/` usa:
+Este pacote liga uma caixa (inbox) do Chatwoot ao Fizzit, uma por conta. `build_chatwoot(descricao, configuracao, segredos)` devolve as peças que o `bootstrap/` usa:
 
 | Peça | Contrato | O que faz |
 | --- | --- | --- |
 | `avisos` (`webhook.py`) | sem contrato: devolve `ConversaNoCanal` | Autentica o aviso e diz qual conversa ler |
 | `leitor` (`leitura.py`) | `LeitorDeConversas` | Lista conversas e lê mensagens; só consulta |
 | `transporte` (`transport.py`) | `ChannelTransport`, `ReconciliadorDeEnvio` e `LeitorDeStatusDeEntrega` | Confere, envia, reconcilia e relê o status de um envio |
+| `notas` (`nota.py`) | `PublicadorDeNota` e `ConsultaDeNota` | Publica nota privada para o atendente e a consulta pela chave. O `bootstrap/` ainda não a liga |
 
 `mensagens.py` guarda a ordem e a classificação de autor, usadas pela leitura e pela conferência do envio: as duas não podem discordar.
 
@@ -193,6 +194,32 @@ O valor é o HMAC-SHA256 inteiro da chave de idempotência em base64url sem pree
 
 A paginação segue a referência oficial [Get messages do Chatwoot](https://developers.chatwoot.com/api-reference/messages/get-messages): `before` recebe o ID inteiro de uma mensagem e cada resposta contém no máximo 20 mensagens. O ensaio funcional com 21 mensagens e o uso de `before` estão registrados em `docs/spikes/chatwoot.md` (pergunta 7d).
 
+## Nota privada (X1.3, ADR-125)
+
+`notas.publicar` cria uma nota interna na conversa, e `notas.consultar_por_chave` a procura depois de um resultado desconhecido. É uma peça separada do transporte: não envia ao cliente, e `private` é fixo no cliente HTTP (`criar_nota`).
+
+**O que garante a privacidade.** O Chatwoot não entrega ao canal mensagem com `private` verdadeiro ([`Base::SendOnChannelService`](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/services/base/send_on_channel_service.rb)) e devolve esse campo ao criar e ao ler ([`_message.json.jbuilder`](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/views/api/v1/models/_message.json.jbuilder)), igual na v4.17.1. O recibo só sai com `private` igual a `true` lido do Chatwoot:
+
+| O que o Chatwoot diz | Na publicação | Na consulta |
+| --- | --- | --- |
+| `private: true`, com o nosso marcador, desta conversa e caixa | `NotaPublicada` | `NotaPublicada` |
+| `private: false` | `NotaExposta` | `NotaExposta` |
+| campo ausente ou de outro tipo | `OperacaoDesconhecida` | `ConsultaIndisponivel` |
+| erro HTTP de qualquer status, tempo esgotado ou resposta ilegível | `OperacaoDesconhecida` | `ConsultaIndisponivel` |
+| mais de uma nota com a chave | `OperacaoDesconhecida` | `ConsultaIndisponivel` |
+| nenhuma mensagem com a chave | cria a nota | `NaoLocalizado(conclusiva=False)`, sempre |
+
+- **422 não é recusa.** O [`MessagesController`](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/controllers/api/v1/accounts/conversations/messages_controller.rb) devolve 422 a qualquer erro da criação, inclusive um que ocorra depois de a mensagem ser gravada. Recusa só existe antes do POST: conversa inexistente ou de outra caixa, texto em branco, leitura que falhou.
+- **Não achar nunca prova que a nota não saiu.** Não há limite conhecido para um POST perdido ainda ser aplicado. Quem chama alerta e não repete.
+- **Chave.** Vai em `content_attributes.fizzit_marcador`, com assinatura própria: não se confunde com o marcador de um envio de mesma chave. `fizzit_texto` guarda a impressão com segredo do texto, para recusar a chave reusada com outra nota.
+- **Texto.** Leva a mesma proteção da resposta ao cliente (Liquid e markdown). `mention://` também é partido: numa nota, o Chatwoot notifica o atendente citado e o põe na conversa ([`MentionService`](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/services/messages/mention_service.rb)), e a nota pode repetir o que o cliente escreveu.
+- **Prazo e conversa longa.** Antes de criar, o conector lê a conversa inteira, 20 mensagens por vez, em no máximo metade de `tempo_limite_do_envio`; a consulta usa `tempo_limite_da_leitura`. Conversa com mais de 2000 mensagens, ou que não se leia no prazo, fica sem nota: recusa não definitiva, e o atendente responde sem sugestão.
+- **Mesma chave ao mesmo tempo.** Neste processo, a segunda chamada responde `OperacaoDesconhecida` sem criar. Entre processos, quem impede é a outbox.
+- **Nota apagada no painel** perde o marcador e deixa de ser achada.
+- **Efeitos no Chatwoot.** A nota não encerra a espera do cliente nem conta como primeira resposta, mas atualiza a última atividade: a conversa volta em `listar_alteradas`, e a leitura ignora a nota.
+
+Falta conferir no ensaio: ver [`docs/spikes/chatwoot.md`](../../docs/spikes/chatwoot.md#x13--nota-privada).
+
 ## O que ainda não está aqui
 
 | Falta | Onde entra |
@@ -216,4 +243,4 @@ Cada empresa usa a própria instalação do Chatwoot até o isolamento entre con
   Até uma sandbox autorizada medir um limite ponta a ponta na versão implantada, nenhuma ausência de marcador prova `nao_efetivado`: mantenha `marcador_verificado` desligado e não faça retry cego.
 - Botões, listas, mídia, templates, entrega e leitura ficam declarados sem suporte até ensaio. O `failed` e o formato do `external_error` vêm do código público e também esperam a P0.2.
 
-Testes locais usam respostas sintéticas e não acessam rede. Credenciais reais e IDs de instalação ficam fora deste repositório.
+Testes locais usam respostas sintéticas e não acessam rede. Credenciais reais e IDs de instalação ficam fora deste repositório. Os ids de conta dos testes seguem o formato da ADR-105 (`conta-aaaaaaaaaaaaaaaag`).

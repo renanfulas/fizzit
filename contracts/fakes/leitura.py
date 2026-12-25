@@ -29,6 +29,7 @@ from contracts.fakes.canal import (
     INSTANTE_PADRAO,
     CasoDeContrato,
 )
+from contracts.fakes.conta import outra_conta_ficticia
 from contracts.interpretacao import MensagemRecebida
 from contracts.leitura import (
     AutorDaMensagem,
@@ -89,8 +90,8 @@ class CenarioDeLeitura:
 
 
 def cenario_ficticio() -> CenarioDeLeitura:
-    """Cenário que ``LeitorFalso`` traz por padrão (conta ``empresa-aaaa``)."""
-    canal = CanalRef(tenant_id="empresa-aaaa", id="canal-0001")
+    """Cenário que ``LeitorFalso`` traz por padrão (conta ``conta-aaaaaaaaaaaaaaaag``)."""
+    canal = CanalRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id="canal-0001")
 
     def ha(minutos: int) -> datetime:
         return INSTANTE_PADRAO - timedelta(minutes=minutos)
@@ -660,7 +661,7 @@ def _caso_de_outro_canal(
     canal = cenario.conversa.canal
     alheios = (
         CanalRef(tenant_id=canal.tenant_id, id=f"{canal.id}-outro"),
-        CanalRef(tenant_id=f"{canal.tenant_id}-outra", id=canal.id),
+        CanalRef(tenant_id=outra_conta_ficticia(canal.tenant_id), id=canal.id),
     )
 
     def executar(impl: LeitorDeConversas) -> list[Any]:

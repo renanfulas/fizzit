@@ -21,14 +21,14 @@ def _marcar(tx: Connection, nome: str, valor: str) -> None:
 def test_falha_no_bloco_desfaz_so_o_bloco(engine_app: Engine) -> None:
     from core.base.api import conta_da_transacao, ponto_de_salvamento, transacao
 
-    with transacao(engine_app, "empresa-aaaa") as tx:
+    with transacao(engine_app, "conta-aaaaaaaaaaaaaaaag") as tx:
         _marcar(tx, "fizzit_teste.fora", "antes")
         with pytest.raises(DBAPIError), ponto_de_salvamento(tx):
             _marcar(tx, "fizzit_teste.dentro", "desfeito")
             tx.execute(text("SELECT 1 / 0"))
         # A transação externa segue aberta e utilizável, com a conta e o que veio antes.
         assert tx.in_transaction()
-        assert conta_da_transacao(tx) == "empresa-aaaa"
+        assert conta_da_transacao(tx) == "conta-aaaaaaaaaaaaaaaag"
         assert _valor(tx, "fizzit_teste.fora") == "antes"
         assert _valor(tx, "fizzit_teste.dentro") is None
 
@@ -36,7 +36,7 @@ def test_falha_no_bloco_desfaz_so_o_bloco(engine_app: Engine) -> None:
 def test_erro_python_no_bloco_tambem_desfaz_so_o_bloco(engine_app: Engine) -> None:
     from core.base.api import ponto_de_salvamento, transacao
 
-    with transacao(engine_app, "empresa-aaaa") as tx:
+    with transacao(engine_app, "conta-aaaaaaaaaaaaaaaag") as tx:
         with pytest.raises(RuntimeError), ponto_de_salvamento(tx):
             _marcar(tx, "fizzit_teste.dentro", "desfeito")
             raise RuntimeError("falha do passo")
@@ -47,7 +47,7 @@ def test_erro_python_no_bloco_tambem_desfaz_so_o_bloco(engine_app: Engine) -> No
 def test_sucesso_mantem_o_bloco_na_transacao_externa(engine_app: Engine) -> None:
     from core.base.api import ponto_de_salvamento, transacao
 
-    with transacao(engine_app, "empresa-aaaa") as tx:
+    with transacao(engine_app, "conta-aaaaaaaaaaaaaaaag") as tx:
         with ponto_de_salvamento(tx):
             _marcar(tx, "fizzit_teste.dentro", "mantido")
         assert tx.in_transaction()

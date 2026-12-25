@@ -13,7 +13,8 @@ import threading
 from pathlib import Path
 from typing import Protocol
 
-_CONTA = re.compile(r"[a-z0-9-]{1,64}")
+from contracts.conta import id_de_conta_valido
+
 _MARCA = re.compile(r"[0-9]{1,18}")
 
 
@@ -50,7 +51,7 @@ class MarcasEmArquivo:
         self._trava = threading.Lock()
 
     def _caminho(self, conta: str) -> Path:
-        if not _CONTA.fullmatch(conta):
+        if not id_de_conta_valido(conta):
             raise ValueError("conta fora do formato")
         return self._pasta / f"{conta}.marca"
 

@@ -6,6 +6,7 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from contracts.conta import (
+    PADRAO_DO_TENANT_ID,
     ContaDivergente,
     EmpresaRef,
     IdExterno,
@@ -39,13 +40,13 @@ def test_mesmo_id_em_outra_conta_e_outra_referencia_e_e_recusado() -> None:
     assert loja != alheia
     with pytest.raises(ContaDivergente) as erro:
         contexto.conferir(alheia)
-    assert erro.value.esperado == "empresa-aaaa"
-    assert erro.value.recebido == "empresa-bbbb"
+    assert erro.value.esperado == "conta-aaaaaaaaaaaaaaaag"
+    assert erro.value.recebido == "conta-bbbbbbbbbbbbbbbbr"
 
 
 def test_tipos_diferentes_com_mesmo_id_nao_sao_iguais() -> None:
-    loja: object = LojaRef(tenant_id="empresa-aaaa", id="x-1")
-    assert loja != MarcaRef(tenant_id="empresa-aaaa", id="x-1")
+    loja: object = LojaRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id="x-1")
+    assert loja != MarcaRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id="x-1")
 
 
 @pytest.mark.parametrize("motivo", sorted(exemplos.CONTEXTOS_INVALIDOS))
@@ -63,18 +64,22 @@ def test_referencia_invalida_e_recusada(motivo: str) -> None:
 
 def test_tipo_da_referencia_nao_pode_ser_trocado() -> None:
     with pytest.raises(ValidationError):
-        LojaRef.model_validate({"tipo": "marca", "tenant_id": "empresa-aaaa", "id": "x-1"})
+        LojaRef.model_validate(
+            {"tipo": "marca", "tenant_id": "conta-aaaaaaaaaaaaaaaag", "id": "x-1"}
+        )
 
 
 @pytest.mark.parametrize("fuso", ["UTC", "America/Sao_Paulo", "America/Argentina/Buenos_Aires"])
 def test_fusos_iana_validos(fuso: str) -> None:
-    assert TenantContext(tenant_id="empresa-aaaa", fuso_horario=fuso).fuso_horario == fuso
+    assert (
+        TenantContext(tenant_id="conta-aaaaaaaaaaaaaaaag", fuso_horario=fuso).fuso_horario == fuso
+    )
 
 
 def test_contexto_e_referencias_sao_imutaveis_e_voltam_do_json() -> None:
     contexto = TenantContext.model_validate(exemplos.CONTEXTO)
     with pytest.raises(ValidationError):
-        setattr(contexto, "tenant_id", "empresa-bbbb")  # noqa: B010
+        setattr(contexto, "tenant_id", "conta-bbbbbbbbbbbbbbbbr")  # noqa: B010
     assert TenantContext.model_validate_json(contexto.model_dump_json()) == contexto
     loja = LojaRef.model_validate(exemplos.LOJA)
     assert REFERENCIA.validate_json(loja.model_dump_json()) == loja
@@ -84,15 +89,15 @@ def test_limites_aceitos_da_conta_e_do_id() -> None:
     contexto = TenantContext(tenant_id=exemplos.CONTA_NO_LIMITE, fuso_horario="UTC")
     assert contexto.tenant_id == exemplos.CONTA_NO_LIMITE
     for id_ in exemplos.IDS_VALIDOS:
-        assert LojaRef(tenant_id="empresa-aaaa", id=id_).id == id_
+        assert LojaRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id=id_).id == id_
 
 
 def test_formato_da_conta_no_json_schema_e_o_do_core() -> None:
     propriedade = TenantContext.model_json_schema()["properties"]["tenant_id"]
-    assert propriedade["pattern"] == "^[a-z0-9-]{1,64}$"
+    assert propriedade["pattern"] == PADRAO_DO_TENANT_ID
     assert propriedade["maxLength"] == 64
     referencia = LojaRef.model_json_schema()["properties"]
-    assert referencia["tenant_id"]["pattern"] == "^[a-z0-9-]{1,64}$"
+    assert referencia["tenant_id"]["pattern"] == PADRAO_DO_TENANT_ID
     assert referencia["id"]["pattern"] == "^[A-Za-z0-9._:-]{1,128}$"
 
 
@@ -101,7 +106,7 @@ def test_formato_da_conta_no_json_schema_e_o_do_core() -> None:
     [
         {"tenant_id": "Empresa-AAAA"},
         {"tenant_id": "a" * 65},
-        {"tenant_id": "empresa-aaaa\x00"},
+        {"tenant_id": "conta-aaaaaaaaaaaaaaaag\x00"},
         {"fuso_horario": "-03:00"},
         {"extra": "x"},
     ],
@@ -132,11 +137,11 @@ def test_model_copy_da_referencia_revalida(update: dict[str, Any]) -> None:
 def test_model_copy_valido_e_model_construct_revalidam() -> None:
     loja = LojaRef.model_validate(exemplos.LOJA)
     assert loja.model_copy(update={"id": "loja-0002"}) == LojaRef(
-        tenant_id="empresa-aaaa", id="loja-0002"
+        tenant_id="conta-aaaaaaaaaaaaaaaag", id="loja-0002"
     )
-    assert LojaRef.model_construct(tenant_id="empresa-aaaa", id="loja-0001") == loja
+    assert LojaRef.model_construct(tenant_id="conta-aaaaaaaaaaaaaaaag", id="loja-0001") == loja
     with pytest.raises(ValidationError):
-        LojaRef.model_construct(tenant_id="empresa-aaaa", id="loja-0001\x00")
+        LojaRef.model_construct(tenant_id="conta-aaaaaaaaaaaaaaaag", id="loja-0001\x00")
     with pytest.raises(ValidationError):
         TenantContext.model_construct(tenant_id="EMPRESA", fuso_horario="UTC")
 

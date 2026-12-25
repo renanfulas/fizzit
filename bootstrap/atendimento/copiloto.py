@@ -1,0 +1,174 @@
+"""O turno do copiloto em três etapas (C1.7; ADR-82, ADR-88, ADR-89).
+
+    atender(conta)   transação curta: reivindica e prepara
+                     sem transação: modelo, tools (uma leitura curta cada) e pack
+                     transação curta: revalida e grava
+
+Devolve a sugestão e não a publica: a nota privada, o grupo sem sugestão e a troca da resposta fixa
+são da C1.9. Por isso nada aqui é ligado por `servir.py`.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+from sqlalchemy import Connection, Engine
+
+from contracts.canal import CanalRef
+from contracts.catalogo import (
+    EscopoDoCatalogo,
+    FiltroDeCatalogo,
+    ItensConsultados,
+    PaginaDeCatalogo,
+    SemCatalogo,
+    VersaoObsoleta,
+)
+from contracts.informacoes import InformacoesAprovadas
+from contracts.pack import Pack
+from contracts.provedor_de_modelo import ProvedorDeModelo
+from core.agente.api import Agente, LimitesDoAgente
+from core.base.api import ChaveDaConta, transacao
+from core.catalogo import api as catalogo
+from core.configuracao import api as configuracao
+from core.conversas import api as conversas
+from core.observabilidade.api import retomar_contexto
+
+type AbrirTransacao = Callable[[str], AbstractContextManager[Connection]]
+
+
+@dataclass(frozen=True)
+class LigacaoDoCopiloto:
+    """O copiloto de um canal. `modelo_ligado` é a flag ou o teto de gasto da conta (ADR-04)."""
+
+    escopo: EscopoDoCatalogo
+    bot_id: uuid.UUID
+    pack: Pack = field(repr=False)
+    provedor: ProvedorDeModelo = field(repr=False)
+    modelo_ligado: Callable[[], bool] = field(default=lambda: True, repr=False)
+
+
+class _Leitura:
+    """Uma transação curta e só de leitura por consulta, com o crachá do bot conferido nela."""
+
+    def __init__(self, engine: Engine, bot_id: uuid.UUID, tempo_limite: timedelta) -> None:
+        self._engine = engine
+        self._bot = bot_id
+        self._tempo = tempo_limite
+
+    def _ler[T](self, escopo: EscopoDoCatalogo, consulta: Callable[[Connection], T]) -> T:
+        with transacao(
+            self._engine, escopo.tenant_id, somente_leitura=True, tempo_limite=self._tempo
+        ) as tx:
+            if not conversas.bot_autorizado(tx, self._bot, escopo):
+                raise PermissionError("o bot não tem crachá para esta loja")
+            return consulta(tx)
+
+
+class CatalogoParaOAgente(_Leitura):
+    """`contracts.catalogo.ConsultaDeCatalogo` sobre o banco."""
+
+    def obter(self, escopo: EscopoDoCatalogo, ids: Sequence[str]) -> ItensConsultados | SemCatalogo:
+        return self._ler(escopo, lambda tx: catalogo.obter(tx, escopo, ids))
+
+    def buscar(
+        self, escopo: EscopoDoCatalogo, filtro: FiltroDeCatalogo, cursor: str | None = None
+    ) -> PaginaDeCatalogo | SemCatalogo | VersaoObsoleta:
+        return self._ler(escopo, lambda tx: catalogo.buscar(tx, escopo, filtro, cursor))
+
+
+class InformacoesParaOAgente(_Leitura):
+    """`contracts.informacoes.ConsultaDeInformacoes` sobre o banco."""
+
+    def listar(self, escopo: EscopoDoCatalogo) -> InformacoesAprovadas:
+        return self._ler(escopo, lambda tx: configuracao.listar_informacoes(tx, escopo))
+
+
+@dataclass(frozen=True)
+class _Ligado:
+    alvo: conversas.AlvoDoCopiloto
+    agente: Agente
+    consultas: tuple[CatalogoParaOAgente, InformacoesParaOAgente]
+
+
+class TurnosDoCopiloto:
+    """Use um por processo: os disjuntores vivem nos agentes.
+
+    `turnos` é o mesmo `Turnos` do atendimento e `limites`, os dele. `abrir` troca a transação das
+    etapas 1 e 3 por uma que também grave os alertas de `turnos` (`Atendimento` tem a dele).
+    """
+
+    def __init__(
+        self,
+        engine: Engine,
+        *,
+        turnos: conversas.Turnos,
+        chaves: Mapping[str, ChaveDaConta],
+        relogio: Callable[[], datetime],
+        ligacoes: Mapping[CanalRef, LigacaoDoCopiloto],
+        limites: LimitesDoAgente | None = None,
+        tempo_da_consulta: timedelta = timedelta(seconds=2),
+        espera_maxima: timedelta = timedelta(seconds=40),
+        abrir: AbrirTransacao | None = None,
+    ) -> None:
+        self._turnos = turnos
+        self._espera = espera_maxima
+        self._abrir: AbrirTransacao = abrir or (lambda conta: transacao(engine, conta))
+        self._copiloto = conversas.Copiloto(
+            turnos=turnos, chaves=lambda conta: chaves[conta], relogio=relogio
+        )
+        self._ligados: dict[CanalRef, _Ligado] = {}
+        for canal, ligacao in ligacoes.items():
+            if canal.tenant_id != ligacao.escopo.tenant_id:
+                raise ValueError("canal de uma conta com copiloto de outra")
+            consultas = (
+                CatalogoParaOAgente(engine, ligacao.bot_id, tempo_da_consulta),
+                InformacoesParaOAgente(engine, ligacao.bot_id, tempo_da_consulta),
+            )
+            self._ligados[canal] = _Ligado(
+                alvo=conversas.AlvoDoCopiloto(
+                    ligacao.escopo, ligacao.bot_id, ligacao.pack.manifesto
+                ),
+                agente=Agente(
+                    provedor=ligacao.provedor,
+                    catalogo=consultas[0],
+                    informacoes=consultas[1],
+                    pack=ligacao.pack,
+                    limites=limites,
+                    modelo_ligado=ligacao.modelo_ligado,
+                ),
+                consultas=consultas,
+            )
+
+    def __repr__(self) -> str:
+        return "TurnosDoCopiloto()"
+
+    def consultas(self, canal: CanalRef) -> tuple[CatalogoParaOAgente, InformacoesParaOAgente]:
+        """As portas de leitura que o agente do canal recebe."""
+        return self._ligados[canal].consultas
+
+    def atender(
+        self, conta: str
+    ) -> conversas.Aplicada | conversas.Recusada | conversas.Parada | None:
+        """Um turno da conta; `None` se não há conversa livre."""
+        with self._abrir(conta) as tx:
+            reivindicacao = self._turnos.reivindicar(tx)
+            if reivindicacao is None:
+                return None
+            ligado = self._ligados.get(reivindicacao.conversa.canal)
+            alvo = None if ligado is None else ligado.alvo
+            preparo = self._copiloto.preparar(tx, reivindicacao, alvo)
+        if ligado is None or isinstance(preparo, conversas.Parada):
+            assert isinstance(preparo, conversas.Parada)
+            return preparo
+        with retomar_contexto(reivindicacao.traceparent):
+            resultado = ligado.agente.propor(
+                preparo.regras,
+                preparo.falas,
+                limite_em_segundos=self._espera.total_seconds(),
+            )
+            with self._abrir(conta) as tx:
+                return self._copiloto.aplicar(tx, preparo, resultado)

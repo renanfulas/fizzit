@@ -143,9 +143,8 @@ flowchart TB
     domínio (canal, etapa, resultado, motivo, módulo, operação, provedor, modo, estado,
     `gen_ai.operation.name`) só passa se estiver na lista fechada da chave em
     `api.VALORES_PERMITIDOS`: valor novo entra lá, com teste. Id (`fizzit.*_id`) só como UUID
-    canônico em minúsculas, versão 4 ou 7 e variante RFC 4122. `fizzit.tenant` só no formato de id
-    de conta (`[a-z0-9]` em grupos separados por `-`, até 64); limite: não distingue `empresa-xxxx`
-    de nome de pessoa escrito como id, por isso o id de conta nunca pode ser nome de pessoa.
+    canônico em minúsculas, versão 4 ou 7 e variante RFC 4122. `fizzit.tenant` só com o id de
+    conta da ADR-105 (aleatório, com verificador) ou `quarentena-<celula>`.
     `fizzit.pack` e `fizzit.capacidade` estão fora até terem lista fechada. Números: inteiro ou
     float com parte inteira de até 7 dígitos, status HTTP de 100 a 599, booleano. Chave nova entra
     na lista com formato e teste.
@@ -216,7 +215,8 @@ Durante o turno, o agente consulta tools só de leitura; conta, loja e crachá v
 todo ID que o modelo devolve é conferido contra esse escopo (ADR-86).
 As consultas usam portas segregadas e transações curtas somente leitura. O modelo não recebe uma
 sessão de banco; mudança de versão enquanto ele responde é revalidada na T2, sem aplicar proposta
-antiga silenciosamente (ADR-88, ADR-89).
+antiga silenciosamente (ADR-88, ADR-89). O agente e essas etapas existem e ainda não estão ligados
+(C1.7; [`core/agente/README.md`](../../core/agente/README.md)).
 O dispatcher ordena a submissão por destinatário, mas aceite pelo provedor não prova ordem de
 entrega ou de visualização. Um envio com resultado desconhecido pode chegar depois do próximo,
 inclusive após o prazo de reconciliação (ADR-79, ADR-90). A interface mostra o estado atual.

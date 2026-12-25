@@ -29,7 +29,8 @@ AMEX_IMPRESSO = f"{AMEX[:4]} {AMEX[4:10]} {AMEX[10:]}"
 def turno(*mensagens: str) -> list[Envelope]:
     """As mensagens como o turno as recebe: a entrada redige cada uma antes de gravar."""
     conversa = RefConversa(
-        canal=CanalRef(tenant_id="empresa-aaaa", id="canal-0001"), conversa="conversa-0001"
+        canal=CanalRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id="canal-0001"),
+        conversa="conversa-0001",
     )
     return [
         Envelope(

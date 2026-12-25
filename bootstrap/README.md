@@ -10,7 +10,7 @@ transação (ADR-82) e o único que importa core e conectores juntos.
 | `restauracao.py` | Passos da restauração depois de um restore do banco |
 | `atendimento/` | Conversa do Chatwoot ligada à entrada e à outbox, com resposta fixa (C0.9) |
 
-`fizzit demo` usa o banco de `--url` ou de `FIZZIT_DATABASE_URL` e a conta `empresa-demo` (ou
+`fizzit demo` usa o banco de `--url` ou de `FIZZIT_DATABASE_URL` e a conta `conta-000000000000dem03` (ou
 `--conta`). Repetir não duplica nada. Não cria conversas.
 
 ## Atendimento (C0.9; ADR-96, ADR-110)
@@ -36,6 +36,15 @@ registro das chamadas abandonadas, e recriá-lo perde a proteção contra reenvi
 envio por conta, que envia em série, longe do teto `VAGAS_POR_CONTA` (valor ainda sem carga medida,
 ADR-70); a releitura do status usa as mesmas vagas, uma chamada por vez. A proteção vale dentro de um processo: o tempo-limite de rede do provedor precisa ser menor
 que o `em_voo` da outbox.
+
+### Copiloto (C1.7), ainda não ligado
+
+`atendimento/copiloto.py` roda um turno com modelo em três etapas: uma transação curta prepara, o
+modelo, as tools e o pack rodam sem transação, e outra transação curta revalida e grava. Cada
+consulta do agente é uma transação só de leitura, com prazo e com o crachá do bot conferido nela.
+`TurnosDoCopiloto.atender(conta)` devolve a sugestão e não a publica. `servir.py` não o chama: a nota
+privada, o grupo sem sugestão e a troca da resposta fixa são da C1.9. A espera pelo modelo
+(`espera_maxima`, 40 s) precisa caber no prazo da reivindicação (60 s).
 
 ### Atendente humano (C0.24; ADR-115)
 
@@ -75,7 +84,8 @@ O Chatwoot não entrega webhook para rede privada: com este processo na mesma m�
 cliente, mas cada resposta espera a varredura, até um minuto.
 
 1. Copie `atendimento/atendimento.exemplo.json` para fora do repositório e ajuste conta, caixa e
-   endereço. O arquivo não leva segredo, só a referência (`env:NOME` ou `file:caminho`).
+   endereço. O id da conta vem de `python -m bootstrap.atendimento novo-id` (ADR-105); ninguém o
+   escolhe, e ele não muda depois. O arquivo não leva segredo, só a referência (`env:NOME` ou `file:caminho`).
 2. Preencha as variáveis da seção de atendimento do `.env.example`.
 3. `python -m bootstrap.atendimento preparar` cria schema, permissões, migrations, chave de cada
    conta e vínculo das rotas. Repetir não muda o que já existe.

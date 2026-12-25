@@ -26,7 +26,7 @@ from core.base.api import (
 )
 from core.base.dominio import cifra
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 
 
 class _Cofre:

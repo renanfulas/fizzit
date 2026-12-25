@@ -74,7 +74,9 @@ def test_desde_sem_fuso_e_erro_de_quem_chama() -> None:
 
 
 def test_leitor_de_outra_conta_nao_ve_a_conversa() -> None:
-    leitor = LeitorFalso(canal=CanalRef(tenant_id="empresa-bbbb", id=CENARIO.conversa.canal.id))
+    leitor = LeitorFalso(
+        canal=CanalRef(tenant_id="conta-bbbbbbbbbbbbbbbbr", id=CENARIO.conversa.canal.id)
+    )
     with pytest.raises(CanalDivergente):
         leitor.ler_mensagens(CENARIO.conversa)
     assert leitor.leituras == 0
