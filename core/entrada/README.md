@@ -364,8 +364,9 @@ persistido ou não; `taxa_namespace`, `taxa_conta`, `backlog_namespace`, `backlo
 
 Alertas **duráveis** da leitura (ADR-110), na transação que os constata: `varredura_parada`
 (referência à linha do canal, repetido a cada `repetir_alerta` enquanto durar), `leitura_falhou`,
-`relogio_adiantado` (da conta, sem referência, no máximo um a cada `repetir_alerta`: mensagem de
-cliente com hora mais de `adiantamento_tolerado`, 5 s, à frente da nossa),
+`relogio_adiantado` (referência à linha do canal, no máximo um por canal a cada `repetir_alerta`,
+entregue ou não o anterior: mensagem de cliente com hora mais de `adiantamento_tolerado`, 5 s, à
+frente da nossa; o canal se acha em `core.entrada_varredura.canal_id`),
 `espera_vencida` (um por espera, mesmo que nenhuma mensagem tenha entrado; também na espera que só
 `nao_vista_desde` guarda) e `colisao`, com
 referência à linha da conversa em `core.entrada_leitura`.
@@ -457,7 +458,7 @@ o reprocesso pelo operador com o protocolo do #78 (`quarentena_id`, intacto).
   Deduplicação antes dos limites, inclusive antes de ler a configuração: a repetição de um item
   já guardado tem ACK (`Duplicada`, 200) mesmo com o backlog cheio e mesmo se os limites da conta
   sumiram ou falham depois de o item estar guardado (issue #88, B3). A gravação roda sob trava consultiva da conta (`pg_advisory_xact_lock(classe,
-  hashtext(conta))`), sem esperar pelas outras contas, e num ponto de salvamento: erro do banco
+  inteiro)`, o inteiro por SHA-256 da conta na aplicação), sem esperar pelas outras contas, e num ponto de salvamento: erro do banco
   desfaz só a cópia e devolve a taxa consumida (o teste monta taxa 1 por conta e por namespace e
   falha sem a devolução, issue #88, B2).
 - **Retenção da conta (ADR-49, ADR-39):** `expira_em = recebido_em + retencao` da conta, fixado na
@@ -484,7 +485,7 @@ o reprocesso pelo operador com o protocolo do #78 (`quarentena_id`, intacto).
 | `core.entrada_quarentena_descarte` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `recebido_em`, `descartado_em`, `motivo` (`interna`) | Sem conteúdo; a mesma amarração conta e motivo; único por `(tenant_id, namespace, id_evento_indice, recebido_em)` |
 | `core.entrada_envelope` | `tenant_id`, `id`, `namespace`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `canal_id`, `conversa`, `remetente_cifrado` (`pessoal`), `id_mensagem_cifrado` (`pessoal`), `texto_cifrado` (`pessoal`), `midias`, `recebido_em`, `atrasado`, `admitido_em`, `consumido_em`, `ilegivel_em`, `contato_cifrado` (`pessoal`) | C0.6 (`202612101200_claude_entrada_envelope.sql`, `202612101410_claude_entrada_envelope_ilegivel.sql`) e C0.20 (contato); único por `(tenant_id, namespace, id_evento_indice)` |
 | `core.entrada_captura` | `tenant_id`, `id`, `envelope_id`, `posicao`, `midia`, `estado`, `criada_em` | C0.6; uma por mídia do envelope, `estado` só `pendente` até o downloader (ADR-55) |
-| `core.entrada_varredura` | `tenant_id`, `id`, `canal_id`, `partida`, `marca`, `rodada`, `completa_em`, `parada_alertada_em` | C0.20 (`202612221000_claude_entrada_leitura.sql`); uma por canal |
+| `core.entrada_varredura` | `tenant_id`, `id`, `canal_id`, `partida`, `marca`, `rodada`, `completa_em`, `parada_alertada_em`, `relogio_alertado_em` | C0.20 (`202612221000_claude_entrada_leitura.sql`) e `202612242300_claude_entrada_relogio_por_canal.sql`; uma por canal |
 | `core.entrada_leitura` | `tenant_id`, `id`, `canal_id`, `conversa`, `devida_em`, `tentada_em`, `falhas`, `espera_alertada`, `colisao_em`, `nao_vista_desde`, `ultima_vista_cifrada` e `sinal_do_atendente_cifrado` (`pessoal`) | C0.20 e C0.24 (`202612232200_claude_entrada_atendente.sql`); uma por conversa lida, devida ou em espera |
 
 Todas com chave `(tenant_id, id)` UUIDv7, RLS forçada com a política de `core/base` e classe em cada
@@ -498,6 +499,9 @@ em `core.entrada_evento` e no item `interpretacao`, a da pseudo-conta `quarenten
 `sem_rota`. Derivação: HMAC de `chave_do_indice(chave, versao=1)` com o rótulo
 `fizzit/entrada/resumo-do-corpo/v1`, separado das mensagens do índice cego; a versão é fixa e não
 acompanha a rotação de `VersoesDoIndice` (senão a repetição de evento antigo daria falsa colisão).
+A troca da chave mestra só reembrulha a chave da conta, sem mudar o material dela, então o resumo
+não muda. Se um dia a chave da conta for trocada (#228), o resumo já gravado deixa de bater e a
+repetição do evento daria falsa colisão.
 Classe `pessoal` (pseudônimo do conteúdo). Antes era o SHA-256 sem chave, que deixava confirmar
 um corpo curto por tentativa offline. A migration `202612121000_claude_entrada_resumo_com_chave.sql`
 falha fechada se `core.entrada_evento` ou `core.entrada_quarentena` tiver linha (o SQL não tem a
@@ -541,9 +545,8 @@ A lista inteira segue valendo para canal que só manda webhook.
   novo, não feito aqui.
 - Pendências do #88 que ficam: **B5** (com a retenção longa da conta, o corpo venenoso fica sem
   redação de cartão, cifrado com a chave da conta; registrar na ADR-100 ou no #46), **I1** (forma
-  de telefone com mais de 512 caracteres cai em "longo demais"), **I2** (`hashtext` na trava da
-  quarentena da conta; a da célula já não o usa) e **I3** (sem rotina de exclusão e exportação de
-  conta para conferir ADR-39 e ADR-60).
+  de telefone com mais de 512 caracteres cai em "longo demais") e **I3** (sem rotina de exclusão e
+  exportação de conta para conferir ADR-39 e ADR-60).
 - #70, A5, A7 e A8: deduplicação também pelo WAMID, ordem da fila pelo relógio do ingress e retenção de `core.entrada_envelope` e
   `core.entrada_captura`.
 - Issue #54 feito no core (id do evento cifrado e por índice cego); falta o teste do conector

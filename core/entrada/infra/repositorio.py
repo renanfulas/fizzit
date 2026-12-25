@@ -39,7 +39,7 @@ from core.entrada.infra.id_evento import IdDoEvento
 _CLASSE_DA_TRAVA_DA_CELULA = 0x656E7463
 
 # Trava consultiva da quarentena de interpretação de uma conta (ADR-100), por transação: chave de
-# dois inteiros, a classe fixa e o `hashtext` da conta, para que uma conta não espere a outra.
+# dois inteiros, a classe fixa e o mesmo inteiro da conta, para que uma conta não espere a outra.
 _CLASSE_DA_TRAVA_DA_CONTA = 0x656E7472
 
 
@@ -122,8 +122,8 @@ def registrar_evento(
     return repetido if repetido is not None else resumo
 
 
-def chave_da_trava_da_celula(conta: str) -> int:
-    """Inteiro de 32 bits com sinal da trava da quarentena da pseudo-conta `conta`."""
+def chave_da_trava(conta: str) -> int:
+    """Inteiro de 32 bits com sinal das travas da quarentena da conta ou pseudo-conta `conta`."""
     resumo = hashlib.sha256(b"entrada/trava-da-quarentena\x1f" + conta.encode()).digest()
     return int.from_bytes(resumo[:4], "big", signed=True)
 
@@ -132,15 +132,15 @@ def travar_quarentena(tx: Connection, conta: str) -> None:
     """Serializa as gravações da quarentena da célula da pseudo-conta `conta` (só dela)."""
     tx.execute(
         text("SELECT pg_advisory_xact_lock(:k, :c)"),
-        {"k": _CLASSE_DA_TRAVA_DA_CELULA, "c": chave_da_trava_da_celula(conta)},
+        {"k": _CLASSE_DA_TRAVA_DA_CELULA, "c": chave_da_trava(conta)},
     )
 
 
 def travar_quarentena_da_conta(tx: Connection, conta: str) -> None:
     """Serializa as gravações da quarentena de interpretação da conta (backlog e deduplicação)."""
     tx.execute(
-        text("SELECT pg_advisory_xact_lock(:k, hashtext(:t))"),
-        {"k": _CLASSE_DA_TRAVA_DA_CONTA, "t": conta},
+        text("SELECT pg_advisory_xact_lock(:k, :c)"),
+        {"k": _CLASSE_DA_TRAVA_DA_CONTA, "c": chave_da_trava(conta)},
     )
 
 

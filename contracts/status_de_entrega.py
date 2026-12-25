@@ -48,7 +48,7 @@ from pydantic import ConfigDict, Field, model_validator
 from contracts.canal import CanalRef, ConversaNoCanal, DeliveryStatus
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import IdExterno, TenantId
-from contracts.modelo import ModeloImutavel
+from contracts.modelo import ModeloImutavel, SemEntradaNoErro
 
 CodigoDeFalha = Annotated[str, Field(pattern=r"^[0-9]{1,6}$")]
 """Código de erro do provedor. Versão: v1.
@@ -60,7 +60,7 @@ couber fica ``None``. Serve como ``Recibo.codigo_erro``.
 _CONFIG = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
 
-class ConsultaDeStatus(ModeloImutavel):
+class ConsultaDeStatus(SemEntradaNoErro, ModeloImutavel):
     """De qual mensagem aceita se quer o status. Versão: v1.
 
     - ``tenant_id``: a conta do envio; ``canal`` é da mesma conta.
@@ -72,9 +72,9 @@ class ConsultaDeStatus(ModeloImutavel):
       Conversa de outro canal levanta ``ValidationError``. Quem chama nunca a troca pela conversa
       atual do contato.
 
-    Imutável, sem campos extras; ``model_copy`` e ``model_construct`` revalidam. O ``str()`` do
-    ``ValidationError`` não repete o valor recebido, mas ``errors()`` e ``json()`` repetem: do erro,
-    quem consome loga só o tipo.
+    Imutável, sem campos extras; ``model_copy`` e ``model_construct`` revalidam. O
+    ``ValidationError`` não repete o valor recebido, nem em ``errors()`` (``SemEntradaNoErro``). Do
+    erro, quem consome loga só o tipo.
     """
 
     model_config = _CONFIG

@@ -110,6 +110,28 @@ def marcar_parada(
     return None if valor is None else uuid.UUID(str(valor))
 
 
+def marcar_relogio_adiantado(
+    tx: Connection,
+    conta: str,
+    canal_id: str,
+    *,
+    agora: datetime,
+    alertada_ate: datetime,
+) -> uuid.UUID | None:
+    """O id da varredura do canal, se o último alerta de relógio dele é antigo; anota o novo.
+
+    Quando anota, trava a linha do canal: chame antes de travar conversa, como `fechar_rodada`."""
+    valor = tx.execute(
+        text(
+            "UPDATE core.entrada_varredura SET relogio_alertado_em = :a "
+            "WHERE tenant_id = :t AND canal_id = :c "
+            "AND (relogio_alertado_em IS NULL OR relogio_alertado_em <= :s) RETURNING id"
+        ),
+        {"t": conta, "c": canal_id, "a": agora, "s": alertada_ate},
+    ).scalar_one_or_none()
+    return None if valor is None else uuid.UUID(str(valor))
+
+
 # -- estado de cada conversa ------------------------------------------------------------------
 
 

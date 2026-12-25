@@ -26,11 +26,11 @@ associado: copiado para outra linha ou outro campo, não abre.
 
 ## Api (`core.contatos.api`)
 
-- `registrar_contato(tx, chave, *, telefone, nome=None, email=None, endereco=None) -> UUID`:
-  normaliza telefone e e-mail (formato inválido levanta `contracts.privacidade.IdentificadorInvalido`,
+- `registrar_contato(tx, chave, *, telefone, nome=None, email=None, endereco=None) ->
+  ContatoRegistrado(id, criado, campos_redigidos)`: normaliza telefone e e-mail (formato inválido levanta `contracts.privacidade.IdentificadorInvalido`,
   sem o valor na mensagem, antes do banco), cifra na aplicação e calcula o índice cego com
   `chave_do_indice(chave)`. Só cifrado e índice vão ao SQL. O mesmo telefone em qualquer grafia
-  devolve o id existente, sem mudar os dados dele.
+  devolve o id existente com `criado=False`, sem mudar os dados dele.
 - `buscar_por_telefone(tx, chave, telefone) -> UUID | None`: igualdade do índice cego com `tenant_id`
   primeiro; nunca `LIKE`, prefixo, expressão regular nem ordenação pelo índice.
 - `ler_contato(tx, chave, contato_id) -> DadosDoContato | None`: decifra; `repr` e `str` de
@@ -43,5 +43,10 @@ associado: copiado para outra linha ou outro campo, não abre.
   "cartão nunca é gravado" não depende de quem chama (ADR-95, ADR-111). Telefone e e-mail não
   passam, porque são campos com formato próprio e índice cego. Falso positivo conhecido: endereço
   com número, complemento e CEP separados só por espaço pode ser redigido (cerca de 3% em amostra
-  sintética), e quem chama não é avisado.
+  sintética).
+- `campos_redigidos` (`CampoRedigido.NOME`, `CampoRedigido.ENDERECO`) diz de qual campo recebido
+  saiu um trecho, para quem chama conferir com a pessoa antes de usar o cadastro numa entrega. Leva
+  só o nome do campo, nunca o dado. Vale para a entrada da chamada, mesmo com `criado=False` (nada
+  dela foi gravado), e a repetição devolve a mesma resposta. O aviso não é gravado: quem o perde
+  não o recupera por `ler_contato`.
 - `VERSAO_DO_INDICE = 1`: a rotação grava o índice da versão nova (ADR-95).

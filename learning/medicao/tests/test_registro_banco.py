@@ -248,3 +248,26 @@ def test_tabelas_do_learning_tem_rls_forcada_chave_por_conta_e_classe(
             ).all()
             for coluna, comentario in colunas:
                 assert comentario in ("classe:publica", "classe:interna"), f"{nome}.{coluna}"
+
+
+@pytest.mark.parametrize("tabela", TABELAS)
+def test_tabelas_exigem_o_formato_do_id_de_conta(tabela: str, engine_medicao_admin: Engine) -> None:
+    with engine_medicao_admin.connect() as con:
+        regra = con.execute(
+            text(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                "WHERE conrelid = to_regclass(:t) AND conname = :n"
+            ),
+            {"t": f"learning.{tabela}", "n": f"{tabela}_formato_do_id"},
+        ).scalar_one()
+    assert "conta-[0-9a-hjkmnp-tv-z]{17}" in regra
+
+
+def test_banco_recusa_id_no_formato_antigo(engine_medicao_admin: Engine) -> None:
+    insere = text(
+        "INSERT INTO learning.medicao_conversas (tenant_id, conversa, grupo) VALUES "
+        "('empresa-aaaa', '0c000000-0000-4000-8000-00000000000a', 'com_sugestao')"
+    )
+    recusa = pytest.raises(DBAPIError, match="medicao_conversas_formato_do_id")
+    with engine_medicao_admin.connect() as con, recusa:
+        con.execute(insere)

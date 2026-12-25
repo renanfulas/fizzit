@@ -31,7 +31,8 @@ class LimitesDaLeitura:
     - `prazo_da_varredura`: sem rodada completa há mais que isso, alerta `varredura_parada`.
     - `prazo_de_espera`: cliente que espera resposta há mais que isso gera `espera_vencida`, uma
       vez por espera.
-    - `repetir_alerta`: intervalo mínimo para repetir `varredura_parada` e `colisao`.
+    - `repetir_alerta`: intervalo mínimo para repetir `varredura_parada` e `relogio_adiantado`
+      (por canal) e `colisao` (por conversa).
     - `frescor`: mensagem escrita há mais que isso entra marcada como atrasada.
     - `adiantamento_tolerado`: mensagem de cliente com hora à nossa frente por mais que isso gera
       `relogio_adiantado`; o envio trata entrada no futuro como janela fechada.

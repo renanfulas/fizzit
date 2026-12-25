@@ -386,6 +386,8 @@ class LeituraDoCanal:
         agora = self._agora()
         if listagem is not None and not self._fechar(tx, conta, listagem, agora):
             return ResultadoDaLeitura(superada=True)
+        # Antes das conversas: ele trava a linha do canal, na mesma ordem do `_fechar`.
+        self._alertar_relogio(tx, feita, agora)
         novas = 0
         completa = not feita.sobras and (listagem is None or listagem.completa)
         for leitura in feita.conversas:
@@ -409,7 +411,6 @@ class LeituraDoCanal:
             sobras = [alvo.conversa.id for alvo in feita.sobras]
             repositorio.deixar_devidas(tx, conta, canal_id, sobras, agora)
             self._alertar_esperas(tx, conta, listagem, agora)
-        self._alertar_relogio(tx, feita, agora)
         return ResultadoDaLeitura(mensagens=novas, completa=completa)
 
     def _fechar(self, tx: Connection, conta: str, listagem: Listagem, agora: datetime) -> bool:
@@ -675,20 +676,23 @@ class LeituraDoCanal:
 
     def _alertar_relogio(self, tx: Connection, feita: LeituraFeita, agora: datetime) -> None:
         """Mensagem de cliente à frente do nosso relógio: os dois servidores discordam da hora.
-        `agora` é posterior à leitura, então atraso de rede não produz isso."""
+        `agora` é posterior à leitura, então atraso de rede não produz isso. Um por canal."""
+        canal = feita.plano.canal
         limite = agora + self._limites.adiantamento_tolerado
         if any(
             m.autor is AutorDaMensagem.CLIENTE and m.escrita_em > limite
             for leitura in feita.conversas
             for m in leitura.mensagens
         ):
-            registrar_alerta(
+            ident = repositorio.marcar_relogio_adiantado(
                 tx,
-                modulo=MODULO_DO_ALERTA,
-                motivo=MotivoDoAlertaDuravel.RELOGIO_ADIANTADO.value,
+                canal.tenant_id,
+                canal.id,
                 agora=agora,
-                silencio=self._limites.repetir_alerta,
+                alertada_ate=agora - self._limites.repetir_alerta,
             )
+            if ident is not None:
+                _alertar(tx, MotivoDoAlertaDuravel.RELOGIO_ADIANTADO, ident)
 
     # -- vigiar: tarefa própria ---------------------------------------------------------------
 

@@ -93,6 +93,21 @@ def empresa_da_loja(tx: Connection, loja_id: uuid.UUID) -> uuid.UUID | None:
     return repositorio.ler_empresa_da_loja(tx, loja_id)
 
 
+def empresa_existe(tx: Connection, empresa_id: uuid.UUID) -> bool:
+    """A empresa é da conta da transação?"""
+    return repositorio.existe_empresa(tx, empresa_id)
+
+
+def marca_existe(tx: Connection, marca_id: uuid.UUID) -> bool:
+    """A marca é da conta da transação?"""
+    return repositorio.existe_marca(tx, marca_id)
+
+
+def marcas_por_loja(tx: Connection) -> dict[uuid.UUID, frozenset[uuid.UUID]]:
+    """Marcas de cada loja da conta numa consulta só; loja sem marca não aparece."""
+    return repositorio.ler_marcas_por_loja(tx)
+
+
 def lojas_da_conta(tx: Connection) -> list[tuple[uuid.UUID, uuid.UUID]]:
     """Pares (loja, empresa) da conta da transação, em ordem de id."""
     return repositorio.ler_lojas_da_conta(tx)
