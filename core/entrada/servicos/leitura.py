@@ -453,6 +453,8 @@ class LeituraDoCanal:
             lida = mensagem.lida
             resumo = resumo_do_corpo(chave, corpo_canonico(conversa, lida))
             anterior = next((gravados[i] for i in ids.vivos if i in gravados), None)
+            if anterior is None and agora - lida.escrita_em > self._limites.idade_maxima:
+                continue  # o registro pode ter saído na retenção: admitir seria responder de novo
             if anterior is None:
                 evento = novo_id()
                 # Confere de novo sob trava: o aviso e a varredura podem gravar ao mesmo tempo.

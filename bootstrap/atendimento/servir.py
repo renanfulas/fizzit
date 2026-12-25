@@ -1,9 +1,9 @@
 """O processo do atendimento: monta a instalação a partir do ambiente e roda as etapas.
 
 `preparar` roda uma vez (e pode repetir): banco, chaves das contas e vínculos das rotas. `servir`
-sobe a rota do aviso e, por conta, cinco threads: o worker (avisos, turnos, envio), a varredura
-de um minuto, a releitura do status dos envios, a vigia e a entrega dos alertas. Vigia e alertas
-ficam à parte porque são o que precisa funcionar quando as outras travam.
+sobe a rota do aviso e, por conta, seis threads: o worker (avisos, turnos, envio), a varredura
+de um minuto, a releitura do status dos envios, a retenção, a vigia e a entrega dos alertas. Vigia e
+alertas ficam à parte porque são o que precisa funcionar quando as outras travam.
 
 Só ambiente de desenvolvimento por enquanto: o cofre das chaves é um arquivo local, fora do
 repositório. Nenhuma linha de log leva mais que o nome da etapa, o id da conta e o tipo do erro.
@@ -55,8 +55,9 @@ from core.base.api import (
 
 INTERVALO_DO_WORKER = 1.0
 INTERVALO_DA_VARREDURA = 60.0
-THREADS_POR_CONTA = 5
-"""worker, varredura, vigia, alertas e status."""
+INTERVALO_DA_RETENCAO = 3600.0
+THREADS_POR_CONTA = 6
+"""worker, varredura, vigia, alertas, status e retenção."""
 SEM_ESPERA = object()
 """Devolvido por um passo que tem mais a fazer já."""
 
@@ -267,6 +268,21 @@ def passo_do_status(montagem: Montagem, conta: str) -> object:
     return SEM_ESPERA if cheio else None
 
 
+def passo_da_retencao(montagem: Montagem, conta: str) -> object:
+    """Em thread própria: apagar o acumulado de meses não pode atrasar a leitura nem a resposta."""
+    cheia = False
+
+    def reter() -> None:
+        nonlocal cheia
+        feita = montagem.atendimento.reter(conta)
+        cheia = feita.cheia
+        for etapa, erro in feita.falhas:
+            saida.falha(f"retenção ({etapa})", conta, erro)
+
+    _tentar("retenção", conta, reter)
+    return SEM_ESPERA if cheia else None
+
+
 def passo_dos_alertas(montagem: Montagem, conta: str) -> None:
     """Em thread própria: com o Chatwoot pendurado, o worker demora e o alerta não pode esperar."""
     entregou = _tentar(
@@ -301,6 +317,7 @@ def iniciar_trabalhadores(montagem: Montagem, parar: threading.Event) -> list[th
             ("vigia", INTERVALO_DA_VARREDURA, lambda c=conta: passo_da_vigia(montagem, c)),  # type: ignore[misc]
             ("alertas", INTERVALO_DO_WORKER, lambda c=conta: passo_dos_alertas(montagem, c)),  # type: ignore[misc]
             ("status", INTERVALO_DO_WORKER, lambda c=conta: passo_do_status(montagem, c)),  # type: ignore[misc]
+            ("retencao", INTERVALO_DA_RETENCAO, lambda c=conta: passo_da_retencao(montagem, c)),  # type: ignore[misc]
         )
         for nome, intervalo, passo in passos:
             thread = threading.Thread(

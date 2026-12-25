@@ -30,6 +30,7 @@ class MotivoDoAtendimento(StrEnum):
     RESPOSTA_NAO_MONTADA = "resposta_nao_montada"
     ETAPAS_FALHANDO = "etapas_falhando"  # vigia ou entrega não completa: em geral, o banco caiu
     MARCA_INDISPONIVEL = "marca_indisponivel"  # registro fora do banco não lê ou não grava (#137)
+    RETENCAO_ATRASADA = "retencao_atrasada"  # dado da conta passou do prazo e não foi apagado
 
 
 @dataclass(frozen=True)

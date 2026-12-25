@@ -7,8 +7,9 @@ Cada método alterna transação curta e rede, nunca as duas juntas:
     responder_turnos(conta)  um turno por conversa, com a resposta fixa registrada na outbox
     despachar(conta)         envia o que está na outbox e relê as conversas que mudaram
     acompanhar(conta)        relê o status dos envios aceitos; recusa depois do aceite vira alerta
-    vigiar(conta)            varredura parada, mensagem sem turno e releitura sem fim viram
-                             alerta
+    vigiar(conta)            varredura parada, mensagem sem turno, releitura sem fim e limpeza
+                             atrasada viram alerta
+    reter(conta)             apaga o que passou do prazo de retenção
     entregar_alertas(conta)  leva os alertas duráveis ao coletor
 
 Não há modelo aqui: o texto é fixo, montado pelo servidor (ADR-24, ADR-69), e vira o aviso de cartão
@@ -40,6 +41,7 @@ from core.conversas import api as conversas
 from core.efeitos import api as efeitos
 from core.entrada import api as entrada
 from core.envio import api as envio
+from core.kernel import api as kernel
 from core.observabilidade.api import retomar_contexto
 
 RESPOSTA_FIXA = "Recebemos a sua mensagem. Esta é uma resposta automática."
@@ -62,10 +64,20 @@ def _turno_padrao() -> conversas.LimitesDoTurno:
 
 
 @dataclass(frozen=True)
+class Limpeza:
+    """Uma volta da retenção. `cheia`: algum lote veio cheio, e há mais a apagar. `falhas`: etapa e
+    tipo do erro das que não concluíram, sem a mensagem, que pode trazer dado do cliente."""
+
+    cheia: bool
+    falhas: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
 class LimitesDoAtendimento:
     turno: conversas.LimitesDoTurno = field(default_factory=_turno_padrao)
     leitura: entrada.LimitesDaLeitura = field(default_factory=entrada.LimitesDaLeitura)
     despacho: efeitos.LimitesDoDespacho = field(default_factory=_despacho_padrao)
+    retencao: entrada.LimitesDaRetencao = field(default_factory=entrada.LimitesDaRetencao)
     atraso_do_conector: timedelta = timedelta(seconds=10)
     margem_de_relogio: timedelta = timedelta(seconds=10)
     repetir_alerta: timedelta = timedelta(hours=1)
@@ -113,6 +125,9 @@ class Atendimento:
             controle=conversas.ControlePeloCanal(),
             relogio=relogio,
             limites=self._limites.leitura,
+        )
+        self._retencao = entrada.RetencaoDaEntrada(
+            chaves=self._chave, relogio=relogio, limites=lambda conta: self._limites.retencao
         )
         self._turnos = conversas.Turnos(
             chaves=self._chave,
@@ -254,6 +269,41 @@ class Atendimento:
             self._turnos.vigiar(tx)
         with transacao(self._engine, conta) as tx:
             self._despachante.vigiar_leituras_de_status(tx)
+        with transacao(self._engine, conta) as tx:
+            self._vigiar_retencao(tx)
+
+    # -- retenção -----------------------------------------------------------------------------
+
+    def reter(self, conta: str) -> Limpeza:
+        """Apaga um lote de cada tabela com prazo (ADR-129). Uma que falha não para nem atrasa as
+        outras; o atraso dela vira alerta em `vigiar`."""
+        cheia = False
+        falhas = []
+        for etapa in (*self._retencao.etapas, self._apagar_decisoes):
+            try:
+                with transacao(self._engine, conta) as tx:
+                    encheu = etapa(tx)
+            except Exception as erro:  # noqa: BLE001 - quem chama registra
+                falhas.append((etapa.__name__.strip("_"), type(erro).__name__))
+            else:
+                cheia = encheu or cheia
+        return Limpeza(cheia, tuple(falhas))
+
+    def _apagar_decisoes(self, tx: Connection) -> bool:
+        lote = self._limites.retencao.lote
+        return kernel.apagar_decisoes_vencidas(tx, agora=self._relogio(), lote=lote) >= lote
+
+    def _vigiar_retencao(self, tx: Connection) -> None:
+        agora = self._relogio()
+        antes = agora - self._limites.retencao.tolerancia
+        if self._retencao.atrasada(tx) or kernel.ha_decisao_vencida(tx, antes=antes):
+            efeitos.registrar_alerta(
+                tx,
+                modulo=MODULO,
+                motivo=MotivoDoAtendimento.RETENCAO_ATRASADA.value,
+                agora=agora,
+                silencio=self._limites.retencao.tolerancia,
+            )
 
     # -- turno --------------------------------------------------------------------------------
 
