@@ -73,4 +73,4 @@ Sem API de agência, heranças administrativas completas nem revogação remota 
 
 B9 (auditar concessão recusada) segue na issue #134: a recusa levanta e desfaz a transação, então
 quem registra é a camada que expuser a gestão de crachás, em transação própria. A exclusão da conta
-com a auditoria imutável (ADR-39, ADR-60) é da issue #230. `AGREGADO` ainda devolve área vazia.
+com a auditoria imutável (ADR-39, ADR-60) também é da #134. `AGREGADO` ainda devolve área vazia.
