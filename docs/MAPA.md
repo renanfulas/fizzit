@@ -91,6 +91,10 @@ cala nela até uma pessoa encerrar o atendimento. O conector informa o encerrame
 de "resolvida" traz o nome de uma pessoa da conta. Cada mensagem dele e cada encerramento valem uma vez:
 se quem resolveu é removido ou renomeado depois, a conversa não volta ao atendente.
 
+**Envio escalado (#137, ADR-131):** a mensagem que o sistema desistiu de enviar sozinho espera o
+gerente, que a reenvia ou descarta por [`bootstrap/escalados.py`](../bootstrap/README.md), com
+auditoria. Ainda não há tela nem comando para isso.
+
 **Evals de integridade (E3):** `evals/core/test_integridade_da_conversa.py` roda essa conversa contra
 Postgres, com o Chatwoot simulado, e a quebra em cada etapa: aviso repetido ou perdido, processos em
 paralelo, queda, atraso, humano, cliente, tempo esgotado e duas contas. Todos os casos passam, sem
@@ -159,9 +163,9 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 91 | `AGENTS.md` |
-| `core/` | claude | 189 | `AGENTS.md` |
+| `core/` | claude | 193 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
-| `bootstrap/` | claude | 30 | — |
+| `bootstrap/` | claude | 32 | — |
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 40 | `AGENTS.md` |
 | `packs/` | codex | 3 | `AGENTS.md` |
@@ -250,6 +254,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612251500_claude_configuracao_identificadores.sql`
 - `migrations/core/202612251700_claude_entrada_registro_do_atendente.sql`
 - `migrations/core/202612251800_claude_efeitos_retencao_da_carga.sql`
+- `migrations/core/202612252200_claude_autorizacao_envio_escalado.sql`
 - `migrations/learning/202612241400_codex_learning_medicao.sql`
 - `migrations/learning/202612242310_codex_learning_formato_do_id.sql`
 - `migrations/learning/202612251600_codex_learning_versoes_dos_fatos.sql`
@@ -258,7 +263,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 130 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-130.
+- Total: 131 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-131.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 
