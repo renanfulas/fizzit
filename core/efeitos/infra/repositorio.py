@@ -334,6 +334,15 @@ def liberar_efeitos(tx: Connection) -> None:
             raise RestauracaoEmCurso("a trava é de uma restauração: use concluir_restauracao")
 
 
+def serializar_restauracao(tx: Connection) -> None:
+    """Espera quem estiver iniciando ou concluindo a restauração da conta, ou devolvendo à fila uma
+    operação escalada, até o fim da transação."""
+    tx.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+        {"k": f"fizzit:efeitos:restauracao:{conta_da_transacao(tx)}"},
+    )
+
+
 def efeitos_travados(tx: Connection) -> bool:
     return bool(tx.execute(text("SELECT EXISTS (SELECT 1 FROM core.efeitos_trava)")).scalar_one())
 

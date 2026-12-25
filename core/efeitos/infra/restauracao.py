@@ -16,8 +16,9 @@ da transação. O `bootstrap/` chama estas funções na ordem do runbook (`deplo
 4. `concluir_restauracao(tx, recibo)` solta a trava, se e só se não resta item a reconciliar e há
    recibo do diário desta conta e desta restauração.
 
-O item que a restauração põe em dúvida fica com `da_restauracao` ligado para sempre, e o `CHECK` da
-tabela não o deixa voltar a `pendente` nem a `em_voo`.
+O item que a restauração põe em dúvida fica com `da_restauracao` ligado, e o `CHECK` da tabela não o
+deixa voltar a `pendente` nem a `em_voo`. Só a decisão de uma pessoa sobre o item escalado o desliga
+(`reenviar_escalada`, ADR-131).
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from uuid import UUID
 from sqlalchemy import Connection, text
 
 from core.base.api import conta_da_transacao, novo_id
+from core.efeitos.dominio.escaladas import MOTIVOS_SEM_SAIDA
 from core.efeitos.dominio.modelos import LimitesDoDespacho
 from core.efeitos.dominio.restauracao import (
     MOTIVO_DA_RESTAURACAO,
@@ -41,6 +43,7 @@ from core.efeitos.dominio.restauracao import (
     SituacaoDaRestauracao,
     TravaDeOutroMotivo,
 )
+from core.efeitos.infra.repositorio import serializar_restauracao
 from core.observabilidade.api import iniciar_span
 
 _TABELA = "core.efeitos_operacao"
@@ -105,10 +108,14 @@ def iniciar_restauracao(tx: Connection, *, agora: datetime, limites: LimitesDoDe
     Trava os envios da conta com o motivo reservado e põe em `desconhecida`, com o motivo
     `restauracao`, todo item em `pendente`, `em_voo` ou `desconhecida`: o banco restaurado não sabe
     o que os provedores viram depois do ponto, e reenviar às cegas repetiria o efeito (critério 4).
-    `aceita`, `falhou`, `bloqueada` e `escalada` ficam como estão. Os prazos recomeçam em `agora`:
-    os do banco restaurado são do passado e escalariam o item antes da primeira leitura. A
-    carência da primeira leitura é a maior entre `carencia` e `em_voo`: uma chamada do processo
-    antigo ainda pode chegar ao provedor, e `NAO_EFETIVADO` lido antes dela não vale.
+    `aceita`, `falhou` e `bloqueada` ficam como estão. A `escalada` continua à espera de uma pessoa,
+    mas sem a garantia de que nada saiu: ela pode ter sido reenviada depois do ponto (ADR-131). A
+    data dela também muda, e uma decisão tomada antes do restore não vale mais.
+
+    Os prazos recomeçam em `agora`: os do banco restaurado são do passado e escalariam o item antes
+    da primeira leitura. A carência da primeira leitura é a maior entre `carencia` e `em_voo`: uma
+    chamada do processo antigo ainda pode chegar ao provedor, e `NAO_EFETIVADO` lido antes dela não
+    vale.
 
     Repetir com a restauração já iniciada faz tudo de novo, com id novo: o banco pode ter sido
     restaurado outra vez, para um ponto em que a trava já existia. O que estava `pendente` ali pode
@@ -128,10 +135,7 @@ def iniciar_restauracao(tx: Connection, *, agora: datetime, limites: LimitesDoDe
         {"fizzit.modulo": "efeitos", "fizzit.etapa": "restore", "fizzit.tenant": conta},
     ) as span:
         # Duas pessoas iniciando ao mesmo tempo: a segunda espera e vê a trava já posta.
-        tx.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
-            {"k": f"fizzit:efeitos:restauracao:{conta}"},
-        )
+        serializar_restauracao(tx)
         atual = _motivo_da_trava(tx)
         if atual not in (None, MOTIVO_DA_RESTAURACAO):
             raise TravaDeOutroMotivo(conta, atual)
@@ -165,6 +169,14 @@ def iniciar_restauracao(tx: Connection, *, agora: datetime, limites: LimitesDoDe
                 "carencia": agora + carencia,
             },
         ).rowcount
+        tx.execute(
+            text(
+                f"UPDATE {_TABELA} SET atualizada_em = now(), motivo = "
+                "CASE WHEN motivo = ANY(:sem_saida) THEN :m ELSE motivo END "
+                "WHERE estado = 'escalada'"
+            ),
+            {"m": MOTIVO_DA_RESTAURACAO, "sem_saida": sorted(MOTIVOS_SEM_SAIDA)},
+        )
         span.definir_atributo("fizzit.itens", marcadas)
         return int(marcadas)
 
@@ -193,10 +205,7 @@ def concluir_restauracao(tx: Connection, reaplicadas: ExclusoesReaplicadas) -> R
         "efeitos.restauracao_concluir",
         {"fizzit.modulo": "efeitos", "fizzit.etapa": "restore", "fizzit.tenant": conta},
     ):
-        tx.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
-            {"k": f"fizzit:efeitos:restauracao:{conta}"},
-        )
+        serializar_restauracao(tx)
         restauracao = restauracao_em_curso(tx)
         if not isinstance(reaplicadas, ExclusoesReaplicadas) or reaplicadas.conta != conta:
             raise ExclusoesNaoReaplicadas("falta o recibo da reaplicação do diário desta conta")
