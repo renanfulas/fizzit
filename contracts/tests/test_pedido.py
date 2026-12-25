@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -29,6 +30,7 @@ from contracts.pedido import (
     EstadoDoPedido,
     MotivoDaNegativa,
     PedidoDeRevisao,
+    PedidoRef,
     PrecoDecomposto,
     RevisaoCriada,
     RevisaoDoPedido,
@@ -194,6 +196,61 @@ def test_casos_reprovam_quem_revela_pedido_de_outra_loja() -> None:
             self.consulta = Consulta()
 
     _reprova("loja, conta e cliente isolados", SemLoja())
+
+
+class _AceitaCobrancaAlheia(_Embrulho):
+    """Registra também a cobrança que ``aceita`` deixa passar.
+
+    ``aceita`` recebe para quem ela foi emitida (``None`` se ninguém emitiu) e o comando.
+    """
+
+    def __init__(
+        self, aceita: Callable[[tuple[PedidoRef, int] | None, ComandoDoPedido], bool]
+    ) -> None:
+        super().__init__()
+        self._aceita = aceita
+        self._emitidas: dict[str, tuple[PedidoRef, int]] = {}
+
+    def emitir_cobranca(self, cobranca: str, pedido: PedidoRef, revisao: int) -> None:
+        self._emitidas[cobranca] = (pedido, revisao)
+        self._falso.emitir_cobranca(cobranca, pedido, revisao)
+
+    def executar(self, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
+        if comando.pagamento is not None:
+            cobranca = comando.pagamento.cobranca
+            if self._aceita(self._emitidas.get(cobranca), comando):
+                self._falso.emitir_cobranca(cobranca, comando.pedido, comando.revisao)
+        return super().executar(comando)
+
+
+@pytest.mark.parametrize(
+    ("aceita", "reprovados"),
+    [
+        pytest.param(
+            lambda emitida, comando: emitida is not None and emitida[0] != comando.pedido,
+            {"uma cobrança não quita dois pedidos", "cobrança de outro pedido não quita"},
+            id="outro pedido",
+        ),
+        pytest.param(
+            lambda emitida, comando: emitida is not None and emitida[0] == comando.pedido,
+            {"cobrança de outra revisão não quita"},
+            id="outra revisão",
+        ),
+        pytest.param(
+            lambda emitida, comando: emitida is None,
+            {"cobrança que ninguém emitiu não quita"},
+            id="ninguém emitiu",
+        ),
+    ],
+)
+def test_casos_reprovam_cobranca_emitida_para_outro(aceita: Any, reprovados: set[str]) -> None:
+    falharam = set()
+    for caso in CASOS:
+        try:
+            caso.verificar(caso.executar(_AceitaCobrancaAlheia(aceita)))
+        except AssertionError:
+            falharam.add(caso.nome)
+    assert falharam == reprovados
 
 
 def test_fake_exige_os_prazos() -> None:
