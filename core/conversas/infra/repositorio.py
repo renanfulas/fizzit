@@ -183,6 +183,23 @@ def inserir_envelope_do_turno(
     )
 
 
+def ha_turno_posterior(tx: Connection, conta: str, turno_id: uuid.UUID) -> bool:
+    """Se a conversa já tem, depois desse, outro turno que vale."""
+    return bool(
+        tx.execute(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM core.conversas_turno u "
+                "JOIN core.conversas_turno d ON d.tenant_id = u.tenant_id "
+                "AND d.conversa_id = u.conversa_id AND d.geracao > u.geracao "
+                "JOIN core.conversas_turno_envelope e ON e.tenant_id = d.tenant_id "
+                "AND e.turno_id = d.id AND e.refeitas IS NULL "
+                "WHERE u.tenant_id = :t AND u.id = :u)"
+            ),
+            {"t": conta, "u": turno_id},
+        ).scalar_one()
+    )
+
+
 def soltar_envelopes(tx: Connection, conta: str, turno_id: uuid.UUID) -> dict[uuid.UUID, int]:
     """O turno deixa de valer para as mensagens dele; devolve quantas vezes cada uma já foi refeita,
     contando esta. Vazio se o turno não é da conta ou já tinha sido solto."""

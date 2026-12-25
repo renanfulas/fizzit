@@ -88,7 +88,8 @@ for envio in escalados.listar(engine, conta, pessoa=gerente):
 
 `pode_ter_saido` pede que alguém olhe a conversa antes: o Chatwoot não deduplica. O reenvio sai na volta
 seguinte do worker, se ainda couber: com uma pessoa no controle, mensagem nova do cliente ou janela
-fechada, ele não sai. `EscaladaMudou` pede para listar de novo.
+fechada, ele não sai. Se a conversa já teve outra resposta depois dela, a reenviada cai com o alerta
+`efeitos/recusado`. `EscaladaMudou` pede para listar de novo.
 
 ### Rodar (só desenvolvimento)
 

@@ -280,13 +280,17 @@ class Turnos:
 
     def refazer(self, tx: Connection, origem: str) -> bool:
         """`core.efeitos.api.RefazResposta`; ver o docstring do módulo. `False` se `origem` não é de
-        um turno da conta que ainda vale."""
+        um turno da conta que ainda vale, ou se a conversa já teve outro turno depois dele."""
         conta = conta_da_transacao(tx)
         turno_id = turno_da_origem(origem)
         if turno_id is None:
             return False
         conversa = repositorio.travar_do_turno(tx, conta, turno_id)
         if conversa is None:
+            return False
+        # Só a resposta que uma pessoa reenviou cai com um turno depois dela: a conversa já andou, e
+        # devolver as mensagens antigas geraria mais uma resposta (ADR-131).
+        if repositorio.ha_turno_posterior(tx, conta, turno_id):
             return False
         soltos = repositorio.soltar_envelopes(tx, conta, turno_id)
         if not soltos:

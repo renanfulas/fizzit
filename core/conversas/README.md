@@ -70,6 +70,8 @@ mensagem que o turno viu.
 - **`refazer(tx, origem)`** é a porta `core.efeitos.api.RefazResposta`; o `bootstrap/` passa o
   `Turnos` ao `Despachante(refaz=...)`. Na transação que encerra a resposta velha sem envio, as
   mensagens dela voltam à fila e a conversa pede releitura. Uma queda não separa as duas coisas.
+  Se a conversa já teve outro turno depois dele, nada volta à fila: só acontece com a resposta que o
+  gerente reenviou (ADR-131), e ela termina com alerta.
 - **O turno seguinte** só começa depois da releitura e de `pausa_ao_refazer` vezes o número de
   refeitas. Ele vê tudo o que o cliente escreveu, e nada do que um humano já respondeu. A resposta
   dele tem turno, origem e chave próprios.

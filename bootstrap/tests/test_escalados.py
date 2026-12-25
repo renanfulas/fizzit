@@ -136,6 +136,25 @@ def test_quem_nao_e_gerente_nao_ve_nem_decide_e_a_recusa_fica_registrada(
     assert [(linha[0], linha[3]) for linha in registradas] == [(p, False) for p in recusados]
 
 
+def test_cracha_revogado_nao_decide_o_que_tinha_visto(cenario: Fabrica) -> None:
+    c = cenario()
+    equipe = Equipe(c)
+    gerente = uuid.uuid4()
+    with transacao(c.engine, CONTA_A) as tx:
+        cracha = autorizacao.conceder_cracha(
+            tx, equipe.titular, gerente, Papel.GERENTE, Escopo.conta()
+        )
+    _escalar(c)
+    (envio,) = _listar(c, gerente)
+    with transacao(c.engine, CONTA_A) as tx:
+        assert autorizacao.revogar_cracha(tx, equipe.titular, cracha)
+    for decidir in DECISOES:
+        with pytest.raises(PermissionError):
+            decidir(c.engine, CONTA_A, envio, pessoa=gerente)
+    assert c.operacoes(CONTA_A) == ["escalada"]
+    assert [linha[3] for linha in _auditoria(c)] == [False, False]
+
+
 def test_gerente_de_outra_conta_nao_alcanca_o_envio_desta(cenario: Fabrica) -> None:
     c = cenario()
     gerente = Equipe(c).com_cracha(Papel.GERENTE)
@@ -208,6 +227,26 @@ def test_reenviada_com_uma_pessoa_na_conversa_nao_sai(cenario: Fabrica) -> None:
     c.volta(CONTA_A)
     assert c.a.enviadas == []
     assert c.operacoes(CONTA_A) == ["bloqueada"]
+
+
+def test_reenviada_com_a_conversa_ja_respondida_nao_gera_outra_resposta(cenario: Fabrica) -> None:
+    c = cenario()
+    gerente = Equipe(c).com_cracha(Papel.GERENTE)
+    _escalar(c)
+    (envio,) = _listar(c, gerente)
+    c.a.cliente_escreve(texto="Ainda estou esperando")
+    c.relogio.avancar(timedelta(minutes=2))
+    c.volta(CONTA_A)
+    c.volta(CONTA_A)
+    assert len(c.a.enviadas) == 1 and c.operacoes(CONTA_A) == ["escalada", "aceita"]
+
+    escalados.reenviar(c.engine, CONTA_A, envio, pessoa=gerente)
+    for _ in range(4):
+        c.relogio.avancar(timedelta(minutes=1))
+        c.volta(CONTA_A)
+    assert len(c.a.enviadas) == 1
+    assert c.operacoes(CONTA_A) == ["falhou", "aceita"]
+    assert ("efeitos", "recusado") in c.motivos()  # a equipe sabe que a reenviada não saiu
 
 
 def test_reenviada_depois_de_o_cliente_escrever_da_lugar_a_uma_resposta_nova(
