@@ -41,7 +41,8 @@ o turno para com alerta até haver outra publicação. Autorizar quem registra, 
   4.6 em diante, sem data, porque o próprio id é a versão (`claude-sonnet-5-6`, `claude-haiku-5-5`;
   ADR-126) e com `provedor` `anthropic`. Apelido (`latest` em qualquer posição, `claude-haiku-4-5`) é
   recusado; outro id sem data também, mesmo que o provedor diga que ele é fixo (ADR-27).
-- **Provedor:** o turno só vai ao modelo se o provedor ligado tem o nome publicado.
+- **Provedor:** o turno só vai ao modelo se o provedor ligado tem o nome, a região e a retenção
+  publicados. Trocar um deles exige publicar de novo; até lá, o copiloto da loja para com alerta.
 - **Prompt e política:** o identificador sai do resumo do texto; o do prompt inclui as tools. Texto novo é identificador novo, e
   ninguém o digita. Só tem letras, porque a medição recusa versão com dez dígitos seguidos.
 - **Pack:** nome, versão e resumo do manifesto. Quem monta o turno chama `conferir_pack` antes do
