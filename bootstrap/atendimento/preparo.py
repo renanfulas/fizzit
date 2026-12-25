@@ -14,8 +14,9 @@ from core.base.api import aplicar_migracoes
 
 MIGRATIONS = Path(__file__).resolve().parent.parent.parent / "migrations" / "core"
 
-# Trilhas da entrada: a aplicação só insere e lê (#46, B5).
-_SO_ACRESCIMO = ("core.entrada_evento", "core.entrada_quarentena_descarte")
+# Trilhas da entrada: a aplicação insere e lê, sem reescrever (#46, B5). Apaga só o que passou da
+# retenção: um gatilho recusa a linha com menos de 90 dias (ADR-127).
+_SEM_REESCRITA = ("core.entrada_evento", "core.entrada_quarentena_descarte")
 _IDENTIFICADOR = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 
 
@@ -48,5 +49,6 @@ def preparar_core(conexao: Connection, *, papel_app: str) -> None:
         )
     )
     aplicar_migracoes(conexao, MIGRATIONS)
-    for tabela in _SO_ACRESCIMO:
-        conexao.execute(text(f'REVOKE UPDATE, DELETE ON {tabela} FROM "{papel_app}"'))
+    for tabela in _SEM_REESCRITA:
+        conexao.execute(text(f'REVOKE UPDATE ON {tabela} FROM "{papel_app}"'))
+        conexao.execute(text(f'GRANT DELETE ON {tabela} TO "{papel_app}"'))

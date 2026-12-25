@@ -43,6 +43,9 @@ class _Pendurado:
 
     def vigiar(self, conta: str) -> None: ...
 
+    def reter(self, conta: str) -> bool:
+        return False
+
 
 def test_leitura_pendurada_nao_segura_a_entrega_dos_alertas(
     monkeypatch: pytest.MonkeyPatch,
@@ -191,3 +194,17 @@ def test_conexao_do_processo_tem_limite_de_tempo_mesmo_depois_de_volta_ao_pool(
                 assert con.execute(text("SHOW statement_timeout")).scalar_one() == "30s"
     finally:
         motor.dispose()
+
+
+@pytest.mark.parametrize("cheio", [True, False], ids=["cheio", "parcial"])
+def test_limpeza_com_lote_cheio_continua_sem_esperar_uma_hora(cheio: bool) -> None:
+    montagem = MagicMock()
+    montagem.atendimento.reter.return_value = cheio
+    parar = MagicMock()
+    parar.is_set.side_effect = [False, True]
+
+    ligada = cast(servir.Montagem, montagem)
+
+    servir._repetir(parar, 1.0, lambda: servir.passo_da_retencao(ligada, "c"))
+
+    assert parar.wait.called is not cheio
