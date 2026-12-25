@@ -28,6 +28,7 @@ uso. Se quem chama desfaz a transação, tudo some junto, inclusive o número de
   com o mesmo pedido devolve a operação existente (`nova=False`, estado atual), sem gravar outra
   operação nem outro uso, inclusive em transações concorrentes. Pedido diferente (a carga é
   comparada decifrada; `True` e `1` são precondições diferentes) levanta `ConflitoDeOrigem`.
+  Depois que a carga saiu pelo prazo (ver "Retenção da carga"), comparam-se os outros campos.
 - Sequência por `(conta, destinatario)`: a linha de `core.efeitos_sequencia` fica travada até o fim
   da transação do registro, então números do mesmo destinatário saem em ordem de confirmação, sem
   buraco nem repetição.
@@ -198,6 +199,19 @@ id_de=)` sem transação, `confirmar_alertas(tx, entrega, modulo=, agora=, esper
 alertas do `modulo`; ids que não são `UUID` levantam `ValueError`) e
 `listar_alertas_pendentes(tx, modulo=None)`. O `Turnos` de `core/conversas` (camada 1) e a entrada
 (camada 5) podem importá-la; cada um filtra pelo seu `modulo`.
+
+## Retenção da carga (ADR-130, issue #230)
+
+A carga é o texto que foi ao cliente. `apagar_cargas_vencidas(tx, agora=, prazo=, lote=)` apaga a das
+operações da conta terminadas há mais de `prazo`, contado de `atualizada_em` e conferido também no
+relógio do banco; `ha_carga_vencida(tx, antes=)` mostra o atraso. O `bootstrap/` roda as duas com o
+prazo da mensagem do cliente (90 dias por padrão), de hora em hora.
+
+- **A linha fica**, com origem, chave, estado, uso e `id_externo`: sem ela, o mesmo pedido viraria
+  outro envio (critério 4).
+- **Só perde a carga** a operação `aceita`, `falhou` ou `bloqueada` sem entrega acompanhada. O
+  `CHECK` `efeitos_operacao_sem_carga_ck` recusa o resto, então operação sem carga nunca volta à fila.
+- **A `escalada` conserva a carga**, sem prazo, até existir o comando de reenviar ou descartar (#137).
 
 ## Trava da conta (ADR-53)
 
@@ -375,17 +389,16 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
   métrica o estoque de alertas pendentes por idade (`listar_alertas_pendentes`, com
   `tentativas_de_entrega`) e alertar, por outro canal, quando o mais antigo passar de um limite:
   é o sinal de coletor fora do ar.
-- **Retenção (ADR-49, ADR-129):** os alertas entregues e a carga cifrada das operações terminadas
-  (`efeitos_operacao.carga_cifrada`, o texto da resposta) ainda não têm prazo. A limpeza em lotes por
-  conta fica na #230, antes do primeiro cliente real.
+- **Retenção (ADR-49, ADR-130):** os alertas entregues, que não têm dado pessoal, e a carga da
+  operação `escalada` ainda não têm prazo (#230).
 - **Ponto de salvamento no conferente (M2):** o conferente roda dentro de
   `core.base.api.ponto_de_salvamento(tx)`, que desfaz só o bloco e nunca confirma nem desfaz a
   transação de quem chama; o `SAVEPOINT` fica em `core/base`. **Pendência do integrador:**
   registrar a precisão da ADR-82 sobre `SAVEPOINT` (a numeração de ADRs está em disputa com o
   PR #52, então `docs/decisoes.md` não foi editado).
-- **Chave sem outra carga para conferir (A3):** com uma única operação na conta e cifrado que não
-  abre, não dá para separar chave errada de linha corrompida: a volta para com
-  `chave_indisponivel` até um operador agir.
+- **Chave sem outra carga para conferir (A3):** com uma única carga na conta (as outras já
+  apagadas pelo prazo não contam) e cifrado que não abre, não dá para separar chave errada de linha
+  corrompida: a volta para com `chave_indisponivel` até um operador agir.
 - **Prazo em voo depende do provedor (A2):** o despachante não chama a rede depois do prazo, mas
   só o tempo-limite de rede do próprio provedor impede que uma chamada já iniciada termine depois
   dele. Vale também para a chamada abandonada pelo tempo-limite do despachante (abaixo).

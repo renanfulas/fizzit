@@ -129,6 +129,8 @@ def _mesmo_pedido(
     ).all()
     if tuple(Uso(medida=u.medida, quantidade=int(u.quantidade)) for u in usos) != pedido.uso:
         return False
+    if linha.carga_cifrada is None:
+        return True  # apagada pelo prazo (ADR-130): o resto confere, e o efeito não se repete
     gravada = decifrar(chave, bytes(linha.carga_cifrada), associado=associado_da_carga(linha.id))
     return gravada == pedido.carga
 

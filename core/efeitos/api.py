@@ -19,6 +19,8 @@ Registro, na transação de quem muda o estado:
 - `marca_do_banco(tx)`, `alinhar_marca(tx, marca)`, `SEM_REGISTRO_DA_MARCA`,
   `REGISTRO_DA_MARCA_ILEGIVEL` e
   `Despachante.admitir(tx, marca_externa=...)`: banco que voltou no tempo não envia (#137, B2).
+- `apagar_cargas_vencidas(tx, agora=, prazo=, lote=)` e `ha_carga_vencida(tx, antes=)`: o texto
+  enviado sai depois do prazo, e a operação fica (ADR-130).
 - `travar_efeitos(tx, motivo)`, `liberar_efeitos(tx)`, `efeitos_travados(tx)`. O motivo
   `restauracao` é reservado: a trava dele só nasce em `iniciar_restauracao` e só sai em
   `concluir_restauracao` (`liberar_efeitos` levanta `RestauracaoEmCurso`, e `travar_efeitos` com
@@ -159,6 +161,7 @@ from core.efeitos.infra.restauracao import (
     restauracao_em_curso,
     situacao_da_restauracao,
 )
+from core.efeitos.infra.retencao import apagar_cargas_vencidas, ha_carga_vencida
 
 __all__ = [
     "Alerta",
@@ -216,6 +219,7 @@ __all__ = [
     "TravaDeOutroMotivo",
     "Uso",
     "agregados_em_aberto",
+    "apagar_cargas_vencidas",
     "concluir_restauracao",
     "confirmar_alertas",
     "alinhar_marca",
@@ -223,6 +227,7 @@ __all__ = [
     "marca_do_banco",
     "entregar_alertas",
     "geracao_do_diario",
+    "ha_carga_vencida",
     "iniciar_restauracao",
     "liberar_efeitos",
     "listar_alertas_pendentes",

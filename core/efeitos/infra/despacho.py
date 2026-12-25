@@ -588,7 +588,10 @@ class Despachante:
     def _chave_confere(self, tx: Connection, chave: ChaveDaConta, exceto: UUID) -> bool:
         """A chave abre a carga de outra operação da conta? Sem outra, não dá para confirmar."""
         outra = tx.execute(
-            text(f"SELECT id, carga_cifrada FROM {TABELA} WHERE id <> :i ORDER BY id DESC LIMIT 1"),
+            text(
+                f"SELECT id, carga_cifrada FROM {TABELA} "
+                "WHERE id <> :i AND carga_cifrada IS NOT NULL ORDER BY id DESC LIMIT 1"
+            ),
             {"i": exceto},
         ).first()
         if outra is None:

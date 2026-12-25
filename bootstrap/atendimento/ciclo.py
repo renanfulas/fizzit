@@ -275,11 +275,11 @@ class Atendimento:
     # -- retenção -----------------------------------------------------------------------------
 
     def reter(self, conta: str) -> Limpeza:
-        """Apaga um lote de cada tabela com prazo (ADR-129). Uma que falha não para nem atrasa as
-        outras; o atraso dela vira alerta em `vigiar`."""
+        """Apaga um lote de cada tabela com prazo (ADR-129, ADR-130). Uma que falha não para nem
+        atrasa as outras; o atraso dela vira alerta em `vigiar`."""
         cheia = False
         falhas = []
-        for etapa in (*self._retencao.etapas, self._apagar_decisoes):
+        for etapa in (*self._retencao.etapas, self._apagar_decisoes, self._apagar_respostas):
             try:
                 with transacao(self._engine, conta) as tx:
                     encheu = etapa(tx)
@@ -293,10 +293,20 @@ class Atendimento:
         lote = self._limites.retencao.lote
         return kernel.apagar_decisoes_vencidas(tx, agora=self._relogio(), lote=lote) >= lote
 
+    def _apagar_respostas(self, tx: Connection) -> bool:
+        # A resposta fica o mesmo tempo que a mensagem do cliente (ADR-130).
+        prazo, lote = self._limites.retencao.envelope, self._limites.retencao.lote
+        agora = self._relogio()
+        return efeitos.apagar_cargas_vencidas(tx, agora=agora, prazo=prazo, lote=lote) >= lote
+
     def _vigiar_retencao(self, tx: Connection) -> None:
         agora = self._relogio()
         antes = agora - self._limites.retencao.tolerancia
-        if self._retencao.atrasada(tx) or kernel.ha_decisao_vencida(tx, antes=antes):
+        if (
+            self._retencao.atrasada(tx)
+            or kernel.ha_decisao_vencida(tx, antes=antes)
+            or efeitos.ha_carga_vencida(tx, antes=antes - self._limites.retencao.envelope)
+        ):
             efeitos.registrar_alerta(
                 tx,
                 modulo=MODULO,
