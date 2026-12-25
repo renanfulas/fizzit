@@ -283,8 +283,9 @@ recebe `GeracaoEncerrada` (a exclusão não foi registrada, então não é dada 
 publica relê a geração ou alerta). A geração é o id da restauração. `concluir_restauracao` a grava em
 `core.efeitos_marca`, e `geracao_do_diario(tx)` a devolve a quem chama `registrar_exclusao`.
 O diário nunca volta a uma geração superada: `fechar` leva a vigente lida **antes** da restauração em
-curso (`anterior`) e levanta `GeracaoEncerrada` se ela já é outra. É o caso de duas pessoas na mesma
-conta, ou de um fechamento atrasado na rede; quem recebe o erro repete a reaplicação.
+curso (`anterior`) e levanta `GeracaoEncerrada` se ela já é outra, ou se a geração pedida já valeu e
+foi superada. É o caso de duas pessoas na mesma conta, de um fechamento atrasado na rede e do restore
+para dentro de uma restauração antiga sem repetir o início; quem recebe o erro repete o ritual.
 
 **Fora desta tarefa por depender da instância (ADR-101)**: medição de RPO e RTO, ensaio de PITR e
 adaptador real do diário.

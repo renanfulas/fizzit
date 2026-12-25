@@ -122,6 +122,7 @@ class DiarioEmMemoria:
         self._trava = threading.Lock()
         self._por_conta: dict[str, list[EntradaSelada]] = {}
         self._geracao: dict[str, UUID] = {}
+        self._superadas: set[tuple[str, UUID]] = set()
         self.indisponivel = False
         self.acrescentos = 0
 
@@ -157,11 +158,14 @@ class DiarioEmMemoria:
     def fechar(self, conta: str, *, ate: int, anterior: UUID | None, geracao: UUID) -> int:
         self._conferir()
         with self._trava:
-            if self._geracao.get(conta) not in (anterior, geracao):
+            vigente = self._geracao.get(conta)
+            if vigente not in (anterior, geracao) or (conta, geracao) in self._superadas:
                 raise GeracaoEncerrada("geração superada")
             entradas = self._por_conta.get(conta, [])
             ultima = entradas[-1].posicao if entradas else 0
-            if ultima == ate:
+            if ultima == ate and vigente != geracao:
+                if vigente is not None:
+                    self._superadas.add((conta, vigente))
                 self._geracao[conta] = geracao
             return ultima
 

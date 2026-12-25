@@ -99,9 +99,10 @@ class DiarioDeExclusoes(Protocol):
     def fechar(self, conta: str, *, ate: int, anterior: UUID | None, geracao: UUID) -> int:
         """Torna `geracao` a vigente **só se** a vigente ainda é `anterior` e a última entrada está
         na posição `ate` (0 com o diário vazio), e devolve a posição da última entrada. Se a posição
-        é outra, nada muda. Repetir com a geração já vigente não muda nada. Vigente que não é
-        `anterior` nem `geracao` levanta `GeracaoEncerrada`: um fechamento atrasado nunca devolve o
-        diário a uma geração superada."""
+        é outra, nada muda. Repetir com a geração já vigente não muda nada. Levanta
+        `GeracaoEncerrada` se a vigente não é `anterior` nem `geracao`, ou se `geracao` já foi
+        vigente e foi superada: o diário nunca volta a uma geração. O adaptador guarda por isso
+        todas as que já valeram (por exemplo, cada fechamento como mais um registro)."""
         ...
 
 
@@ -270,7 +271,9 @@ def reaplicar_exclusoes(
             try:
                 fim = diario.fechar(conta, ate=posicao, anterior=anterior, geracao=em_curso)
             except GeracaoEncerrada:
-                raise GeracaoEncerrada("outra restauração já fechou o diário: repita") from None
+                raise GeracaoEncerrada(
+                    "o diário já passou desta restauração: confira o ritual e repita"
+                ) from None
             except Exception:  # noqa: BLE001 - qualquer falha do armazenamento
                 raise DiarioIndisponivel("o diário não respondeu ao fechamento") from None
             if fim < posicao:

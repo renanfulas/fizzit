@@ -46,9 +46,10 @@ item da outbox ainda não terminado em resultado desconhecido (nunca reenviado s
 `NAO_EFETIVADO` escala para uma pessoa; conta com trava de outro motivo levanta
 `TravaDeOutroMotivo` e uma pessoa a solta antes); `situacao_da_restauracao(tx)`; e
 `concluir_restauracao(tx, recibo)`, que só solta a trava com nada a reconciliar e com o recibo de
-`reaplicar_exclusoes(diario, chave, aplicar, restauracao=)` (fora de transação) para o id que
-`restauracao_em_curso(tx)` devolve. O diário de exclusões fica fora do banco restaurável (porta
-`DiarioDeExclusoes`, só de acréscimo): `registrar_exclusao`, `pseudonimizar`, `EntradaDeExclusao`.
+`reaplicar_exclusoes(diario, chave, aplicar, restauracao=)` (fora de transação) para esta
+restauração; `restauracao` é a função que lê `restauracao_em_curso(tx)` do banco. O diário de
+exclusões fica fora do banco restaurável (porta `DiarioDeExclusoes`, só de acréscimo):
+`registrar_exclusao`, `pseudonimizar`, `EntradaDeExclusao`.
 Quem publica apresenta `geracao_do_diario(tx)`; o banco que ficou para trás recebe
 `GeracaoEncerrada`. `AplicadorDeExclusoes` é a porta que cada módulo dono do dado implementa para
 reaplicar a exclusão.

@@ -411,8 +411,16 @@ def test_fechamento_atrasado_nao_devolve_o_diario_a_uma_geracao_superada(
     # O mesmo pela rede: o fechamento da restauração anterior chega depois do da seguinte.
     with pytest.raises(api.GeracaoEncerrada):
         diario.fechar(A, ate=0, anterior=None, geracao=RESTAURACAO)
+    # E com o banco de volta a uma restauração superada, sem repetir o início: `anterior` confere.
+    seguinte = uuid4()
+    api.reaplicar_exclusoes(diario, chaves[A], lambda entrada: None, restauracao=lambda: seguinte)
+    with pytest.raises(api.GeracaoEncerrada):
+        api.reaplicar_exclusoes(
+            diario, chaves[A], lambda entrada: None, restauracao=lambda: vigente
+        )
+    assert diario.geracao(A) == seguinte
     api.registrar_exclusao(
-        diario, chaves[A], tipo="contato", identificador=OUTRO, geracao=vigente, em=EM
+        diario, chaves[A], tipo="contato", identificador=OUTRO, geracao=seguinte, em=EM
     )
 
 

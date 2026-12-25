@@ -155,7 +155,8 @@ não reordene: a ordem é o que impede um efeito repetido.
    No fim, o diário fica fechado para o banco antigo: se um processo dele ainda publicar uma
    exclusão, recebe `GeracaoEncerrada` e ela não entra. Uma exclusão recusada assim não foi feita no
    banco restaurado: refaça-a nele. Se é a própria reaplicação que levanta `GeracaoEncerrada`, outra
-   pessoa repetiu o passo 6 e fechou o diário antes: confira quem está no ritual e rode de novo.
+   pessoa repetiu o passo 6 e fechou o diário antes, ou o passo 6 não foi repetido depois de um
+   restore: confira quem está no ritual e recomece do passo 6.
 9. **Reespelhar o inbox (ADR-75), sem enviar nada ao cliente.** Compare as conversas do core com o
    Chatwoot restaurado, por janela de tempo, e corrija a divergência a partir do core (a fonte de
    verdade). O reespelhamento idempotente ainda não existe (pendência): até lá, a conferência é

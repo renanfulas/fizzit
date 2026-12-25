@@ -84,7 +84,8 @@ class GeracaoEncerrada(Exception):
     """O diário já está noutra geração: quem publica fala por um banco que ficou para trás.
 
     A exclusão **não** foi registrada. Quem publica não a dá como concluída: relê a geração no
-    banco vigente (`geracao_do_diario`) e repete, ou alerta, se o banco dele foi substituído."""
+    banco vigente (`geracao_do_diario`) e repete, ou alerta, se o banco dele foi substituído.
+    A reaplicação também a levanta, quando a restauração dela já foi superada por outra."""
 
 
 class DiarioIndisponivel(Exception):
