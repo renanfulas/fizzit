@@ -524,8 +524,8 @@ for mantido.
 
 ## Antes de ligar a entrada no `bootstrap/` (issue #46, ADR-97)
 
-O #46 foi fechado: o que resta está no #231 (canal por webhook e pré-produção) e no #230
-(exportação e exclusão de conta).
+O #46 foi fechado: o que resta está no #231 (canal por webhook e pré-produção), no #230 (o que falta
+da retenção) e no #134 (exportação e exclusão de conta).
 
 Pela ADR-110, o Chatwoot entra por aviso e leitura, e parte desta lista deixa de bloqueá-lo. O que
 vale para cada issue está em
