@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .inferencia import motor
 from .loja import Ensaio
+from .pausa import APLICATIVOS, ler_aplicativos
 from .servidor import criar_servidor, reconhecedor
 
 CONTEXTO_LOTES = (
@@ -29,10 +30,15 @@ def main() -> None:
     parser.add_argument(
         "--camadas-gpu", type=int, default=99, help="Limite de camadas do modelo na GPU"
     )
+    parser.add_argument("--apps", type=Path, help="JSON local com id, nome e link dos aplicativos")
     args = parser.parse_args()
+    try:
+        apps = ler_aplicativos(args.apps) if args.apps else APLICATIVOS
+    except (OSError, ValueError):
+        parser.error("Confira o arquivo de --apps: lista com id, nome e link https.")
     if bool(args.llm) != bool(args.runtime):
         parser.error("Informe --llm e --runtime juntos.")
-    loja = Ensaio("equipe" if args.consulta else "gerente")
+    loja = Ensaio("equipe" if args.consulta else "gerente", apps)
     leitor = (
         reconhecedor(args.modelo, contexto=CONTEXTO_LOTES if args.lotes else None)
         if args.modelo and not args.consulta

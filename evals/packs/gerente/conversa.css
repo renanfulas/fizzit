@@ -8,7 +8,7 @@ button:hover,a:hover{background:#e6f4ec}
 button:disabled{opacity:.58;cursor:wait}
 :focus-visible{outline:3px solid #179580;outline-offset:2px}
 svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-main{max-width:690px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;height:100vh;height:100dvh;background:white;box-shadow:0 6px 40px #12392815}
+main{max-width:690px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr) auto;height:100vh;height:100dvh;background:white;box-shadow:0 6px 40px #12392815}
 header{display:flex;align-items:center;gap:12px;padding:14px 20px}
 h1{font-size:1.25rem;line-height:1.15;letter-spacing:-.04em}
 header p{font-size:.86rem;color:var(--suave)}
@@ -59,6 +59,18 @@ input:focus-visible{outline:none}
 #gravar.ativo{background:#b3382b}
 #gravar.ativo svg{display:none}
 #gravar.ativo:before{content:"";height:14px;width:14px;border-radius:3px;background:white}
+#faltam{grid-row:3;border-radius:0;background:#fbe3dd;color:#8c2f1f;font-size:.88rem}
+#historico{grid-row:4}
+footer{grid-row:5}
+.pausas{width:min(96%,425px)}
+.pausas ul{margin:0 0 10px;padding-left:20px}
+.pausas .app{display:flex;flex-wrap:wrap;gap:6px;align-items:center;border-top:1px solid #e8eee9;padding:9px 0}
+.pausas .app b{flex:1 0 100%;font-size:.95rem}
+.pausas .app a{margin:0;padding:7px 14px;background:var(--verde);color:white}
+.pausas .app a:hover{background:#055644}
+.pausas .app button{background:#edf6f1;font-size:.9rem}
+.pausas .feito a{background:transparent;color:var(--verde)}
+.pausas .aviso{color:var(--suave);font-size:.82rem;margin-top:8px}
 .nota{margin-top:8px;text-align:center;color:var(--suave);font-size:.75rem}
 @media(max-width:470px){
   header{padding:10px 14px;gap:9px}

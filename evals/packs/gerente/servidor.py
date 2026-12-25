@@ -20,6 +20,7 @@ from .fala import Item, interpretar
 from .inferencia import Gerar
 from .livre import Duvida, Indisponivel, interpretar_livre
 from .loja import Ensaio, Pedido
+from .pausa import Marcacao, interpretar_ingrediente
 from .planilha import LIMITE_CSV, Colunas, colunas_csv, ler_csv
 
 PASTA = Path(__file__).parent
@@ -30,6 +31,7 @@ ARQUIVOS = {
     "/marca.svg": (PASTA / "marca.svg", "image/svg+xml"),
     "/": (PASTA / "index.html", "text/html"),
     "/app.js": (PASTA / "app.js", "text/javascript"),
+    "/pausa.js": (PASTA / "pausa.js", "text/javascript"),
     "/voz.js": (PASTA / "voz.js", "text/javascript"),
     "/estilos.css": (PASTA / "estilos.css", "text/css"),
     "/revisao.js": (PASTA.parent / "revisao_cardapio" / "revisao.js", "text/javascript"),
@@ -131,6 +133,9 @@ def criar_servidor(
         }
 
     def ler(texto: str, itens: tuple[Item, ...]) -> tuple[Item, ...]:
+        com_ingrediente = interpretar_ingrediente(texto, itens)
+        if com_ingrediente:
+            return com_ingrediente
         if not gerar:
             return interpretar(texto, itens)
         if not modelo.acquire(blocking=False):
@@ -206,6 +211,10 @@ def criar_servidor(
                         "menu": atual.model_dump(exclude_none=True) if atual else None,
                     }
                 )
+            elif self.path == "/pausas" and loja.papel == "gerente":
+                with trava:
+                    dados = loja.pausas.estado()
+                self._json(dados)
             elif self.path == "/pedidos/estado" and pedidos and loja.papel == "gerente":
                 self._json(pedidos.estado())
             elif self.path in arquivos:
@@ -224,7 +233,7 @@ def criar_servidor(
         def do_POST(self) -> None:
             if not self._permitido() or self.path not in (
                 "/acao", "/audio", "/conversa", "/pedidos/decisao", "/planilha/revisar",
-                "/planilha/colunas",
+                "/planilha/colunas", "/pausas",
             ):
                 self._json({}, 403)
                 return
@@ -271,6 +280,21 @@ def criar_servidor(
                     self._json({"erro": str(erro)}, 409)
                 else:
                     self._json(resposta_pedido)
+            elif self.path == "/pausas":
+                if loja.papel != "gerente":
+                    self._json({}, 403)
+                    return
+                try:
+                    marcacao = Marcacao.model_validate_json(corpo)
+                    with trava:
+                        loja.pausas.marcar(marcacao)
+                        listas = loja.pausas.estado()
+                except ValidationError:
+                    self._json({"erro": "Confira a marcação."}, 400)
+                except ValueError as erro:
+                    self._json({"erro": str(erro)}, 409)
+                else:
+                    self._json(listas)
             elif self.path == "/conversa":
                 if loja.papel != "gerente":
                     self._json({}, 403)

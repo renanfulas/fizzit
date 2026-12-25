@@ -133,6 +133,22 @@ A integração exige entrada autenticada e captura de mídia por conta, autoriza
 referência assinada para a revisão, confirmação no kernel e resposta pela outbox, com
 reconciliação em caso de resultado desconhecido (ADR-55, ADR-91, ADR-96, ADR-107 e ADR-108).
 
+## Lista de pausa nos aplicativos
+
+**Acabou o morango** propõe pausar todos os itens que levam morango. Depois de
+**Confirmar**, a conversa mostra uma lista por aplicativo de venda. **Abrir** copia a
+palavra para a busca e abre o painel em outra aba. A pessoa pausa lá, volta e toca em
+**Já pausei**. A faixa no alto conta o que falta, e **Voltou o morango** cria a lista
+para reativar. Um produto com tamanhos, como a torta, ainda pede a escolha.
+
+A marcação registra só o que a pessoa disse. O ensaio não consulta nem altera os
+aplicativos. Os endereços padrão são a página inicial de cada painel. Para abrir direto
+no cardápio, passe `--apps CAMINHO.json`, guardado fora do repositório:
+
+```json
+[{"id": "ifood", "nome": "iFood", "link": "https://portal.ifood.com.br/"}]
+```
+
 ## Roteiro de avaliação
 
 1. **Conversa.** Use “A torta pequena foi pra treze e cinquenta e acabou a grande. Me

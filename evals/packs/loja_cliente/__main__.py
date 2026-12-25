@@ -7,6 +7,7 @@ from pathlib import Path
 from threading import Event
 
 from evals.packs.gerente.inferencia import motor
+from evals.packs.gerente.pausa import APLICATIVOS, ler_aplicativos
 from evals.packs.gerente.servidor import reconhecedor
 
 from .ambiente import servir
@@ -21,7 +22,12 @@ def main() -> None:
     parser.add_argument("--whisper", type=Path)
     parser.add_argument("--exemplo-gerente", type=Path, action="append", default=[])
     parser.add_argument("--exemplo-cliente", type=Path, action="append", default=[])
+    parser.add_argument("--apps", type=Path, help="JSON local com id, nome e link dos aplicativos")
     args = parser.parse_args()
+    try:
+        apps = ler_aplicativos(args.apps) if args.apps else APLICATIVOS
+    except (OSError, ValueError):
+        parser.error("Confira o arquivo de --apps: lista com id, nome e link https.")
     if bool(args.runtime) != bool(args.llm):
         parser.error("Informe --runtime e --llm juntos.")
     gerente: tuple[Path, ...] = tuple(args.exemplo_gerente)
@@ -41,7 +47,10 @@ def main() -> None:
         if args.runtime:
             gerar = pilha.enter_context(motor(args.runtime, args.llm, camadas_gpu=args.camadas_gpu))
         urls = pilha.enter_context(
-            servir(gerar=gerar, transcrever=voz, exemplos_gerente=gerente, exemplos_cliente=cliente)
+            servir(
+                gerar=gerar, transcrever=voz, exemplos_gerente=gerente, exemplos_cliente=cliente,
+                apps=apps,
+            )
         )
         print("Início do ensaio", urls.roteiro, flush=True)
         print("Gerente", urls.gerente, flush=True)
