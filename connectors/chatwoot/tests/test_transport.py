@@ -385,7 +385,7 @@ def test_conferencia_antes_do_envio_e_do_conector_e_nao_da_configuracao(
         {
             "tipo": "midia",
             "midia": {
-                "tenant_id": "empresa-aaaa",
+                "tenant_id": "conta-aaaaaaaaaaaaaaaag",
                 "id": "midia-0001",
                 "tipo_de_midia": "audio",
             },

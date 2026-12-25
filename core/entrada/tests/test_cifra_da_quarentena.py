@@ -38,7 +38,7 @@ class _Cofre:
 def test_cifra_com_a_chave_dedicada_da_quarentena_e_nao_abre_com_outra() -> None:
     cofre, mestra = _Cofre(), os.urandom(32)
     reservada = conta_da_quarentena(CELULA)
-    for conta in (reservada, "empresa-aaaa"):
+    for conta in (reservada, "conta-aaaaaaaaaaaaaaaag"):
         criar_chave_da_conta(cofre, mestra, conta)
     chave = chave_da_conta(cofre, mestra, reservada)
     cifra = CifraDaQuarentenaPorChave(chave, celula=CELULA)
@@ -51,7 +51,9 @@ def test_cifra_com_a_chave_dedicada_da_quarentena_e_nao_abre_com_outra() -> None
 
     # Chave de conta real não serve à quarentena, nem a de outra célula.
     with pytest.raises(ChaveDeOutraConta):
-        CifraDaQuarentenaPorChave(chave_da_conta(cofre, mestra, "empresa-aaaa"), celula=CELULA)
+        CifraDaQuarentenaPorChave(
+            chave_da_conta(cofre, mestra, "conta-aaaaaaaaaaaaaaaag"), celula=CELULA
+        )
     with pytest.raises(ChaveDeOutraConta):
         CifraDaQuarentenaPorChave(chave, celula="celula-0002")
     # O cifrado da quarentena não abre como outro dado da mesma chave, e vice-versa.

@@ -11,9 +11,10 @@ diferentes são diferentes, e ``TenantContext.conferir`` recusa referência de o
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import AfterValidator, Field
 
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.modelo import ModeloImutavel
@@ -28,10 +29,52 @@ IdOpaco = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0
 # quebra de linha e caracteres invisíveis. Use ``IdOpaco`` para id nosso e este para id alheio.
 IdExterno = Annotated[str, Field(min_length=1, max_length=256, pattern=r"^[!-~]{1,256}$")]
 
-# Id da conta (tenant): minúsculas, dígitos e hífen, de 1 a 64 caracteres. É o mesmo formato que o
-# core exige ao abrir a sessão (``FORMATO_CONTA`` e ``validar_conta`` em ``core/base``) e o CHECK
-# das tabelas de conta; está repetido aqui porque ``contracts/`` não importa o core.
-TenantId = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-z0-9-]{1,64}$")]
+# Id da conta (tenant), ADR-105: ``conta-``, 16 caracteres aleatórios em base32 de Crockford
+# minúsculo (sem ``i``, ``l``, ``o``, ``u``) e 1 verificador (Luhn mod 32). A única outra forma é a
+# pseudo-conta ``quarentena-<celula>`` (ADR-57). O core, o trace e o plano de controle usam estas
+# mesmas funções; o ``CHECK`` das tabelas repete o padrão, sem o verificador.
+PREFIXO_DO_ID_DE_CONTA = "conta-"
+ALFABETO_DO_ID_DE_CONTA = "0123456789abcdefghjkmnpqrstvwxyz"
+PADRAO_DO_TENANT_ID = r"^(conta-[0-9a-hjkmnp-tv-z]{17}|quarentena-[a-z0-9-]{1,53})$"
+_TENANT_ID = re.compile(PADRAO_DO_TENANT_ID[1:-1])
+
+
+def verificador_do_id_de_conta(corpo: str) -> str:
+    """Caractere verificador (Luhn mod 32) dos 16 caracteres aleatórios. Versão: v1.
+
+    Pega a troca de um caractere e a de dois vizinhos, menos a de ``0`` com ``z`` (o mesmo limite
+    do Luhn decimal com ``0`` e ``9``).
+    """
+    base = len(ALFABETO_DO_ID_DE_CONTA)
+    soma, fator = 0, 2
+    for caractere in reversed(corpo):
+        parcela = fator * ALFABETO_DO_ID_DE_CONTA.index(caractere)
+        soma += parcela // base + parcela % base
+        fator = 3 - fator
+    return ALFABETO_DO_ID_DE_CONTA[-soma % base]
+
+
+def id_de_conta_valido(valor: str) -> bool:
+    """``True`` para um ``conta-`` com verificador certo ou ``quarentena-<celula>``. v1."""
+    if not _TENANT_ID.fullmatch(valor):
+        return False
+    if not valor.startswith(PREFIXO_DO_ID_DE_CONTA):
+        return True
+    corpo = valor[len(PREFIXO_DO_ID_DE_CONTA) : -1]
+    return verificador_do_id_de_conta(corpo) == valor[-1]
+
+
+def _conferir_tenant_id(valor: str) -> str:
+    if not id_de_conta_valido(valor):
+        raise ValueError("id de conta com verificador errado")
+    return valor
+
+
+TenantId = Annotated[
+    str,
+    Field(min_length=1, max_length=64, pattern=PADRAO_DO_TENANT_ID),
+    AfterValidator(_conferir_tenant_id),
+]
 
 # Nome IANA de fuso ("America/Sao_Paulo", "UTC"). A existência do fuso é conferida por quem
 # converte o horário, porque a base de fusos não é garantida em todo sistema.
@@ -96,7 +139,7 @@ class TenantContext(ModeloImutavel):
     - ``tenant_id`` é a conta da operação; o core abre a sessão do banco com ele
       (``SET LOCAL app.tenant_id``). Não há contexto sem conta.
     - ``fuso_horario`` é o fuso padrão da conta para exibir datas; datas trafegam e ficam em UTC.
-    - ``tenant_id`` segue ``TenantId`` (``^[a-z0-9-]{1,64}$``), o formato do core.
+    - ``tenant_id`` segue ``TenantId`` (ADR-105), o formato do core.
     - Imutável e sem campos extras; ``model_copy`` e ``model_construct`` revalidam.
     """
 

@@ -23,8 +23,8 @@ from contracts.medicao import (
     SugestaoElegivel,
 )
 
-CONTA = TenantContext(tenant_id="empresa-aaaa", fuso_horario="America/Sao_Paulo")
-OUTRA_CONTA = TenantContext(tenant_id="empresa-bbbb", fuso_horario="America/Sao_Paulo")
+CONTA = TenantContext(tenant_id="conta-aaaaaaaaaaaaaaaag", fuso_horario="America/Sao_Paulo")
+OUTRA_CONTA = TenantContext(tenant_id="conta-bbbbbbbbbbbbbbbbr", fuso_horario="America/Sao_Paulo")
 
 
 class RegistroDeFatosFalso:

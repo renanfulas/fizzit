@@ -26,7 +26,7 @@ from core.entrada.tests.apoio import INICIO, Cena, ChavesSobDemanda, cena, requi
 
 pytestmark = pytest.mark.banco
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 CANAL_A = CanalRef(tenant_id=A, id="canal-0001")
 CANAL_B = CanalRef(tenant_id=B, id="canal-0001")
 TABELAS = ("entrada_evento", "entrada_quarentena", "entrada_quarentena_descarte")

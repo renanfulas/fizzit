@@ -7,8 +7,8 @@ contrato do #67: o efeito que saiu fica `aceita` sem id, com o alerta
 conhecido (id numérico do transporte com 10 dígitos ou mais) cai no mesmo caminho e perde só a
 correlação de status.
 
-Dados fictícios: `empresa-aaaa`; os números com forma de telefone são montados em tempo de
-execução e não pertencem a ninguém.
+Dados fictícios: `conta-aaaaaaaaaaaaaaaag`; os números com forma de telefone são montados em tempo
+de execução e não pertencem a ninguém.
 """
 
 from __future__ import annotations

@@ -11,7 +11,7 @@ from sqlalchemy.pool import NullPool
 
 pytestmark = pytest.mark.banco
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 
 
 def _empresa(tx: Connection, conta: str, nome: str) -> uuid.UUID:
@@ -145,7 +145,7 @@ def test_set_de_sessao_nao_mostra_linhas_na_proxima_conexao(engine_app: Engine) 
 
     with transacao(engine_app, A) as tx:
         _empresa(tx, A, "empresa visível só na conta a")
-        tx.execute(text("SET app.tenant_id = 'empresa-aaaa'"))
+        tx.execute(text("SET app.tenant_id = 'conta-aaaaaaaaaaaaaaaag'"))
     with engine_app.connect() as cru:
         assert _sqlstate(cru, SEM_CONTA[0]) in ("42501", "42704")
 
