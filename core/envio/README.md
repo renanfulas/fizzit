@@ -59,6 +59,22 @@ Fica para depois: aguardando humano (ADR-66: confirmação, horário e prazo do 
 vencido), aviso ao atendente dos transacionais enviados durante o atendimento humano, status de
 entrega, templates e canal da equipe.
 
+## Mensagem escalada (ADR-131, #137)
+
+A mensagem que o sistema desistiu de enviar sozinho espera a decisão do gerente, e não segura a
+conversa: o turno seguinte sai sem esperar por ela.
+
+| Nome | Uso |
+| --- | --- |
+| `listar_escalados(tx, pessoa)` | O que espera decisão na conta, sem texto nem dado do cliente. `PermissionError` para quem não decide. |
+| `reenviar_escalado(tx, pessoa, operacao, desde=)` | Devolve a mensagem à fila e grava na auditoria quem decidiu. Ela ainda passa pelo `ConferenteDoControle` e pela conferência do canal: com uma pessoa na conversa, não sai. |
+| `descartar_escalado(tx, pessoa, operacao, desde=)` | Encerra a mensagem sem enviar, com o mesmo registro. |
+
+As duas últimas devolvem a `Decisao` de `core/autorizacao`: na recusa, quem chama confirma a transação
+antes de responder, senão a auditoria se perde. A mensagem não diz de que loja é: com uma loja na conta,
+decide o gerente dela; com mais de uma, só o gerente da conta inteira. Só entra operação de
+`acao="enviar_mensagem"`; cobrança e estorno têm regra própria.
+
 ## Tabela (`migrations/core/202612101220_claude_envio_controle.sql`)
 
 | Tabela | Colunas | Observação |

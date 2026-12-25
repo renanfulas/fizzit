@@ -8,7 +8,9 @@ registra a resposta do bot na outbox de `core/efeitos` como operação `conversa
 está no controle na versão do pedido; `ConferenteDoControle` confere a mesma versão, com a mesma
 trava, na admissão de cada tentativa. `montar_resposta` fixa na carga a última mensagem vista, e
 `montar_envio` refaz dela o `Envio` de cada tentativa (C0.21; ADR-110). O status do Chatwoot não
-muda o controle (ADR-96, condição 4). Toda função recebe a transação da etapa e nunca a confirma
+muda o controle (ADR-96, condição 4). `listar_escalados`, `reenviar_escalado` e
+`descartar_escalado` são a decisão do gerente sobre a mensagem que escalou (ADR-131). Toda função
+recebe a transação da etapa e nunca a confirma
 (ADR-82). Detalhes em `core/envio/README.md`.
 """
 
@@ -37,6 +39,11 @@ from core.envio.servicos.controle import (
     responder,
     resposta_em_aberto,
 )
+from core.envio.servicos.escalados import (
+    descartar_escalado,
+    listar_escalados,
+    reenviar_escalado,
+)
 
 __all__ = [
     "ACAO_RESPOSTA",
@@ -53,11 +60,14 @@ __all__ = [
     "bot_no_controle",
     "carga_do_envio",
     "conversas_com_resposta_em_aberto",
+    "descartar_escalado",
     "devolver_ao_bot",
     "encerrar_atendimento",
     "estado_do_controle",
+    "listar_escalados",
     "montar_envio",
     "montar_resposta",
+    "reenviar_escalado",
     "responder",
     "resposta_em_aberto",
 ]

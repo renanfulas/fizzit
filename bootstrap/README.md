@@ -8,6 +8,7 @@ transação (ADR-82) e o único que importa core e conectores juntos.
 | `demonstracao.py` | Conta de demonstração com dados fictícios (`fizzit demo`) |
 | `observabilidade.py` | SDK do OpenTelemetry e saneamento dos spans |
 | `restauracao.py` | Passos da restauração depois de um restore do banco |
+| `escalados.py` | O gerente lista, reenvia ou descarta o envio que escalou (ADR-131) |
 | `atendimento/` | Conversa do Chatwoot ligada à entrada e à outbox, com resposta fixa (C0.9) |
 
 `fizzit demo` usa o banco de `--url` ou de `FIZZIT_DATABASE_URL` e a conta `conta-000000000000dem03` (ou
@@ -72,6 +73,23 @@ Antes de ligar um canal que já tinha conversas, resolva as antigas no Chatwoot:
 atendente fica com ele, mesmo que seja de antes da ligação. A que tem mais de 200 registros sem
 nenhum de atendente também fica com a equipe, com o alerta `entrada/leitura_falhou`.
 
+### Envio escalado (ADR-131)
+
+Quando o sistema desiste de enviar sozinho, ele alerta e a mensagem espera o gerente. Só o crachá de
+gerente decide, e a auditoria guarda quem, o quê e quando:
+
+```python
+from bootstrap import escalados
+
+for envio in escalados.listar(engine, conta, pessoa=gerente):
+    # envio.conversa: onde olhar no Chatwoot; envio.pode_ter_saido: reenviar pode repetir a mensagem
+    escalados.reenviar(engine, conta, envio, pessoa=gerente)  # ou escalados.descartar(...)
+```
+
+`pode_ter_saido` pede que alguém olhe a conversa antes: o Chatwoot não deduplica. O reenvio sai na volta
+seguinte do worker, se ainda couber: com uma pessoa no controle, mensagem nova do cliente ou janela
+fechada, ele não sai. `EscaladaMudou` pede para listar de novo.
+
 ### Rodar (só desenvolvimento)
 
 Precisa de um Postgres com os papéis e os bancos já criados (o dono do banco do core é o papel de
@@ -132,6 +150,8 @@ esperando. Quem opera precisa vigiar o processo e o banco por fora.
 
 ### O que ainda falta
 
+- **Tela, botão ou comando para o envio escalado** (ADR-131): hoje é função chamada por código, e quem
+  chama responde por autenticar a pessoa. Entra com o canal autenticado da equipe (ADR-91, ADR-92).
 - **Recusa do WhatsApp depois do prazo** (ADR-116): a releitura dura dez minutos, o Chatwoot só
   informa `falhou`, e `enviada` parada não alerta. Os dois limites são revistos no ensaio com
   WhatsApp (P0.2), **antes do primeiro cliente real**.

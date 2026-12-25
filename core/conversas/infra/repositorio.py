@@ -42,6 +42,21 @@ def id_da_conversa(tx: Connection, conta: str, canal_id: str, conversa: str) -> 
     return None if valor is None else uuid.UUID(str(valor))
 
 
+def ref_da_conversa(tx: Connection, conta: str, conversa_id: uuid.UUID) -> RowMapping | None:
+    """`canal_id` e `conversa` da conversa do core, sem trava."""
+    return (
+        tx.execute(
+            text(
+                "SELECT canal_id, conversa FROM core.conversas_conversa "
+                "WHERE tenant_id = :t AND id = :i"
+            ),
+            {"t": conta, "i": conversa_id},
+        )
+        .mappings()
+        .first()
+    )
+
+
 def ocupadas(
     tx: Connection, conta: str, agora: datetime, em_aberto: Sequence[uuid.UUID], limite: int
 ) -> Sequence[RowMapping]:

@@ -63,7 +63,7 @@ from core.entrada import api as entrada
 from core.envio import api as envio
 from core.observabilidade.api import contexto_atual, iniciar_span, retomar_contexto
 
-__all__ = ["Turnos", "listar_turnos", "rearmar"]
+__all__ = ["Turnos", "listar_turnos", "rearmar", "ref_da_conversa"]
 
 
 class _ForaDaFila(Exception):
@@ -342,6 +342,17 @@ def rearmar(tx: Connection, conversa_id: uuid.UUID) -> bool:
         return False
     repositorio.zerar_refeitas(tx, conta, conversa_id)
     return True
+
+
+def ref_da_conversa(tx: Connection, conversa_id: uuid.UUID) -> entrada.RefConversa | None:
+    """O canal e o id no provedor da conversa do core; `None` se ela não é da conta."""
+    conta = conta_da_transacao(tx)
+    linha = repositorio.ref_da_conversa(tx, conta, conversa_id)
+    if linha is None:
+        return None
+    return entrada.RefConversa(
+        canal=CanalRef(tenant_id=conta, id=str(linha["canal_id"])), conversa=str(linha["conversa"])
+    )
 
 
 def listar_turnos(tx: Connection, conversa_id: uuid.UUID) -> list[TurnoRegistrado]:

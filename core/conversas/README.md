@@ -30,7 +30,7 @@ etapa.
 
 `vigiar(tx)` (tarefa agendada, transação curta da conta) emite `AlertaDoTurno(sem_resposta, conta,
 conversa_id)` para cada conversa (até `varredura`) cujo envelope pendente mais antigo chegou
-(`recebido_em`) há mais de `sem_resposta`, e devolve quantas. `rearmar(tx, conversa_id)` é a ação
+(`recebido_em`) há mais de `sem_resposta`, e devolve quantas. `ref_da_conversa(tx, conversa_id)` diz qual é a conversa no provedor. `rearmar(tx, conversa_id)` é a ação
 do operador que zera as tentativas e as refeitas e libera a conversa parada (`False` se não é da
 conta).
 
