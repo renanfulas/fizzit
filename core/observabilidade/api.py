@@ -14,11 +14,10 @@ como `MASCARA`, data inclusive (pode ser nascimento), para sinalizar a tentativa
 exceções: UUID v4/v7 em chave de id e o sufixo de data compacta (`-AAAAMMDD`, ano 2020 ou depois)
 de id de modelo em `gen_ai.request.model`.
 
-Limite conhecido de `fizzit.tenant`: o formato de id de conta (`[a-z0-9]` em grupos separados por
-`-`, até 64) não distingue `empresa-xxxx` de um nome de pessoa escrito como id (`maria-souza`).
-O filtro só garante que não passa texto livre (espaço, maiúscula, `_`, `.`, acento); quem cria a
-conta no plano de controle não pode usar nome de pessoa no id. Limite parecido vale para
-`http.route` (modelo de rota) e `gen_ai.request.model`, que seguem formato, não lista fechada.
+`fizzit.tenant` só aceita o id de conta do contrato `TenantId` (ADR-105): `conta-` aleatório com
+verificador, que sai inteiro mesmo com oito dígitos seguidos, ou `quarentena-<celula>`. Limite
+conhecido: `http.route` (modelo de rota), `gen_ai.request.model` e o nome da célula seguem formato,
+não lista fechada.
 
 O span só é exposto pelo invólucro `SpanSeguro`, que não deixa gravar evento, exceção nem
 renomear. Mensagem de exceção não vai ao span, só o tipo.
@@ -48,6 +47,8 @@ from opentelemetry.trace import (
     TracerProvider,
 )
 
+from contracts.conta import PREFIXO_DO_ID_DE_CONTA, id_de_conta_valido
+
 MASCARA = "[mascarado]"
 NOME_DO_INSTRUMENTO = "fizzit.core"
 
@@ -63,7 +64,7 @@ class Formato(Enum):
 
     ENUM = "enum"  # valor da lista fechada da chave em `VALORES_PERMITIDOS`
     ID = "id"  # UUID canônico em minúsculas, versão 4 ou 7, variante RFC 4122
-    CONTA = "conta"  # id de conta: `[a-z0-9]+(-[a-z0-9]+)*`, até 64 caracteres
+    CONTA = "conta"  # id de conta do contrato `TenantId` (ADR-105)
     INTEIRO = "inteiro"  # int com no máximo 7 dígitos
     NUMERO = "numero"  # INTEIRO ou float finito com parte inteira de no máximo 7 dígitos
     BOOLEANO = "booleano"
@@ -163,8 +164,6 @@ VALORES_PERMITIDOS: Mapping[str, frozenset[str]] = {
 }  # fmt: skip
 
 _NOME_SPAN = re.compile(r"[a-z0-9_.]{1,64}")
-_CONTA = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-_MAX_CONTA = 64
 _TIPO_ERRO = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 _ROTA = re.compile(r"/[a-z0-9_/{}.\-]{0,63}")
 # Segmentos em minúsculas separados por `-` ou `.`; a data compacta, se houver, é o último segmento.
@@ -230,7 +229,7 @@ def _texto_no_formato(formato: Formato, chave: str, valor: str) -> bool:
     if formato is Formato.ID:
         return _uuid_aceito(valor)
     if formato is Formato.CONTA:
-        return len(valor) <= _MAX_CONTA and bool(_CONTA.fullmatch(valor))
+        return id_de_conta_valido(valor)
     if formato is Formato.METODO_HTTP:
         return valor in _METODOS_HTTP
     padrao = _PADROES.get(formato)
@@ -268,6 +267,12 @@ def _valor_seguro(formato: Formato, chave: str, valor: object) -> AtributoValor 
         return _id_de_modelo(valor)
     if formato is Formato.ID and _uuid_aceito(valor):
         return valor  # UUID v4/v7 aleatório pode ter oito dígitos seguidos: não mascarar
+    if (
+        formato is Formato.CONTA
+        and valor.startswith(PREFIXO_DO_ID_DE_CONTA)
+        and id_de_conta_valido(valor)
+    ):
+        return valor  # idem para o id de conta aleatório
     if parece_pessoal(valor):
         return MASCARA
     return valor if _texto_no_formato(formato, chave, valor) else None

@@ -143,9 +143,8 @@ flowchart TB
     domínio (canal, etapa, resultado, motivo, módulo, operação, provedor, modo, estado,
     `gen_ai.operation.name`) só passa se estiver na lista fechada da chave em
     `api.VALORES_PERMITIDOS`: valor novo entra lá, com teste. Id (`fizzit.*_id`) só como UUID
-    canônico em minúsculas, versão 4 ou 7 e variante RFC 4122. `fizzit.tenant` só no formato de id
-    de conta (`[a-z0-9]` em grupos separados por `-`, até 64); limite: não distingue `empresa-xxxx`
-    de nome de pessoa escrito como id, por isso o id de conta nunca pode ser nome de pessoa.
+    canônico em minúsculas, versão 4 ou 7 e variante RFC 4122. `fizzit.tenant` só com o id de
+    conta da ADR-105 (aleatório, com verificador) ou `quarentena-<celula>`.
     `fizzit.pack` e `fizzit.capacidade` estão fora até terem lista fechada. Números: inteiro ou
     float com parte inteira de até 7 dígitos, status HTTP de 100 a 599, booleano. Chave nova entra
     na lista com formato e teste.

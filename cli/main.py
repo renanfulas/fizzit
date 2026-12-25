@@ -9,13 +9,17 @@ import sys
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+CONTA_DE_DEMONSTRACAO = "conta-000000000000dem03"
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="fizzit", description="Opera tenants do Fizzit.")
     parser.add_argument("--version", action="store_true", help="mostra a versão instalada")
     sub = parser.add_subparsers(dest="comando")
     demo = sub.add_parser("demo", help="gera uma conta de demonstração com dados fictícios")
-    demo.add_argument("--conta", default="empresa-demo", help="id da conta (padrão: empresa-demo)")
+    demo.add_argument(
+        "--conta", default=CONTA_DE_DEMONSTRACAO, help="id da conta (padrão: a de demonstração)"
+    )
     demo.add_argument("--semente", type=int, default=1, help="semente determinística")
     demo.add_argument("--contatos", type=int, default=5, help="quantidade de contatos")
     demo.add_argument("--url", default=os.environ.get("FIZZIT_DATABASE_URL"), help="URL do banco")

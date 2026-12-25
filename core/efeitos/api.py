@@ -21,7 +21,8 @@ Registro, na transação de quem muda o estado:
   `Despachante.admitir(tx, marca_externa=...)`: banco que voltou no tempo não envia (#137, B2).
 - `travar_efeitos(tx, motivo)`, `liberar_efeitos(tx)`, `efeitos_travados(tx)`. O motivo
   `restauracao` é reservado: a trava dele só nasce em `iniciar_restauracao` e só sai em
-  `concluir_restauracao` (`liberar_efeitos` levanta `RestauracaoEmCurso`).
+  `concluir_restauracao` (`liberar_efeitos` levanta `RestauracaoEmCurso`, e `travar_efeitos` com
+  outro motivo também, enquanto a restauração está em curso).
 
 Despacho, pelo worker do `bootstrap/`: `Despachante(...)` com `admitir(tx)`, `executar(tentativa)`
 sem transação e `concluir(tx, tentativa, desfecho)`. Portas: `ProvedorDeEfeito`,

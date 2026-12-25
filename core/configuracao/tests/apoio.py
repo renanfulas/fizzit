@@ -16,7 +16,7 @@ from core.configuracao import api
 from core.configuracao.api import ConfiguracaoDoCopiloto, TipoDeVerificacao
 from core.organizacao import api as organizacao
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 TABELAS = (
     "configuracao_vigente",
     "configuracao_publicacao",

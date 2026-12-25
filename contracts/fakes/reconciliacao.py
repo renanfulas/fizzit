@@ -42,6 +42,7 @@ from contracts.fakes.canal import (
     MensagemEnviada,
     TransporteFalso,
 )
+from contracts.fakes.conta import outra_conta_ficticia
 from contracts.reconciliacao import (
     CLASSES_DA_RECONCILIACAO,
     ClasseDoEfeito,
@@ -401,7 +402,7 @@ def _casos_de_contrato(
         canal = impl.descrever().canal
         alheios = [
             CanalRef(tenant_id=canal.tenant_id, id=f"{canal.id}-outro"),
-            CanalRef(tenant_id=f"{canal.tenant_id}-outra", id=canal.id),
+            CanalRef(tenant_id=outra_conta_ficticia(canal.tenant_id), id=canal.id),
         ]
         saidas: list[Any] = []
         for alheio in alheios:

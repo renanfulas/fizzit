@@ -92,7 +92,7 @@ def test_modelo_nao_ve_preco_nem_texto_aprovado() -> None:
 
 
 def test_informacoes_por_escopo() -> None:
-    norte, outra = escopo_ficticio(), escopo_ficticio("empresa-bbbb")
+    norte, outra = escopo_ficticio(), escopo_ficticio("conta-bbbbbbbbbbbbbbbbr")
     consulta = InformacoesFalsas({norte: [HORARIO_FICTICIO]})
     assert isinstance(consulta, ConsultaDeInformacoes)
     assert consulta.listar(norte).itens == (HORARIO_FICTICIO,)

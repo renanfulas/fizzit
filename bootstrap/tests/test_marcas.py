@@ -19,7 +19,7 @@ from bootstrap.atendimento import ciclo
 from bootstrap.atendimento.marcas import MarcasEmArquivo, MarcasEmMemoria, RegistroDaMarca
 from core.efeitos import api as efeitos
 
-CONTA = "empresa-aaaa"
+CONTA = "conta-aaaaaaaaaaaaaaaag"
 AGORA = datetime(2027, 1, 5, 12, tzinfo=UTC)
 
 
@@ -31,7 +31,7 @@ def test_arquivo_guarda_entre_processos_e_nunca_diminui(tmp_path: Path) -> None:
     MarcasEmArquivo(pasta).avancar(CONTA, 3)
 
     assert MarcasEmArquivo(pasta).ler(CONTA) == 7
-    assert MarcasEmArquivo(pasta).ler("empresa-bbbb") is None
+    assert MarcasEmArquivo(pasta).ler("conta-bbbbbbbbbbbbbbbbr") is None
     with pytest.raises(ValueError):
         MarcasEmArquivo(pasta).ler("../fora")
 

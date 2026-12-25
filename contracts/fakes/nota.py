@@ -9,6 +9,7 @@ from typing import Any, Protocol
 from contracts.canal import CanalDivergente, CanalRef, ConversaNoCanal
 from contracts.examples import nota as exemplos
 from contracts.fakes.canal import CasoDeContrato
+from contracts.fakes.conta import outra_conta_ficticia
 from contracts.nota import (
     ConsultaDeNota,
     NotaExposta,
@@ -196,7 +197,10 @@ def casos_de_contrato(pedido: PedidoDeNota | None = None) -> list[CasoDeContrato
     canal = nota.conversa.canal
     alheias = [
         nota.conversa.model_copy(update={"canal": canal.model_copy(update=mudanca)})
-        for mudanca in ({"id": f"{canal.id}-x"}, {"tenant_id": f"{canal.tenant_id}-x"})
+        for mudanca in (
+            {"id": f"{canal.id}-x"},
+            {"tenant_id": outra_conta_ficticia(canal.tenant_id)},
+        )
     ]
 
     def caso(
