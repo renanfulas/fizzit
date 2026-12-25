@@ -81,8 +81,7 @@ class _Estado:
     configurada: bool = True
     esgotados: set[str] = field(default_factory=set)
     revogados: set[AtorDoComando] = field(default_factory=set)
-    cobrancas_abertas: set[PedidoRef] = field(default_factory=set)
-    cobrancas_usadas: dict[tuple[str, str], PedidoRef] = field(default_factory=dict)
+    cobrancas: dict[tuple[str, str], tuple[PedidoRef, int]] = field(default_factory=dict)
     pedidos: dict[PedidoRef, _Registro] = field(default_factory=dict)
     aplicados: dict[tuple[str, str], tuple[Any, Any]] = field(default_factory=dict)
     trava: threading.Lock = field(default_factory=threading.Lock)
@@ -195,9 +194,6 @@ class _ComandosFalsos:
                 aplicado_em=e.agora,
             )
             e.aplicados[(comando.pedido.tenant_id, comando.chave)] = (comando, recibo)
-            if comando.pagamento is not None:
-                usada = (comando.pedido.tenant_id, comando.pagamento.cobranca)
-                e.cobrancas_usadas[usada] = comando.pedido
             return ComandoAplicado(recibo=recibo, atual=registro.atual, repetido=False)
 
     def _repeticao(self, conta: str, chave: str, pedido: object) -> Any:
@@ -240,6 +236,7 @@ class _ComandosFalsos:
         vencido = atual.prazo is not None and e.agora >= atual.prazo
         cliente = comando.ator.tipo is TipoDeAtor.CLIENTE
         pagamento = comando.pagamento
+        emitida = pagamento and e.cobrancas.get((comando.pedido.tenant_id, pagamento.cobranca))
         condicoes = (
             (e.agora >= comando.valida_ate, _M.COMANDO_VENCIDO),
             (comando.revisao != atual.revisao, _M.REVISAO_OBSOLETA),
@@ -252,15 +249,11 @@ class _ComandosFalsos:
             (acao in (_A.CONFIRMAR, _A.ACEITAR) and vencido, _M.PRAZO_VENCIDO),
             (acao is _A.EXPIRAR and not vencido, _M.PRAZO_NAO_VENCEU),
             (
-                acao is _A.EXPIRAR and comando.pedido in e.cobrancas_abertas,
+                acao is _A.EXPIRAR and any(p == comando.pedido for p, _ in e.cobrancas.values()),
                 _M.COBRANCA_ABERTA,
             ),
             (
-                pagamento is not None
-                and e.cobrancas_usadas.get(
-                    (comando.pedido.tenant_id, pagamento.cobranca), comando.pedido
-                )
-                != comando.pedido,
+                pagamento is not None and emitida != (comando.pedido, comando.revisao),
                 _M.COBRANCA_DIVERGENTE,
             ),
             (
@@ -356,9 +349,9 @@ class PedidoFalso:
     def despublicar_configuracao(self) -> None:
         self._estado.configurada = False
 
-    def cobranca_aberta(self, pedido: PedidoRef, aberta: bool) -> None:
-        abertas = self._estado.cobrancas_abertas
-        abertas.add(pedido) if aberta else abertas.discard(pedido)
+    def emitir_cobranca(self, cobranca: str, pedido: PedidoRef, revisao: int) -> None:
+        # O id é único na conta: emitido de novo, segue sendo do primeiro pedido.
+        self._estado.cobrancas.setdefault((pedido.tenant_id, cobranca), (pedido, revisao))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -388,8 +381,13 @@ class ImplementacaoDePedido(Protocol):
     def despublicar_configuracao(self) -> None:
         """As lojas ficam sem prazo publicado."""
 
-    def cobranca_aberta(self, pedido: PedidoRef, aberta: bool) -> None:
-        """O pedido passa a ter, ou deixa de ter, cobrança que ainda pode ser paga."""
+    def emitir_cobranca(self, cobranca: str, pedido: PedidoRef, revisao: int) -> None:
+        """Grava a cobrança como emitida para essa revisão e ainda aberta.
+
+        Só grava, sem conferir o estado: a revisão existe, mas pode não ser a vigente, e o pedido da
+        outra conta segue em rascunho. Os casos não repetem o id na mesma conta nem deixam duas
+        cobranças abertas no mesmo pedido.
+        """
 
 
 @dataclass(frozen=True, slots=True)
@@ -458,6 +456,7 @@ class Roteiro:
         self.pedido = PedidoRef(tenant_id=cenario.escopo.tenant_id, id=f"pedido-{numero:04}")
         # Chaves são por conta: o segundo pedido do mesmo caso precisa das suas.
         self.sufixo = "" if numero == 1 else f"-{numero}"
+        self.cobranca = f"cobranca-{numero:04}"
 
     def pedir(self, chave: str = "rev-1", **mudancas: Any) -> PedidoDeRevisao:
         """Pedido de revisão de entrega, com os dois itens."""
@@ -490,6 +489,15 @@ class Roteiro:
             raise AssertionError("revisão vigente não encontrada")
         return revisao.preco.total
 
+    def cobrar(self) -> None:
+        """Emite a cobrança deste pedido para a revisão vigente."""
+        self.impl.emitir_cobranca(self.cobranca, self.pedido, self.atual().revisao)
+
+    def pagamento(self, **mudancas: Any) -> PagamentoConferido:
+        """A cobrança deste pedido, paga pelo total da revisão vigente."""
+        dados = {"cobranca": self.cobranca, "valor": self.total()}
+        return PagamentoConferido.model_validate(dados | mudancas)
+
     def comando(self, acao: AcaoDoPedido, **mudancas: Any) -> ComandoDoPedido:
         """Comando sobre o estado atual, com o ator certo para a ação."""
         atual = self.atual()
@@ -507,14 +515,17 @@ class Roteiro:
             "ator": atores.get(acao, self.c.rotina),
         }
         if acao is _A.REGISTRAR_PAGAMENTO:
-            dados["pagamento"] = PagamentoConferido(cobranca="cobranca-0001", valor=self.total())
+            dados["pagamento"] = self.pagamento()
         return ComandoDoPedido.model_validate(dados | mudancas)
 
     def fazer(self, acao: AcaoDoPedido, **mudancas: Any) -> ComandoAplicado | ComandoNegado:
         return self.impl.comandos.executar(self.comando(acao, **mudancas))
 
     def levar_a(self, estado: EstadoDoPedido) -> None:
-        """Cria o pedido e o leva até ``estado`` pelo caminho feliz."""
+        """Cria o pedido e o leva até ``estado`` pelo caminho feliz.
+
+        A cobrança só é emitida a caminho de ``pago``; em ``aceito``, use ``cobrar``.
+        """
         caminho = {
             _E.RASCUNHO: (),
             _E.AGUARDANDO_ACEITE: (_A.CONFIRMAR,),
@@ -528,7 +539,10 @@ class Roteiro:
             ),
         }[estado]
         saidas: list[Any] = [self.impl.comandos.revisar(self.pedir())]
-        saidas += [self.fazer(acao) for acao in caminho]
+        for acao in caminho:
+            if acao is _A.REGISTRAR_PAGAMENTO:
+                self.cobrar()
+            saidas.append(self.fazer(acao))
         for saida in saidas:
             _exigir(not isinstance(saida, ComandoNegado), f"caminho feliz negado: {saida!r}")
         _exigir(self.atual().estado is estado, f"o pedido não chegou a {estado.value}")
@@ -697,17 +711,11 @@ def casos_de_contrato(cenario: CenarioDePedido | None = None) -> list[CasoDeCont
 
     def corrida(impl: ImplementacaoDePedido) -> Any:
         saidas = []
-        for primeira, segunda in (
-            (_A.INICIAR_PREPARO, _A.CANCELAR),
-            (_A.CANCELAR, _A.INICIAR_PREPARO),
-        ):
-            r = Roteiro(impl, c)
-            r.pedido = PedidoRef(tenant_id=c.escopo.tenant_id, id=f"pedido-{primeira.value}")
-            impl.comandos.revisar(r.pedir(f"rev-{primeira.value}"))
-            for acao in (_A.CONFIRMAR, _A.ACEITAR, _A.REGISTRAR_PAGAMENTO):
-                r.fazer(acao, chave=f"{acao.value}-{primeira.value}")
-            antes = r.comando(primeira, chave=f"1-{primeira.value}")
-            depois = r.comando(segunda, chave=f"2-{primeira.value}")
+        ordens = ((_A.INICIAR_PREPARO, _A.CANCELAR), (_A.CANCELAR, _A.INICIAR_PREPARO))
+        for numero, (primeira, segunda) in enumerate(ordens, 1):
+            r = Roteiro(impl, c, numero)
+            r.levar_a(_E.PAGO)
+            antes, depois = r.comando(primeira), r.comando(segunda)
             saidas.append((impl.comandos.executar(antes), impl.comandos.executar(depois)))
         return saidas
 
@@ -749,12 +757,9 @@ def casos_de_contrato(cenario: CenarioDePedido | None = None) -> list[CasoDeCont
     def pagamento(impl: ImplementacaoDePedido) -> Any:
         r = Roteiro(impl, c)
         r.levar_a(_E.ACEITO)
+        r.cobrar()
         menos = Money(centavos=r.total().centavos - 1, moeda=r.total().moeda)
-        errado = r.fazer(
-            _A.REGISTRAR_PAGAMENTO,
-            pagamento=PagamentoConferido(cobranca="cobranca-0001", valor=menos),
-        )
-        impl.cobranca_aberta(r.pedido, True)
+        errado = r.fazer(_A.REGISTRAR_PAGAMENTO, pagamento=r.pagamento(valor=menos))
         r.vencer_prazo()
         aberta = r.fazer(_A.EXPIRAR)
         no_limite = r.fazer(_A.REGISTRAR_PAGAMENTO)
@@ -769,6 +774,7 @@ def casos_de_contrato(cenario: CenarioDePedido | None = None) -> list[CasoDeCont
     def pago_tarde(impl: ImplementacaoDePedido) -> Any:
         r = Roteiro(impl, c)
         r.levar_a(_E.ACEITO)
+        r.cobrar()
         velho = r.comando(_A.REGISTRAR_PAGAMENTO)
         r.fazer(_A.CANCELAR)
         return impl.comandos.executar(velho), r.fazer(_A.REGISTRAR_PAGAMENTO), r.atual()
@@ -779,14 +785,94 @@ def casos_de_contrato(cenario: CenarioDePedido | None = None) -> list[CasoDeCont
         _exigir(saida[2].estado is _E.CANCELADO, "pagamento reabriu o pedido")
 
     def mesma_cobranca(impl: ImplementacaoDePedido) -> Any:
-        Roteiro(impl, c).levar_a(_E.PAGO)
-        outro = Roteiro(impl, c, numero=2)
+        quitado, outro = Roteiro(impl, c), Roteiro(impl, c, numero=2)
+        quitado.levar_a(_E.PAGO)
         outro.levar_a(_E.ACEITO)
-        return outro.fazer(_A.REGISTRAR_PAGAMENTO), outro.atual()
+        outro.cobrar()
+        return outro.fazer(_A.REGISTRAR_PAGAMENTO, pagamento=quitado.pagamento()), outro.atual()
 
     def verificar_mesma_cobranca(saida: Any) -> None:
         _exigir_negado(saida[0], _M.COBRANCA_DIVERGENTE)
         _exigir(saida[1].estado is _E.ACEITO, "a mesma cobrança quitou dois pedidos")
+
+    def de_outro_pedido(impl: ImplementacaoDePedido) -> Any:
+        dono, outro = Roteiro(impl, c), Roteiro(impl, c, numero=2)
+        for r in (dono, outro):
+            r.levar_a(_E.ACEITO)
+            r.cobrar()
+        trocada = outro.fazer(_A.REGISTRAR_PAGAMENTO, pagamento=dono.pagamento())
+        return (trocada,), outro.atual(), dono.fazer(_A.REGISTRAR_PAGAMENTO)
+
+    def aceitar_editado(impl: ImplementacaoDePedido, **mudancas: Any) -> Roteiro:
+        """Pedido editado antes do aceite e aceito na revisão 2, ainda sem cobrança."""
+        r = Roteiro(impl, c)
+        r.levar_a(_E.AGUARDANDO_ACEITE)
+        impl.comandos.revisar(r.pedir("rev-2", versao_esperada=r.atual().versao, **mudancas))
+        r.fazer(_A.CONFIRMAR)
+        r.fazer(_A.ACEITAR)
+        return r
+
+    def editado(impl: ImplementacaoDePedido) -> Any:
+        # Menos itens dão outro total: vale o da revisão 2.
+        r = aceitar_editado(impl, itens=(ItemPedido(item=c.itens[0].id, quantidade=1),))
+        r.cobrar()
+        return r.fazer(_A.REGISTRAR_PAGAMENTO), r.atual()
+
+    def verificar_editado(saida: Any) -> None:
+        paga, atual = saida
+        _exigir(isinstance(paga, ComandoAplicado), f"pedido editado não foi quitado: {paga!r}")
+        _exigir(atual.estado is _E.PAGO and atual.revisao == 2, "a revisão 2 não ficou paga")
+
+    def de_outra_revisao(impl: ImplementacaoDePedido) -> Any:
+        # Os mesmos itens dão o mesmo total: só a revisão distingue a cobrança certa.
+        r = aceitar_editado(impl)
+        impl.emitir_cobranca(r.cobranca, r.pedido, 1)
+        r.vencer_prazo()
+        return r.fazer(_A.EXPIRAR), r.fazer(_A.REGISTRAR_PAGAMENTO), r.atual()
+
+    def verificar_de_outra_revisao(saida: Any) -> None:
+        expira, paga, atual = saida
+        _exigir_negado(expira, _M.COBRANCA_ABERTA)
+        _exigir_negado(paga, _M.COBRANCA_DIVERGENTE)
+        _exigir(atual.estado is _E.ACEITO and atual.revisao == 2, "a revisão 2 não seguiu aceita")
+
+    def de_outra_conta(impl: ImplementacaoDePedido) -> Any:
+        cobrado, sem_cobranca = Roteiro(impl, c), Roteiro(impl, c, numero=2)
+        for r in (cobrado, sem_cobranca):
+            r.levar_a(_E.ACEITO)
+        cobrado.cobrar()
+        for r in (cobrado, sem_cobranca):
+            # O mesmo id de pedido e de cobrança em outra conta são outro pedido e outra cobrança.
+            alheio = PedidoRef(tenant_id=c.outra_conta.tenant_id, id=r.pedido.id)
+            impl.comandos.revisar(r.pedir(pedido=alheio, escopo=c.outra_conta))
+            impl.emitir_cobranca(r.cobranca, alheio, 1)
+        negada = sem_cobranca.fazer(_A.REGISTRAR_PAGAMENTO)
+        return (negada,), sem_cobranca.atual(), cobrado.fazer(_A.REGISTRAR_PAGAMENTO)
+
+    def nao_emitida(impl: ImplementacaoDePedido) -> Any:
+        r = Roteiro(impl, c)
+        r.levar_a(_E.ACEITO)
+        antes = r.fazer(_A.REGISTRAR_PAGAMENTO)
+        r.cobrar()
+        # Com o valor também errado, o motivo é a cobrança, conferida antes.
+        inexistente = r.pagamento(cobranca="cobranca-inexistente", valor=c.taxa)
+        outra = r.fazer(_A.REGISTRAR_PAGAMENTO, pagamento=inexistente)
+        return (antes, outra), r.atual(), r.fazer(_A.REGISTRAR_PAGAMENTO)
+
+    def verificar_emissao(saida: Any) -> None:
+        negadas, atual, certa = saida
+        _todos_negados(_M.COBRANCA_DIVERGENTE, negadas)
+        _exigir(atual.estado is _E.ACEITO, "cobrança alheia quitou o pedido")
+        _exigir(isinstance(certa, ComandoAplicado), f"a cobrança certa foi negada: {certa!r}")
+
+    def aceito_sem_cobranca(impl: ImplementacaoDePedido) -> Any:
+        r = Roteiro(impl, c)
+        r.levar_a(_E.ACEITO)
+        r.vencer_prazo()
+        return r.fazer(_A.EXPIRAR)
+
+    def verificar_aceito_sem_cobranca(saida: Any) -> None:
+        _exigir(isinstance(saida, ComandoAplicado), f"sem cobrança e não expirou: {saida!r}")
 
     def cancela_pago(impl: ImplementacaoDePedido) -> Any:
         r = Roteiro(impl, c)
@@ -883,6 +969,18 @@ def casos_de_contrato(cenario: CenarioDePedido | None = None) -> list[CasoDeCont
         CasoDeContrato("pagamento tardio não reabre", pago_tarde, verificar_pago_tarde),
         CasoDeContrato(
             "uma cobrança não quita dois pedidos", mesma_cobranca, verificar_mesma_cobranca
+        ),
+        CasoDeContrato("cobrança de outro pedido não quita", de_outro_pedido, verificar_emissao),
+        CasoDeContrato("pedido editado é quitado pela revisão 2", editado, verificar_editado),
+        CasoDeContrato(
+            "cobrança de outra revisão não quita nem deixa expirar",
+            de_outra_revisao,
+            verificar_de_outra_revisao,
+        ),
+        CasoDeContrato("cobrança de outra conta não se mistura", de_outra_conta, verificar_emissao),
+        CasoDeContrato("cobrança que ninguém emitiu não quita", nao_emitida, verificar_emissao),
+        CasoDeContrato(
+            "aceito sem cobrança expira", aceito_sem_cobranca, verificar_aceito_sem_cobranca
         ),
         CasoDeContrato("só a equipe cancela pedido pago", cancela_pago, verificar_cancela_pago),
         CasoDeContrato("item indisponível nega tudo", indisponivel, verificar_indisponivel),

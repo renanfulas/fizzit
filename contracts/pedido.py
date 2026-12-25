@@ -589,7 +589,8 @@ class MotivoDaNegativa(StrEnum):
     - ``prazo_vencido``: confirmação ou aceite depois do prazo.
     - ``prazo_nao_venceu``: ``expirar`` antes da hora.
     - ``cobranca_aberta``: ``expirar`` com cobrança que o provedor ainda pode receber (ADR-51).
-    - ``cobranca_divergente``: a cobrança conferida não é a deste pedido, ou já quitou outro.
+    - ``cobranca_divergente``: a cobrança conferida não foi emitida para este pedido e esta revisão,
+      ou já quitou outro pedido.
     - ``valor_divergente``: o valor pago não é o total da revisão.
     - ``configuracao_ausente``: a loja não publicou prazo ou taxa que a ação exige.
     - ``destino_nao_atendido``: a loja não entrega nesse destino.

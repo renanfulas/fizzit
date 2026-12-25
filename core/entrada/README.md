@@ -170,7 +170,11 @@ transação:
   a que grava depois é descartada (`superada`).
 - **Falha de uma conversa não segura as outras.** Ela fica devida (`devida_em`) e é relida na rodada
   seguinte; depois de `falhas_da_conversa` seguidas, alerta e passa a ser relida em rodízio. O que
-  não coube na rodada também fica devido. De uma leitura que falhou no meio, nada se grava.
+  não coube na rodada também fica devido. De uma leitura que falhou no meio, nada se grava. A
+  conversa gravada com um id que o contrato hoje recusa (ADR-117) conta como falha na rodada
+  que chega a ela: não é lida, alerta igual, não toma a vaga das outras, e o canal segue. Isso vale para a linha do
+  banco: se o provedor ainda lista essa conversa, a listagem falha e alerta `varredura_parada`
+  (#228, item 1).
 - **Humano respondeu.** Conta como respondida a mensagem registrada **e** escrita antes da dele: a
   resposta do celular pode ser registrada atrasada, atrás de uma mensagem que ele não viu, e essa
   continua na fila. A respondida entra no histórico, fora da fila, e as pendentes mais antigas da
