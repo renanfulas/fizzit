@@ -12,7 +12,8 @@ issues e PRs) sai com nomenclatura genérica:
 
 - **Empresas:** nunca o nome real de cliente, parceiro, ex-cliente ou da empresa que opera o
   Fizzit. Use `empresa XXXX` com o segmento: "empresa XXXX, segmento alimentício",
-  `tenant_id="empresa-xxxx"`. Para mais de uma no mesmo exemplo: `empresa-aaaa`, `empresa-bbbb`.
+  `tenant_id="conta-aaaaaaaaaaaaaaaag"` (formato da ADR-105). Para mais de uma no mesmo exemplo:
+  `conta-bbbbbbbbbbbbbbbbr`.
 - **Pessoas:** nunca nome, apelido, usuário do GitHub ou e-mail de alguém real. Use papéis
   ("atendente", "cliente final", "operador") ou nomes fictícios óbvios ("Cliente Teste").
 - **Produtos e projetos internos:** não cite projetos privados ou de onde o código veio. Diga

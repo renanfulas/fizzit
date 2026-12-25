@@ -368,3 +368,32 @@ class ChatwootClient:
             prazo=prazo,
         )
         return data if isinstance(data, dict) else {}
+
+    def criar_nota(
+        self,
+        conversation_id: str,
+        content: str,
+        atributos: dict[str, str],
+        *,
+        prazo: float | None = None,
+    ) -> dict[str, Any]:
+        """Cria uma nota interna, que o Chatwoot não entrega ao canal. Sempre ``private``.
+
+        Quem chama confere o ``private`` da resposta. O texto leva a mesma proteção de
+        ``criar_mensagem``, e ``mention://`` é partido: numa nota, ele notifica o atendente citado
+        e o põe na conversa, e o texto pode repetir o que o cliente escreveu.
+        """
+        cid = urllib.parse.quote(conversation_id, safe="")
+        texto = _sem_template(_sem_marcacao(content)).replace("mention://", "mention:\u2060//")
+        data = self._request(
+            "POST",
+            f"/api/v1/accounts/{self._account}/conversations/{cid}/messages",
+            {
+                "content": texto,
+                "message_type": "outgoing",
+                "private": True,
+                "content_attributes": atributos,
+            },
+            prazo=prazo,
+        )
+        return data if isinstance(data, dict) else {}

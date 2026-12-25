@@ -53,7 +53,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.banco
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 BUSCA_FROUXA = re.compile(
     r"\b(I?LIKE|SIMILAR\s+TO)\b"
     r"|\b(STARTS_WITH|STRPOS|POSITION|LEFT|RIGHT|SUBSTR|SUBSTRING)\s*\("

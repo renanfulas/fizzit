@@ -37,13 +37,26 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   e redação de cartão por bandeira (C0.16, C0.17), rotas (C0.18), interpretador de eventos e
   reconciliação de envio por leitura.
 - Contratos da F1: catálogo, com fonte, publicação e consulta em portas separadas (C1.1, ADR-120).
+  O core publica, volta e consulta por versão, em [`core/catalogo`](../core/catalogo/README.md)
+  (C1.5); falta o adaptador no `bootstrap/` que abre a transação e liga a planilha.
   Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Há
-  implementação no pack (abaixo); faltam as do core (C1.5, C1.6 e C1.7).
+  implementação no pack (abaixo) e no agente do core.
 - Conector de planilha ([`connectors/google_sheets/`](../connectors/google_sheets/README.md), X1.1): lê o
   catálogo de uma loja e entrega a carga inteira ou a recusa inteira. Testado só com respostas
   sintéticas; não está ligado no `bootstrap/` nem leu planilha de verdade.
 - Fatos de medição do copiloto, sem dado pessoal (C1.4, ADR-76), e nota privada ao atendente, em
-  porta separada do canal (C1.3, ADR-125). Nenhuma implementação ainda (X1.3 e X1.4).
+  porta separada do canal (C1.3, ADR-125). A nota já está no conector do Chatwoot, sem ligar
+  (X1.3).
+- Medição do copiloto (X1.4): registro dos fatos no schema `learning` e métricas com denominador em
+  [`../learning/medicao/`](../learning/medicao/README.md), sem ligar.
+- Configuração do copiloto versionada, que só vale publicada depois de evals e simulação aprovadas,
+  em [`core/configuracao`](../core/configuracao/README.md), e registro de decisão cifrado e com
+  retenção, em [`core/kernel`](../core/kernel/README.md) (C1.6). Faltam quem rode as verificações e
+  o agendador que apaga os registros vencidos.
+- Agente do copiloto, com teto, prazo e disjuntor, em [`core/agente`](../core/agente/README.md), e o
+  turno em três etapas com revalidação antes de gravar, em `core/conversas` e
+  `bootstrap/atendimento/copiloto.py` (C1.7). Testado com modelo e pack falsos e ainda não ligado:
+  a nota privada e a ligação são da C1.9.
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
   pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). Nenhuma implementação ainda
   (C2.3 em diante).
@@ -60,8 +73,9 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   (ADR-114), e o aviso ao cliente que manda cartão (#116).
 - Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato (X0.3 a X0.3d, PRs #128
   e #168), levantamento de canais (X0.5) e transporte Chatwoot (X0.4, #146), com aviso
-  autenticado, leitura de conversas e conferência antes do envio (X0.7). O cassete HTTP que
-  acompanhava o kit saiu pela ADR-112 (X0.8): teste de conector usa resposta sintética.
+  autenticado, leitura de conversas e conferência antes do envio (X0.7); casos de catálogo e nota da
+  F1 no kit (X1.5). O cassete HTTP que acompanhava o kit saiu pela ADR-112 (X0.8): teste de
+  conector usa resposta sintética.
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **Conversa ligada (C0.9):** `bootstrap/atendimento` liga o Chatwoot à entrada por leitura e à
@@ -85,7 +99,7 @@ proposta em texto para o atendente, com preço e disponibilidade do catálogo e 
 loja; ambiguidade vira pergunta e o que falta vai a uma pessoa. Os evals em `evals/packs/restaurante/`
 usam proposta gravada. Nada o chama ainda (C1.7), e ele não cria pedido.
 
-**O que ainda não existe:** modelo, catálogo e pedido; cofre de chaves de produção; e nenhum
+**O que ainda não existe:** modelo, catálogo ligado a uma fonte e pedido; cofre de chaves de produção; e nenhum
 cliente real é ligado. A recusa do WhatsApp depois do recibo já vira alerta: o core relê o status de
 cada resposta enviada (ADR-116, #204), com os dois limites que o ensaio com WhatsApp (P0.2) revê. As ondas 1 e 2
 estão fechadas (R3 concluída em 2026-12-15, depois da correção do scanner no #74 e da revalidação
@@ -118,6 +132,8 @@ Há dois levantamentos só de documentação pública, sem cadastro nem ensaio:
 - System design, regras que não se quebram e pontos em aberto: [`arquitetura/README.md`](arquitetura/README.md).
 - Metas, campos de medição pendentes e gates do piloto:
   [`equipes/criterios-piloto.md`](equipes/criterios-piloto.md). Meta documentada não é medição feita.
+- Proposta ainda não aprovada, pausar item nos apps de venda pela conversa do gerente:
+  [`equipes/proposta-pausa-nos-apps.md`](equipes/proposta-pausa-nos-apps.md).
 - Prompts e ordem das ondas da F0 (entrada do gerador de contexto):
   [`equipes/plano-f0-corda.md`](equipes/plano-f0-corda.md) e
   [`equipes/plano-f0-onda3.md`](equipes/plano-f0-onda3.md), com o complemento
@@ -140,20 +156,20 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 89 | `AGENTS.md` |
-| `core/` | claude | 160 | `AGENTS.md` |
-| `controle/` | claude | 6 | `AGENTS.md` |
-| `bootstrap/` | claude | 27 | — |
+| `contracts/` | claude | 90 | `AGENTS.md` |
+| `core/` | claude | 182 | `AGENTS.md` |
+| `controle/` | claude | 7 | `AGENTS.md` |
+| `bootstrap/` | claude | 30 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 29 | `AGENTS.md` |
+| `connectors/` | codex | 40 | `AGENTS.md` |
 | `packs/` | codex | 3 | `AGENTS.md` |
-| `learning/` | codex | 0 | `AGENTS.md` |
+| `learning/` | codex | 5 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
 
 ## Conectores e packs
 
 <!-- gerado:inicio plugins -->
-- Conectores: `chatwoot`, `google_sheets`
+- Conectores: `chatwoot`, `google_sheets`, `mercadopago`
 - Packs: `restaurante`
 <!-- gerado:fim plugins -->
 
@@ -221,13 +237,18 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612240000_claude_efeitos_status_de_entrega.sql`
 - `migrations/core/202612240600_claude_efeitos_sem_vaga.sql`
 - `migrations/core/202612241200_claude_efeitos_marca.sql`
+- `migrations/core/202612241500_claude_catalogo.sql`
+- `migrations/core/202612241600_claude_configuracao.sql`
+- `migrations/core/202612241610_claude_kernel_decisao.sql`
+- `migrations/core/202612242000_claude_base_formato_do_id_de_conta.sql`
 - `migrations/core/202612242100_claude_entrada_relogio_por_canal.sql`
+- `migrations/learning/202612241400_codex_learning_medicao.sql`
 <!-- gerado:fim migracoes -->
 
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 125 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-125.
+- Total: 126 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-126.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

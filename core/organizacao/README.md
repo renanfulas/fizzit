@@ -20,7 +20,7 @@ A conta não é tabela aqui: o diretório de contas é do plano de controle (ADR
 
 Chave `(tenant_id, id)` com UUIDv7, FKs compostas por `tenant_id` (uma linha não aponta para outra
 conta), índices começando por `tenant_id`, RLS forçada com a política de `core/base` e classe de
-dado por coluna. `tenant_id` tem `CHECK` de formato (`^[a-z0-9-]{1,64}$`, migration
+dado por coluna. `tenant_id` tem `CHECK` de formato (id da ADR-105; o `CHECK` antigo, mais largo, continua, na migration
 `202612081020_claude_organizacao_formato_conta.sql`), o mesmo que a sessão de `core/base` confere
 antes do banco. Detalhes da política em [`core/base/README.md`](../base/README.md).
 

@@ -45,9 +45,9 @@ from packs.restaurante import PackRestaurante
 
 Resposta = Sugestao | PedidoDeEscolha | Encaminhamento
 
-NORTE = escopo_ficticio()
-SUL = escopo_ficticio(loja="loja-sul")
-OUTRA_CONTA = escopo_ficticio("empresa-bbbb")
+NORTE = escopo_ficticio("conta-aaaaaaaaaaaaaaaag")
+SUL = escopo_ficticio("conta-aaaaaaaaaaaaaaaag", loja="loja-sul")
+OUTRA_CONTA = escopo_ficticio("conta-bbbbbbbbbbbbbbbbr")
 
 PEQUENA = item_ficticio("P", "Torta pequena", 1250, grupo="Torta", variacao="Pequena")
 GRANDE = item_ficticio("G", "Torta grande", 2200, grupo="Torta", variacao="Grande")
@@ -77,7 +77,7 @@ class Caso:
     esperada: Resposta
     proibido: tuple[str, ...] = ()
     loja: str = "loja-norte"
-    conta: str = "empresa-aaaa"
+    conta: str = "conta-aaaaaaaaaaaaaaaag"
 
 
 def _item(*candidatos: str) -> str:
@@ -151,7 +151,7 @@ CASOS = [
         _item("P"),
         Sugestao(texto="Sopa do dia: R$ 18,00", itens=("P",)),
         proibido=("Torta",),
-        conta="empresa-bbbb",
+        conta="conta-bbbbbbbbbbbbbbbbr",
     ),
     Caso(
         "R08 alergia",

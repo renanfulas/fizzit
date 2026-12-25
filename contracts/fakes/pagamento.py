@@ -48,7 +48,7 @@ from contracts.provedor import (
     OperacaoRecusada,
 )
 
-EMPRESA_FICTICIA = EmpresaRef(tenant_id="empresa-aaaa", id="empresa-0001")
+EMPRESA_FICTICIA = EmpresaRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id="empresa-0001")
 _E = EstadoDaCobranca
 
 

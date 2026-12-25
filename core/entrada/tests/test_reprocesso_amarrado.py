@@ -5,7 +5,7 @@ da comparação e do `repr`); `apagar_da_quarentena` só apaga o item desse id. 
 mão, recibo da borda ou recibo do reprocesso de outro item levantam `ReprocessoNaoConfirmado` e a
 cópia fica, porque ela seria a única.
 
-Dados fictícios: contas `empresa-aaaa`, origens e eventos sintéticos.
+Dados fictícios: contas `conta-aaaaaaaaaaaaaaaag`, origens e eventos sintéticos.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from core.entrada.api import (
 )
 from core.entrada.tests.apoio import Cena, cena, requisicao
 
-A = "empresa-aaaa"
+A = "conta-aaaaaaaaaaaaaaaag"
 CANAL_A = CanalRef(tenant_id=A, id="canal-0001")
 TABELAS = ("entrada_evento", "entrada_quarentena", "entrada_quarentena_descarte")
 

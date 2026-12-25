@@ -12,8 +12,8 @@
 - Banco: `motivo` amarra a pseudo-conta a `sem_rota` e a conta real a `interpretacao`;
   `core.entrada_evento` segue recusando a pseudo-conta.
 
-Dados fictícios: `empresa-aaaa`, `empresa-bbbb`, "Cliente Teste", ids sintéticos e marcadores
-montados em tempo de execução.
+Dados fictícios: `conta-aaaaaaaaaaaaaaaag`, `conta-bbbbbbbbbbbbbbbbr`, "Cliente Teste", ids
+sintéticos e marcadores montados em tempo de execução.
 """
 
 from __future__ import annotations

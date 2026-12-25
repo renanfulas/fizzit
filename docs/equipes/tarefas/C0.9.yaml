@@ -26,7 +26,7 @@ aceite:
   - Uma mensagem de teste entra pelo Chatwoot de desenvolvimento e recebe a resposta fixa uma vez
   - Repetir a entrega do webhook não duplica turno nem resposta
   - Timeout do transporte vira resultado desconhecido e reconcilia antes de qualquer reenvio
-  - Duas contas fictícias (empresa-aaaa e empresa-bbbb), em instalações separadas do Chatwoot, não se veem
+  - Duas contas fictícias (conta-aaaaaaaaaaaaaaaag e conta-bbbbbbbbbbbbbbbbr), em instalações separadas do Chatwoot, não se veem
   - Com humano no controle, a resposta fixa não sai
   - Turno com cartão recebe uma vez o aviso de `core.conversas.api.aviso_de_cartao` no lugar da resposta fixa (#116)
   - Com o webhook desligado, a mensagem ainda recebe a resposta fixa uma vez, pela varredura
