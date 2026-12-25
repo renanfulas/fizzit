@@ -137,7 +137,7 @@ class MotivoDoAlertaDuravel(StrEnum):
     `leitura_falhou`: a conversa não se deixa ler, ou não foi lida até onde precisava.
     `espera_vencida`: cliente sem resposta há mais que o prazo, mesmo que nada dele tenha entrado.
     `relogio_adiantado`: o provedor marca mensagem no nosso futuro, e a resposta pode ser recusada
-    como fora da janela; alerta da conta, sem referência.
+    como fora da janela; referência ao canal.
     """
 
     INTERPRETACAO = "interpretacao"

@@ -62,7 +62,8 @@ privada, o grupo sem sugestão e a troca da resposta fixa são da C1.9. A espera
 Antes de ligar um cliente real, confira que este servidor e o do Chatwoot acertam a hora por NTP. A
 janela de resposta compara os dois relógios: com o do Chatwoot adiantado, a resposta à mensagem
 recém-chegada pode ser recusada como fora da janela. A entrada gera `entrada/relogio_adiantado`
-quando uma mensagem de cliente chega com hora mais de 5 s à frente.
+quando uma mensagem de cliente chega com hora mais de 5 s à frente, um por canal; o id opaco do
+alerta é o da linha do canal (`core.entrada_varredura`).
 
 Antes de ligar um canal que já tinha conversas, resolva as antigas no Chatwoot: a que tem mensagem de
 atendente fica com ele, mesmo que seja de antes da ligação. A que tem mais de 200 registros sem
