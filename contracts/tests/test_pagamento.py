@@ -134,7 +134,7 @@ def test_email_do_pagador_nao_aparece_no_repr() -> None:
         (PedidoDeCobranca, {"pagador": {"email": "cliente@example.com "}}, ("pagador", "email")),
         (PedidoDeCobranca, {"pagador": "cliente@example.com"}, ("pagador",)),
         (PedidoDeCobranca, {"revisao": 0}, ("revisao",)),
-        (PedidoDeCobranca, {"empresa": {"tenant_id": "empresa-bbbb", "id": "e-1"}}, ()),
+        (PedidoDeCobranca, {"empresa": {"tenant_id": "conta-bbbbbbbbbbbbbbbbr", "id": "e-1"}}, ()),
         (PedidoDeCobranca, {"chave": None}, ("chave",)),
     ],
 )
@@ -156,6 +156,27 @@ def test_erro_de_validacao_nao_guarda_o_email(
         assert "example.com" not in f"{erro!r}{erro}{erro.errors()}{erro.json()}"
         assert erro.__cause__ is None
         assert erro.__context__ is None
+
+
+@pytest.mark.parametrize("modelo", [Pagador, PedidoDeCobranca])
+@pytest.mark.parametrize(
+    "corpo",
+    [
+        '{"email":"cliente@example.com", ',
+        b'{"email":"cliente@example.com\xff"}',
+        "[" * 1000 + "cliente@example.com",
+        "\ud800cliente@example.com",
+    ],
+    ids=["cortado", "fora do utf-8", "aninhado demais", "surrogate"],
+)
+def test_json_malformado_nao_guarda_o_email(modelo: Any, corpo: str | bytes) -> None:
+    with pytest.raises(ValidationError) as pego:
+        modelo.model_validate_json(corpo)
+    erro = pego.value
+    assert [linha["input"] for linha in erro.errors()] == [None]
+    assert "example.com" not in f"{erro!r}{erro}{erro.errors()}{erro.json()}"
+    assert erro.__cause__ is None
+    assert erro.__context__ is None
 
 
 def test_falta_de_campo_com_pagador_nao_guarda_o_email() -> None:

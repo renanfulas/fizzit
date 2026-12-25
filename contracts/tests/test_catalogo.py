@@ -37,7 +37,7 @@ from contracts.fakes.catalogo import (
 def test_exemplos_validos() -> None:
     carga = CargaDeCatalogo.model_validate(exemplos.CARGA)
     assert [item.preco.centavos for item in carga.itens] == [1350, 2450]
-    assert carga.escopo.tenant_id == "empresa-aaaa"
+    assert carga.escopo.tenant_id == "conta-aaaaaaaaaaaaaaaag"
     assert CargaDeCatalogo.model_validate_json(carga.model_dump_json()) == carga
     assert CargaRecusada.model_validate(exemplos.RECUSA).erros[0].linha == 3
     assert VersaoObsoleta.model_validate(exemplos.OBSOLETA).atual == 2

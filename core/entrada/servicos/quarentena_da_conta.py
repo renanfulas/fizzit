@@ -174,7 +174,8 @@ class QuarentenaDaConta:
         Conteúdo outro (colisão, issue #88 B4): o corpo novo **não** é gravado (o item guardado
         segue como referência e a premissa de id único por namespace falhou), sai o alerta
         agregado `colisao` e, na mesma transação, o alerta durável `colisao` com referência ao id
-        do item guardado, sem corpo nem id do evento. O recibo sai sem `quarentena_id`: no
+        do item guardado, sem corpo nem id do evento; enquanto esse alerta espera entrega, outra
+        colisão do mesmo item não grava mais um (#231). O recibo sai sem `quarentena_id`: no
         reprocesso, a cópia da célula divergente não pode ser apagada (B2 da revisão do gate).
         """
         item_id, resumo_anterior = anterior
@@ -184,6 +185,7 @@ class QuarentenaDaConta:
                 modulo=MODULO_DO_ALERTA,
                 motivo=MotivoDoAlertaDuravel.COLISAO.value,
                 referencia=item_id,
+                enquanto_pendente=True,  # sob a trava da quarentena da conta
             )
         return repetido(
             self._alertas,

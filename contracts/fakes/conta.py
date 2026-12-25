@@ -11,7 +11,16 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
-from contracts.conta import EmpresaRef, LocalEstoqueRef, LojaRef, MarcaRef, TenantContext
+from contracts.conta import (
+    ALFABETO_DO_ID_DE_CONTA,
+    PREFIXO_DO_ID_DE_CONTA,
+    EmpresaRef,
+    LocalEstoqueRef,
+    LojaRef,
+    MarcaRef,
+    TenantContext,
+    verificador_do_id_de_conta,
+)
 
 _ESPACO_DOS_IDS = uuid.UUID("0f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0b")
 FUSO_PADRAO = "America/Sao_Paulo"
@@ -26,6 +35,21 @@ class ContaFicticia:
     marca: MarcaRef
     lojas: tuple[LojaRef, ...]
     locais_estoque: tuple[LocalEstoqueRef, ...]
+
+
+def id_de_conta_ficticio(numero: int) -> str:
+    """Id de conta válido e determinístico para teste: o mesmo ``numero``, o mesmo id."""
+    corpo, resto = "", numero
+    for _ in range(16):
+        resto, digito = divmod(resto, len(ALFABETO_DO_ID_DE_CONTA))
+        corpo = ALFABETO_DO_ID_DE_CONTA[digito] + corpo
+    return PREFIXO_DO_ID_DE_CONTA + corpo + verificador_do_id_de_conta(corpo)
+
+
+def outra_conta_ficticia(tenant_id: str) -> str:
+    """Id válido de uma conta que não é ``tenant_id``, para os casos de isolamento."""
+    primeira = id_de_conta_ficticio(0)
+    return primeira if tenant_id != primeira else id_de_conta_ficticio(1)
 
 
 def _id(tenant_id: str, tipo: str, ordem: int) -> str:

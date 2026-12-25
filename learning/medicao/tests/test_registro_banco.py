@@ -170,11 +170,12 @@ def test_conta_so_ve_os_proprios_fatos(registro: _ComContagem) -> None:
 
 def test_banco_recusa_escrever_em_outra_conta(registro: _ComContagem) -> None:
     with pytest.raises(DBAPIError, match="row-level security"), registro.engine.begin() as con:
-        con.execute(text("SELECT set_config('app.tenant_id', 'empresa-bbbb', true)"))
+        con.execute(text("SELECT set_config('app.tenant_id', 'conta-bbbbbbbbbbbbbbbbr', true)"))
         con.execute(
             text(
                 "INSERT INTO learning.medicao_conversas (tenant_id, conversa, grupo) VALUES "
-                "('empresa-aaaa', '0c000000-0000-4000-8000-00000000000a', 'com_sugestao')"
+                "('conta-aaaaaaaaaaaaaaaag', '0c000000-0000-4000-8000-00000000000a',"
+                " 'com_sugestao')"
             )
         )
 

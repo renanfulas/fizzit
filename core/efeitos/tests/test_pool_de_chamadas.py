@@ -25,6 +25,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import Engine, text
 
+from contracts.fakes.conta import id_de_conta_ficticio
 from core.efeitos.api import (
     Desfecho,
     EfeitoRecusado,
@@ -68,7 +69,7 @@ def _contas_para_encher_o_pool() -> list[str]:
     numero = 0
     while restante > 0:
         usadas = min(VAGAS_POR_CONTA, restante)
-        contas.extend([f"empresa-{numero:04d}"] * usadas)
+        contas.extend([id_de_conta_ficticio(numero)] * usadas)
         restante -= usadas
         numero += 1
     return contas
@@ -113,7 +114,9 @@ def test_varias_contas_penduradas_esgotam_so_o_teto_global() -> None:
         assert despachante.envios_abandonados == VAGAS_NO_PROVEDOR
         chegaram = provedor.envios
         # Pool inteiro ocupado: até uma conta nova fica sem vaga, e nada é chamado.
-        nova = despachante.executar(tentativa(ModoDaTentativa.ENVIAR, conta="empresa-9999"))
+        nova = despachante.executar(
+            tentativa(ModoDaTentativa.ENVIAR, conta=id_de_conta_ficticio(9999))
+        )
         assert nova.tipo is TipoDeDesfecho.NAO_TENTADO
         assert nova.pool_esgotado is True
         assert provedor.envios == chegaram

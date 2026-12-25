@@ -52,7 +52,7 @@ from contracts.provedor import (
     OperacaoRecusada,
 )
 
-LOJA_FICTICIA = LojaRef(tenant_id="empresa-aaaa", id="loja-norte")
+LOJA_FICTICIA = LojaRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id="loja-norte")
 VALIDADE_DO_ENSAIO = timedelta(minutes=10)
 """Validade das cotações do fake. É do ensaio; a real vem do provedor."""
 

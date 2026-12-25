@@ -11,7 +11,7 @@ Decisões: ADR-45 (credencial no escopo dono), ADR-50 e ADR-68 (efeito e reconci
 - **A cotação é o custo da loja,** não a taxa do cliente, que está na revisão e não muda.
 - **O estado só avança** (``Entrega.avancar``), e aviso só diz qual entrega consultar.
 - **Endereço, nome e telefone são dado pessoal:** vão ao provedor e a mais ninguém. Não aparecem
-  em ``repr``, erro, log, trace nem template.
+  em ``repr``, erro (nem em ``errors()``), log, trace nem template.
 - **Quando despachar, quanto esperar e o plano B** são da configuração da loja, lida pelo core. O
   contrato não tem valor para eles (ADR-119).
 
@@ -30,7 +30,7 @@ from contracts.catalogo import NomeDeCatalogo
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import IdExterno, IdOpaco, LojaRef
 from contracts.dinheiro import Money
-from contracts.modelo import ModeloImutavel
+from contracts.modelo import ModeloImutavel, SemEntradaNoErro
 from contracts.pagamento import ValorPositivo
 from contracts.pedido import LIMITE_DE_LINHAS, NumeroDaRevisao, PedidoRef, Quantidade
 from contracts.privacidade import contem_cartao
@@ -84,7 +84,7 @@ class LeituraDeEntregaDivergente(ErroDeEntrega):
 # ---------------------------------------------------------------------------------------------
 
 
-class Endereco(ModeloImutavel):
+class Endereco(SemEntradaNoErro, ModeloImutavel):
     """Endereço no Brasil, em partes. Versão: v1. ``numero`` aceita "s/n"."""
 
     model_config = _SEM_ENTRADA_NO_ERRO
@@ -103,7 +103,7 @@ class Endereco(ModeloImutavel):
     cep: Annotated[str, Field(pattern=r"^[0-9]{8}$", repr=False), classe(ClasseDeDado.PESSOAL)]
 
 
-class PontoDaEntrega(ModeloImutavel):
+class PontoDaEntrega(SemEntradaNoErro, ModeloImutavel):
     """Onde coletar ou entregar, e com quem falar lá. Versão: v1."""
 
     model_config = _SEM_ENTRADA_NO_ERRO
@@ -113,7 +113,7 @@ class PontoDaEntrega(ModeloImutavel):
     endereco: Annotated[Endereco, Field(repr=False), classe(ClasseDeDado.PESSOAL)]
 
 
-class PedidoDeCotacao(ModeloImutavel):
+class PedidoDeCotacao(SemEntradaNoErro, ModeloImutavel):
     """Pergunta se o provedor entrega nesse destino e por quanto. Não reserva nada. Versão: v1."""
 
     model_config = _SEM_ENTRADA_NO_ERRO
@@ -170,7 +170,7 @@ class ItemDaEntrega(ModeloImutavel):
     quantidade: Annotated[Quantidade, classe(ClasseDeDado.INTERNA)]
 
 
-class PedidoDeDespacho(ModeloImutavel):
+class PedidoDeDespacho(SemEntradaNoErro, ModeloImutavel):
     """Chamar um entregador para um pedido. Versão: v1.
 
     - ``chave``: nossa, gravada antes da chamada. A mesma em toda tentativa deste despacho.
@@ -243,7 +243,7 @@ _ORDEM = {
 } | dict.fromkeys(FINS_DA_ENTREGA, 5)
 
 
-class Entrega(ModeloImutavel):
+class Entrega(SemEntradaNoErro, ModeloImutavel):
     """Uma entrega como o provedor a mostra agora. Versão: v1.
 
     - ``custo`` e ``previsao``: ``None`` se o provedor não informa. A previsão é dele: só se mostra
@@ -302,7 +302,7 @@ class PedidoDeCancelamentoDaEntrega(ModeloImutavel):
     entrega: Annotated[IdExterno, classe(ClasseDeDado.INTERNA)]
 
 
-class ResultadoDoCancelamento(ModeloImutavel):
+class ResultadoDoCancelamento(SemEntradaNoErro, ModeloImutavel):
     """Como a entrega ficou depois do pedido de cancelar. Versão: v1.
 
     - ``cancelada`` ``False``: o provedor não cancela mais, e a entrega segue viva como em
