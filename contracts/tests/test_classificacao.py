@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import textwrap
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import ModuleType
 from typing import Annotated
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 import contracts
+from contracts.canal import Envio
 from contracts.classificacao import (
     CHAVE_JSON_SCHEMA,
     ClasseDeDado,
@@ -25,6 +27,7 @@ from contracts.classificacao import (
 )
 from contracts.conta import LojaRef, TenantContext
 from contracts.dinheiro import Money
+from contracts.interpretacao import MensagemInvalida
 
 FORA_DA_VARREDURA = {"tests", "examples", "fakes"}
 
@@ -46,6 +49,46 @@ def test_todo_campo_tem_classe(modelo: type[BaseModel]) -> None:
 
 def test_contracts_inteiro_sem_campo_sem_classe() -> None:
     assert modelos_sem_classe(contracts, ignorar=FORA_DA_VARREDURA) == {}
+
+
+def _tem_dado_pessoal(modelo: type[BaseModel]) -> bool:
+    classes = {classe_do_campo(modelo, nome) for nome in modelo.model_fields}
+    return bool(classes & {ClasseDeDado.PESSOAL, ClasseDeDado.SENSIVEL})
+
+
+MODELOS_COM_DADO_PESSOAL = [m for m in modelos_publicados() if _tem_dado_pessoal(m)]
+
+
+@pytest.mark.parametrize("modelo", MODELOS_COM_DADO_PESSOAL, ids=lambda m: m.__name__)
+def test_modelo_com_dado_pessoal_nao_guarda_a_entrada_no_erro(modelo: type[BaseModel]) -> None:
+    """Dado inválido, JSON inválido e JSON malformado, em todo modelo com dado pessoal."""
+    pessoal = "cliente@example.com"
+    dados = dict.fromkeys(modelo.model_fields, [pessoal])
+    caminhos: list[Callable[[], object]] = [
+        lambda: modelo.model_validate(dados),
+        lambda: modelo(**dados),
+        lambda: modelo.model_validate_json(json.dumps(dados)),
+        lambda: modelo.model_validate_json(json.dumps(dados)[:-1]),
+    ]
+    for validar in caminhos:
+        with pytest.raises((ValidationError, MensagemInvalida)) as pego:
+            validar()
+        erro = pego.value
+        assert pessoal not in f"{erro!r}{erro}"
+        assert erro.__context__ is None
+        if isinstance(erro, ValidationError):
+            assert erro.errors()
+            assert pessoal not in f"{erro.errors()}{erro.json()}"
+
+
+def test_dado_pessoal_dentro_de_uniao_nao_fica_no_erro() -> None:
+    destinatario = {"canal": {"tenant_id": "empresa-aaaa", "id": "canal-1"}, "id_no_canal": "c-1"}
+    for conteudo in ({"tipo": "texto", "corpo": ["segredo"]}, {"corpo": "segredo"}, "segredo"):
+        with pytest.raises(ValidationError) as pego:
+            Envio.model_validate(
+                {"destinatario": destinatario, "conteudo": conteudo, "chave_idempotencia": "k-1"}
+            )
+        assert "segredo" not in f"{pego.value}{pego.value.errors()}"
 
 
 @pytest.fixture

@@ -24,7 +24,7 @@ from pydantic import ConfigDict
 from contracts.canal import ConversaNoCanal
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import IdExterno, IdOpaco
-from contracts.modelo import ModeloImutavel
+from contracts.modelo import ModeloImutavel, SemEntradaNoErro
 from contracts.pack import TextoAoAtendente
 from contracts.provedor import ErroDeProvedor, NaoLocalizado
 
@@ -42,7 +42,7 @@ class NotaExposta(ErroDeProvedor):
         super().__init__("a nota não saiu privada")
 
 
-class PedidoDeNota(ModeloImutavel):
+class PedidoDeNota(SemEntradaNoErro, ModeloImutavel):
     """Uma nota a publicar. Versão: v1.
 
     - ``chave``: a chave de idempotência do efeito, a mesma em toda tentativa.

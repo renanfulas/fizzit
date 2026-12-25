@@ -23,7 +23,8 @@ Regras do v1:
 - **Resultado esperado é valor de retorno** (``CargaRecusada``, ``VersaoObsoleta``,
   ``SemCatalogo``); exceção é uso errado ou falha de acesso (``ErroDeCatalogo``).
 - **Log.** Erro de carga traz linha, campo e motivo, nunca o conteúdo da célula. Do
-  ``ValidationError`` não se loga ``errors()``, que repete o valor recebido.
+  ``ValidationError`` não se loga ``errors()``: fora de ``FiltroDeCatalogo``, repete o valor
+  recebido.
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ from pydantic import AfterValidator, AwareDatetime, ConfigDict, Field, model_val
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import IdOpaco, LojaRef, MarcaRef
 from contracts.dinheiro import Moeda, Money
-from contracts.modelo import ModeloImutavel
+from contracts.modelo import ModeloImutavel, SemEntradaNoErro
 
 LIMITE_DE_ITENS = 5000
 """Itens de uma carga. Acima disso a fonte recusa com ``limite_excedido``. Versão: v1."""
@@ -380,7 +381,7 @@ class VersaoInexistente(ModeloImutavel):
 # ---------------------------------------------------------------------------------------------
 
 
-class FiltroDeCatalogo(ModeloImutavel):
+class FiltroDeCatalogo(SemEntradaNoErro, ModeloImutavel):
     """O que buscar; os campos se somam, e vazio lista tudo. Versão: v1.
 
     Os três campos são fala do cliente ou palavra escolhida pelo modelo: dado, nunca instrução nem
