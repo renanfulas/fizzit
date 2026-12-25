@@ -171,8 +171,8 @@ transação:
 - **Falha de uma conversa não segura as outras.** Ela fica devida (`devida_em`) e é relida na rodada
   seguinte; depois de `falhas_da_conversa` seguidas, alerta e passa a ser relida em rodízio. O que
   não coube na rodada também fica devido. De uma leitura que falhou no meio, nada se grava. A
-  conversa gravada com um id que o contrato hoje recusa (ADR-117) conta como falha em cada rodada:
-  não é lida, alerta igual, não toma a vaga das outras, e o canal segue. Isso vale para a linha do
+  conversa gravada com um id que o contrato hoje recusa (ADR-117) conta como falha na rodada
+  que chega a ela: não é lida, alerta igual, não toma a vaga das outras, e o canal segue. Isso vale para a linha do
   banco: se o provedor ainda lista essa conversa, a listagem falha e alerta `varredura_parada`
   (#228, item 1).
 - **Humano respondeu.** Conta como respondida a mensagem registrada **e** escrita antes da dele: a
@@ -349,8 +349,9 @@ persistido ou não; `taxa_namespace`, `taxa_conta`, `backlog_namespace`, `backlo
 
 Alertas **duráveis** da leitura (ADR-110), na transação que os constata: `varredura_parada`
 (referência à linha do canal, repetido a cada `repetir_alerta` enquanto durar), `leitura_falhou`,
-`relogio_adiantado` (da conta, sem referência, no máximo um a cada `repetir_alerta`: mensagem de
-cliente com hora mais de `adiantamento_tolerado`, 5 s, à frente da nossa),
+`relogio_adiantado` (referência à linha do canal, no máximo um por canal a cada `repetir_alerta`,
+entregue ou não o anterior: mensagem de cliente com hora mais de `adiantamento_tolerado`, 5 s, à
+frente da nossa; o canal se acha em `core.entrada_varredura.canal_id`),
 `espera_vencida` (um por espera, mesmo que nenhuma mensagem tenha entrado; também na espera que só
 `nao_vista_desde` guarda) e `colisao`, com
 referência à linha da conversa em `core.entrada_leitura`.
@@ -469,7 +470,7 @@ o reprocesso pelo operador com o protocolo do #78 (`quarentena_id`, intacto).
 | `core.entrada_quarentena_descarte` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `recebido_em`, `descartado_em`, `motivo` (`interna`) | Sem conteúdo; a mesma amarração conta e motivo; único por `(tenant_id, namespace, id_evento_indice, recebido_em)` |
 | `core.entrada_envelope` | `tenant_id`, `id`, `namespace`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `canal_id`, `conversa`, `remetente_cifrado` (`pessoal`), `id_mensagem_cifrado` (`pessoal`), `texto_cifrado` (`pessoal`), `midias`, `recebido_em`, `atrasado`, `admitido_em`, `consumido_em`, `ilegivel_em`, `contato_cifrado` (`pessoal`) | C0.6 (`202612101200_claude_entrada_envelope.sql`, `202612101410_claude_entrada_envelope_ilegivel.sql`) e C0.20 (contato); único por `(tenant_id, namespace, id_evento_indice)` |
 | `core.entrada_captura` | `tenant_id`, `id`, `envelope_id`, `posicao`, `midia`, `estado`, `criada_em` | C0.6; uma por mídia do envelope, `estado` só `pendente` até o downloader (ADR-55) |
-| `core.entrada_varredura` | `tenant_id`, `id`, `canal_id`, `partida`, `marca`, `rodada`, `completa_em`, `parada_alertada_em` | C0.20 (`202612221000_claude_entrada_leitura.sql`); uma por canal |
+| `core.entrada_varredura` | `tenant_id`, `id`, `canal_id`, `partida`, `marca`, `rodada`, `completa_em`, `parada_alertada_em`, `relogio_alertado_em` | C0.20 (`202612221000_claude_entrada_leitura.sql`) e `202612242300_claude_entrada_relogio_por_canal.sql`; uma por canal |
 | `core.entrada_leitura` | `tenant_id`, `id`, `canal_id`, `conversa`, `devida_em`, `tentada_em`, `falhas`, `espera_alertada`, `colisao_em`, `nao_vista_desde`, `ultima_vista_cifrada` e `sinal_do_atendente_cifrado` (`pessoal`) | C0.20 e C0.24 (`202612232200_claude_entrada_atendente.sql`); uma por conversa lida, devida ou em espera |
 
 Todas com chave `(tenant_id, id)` UUIDv7, RLS forçada com a política de `core/base` e classe em cada

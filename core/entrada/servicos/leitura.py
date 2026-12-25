@@ -216,18 +216,22 @@ class LeituraDoCanal:
                 incluir(conversa.conversa)
 
         def devidas(*, em_rodizio: bool, limite: int) -> None:
-            achou = True
-            while achou:  # de novo sem as recusadas: elas não tomam a vaga das outras
-                achou = False
+            achou, boas = True, 0
+            # De novo sem as recusadas, até encher as vagas: elas não tomam a vaga das outras. A
+            # página cresce com elas, para que muitas não virem muitas consultas.
+            while achou and boas < limite:
+                achou, boas = False, 0
                 for linha in repositorio.devidas(
                     tx,
                     conta,
                     canal.id,
                     falhas=limites.falhas_da_conversa,
                     em_rodizio=em_rodizio,
-                    limite=limite,
+                    limite=limite + len(recusadas),
                     fora=sorted(recusadas),
                 ):
+                    if boas == limite:
+                        break
                     gravada = _gravada(canal, linha)
                     if gravada is None:
                         achou = True
@@ -235,6 +239,7 @@ class LeituraDoCanal:
                         continue
                     estados[gravada.id] = linha
                     incluir(gravada)
+                    boas += 1
 
         devidas(em_rodizio=False, limite=limites.conversas_por_rodada)
         for conversa in reversed(listagem.alteradas):
@@ -379,8 +384,8 @@ class LeituraDoCanal:
         agora = self._agora()
         if listagem is not None and not self._fechar(tx, conta, listagem, agora):
             return ResultadoDaLeitura(superada=True)
-        for recusada in plano.recusadas:
-            self._anotar_falha(tx, conta, canal_id, recusada, agora)
+        # Antes das conversas: ele trava a linha do canal, na mesma ordem do `_fechar`.
+        self._alertar_relogio(tx, feita, agora)
         novas = 0
         completa = not (feita.sobras or plano.recusadas) and (listagem is None or listagem.completa)
         for leitura in feita.conversas:
@@ -404,7 +409,9 @@ class LeituraDoCanal:
             sobras = [alvo.conversa.id for alvo in feita.sobras]
             repositorio.deixar_devidas(tx, conta, canal_id, sobras, agora)
             self._alertar_esperas(tx, conta, listagem, agora)
-        self._alertar_relogio(tx, feita, agora)
+        # Depois das conversas: a linha da leitura vem sempre atrás do controle da conversa.
+        for recusada in plano.recusadas:
+            self._anotar_falha(tx, conta, canal_id, recusada, agora)
         return ResultadoDaLeitura(mensagens=novas, completa=completa)
 
     def _fechar(self, tx: Connection, conta: str, listagem: Listagem, agora: datetime) -> bool:
@@ -590,20 +597,23 @@ class LeituraDoCanal:
 
     def _alertar_relogio(self, tx: Connection, feita: LeituraFeita, agora: datetime) -> None:
         """Mensagem de cliente à frente do nosso relógio: os dois servidores discordam da hora.
-        `agora` é posterior à leitura, então atraso de rede não produz isso."""
+        `agora` é posterior à leitura, então atraso de rede não produz isso. Um por canal."""
+        canal = feita.plano.canal
         limite = agora + self._limites.adiantamento_tolerado
         if any(
             m.autor is AutorDaMensagem.CLIENTE and m.escrita_em > limite
             for leitura in feita.conversas
             for m in leitura.mensagens
         ):
-            registrar_alerta(
+            ident = repositorio.marcar_relogio_adiantado(
                 tx,
-                modulo=MODULO_DO_ALERTA,
-                motivo=MotivoDoAlertaDuravel.RELOGIO_ADIANTADO.value,
+                canal.tenant_id,
+                canal.id,
                 agora=agora,
-                silencio=self._limites.repetir_alerta,
+                alertada_ate=agora - self._limites.repetir_alerta,
             )
+            if ident is not None:
+                _alertar(tx, MotivoDoAlertaDuravel.RELOGIO_ADIANTADO, ident)
 
     # -- vigiar: tarefa própria ---------------------------------------------------------------
 
