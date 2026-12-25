@@ -92,7 +92,8 @@ cliente, mas cada resposta espera a varredura, até um minuto.
 3. `python -m bootstrap.atendimento preparar` cria schema, permissões, migrations, chave de cada
    conta e vínculo das rotas. Repetir não muda o que já existe.
 4. `python -m bootstrap.atendimento servir` sobe a rota e, por conta, o worker, a varredura, a
-   vigia, a releitura de status e a entrega de alertas. Os dois comandos recusam um `DATABASE_URL` que ignore ou possa
+   vigia, a releitura de status, a limpeza do que passou do prazo (de hora em hora) e a entrega de
+   alertas. Os dois comandos recusam um `DATABASE_URL` que ignore ou possa
    desligar a RLS.
 
 Mensagem escrita antes da primeira varredura é histórico e nunca é respondida: suba o processo
@@ -118,6 +119,7 @@ sobe.
 | Registro da marca que não se lê ou não se grava: nada é enviado | `atendimento/marca_indisponivel` |
 | Mensagem aceita pelo Chatwoot e recusada depois | `efeitos/falha_na_entrega` |
 | Status que não se consegue ler até o prazo, inclusive com a releitura parada | `efeitos/entrega_sem_leitura` |
+| Dado que passou do prazo de retenção há mais de um dia e continua no banco | `atendimento/retencao_atrasada`, uma vez por dia |
 | Vigia ou entrega de alertas sem completar por 2 min seguidos (em geral, banco fora) | `atendimento/etapas_falhando`, direto ao destino, sem passar pelo banco |
 
 Processo que reinicia antes de 2 min, toda vez, não encerra releitura parada pela vigia: ela conta
@@ -135,15 +137,16 @@ esperando. Quem opera precisa vigiar o processo e o banco por fora.
   `APP_ENV=development`.
 - Calibrar `VAGAS_POR_CONTA` com carga medida (ADR-70): o valor de hoje é um padrão, e a medição
   pedida no #159 não foi feita.
-- Retenção de envelopes e de eventos da entrada e exclusão e exportação de conta (#230), antes do
-  primeiro cliente real.
+- Exclusão e exportação de conta (#134), antes do primeiro cliente real.
+- Os prazos da retenção são o padrão para todas as contas (`LimitesDaRetencao`; ADR-129). Quando a
+  política publicada da conta os trouxer, troque a função `limites` da montagem.
 - Cota de avisos entre processos, cota de turnos por conta e teto de memória das leituras: a cota de
   avisos é por processo, conta só os assinados (o limite bruto é do proxy) e cada leitura do
   Chatwoot aceita até 64 MiB.
 - Cartão dividido em mensagens: só é visto quando as partes caem no mesmo turno, e o worker pega a
   fila a cada segundo, sem esperar o cliente terminar de digitar (ADR-103).
-- Permissões do banco: só as duas trilhas da entrada são de acréscimo; nas demais tabelas a
-  aplicação ainda pode apagar (#46).
+- Permissões do banco: só as duas trilhas da entrada são restritas (sem reescrita, e sem apagar antes de
+  90 dias); nas demais tabelas a aplicação ainda pode apagar (#46).
 - Dois nomes de DNS para o mesmo servidor passam pela trava de "uma instalação por empresa".
 - Depois de restaurar o banco, rode `restauracao.py` antes de `servir`. Ele suspende todas as contas
   do diretório restaurado, e o `servir` recusa subir com conta fora dele.

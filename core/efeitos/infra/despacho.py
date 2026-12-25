@@ -853,7 +853,7 @@ class Despachante:
         linha = tx.execute(
             text(
                 "SELECT id, origem, acao, classe, tentativa_modo, prazo_de_reconciliacao, recusas, "
-                f"primeira_recusa_em, sem_vaga_desde, carencia_ate, motivo FROM {TABELA} "
+                f"primeira_recusa_em, sem_vaga_desde, carencia_ate, da_restauracao FROM {TABELA} "
                 "WHERE id = :i AND tentativa_id = :t FOR UPDATE"
             ),
             {"i": tentativa.operacao_id, "t": tentativa.tentativa_id},
@@ -934,7 +934,7 @@ class Despachante:
         elif tipo is TipoDeDesfecho.NAO_EFETIVADO and (
             linha.carencia_ate is None or agora >= linha.carencia_ate
         ):
-            if linha.motivo == MOTIVO_DA_RESTAURACAO:
+            if linha.da_restauracao:
                 # Item que a restauração pôs em dúvida: a leitura diz que nada saiu, mas o banco
                 # voltou no tempo e o contexto pode ter mudado (cancelamento, handoff). Quem
                 # decide é uma pessoa; nada volta a `pendente` sozinho (ADR-60).
@@ -1182,9 +1182,8 @@ _ALERTA_DA_RECUSA = {
 
 
 def _motivo_da_restauracao(linha: Any) -> str | None:
-    """O item em dúvida pela restauração mantém o motivo enquanto a leitura não o resolve: é ele
-    que impede o caminho de volta a `pendente`."""
-    return MOTIVO_DA_RESTAURACAO if linha.motivo == MOTIVO_DA_RESTAURACAO else None
+    """O item em dúvida pela restauração mantém o motivo enquanto a leitura não o resolve."""
+    return MOTIVO_DA_RESTAURACAO if linha.da_restauracao else None
 
 
 def _id_do_alerta(alerta: Alerta) -> UUID:

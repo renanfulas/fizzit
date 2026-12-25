@@ -17,6 +17,7 @@ from enum import StrEnum
 from contracts.canal import CanalRef, ConversaNoCanal
 from contracts.leitura import AutorDaMensagem, ConversaLida, Encerramento, MensagemLida
 from core.entrada.dominio.envelope import MAXIMO_NAMESPACE
+from core.entrada.dominio.retencao import RETENCAO_MINIMA_DAS_TRILHAS
 
 _SEPARADOR = b"\x1f"
 _VERSAO_DO_CORPO = b"fizzit/entrada/leitura/v1"
@@ -34,6 +35,9 @@ class LimitesDaLeitura:
     - `repetir_alerta`: intervalo mínimo para repetir `varredura_parada` e `relogio_adiantado`
       (por canal) e `colisao` (por conversa).
     - `frescor`: mensagem escrita há mais que isso entra marcada como atrasada.
+    - `idade_maxima`: mensagem escrita há mais que isso e ainda sem registro é histórico, e não vira
+      envelope. É o que deixa a retenção apagar o registro de mensagem antiga (ADR-129): por isso
+      fica abaixo do prazo mínimo dela.
     - `adiantamento_tolerado`: mensagem de cliente com hora à nossa frente por mais que isso gera
       `relogio_adiantado`; o envio trata entrada no futuro como janela fechada.
     - `falhas_da_conversa`: leituras seguidas com falha até o alerta `leitura_falhou`.
@@ -51,6 +55,7 @@ class LimitesDaLeitura:
     prazo_de_espera: timedelta = timedelta(minutes=5)
     repetir_alerta: timedelta = timedelta(hours=1)
     frescor: timedelta = timedelta(minutes=10)
+    idade_maxima: timedelta = timedelta(days=30)
     adiantamento_tolerado: timedelta = timedelta(seconds=5)
     duracao_da_rodada: timedelta = timedelta(seconds=45)
     falhas_da_conversa: int = 3
@@ -66,6 +71,8 @@ class LimitesDaLeitura:
                     raise ValueError(f"{nome} precisa ser uma duração positiva")
             elif isinstance(valor, bool) or not isinstance(valor, int) or valor < 1:
                 raise ValueError(f"{nome} precisa ser inteiro ou duração positiva")
+        if self.idade_maxima > RETENCAO_MINIMA_DAS_TRILHAS / 2:
+            raise ValueError("idade_maxima precisa ficar bem abaixo da retenção mínima do evento")
 
 
 @dataclass(frozen=True)
@@ -135,7 +142,8 @@ class PlanoDeLeitura:
     `planejado_em` é a hora do banco antes da leitura.
 
     `listagem` é a da varredura; `None` na leitura acordada por um aviso, que não mexe na marca nem
-    no que está devido. `sobras` não cabem na rodada."""
+    no que está devido. `sobras` não cabem na rodada. `recusadas`: ids gravados que o contrato hoje
+    recusa, que podem ter dado pessoal; não se leem, e `gravar` anota a falha de cada um."""
 
     canal: CanalRef
     partida: datetime
@@ -143,6 +151,7 @@ class PlanoDeLeitura:
     alvos: tuple[Alvo, ...]
     sobras: tuple[Alvo, ...] = ()
     listagem: Listagem | None = None
+    recusadas: tuple[str, ...] = ()
 
     def __repr__(self) -> str:
         return (

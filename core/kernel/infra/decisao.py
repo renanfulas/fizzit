@@ -58,6 +58,18 @@ def ler(tx: Connection, conta: str, turno: UUID) -> Row[Any] | None:
     ).one_or_none()
 
 
+def ha_vencida(tx: Connection, conta: str, antes: datetime) -> bool:
+    return bool(
+        tx.execute(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM core.kernel_decisao "
+                "WHERE tenant_id = :t AND expira_em < :a)"
+            ),
+            {"t": conta, "a": antes},
+        ).scalar_one()
+    )
+
+
 def apagar_vencidas(tx: Connection, conta: str, agora: datetime, lote: int) -> int:
     return tx.execute(
         text(

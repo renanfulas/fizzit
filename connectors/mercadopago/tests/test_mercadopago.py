@@ -14,12 +14,17 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from pydantic import SecretStr, ValidationError
 
 from connectors.mercadopago import SegredosDoMercadoPago
-from connectors.mercadopago.cliente import Requisicao, Resposta, abrir_pela_rede
+from connectors.mercadopago.cliente import Disjuntor, Requisicao, Resposta, abrir_pela_rede
 from connectors.mercadopago.leitura import CAMPO_DA_CHAVE, referencia_da_cobranca
-from connectors.mercadopago.tests.simulado import SEGREDO, TOKEN, CenarioMercadoPago
+from connectors.mercadopago.tests.simulado import AGORA, SEGREDO, TOKEN, CenarioMercadoPago
 from contracts.conta import EmpresaRef
 from contracts.dinheiro import Moeda, Money
 from contracts.fakes.canal import CasoDeContrato
@@ -190,6 +195,176 @@ def test_recusa_provada_deixa_tentar_de_novo(
     assert cenario.provedor.cobrar(cobranca_ficticia()).estado is EstadoDaCobranca.ABERTA
 
 
+def test_a_hora_da_leitura_e_a_de_antes_da_chamada(
+    cenario: CenarioMercadoPago, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Consulta lenta, feita antes do pagamento, não pode parecer mais nova que o aviso dele."""
+    agora, abrir = [AGORA - timedelta(minutes=1)], cenario.servidor.abrir
+
+    def demorada(requisicao: Requisicao, limite: float) -> Resposta:
+        agora[0] += timedelta(seconds=3)
+        return abrir(requisicao, limite)
+
+    monkeypatch.setattr(cenario.provedor._cliente, "_abrir", demorada)
+    for parte in (cenario.provedor, cenario.consulta):
+        monkeypatch.setattr(parte, "_relogio", lambda: agora[0])
+    criada = cenario.provedor.cobrar(cobranca_ficticia())
+    assert criada.lida_em == agora[0] - timedelta(seconds=3)
+    cenario.pagar(criada.id_externo)
+    lida = cenario.consulta.consultar(criada.id_externo)
+    assert lida is not None and lida.lida_em == agora[0] - timedelta(seconds=3)
+    estorno = cenario.provedor.estornar(_estorno(criada.id_externo, 100))
+    assert estorno.lido_em == agora[0] - timedelta(seconds=3)
+
+
+def test_cobranca_criada_em_outra_conta_nao_e_entregue(cenario: CenarioMercadoPago) -> None:
+    cenario.servidor.recebedor = 124
+    with pytest.raises(OperacaoDesconhecida):
+        cenario.provedor.cobrar(cobranca_ficticia())
+
+
+# --- desligamento, disjuntor e correlação ------------------------------------------------------
+
+
+def test_empresa_desligada_nao_cobra_e_o_resto_segue(cenario: CenarioMercadoPago) -> None:
+    paga = _paga(cenario)
+    aberta = cenario.provedor.cobrar(cobranca_ficticia("outra-0001"))
+    cenario.ligada = False
+    enviados = len(cenario.servidor.com_efeito())
+    with pytest.raises(OperacaoRecusada) as recusa:
+        cenario.provedor.cobrar(cobranca_ficticia("nova-0001"))
+    assert (recusa.value.codigo, recusa.value.definitiva) == ("cobranca_desligada", False)
+    assert len(cenario.servidor.com_efeito()) == enviados
+    assert cenario.provedor.cobrar(cobranca_ficticia("outra-0001")) == aberta
+    cenario.provedor.cancelar(_cancelamento(aberta.id_externo))
+    cenario.provedor.estornar(_estorno(paga, 1))
+    cenario.ligada = True
+    assert cenario.provedor.cobrar(cobranca_ficticia("nova-0001")).chave == "nova-0001"
+
+
+@pytest.mark.parametrize("defeito", [..., None, 0, "sim", 1], ids=repr)
+def test_sem_ler_o_desligamento_nao_cobra(cenario: CenarioMercadoPago, defeito: Any) -> None:
+    del cenario.ligada  # `...`: a própria leitura falha
+    if defeito is not ...:
+        cenario.ligada = defeito
+    with pytest.raises(OperacaoRecusada) as recusa:
+        cenario.provedor.cobrar(cobranca_ficticia())
+    assert (recusa.value.codigo, recusa.value.definitiva) == ("desligamento_ilegivel", False)
+    assert not cenario.servidor.com_efeito()
+
+
+def test_desligada_depois_de_reiniciar_nao_prova_que_a_chave_nunca_saiu(
+    cenario: CenarioMercadoPago,
+) -> None:
+    """Resposta perdida, processo novo e busca atrasada: a barreira é a outbox, que não reenvia a
+    operação desconhecida (ADR-123). Aqui, a chave de idempotência impede a segunda cobrança."""
+    cenario.perder_resposta()
+    with pytest.raises(OperacaoDesconhecida):
+        cenario.provedor.cobrar(cobranca_ficticia())
+    cenario.ligada = False
+    with pytest.raises(OperacaoDesconhecida):  # no mesmo processo, a chave é lembrada
+        cenario.servidor.busca_atrasada = True
+        cenario.provedor.cobrar(cobranca_ficticia())
+    cenario.reiniciar()
+    with pytest.raises(OperacaoRecusada, match="cobranca_desligada"):
+        cenario.provedor.cobrar(cobranca_ficticia())
+    cenario.ligada = True
+    cenario.provedor.cobrar(cobranca_ficticia())
+    assert cenario.cobrancas_criadas() == 1
+
+
+def test_disjuntor_para_de_chamar_o_provedor_fora_do_ar() -> None:
+    cenario = CenarioMercadoPago(falhas=2)
+    cenario.derrubar_consulta()
+    for _ in range(4):
+        with pytest.raises(ConsultaIndisponivel):
+            cenario.consulta.consultar("123")
+    assert len(cenario.servidor.pedidos) == 2
+    with pytest.raises(OperacaoDesconhecida):
+        cenario.provedor.cobrar(cobranca_ficticia())
+    assert len(cenario.servidor.pedidos) == 2
+
+
+def test_leitura_que_responde_nao_esconde_a_escrita_fora_do_ar() -> None:
+    cenario = CenarioMercadoPago(falhas=2)
+    cenario.servidor.escrita_fora = True
+    for n in range(5):
+        with pytest.raises(OperacaoDesconhecida):
+            cenario.provedor.cobrar(cobranca_ficticia(f"nova-{n:04d}"))
+    assert len(cenario.servidor.com_efeito()) == 2
+    assert len(cenario.servidor.pedidos) == 2 + 5  # a busca de cada uma continua
+
+
+@pytest.mark.parametrize("falha", [None, Resposta(429, b""), Resposta(503, b"")])
+def test_disjuntor_ensaia_a_volta_com_uma_chamada(falha: Resposta | None) -> None:
+    agora = 0.0
+    disjuntor = Disjuntor(2, 10.0, lambda: agora)
+    disjuntor.registrar(falha)
+    disjuntor.registrar(Resposta(401, b""))  # respondeu: a conta de falhas volta a zero
+    disjuntor.registrar(falha)
+    assert disjuntor.permite()
+    disjuntor.registrar(falha)
+    assert not disjuntor.permite()
+    agora = 10.0
+    assert [disjuntor.permite(), disjuntor.permite()] == [True, False]
+    disjuntor.registrar(falha)
+    agora = 19.0
+    assert not disjuntor.permite()
+    agora = 20.0
+    assert disjuntor.permite()
+    disjuntor.registrar(Resposta(200, b""))
+    assert disjuntor.permite() and disjuntor.permite()
+
+
+def test_chamadas_levam_o_trace_da_operacao_sem_id_no_span(
+    cenario: CenarioMercadoPago, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exportador, sdk = InMemorySpanExporter(), TracerProvider()
+    sdk.add_span_processor(SimpleSpanProcessor(exportador))
+    monkeypatch.setattr(trace, "get_tracer", sdk.get_tracer)
+    de_fora = TraceContextTextMapPropagator().extract(
+        {"traceparent": f"00-{'1' * 32}-{'2' * 16}-01", "tracestate": "fornecedor=conta-0001"}
+    )
+    with sdk.get_tracer("teste").start_as_current_span("operacao", de_fora) as operacao:
+        aberta = cenario.provedor.cobrar(cobranca_ficticia())
+        cenario.consulta.consultar(aberta.id_externo)
+    correlacao = format(operacao.get_span_context().trace_id, "032x")
+    levados = [pedido.cabecalhos["traceparent"] for pedido in cenario.servidor.pedidos]
+    assert len(levados) == 3 and {valor.split("-")[1] for valor in levados} == {correlacao}
+    assert not any("tracestate" in pedido.cabecalhos for pedido in cenario.servidor.pedidos)
+    chamadas = [span for span in exportador.get_finished_spans() if span.name != "operacao"]
+    assert [dict(span.attributes or {}) for span in chamadas][1:] == [
+        {
+            "fizzit.provedor": "mercado_pago",
+            "fizzit.operacao": operacao_feita,
+            "http.request.method": metodo,
+            "http.route": rota,
+            "http.response.status_code": status,
+            "fizzit.resultado": "ok",
+        }
+        for operacao_feita, metodo, rota, status in (
+            ("cobrar", "POST", "/v1/payments", 201),
+            ("consultar", "GET", "/v1/payments/{id}", 200),
+        )
+    ]
+
+
+def test_falha_e_disjuntor_aberto_aparecem_no_span(monkeypatch: pytest.MonkeyPatch) -> None:
+    exportador, sdk = InMemorySpanExporter(), TracerProvider()
+    sdk.add_span_processor(SimpleSpanProcessor(exportador))
+    monkeypatch.setattr(trace, "get_tracer", sdk.get_tracer)
+    cenario = CenarioMercadoPago(falhas=1)
+    cenario.derrubar_consulta()
+    for _ in range(2):
+        with pytest.raises(ConsultaIndisponivel):
+            cenario.consulta.consultar("123")
+    feitos = exportador.get_finished_spans()
+    vistos = [span.attributes or {} for span in feitos]
+    assert [visto["fizzit.resultado"] for visto in vistos] == ["erro", "erro"]
+    assert [visto.get("fizzit.motivo") for visto in vistos] == [None, "provedor_indisponivel"]
+    assert all(span.status.status_code is trace.StatusCode.ERROR for span in feitos)
+
+
 # --- pedido ------------------------------------------------------------------------------------
 
 
@@ -230,6 +405,11 @@ def test_vencimento_nao_e_ajustado(
         ({"status": "cancelled", "status_detail": "novo"}, "estado_sem_traducao"),
         ({"status": "approved", "status_detail": "partially_bpp_refunded"}, "estado_sem_traducao"),
         ({"currency_id": "ARS"}, "moeda_divergente"),
+        ({"collector_id": 124}, "recebedor_divergente"),
+        ({"collector_id": None}, "id_ilegivel"),
+        ({"live_mode": True}, "modo_divergente"),
+        ({"live_mode": 0}, "modo_divergente"),
+        ({"live_mode": None}, "modo_divergente"),
         ({"metadata": {}}, "chave_perdida"),
         ({"metadata": {CAMPO_DA_CHAVE: "outra"}}, "referencia_divergente"),
         ({"point_of_interaction": {}}, "sem_codigo_pix"),
@@ -324,6 +504,35 @@ def test_estorno_perdido_nao_se_repete_nem_vira_recusa_depois_de_reiniciar(
     assert cenario.estornos_criados() == 1
 
 
+@pytest.mark.parametrize("sobra", ["lista", "acumulado"])
+def test_lista_que_nao_fecha_com_o_acumulado_nao_estorna(
+    cenario: CenarioMercadoPago, sobra: str
+) -> None:
+    paga = _paga(cenario)
+    cenario.provedor.estornar(_estorno(paga, 1000))
+    if sobra == "lista":  # o acumulado ainda não mostra o estorno que a lista já tem
+        cenario.servidor.pagamentos[paga].update(
+            status_detail="accredited", transaction_amount_refunded=0
+        )
+    else:
+        cenario.servidor.estornos.clear()
+    enviados = len(cenario.servidor.com_efeito())
+    with pytest.raises(OperacaoDesconhecida):
+        cenario.provedor.estornar(_estorno(paga, 500, "estorno-0002"))
+    assert len(cenario.servidor.com_efeito()) == enviados
+
+
+def test_estorno_recusado_nao_conta_na_lista(cenario: CenarioMercadoPago) -> None:
+    paga = _paga(cenario)
+    cenario.servidor.estornos["9"] = {
+        "id": 9,
+        "payment_id": int(paga),
+        "amount": 10,
+        "status": "rejected",
+    }
+    assert cenario.provedor.estornar(_estorno(paga, 1000)).estado is EstadoDoEstorno.EFETIVADO
+
+
 def test_dois_estornos_do_mesmo_valor_no_mesmo_processo(cenario: CenarioMercadoPago) -> None:
     paga = _paga(cenario)
     cenario.provedor.estornar(_estorno(paga, 1000))
@@ -331,7 +540,29 @@ def test_dois_estornos_do_mesmo_valor_no_mesmo_processo(cenario: CenarioMercadoP
     assert cenario.estornos_criados() == 2
 
 
+def test_lista_com_estorno_de_outra_cobranca_nao_deixa_estornar(
+    cenario: CenarioMercadoPago, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paga = _paga(cenario)
+    cenario.provedor.estornar(_estorno(paga, 1000))
+    abrir = cenario.servidor.abrir
+
+    def trocada(requisicao: Requisicao, limite: float) -> Resposta:
+        resposta = abrir(requisicao, limite)
+        if requisicao.metodo == "GET" and requisicao.url.endswith("/refunds"):
+            itens = [{**item, "payment_id": 7} for item in json.loads(resposta.corpo)]
+            return Resposta(200, json.dumps(itens).encode())
+        return resposta
+
+    monkeypatch.setattr(cenario.provedor._cliente, "_abrir", trocada)
+    with pytest.raises(OperacaoDesconhecida):
+        cenario.provedor.estornar(_estorno(paga, 500, "estorno-0002"))
+    assert cenario.estornos_criados() == 1
+
+
 def test_estorno_de_cobranca_aberta_e_recusado(cenario: CenarioMercadoPago) -> None:
+    """Sem pagamento não há estorno: a recusa não depende da lista."""
+    cenario.servidor.lista_fora = True
     aberta = cenario.provedor.cobrar(cobranca_ficticia())
     with pytest.raises(OperacaoRecusada) as recusa:
         cenario.provedor.estornar(_estorno(aberta.id_externo, 1))

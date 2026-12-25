@@ -14,6 +14,7 @@ from sqlalchemy import Engine, text
 from bootstrap.atendimento import servir
 from bootstrap.atendimento.alertas import AlertaExterno, VigiaDasFalhas
 from bootstrap.atendimento.canais import FilaDeAvisos
+from bootstrap.atendimento.ciclo import Limpeza
 from bootstrap.tests.apoio import CONTA_A
 from contracts.canal import CanalRef, ConversaNoCanal
 
@@ -42,6 +43,9 @@ class _Pendurado:
     def varrer(self, conta: str) -> None: ...
 
     def vigiar(self, conta: str) -> None: ...
+
+    def reter(self, conta: str) -> Limpeza:
+        return Limpeza(cheia=False)
 
 
 def test_leitura_pendurada_nao_segura_a_entrega_dos_alertas(
@@ -191,3 +195,25 @@ def test_conexao_do_processo_tem_limite_de_tempo_mesmo_depois_de_volta_ao_pool(
                 assert con.execute(text("SHOW statement_timeout")).scalar_one() == "30s"
     finally:
         motor.dispose()
+
+
+@pytest.mark.parametrize("cheia", [True, False], ids=["cheia", "parcial"])
+def test_limpeza_com_lote_cheio_continua_sem_esperar_uma_hora(
+    cheia: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Também quando outra etapa falha: ela não pode atrasar o que ainda há a apagar."""
+    registradas: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        "bootstrap.atendimento.saida.falha", lambda *campos: registradas.append(campos)
+    )
+    montagem = MagicMock()
+    montagem.atendimento.reter.return_value = Limpeza(cheia, (("envelopes", "RuntimeError"),))
+    parar = MagicMock()
+    parar.is_set.side_effect = [False, True]
+
+    ligada = cast(servir.Montagem, montagem)
+
+    servir._repetir(parar, 1.0, lambda: servir.passo_da_retencao(ligada, "c"))
+
+    assert parar.wait.called is not cheia
+    assert registradas == [("retenção (envelopes)", "c", "RuntimeError")]

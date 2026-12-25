@@ -34,6 +34,7 @@ from .cliente import ClienteMercadoPago, Prazo, Resposta
 from .leitura import (
     CAMPO_DA_CHAVE,
     ConsultaMercadoPago,
+    ContaNoProvedor,
     ler_cobranca,
     ler_estorno,
     referencia,
@@ -128,14 +129,17 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         self,
         cliente: ClienteMercadoPago,
         consulta: ConsultaMercadoPago,
-        empresa: EmpresaRef,
+        conta: ContaNoProvedor,
         *,
+        ligada: Callable[[], bool],
         tempo_limite: float,
         relogio: Callable[[], datetime],
     ) -> None:
         self._cliente = cliente
         self._consulta = consulta
-        self._empresa = empresa
+        self._conta = conta
+        self._empresa = conta.empresa
+        self._ligada = ligada
         self._tempo_limite = tempo_limite
         self._relogio = relogio
         self._chaves = _Chaves()
@@ -167,6 +171,10 @@ class ProvedorMercadoPago(ProvedorDePagamento):
             return existente
         if not self._chaves.reservar(pedido.chave, assinatura):
             raise OperacaoDesconhecida
+        desligamento = self._desligamento()
+        if desligamento is not None:
+            self._chaves.soltar(pedido.chave)
+            raise OperacaoRecusada(desligamento, definitiva=False)
         motivo = self._vencimento_recusado(pedido.expira_em)
         if motivo is not None:
             self._chaves.soltar(pedido.chave)
@@ -185,12 +193,13 @@ class ProvedorMercadoPago(ProvedorDePagamento):
             }
         )
         corpo = f'{{"transaction_amount":{_numero(pedido.valor)},{resto[1:]}'.encode()
+        antes = self._relogio()
         resposta = self._confirmada(
             pedido.chave, self._cliente.criar(prazo, corpo, nossa), _COBRANCA_NAO_CRIADA
         )
         criada = None
         with suppress(ConsultaIndisponivel):
-            criada = ler_cobranca(resposta, self._empresa, self._relogio())
+            criada = ler_cobranca(resposta, self._conta, antes)
         if criada is None or (criada.chave, criada.valor, criada.expira_em) != (
             pedido.chave,
             pedido.valor,
@@ -230,12 +239,18 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         enviado = False
         try:
             cobranca = self._cobranca(prazo, pedido.cobranca)
-            self._conferir_estorno_sem_dono(prazo, cobranca, pedido.valor)
-            self._conferir_saldo(cobranca, pedido.valor)
+            pago = cobranca.valor_pago
+            if cobranca.estado in _NAO_PAGA or pago is None:
+                raise OperacaoRecusada("sem_pagamento", definitiva=True)
+            self._conferir_estornos_feitos(prazo, cobranca, pedido.valor)
+            devolvido = cobranca.valor_estornado or Money.zero(pago.moeda)
+            if pedido.valor.centavos > pago.subtrair(devolvido).centavos:
+                raise OperacaoRecusada("acima_do_pago", definitiva=True)
             enviado = True
         finally:
             if not enviado:
                 self._chaves.soltar(pedido.chave)
+        antes = self._relogio()
         resposta = self._confirmada(
             pedido.chave,
             self._cliente.estornar(
@@ -249,7 +264,7 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         )
         estorno = None
         with suppress(ConsultaIndisponivel):
-            estorno = ler_estorno(resposta, pedido, self._relogio())
+            estorno = ler_estorno(resposta, pedido, antes)
         if estorno is None:
             raise OperacaoDesconhecida
         self._estornos_confirmados.add(estorno.id_externo)
@@ -259,6 +274,16 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         if empresa != self._empresa:
             raise EmpresaDivergente("pedido de outra empresa")
 
+    def _desligamento(self) -> str | None:
+        """Por que não cobrar agora. Sem conseguir ler, não emite, com código próprio: é defeito."""
+        with suppress(Exception):
+            ligada = self._ligada()
+            if ligada is True:
+                return None
+            if ligada is False:
+                return "cobranca_desligada"
+        return "desligamento_ilegivel"
+
     def _vencimento_recusado(self, expira_em: datetime) -> str | None:
         if expira_em.microsecond % 1000:
             return "vencimento_com_fracao_de_milissegundo"  # a API não a guardaria
@@ -267,16 +292,18 @@ class ProvedorMercadoPago(ProvedorDePagamento):
             return "vencimento_fora_do_limite"
         return None
 
-    def _conferir_estorno_sem_dono(self, prazo: Prazo, cobranca: Cobranca, valor: Money) -> None:
-        """Depois de reiniciar, um estorno igual pode ser o desta chave, de resposta perdida.
+    def _conferir_estornos_feitos(self, prazo: Prazo, cobranca: Cobranca, valor: Money) -> None:
+        """Lista e acumulado precisam fechar, e nenhum estorno igual pode ser de outro processo.
 
-        Reenviar devolveria duas vezes e recusar diria que nada aconteceu: uma pessoa confere.
+        O desta chave pode ter saído numa resposta perdida: aparecer só na lista, só no acumulado
+        ou nos dois. Reenviar devolveria duas vezes e recusar diria que nada aconteceu: uma pessoa
+        confere.
         """
-        if cobranca.valor_estornado is None or not cobranca.valor_estornado.centavos:
-            return
-        iguais = self._ler_antes(
-            lambda: self._consulta.estornos_de_valor(prazo, cobranca.id_externo, valor)
-        )
+        feitos = self._ler_antes(lambda: self._consulta.estornos(prazo, cobranca.id_externo))
+        acumulado = cobranca.valor_estornado or Money.zero(valor.moeda)
+        if sum(feito.centavos for feito in feitos.values()) != acumulado.centavos:
+            raise OperacaoDesconhecida
+        iguais = {id_externo for id_externo, feito in feitos.items() if feito == valor}
         if iguais - self._estornos_confirmados:
             raise OperacaoDesconhecida
 
@@ -293,14 +320,6 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         if atual is None:
             raise OperacaoRecusada("cobranca_inexistente", definitiva=True)
         return atual
-
-    @staticmethod
-    def _conferir_saldo(cobranca: Cobranca, valor: Money) -> None:
-        if cobranca.estado in _NAO_PAGA or cobranca.valor_pago is None:
-            raise OperacaoRecusada("sem_pagamento", definitiva=True)
-        devolvido = cobranca.valor_estornado or Money.zero(valor.moeda)
-        if valor.centavos > cobranca.valor_pago.subtrair(devolvido).centavos:
-            raise OperacaoRecusada("acima_do_pago", definitiva=True)
 
     def _confirmada(
         self, chave: str, resposta: Resposta | None, recusas: frozenset[int]

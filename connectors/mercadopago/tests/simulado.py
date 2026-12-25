@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -30,6 +31,7 @@ from contracts.fakes.pagamento import EMPRESA_FICTICIA, AvisoRecebido
 AGORA = datetime(2027, 1, 15, 12, 0, tzinfo=UTC)
 TOKEN = "TEST-token-ficticio"
 SEGREDO = "segredo-ficticio"
+RECEBEDOR = 123
 
 
 def _erro(status: int, codigo: int) -> Resposta:
@@ -45,7 +47,10 @@ class ServidorSimulado:
         self.perder = False
         self.recusa: Resposta | None = None
         self.leitura_fora = False
+        self.escrita_fora = False
+        self.lista_fora = False
         self.busca_atrasada = False
+        self.recebedor = RECEBEDOR
 
     def com_efeito(self) -> list[Requisicao]:
         return [pedido for pedido in self.pedidos if pedido.metodo != "GET"]
@@ -63,10 +68,14 @@ class ServidorSimulado:
             if partes == ["search"]:
                 return self._buscar(parse_qs(url.query))
             if partes[1:] == ["refunds"]:
+                if self.lista_fora:
+                    return _erro(404, 2000)
                 feitos = self.estornos.values()
                 return self._json(200, [e for e in feitos if str(e["payment_id"]) == partes[0]])
             pagamento = self.pagamentos.get(partes[0])
             return self._json(200, pagamento) if pagamento else _erro(404, 2000)
+        if self.escrita_fora:
+            return Resposta(503, b"")
         if self.recusa is not None:
             recusa, self.recusa = self.recusa, None
             return recusa
@@ -114,6 +123,8 @@ class ServidorSimulado:
             "id": int(numero),
             "status": "pending",
             "status_detail": "pending_waiting_transfer",
+            "live_mode": False,
+            "collector_id": self.recebedor,
             "currency_id": "BRL",
             "date_of_expiration": corpo["date_of_expiration"],
             "external_reference": corpo["external_reference"],
@@ -146,10 +157,20 @@ class ServidorSimulado:
         return self.estornos[numero_do_estorno]
 
 
-def montar(servidor: ServidorSimulado, empresa: EmpresaRef) -> PagamentoMercadoPago:
+def montar(
+    servidor: ServidorSimulado, empresa: EmpresaRef, ligada: Callable[[], bool], falhas: int
+) -> PagamentoMercadoPago:
     return build_mercadopago(
-        ConfiguracaoDoMercadoPago(empresa=empresa, tempo_limite=5.0),
+        ConfiguracaoDoMercadoPago(
+            empresa=empresa,
+            recebedor=str(RECEBEDOR),
+            producao=False,
+            tempo_limite=5.0,
+            falhas_seguidas=falhas,
+            pausa=60.0,
+        ),
         SegredosDoMercadoPago(token=SecretStr(TOKEN), segredos_do_aviso=(SecretStr(SEGREDO),)),
+        ligada=ligada,
         abrir=servidor.abrir,
         relogio=lambda: AGORA,
     )
@@ -158,14 +179,16 @@ def montar(servidor: ServidorSimulado, empresa: EmpresaRef) -> PagamentoMercadoP
 class CenarioMercadoPago:
     """``ImplementacaoDePagamento`` do conector contra o servidor simulado."""
 
-    def __init__(self, empresa: EmpresaRef = EMPRESA_FICTICIA) -> None:
+    def __init__(self, empresa: EmpresaRef = EMPRESA_FICTICIA, falhas: int = 100) -> None:
         self.servidor = ServidorSimulado()
         self.empresa = empresa
+        self.falhas = falhas
+        self.ligada = True
         self.reiniciar()
 
     def reiniciar(self) -> None:
         """Outro processo: o conector esquece as chaves, o provedor não."""
-        portas = montar(self.servidor, self.empresa)
+        portas = montar(self.servidor, self.empresa, lambda: self.ligada, self.falhas)
         self.provedor, self.consulta, self.avisos = portas.provedor, portas.consulta, portas.avisos
 
     def perder_resposta(self) -> None:
