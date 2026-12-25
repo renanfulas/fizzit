@@ -189,7 +189,8 @@ operação, ação e classe; nunca carga, `id_externo`, telefone nem mensagem de
 **Para outros módulos (reuso pelo `bootstrap/`):** a `api` expõe o mesmo padrão sem o despachante:
 `registrar_alerta(tx, modulo=, motivo=, referencia=, acao=, classe=, agora=, silencio=)` na
 transação da transição (códigos `[a-z_]` e referência UUID; qualquer outra coisa levanta
-`ValueError`). `motivo` é um código do catálogo do módulo (um `StrEnum` como `MotivoDoAlerta`),
+`ValueError`). Com referência, cada chamada grava um alerta; `enquanto_pendente=True` devolve o que ainda
+espera entrega para o mesmo módulo, motivo e referência (quem chama serializa). `motivo` é um código do catálogo do módulo (um `StrEnum` como `MotivoDoAlerta`),
 nunca texto livre, nome, telefone ou mensagem de erro; no módulo `efeitos` só valem os valores de
 `MotivoDoAlerta`, e linha antiga fora dele é entregue como `motivo_desconhecido`. Depois vêm
 `reservar_alertas(tx, modulo=, agora=, reserva=, limite=)`, `entregar_alertas(alertas, coletor,
@@ -208,6 +209,10 @@ nenhum envio dela é admitido. Outras contas não são afetadas. O motivo `resta
 (`motivo <> 'restauracao'`), nunca ler e depois apagar: em `READ COMMITTED`, uma restauração
 iniciada por outra conexão entre as duas instruções teria a trava dela apagada (teste com duas
 conexões em `test_restauracao.py`).
+
+Com a restauração em curso, `travar_efeitos` com outro motivo levanta `RestauracaoEmCurso` (#137,
+M3). A conta tem uma trava só; engolir o incidente faria `concluir_restauracao` soltar os efeitos
+com ele aberto. Quem trava por incidente repete depois que a restauração for concluída.
 
 ## Marca do banco (ADR-118)
 

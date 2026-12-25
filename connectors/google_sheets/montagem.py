@@ -51,6 +51,13 @@ class ConfiguracaoDoGoogleSheets(BaseModel):
     tempo_limite: Annotated[float, Field(gt=0, le=60, allow_inf_nan=False)] = 15.0
 
 
+def _mascarado(valor: object) -> SecretStr:
+    """O segredo que for texto segue para a validação; o resto vira vazio, que ela recusa."""
+    if isinstance(valor, SecretStr):
+        return valor
+    return SecretStr(valor if isinstance(valor, str) else "")
+
+
 class SegredosDoGoogleSheets(BaseModel):
     """``client_email`` e ``private_key`` da conta de serviço, do cofre da conta (ADR-45)."""
 
@@ -63,12 +70,11 @@ class SegredosDoGoogleSheets(BaseModel):
     @classmethod
     def _mascarar(cls, dados: object) -> object:
         # ``hide_input_in_errors`` só limpa o texto do erro; ``errors()`` e ``json()`` levam o que
-        # foi recebido. Por isso o valor já chega mascarado, mesmo sob um nome de campo errado.
-        if isinstance(dados, str):
-            return SecretStr(dados)
+        # foi recebido. Por isso o valor já chega mascarado, mesmo sob um nome de campo errado, e
+        # o que não é texto (dicionário aninhado, lista, bytes) é descartado em vez de repassado.
         if isinstance(dados, Mapping):
-            return {k: SecretStr(v) if isinstance(v, str) else v for k, v in dados.items()}
-        return dados
+            return {k: _mascarado(v) for k, v in dados.items()}
+        return _mascarado(dados)
 
 
 class FonteGoogleSheets:

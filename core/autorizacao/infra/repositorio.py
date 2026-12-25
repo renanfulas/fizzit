@@ -69,7 +69,11 @@ def e_titular_vigente(tx: Connection, cracha_id: uuid.UUID) -> bool:
 
 
 def titulares_vigentes(tx: Connection) -> int:
-    """Conta os titulares vigentes travando as linhas: duas revogações se serializam."""
+    """Conta os titulares vigentes travando as linhas até o fim da transação.
+
+    É a trava da gestão de crachás da conta: conceder e revogar passam por aqui antes de conferir a
+    permissão, sempre na mesma ordem, então se serializam sem travar uma à outra.
+    """
     linhas = tx.execute(
         text(
             "SELECT id FROM core.autorizacao_cracha WHERE tenant_id = :t "

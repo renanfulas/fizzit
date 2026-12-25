@@ -40,7 +40,7 @@ from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import IdExterno, IdOpaco
 from contracts.esquema_json import em_texto, esquema_do_modelo
 from contracts.informacoes import LIMITE_DE_INFORMACOES, InformacoesAprovadas
-from contracts.modelo import ModeloImutavel
+from contracts.modelo import ModeloImutavel, SemEntradaNoErro
 
 VERSAO_DAS_FERRAMENTAS = 1
 """Sobe quando muda tool, argumento, resultado ou descrição; identifica a candidata nos evals."""
@@ -75,7 +75,7 @@ class DefinicaoDeFerramenta(ModeloImutavel):
     ]
 
 
-class ChamadaDeFerramenta(ModeloImutavel):
+class ChamadaDeFerramenta(SemEntradaNoErro, ModeloImutavel):
     """Chamada como o modelo a escreveu, ainda não conferida. Versão: v1.
 
     ``nome`` pode não existir e ``argumentos`` pode não ser JSON válido: quem confere é
@@ -94,7 +94,7 @@ class ChamadaDeFerramenta(ModeloImutavel):
 # ---------------------------------------------------------------------------------------------
 
 
-class ArgumentosDeBuscarItens(ModeloImutavel):
+class ArgumentosDeBuscarItens(SemEntradaNoErro, ModeloImutavel):
     """Argumentos de ``buscar_itens``: os de ``FiltroDeCatalogo`` e o cursor. Versão: v1."""
 
     model_config = _SEM_ENTRADA_NO_ERRO

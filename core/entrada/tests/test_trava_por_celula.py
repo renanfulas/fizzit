@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import Engine, text
@@ -98,10 +99,21 @@ def test_duas_celulas_nao_se_serializam_e_a_mesma_celula_sim(
 
 
 def test_chave_da_trava_e_por_celula_e_cabe_em_32_bits() -> None:
-    from core.entrada.infra.repositorio import chave_da_trava_da_celula
+    from core.entrada.infra.repositorio import chave_da_trava
 
     contas = [api.conta_da_quarentena(f"celula-{n:04d}") for n in range(200)]
-    chaves = [chave_da_trava_da_celula(conta) for conta in contas]
+    chaves = [chave_da_trava(conta) for conta in contas]
     assert all(-(2**31) <= chave < 2**31 for chave in chaves)
     assert len(set(chaves)) == len(chaves)
-    assert chave_da_trava_da_celula(contas[0]) == chave_da_trava_da_celula(contas[0])
+    assert chave_da_trava(contas[0]) == chave_da_trava(contas[0])
+
+
+def test_trava_da_conta_usa_o_inteiro_calculado_na_aplicacao() -> None:
+    from core.entrada.infra import repositorio
+
+    tx = MagicMock()
+    repositorio.travar_quarentena_da_conta(tx, "conta-ficticia")
+
+    sql, parametros = tx.execute.call_args.args
+    assert "hashtext" not in str(sql)
+    assert parametros["c"] == repositorio.chave_da_trava("conta-ficticia")

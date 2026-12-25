@@ -100,7 +100,11 @@ class IntencaoProposta(ModeloImutavel):
     ] = ()
     informacoes: Annotated[
         tuple[IdOpaco, ...],
-        Field(max_length=5, description="Ids de informações aprovadas que respondem ao cliente."),
+        Field(
+            max_length=5,
+            description="Ids de informações aprovadas que respondem ao cliente.",
+            repr=False,
+        ),
         classe(ClasseDeDado.INTERNA),
     ] = ()
 

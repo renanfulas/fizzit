@@ -440,6 +440,20 @@ def test_liberar_efeitos_nao_apaga_a_trava_de_uma_restauracao_iniciada_no_meio(
         assert api.situacao_da_restauracao(tx) == api.SituacaoDaRestauracao(True, 1, 0)
 
 
+def test_travar_por_incidente_durante_a_restauracao_levanta_em_vez_de_engolir(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    c = cena(chaves)
+    with transacao(banco, A) as tx:
+        api.iniciar_restauracao(tx, agora=c.relogio(), limites=limites())
+
+    with pytest.raises(api.RestauracaoEmCurso), transacao(banco, A) as tx:
+        api.travar_efeitos(tx, "incidente")
+
+    assert _trava_de(engine_admin, "restauracao") == 1
+    assert _trava_de(engine_admin, "incidente") == 0
+
+
 def test_iniciar_recusa_se_outra_conexao_travar_a_conta_no_meio(
     banco: Engine, engine_admin: Engine, chaves: dict[str, Any], novo_engine: Any
 ) -> None:
