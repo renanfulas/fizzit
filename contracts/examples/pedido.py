@@ -43,9 +43,12 @@ PRECO: dict[str, Any] = {
     "total": _brl(4800),
 }
 
-PEDIDO: dict[str, Any] = {"tenant_id": "empresa-aaaa", "id": "pedido-0001"}
-LOJA: dict[str, Any] = {"tenant_id": "empresa-aaaa", "id": "loja-norte"}
-ESCOPO: dict[str, Any] = {"marca": {"tenant_id": "empresa-aaaa", "id": "marca-0001"}, "loja": LOJA}
+PEDIDO: dict[str, Any] = {"tenant_id": "conta-aaaaaaaaaaaaaaaag", "id": "pedido-0001"}
+LOJA: dict[str, Any] = {"tenant_id": "conta-aaaaaaaaaaaaaaaag", "id": "loja-norte"}
+ESCOPO: dict[str, Any] = {
+    "marca": {"tenant_id": "conta-aaaaaaaaaaaaaaaag", "id": "marca-0001"},
+    "loja": LOJA,
+}
 
 REVISAO: dict[str, Any] = {
     "pedido": PEDIDO,
@@ -141,7 +144,10 @@ REVISOES_INVALIDAS: dict[str, dict[str, Any]] = {
         "preco": {**PRECO, "taxas": [], "total": _brl(4200)},
     },
     "retirada com destino": {**REVISAO, "modalidade": "retirada"},
-    "loja de outra conta": {**REVISAO, "pedido": {**PEDIDO, "tenant_id": "empresa-bbbb"}},
+    "loja de outra conta": {
+        **REVISAO,
+        "pedido": {**PEDIDO, "tenant_id": "conta-bbbbbbbbbbbbbbbbr"},
+    },
     "sem validade": {k: v for k, v in REVISAO.items() if k != "valida_ate"},
 }
 
@@ -163,7 +169,10 @@ COMANDOS_INVALIDOS: dict[str, dict[str, Any]] = {
         "acao": "registrar_pagamento",
         "ator": {"tipo": "rotina", "id": "rotina-pagamento"},
     },
-    "loja de outra conta": {**INICIAR_PREPARO, "loja": {**LOJA, "tenant_id": "empresa-bbbb"}},
+    "loja de outra conta": {
+        **INICIAR_PREPARO,
+        "loja": {**LOJA, "tenant_id": "conta-bbbbbbbbbbbbbbbbr"},
+    },
     "validade sem fuso": {**INICIAR_PREPARO, "valida_ate": "2027-01-15T18:00:00"},
     "ator com forma de telefone": {
         **INICIAR_PREPARO,

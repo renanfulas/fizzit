@@ -422,7 +422,7 @@ def cenario_ficticio() -> CenarioDePedido:
     return CenarioDePedido(
         escopo=escopo_ficticio(),
         outra_loja=escopo_ficticio(loja="loja-sul"),
-        outra_conta=escopo_ficticio("empresa-bbbb"),
+        outra_conta=escopo_ficticio("conta-bbbbbbbbbbbbbbbbr"),
         itens=(item_ficticio(), item_ficticio("S", "Suco", 750)),
         destino="endereco-0001",
         taxa=Money(centavos=600, moeda=Moeda.BRL),

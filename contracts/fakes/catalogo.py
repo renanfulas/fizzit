@@ -61,7 +61,7 @@ AUTOR_FICTICIO = AutorDaPublicacao(tipo="pessoa", id="operador-0001")
 
 
 def escopo_ficticio(
-    tenant_id: str = "empresa-aaaa", loja: str = "loja-norte", marca: str = "marca-0001"
+    tenant_id: str = "conta-aaaaaaaaaaaaaaaag", loja: str = "loja-norte", marca: str = "marca-0001"
 ) -> EscopoDoCatalogo:
     """Escopo fictício: uma loja de uma marca de uma conta de teste."""
     return EscopoDoCatalogo(
@@ -420,7 +420,7 @@ def escopos_de_teste() -> EscoposDeTeste:
     return EscoposDeTeste(
         norte=escopo_ficticio(),
         sul=escopo_ficticio(loja="loja-sul"),
-        outra_conta=escopo_ficticio("empresa-bbbb"),
+        outra_conta=escopo_ficticio("conta-bbbbbbbbbbbbbbbbr"),
         desconhecido=escopo_ficticio(loja="loja-inexistente"),
     )
 

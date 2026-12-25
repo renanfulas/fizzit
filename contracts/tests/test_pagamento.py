@@ -134,7 +134,7 @@ def test_email_do_pagador_nao_aparece_no_repr() -> None:
         (PedidoDeCobranca, {"pagador": {"email": "cliente@example.com "}}, ("pagador", "email")),
         (PedidoDeCobranca, {"pagador": "cliente@example.com"}, ("pagador",)),
         (PedidoDeCobranca, {"revisao": 0}, ("revisao",)),
-        (PedidoDeCobranca, {"empresa": {"tenant_id": "empresa-bbbb", "id": "e-1"}}, ()),
+        (PedidoDeCobranca, {"empresa": {"tenant_id": "conta-bbbbbbbbbbbbbbbbr", "id": "e-1"}}, ()),
         (PedidoDeCobranca, {"chave": None}, ("chave",)),
     ],
 )

@@ -40,6 +40,11 @@ def falha(etapa: str, conta: str, tipo: str) -> None:
     _processo.error("%s da conta %s falhou: %s", etapa, conta, tipo)
 
 
+def conta_nova(conta: str) -> None:
+    """O id que o comando `novo-id` gerou, para quem opera copiar na configuração (ADR-105)."""
+    _processo.info("id de conta novo: %s", conta)
+
+
 def avisos(contagem: Mapping[str, int]) -> None:
     _processo.info("avisos desde a partida: %s", dict(contagem))
 

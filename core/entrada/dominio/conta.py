@@ -11,7 +11,7 @@ import re
 
 PREFIXO_DA_QUARENTENA = "quarentena-"
 
-# Célula que cabe na conta reservada: o formato da conta (`[a-z0-9-]{1,64}`) menos o prefixo.
+# Célula que cabe na conta reservada: os 64 caracteres do id de conta menos o prefixo (ADR-105).
 _FORMATO_CELULA = re.compile(r"[a-z0-9-]{1,53}")
 
 
