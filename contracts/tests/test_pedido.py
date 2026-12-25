@@ -213,59 +213,150 @@ def test_casos_reprovam_quem_revela_pedido_de_outra_loja() -> None:
     _reprova("loja, conta e cliente isolados", SemLoja())
 
 
-class _AceitaCobrancaAlheia(_Embrulho):
-    """Registra também a cobrança que ``aceita`` deixa passar.
+Emitidas = list[tuple[str, PedidoRef, int]]
 
-    ``aceita`` recebe para quem ela foi emitida (``None`` se ninguém emitiu) e o comando.
+
+class _OutraRegra(_Embrulho):
+    """Decide com ``quita`` se a cobrança serve, no lugar da regra do fake.
+
+    ``quita`` recebe as emissões ``(cobrança, pedido, revisão)``, em ordem, a cobrança paga e o
+    comando.
     """
 
-    def __init__(
-        self, aceita: Callable[[tuple[PedidoRef, int] | None, ComandoDoPedido], bool]
-    ) -> None:
+    def __init__(self, quita: Callable[[Emitidas, str, ComandoDoPedido], bool]) -> None:
         super().__init__()
-        self._aceita = aceita
-        self._emitidas: dict[str, tuple[PedidoRef, int]] = {}
+        self._quita = quita
+        self._emitidas: Emitidas = []
 
     def emitir_cobranca(self, cobranca: str, pedido: PedidoRef, revisao: int) -> None:
-        self._emitidas[cobranca] = (pedido, revisao)
+        self._emitidas.append((cobranca, pedido, revisao))
         self._falso.emitir_cobranca(cobranca, pedido, revisao)
 
     def executar(self, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
         pago = comando.pagamento
-        if pago is not None and self._aceita(self._emitidas.get(pago.cobranca), comando):
-            # Aceitar é passar ao fake uma cobrança certa no lugar da que veio.
-            certa = f"certa-{comando.pedido.id}"
-            self._falso.emitir_cobranca(certa, comando.pedido, comando.revisao)
-            pago = pago.model_copy(update={"cobranca": certa})
+        if pago is not None:
+            # Leva a decisão ao fake: uma cobrança certa, ou uma que ninguém emitiu.
+            trocada = "cobranca-recusada"
+            if self._quita(self._emitidas, pago.cobranca, comando):
+                trocada = f"cobranca-certa-{comando.pedido.id}"
+                self._falso.emitir_cobranca(trocada, comando.pedido, comando.revisao)
+            pago = pago.model_copy(update={"cobranca": trocada})
             comando = comando.model_copy(update={"pagamento": pago})
         return super().executar(comando)
 
 
+class _NuncaExpiraAceito(_Embrulho):
+    def executar(self, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
+        if comando.acao is AcaoDoPedido.EXPIRAR:
+            atual = self._falso.consulta.situacao(comando.loja, comando.pedido)
+            if atual is not None and atual.estado is EstadoDoPedido.ACEITO:
+                self._falso.emitir_cobranca("cobranca-suposta", comando.pedido, comando.revisao)
+        return super().executar(comando)
+
+
+class _SoVeACobrancaDaVigente(_Embrulho):
+    def emitir_cobranca(self, cobranca: str, pedido: PedidoRef, revisao: int) -> None:
+        atual = self._falso.consulta.situacao(cenario_ficticio().escopo.loja, pedido)
+        if atual is not None and atual.revisao == revisao:
+            self._falso.emitir_cobranca(cobranca, pedido, revisao)
+
+
+class _ConfereOValorAntes(_Embrulho):
+    def executar(self, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
+        saida = super().executar(comando)
+        revisao = self._falso.consulta.revisao(comando.loja, comando.pedido)
+        if (
+            isinstance(saida, ComandoNegado)
+            and saida.motivo is MotivoDaNegativa.COBRANCA_DIVERGENTE
+            and comando.pagamento is not None
+            and revisao is not None
+            and comando.pagamento.valor != revisao.preco.total
+        ):
+            return saida.model_copy(update={"motivo": MotivoDaNegativa.VALOR_DIVERGENTE})
+        return saida
+
+
+class _UmaAbertaPorPedido(_Embrulho):
+    """Certa: o banco tem índice único de cobrança aberta por pedido e de id por conta."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._gravadas: set[object] = set()
+
+    def emitir_cobranca(self, cobranca: str, pedido: PedidoRef, revisao: int) -> None:
+        novas = {pedido, (pedido.tenant_id, cobranca)}
+        assert not novas & self._gravadas, "índice único"
+        self._gravadas |= novas
+        self._falso.emitir_cobranca(cobranca, pedido, revisao)
+
+
+def _certa(emitidas: Emitidas, cobranca: str, comando: ComandoDoPedido) -> bool:
+    return (cobranca, comando.pedido, comando.revisao) in emitidas
+
+
+def _de_qualquer_pedido(emitidas: Emitidas, cobranca: str, comando: ComandoDoPedido) -> bool:
+    conta = comando.pedido.tenant_id
+    return (cobranca, conta) in [(id_, pedido.tenant_id) for id_, pedido, _ in emitidas]
+
+
+def _ultima_do_pedido(emitidas: Emitidas, cobranca: str, comando: ComandoDoPedido) -> bool:
+    return [id_ for id_, pedido, _ in emitidas if pedido == comando.pedido][-1:] == [cobranca]
+
+
+def _certa_ou_desconhecida(emitidas: Emitidas, cobranca: str, comando: ComandoDoPedido) -> bool:
+    conhecida = cobranca in [id_ for id_, _, _ in emitidas]
+    return not conhecida or _certa(emitidas, cobranca, comando)
+
+
+def _sem_ver_a_conta(emitidas: Emitidas, cobranca: str, comando: ComandoDoPedido) -> bool:
+    procurada = (cobranca, comando.pedido.id, comando.revisao)
+    return procurada in [(id_, pedido.id, revisao) for id_, pedido, revisao in emitidas]
+
+
+def _gravada_sem_a_conta(emitidas: Emitidas, cobranca: str, comando: ComandoDoPedido) -> bool:
+    donos = {id_: (pedido, revisao) for id_, pedido, revisao in emitidas}
+    return donos.get(cobranca) == (comando.pedido, comando.revisao)
+
+
+DOIS_PEDIDOS = "uma cobrança não quita dois pedidos"
+OUTRO_PEDIDO = "cobrança de outro pedido não quita"
+OUTRA_REVISAO = "cobrança de outra revisão não quita nem deixa expirar"
+OUTRA_CONTA = "cobrança de outra conta não se mistura"
+NINGUEM_EMITIU = "cobrança que ninguém emitiu não quita"
+
+
 @pytest.mark.parametrize(
-    ("aceita", "reprovados"),
+    ("nova", "reprovados"),
     [
+        pytest.param(lambda: _OutraRegra(_certa), set(), id="certa"),
+        pytest.param(_UmaAbertaPorPedido, set(), id="certa, uma aberta por pedido"),
         pytest.param(
-            lambda emitida, comando: emitida is not None and emitida[0] != comando.pedido,
-            {"uma cobrança não quita dois pedidos", "cobrança de outro pedido não quita"},
-            id="outro pedido",
+            lambda: _OutraRegra(_de_qualquer_pedido),
+            {DOIS_PEDIDOS, OUTRO_PEDIDO, OUTRA_REVISAO},
+            id="de qualquer pedido",
         ),
         pytest.param(
-            lambda emitida, comando: emitida is not None and emitida[0] == comando.pedido,
-            {"cobrança de outra revisão não quita"},
-            id="outra revisão",
+            lambda: _OutraRegra(_ultima_do_pedido), {OUTRA_REVISAO}, id="a última do pedido"
         ),
         pytest.param(
-            lambda emitida, comando: emitida is None,
-            {"cobrança que ninguém emitiu não quita"},
-            id="ninguém emitiu",
+            lambda: _OutraRegra(_certa_ou_desconhecida), {NINGUEM_EMITIU}, id="desconhecida"
         ),
+        pytest.param(lambda: _OutraRegra(_sem_ver_a_conta), {OUTRA_CONTA}, id="sem ver a conta"),
+        pytest.param(
+            lambda: _OutraRegra(_gravada_sem_a_conta), {OUTRA_CONTA}, id="gravada sem a conta"
+        ),
+        pytest.param(_ConfereOValorAntes, {NINGUEM_EMITIU}, id="valor antes da cobrança"),
+        pytest.param(_SoVeACobrancaDaVigente, {OUTRA_REVISAO}, id="expira com a de outra revisão"),
+        pytest.param(_NuncaExpiraAceito, {"aceito sem cobrança expira"}, id="nunca expira aceito"),
     ],
 )
-def test_casos_reprovam_cobranca_emitida_para_outro(aceita: Any, reprovados: set[str]) -> None:
+def test_casos_reprovam_regra_errada_de_cobranca(
+    nova: Callable[[], object], reprovados: set[str]
+) -> None:
     falharam = set()
     for caso in CASOS:
         try:
-            caso.verificar(caso.executar(_AceitaCobrancaAlheia(aceita)))
+            caso.verificar(caso.executar(nova()))
         except AssertionError:
             falharam.add(caso.nome)
     assert falharam == reprovados

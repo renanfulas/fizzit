@@ -384,7 +384,9 @@ class ImplementacaoDePedido(Protocol):
     def emitir_cobranca(self, cobranca: str, pedido: PedidoRef, revisao: int) -> None:
         """Grava a cobrança como emitida para essa revisão e ainda aberta.
 
-        A revisão existe, mas pode não ser a vigente: não recuse por isso.
+        Só grava, sem conferir o estado: a revisão existe, mas pode não ser a vigente, e o pedido da
+        outra conta segue em rascunho. Os casos não repetem o id na mesma conta nem deixam duas
+        cobranças abertas no mesmo pedido.
         """
 
 
@@ -804,23 +806,41 @@ def casos_de_contrato(cenario: CenarioDePedido | None = None) -> list[CasoDeCont
     def de_outra_revisao(impl: ImplementacaoDePedido) -> Any:
         r = Roteiro(impl, c)
         r.levar_a(_E.AGUARDANDO_ACEITE)
-        # Os mesmos itens dão o mesmo total: só a revisão distingue as duas cobranças.
+        # Os mesmos itens dão o mesmo total: só a revisão distingue a cobrança certa.
         impl.comandos.revisar(r.pedir("rev-2", versao_esperada=r.atual().versao))
         r.fazer(_A.CONFIRMAR)
         r.fazer(_A.ACEITAR)
-        impl.emitir_cobranca("cobranca-antiga", r.pedido, 1)
-        r.cobrar()
-        antiga = r.fazer(_A.REGISTRAR_PAGAMENTO, pagamento=r.pagamento(cobranca="cobranca-antiga"))
-        return (antiga,), r.atual(), r.fazer(_A.REGISTRAR_PAGAMENTO)
+        impl.emitir_cobranca(r.cobranca, r.pedido, 1)
+        r.vencer_prazo()
+        return r.fazer(_A.EXPIRAR), r.fazer(_A.REGISTRAR_PAGAMENTO), r.atual()
+
+    def verificar_de_outra_revisao(saida: Any) -> None:
+        expira, paga, atual = saida
+        _exigir_negado(expira, _M.COBRANCA_ABERTA)
+        _exigir_negado(paga, _M.COBRANCA_DIVERGENTE)
+        _exigir(atual.estado is _E.ACEITO and atual.revisao == 2, "a revisão 2 não seguiu aceita")
+
+    def de_outra_conta(impl: ImplementacaoDePedido) -> Any:
+        cobrado, sem_cobranca = Roteiro(impl, c), Roteiro(impl, c, numero=2)
+        for r in (cobrado, sem_cobranca):
+            r.levar_a(_E.ACEITO)
+        cobrado.cobrar()
+        for r in (cobrado, sem_cobranca):
+            # O mesmo id de pedido e de cobrança em outra conta são outro pedido e outra cobrança.
+            alheio = PedidoRef(tenant_id=c.outra_conta.tenant_id, id=r.pedido.id)
+            impl.comandos.revisar(r.pedir(pedido=alheio, escopo=c.outra_conta))
+            impl.emitir_cobranca(r.cobranca, alheio, 1)
+        negada = sem_cobranca.fazer(_A.REGISTRAR_PAGAMENTO)
+        return (negada,), sem_cobranca.atual(), cobrado.fazer(_A.REGISTRAR_PAGAMENTO)
 
     def nao_emitida(impl: ImplementacaoDePedido) -> Any:
         r = Roteiro(impl, c)
         r.levar_a(_E.ACEITO)
         antes = r.fazer(_A.REGISTRAR_PAGAMENTO)
         r.cobrar()
-        outra = r.fazer(
-            _A.REGISTRAR_PAGAMENTO, pagamento=r.pagamento(cobranca="cobranca-inexistente")
-        )
+        # Com o valor também errado, o motivo é a cobrança, conferida antes.
+        inexistente = r.pagamento(cobranca="cobranca-inexistente", valor=c.taxa)
+        outra = r.fazer(_A.REGISTRAR_PAGAMENTO, pagamento=inexistente)
         return (antes, outra), r.atual(), r.fazer(_A.REGISTRAR_PAGAMENTO)
 
     def verificar_emissao(saida: Any) -> None:
@@ -828,6 +848,15 @@ def casos_de_contrato(cenario: CenarioDePedido | None = None) -> list[CasoDeCont
         _todos_negados(_M.COBRANCA_DIVERGENTE, negadas)
         _exigir(atual.estado is _E.ACEITO, "cobrança alheia quitou o pedido")
         _exigir(isinstance(certa, ComandoAplicado), f"a cobrança certa foi negada: {certa!r}")
+
+    def aceito_sem_cobranca(impl: ImplementacaoDePedido) -> Any:
+        r = Roteiro(impl, c)
+        r.levar_a(_E.ACEITO)
+        r.vencer_prazo()
+        return r.fazer(_A.EXPIRAR)
+
+    def verificar_aceito_sem_cobranca(saida: Any) -> None:
+        _exigir(isinstance(saida, ComandoAplicado), f"sem cobrança e não expirou: {saida!r}")
 
     def cancela_pago(impl: ImplementacaoDePedido) -> Any:
         r = Roteiro(impl, c)
@@ -926,8 +955,16 @@ def casos_de_contrato(cenario: CenarioDePedido | None = None) -> list[CasoDeCont
             "uma cobrança não quita dois pedidos", mesma_cobranca, verificar_mesma_cobranca
         ),
         CasoDeContrato("cobrança de outro pedido não quita", de_outro_pedido, verificar_emissao),
-        CasoDeContrato("cobrança de outra revisão não quita", de_outra_revisao, verificar_emissao),
+        CasoDeContrato(
+            "cobrança de outra revisão não quita nem deixa expirar",
+            de_outra_revisao,
+            verificar_de_outra_revisao,
+        ),
+        CasoDeContrato("cobrança de outra conta não se mistura", de_outra_conta, verificar_emissao),
         CasoDeContrato("cobrança que ninguém emitiu não quita", nao_emitida, verificar_emissao),
+        CasoDeContrato(
+            "aceito sem cobrança expira", aceito_sem_cobranca, verificar_aceito_sem_cobranca
+        ),
         CasoDeContrato("só a equipe cancela pedido pago", cancela_pago, verificar_cancela_pago),
         CasoDeContrato("item indisponível nega tudo", indisponivel, verificar_indisponivel),
         CasoDeContrato(
