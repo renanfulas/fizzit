@@ -22,6 +22,7 @@ from core.entrada.api import (
     envelopes_pendentes,
     marcar_consumidos,
 )
+from core.entrada.dominio.leitura import namespace_do_atendente
 from core.entrada.tests.apoio_ingress import (
     CANAL_A,
     CANAL_B,
@@ -190,12 +191,15 @@ def test_registro_apagado_nao_faz_responder_de_novo_a_mensagem_antiga(cena: Cena
 
 
 @pytest.mark.banco
-@pytest.mark.parametrize("prefixo", ["atendente", "atendente-sha256"])
-def test_registro_do_atendente_nao_sai_nem_conta_como_atraso(cena: Cena, prefixo: str) -> None:
+@pytest.mark.parametrize("canal", ["canal-x", "canal-" + "x" * 200], ids=["direto", "resumo"])
+def test_registro_do_atendente_nao_sai_nem_conta_como_atraso(cena: Cena, canal: str) -> None:
     """Apagado, o que o atendente fez voltaria a contar como novo e trocaria quem atende (#244)."""
     envelhecer(cena.admin, "entrada_evento", "recebido_em")
     with cena.admin.begin() as con:
-        con.execute(text("UPDATE core.entrada_evento SET namespace = :n"), {"n": f"{prefixo}:x"})
+        con.execute(
+            text("UPDATE core.entrada_evento SET namespace = :n"),
+            {"n": namespace_do_atendente(canal)},
+        )
     da_entrada = retencao(cena.chaves, cena.relogio)
     assert not atrasada(cena.engine, da_entrada)
     limpar(cena.engine, da_entrada)

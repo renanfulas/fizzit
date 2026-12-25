@@ -88,7 +88,8 @@ e contatos inventados, sem conversas ([`../bootstrap/README.md`](../bootstrap/RE
 
 **Atendente humano (C0.24 e X0.9, ADR-115):** quem responde pelo Chatwoot assume a conversa, e o bot se
 cala nela até uma pessoa encerrar o atendimento. O conector informa o encerramento só quando o registro
-de "resolvida" traz o nome de uma pessoa da conta.
+de "resolvida" traz o nome de uma pessoa da conta. Cada mensagem dele e cada encerramento valem uma vez:
+se quem resolveu é removido ou renomeado depois, a conversa não volta ao atendente.
 
 **Evals de integridade (E3):** `evals/core/test_integridade_da_conversa.py` roda essa conversa contra
 Postgres, com o Chatwoot simulado, e a quebra em cada etapa: aviso repetido ou perdido, processos em

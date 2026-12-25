@@ -289,7 +289,7 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Rota vencida ou conta desconhecida | Quarentena cifrada com limites e alerta | ADR-57, ADR-59, ADR-71 |
 | Mídia indisponível ou expirada | ACK não espera; turno recebe alternativa ou handoff | ADR-55 |
 | Humano assume com envio em trânsito | Mensagens conversacionais antigas caem; efeitos válidos seguem | ADR-54, ADR-58, ADR-68 |
-| Humano escreve no canal | O bot se cala na conversa; só volta quando uma pessoa encerra o atendimento | ADR-115 |
+| Humano escreve no canal | O bot se cala na conversa; só volta quando uma pessoa encerra o atendimento. Cada mensagem dele e cada encerramento valem uma vez: registro que o provedor deixa de mostrar não faz o anterior valer de novo | ADR-115 |
 | Ninguém assume a conversa | Aguardando humano com prazo e alerta | ADR-66 |
 | Loja não aceita no prazo | Escalona, avisa o cliente e encerra sem cobrança | ADR-62, ADR-67 |
 | Pix pago depois de liberar a reserva | Nova reserva atômica ou exceção com estorno pelo teto | ADR-51, ADR-63 |

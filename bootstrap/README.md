@@ -52,8 +52,10 @@ prazo da reivindicação (60 s): senão, `TurnosDoCopiloto` nem monta.
 - **Assume ao escrever.** A primeira mensagem dele na conversa, pelo Chatwoot ou pelo celular, cala o
   bot nela. Se ele escreve entre o turno e o envio, nada sai.
 - **Devolve ao marcar como resolvida.** O que o cliente escreve depois disso é do bot. Resolução por
-  tempo ou por regra de automação não conta. **O conector ainda não informa a resolução (X0.9):** até
-  lá, a conversa que um atendente assumiu não volta sozinha ao bot, e nenhum cliente real é ligado.
+  tempo ou por regra de automação não conta, nem a que o conector não prova ser de uma pessoa da
+  conta (`connectors/chatwoot/README.md`, "Encerramento").
+- **Vale uma vez.** Depois de devolvida, a conversa não volta ao atendente por mensagem antiga, mesmo
+  que quem resolveu seja removido ou renomeado no Chatwoot; uma mensagem nova dele a toma de novo.
 - **Cliente esperando.** Com o bot calado, quem espera mais de 5 minutos gera `entrada/espera_vencida`,
   inclusive quem perguntou antes de o Chatwoot registrar uma resposta do celular que não viu a
   pergunta. Sai mesmo que o bot já a tivesse respondido: a resposta dele não prova que a viu (#220).

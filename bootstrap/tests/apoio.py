@@ -135,6 +135,10 @@ class Instalacao:
     def atendente_responde(self, conversa: int = 1) -> None:
         self.chatwoot.escrever(conversa, self._agora_na_conversa(conversa), sender=ATENDENTE)
 
+    def atendente_resolve(self, conversa: int = 1) -> None:
+        """Uma pessoa da conta marca a conversa como resolvida."""
+        self.chatwoot.resolver(conversa, self._agora_na_conversa(conversa))
+
     def celular_registra_atrasada(self, conversa: int = 1, *, ha: timedelta) -> None:
         """O atendente escreveu pelo celular há `ha`, e o Chatwoot só a registra agora."""
         agora = self._agora_na_conversa(conversa)

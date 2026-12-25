@@ -24,7 +24,9 @@ O que cada parte garante:
   avança. `ultima_vista` é o que o envio confere (`Envio.ultima_vista`).
 - Mensagem que um humano já respondeu não vai a turno; a que estava na fila sai dela.
 - Humano que escreve assume a conversa, e a que ele encerra volta ao bot (ADR-115), na transação que
-  grava as mensagens: a do cliente nunca entra na fila antes de a tomada valer.
+  grava as mensagens: a do cliente nunca entra na fila antes de a tomada valer. Cada mensagem dele e
+  cada encerramento valem uma vez: o que o provedor deixa de mostrar não faz um antigo valer de
+  novo.
 - Quem espera há mais que o prazo gera alerta pela lista do provedor, mesmo sem envelope.
 
 Nada aqui abre, confirma ou desfaz transação, nem loga (ADR-82). O texto do erro do leitor é
@@ -36,6 +38,7 @@ from __future__ import annotations
 import time
 import uuid
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
 
@@ -74,10 +77,15 @@ from core.entrada.dominio.leitura import (
     corpo_canonico,
     do_cliente,
     espera_que_conta,
+    id_do_registro,
     mostra_quem_atende,
     namespace_da_leitura,
+    namespace_do_atendente,
     nao_vista_desde,
+    registros_do_atendente,
     sinal_do_atendente,
+    troca_do_atendente,
+    versao_do_registro,
 )
 from core.entrada.dominio.mensagem import RefConversa
 from core.entrada.dominio.modelos import (
@@ -88,7 +96,7 @@ from core.entrada.dominio.modelos import (
 from core.entrada.infra import envelopes as fila
 from core.entrada.infra import leitura as repositorio
 from core.entrada.infra import repositorio as eventos
-from core.entrada.infra.id_evento import cifrar_id, indices
+from core.entrada.infra.id_evento import IdDoEvento, cifrar_id, indices
 from core.entrada.infra.resumo import resumo_do_corpo
 from core.entrada.servicos.envelopes import exigir_ids, gravar_envelope
 from core.entrada.servicos.quarentena import exigir_conta
@@ -113,6 +121,17 @@ class _FilaEmUso(Exception):
 
 class _LeituraVelha(Exception):
     """Outra leitura aplicou um sinal do atendente depois do plano desta."""
+
+
+@dataclass(frozen=True, repr=False)
+class _Registro:
+    """Mensagem de humano ou encerramento que o core ainda não tinha visto, a gravar na
+    deduplicação. `resumo` cobre a hora de escrita (`versao_do_registro`)."""
+
+    id_evento: str
+    resumo: bytes
+    escrita_em: datetime | None
+    ids: IdDoEvento
 
 
 class ControleDaConversa(Protocol):
@@ -441,14 +460,15 @@ class LeituraDoCanal:
         # As travas têm uma ordem só: conversa do core e controle, linha da leitura, eventos. Assim
         # duas gravações da mesma conversa esperam uma pela outra em vez de se travarem, e nenhuma
         # espera por linha que o turno segure enquanto ele espera a linha da leitura.
-        self._seguir_atendente(tx, chave, plano, leitura, lidas)
+        registros, reemitido = self._seguir_atendente(tx, chave, plano, leitura, lidas)
         ident = repositorio.travar_conversa(tx, conta, canal_id, conversa)
+        self._gravar_registros(tx, chave, canal_id, registros, agora)
         mensagens = [(m, indices(chave, namespace, m.lida.id, self._versoes)) for m in lidas]
         gravados = eventos.resumos_por_indice(
             tx, conta, namespace, [indice for _, ids in mensagens for indice in ids.vivos]
         )
         novas = 0
-        colidiu = False
+        colidiu = reemitido
         for mensagem, ids in mensagens:
             lida = mensagem.lida
             resumo = resumo_do_corpo(chave, corpo_canonico(conversa, lida))
@@ -528,18 +548,32 @@ class LeituraDoCanal:
         plano: PlanoDeLeitura,
         leitura: LeituraDaConversa,
         lidas: Sequence[MensagemDoCliente],
-    ) -> None:
-        """Aplica o último sinal do atendente, uma vez: a releitura do mesmo registro não desfaz uma
-        troca de controle feita depois dele por outro caminho. Junto, anota a mensagem de cliente
-        que ele não viu: ela sai da fila sem resposta do bot, e o provedor já não a mostra como
-        espera."""
+    ) -> tuple[list[_Registro], bool]:
+        """Troca quem atende a conversa pelo que a leitura mostra de novo: cada mensagem de humano e
+        cada encerramento valem uma vez, então o registro antigo que volta a ser o último não desfaz
+        uma troca feita depois dele. Junto, anota a mensagem de cliente que o atendente não viu: ela
+        sai da fila sem resposta do bot, e o provedor já não a mostra como espera. Devolve os
+        registros ainda não vistos, que quem chama grava com a linha da conversa travada, e se algum
+        id já visto voltou com outra hora (alerta `colisao`)."""
         canal, conversa = plano.canal, leitura.conversa.id
         alvo = next((a for a in plano.alvos if a.conversa.id == conversa), None)
         sinal = sinal_do_atendente(leitura)
-        if alvo is None or sinal is None or sinal.marca == alvo.sinal:
-            return
+        if alvo is None or sinal is None:
+            return [], False
+        novos, vistas, reemitidas = self._conferir_registros(tx, chave, canal.id, leitura)
+        # O sinal aplicado conta como visto mesmo sem registro, salvo se o id dele é agora de outra
+        # mensagem.
+        if alvo.sinal is not None and alvo.sinal not in reemitidas:
+            vistas.add(alvo.sinal)
+        troca = troca_do_atendente(leitura, vistas)
+        if troca is None:
+            if sinal.marca != alvo.sinal and repositorio.sinal_mudou(
+                tx, chave.conta, canal.id, conversa, alvo.sinal_cifrado
+            ):
+                raise _LeituraVelha("outra leitura já trocou quem atende a conversa")
+            return novos, bool(reemitidas)
         ref = RefConversa(canal=canal, conversa=conversa)
-        if sinal.encerrou:
+        if troca.encerrou:
             self._controle.devolver_ao_bot(tx, ref)
         else:
             self._controle.assumir(tx, ref)
@@ -551,12 +585,77 @@ class LeituraDoCanal:
             ident,
             repositorio.cifrar_sinal(chave, ident, sinal.marca),
             anterior=alvo.sinal_cifrado,
-            nao_vista_desde=None if sinal.encerrou else nao_vista_desde(leitura, lidas),
-            humano_ate=None if sinal.encerrou else max(humanas, default=None),
+            nao_vista_desde=None if troca.encerrou else nao_vista_desde(leitura, lidas),
+            humano_ate=None if troca.encerrou else max(humanas, default=None),
         ):
             # Não dá para saber qual das duas leituras é a mais nova. Desfaz só esta conversa, que é
             # lida de novo.
             raise _LeituraVelha("outra leitura já trocou quem atende a conversa")
+        return novos, bool(reemitidas)
+
+    def _conferir_registros(
+        self,
+        tx: Connection,
+        chave: ChaveDaConta,
+        canal_id: str,
+        leitura: LeituraDaConversa,
+    ) -> tuple[list[_Registro], set[str], set[str]]:
+        """Separa os registros do atendente lidos em: a gravar, marcas já vistas e marcas cujo id
+        voltou com outra hora. O primeiro registro fica sob o id; como a trilha é só de acréscimo,
+        cada hora nova do mesmo id entra como outro, sob a versão com a hora, e vale uma vez."""
+        conversa = leitura.conversa.id
+        namespace = namespace_do_atendente(canal_id)
+        lidos: dict[str, tuple[_Registro, _Registro]] = {}
+        for marca, escrita_em in registros_do_atendente(leitura).items():
+            versao = versao_do_registro(conversa, marca, escrita_em)
+            resumo = resumo_do_corpo(chave, versao.encode())
+            do_id, da_hora = (
+                _Registro(i, resumo, escrita_em, indices(chave, namespace, i, self._versoes))
+                for i in (id_do_registro(conversa, marca), versao)
+            )
+            lidos[marca] = (do_id, da_hora)
+        gravados = eventos.resumos_por_indice(
+            tx,
+            chave.conta,
+            namespace,
+            [i for par in lidos.values() for r in par for i in r.ids.vivos],
+        )
+        novos: list[_Registro] = []
+        vistas: set[str] = set()
+        reemitidas: set[str] = set()
+        for marca, (do_id, da_hora) in lidos.items():
+            anterior = next((gravados[i] for i in do_id.ids.vivos if i in gravados), None)
+            if anterior is None:
+                novos.append(do_id)
+            elif anterior == do_id.resumo or any(i in gravados for i in da_hora.ids.vivos):
+                vistas.add(marca)
+            else:
+                novos.append(da_hora)
+                reemitidas.add(marca)
+        return novos, vistas, reemitidas
+
+    @staticmethod
+    def _gravar_registros(
+        tx: Connection,
+        chave: ChaveDaConta,
+        canal_id: str,
+        registros: Sequence[_Registro],
+        agora: datetime,
+    ) -> None:
+        namespace = namespace_do_atendente(canal_id)
+        for registro in registros:
+            evento = novo_id()
+            eventos.registrar_evento(
+                tx,
+                chave.conta,
+                evento,
+                namespace,
+                canal_id,
+                cifrar_id(chave, registro.id_evento, tabela=_TABELA_DO_EVENTO, linha=evento),
+                registro.ids,
+                registro.resumo,
+                registro.escrita_em or agora,
+            )
 
     @staticmethod
     def _cumprir_releitura(tx: Connection, plano: PlanoDeLeitura, conversa: str) -> None:
