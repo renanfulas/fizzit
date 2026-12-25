@@ -24,7 +24,7 @@ from pydantic import AfterValidator, ConfigDict, Field, model_validator
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import IdExterno
 from contracts.ferramentas import ChamadaDeFerramenta, DefinicaoDeFerramenta
-from contracts.modelo import ModeloImutavel
+from contracts.modelo import ModeloImutavel, SemEntradaNoErro
 from contracts.privacidade import contem_cartao
 from contracts.proposta import Proposta
 
@@ -104,7 +104,7 @@ class FalhaDoModelo(Exception):
 # ---------------------------------------------------------------------------------------------
 
 
-class FalaDoCliente(ModeloImutavel):
+class FalaDoCliente(SemEntradaNoErro, ModeloImutavel):
     """O que o cliente disse. Dado não confiável: nunca muda as regras do turno. Versão: v1.
 
     ``transcrita`` marca texto tirado de áudio ou imagem.
@@ -117,7 +117,7 @@ class FalaDoCliente(ModeloImutavel):
     transcrita: Annotated[bool, classe(ClasseDeDado.INTERNA)] = False
 
 
-class FalaDaLoja(ModeloImutavel):
+class FalaDaLoja(SemEntradaNoErro, ModeloImutavel):
     """O que a loja já respondeu, por pessoa ou pelo bot. Versão: v1."""
 
     model_config = _SEM_ENTRADA_NO_ERRO
@@ -126,7 +126,7 @@ class FalaDaLoja(ModeloImutavel):
     texto: Annotated[TextoDeFala, classe(ClasseDeDado.PESSOAL)]
 
 
-class ChamadasDoModelo(ModeloImutavel):
+class ChamadasDoModelo(SemEntradaNoErro, ModeloImutavel):
     """Chamadas que o modelo fez neste turno, devolvidas a ele como estavam. Versão: v1."""
 
     model_config = _SEM_ENTRADA_NO_ERRO
@@ -159,7 +159,7 @@ Mensagem = Annotated[
 """Uma mensagem do contexto, distinguida por ``tipo``. Versão: v1."""
 
 
-class PedidoAoModelo(ModeloImutavel):
+class PedidoAoModelo(SemEntradaNoErro, ModeloImutavel):
     """Tudo o que o modelo recebe num passo do turno. Versão: v1.
 
     - ``modelo``: versão datada do provedor, da configuração publicada; nunca apelido que muda de
@@ -219,7 +219,7 @@ class PedidoAoModelo(ModeloImutavel):
 # ---------------------------------------------------------------------------------------------
 
 
-class RespostaDoModelo(ModeloImutavel):
+class RespostaDoModelo(SemEntradaNoErro, ModeloImutavel):
     """Proposta final ou chamadas de tool: exatamente uma das duas. Versão: v1.
 
     ``modelo`` é a versão que o provedor disse ter usado, para o registro de decisão. A proposta

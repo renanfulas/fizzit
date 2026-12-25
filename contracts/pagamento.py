@@ -12,53 +12,36 @@ ADR-68 (efeito e reconciliação), ADR-63 (estorno) e ADR-123.
 - **Aviso só diz qual cobrança consultar.** Não traz estado nem valor.
 - **Nada tem valor padrão:** vencimento e teto de estorno são configuração da loja (ADR-119).
 - **O e-mail do pagador é dado pessoal:** vai ao provedor e a mais ninguém. Não aparece em ``repr``,
-  em log nem no ``ValidationError``, inclusive em ``errors()``.
+  em log nem no ``ValidationError``, nem em ``errors()``, nem com JSON
+  malformado (``contracts.modelo.SemEntradaNoErro``).
 
 Chamadas síncronas, com tempo-limite total, sem retry próprio e fora de transação (ADR-89).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from datetime import timedelta
 from enum import StrEnum
-from typing import Annotated, Any, Literal, Protocol, Self, runtime_checkable
+from typing import Annotated, Literal, Protocol, Self, runtime_checkable
 
 from pydantic import (
     AfterValidator,
     AwareDatetime,
     ConfigDict,
     Field,
-    ModelWrapValidatorHandler,
-    ValidationError,
     model_validator,
 )
 
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import EmpresaRef, IdExterno, IdOpaco
 from contracts.dinheiro import Money
-from contracts.modelo import ModeloImutavel
+from contracts.modelo import ModeloImutavel, SemEntradaNoErro
 from contracts.pedido import NumeroDaRevisao, PedidoRef
 from contracts.provedor import NaoLocalizado
 from contracts.reconciliacao import IdDoDestinatario
 
 _SEM_ENTRADA_NO_ERRO = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
-
-
-def _validar_sem_guardar_entrada[T](modelo: str, dados: Any, validar: Callable[[Any], T]) -> T:
-    """Valida; no erro ficam campo, tipo e mensagem, e a entrada sai até de ``errors()``."""
-    try:
-        return validar(dados)
-    except ValidationError as erro:
-        linhas = erro.errors(include_url=False, include_input=False)
-    raise ValidationError.from_exception_data(
-        modelo,
-        [
-            {"type": e["type"], "loc": e["loc"], "input": None, "ctx": e.get("ctx", {})}
-            for e in linhas
-        ],
-        hide_input=True,
-    )
 
 
 def _positivo(valor: Money) -> Money:
@@ -126,7 +109,7 @@ _ORDEM = {
 }
 
 
-class Pagador(ModeloImutavel):
+class Pagador(SemEntradaNoErro, ModeloImutavel):
     """Quem paga, só com o que o provedor exige. Versão: v1.
 
     O e-mail é o do próprio pagador. Sem ele não se constrói ``Pagador``: nem quem chama nem o
@@ -137,13 +120,8 @@ class Pagador(ModeloImutavel):
 
     email: Annotated[EmailDoPagador, Field(repr=False), classe(ClasseDeDado.PESSOAL)]
 
-    @model_validator(mode="wrap")
-    @classmethod
-    def _erro_sem_entrada(cls, dados: Any, validar: ModelWrapValidatorHandler[Self]) -> Self:
-        return _validar_sem_guardar_entrada(cls.__name__, dados, validar)
 
-
-class PedidoDeCobranca(ModeloImutavel):
+class PedidoDeCobranca(SemEntradaNoErro, ModeloImutavel):
     """Cobrança Pix de uma revisão aceita. Versão: v1.
 
     - ``chave``: nossa, gravada antes da chamada e fixa entre as tentativas. O conector a grava na
@@ -174,12 +152,6 @@ class PedidoDeCobranca(ModeloImutavel):
         if self.empresa.tenant_id != self.pedido.tenant_id:
             raise ValueError("empresa e pedido são de contas diferentes")
         return self
-
-    # Fica por último: precisa envolver também o validador acima.
-    @model_validator(mode="wrap")
-    @classmethod
-    def _erro_sem_entrada(cls, dados: Any, validar: ModelWrapValidatorHandler[Self]) -> Self:
-        return _validar_sem_guardar_entrada(cls.__name__, dados, validar)
 
 
 class Cobranca(ModeloImutavel):
