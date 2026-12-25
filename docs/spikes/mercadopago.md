@@ -39,7 +39,7 @@ confirmado.
 | Prazo do estorno | **Não confirmado** | Existe o erro "Payment-too-old-to-be-refunded"; não achamos o prazo |
 | Acumulado estornado | **Confirmado** | `transaction_amount_refunded` no pagamento |
 | Conta e modo | **Confirmado** | [Obter][obter] devolve `collector_id`, quem recebe, e `live_mode`, falso no sandbox. A tabela diz texto e o exemplo traz número. Se usuário de teste com credencial de produção responde `true`: não confirmado |
-| Lista de estornos | **Confirmado em parte** | A [lista][estornos] traz `id`, `payment_id`, `amount` e `status`; o exemplo mostra um objeto, não a lista. Não diz se `transaction_amount_refunded` conta o estorno `in_process`: enquanto não fechar, o conector não envia outro |
+| Lista de estornos | **Confirmado em parte** | A [lista][estornos] traz `id`, `payment_id`, `amount` e `status`; o exemplo mostra um objeto, não a lista. Não diz se `transaction_amount_refunded` conta o estorno `in_process`, nem se a lista omite o de rótulo `hidden`, que a pesquisa de pagamento omite: enquanto não fechar, o conector não envia outro. O `status` pode ser `authorized`, que o conector não traduz: a lista fica ilegível e nada é enviado |
 | Valor pago diferente do cobrado | **Não confirmado** | Existem `total_paid_amount` e `overpaid_amount`, sem explicação para Pix |
 | Recusa sem efeito | **Não confirmado** | O 400 é descrito como erro nos dados e o 500 como falha interna. Não diz que 4xx prova que nada foi criado |
 | Chave original | **Confirmado** | `metadata` é um objeto livre enviado ao criar e devolvido em [obter][obter] e [buscar][buscar]. Guarda a `chave` inteira; `external_reference` leva a derivada de 46 caracteres. Limite de tamanho do campo: não achamos |

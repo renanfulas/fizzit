@@ -171,9 +171,10 @@ class ProvedorMercadoPago(ProvedorDePagamento):
             return existente
         if not self._chaves.reservar(pedido.chave, assinatura):
             raise OperacaoDesconhecida
-        if not self._cobra_agora():
+        desligamento = self._desligamento()
+        if desligamento is not None:
             self._chaves.soltar(pedido.chave)
-            raise OperacaoRecusada("cobranca_desligada", definitiva=False)
+            raise OperacaoRecusada(desligamento, definitiva=False)
         motivo = self._vencimento_recusado(pedido.expira_em)
         if motivo is not None:
             self._chaves.soltar(pedido.chave)
@@ -237,8 +238,13 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         enviado = False
         try:
             cobranca = self._cobranca(prazo, pedido.cobranca)
+            pago = cobranca.valor_pago
+            if cobranca.estado in _NAO_PAGA or pago is None:
+                raise OperacaoRecusada("sem_pagamento", definitiva=True)
             self._conferir_estornos_feitos(prazo, cobranca, pedido.valor)
-            self._conferir_saldo(cobranca, pedido.valor)
+            devolvido = cobranca.valor_estornado or Money.zero(pago.moeda)
+            if pedido.valor.centavos > pago.subtrair(devolvido).centavos:
+                raise OperacaoRecusada("acima_do_pago", definitiva=True)
             enviado = True
         finally:
             if not enviado:
@@ -266,11 +272,15 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         if empresa != self._empresa:
             raise EmpresaDivergente("pedido de outra empresa")
 
-    def _cobra_agora(self) -> bool:
-        """Sem conseguir ler o desligamento, não emite cobrança nova."""
+    def _desligamento(self) -> str | None:
+        """Por que não cobrar agora. Sem conseguir ler, não emite, com código próprio: é defeito."""
         with suppress(Exception):
-            return self._ligada() is True
-        return False
+            ligada = self._ligada()
+            if ligada is True:
+                return None
+            if ligada is False:
+                return "cobranca_desligada"
+        return "desligamento_ilegivel"
 
     def _vencimento_recusado(self, expira_em: datetime) -> str | None:
         if expira_em.microsecond % 1000:
@@ -308,14 +318,6 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         if atual is None:
             raise OperacaoRecusada("cobranca_inexistente", definitiva=True)
         return atual
-
-    @staticmethod
-    def _conferir_saldo(cobranca: Cobranca, valor: Money) -> None:
-        if cobranca.estado in _NAO_PAGA or cobranca.valor_pago is None:
-            raise OperacaoRecusada("sem_pagamento", definitiva=True)
-        devolvido = cobranca.valor_estornado or Money.zero(valor.moeda)
-        if valor.centavos > cobranca.valor_pago.subtrair(devolvido).centavos:
-            raise OperacaoRecusada("acima_do_pago", definitiva=True)
 
     def _confirmada(
         self, chave: str, resposta: Resposta | None, recusas: frozenset[int]

@@ -49,12 +49,15 @@ conferido em sandbox** e nada está ligado no `bootstrap/`. A base é a document
   sandbox; a regra da outbox (ADR-123) continua sendo a barreira principal.
 - **Desligada**, a empresa não emite cobrança nova (`cobranca_desligada`, não definitiva). Consultar,
   cancelar, estornar e ler avisos continuam, para não perder pagamento já feito. Falha ao ler `ligada`
-  vale como desligada.
-- **Disjuntor:** depois de `falhas_seguidas` sem resposta, 429 ou 5xx, nada sai à rede por `pausa`
-  segundos; depois, uma chamada ensaia a volta. Aberto, a consulta é `ConsultaIndisponivel` e a operação
-  é desconhecida, como numa queda.
-- **Correlação (ADR-85):** cada chamada abre o span `mercadopago.http` e leva o `traceparent` dele. O
-  span tem operação, modelo da rota e status, nunca o id, o valor ou o endereço completo.
+  também não emite, com `desligamento_ilegivel`. Depois de reiniciar, esta recusa e as de vencimento não
+  provam que a chave nunca saiu, porque a busca pode atrasar: quem barra o reenvio de operação
+  desconhecida é a outbox (ADR-123).
+- **Disjuntor**, um para leitura e outro para escrita: depois de `falhas_seguidas` sem resposta, 429 ou
+  5xx, nada sai à rede por `pausa` segundos; depois, uma chamada ensaia a volta. Aberto, a consulta é
+  `ConsultaIndisponivel` e a operação é desconhecida, como numa queda.
+- **Correlação (ADR-85):** cada chamada abre o span `mercadopago.http` e leva o `traceparent` dele, nunca
+  o `tracestate`. O span tem operação, modelo da rota, status e `fizzit.resultado` (`ok`, `erro` ou
+  `disjuntor_aberto`), nunca o id, o valor ou o endereço completo.
 - **Estado** sem tradução certa (disputa, análise, contestação, pago a mais) é `ConsultaIndisponivel`.
 - **Aviso:** a assinatura cobre o id da query, não o corpo; corpo e tipo são ignorados. A hora assinada
   não tem tolerância: aviso repetido só gera outra consulta.

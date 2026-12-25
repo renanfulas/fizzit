@@ -114,8 +114,10 @@ def build_mercadopago(
     ``ligada`` é lida a cada cobrança nova, para desligar a empresa sem reiniciar. ``abrir`` e
     ``relogio`` trocam a rede e a hora nos testes.
     """
-    disjuntor = Disjuntor(configuracao.falhas_seguidas, configuracao.pausa)
-    cliente = ClienteMercadoPago(segredos.token, abrir, disjuntor)
+    leitura, escrita = (
+        Disjuntor(configuracao.falhas_seguidas, configuracao.pausa) for _ in range(2)
+    )
+    cliente = ClienteMercadoPago(segredos.token, abrir, leitura=leitura, escrita=escrita)
     limite = configuracao.tempo_limite
     conta = ContaNoProvedor(
         configuracao.empresa, configuracao.recebedor, producao=configuracao.producao

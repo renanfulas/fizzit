@@ -47,6 +47,8 @@ class ServidorSimulado:
         self.perder = False
         self.recusa: Resposta | None = None
         self.leitura_fora = False
+        self.escrita_fora = False
+        self.lista_fora = False
         self.busca_atrasada = False
         self.recebedor = RECEBEDOR
 
@@ -66,10 +68,14 @@ class ServidorSimulado:
             if partes == ["search"]:
                 return self._buscar(parse_qs(url.query))
             if partes[1:] == ["refunds"]:
+                if self.lista_fora:
+                    return _erro(404, 2000)
                 feitos = self.estornos.values()
                 return self._json(200, [e for e in feitos if str(e["payment_id"]) == partes[0]])
             pagamento = self.pagamentos.get(partes[0])
             return self._json(200, pagamento) if pagamento else _erro(404, 2000)
+        if self.escrita_fora:
+            return Resposta(503, b"")
         if self.recusa is not None:
             recusa, self.recusa = self.recusa, None
             return recusa

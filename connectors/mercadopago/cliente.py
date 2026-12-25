@@ -19,6 +19,7 @@ from urllib.parse import urlencode
 
 import aiohttp
 from opentelemetry import trace
+from opentelemetry.trace import StatusCode
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from pydantic import SecretStr
 
@@ -154,12 +155,16 @@ class ClienteMercadoPago:
     """Chamadas à conta de uma empresa. ``None`` é resposta perdida: pode ter tido efeito.
 
     Com o disjuntor aberto também é ``None``, sem sair à rede: quem chama já trata o pior caso.
+    Leitura e escrita têm um disjuntor cada: busca que responde não esconde escrita fora do ar.
     """
 
-    def __init__(self, token: SecretStr, abrir: Abrir, disjuntor: Disjuntor) -> None:
+    def __init__(
+        self, token: SecretStr, abrir: Abrir, *, leitura: Disjuntor, escrita: Disjuntor
+    ) -> None:
         self._token = token
         self._abrir = abrir
-        self._disjuntor = disjuntor
+        self._leitura = leitura
+        self._escrita = escrita
 
     def _pedir(
         self,
@@ -173,8 +178,9 @@ class ClienteMercadoPago:
         idempotencia: str | None = None,
     ) -> Resposta | None:
         limite = prazo.resta()
-        if limite <= 0 or not self._disjuntor.permite():  # no aiohttp, zero desliga o limite
+        if limite <= 0:  # no aiohttp, zero desliga o limite
             return None
+        disjuntor = self._leitura if metodo == "GET" else self._escrita
         cabecalhos = {
             "Authorization": f"Bearer {self._token.get_secret_value()}",
             "Accept": "application/json",
@@ -195,13 +201,22 @@ class ClienteMercadoPago:
                 "http.route": rota,  # o modelo da rota, sem o id
             },
         ) as span:
+            if not disjuntor.permite():
+                span.set_attribute("fizzit.resultado", "disjuntor_aberto")
+                span.set_status(StatusCode.ERROR)
+                return None
             TraceContextTextMapPropagator().inject(cabecalhos)
+            cabecalhos.pop("tracestate", None)  # dado de outro fornecedor de trace
             with suppress(Exception):
                 resposta = self._abrir(Requisicao(metodo, url, cabecalhos, corpo), limite)
             if resposta is not None:
                 span.set_attribute("http.response.status_code", resposta.status)
-            span.set_attribute("fizzit.resultado", "ok" if resposta and resposta.ok else "erro")
-        self._disjuntor.registrar(resposta)
+            if resposta and resposta.ok:
+                span.set_attribute("fizzit.resultado", "ok")
+            else:
+                span.set_attribute("fizzit.resultado", "erro")
+                span.set_status(StatusCode.ERROR)
+        disjuntor.registrar(resposta)
         return resposta
 
     def criar(self, prazo: Prazo, corpo: bytes, idempotencia: str) -> Resposta | None:
