@@ -32,6 +32,7 @@ from core.efeitos.api import EntradaDeExclusao, EstadoDaOperacao, RestauracaoCon
 from core.efeitos.tests.apoio import (
     EM_VOO,
     ESPERA,
+    PRAZO,
     A,
     B,
     cena,
@@ -294,8 +295,8 @@ def test_ensaio_com_envio_exclusao_e_conta_vizinha(
         A: 2
     }
     assert restauracao.iniciar(banco, _Contas(A), relogio=antigo.relogio, limites=limites()) == {
-        A: 0
-    }
+        A: 2
+    }  # repetir é seguro
     ciclos(novo.despachante, banco, antigo.relogio, A, B, voltas=2)
 
     # O vizinho não foi suspenso e seguiu enviando; o item da restaurada foi fechado pela leitura.
@@ -391,10 +392,68 @@ def test_iniciar_recusa_conta_com_incidente_e_repetir_depois_de_soltar_e_seguro(
     with transacao(banco, B) as tx:
         api.liberar_efeitos(tx)
     assert restauracao.iniciar(banco, _Contas(A, B), relogio=c.relogio, limites=limites()) == {
-        A: 0,
+        A: 1,
         B: 1,
     }
     assert restauracao.situacao(banco, B).em_curso is True
+
+
+def test_segundo_restore_para_dentro_do_primeiro_nao_repete_o_envio(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    """A resposta registrada durante a trava sai na liberação. O segundo restore volta a um ponto em
+    que ela ainda estava `pendente` e a trava já existia (#137; ADR-60; critério 4)."""
+    c = cena(chaves)
+    diario, marcas = DiarioEmMemoria(), MarcasEmMemoria()
+
+    def ritual(despachante: Any) -> None:
+        restauracao.iniciar(banco, _Contas(A), relogio=c.relogio, limites=limites())
+        ciclos(despachante, banco, c.relogio, A, voltas=2)
+        fechar()
+
+    def fechar() -> None:
+        recibo = restauracao.reaplicar_exclusoes(
+            banco, A, chave=chaves[A], diario=diario, aplicadores={}
+        )
+        restauracao.liberar(banco, A, recibo=recibo, marcas=marcas)
+
+    restauracao.iniciar(banco, _Contas(A), relogio=c.relogio, limites=limites())
+    resposta = registrar(banco, chaves[A], A, destinatario=uuid4())
+    fotografar(engine_admin)
+    fechar()
+    ciclos(c.despachante, banco, c.relogio, A, voltas=2)
+    assert c.provedor.executadas() == [resposta.operacao_id]
+
+    c.relogio.avancar(PRAZO + ESPERA)  # os prazos da foto já venceram quando ela volta
+    restaurar(engine_admin)
+    novo = cena(chaves, provedor=c.provedor, relogio=c.relogio, alertas=c.alertas)
+    ritual(novo.despachante)
+    ciclos(novo.despachante, banco, c.relogio, A, voltas=2)
+
+    assert c.provedor.executadas() == [resposta.operacao_id], "o envio se repetiu"
+    assert situacao(banco, A, resposta.operacao_id).estado == EstadoDaOperacao.ACEITA
+
+
+def test_item_ja_marcado_volta_do_segundo_restore_com_prazo_novo(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    """Com o prazo da foto, escalaria sem nenhuma leitura, e uma pessoa reenviaria o que saiu."""
+    c = cena(chaves)
+    item = registrar(banco, chaves[A], A, destinatario=uuid4())
+    fotografar(engine_admin)
+    ciclos(c.despachante, banco, c.relogio, A, voltas=2)
+    restaurar(engine_admin)
+    restauracao.iniciar(banco, _Contas(A), relogio=c.relogio, limites=limites())
+    fotografar(engine_admin)
+    c.relogio.avancar(PRAZO + ESPERA)
+    restaurar(engine_admin)
+
+    novo = cena(chaves, provedor=c.provedor, relogio=c.relogio, alertas=c.alertas)
+    restauracao.iniciar(banco, _Contas(A), relogio=c.relogio, limites=limites())
+    ciclos(novo.despachante, banco, c.relogio, A, voltas=2)
+
+    assert situacao(banco, A, item.operacao_id).estado == EstadoDaOperacao.ACEITA
+    assert c.provedor.executadas() == [item.operacao_id]
 
 
 def test_liberar_leva_a_marca_do_banco_ate_a_de_fora(banco: Engine, chaves: dict[str, Any]) -> None:

@@ -234,14 +234,16 @@ antes de qualquer worker, o `bootstrap/` (`bootstrap/restauracao.py`) chama, por
    `desconhecida` com `motivo = 'restauracao'` e `da_restauracao` ligado, sem tentativa em voo,
    prazo de reconciliação recomeçado em `agora` (o do banco restaurado é do passado) e carência de
    `max(carencia, em_voo)` antes de a leitura `NAO_EFETIVADO` valer. `aceita`, `falhou`, `bloqueada` e `escalada` ficam como
-   estão. Idempotente: com a restauração já iniciada devolve 0 e não marca o que nasceu depois; só
-   troca o id da restauração, o que invalida o recibo já emitido (o banco pode ter sido restaurado
-   de novo, para um ponto em que a trava já existia).
+   estão. **Obrigatório depois de cada restore, mesmo com a trava já posta**: repetir marca de novo
+   tudo o que está em aberto, com prazos novos, e troca o id da restauração, o que invalida o recibo
+   já emitido. Num segundo restore, para um ponto em que a trava já existia, o item `pendente` pode
+   ter saído depois da liberação anterior. Repetir sem outro restore também é seguro; o preço é a
+   resposta registrada durante a trava escalar, se não saiu, em vez de sair sozinha.
    Conta que já tem trava de **outro** motivo (um incidente, por exemplo) levanta
    `TravaDeOutroMotivo`, sem mudar nada: a restauração não herda nem substitui essa trava, e uma
    pessoa a solta de forma explícita (`liberar_efeitos`) antes de repetir o início. A gravação da
-   trava é `INSERT ... ON CONFLICT DO NOTHING`, então uma trava posta por outra conexão no meio do
-   início também recusa.
+   trava só troca a da própria restauração, então uma posta por outra conexão no meio do início
+   também recusa.
 2. O despachante **só lê** enquanto a conta está travada. A conclusão tardia de uma tentativa do
    processo antigo é ignorada (o id de tentativa foi limpo). `EFETIVADO` fecha o item como `aceita`
    (o efeito não se repete); `NAO_EFETIVADO` depois da carência escala com `motivo =
@@ -260,7 +262,7 @@ antes de qualquer worker, o `bootstrap/` (`bootstrap/restauracao.py`) chama, por
 
 **Diário de exclusões** (`infra/diario.py`, ADR-60): fora do banco restaurável, só de acréscimo,
 pseudonimizado e cifrado. A porta `DiarioDeExclusoes` tem só `acrescentar` (idempotente por id, nunca
-substitui), `ler` e `fechar`; o adaptador real (objetos em outra conta, ADR-65) depende da instância
+substitui), `ler`, `geracao` e `fechar`; o adaptador real (objetos em outra conta, ADR-65) depende da instância
 da ADR-101. Cada entrada (`EntradaDeExclusao`: id, conta, tipo, referência, data) guarda um HMAC
 (`pseudonimizar`, com a chave de índice da conta) e nunca o dado apagado. Sai cifrada com a chave da
 conta, com conta e id no dado associado. **A exclusão da conta inteira (`tipo="conta"`) está
@@ -275,11 +277,14 @@ transação curta que recebe); tipo sem aplicador não é pulado (`TipoSemAplica
 
 **Geração do diário (#137).** Uma exclusão publicada pelo banco antigo pode chegar depois da última
 leitura, e o banco restaurado não a teria. Por isso a reaplicação termina em `fechar(conta, ate=,
-geracao=)`, atômico com `acrescentar`: se algo entrou depois da posição lida, o diário não fecha e a
+anterior=, geracao=)`, atômico com `acrescentar`: se algo entrou depois da posição lida, o diário não fecha e a
 leitura continua; se fecha, só publica quem apresenta a geração nova, e o banco que ficou para trás
 recebe `GeracaoEncerrada` (a exclusão não foi registrada, então não é dada como concluída: quem
 publica relê a geração ou alerta). A geração é o id da restauração. `concluir_restauracao` a grava em
 `core.efeitos_marca`, e `geracao_do_diario(tx)` a devolve a quem chama `registrar_exclusao`.
+O diário nunca volta a uma geração superada: `fechar` leva a vigente lida **antes** da restauração em
+curso (`anterior`) e levanta `GeracaoEncerrada` se ela já é outra. É o caso de duas pessoas na mesma
+conta, ou de um fechamento atrasado na rede; quem recebe o erro repete a reaplicação.
 
 **Fora desta tarefa por depender da instância (ADR-101)**: medição de RPO e RTO, ensaio de PITR e
 adaptador real do diário.

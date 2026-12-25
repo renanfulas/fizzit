@@ -149,9 +149,16 @@ class DiarioEmMemoria:
             entradas = list(self._por_conta.get(conta, []))
         return [e for e in entradas if e.posicao > depois_de][:limite]
 
-    def fechar(self, conta: str, *, ate: int, geracao: UUID) -> int:
+    def geracao(self, conta: str) -> UUID | None:
         self._conferir()
         with self._trava:
+            return self._geracao.get(conta)
+
+    def fechar(self, conta: str, *, ate: int, anterior: UUID | None, geracao: UUID) -> int:
+        self._conferir()
+        with self._trava:
+            if self._geracao.get(conta) not in (anterior, geracao):
+                raise GeracaoEncerrada("geração superada")
             entradas = self._por_conta.get(conta, [])
             ultima = entradas[-1].posicao if entradas else 0
             if ultima == ate:

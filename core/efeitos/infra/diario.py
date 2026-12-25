@@ -74,8 +74,8 @@ class DiarioDeExclusoes(Protocol):
 
     **Só de acréscimo:** a porta não tem como alterar nem apagar uma entrada, e um adaptador não
     pode oferecê-lo. Todo método pode levantar `DiarioIndisponivel`; qualquer outra exceção, fora
-    `GeracaoEncerrada` no acréscimo, é tratada como indisponibilidade pelo chamador. As posições
-    vão de 1 em diante, sem lacuna, por conta. Cada conta lê só o próprio diário.
+    `GeracaoEncerrada` em `acrescentar` e `fechar`, é tratada como indisponibilidade pelo chamador.
+    As posições vão de 1 em diante, sem lacuna, por conta. Cada conta lê só o próprio diário.
 
     `acrescentar` e `fechar` da mesma conta são atômicos entre si (por exemplo, disputando a mesma
     próxima posição com gravação condicional): quem perde vê o resultado de quem ganhou.
@@ -92,10 +92,16 @@ class DiarioDeExclusoes(Protocol):
         """Até `limite` entradas com posição maior que `depois_de`, em ordem."""
         ...
 
-    def fechar(self, conta: str, *, ate: int, geracao: UUID) -> int:
-        """Torna `geracao` a vigente **só se** a última entrada está na posição `ate` (0 com o
-        diário vazio), e devolve a posição da última entrada. Se ela é outra, nada muda. Repetir
-        com a geração já vigente não muda nada."""
+    def geracao(self, conta: str) -> UUID | None:
+        """A geração vigente; `None` antes do primeiro `fechar`."""
+        ...
+
+    def fechar(self, conta: str, *, ate: int, anterior: UUID | None, geracao: UUID) -> int:
+        """Torna `geracao` a vigente **só se** a vigente ainda é `anterior` e a última entrada está
+        na posição `ate` (0 com o diário vazio), e devolve a posição da última entrada. Se a posição
+        é outra, nada muda. Repetir com a geração já vigente não muda nada. Vigente que não é
+        `anterior` nem `geracao` levanta `GeracaoEncerrada`: um fechamento atrasado nunca devolve o
+        diário a uma geração superada."""
         ...
 
 
@@ -214,10 +220,14 @@ def reaplicar_exclusoes(
     chave: ChaveDaConta,
     aplicar: Callable[[EntradaDeExclusao], None],
     *,
-    restauracao: UUID,
+    restauracao: Callable[[], UUID],
 ) -> ExclusoesReaplicadas:
     """Lê o diário da conta do começo ao fim, entrega cada exclusão a `aplicar`, em ordem, e o
-    fecha para bancos anteriores à `restauracao` em curso (`restauracao_em_curso(tx)`).
+    fecha para bancos anteriores à restauração em curso, que `restauracao()` lê do banco
+    (`restauracao_em_curso(tx)`), numa transação própria.
+
+    A ordem importa: primeiro a geração vigente do diário, depois a restauração do banco. Se outra
+    pessoa repetir o início e chegar antes ao fim, o fechamento desta levanta `GeracaoEncerrada`.
 
     Chamar fora de transação: a leitura é rede (ADR-89). `aplicar` abre a própria transação curta
     da conta (o `bootstrap/`) e é idempotente, então repetir a reaplicação inteira é seguro. Para
@@ -227,13 +237,18 @@ def reaplicar_exclusoes(
     exclusão entrou depois da última leitura, ele não fecha, e ela é lida e reaplicada antes do
     recibo.
     """
-    if not isinstance(restauracao, UUID):
-        raise TypeError("restauracao precisa ser o UUID da restauração em curso")
     conta = chave.conta
     with iniciar_span(
         "efeitos.exclusoes_reaplicar",
         {"fizzit.modulo": "efeitos", "fizzit.etapa": "exclusao", "fizzit.tenant": conta},
     ) as span:
+        try:
+            anterior = diario.geracao(conta)
+        except Exception:  # noqa: BLE001 - qualquer falha do armazenamento
+            raise DiarioIndisponivel("o diário não respondeu à leitura") from None
+        em_curso = restauracao()
+        if not isinstance(em_curso, UUID):
+            raise TypeError("restauracao precisa devolver o UUID da restauração em curso")
         posicao = 0
         total = 0
         fim = 0  # onde o diário disse estar a última entrada, quando não aceitou fechar
@@ -253,7 +268,9 @@ def reaplicar_exclusoes(
             if fim > posicao:
                 raise DiarioIndisponivel("o diário tem entrada que a leitura não devolve")
             try:
-                fim = diario.fechar(conta, ate=posicao, geracao=restauracao)
+                fim = diario.fechar(conta, ate=posicao, anterior=anterior, geracao=em_curso)
+            except GeracaoEncerrada:
+                raise GeracaoEncerrada("outra restauração já fechou o diário: repita") from None
             except Exception:  # noqa: BLE001 - qualquer falha do armazenamento
                 raise DiarioIndisponivel("o diário não respondeu ao fechamento") from None
             if fim < posicao:
@@ -261,4 +278,4 @@ def reaplicar_exclusoes(
             if fim == posicao:
                 break
         span.definir_atributo("fizzit.itens", total)
-        return _recibo(conta, restauracao, posicao, total)
+        return _recibo(conta, em_curso, posicao, total)

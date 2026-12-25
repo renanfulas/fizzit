@@ -110,10 +110,11 @@ def iniciar_restauracao(tx: Connection, *, agora: datetime, limites: LimitesDoDe
     carência da primeira leitura é a maior entre `carencia` e `em_voo`: uma chamada do processo
     antigo ainda pode chegar ao provedor, e `NAO_EFETIVADO` lido antes dela não vale.
 
-    Idempotente: com a restauração já iniciada, devolve 0 e não muda item nenhum (o que foi marcado
-    fica marcado, e a operação registrada depois, durante a trava, segue `pendente`). Só o id da
-    restauração é trocado, e o recibo já emitido deixa de valer: o banco pode ter sido restaurado
-    outra vez, para um ponto em que a trava já existia e as exclusões ainda não. Conta que já tem
+    Repetir com a restauração já iniciada faz tudo de novo, com id novo: o banco pode ter sido
+    restaurado outra vez, para um ponto em que a trava já existia. O que estava `pendente` ali pode
+    ter saído depois da liberação anterior, os prazos são do passado, e o recibo já emitido deixa de
+    valer. Sem outro restore, o preço é a resposta registrada durante a trava ser lida no provedor
+    e, se não saiu, escalar com alerta em vez de sair sozinha. Conta que já tem
     trava de **outro** motivo (um incidente, por exemplo) levanta `TravaDeOutroMotivo` sem mudar
     nada: a restauração não herda nem substitui a trava; uma pessoa a solta (`liberar_efeitos`) e
     repete o início. Assim `concluir_restauracao` nunca solta, por tabela, o que não é dela.
@@ -132,25 +133,19 @@ def iniciar_restauracao(tx: Connection, *, agora: datetime, limites: LimitesDoDe
             {"k": f"fizzit:efeitos:restauracao:{conta}"},
         )
         atual = _motivo_da_trava(tx)
-        if atual == MOTIVO_DA_RESTAURACAO:
-            tx.execute(
-                text(f"UPDATE {_TRAVA} SET restauracao_id = :r WHERE motivo = :m"),
-                {"r": novo_id(), "m": MOTIVO_DA_RESTAURACAO},
-            )
-            span.definir_atributo("fizzit.itens", 0)
-            return 0
-        if atual is not None:
+        if atual not in (None, MOTIVO_DA_RESTAURACAO):
             raise TravaDeOutroMotivo(conta, atual)
-        # Sem sobrescrever: se outra conexão travou a conta entre a leitura e a gravação, a
-        # trava dela vale e a restauração recusa, em vez de trocar o motivo em silêncio.
-        criada = tx.execute(
+        # Só troca a trava da própria restauração: se outra conexão travou a conta entre a leitura
+        # e a gravação, a trava dela vale e a restauração recusa, em vez de mudar o motivo calada.
+        posta = tx.execute(
             text(
-                f"INSERT INTO {_TRAVA} (tenant_id, motivo, restauracao_id) VALUES (:c, :m, :r) "
-                "ON CONFLICT (tenant_id) DO NOTHING RETURNING 1"
+                f"INSERT INTO {_TRAVA} AS atual (tenant_id, motivo, restauracao_id) "
+                "VALUES (:c, :m, :r) ON CONFLICT (tenant_id) DO UPDATE "
+                "SET restauracao_id = excluded.restauracao_id WHERE atual.motivo = :m RETURNING 1"
             ),
             {"c": conta, "m": MOTIVO_DA_RESTAURACAO, "r": novo_id()},
         ).first()
-        if criada is None:
+        if posta is None:
             raise TravaDeOutroMotivo(conta, _motivo_da_trava(tx))
         carencia = max(limites.carencia or limites.espera, limites.em_voo)
         marcadas = tx.execute(

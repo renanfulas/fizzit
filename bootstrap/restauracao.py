@@ -25,6 +25,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Protocol
+from uuid import UUID
 
 from sqlalchemy import Engine
 
@@ -64,9 +65,10 @@ def iniciar(
 
     Uma transação por conta. A falha de uma conta não interrompe as outras: todas são tentadas, e
     todas as que falharam são tentadas de novo; se sobrar alguma, o erro da primeira sobe como veio.
-    Repetir a chamada é seguro (conta já iniciada devolve 0) e **nenhum worker sobe até ela voltar
-    sem erro**. Conta com trava de outro motivo (um incidente) levanta `TravaDeOutroMotivo`, com a
-    conta e o motivo: uma pessoa solta a trava de forma explícita (`liberar_efeitos`) e repete.
+    Repetir a chamada é seguro, e obrigatório depois de cada restore: marca de novo o que está em
+    aberto e invalida o recibo anterior. **Nenhum worker sobe até ela voltar sem erro.** Conta com
+    trava de outro motivo (um incidente) levanta `TravaDeOutroMotivo`, com a conta e o motivo: uma
+    pessoa solta a trava de forma explícita (`liberar_efeitos`) e repete.
     """
     contas = diretorio.contas()
     if not contas:
@@ -110,12 +112,15 @@ def reaplicar_exclusoes(
     ainda não passa pelo diário, #134). A leitura do diário é rede e roda sem transação; cada
     entrada é aplicada numa transação curta própria, que o aplicador não confirma nem desfaz. Tipo
     sem aplicador levanta `TipoSemAplicador` e nada é liberado (ADR-52). O recibo vale para a
-    restauração em curso; sem nenhuma, levanta `RestauracaoNaoIniciada` antes de ler o diário.
+    restauração em curso; sem nenhuma, levanta `RestauracaoNaoIniciada` sem aplicar nada. Se outra
+    pessoa repetiu o início e já fechou o diário, levanta `GeracaoEncerrada`: chame de novo.
     """
     if chave.conta != conta:
         raise ValueError("a chave é de outra conta")
-    with transacao(engine, conta, somente_leitura=True) as tx:
-        restauracao = efeitos.restauracao_em_curso(tx)
+
+    def em_curso() -> UUID:
+        with transacao(engine, conta, somente_leitura=True) as tx:
+            return efeitos.restauracao_em_curso(tx)
 
     def aplicar(entrada: EntradaDeExclusao) -> None:
         aplicador = aplicadores.get(entrada.tipo)
@@ -124,7 +129,7 @@ def reaplicar_exclusoes(
         with transacao(engine, conta) as tx:
             aplicador.aplicar(tx, entrada)
 
-    return efeitos.reaplicar_exclusoes(diario, chave, aplicar, restauracao=restauracao)
+    return efeitos.reaplicar_exclusoes(diario, chave, aplicar, restauracao=em_curso)
 
 
 def liberar(

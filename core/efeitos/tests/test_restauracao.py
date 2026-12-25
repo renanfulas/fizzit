@@ -81,7 +81,7 @@ def _recibo(
         with transacao(banco, conta, somente_leitura=True) as tx:
             restauracao = api.restauracao_em_curso(tx)
     return api.reaplicar_exclusoes(
-        DiarioEmMemoria(), chaves[conta], lambda entrada: None, restauracao=restauracao
+        DiarioEmMemoria(), chaves[conta], lambda entrada: None, restauracao=lambda: restauracao
     )
 
 
@@ -344,10 +344,11 @@ def test_a_trava_da_restauracao_so_sai_por_concluir_restauracao(
         api.travar_efeitos(tx, "restauracao")
     assert _travada(banco, B) is False
 
-    # Iniciar de novo não muda item nenhum: o registrado depois, durante a trava, segue `pendente`.
+    # Iniciar de novo marca também o registrado depois, durante a trava: num segundo restore, ele
+    # pode ter saído depois da liberação anterior.
     nova = registrar(banco, chaves[A], A)
-    assert _iniciar(banco, A, c.relogio()) == 0
-    assert _estado(banco, A, nova)[0] == EstadoDaOperacao.PENDENTE
+    assert _iniciar(banco, A, c.relogio()) == 2
+    assert _estado(banco, A, nova)[0] == EstadoDaOperacao.DESCONHECIDA
 
 
 def _trava_de(engine_admin: Engine, motivo: str) -> int:

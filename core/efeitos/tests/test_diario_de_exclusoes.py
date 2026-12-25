@@ -37,6 +37,12 @@ from core.efeitos.tests.apoio_restauracao import DiarioEmMemoria
 EM = datetime(2027, 1, 4, 12, 0, tzinfo=UTC)
 IDENTIFICADOR = "cliente-0001@example.com"
 RESTAURACAO = uuid4()
+
+
+def EM_CURSO() -> UUID:
+    return RESTAURACAO
+
+
 OUTRO = "Cliente Teste 0002"
 REFERENCIA = re.compile(r"v1:[0-9a-f]{64}")
 
@@ -162,7 +168,8 @@ def test_so_de_acrescimo_e_idempotente_pelo_id(chaves: dict[str, Any]) -> None:
         for nome, valor in vars(DiarioDeExclusoes).items()
         if inspect.isfunction(valor) and not nome.startswith("__")
     }
-    assert metodos == {"acrescentar", "ler", "fechar"}  # nada que altere ou apague entrada
+    # Nada que altere ou apague entrada.
+    assert metodos == {"acrescentar", "ler", "geracao", "fechar"}
 
     diario = DiarioEmMemoria()
     id_unico = uuid4()
@@ -217,14 +224,14 @@ def test_reaplica_em_ordem_e_repetir_e_seguro(chaves: dict[str, Any]) -> None:
     )
 
     vistas: list[EntradaDeExclusao] = []
-    recibo = api.reaplicar_exclusoes(diario, chaves[A], vistas.append, restauracao=RESTAURACAO)
+    recibo = api.reaplicar_exclusoes(diario, chaves[A], vistas.append, restauracao=EM_CURSO)
 
     assert vistas == esperadas  # na ordem do diário, só as da conta
     assert (recibo.conta, recibo.ate, recibo.total) == (A, 3, 3)
     # Repetir a reaplicação inteira entrega tudo de novo e dá o mesmo recibo: o aplicador é que
     # precisa ser idempotente (ver `AplicadorDeExclusoes`).
     de_novo: list[EntradaDeExclusao] = []
-    outro = api.reaplicar_exclusoes(diario, chaves[A], de_novo.append, restauracao=RESTAURACAO)
+    outro = api.reaplicar_exclusoes(diario, chaves[A], de_novo.append, restauracao=EM_CURSO)
     assert de_novo == esperadas
     assert (outro.ate, outro.total) == (3, 3)
 
@@ -233,9 +240,7 @@ def test_diario_vazio_da_recibo_zerado_e_o_lote_nao_perde_entrada(
     chaves: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     diario = DiarioEmMemoria()
-    vazio = api.reaplicar_exclusoes(
-        diario, chaves[A], lambda entrada: None, restauracao=RESTAURACAO
-    )
+    vazio = api.reaplicar_exclusoes(diario, chaves[A], lambda entrada: None, restauracao=EM_CURSO)
     assert (vazio.ate, vazio.total) == (0, 0)
 
     from core.efeitos.infra import diario as modulo
@@ -251,7 +256,7 @@ def test_diario_vazio_da_recibo_zerado_e_o_lote_nao_perde_entrada(
             em=EM,
         )
     vistas: list[EntradaDeExclusao] = []
-    recibo = api.reaplicar_exclusoes(diario, chaves[A], vistas.append, restauracao=RESTAURACAO)
+    recibo = api.reaplicar_exclusoes(diario, chaves[A], vistas.append, restauracao=EM_CURSO)
     assert len(vistas) == 5
     assert (recibo.ate, recibo.total) == (5, 5)
 
@@ -267,11 +272,11 @@ def test_falha_do_aplicador_ou_do_diario_nao_da_recibo(chaves: dict[str, Any]) -
         raise api.TipoSemAplicador("sem aplicador")
 
     with pytest.raises(api.TipoSemAplicador):
-        api.reaplicar_exclusoes(diario, chaves[A], quebra, restauracao=RESTAURACAO)
+        api.reaplicar_exclusoes(diario, chaves[A], quebra, restauracao=EM_CURSO)
 
     diario.indisponivel = True
     with pytest.raises(DiarioIndisponivel):
-        api.reaplicar_exclusoes(diario, chaves[A], lambda entrada: None, restauracao=RESTAURACAO)
+        api.reaplicar_exclusoes(diario, chaves[A], lambda entrada: None, restauracao=EM_CURSO)
     with pytest.raises(DiarioIndisponivel):
         api.registrar_exclusao(
             diario, chaves[A], tipo="contato", identificador="contato-9999", geracao=None, em=EM
@@ -293,7 +298,7 @@ def test_entrada_adulterada_de_outra_conta_ou_com_lacuna_nao_abre(chaves: dict[s
     adulterado.corromper(A, 2)
     vistas: list[EntradaDeExclusao] = []
     with pytest.raises(DiarioIlegivel) as erro:
-        api.reaplicar_exclusoes(adulterado, chaves[A], vistas.append, restauracao=RESTAURACAO)
+        api.reaplicar_exclusoes(adulterado, chaves[A], vistas.append, restauracao=EM_CURSO)
     assert len(vistas) == 1  # parou na entrada ruim, sem pular
     assert IDENTIFICADOR not in str(erro.value)
 
@@ -301,15 +306,13 @@ def test_entrada_adulterada_de_outra_conta_ou_com_lacuna_nao_abre(chaves: dict[s
     colado = montar()
     colado.copiar_para(A, B)
     with pytest.raises(DiarioIlegivel):
-        api.reaplicar_exclusoes(colado, chaves[B], lambda entrada: None, restauracao=RESTAURACAO)
+        api.reaplicar_exclusoes(colado, chaves[B], lambda entrada: None, restauracao=EM_CURSO)
 
     # Entrada perdida: a sequência deixa de ser contígua, e a conta não é liberada.
     com_lacuna = montar()
     com_lacuna.esquecer(A, 2)
     with pytest.raises(DiarioIlegivel):
-        api.reaplicar_exclusoes(
-            com_lacuna, chaves[A], lambda entrada: None, restauracao=RESTAURACAO
-        )
+        api.reaplicar_exclusoes(com_lacuna, chaves[A], lambda entrada: None, restauracao=EM_CURSO)
 
 
 def test_entrada_que_a_leitura_nao_devolve_e_diario_incoerente(chaves: dict[str, Any]) -> None:
@@ -322,7 +325,7 @@ def test_entrada_que_a_leitura_nao_devolve_e_diario_incoerente(chaves: dict[str,
         diario, chaves[A], tipo="contato", identificador=OUTRO, geracao=None, em=EM
     )
     with pytest.raises(DiarioIndisponivel):
-        api.reaplicar_exclusoes(diario, chaves[A], lambda entrada: None, restauracao=RESTAURACAO)
+        api.reaplicar_exclusoes(diario, chaves[A], lambda entrada: None, restauracao=EM_CURSO)
 
 
 def test_exclusao_que_chega_depois_da_ultima_leitura_e_reaplicada_antes_do_recibo(
@@ -333,19 +336,19 @@ def test_exclusao_que_chega_depois_da_ultima_leitura_e_reaplicada_antes_do_recib
     class NoUltimoInstante(DiarioEmMemoria):
         tardia: EntradaDeExclusao | None = None
 
-        def fechar(self, conta: str, *, ate: int, geracao: UUID) -> int:
+        def fechar(self, conta: str, *, ate: int, anterior: UUID | None, geracao: UUID) -> int:
             if self.tardia is None:
                 self.tardia = api.registrar_exclusao(
                     self, chaves[A], tipo="contato", identificador=OUTRO, geracao=None, em=EM
                 )
-            return super().fechar(conta, ate=ate, geracao=geracao)
+            return super().fechar(conta, ate=ate, anterior=anterior, geracao=geracao)
 
     diario = NoUltimoInstante()
     primeira = api.registrar_exclusao(
         diario, chaves[A], tipo="contato", identificador=IDENTIFICADOR, geracao=None, em=EM
     )
     vistas: list[EntradaDeExclusao] = []
-    recibo = api.reaplicar_exclusoes(diario, chaves[A], vistas.append, restauracao=RESTAURACAO)
+    recibo = api.reaplicar_exclusoes(diario, chaves[A], vistas.append, restauracao=EM_CURSO)
 
     assert vistas == [primeira, diario.tardia]
     assert (recibo.restauracao, recibo.ate, recibo.total) == (RESTAURACAO, 2, 2)
@@ -359,7 +362,7 @@ def test_depois_de_fechado_o_diario_recusa_o_banco_que_ficou_para_tras(
     antiga = api.registrar_exclusao(
         diario, chaves[A], tipo="contato", identificador=OUTRO, geracao=None, em=EM, id=id_antigo
     )
-    api.reaplicar_exclusoes(diario, chaves[A], lambda entrada: None, restauracao=RESTAURACAO)
+    api.reaplicar_exclusoes(diario, chaves[A], lambda entrada: None, restauracao=EM_CURSO)
 
     # Exclusão nova pelo banco antigo: recusada, não registrada em silêncio nem dada como feita.
     with pytest.raises(api.GeracaoEncerrada):
@@ -382,11 +385,42 @@ def test_depois_de_fechado_o_diario_recusa_o_banco_que_ficou_para_tras(
     assert (diario.cabeca(A), diario.cabeca(B)) == (2, 1)
 
 
+def test_fechamento_atrasado_nao_devolve_o_diario_a_uma_geracao_superada(
+    chaves: dict[str, Any],
+) -> None:
+    """Duas pessoas na mesma conta: a segunda repete o início e vai até o fim enquanto a primeira
+    ainda lê. Se o fechamento da primeira valesse, o diário recusaria o banco vigente e aceitaria o
+    que ficou para trás."""
+    diario, vigente = DiarioEmMemoria(), uuid4()
+
+    def lida_antes_de_a_outra_fechar() -> UUID:
+        api.reaplicar_exclusoes(
+            diario, chaves[A], lambda entrada: None, restauracao=lambda: vigente
+        )
+        return RESTAURACAO
+
+    with pytest.raises(api.GeracaoEncerrada, match="repita"):
+        api.reaplicar_exclusoes(
+            diario,
+            chaves[A],
+            lambda entrada: None,
+            restauracao=lida_antes_de_a_outra_fechar,
+        )
+    assert diario.geracao(A) == vigente
+
+    # O mesmo pela rede: o fechamento da restauração anterior chega depois do da seguinte.
+    with pytest.raises(api.GeracaoEncerrada):
+        diario.fechar(A, ate=0, anterior=None, geracao=RESTAURACAO)
+    api.registrar_exclusao(
+        diario, chaves[A], tipo="contato", identificador=OUTRO, geracao=vigente, em=EM
+    )
+
+
 def test_diario_que_perdeu_o_fim_no_meio_da_leitura_nao_da_recibo(chaves: dict[str, Any]) -> None:
     class PerdeOFim(DiarioEmMemoria):
-        def fechar(self, conta: str, *, ate: int, geracao: UUID) -> int:
+        def fechar(self, conta: str, *, ate: int, anterior: UUID | None, geracao: UUID) -> int:
             self.esquecer(conta, 2)
-            return super().fechar(conta, ate=ate, geracao=geracao)
+            return super().fechar(conta, ate=ate, anterior=anterior, geracao=geracao)
 
     diario = PerdeOFim()
     for nome in (IDENTIFICADOR, OUTRO):
@@ -394,12 +428,12 @@ def test_diario_que_perdeu_o_fim_no_meio_da_leitura_nao_da_recibo(chaves: dict[s
             diario, chaves[A], tipo="contato", identificador=nome, geracao=None, em=EM
         )
     with pytest.raises(DiarioIndisponivel, match="perdeu"):
-        api.reaplicar_exclusoes(diario, chaves[A], lambda entrada: None, restauracao=RESTAURACAO)
+        api.reaplicar_exclusoes(diario, chaves[A], lambda entrada: None, restauracao=EM_CURSO)
 
 
 def test_recibo_nao_se_monta_nem_se_altera(chaves: dict[str, Any]) -> None:
     recibo = api.reaplicar_exclusoes(
-        DiarioEmMemoria(), chaves[A], lambda entrada: None, restauracao=RESTAURACAO
+        DiarioEmMemoria(), chaves[A], lambda entrada: None, restauracao=EM_CURSO
     )
     with pytest.raises(TypeError):
         api.ExclusoesReaplicadas(A, RESTAURACAO, 0, 0)

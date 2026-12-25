@@ -112,7 +112,11 @@ não reordene: a ordem é o que impede um efeito repetido.
 
    Cada conta ganha a trava de efeitos e todo item `pendente`, `em_voo` ou `desconhecida` passa a
    `desconhecida` com motivo `restauracao`; `aceita`, `falhou`, `bloqueada` e `escalada` ficam como
-   estavam. É seguro repetir, mas repetir invalida o recibo do passo 8: refaça-o. **Só passe ao próximo passo quando a chamada voltar sem erro**:
+   estavam. **Este passo é obrigatório depois de cada restore**, mesmo que `situacao` já mostre
+   `em_curso=True`: o banco pode ter voltado para dentro de uma restauração anterior, com itens que
+   saíram depois dela. Repetir é seguro, mas invalida o recibo do passo 8 (refaça-o) e marca também
+   as respostas registradas durante a trava, que escalam se a leitura mostrar que não saíram.
+   **Só passe ao próximo passo quando a chamada voltar sem erro**:
    conta que ficou de fora enviaria da outbox restaurada. O `servir` recusa subir com conta que o
    diretório não conhece; se for o caso, rode `preparar` e repita este passo. O despachante ainda
    percebe o banco que voltou no tempo e não envia (ADR-118), mas não em todo caso: não pule este
@@ -150,7 +154,8 @@ não reordene: a ordem é o que impede um efeito repetido.
 
    No fim, o diário fica fechado para o banco antigo: se um processo dele ainda publicar uma
    exclusão, recebe `GeracaoEncerrada` e ela não entra. Uma exclusão recusada assim não foi feita no
-   banco restaurado: refaça-a nele.
+   banco restaurado: refaça-a nele. Se é a própria reaplicação que levanta `GeracaoEncerrada`, outra
+   pessoa repetiu o passo 6 e fechou o diário antes: confira quem está no ritual e rode de novo.
 9. **Reespelhar o inbox (ADR-75), sem enviar nada ao cliente.** Compare as conversas do core com o
    Chatwoot restaurado, por janela de tempo, e corrija a divergência a partir do core (a fonte de
    verdade). O reespelhamento idempotente ainda não existe (pendência): até lá, a conferência é
@@ -169,6 +174,9 @@ não reordene: a ordem é o que impede um efeito repetido.
     conta e desta restauração ou se algum item ainda está desconhecido. Itens `escalada` não bloqueiam e voltam em
     `escaladas`: seguem para decisão humana, sem envio. Só então desbloqueie as credenciais de
     saída, reabra o ingress e suba os demais workers.
+    **Desistir do restore e voltar à instância original** depois do passo 8: o diário já está fechado
+    para ela, e toda exclusão recebe `GeracaoEncerrada`. Pare os workers e rode nela os passos 6, 7, 8
+    e 10; só então ela volta a atender.
 11. **Encerrar.** Registre `T_fim`, o RPO (último estado durável recuperado contra o ponto do
     incidente, incluindo bancos e diário externo) e o RTO (`T_incidente` até `T_fim`, com chaves,
     mídia, exclusões e reconciliação aplicáveis; subir o processo sozinho não encerra o relógio),
@@ -203,7 +211,7 @@ não reordene: a ordem é o que impede um efeito repetido.
   (fora do banco, como o cofre) ainda não existe: hoje é uma pasta local, só em desenvolvimento.
 - **Passo 7**: não existe como subir só o despachante; `servir` sobe a rota, os turnos e o envio
   juntos. A trava segura o envio, mas os turnos registram respostas novas em `pendente`, que saem
-  na liberação.
+  na liberação (ou escalam, se o passo 6 for repetido antes dela).
 - **Janela entre o restore e o passo 6**: a defesa é a ordem (workers parados e credenciais de saída
   bloqueadas); a marca do banco (ADR-118) é a segunda barreira, com os limites acima.
 - **Exclusão de conta inteira recusada até a issue #134**: o diário sela cada entrada com a chave da
