@@ -35,6 +35,7 @@ from core.conversas.dominio.copiloto import (
     MotivoDoAlertaDoCopiloto,
     Parada,
     Preparo,
+    ProvedorLigado,
     Recusada,
 )
 from core.conversas.dominio.turno import MODULO_DO_ALERTA, Reivindicacao
@@ -49,6 +50,7 @@ _DO_OPERADOR = frozenset(
     {
         MotivoDaParada.SEM_AUTORIZACAO,
         MotivoDaParada.SEM_CONFIGURACAO,
+        MotivoDaParada.CONFIGURACAO_RECUSADA,
         MotivoDaParada.VERSAO_DIVERGENTE,
         MotivoDaParada.PREPARO_FALHOU,
     }
@@ -129,9 +131,19 @@ class Copiloto:
             return self._parar(tx, reivindicacao, MotivoDaParada.SEM_CONFIGURACAO)
         if not bot_autorizado(tx, alvo.bot_id, alvo.escopo):
             return self._parar(tx, reivindicacao, MotivoDaParada.SEM_AUTORIZACAO)
-        publicada = configuracao.obter(tx, alvo.escopo)
+        try:
+            publicada = configuracao.obter(tx, alvo.escopo)
+        except configuracao.ConfiguracaoRecusada:
+            return self._parar(tx, reivindicacao, MotivoDaParada.CONFIGURACAO_RECUSADA)
         if publicada is None:
             return self._parar(tx, reivindicacao, MotivoDaParada.SEM_CONFIGURACAO)
+        aprovado = ProvedorLigado(
+            publicada.conteudo.provedor,
+            publicada.conteudo.regiao,
+            publicada.conteudo.retencao_no_provedor_em_dias,
+        )
+        if aprovado != alvo.provedor:
+            return self._parar(tx, reivindicacao, MotivoDaParada.VERSAO_DIVERGENTE)
         try:
             configuracao.conferir_pack(publicada, alvo.manifesto)
             configuracao.conferir_ferramentas(publicada, alvo.manifesto)
@@ -219,14 +231,17 @@ class Copiloto:
             return MotivoDaRecusa.CONTROLE_MUDOU
         if not bot_autorizado(tx, preparo.alvo.bot_id, escopo):
             return MotivoDaRecusa.SEM_AUTORIZACAO
-        vigente = configuracao.obter(tx, escopo)
-        if vigente is None or vigente.versao != preparo.configuracao_versao:
-            return MotivoDaRecusa.CONFIGURACAO_MUDOU
         # A resposta foi escrita com estes dados: relidos, precisam ser os mesmos, na mesma versão.
-        if (
-            resultado.informacoes is not None
-            and configuracao.listar_informacoes(tx, escopo) != resultado.informacoes
-        ):
+        try:
+            vigente = configuracao.obter(tx, escopo)
+            if vigente is None or vigente.versao != preparo.configuracao_versao:
+                return MotivoDaRecusa.CONFIGURACAO_MUDOU
+            if (
+                resultado.informacoes is not None
+                and configuracao.listar_informacoes(tx, escopo) != resultado.informacoes
+            ):
+                return MotivoDaRecusa.CONFIGURACAO_MUDOU
+        except configuracao.ConfiguracaoRecusada:  # publicada no meio do turno; o próximo alerta
             return MotivoDaRecusa.CONFIGURACAO_MUDOU
         if resultado.itens is not None:
             ids = [item.id for item in resultado.itens.itens]

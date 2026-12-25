@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -41,6 +42,15 @@ _ESTORNOS = {
     "rejected": EstadoDoEstorno.RECUSADO,
     "cancelled": EstadoDoEstorno.RECUSADO,
 }
+
+
+@dataclass(frozen=True, slots=True)
+class ContaNoProvedor:
+    """A empresa e a conta do Mercado Pago que recebe por ela, no modo esperado."""
+
+    empresa: EmpresaRef
+    recebedor: str
+    producao: bool
 
 
 class _Ilegivel(ValueError):
@@ -102,7 +112,7 @@ def _estado(dados: dict[str, Any], estornado: int) -> EstadoDaCobranca:
     raise _Ilegivel("estado_sem_traducao")
 
 
-def _traduzir(dados: Any, empresa: EmpresaRef, lida_em: datetime) -> Cobranca | None:
+def _traduzir(dados: Any, conta: ContaNoProvedor, lida_em: datetime) -> Cobranca | None:
     if not isinstance(dados, dict):
         raise _Ilegivel("resposta_ilegivel")
     id_externo = _id(dados.get("id"))
@@ -113,8 +123,12 @@ def _traduzir(dados: Any, empresa: EmpresaRef, lida_em: datetime) -> Cobranca | 
         if isinstance(externa, str) and externa.startswith(_PREFIXO):
             raise _Ilegivel("chave_perdida")  # é nossa, mas não se sabe qual
         return None
-    if not isinstance(chave, str) or externa != referencia_da_cobranca(empresa, chave):
+    if not isinstance(chave, str) or externa != referencia_da_cobranca(conta.empresa, chave):
         raise _Ilegivel("referencia_divergente")
+    if _id(dados.get("collector_id")) != conta.recebedor:
+        raise _Ilegivel("recebedor_divergente")
+    if dados.get("live_mode") is not conta.producao:
+        raise _Ilegivel("modo_divergente")
     if dados.get("currency_id") != Moeda.BRL:
         raise _Ilegivel("moeda_divergente")
     estornado = _centavos(dados.get("transaction_amount_refunded") or 0)
@@ -137,7 +151,7 @@ def _traduzir(dados: Any, empresa: EmpresaRef, lida_em: datetime) -> Cobranca | 
             raise _Ilegivel("sem_codigo_pix")
     return Cobranca(
         chave=chave,
-        empresa=empresa,
+        empresa=conta.empresa,
         id_externo=id_externo,
         estado=estado,
         valor=_dinheiro(dados["transaction_amount"]),
@@ -161,9 +175,9 @@ def _sem_cadeia[T](ler: Callable[[], T]) -> T:
     raise ConsultaIndisponivel(codigo)
 
 
-def ler_cobranca(resposta: Resposta, empresa: EmpresaRef, lida_em: datetime) -> Cobranca | None:
+def ler_cobranca(resposta: Resposta, conta: ContaNoProvedor, lida_em: datetime) -> Cobranca | None:
     """``None`` se a venda não tem chave nossa. Levanta ``ConsultaIndisponivel``."""
-    return _sem_cadeia(lambda: _traduzir(resposta.json(), empresa, lida_em))
+    return _sem_cadeia(lambda: _traduzir(resposta.json(), conta, lida_em))
 
 
 def ler_estorno(resposta: Resposta, pedido: PedidoDeEstorno, lido_em: datetime) -> Estorno:
@@ -188,14 +202,17 @@ def ler_estorno(resposta: Resposta, pedido: PedidoDeEstorno, lido_em: datetime) 
     return _sem_cadeia(ler)
 
 
-def _ids_de_estorno(resposta: Resposta, valor: Money) -> frozenset[str]:
-    def ler() -> frozenset[str]:
-        dados = resposta.json()
-        if not isinstance(dados, list):
-            raise _Ilegivel("lista_de_estornos_ilegivel")
-        return frozenset(_id(item["id"]) for item in dados if _dinheiro(item["amount"]) == valor)
-
-    return _sem_cadeia(ler)
+def _estornos_vivos(dados: Any, cobranca: str) -> dict[str, Money]:
+    """Valor de cada estorno feito ou em andamento. O recusado não devolveu nada."""
+    if not isinstance(dados, list):
+        raise _Ilegivel("lista_de_estornos_ilegivel")
+    if any(_id(item["payment_id"]) != cobranca for item in dados):
+        raise _Ilegivel("estorno_divergente")
+    return {
+        _id(item["id"]): _dinheiro(item["amount"])
+        for item in dados
+        if _ESTORNOS[item["status"]] is not EstadoDoEstorno.RECUSADO
+    }
 
 
 class ConsultaMercadoPago(ConsultaDePagamento):
@@ -204,13 +221,13 @@ class ConsultaMercadoPago(ConsultaDePagamento):
     def __init__(
         self,
         cliente: ClienteMercadoPago,
-        empresa: EmpresaRef,
+        conta: ContaNoProvedor,
         *,
         tempo_limite: float,
         relogio: Callable[[], datetime],
     ) -> None:
         self._cliente = cliente
-        self._empresa = empresa
+        self._conta = conta
         self._tempo_limite = tempo_limite
         self._relogio = relogio
 
@@ -227,21 +244,24 @@ class ConsultaMercadoPago(ConsultaDePagamento):
         return NaoLocalizado(conclusiva=False)
 
     def obter(self, prazo: Prazo, cobranca: str) -> Cobranca | None:
+        antes = (
+            self._relogio()
+        )  # consulta lenta não pode parecer mais nova que o aviso do pagamento
         resposta = self._cliente.obter(prazo, cobranca)
         if resposta is not None and resposta.status == 404:
             return None
-        lida = ler_cobranca(_lida(resposta), self._empresa, self._relogio())
+        lida = ler_cobranca(_lida(resposta), self._conta, antes)
         if lida is not None and lida.id_externo != cobranca:
             raise ConsultaIndisponivel("cobranca_divergente")
         return lida
 
-    def estornos_de_valor(self, prazo: Prazo, cobranca: str, valor: Money) -> frozenset[str]:
-        """Ids dos estornos já feitos na cobrança com este valor."""
+    def estornos(self, prazo: Prazo, cobranca: str) -> dict[str, Money]:
+        """Os estornos feitos ou em andamento na cobrança, por id."""
         resposta = _lida(self._cliente.listar_estornos(prazo, cobranca))
-        return _ids_de_estorno(resposta, valor)
+        return _sem_cadeia(lambda: _estornos_vivos(resposta.json(), cobranca))
 
     def localizar(self, prazo: Prazo, chave: str) -> Cobranca | None:
-        esperada = referencia_da_cobranca(self._empresa, chave)
+        esperada = referencia_da_cobranca(self._conta.empresa, chave)
         resposta = _lida(self._cliente.buscar(prazo, esperada))
         achado = _sem_cadeia(lambda: _unico(resposta.json(), esperada))
         if achado is None:

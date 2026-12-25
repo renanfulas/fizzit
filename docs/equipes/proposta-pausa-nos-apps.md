@@ -1,6 +1,6 @@
 # Fizzit · Pausar item nos apps de venda pela conversa do gerente
 
-**Estado: proposta, aguardando aprovação** (2026-12-24). Nada aqui libera cartão, contrato,
+**Estado: decisão aceita (ADR-128)** (2026-12-25). Nada aqui libera cartão, contrato,
 integração ou efeito real. Complementa o [gerente da loja por conversa](../spikes/plano-gerente.md);
 os [critérios do piloto](criterios-piloto.md) e os gates continuam valendo (ADR-119).
 
@@ -113,17 +113,8 @@ gates; ligar não (ADR-119).
 - **O modelo chamar a API dos apps:** quebra o princípio de que o modelo só propõe (ADR-86).
 - **Robô clicando no painel de cada app:** frágil e exigiria guardar a senha da loja.
 
-## Linha proposta para o registro de decisões
+## Registro da decisão
 
-Entra em [`decisoes.md`](../decisoes.md) quando aprovada, com o próximo número livre na hora (há
-decisões em PRs abertos). Até o fim da F0 uma decisão nova só entra para bloqueio no caminho do
-piloto ou com evidência de ensaio (ADR-77); o argumento é o relato da loja e o ensaio local de voz.
+Aceita e registrada como ADR-128 em [`decisoes.md`](../decisoes.md). Onde este texto e a decisão
+divergirem, vale a decisão.
 
-> **Disponibilidade pela conversa do gerente.** (1) A equipe pode pausar e voltar item ou
-> complemento por texto ou áudio; o modelo propõe intenção e IDs, o servidor mostra a lista e nada
-> muda antes da confirmação. (2) Nesses dois comandos, e só neles, um "sim" limpo, reconhecido por
-> código e preso à única revisão pendente da pessoa naquela conta, vale como o botão. (3) O kernel
-> grava no catálogo e enfileira um efeito idempotente por app de venda; cada app tem estado próprio,
-> falha gera alerta e nada é dado como pausado sem confirmação. (4) Publicar disponibilidade em app
-> de venda entra no escopo por conector e contrato; pedidos vindos desses apps, preço e receita por
-> insumo não entram.

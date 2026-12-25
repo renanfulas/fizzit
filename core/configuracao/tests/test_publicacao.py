@@ -220,6 +220,81 @@ def test_rls_recusa_gravar_em_nome_de_outra_conta(engine_app: Engine) -> None:
         )
 
 
+# --- Conteúdo gravado que diverge ----------------------------------------------------------------
+
+
+def test_versao_que_o_validador_nao_aceita_mais_e_erro_do_modulo(
+    engine_app: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Um deploy pode trazer validador mais estrito que o da publicação."""
+    escopo = novo_escopo(engine_app)
+    publicar(engine_app, escopo, aprovada(engine_app, escopo), None)
+    nova = aprovada(engine_app, escopo, modelo="modelo-ficticio-2026-02-01")
+    recusada = aprovada(engine_app, escopo)
+    validar = api.ConfiguracaoDoCopiloto.model_validate
+
+    def mais_estrito(dados: Any) -> Any:
+        return validar({**dados, "modelo": "apelido"} if "-01-01" in dados["modelo"] else dados)
+
+    monkeypatch.setattr(api.ConfiguracaoDoCopiloto, "model_validate", mais_estrito)
+    leituras: list[Any] = [
+        lambda tx: api.obter(tx, escopo),
+        lambda tx: api.listar_informacoes(tx, escopo),
+        lambda tx: api.voltar(tx, escopo, para=1, esperada=1, autor=AUTOR_FICTICIO),
+    ]
+    for ler in leituras:
+        with pytest.raises(api.ConfiguracaoRecusada) as erro, transacao(engine_app, A) as tx:
+            ler(tx)
+        assert isinstance(erro.value, api.ErroDeConfiguracao)
+        assert erro.value.__cause__ is None and erro.value.__context__ is None
+    # Quem captura o erro dentro da transação e confirma não publicou nada.
+    with transacao(engine_app, A) as tx, pytest.raises(api.ConfiguracaoRecusada):
+        api.publicar(tx, escopo, recusada, esperada=1, autor=AUTOR_FICTICIO)
+    # A recusada não prende o escopo: publica-se outra por cima, na versão seguinte.
+    assert publicar(engine_app, escopo, nova, 1).versao == 2
+
+
+@pytest.mark.parametrize(
+    ("coluna", "valor"),
+    [
+        ("modelo", "'outro-modelo-2026-01-01'"),
+        ("pack", "'outro_pack'"),
+        ("versao_do_pack", "'9.9.9'"),
+        ("conteudo", "conteudo - 'modelo'"),
+        ("conteudo", "conteudo #- '{pack,nome}'"),
+    ],
+)
+def test_banco_recusa_identificador_diferente_do_conteudo(
+    engine_app: Engine, coluna: str, valor: str
+) -> None:
+    """Por SQL direto, a versão se diria de um modelo e rodaria outro."""
+    candidata = registrar(engine_app, novo_escopo(engine_app))
+    colunas = (
+        "id, tenant_id, marca_id, loja_id, modelo, prompt, pack, versao_do_pack, politica, "
+        "conteudo, autor_tipo, autor_id"
+    )
+
+    def copiar(tx: Any, valores: str) -> None:
+        tx.execute(
+            text(
+                f"INSERT INTO core.configuracao_candidata ({colunas}) SELECT {valores} "
+                "FROM core.configuracao_candidata WHERE id = :i"
+            ),
+            {"i": candidata},
+        )
+
+    igual = colunas.replace("id,", "gen_random_uuid(),", 1)
+    with transacao(engine_app, A) as tx:
+        copiar(tx, igual)
+    trocada = igual.replace(f" {coluna},", f" {valor},", 1)
+    assert trocada != igual
+    with (
+        pytest.raises(DBAPIError, match="identificadores_do_conteudo"),
+        transacao(engine_app, A) as tx,
+    ):
+        copiar(tx, trocada)
+
+
 # --- Informações aprovadas -----------------------------------------------------------------------
 
 

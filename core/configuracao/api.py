@@ -12,7 +12,7 @@ que levanta erro não gravou nada. Transação de uma conta com escopo de outra 
 from __future__ import annotations
 
 import uuid
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, suppress
 from datetime import UTC
 
 from pydantic import TypeAdapter, ValidationError
@@ -22,12 +22,13 @@ from contracts.catalogo import AutorDaPublicacao, EscopoDesconhecido, EscopoDoCa
 from contracts.conta import ContaDivergente, IdOpaco
 from contracts.informacoes import InformacoesAprovadas
 from contracts.pack import ManifestoDoPack
-from core.base.api import conta_da_transacao, novo_id
+from core.base.api import conta_da_transacao, novo_id, ponto_de_salvamento
 from core.configuracao.dominio.modelos import (
     CandidataInexistente,
     CandidataSemAprovacao,
     ConfiguracaoDoCopiloto,
     ConfiguracaoPublicada,
+    ConfiguracaoRecusada,
     ErroDeConfiguracao,
     FerramentasDivergentes,
     PackDivergente,
@@ -52,6 +53,7 @@ __all__ = [
     "CandidataSemAprovacao",
     "ConfiguracaoDoCopiloto",
     "ConfiguracaoPublicada",
+    "ConfiguracaoRecusada",
     "ErroDeConfiguracao",
     "FerramentasDivergentes",
     "PackDivergente",
@@ -141,7 +143,8 @@ def publicar(
 
     `esperada` é a versão vigente que o autor viu (`None`: nada publicado). Publicações do mesmo
     escopo se enfileiram até o fim da transação. Levanta `CandidataInexistente`,
-    `CandidataSemAprovacao` e `VersaoObsoleta`.
+    `CandidataSemAprovacao`, `VersaoObsoleta` e, se o validador ficou mais estrito desde o registro,
+    `ConfiguracaoRecusada`.
     """
     with _span("configuracao.publicar", "publicar", escopo) as span:
         interno = _escopo_da_candidata(tx, escopo, candidata)
@@ -163,7 +166,7 @@ def voltar(
 ) -> ConfiguracaoPublicada:
     """Publica de novo o conteúdo da versão `para`, como versão nova, sem repetir a aprovação.
 
-    Levanta `VersaoObsoleta` e `VersaoInexistente`.
+    Levanta `VersaoObsoleta`, `VersaoInexistente` e `ConfiguracaoRecusada`.
     """
     with _span("configuracao.voltar", "publicar", escopo) as span:
         interno = _escopo(tx, escopo)
@@ -179,7 +182,10 @@ def voltar(
 def obter(
     tx: Connection, escopo: EscopoDoCatalogo, versao: int | None = None
 ) -> ConfiguracaoPublicada | None:
-    """A versão pedida, ou a vigente. `None` se não foi publicada: o copiloto não roda."""
+    """A versão pedida, ou a vigente. `None` se não foi publicada: o copiloto não roda.
+
+    Levanta `ConfiguracaoRecusada` se o validador ficou mais estrito e não aceita mais a gravada.
+    """
     interno = _escopo(tx, escopo)
     if interno is None:
         return None
@@ -242,11 +248,13 @@ def _publicar(
     restaura: int | None,
     span: SpanSeguro,
 ) -> ConfiguracaoPublicada:
-    versao = repositorio.avancar(tx, interno, atual)
-    if versao is None:
-        raise VersaoObsoleta(repositorio.ler_vigente(tx, interno))
-    repositorio.inserir_publicacao(tx, interno, versao, candidata, autor, restaura)
-    publicada = _ler(tx, escopo, interno, versao)
+    # A releitura pode recusar o que acabou de gravar: quem captura o erro e confirma não publica.
+    with ponto_de_salvamento(tx):
+        versao = repositorio.avancar(tx, interno, atual)
+        if versao is None:
+            raise VersaoObsoleta(repositorio.ler_vigente(tx, interno))
+        repositorio.inserir_publicacao(tx, interno, versao, candidata, autor, restaura)
+        publicada = _ler(tx, escopo, interno, versao)
     assert publicada is not None
     span.definir_atributos({"fizzit.versao": versao})
     return publicada
@@ -258,6 +266,11 @@ def _ler(
     linha = repositorio.ler_publicada(tx, interno, versao)
     if linha is None:
         return None
+    conteudo = None
+    with suppress(ValidationError):  # fora do `except`, o erro não leva o conteúdo na cadeia
+        conteudo = ConfiguracaoDoCopiloto.model_validate(linha.conteudo)
+    if conteudo is None:
+        raise ConfiguracaoRecusada("a versão gravada não passa no validador atual")
     return ConfiguracaoPublicada(
         escopo=escopo,
         versao=int(linha.versao),
@@ -270,7 +283,7 @@ def _ler(
             versao_do_pack=linha.versao_do_pack,
             politica=linha.politica,
         ),
-        conteudo=ConfiguracaoDoCopiloto.model_validate(linha.conteudo),
+        conteudo=conteudo,
         autor=AutorDaPublicacao(tipo=linha.autor_tipo, id=linha.autor_id),
         publicada_em=linha.publicada_em.astimezone(UTC),
         restaura=linha.restaura,

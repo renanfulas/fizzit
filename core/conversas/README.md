@@ -40,7 +40,8 @@ conta).
 transação. O pipeline está em `bootstrap/atendimento/copiloto.py`.
 
 - **`preparar(tx, reivindicacao, alvo)`** confere controle, crachá do bot, configuração publicada,
-  pack e tools, e monta as falas. Se o modelo não pode ser chamado, conclui o turno e devolve
+  provedor ligado (nome, região e retenção, ADR-34), pack e tools, e monta as falas. Configuração que
+  o validador atual não aceita para com `configuracao_recusada`. Se o modelo não pode ser chamado, conclui o turno e devolve
   `Parada`. Só o controle humano para sem alerta. Cartão, mesmo dividido em mensagens, e mídia vão a
   uma pessoa. Erro na própria preparação também fecha o turno, com `copiloto_parado`: se subisse,
   desfaria a contagem da tentativa e a conversa voltaria para sempre.

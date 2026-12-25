@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
-from pydantic import ConfigDict, TypeAdapter
+from pydantic import ConfigDict, TypeAdapter, ValidationError
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
@@ -178,6 +178,38 @@ def test_banco_recusa_escrever_em_outra_conta(registro: _ComContagem) -> None:
                 " 'com_sugestao')"
             )
         )
+
+
+@pytest.mark.parametrize("coluna", ["configuracao", "modelo", "prompt", "versao_do_pack"])
+@pytest.mark.parametrize("valor", ["v0000000000", "wamid.ficticio-0001", "WAMID.ficticio-0001"])
+def test_banco_recusa_a_versao_que_o_contrato_recusa(
+    coluna: str, valor: str, registro: _ComContagem
+) -> None:
+    with pytest.raises(ValidationError):
+        _fato(exemplos.ATRIBUIDA, versoes={**exemplos.ATRIBUIDA["versoes"], coluna: valor})
+    registro.registrar(CONTA, _fato(exemplos.ATRIBUIDA))
+    lidas = (
+        "tenant_id, tipo, esquema, conversa, grupo, configuracao, modelo, prompt, pack, "
+        "versao_do_pack, ocorrido_em"
+    )
+
+    def copiar(gravadas: str) -> None:
+        with registro.engine.begin() as con:
+            con.execute(
+                text("SELECT set_config('app.tenant_id', :c, true)"), {"c": CONTA.tenant_id}
+            )
+            con.execute(
+                text(
+                    f"INSERT INTO learning.medicao_fatos (origem, {lidas}) "
+                    f"SELECT gen_random_uuid(), {gravadas} FROM learning.medicao_fatos LIMIT 1"
+                ),
+                {"v": valor} if ":v" in gravadas else {},
+            )
+
+    copiar(lidas)
+    with pytest.raises(DBAPIError, match="versao_sem_contato"):
+        copiar(lidas.replace(f" {coluna},", " :v,", 1))
+    assert registro.total(CONTA) == 2
 
 
 @pytest.mark.parametrize("tabela", TABELAS)

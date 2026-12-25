@@ -262,11 +262,17 @@ def test_vencida_nao_se_le_e_e_apagada_em_lotes(
     assert na_vespera is not None and na_vespera.expira_em == prazo
     assert _ler(engine_app, chaves[A], vencidas[0], prazo) is None
 
+    def ha_vencida(antes_de: datetime) -> bool:
+        with transacao(engine_app, A, somente_leitura=True) as tx:
+            return api.ha_decisao_vencida(tx, antes=antes_de)
+
+    assert not ha_vencida(prazo) and ha_vencida(prazo + timedelta(seconds=1))
     apagadas = []
     for _ in range(3):
         with transacao(engine_app, A) as tx:
             apagadas.append(api.apagar_decisoes_vencidas(tx, agora=prazo, lote=2))
     assert apagadas == [2, 1, 0]
+    assert not ha_vencida(prazo + timedelta(seconds=1))
     assert _ler(engine_app, chaves[A], vencidas[0], antes) is None
     assert _ler(engine_app, chaves[A], viva, prazo) is not None
     assert _ler(engine_app, chaves[B], alheia, antes) is not None

@@ -32,6 +32,7 @@ _SEM_ENTRADA_NO_ERRO = ConfigDict(frozen=True, extra="forbid", hide_input_in_err
 _DATA = re.compile(r"-(20\d{2})(-?)(\d{2})\2(\d{2})(?!\d)")
 # Claude sem data: da geração 4.6 em diante o id é a própria versão; antes, é apelido (ADR-126).
 _CLAUDE_SEM_DATA = re.compile(r"claude-[a-z]+-([1-9]\d?)(?:-([1-9]\d?))?")
+_PROVEDOR_DA_CLAUDE = "anthropic"
 _LETRAS = str.maketrans("0123456789abcdef", "abcdefghijklmnop")
 
 
@@ -42,7 +43,7 @@ def _fixado(valor: str) -> str:
         date(int(ano), int(mes), int(dia))
     claude = _CLAUDE_SEM_DATA.fullmatch(valor)
     fixo_sem_data = claude is not None and (int(claude[1]), int(claude[2] or 0)) >= (4, 6)
-    if valor.endswith("-latest") or not (data or fixo_sem_data):
+    if "latest" in valor.lower() or not (data or fixo_sem_data):
         raise ValueError("modelo sem versão fixa")
     return valor
 
@@ -118,6 +119,13 @@ class ConfiguracaoDoCopiloto(ModeloImutavel):
     retencao_da_decisao_em_dias: Annotated[Dias, classe(ClasseDeDado.INTERNA)]
 
     @model_validator(mode="after")
+    def _modelo_do_provedor(self) -> Self:
+        # Em outro provedor, ninguém garante que o id sem data seja fixo (ADR-126).
+        if self.provedor != _PROVEDOR_DA_CLAUDE and _DATA.search(self.modelo) is None:
+            raise ValueError("modelo sem data só vale no provedor que o garante fixo")
+        return self
+
+    @model_validator(mode="after")
     def _informacoes_validas(self) -> Self:
         if len({item.id for item in self.informacoes}) != len(self.informacoes):
             raise ValueError("informação repetida")
@@ -177,6 +185,10 @@ class VersaoObsoleta(ErroDeConfiguracao):
 
 class VersaoInexistente(ErroDeConfiguracao):
     """A versão pedida nunca foi publicada neste escopo."""
+
+
+class ConfiguracaoRecusada(ErroDeConfiguracao):
+    """A versão gravada não passa no validador deste código. Publique outra."""
 
 
 class CandidataInexistente(ErroDeConfiguracao):

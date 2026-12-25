@@ -40,6 +40,7 @@ __all__ = [
     "DecisaoDoCopiloto",
     "DecisaoRegistrada",
     "apagar_decisoes_vencidas",
+    "ha_decisao_vencida",
     "ler_decisao",
     "registrar_decisao",
 ]
@@ -59,8 +60,9 @@ def registrar_decisao(
     """Grava a decisão do turno; `False` se ela já estava gravada igual.
 
     A retenção é a da versão publicada que valeu no turno, fixada aqui: publicar outro prazo não
-    muda registro antigo. Levanta `ConfiguracaoNaoPublicada` se a versão não existe no escopo e
-    `DecisaoDivergente` se o turno já tem outro registro.
+    muda registro antigo. Levanta `ConfiguracaoNaoPublicada` se a versão não existe no escopo,
+    `configuracao.ConfiguracaoRecusada` se ela não passa no validador atual e `DecisaoDivergente` se
+    o turno já tem outro registro.
     """
     conta = exigir_chave_da_transacao(tx, chave)
     agora = _utc(agora)
@@ -121,6 +123,11 @@ def apagar_decisoes_vencidas(tx: Connection, *, agora: datetime, lote: int) -> i
     if lote < 1:
         raise ValueError("lote precisa ser positivo")
     return repositorio.apagar_vencidas(tx, conta_da_transacao(tx), _utc(agora), lote)
+
+
+def ha_decisao_vencida(tx: Connection, *, antes: datetime) -> bool:
+    """`True` se a conta ainda guarda registro que venceu antes de `antes`: a limpeza atrasou."""
+    return repositorio.ha_vencida(tx, conta_da_transacao(tx), _utc(antes))
 
 
 def _ler(tx: Connection, chave: ChaveDaConta, conta: str, turno: UUID) -> DecisaoRegistrada | None:

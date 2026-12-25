@@ -89,7 +89,12 @@ class Cenario:
     cracha: uuid.UUID
 
     def turnos(
-        self, provedor: ProvedorFalso, *, pack: PackFalso | None = None, **limites: Any
+        self,
+        provedor: ProvedorFalso,
+        *,
+        pack: PackFalso | None = None,
+        espera: timedelta = timedelta(seconds=40),
+        **limites: Any,
     ) -> TurnosDoCopiloto:
         return TurnosDoCopiloto(
             self.engine,
@@ -104,9 +109,14 @@ class Cenario:
             relogio=self.relogio,
             ligacoes={
                 CANAL_A: LigacaoDoCopiloto(
-                    escopo=self.escopo, bot_id=self.bot, pack=pack or PackFalso(), provedor=provedor
+                    escopo=self.escopo,
+                    bot_id=self.bot,
+                    pack=pack or PackFalso(),
+                    destino=conversas.ProvedorLigado("fake", "sao-paulo", 0),
+                    provedor=provedor,
                 )
             },
+            espera_maxima=espera,
         )
 
     def cliente(self, numero: int = 1, texto: str = "Quanto custa a torta grande?") -> None:
@@ -429,6 +439,19 @@ class OutroPack(PackFalso):
             MotivoDaParada.VERSAO_DIVERGENTE,
             ["copiloto_parado"],
         ),
+        *(
+            (
+                lambda c, m=mudanca: c.publicar_configuracao(1, **m),
+                None,
+                MotivoDaParada.VERSAO_DIVERGENTE,
+                ["copiloto_parado"],
+            )
+            for mudanca in (
+                {"provedor": "outro"},
+                {"regiao": "outra-regiao"},
+                {"retencao_no_provedor_em_dias": 365},
+            )
+        ),
         (
             lambda c: (c.cliente(2, "4111 1111"), c.cliente(3, "1111 1111")),
             None,
@@ -455,17 +478,80 @@ def test_turno_que_nao_pode_ir_ao_modelo_vai_a_uma_pessoa(
 def test_erro_na_preparacao_fecha_o_turno_com_alerta_e_nao_repete(
     cenario: Cenario, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Configuração ilegível depois de um deploy, por exemplo."""
 
-    def ilegivel(*_: Any) -> None:
-        raise ValueError("configuração ilegível")
+    def quebrado(*_: Any) -> None:
+        raise ValueError("defeito")
 
-    monkeypatch.setattr(configuracao, "obter", ilegivel)
+    monkeypatch.setattr(configuracao, "obter", quebrado)
     turnos = cenario.turnos(ProvedorFalso())
     saida = turnos.atender(A)
     assert isinstance(saida, Parada) and saida.motivo is MotivoDaParada.PREPARO_FALHOU
     assert cenario.alertas() == ["copiloto_parado"]
     assert turnos.atender(A) is None
+
+
+def _recusar_a_versao(monkeypatch: pytest.MonkeyPatch, recusada: int) -> None:
+    """O validador desta versão do código não aceita mais a configuração publicada."""
+    obter = configuracao.obter
+
+    def com_recusa(tx: Any, escopo: EscopoDoCatalogo, versao: int | None = None) -> Any:
+        lida = obter(tx, escopo, versao)
+        if lida is not None and lida.versao == recusada:
+            raise configuracao.ConfiguracaoRecusada
+        return lida
+
+    monkeypatch.setattr(configuracao, "obter", com_recusa)
+
+
+def test_configuracao_recusada_para_o_turno_com_alerta(
+    cenario: Cenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _recusar_a_versao(monkeypatch, 1)
+    provedor = ProvedorFalso()
+    saida = cenario.turnos(provedor).atender(A)
+    assert isinstance(saida, Parada) and saida.motivo is MotivoDaParada.CONFIGURACAO_RECUSADA
+    assert provedor.pedidos == [] and cenario.alertas() == ["copiloto_parado"]
+
+
+def test_configuracao_recusada_no_meio_do_turno_nao_grava_e_alerta_no_proximo(
+    cenario: Cenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _recusar_a_versao(monkeypatch, 2)
+    provedor = ProvedorComMeio(PROPOSTA_FICTICIA)
+    provedor.durante = lambda: cenario.publicar_configuracao(1, instrucoes="Outras regras.")
+    turnos = cenario.turnos(provedor)
+    assert turnos.atender(A) == Recusada(MotivoDaRecusa.CONFIGURACAO_MUDOU)
+    assert cenario.gravado() == []
+    saida = turnos.atender(A)
+    assert isinstance(saida, Parada) and saida.motivo is MotivoDaParada.CONFIGURACAO_RECUSADA
+    assert cenario.alertas() == ["copiloto_parado"]
+
+
+def test_configuracao_recusada_entre_as_duas_releituras_nao_escapa(
+    cenario: Cenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Outra conexão publica entre a leitura da versão e a das informações."""
+
+    def recusada(*_: Any) -> None:
+        raise configuracao.ConfiguracaoRecusada
+
+    pack = PackComMeio()
+    pack.durante = lambda: monkeypatch.setattr(configuracao, "listar_informacoes", recusada)
+    proposta = Proposta(
+        intencoes=(
+            IntencaoProposta(nome=INTENCAO_DE_INFORMACAO, informacoes=(HORARIO_FICTICIO.id,)),
+        )
+    )
+    turnos = cenario.turnos(ProvedorFalso(proposta), pack=pack)
+    assert turnos.atender(A) == Recusada(MotivoDaRecusa.CONFIGURACAO_MUDOU)
+    assert cenario.gravado() == []
+
+
+def test_turno_que_nao_cabe_na_reivindicacao_nem_monta(cenario: Cenario) -> None:
+    """60 s de reivindicação menos 8 s: consulta em curso, duas leituras finais e pack, 2 s cada."""
+    with pytest.raises(ValueError, match="não cabe"):
+        cenario.turnos(ProvedorFalso(), espera=timedelta(seconds=52))
+    cenario.turnos(ProvedorFalso(), espera=timedelta(seconds=51))
 
 
 def test_pedido_de_pessoa_nao_grava_id_sem_conferir(cenario: Cenario) -> None:

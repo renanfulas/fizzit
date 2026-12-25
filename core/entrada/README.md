@@ -129,8 +129,8 @@ Decisões desta tarefa (regra mais segura):
   (`IdDaConversa`, ADR-117) e id de mídia com `://` dão `MensagemInvalida`, sem eco do valor. O contrato v1 fixa `conversa` e `midias` como ids opacos
   do provedor, nunca telefone nem URL; a barreira não substitui essa garantia do conector.
 - **Envelope consumido:** `consumido_em` marca a saída da fila, por turno ou porque um humano já
-  respondeu (C0.20); o envelope fica para o histórico
-  (retenção ADR-49 pendente, como a de `core.entrada_evento`).
+  respondeu (C0.20); o envelope fica para o histórico até
+  o prazo da conta (ver "Retenção").
 - **Ordem de admissão:** `admitido_em` (`clock_timestamp()` do banco, um relógio para todos os
   processos) e o id; sem sequência, para não exigir privilégio novo do papel da aplicação.
   "Em ordem" vale entre envelopes **já confirmados** (revisão B6): `admitido_em` é o instante da
@@ -170,7 +170,11 @@ transação:
   a que grava depois é descartada (`superada`).
 - **Falha de uma conversa não segura as outras.** Ela fica devida (`devida_em`) e é relida na rodada
   seguinte; depois de `falhas_da_conversa` seguidas, alerta e passa a ser relida em rodízio. O que
-  não coube na rodada também fica devido. De uma leitura que falhou no meio, nada se grava.
+  não coube na rodada também fica devido. De uma leitura que falhou no meio, nada se grava. A
+  conversa gravada com um id que o contrato hoje recusa (ADR-117) conta como falha na rodada
+  que chega a ela: não é lida, alerta igual, não toma a vaga das outras, e o canal segue. Isso vale para a linha do
+  banco: se o provedor ainda lista essa conversa, a listagem falha e alerta `varredura_parada`
+  (#228, item 1).
 - **Humano respondeu.** Conta como respondida a mensagem registrada **e** escrita antes da dele: a
   resposta do celular pode ser registrada atrasada, atrás de uma mensagem que ele não viu, e essa
   continua na fila. A respondida entra no histórico, fora da fila, e as pendentes mais antigas da
@@ -232,10 +236,39 @@ troca o controle de várias conversas pode cruzar com a admissão de vários env
 desfaz uma das duas: a conversa é lida na rodada seguinte, ou o envio volta à fila com o alerta
 `conferente_indisponivel`.
 
-**Retenção:** não apague de `core.entrada_evento` uma mensagem nem um registro do atendente que ainda
-pode aparecer na última página da conversa: a mensagem seria lida e respondida de novo, e o registro
-voltaria a trocar quem atende. A limpeza futura da ADR-49 faz os registros apagados voltarem a
-"nunca vistos" e precisa de teste que cubra isso.
+## Retenção (issue #230; ADR-39, ADR-49, ADR-129)
+
+`RetencaoDaEntrada` apaga o que passou do prazo, por conta. O `bootstrap/` roda cada item de `etapas`
+numa transação curta, repete enquanto algum lote vier cheio e alerta quando `atrasada(tx)`.
+
+| Tabela | Prazo padrão | Contado de |
+| --- | --- | --- |
+| `core.entrada_envelope` (texto cifrado) e as capturas dele em `core.entrada_captura` | 90 dias | quando saiu da fila |
+| `core.entrada_evento` (o que impede admitir duas vezes) | 180 dias | hora da mensagem |
+| `core.entrada_quarentena_descarte` | 180 dias | descarte |
+| `core.entrada_quarentena`, itens da conta | o prazo fixado na gravação | `expira_em` |
+
+- **Mensagem antiga nunca volta como nova.** Apagar o registro de uma mensagem que ainda aparece na
+  conversa a faria ser lida e respondida de novo. Por isso a leitura trata como histórico a mensagem
+  sem registro escrita há mais de `LimitesDaLeitura.idade_maxima` (30 dias), e o registro dura no
+  mínimo 90 dias. Consequência: processo parado por mais de 30 dias não responde o que ficou para
+  trás dessa idade. `espera_vencida` alerta se o provedor ainda mostra o cliente esperando; se um bot
+  escreveu depois dele, não há resposta nem alerta.
+- **O banco segura o mínimo.** Um gatilho recusa apagar das duas trilhas a linha com menos de 90
+  dias, qualquer que seja a configuração. A aplicação não tem `UPDATE` nelas, então também não
+  envelhece a linha para apagá-la. O envelope não tem gatilho: o prazo dele (mínimo de um dia) é
+  conferido também no relógio do banco, o mesmo de `consumido_em`.
+- **Exclusão de conta (#134):** o gatilho barra até o papel dono. As duas trilhas precisam do mesmo
+  caminho controlado que a exclusão der a `autorizacao_auditoria`.
+- **O que não vence:** envelope pendente e envelope ilegível, porque há cliente sem resposta, com
+  alerta; e, em `core.entrada_evento`, o registro do que o atendente fez (namespace que começa com
+  `atendente`, #244): apagado, ele voltaria a trocar quem atende a conversa. Só sai na exclusão da
+  conta, até haver uma regra que o trate como histórico.
+- **Atraso** é medido nos dados (algo passou do prazo há mais de `tolerancia`, um dia), não na
+  memória do processo: limpeza que nunca roda também alerta. Processo religado depois de mais de um
+  dia parado pode alertar uma vez, antes da primeira limpeza.
+- Fica de fora a quarentena **sem conta** (`Entrada.descartar_vencidas`) e a trilha de descarte dela:
+  precisam da chave da célula e entram com o canal por webhook (#231).
 
 ## Id do evento cifrado e índice cego (issue #54; ADR-95, ADR-97, ADR-98)
 
@@ -512,7 +545,8 @@ for mantido.
 
 ## Antes de ligar a entrada no `bootstrap/` (issue #46, ADR-97)
 
-O #46 foi fechado: o que resta está no #231 (canal por webhook e pré-produção) e no #230 (retenção).
+O #46 foi fechado: o que resta está no #231 (canal por webhook e pré-produção), no #230 (o que falta
+da retenção) e no #134 (exportação e exclusão de conta).
 
 Pela ADR-110, o Chatwoot entra por aviso e leitura, e parte desta lista deixa de bloqueá-lo. O que
 vale para cada issue está em
@@ -524,11 +558,9 @@ A lista inteira segue valendo para canal que só manda webhook.
   efetivo é por processo). A quarentena de interpretação na conta já tem backlog e taxa por conta
   e por namespace (ADR-100); a taxa dela também é por processo.
 - `limites_da_conta` montado a partir da configuração de cada conta (ADR-100); sem ele, toda
-  mensagem venenosa recebe 503. Job de retenção que chama `descartar_vencidas_da_conta` na
-  transação de cada conta, e a entrega dos alertas duráveis do módulo `entrada`.
-- Descarte agendado (`descartar_vencidas` em job periódico); a leitura já ignora item vencido.
-- Retenção ADR-49 de `core.entrada_evento` e de `core.entrada_quarentena_descarte`, que hoje
-  crescem sem limpeza.
+  mensagem venenosa recebe 503.
+- Descarte agendado da quarentena sem conta (`descartar_vencidas` em job periódico) e limpeza da
+  trilha dele; a leitura já ignora item vencido. A da conta já roda (ver "Retenção").
 - Leitura da quarentena só pelo operador, com autorização e trilha de auditoria (ADR-57).
 - Visão só de consulta das rotas montada no `bootstrap/` (a `Entrada` já embrulha e recusa
   objeto que cadastra vínculos).
@@ -536,8 +568,9 @@ A lista inteira segue valendo para canal que só manda webhook.
 - `drenar_alertas` ligado a um destino de alerta (o motivo `quarentena` é cliente sem resposta,
   critério 6).
 - Ponto de entrada do `bootstrap/` sem variáveis locais com corpo ou credencial no traceback.
-- GRANTs mínimos do papel da aplicação nas tabelas `core.entrada_*` (B5 do #46: tirar `UPDATE`
-  e `DELETE` das trilhas `core.entrada_evento` e `core.entrada_quarentena_descarte`).
+- GRANTs mínimos do papel da aplicação nas tabelas `core.entrada_*` (B5 do #46): o `preparar` já
+  tira `UPDATE` das trilhas `core.entrada_evento` e `core.entrada_quarentena_descarte`; faltam as
+  outras tabelas.
 - **Contador do backlog em tabela (#46, B6, parte que ficou):** a trava já é por célula (feito),
   mas `contar_backlog` ainda faz `count` limitado (`LIMIT` do backlog) a cada gravação, na
   quarentena da célula e na da conta. Um contador em tabela precisa ser mantido na gravação, no
@@ -547,8 +580,7 @@ A lista inteira segue valendo para canal que só manda webhook.
   redação de cartão, cifrado com a chave da conta; registrar na ADR-100 ou no #46), **I1** (forma
   de telefone com mais de 512 caracteres cai em "longo demais") e **I3** (sem rotina de exclusão e
   exportação de conta para conferir ADR-39 e ADR-60).
-- #70, A5, A7 e A8: deduplicação também pelo WAMID, ordem da fila pelo relógio do ingress e retenção de `core.entrada_envelope` e
-  `core.entrada_captura`.
+- #70, A5 e A7: deduplicação também pelo WAMID e ordem da fila pelo relógio do ingress.
 - Issue #54 feito no core (id do evento cifrado e por índice cego); falta o teste do conector
   provando que o WAMID não vai a log nem a trace (ADR-98, gate do #46).
 - C0.6: alerta durável (issue #63) para cliente sem resposta; `InterpretadorDeEvento` (publicado

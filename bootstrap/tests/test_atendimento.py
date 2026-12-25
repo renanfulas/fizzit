@@ -11,10 +11,10 @@ from typing import Any
 
 import pytest
 from sqlalchemy import Connection, Engine, text
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import DBAPIError, ProgrammingError
 
 from bootstrap.atendimento.canais import FilaDeAvisos
-from bootstrap.atendimento.ciclo import RESPOSTA_FIXA
+from bootstrap.atendimento.ciclo import RESPOSTA_FIXA, Limpeza
 from bootstrap.atendimento.preparo import preparar_core, recusar_papel_sem_rls
 from bootstrap.tests.apoio import CONTA_A, CONTA_B, Cenario, Fabrica
 from core.base.api import transacao
@@ -333,10 +333,19 @@ def test_o_preparo_tira_da_aplicacao_a_reescrita_da_trilha(
         for tabela in ("core.entrada_evento", "core.entrada_quarentena_descarte"):
             recusa = pytest.raises(ProgrammingError, match="permission denied")
             with recusa, transacao(c.engine, CONTA_A) as tx:
-                tx.execute(text(f"DELETE FROM {tabela}"))
+                tx.execute(text(f"UPDATE {tabela} SET recebido_em = now()"))
         c.a.cliente_escreve()
         c.volta(CONTA_A)
         assert len(c.a.enviadas) == 1
+        # Apagar, só o que passou do prazo: o gatilho recusa o resto (ADR-129).
+        no_prazo = pytest.raises(DBAPIError, match="no prazo de retenção")
+        with no_prazo, transacao(c.engine, CONTA_A) as tx:
+            tx.execute(text("DELETE FROM core.entrada_evento"))
+        with engine_admin.begin() as con:
+            con.execute(text("RESET ROLE"))
+            con.execute(text("UPDATE core.entrada_evento SET recebido_em = '2025-01-01Z'"))
+        assert c.atendimento.reter(CONTA_A) == Limpeza(cheia=False)
+        assert c.consulta("SELECT count(*) FROM core.entrada_evento")[0][0] == 0
     finally:
         with engine_admin.connect() as con:
             con.execute(
@@ -346,6 +355,38 @@ def test_o_preparo_tira_da_aplicacao_a_reescrita_da_trilha(
                 )
             )
             con.execute(text("RESET ROLE"))
+
+
+def test_limpeza_que_falha_numa_tabela_segue_nas_outras_e_o_atraso_alerta(
+    cenario: Fabrica, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = cenario()
+    c.a.cliente_escreve()
+    c.volta(CONTA_A)
+    with c.admin.begin() as con:
+        con.execute(text("UPDATE core.entrada_envelope SET consumido_em = '2025-01-01Z'"))
+        con.execute(text("UPDATE core.entrada_evento SET recebido_em = '2025-01-01Z'"))
+
+    def falhar(*_: Any) -> int:
+        raise RuntimeError("falha provocada")
+
+    with monkeypatch.context() as quebrada:
+        quebrada.setattr("core.entrada.infra.retencao.apagar_envelopes", falhar)
+        feita = c.atendimento.reter(CONTA_A)
+    assert feita == Limpeza(cheia=False, falhas=(("envelopes", "RuntimeError"),))
+    assert c.consulta("SELECT count(*) FROM core.entrada_evento")[0][0] == 0
+    for _ in range(2):
+        c.atendimento.vigiar(CONTA_A)
+        c.atendimento.entregar_alertas(CONTA_A)
+    assert c.motivos().count(("atendimento", "retencao_atrasada")) == 1
+
+    assert c.atendimento.reter(CONTA_A) == Limpeza(cheia=False)
+    assert c.consulta("SELECT count(*) FROM core.entrada_envelope")[0][0] == 0
+    c.relogio.avancar(timedelta(days=2))
+    c.atendimento.varrer(CONTA_A)
+    c.atendimento.vigiar(CONTA_A)
+    c.atendimento.entregar_alertas(CONTA_A)
+    assert c.motivos().count(("atendimento", "retencao_atrasada")) == 1
 
 
 def test_envio_sem_tempo_de_prazo_volta_a_fila_e_sai_depois(

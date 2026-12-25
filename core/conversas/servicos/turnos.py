@@ -106,6 +106,10 @@ class Turnos:
         except Exception:  # noqa: BLE001 - o coletor de alertas não decide o turno
             self.alertas_nao_entregues += 1
 
+    @property
+    def limites(self) -> LimitesDoTurno:
+        return self._limites
+
     def __repr__(self) -> str:
         return "Turnos()"
 
