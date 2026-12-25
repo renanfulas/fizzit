@@ -360,12 +360,8 @@ def test_conversa_que_sempre_falha_alerta_uma_vez_e_nao_segura_as_outras(cena: C
     assert "m-ruim" in cena.fila()
 
 
-def test_conversa_gravada_com_id_recusado_alerta_e_nao_para_o_canal(cena: Cena) -> None:
-    """Issue 228: a regra do id (ADR-117) pode ser mais nova que a linha. A linha nasce pelo admin
-    porque o contrato já não deixa a leitura criá-la."""
-    from core.base.api import transacao
-
-    recusado = "contato@example.com"
+def conversa_devida(cena: Cena, conversa: str) -> None:
+    """Nasce pelo admin: com id recusado, o contrato já não deixa a leitura criá-la."""
     with cena.admin.begin() as con:
         con.execute(
             text(
@@ -373,8 +369,16 @@ def test_conversa_gravada_com_id_recusado_alerta_e_nao_para_o_canal(cena: Cena) 
                 "(tenant_id, id, canal_id, conversa, devida_em, reler_desde) "
                 "VALUES (:t, gen_random_uuid(), :c, :v, :a, :a)"
             ),
-            {"t": A, "c": CANAL_A.id, "v": recusado, "a": cena.relogio()},
+            {"t": A, "c": CANAL_A.id, "v": conversa, "a": cena.relogio()},
         )
+
+
+def test_conversa_gravada_com_id_recusado_alerta_e_nao_para_o_canal(cena: Cena) -> None:
+    """Issue 228: a regra do id (ADR-117) pode ser mais nova que a linha."""
+    from core.base.api import transacao
+
+    recusado = "contato@example.com"
+    conversa_devida(cena, recusado)
 
     def a_reler() -> list[str]:
         with transacao(cena.engine, A, somente_leitura=True) as tx:
@@ -393,6 +397,20 @@ def test_conversa_gravada_com_id_recusado_alerta_e_nao_para_o_canal(cena: Cena) 
             text("SELECT falhas FROM core.entrada_leitura WHERE conversa = :v"), {"v": recusado}
         ).scalar_one()
     assert falhas == 5, "segue devida, para ser lida se a regra voltar a aceitá-la"
+
+
+def test_conversas_de_id_recusado_nao_tomam_a_vaga_das_outras(
+    nova_cena: Callable[..., Cena],
+) -> None:
+    cena = nova_cena(conversas_por_rodada=1, repescagem_por_rodada=1)
+    for n in range(3):
+        conversa_devida(cena, f"contato-{n}@example.com")
+    cena.relogio.avancar(MINUTO)
+    conversa_devida(cena, "conversa-devida")  # a que espera há menos tempo: fica atrás delas
+    cena.provedor.escrever("m-1", conversa="conversa-devida")
+    cena.provedor.leitor.conversas.clear()  # só a linha devida a traz, não a listagem
+    assert cena.varrer().mensagens == 1
+    assert cena.fila() == ["m-1"]
 
 
 def test_falha_passageira_nao_poe_a_conversa_no_rodizio(nova_cena: Callable[..., Cena]) -> None:

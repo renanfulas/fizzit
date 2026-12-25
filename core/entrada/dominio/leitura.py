@@ -134,7 +134,8 @@ class PlanoDeLeitura:
     `planejado_em` é a hora do banco antes da leitura.
 
     `listagem` é a da varredura; `None` na leitura acordada por um aviso, que não mexe na marca nem
-    no que está devido. `sobras` não cabem na rodada."""
+    no que está devido. `sobras` não cabem na rodada. `recusadas`: ids gravados que o contrato hoje
+    recusa, que podem ter dado pessoal; não se leem, e `gravar` anota a falha de cada um."""
 
     canal: CanalRef
     partida: datetime
@@ -142,6 +143,7 @@ class PlanoDeLeitura:
     alvos: tuple[Alvo, ...]
     sobras: tuple[Alvo, ...] = ()
     listagem: Listagem | None = None
+    recusadas: tuple[str, ...] = ()
 
     def __repr__(self) -> str:
         return (

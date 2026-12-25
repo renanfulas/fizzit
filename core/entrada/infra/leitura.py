@@ -130,20 +130,27 @@ def estados(
 
 
 def devidas(
-    tx: Connection, conta: str, canal_id: str, *, falhas: int, em_rodizio: bool, limite: int
+    tx: Connection,
+    conta: str,
+    canal_id: str,
+    *,
+    falhas: int,
+    em_rodizio: bool,
+    limite: int,
+    fora: Sequence[str] = (),
 ) -> Sequence[RowMapping]:
     """Conversas que ainda precisam ser lidas, a que espera há mais tempo primeiro. `em_rodizio`: só
     as que já falharam `falhas` vezes seguidas, a tentada há mais tempo primeiro; senão, só as
-    outras."""
+    outras. As de `fora` saem antes do limite."""
     filtro, ordem = ("falhas >= :f", "tentada_em") if em_rodizio else ("falhas < :f", "devida_em")
     return (
         tx.execute(
             text(
                 f"SELECT {_ESTADO} FROM core.entrada_leitura "
                 "WHERE tenant_id = :t AND canal_id = :c AND devida_em IS NOT NULL "
-                f"AND {filtro} ORDER BY {ordem}, id LIMIT :l"
-            ),
-            {"t": conta, "c": canal_id, "f": falhas, "l": limite},
+                f"AND {filtro} AND conversa <> ALL(:x) ORDER BY {ordem}, id LIMIT :l"
+            ).bindparams(bindparam("x", type_=ARRAY(Text))),
+            {"t": conta, "c": canal_id, "f": falhas, "l": limite, "x": list(fora)},
         )
         .mappings()
         .all()

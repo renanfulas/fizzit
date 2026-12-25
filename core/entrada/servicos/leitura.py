@@ -192,8 +192,8 @@ class LeituraDoCanal:
     def planejar(self, tx: Connection, listagem: Listagem) -> PlanoDeLeitura:
         """Escolhe o que ler: as devidas, as alteradas, as que vêm falhando e as que esperam.
 
-        A conversa gravada com um id que o contrato recusa (ADR-117) não se lê nem para o canal:
-        conta como falha de leitura, com o mesmo alerta."""
+        A conversa gravada com um id que o contrato recusa (ADR-117) não se lê nem para as outras:
+        vai em `recusadas`, e `gravar` a conta como falha de leitura, com o mesmo alerta."""
         varredura = listagem.varredura
         canal, limites = varredura.canal, self._limites
         conta = exigir_conta(tx, canal.tenant_id)
@@ -216,20 +216,25 @@ class LeituraDoCanal:
                 incluir(conversa.conversa)
 
         def devidas(*, em_rodizio: bool, limite: int) -> None:
-            for linha in repositorio.devidas(
-                tx,
-                conta,
-                canal.id,
-                falhas=limites.falhas_da_conversa,
-                em_rodizio=em_rodizio,
-                limite=limite,
-            ):
-                gravada = _gravada(canal, linha)
-                if gravada is None:
-                    recusadas.add(str(linha["conversa"]))
-                    continue
-                estados[gravada.id] = linha
-                incluir(gravada)
+            achou = True
+            while achou:  # de novo sem as recusadas: elas não tomam a vaga das outras
+                achou = False
+                for linha in repositorio.devidas(
+                    tx,
+                    conta,
+                    canal.id,
+                    falhas=limites.falhas_da_conversa,
+                    em_rodizio=em_rodizio,
+                    limite=limite,
+                    fora=sorted(recusadas),
+                ):
+                    gravada = _gravada(canal, linha)
+                    if gravada is None:
+                        achou = True
+                        recusadas.add(str(linha["conversa"]))
+                        continue
+                    estados[gravada.id] = linha
+                    incluir(gravada)
 
         devidas(em_rodizio=False, limite=limites.conversas_por_rodada)
         for conversa in reversed(listagem.alteradas):
@@ -241,9 +246,6 @@ class LeituraDoCanal:
             estado = estados.get(conversa.conversa.id)
             if desde is not None and (estado is None or estado["espera_alertada"] != desde):
                 listada(conversa)
-        # No fim: anotada antes, a mesma linha voltaria pelo rodízio e contaria duas vezes.
-        for recusada in sorted(recusadas):
-            self._anotar_falha(tx, conta, canal.id, recusada, self._agora())
         ordem = tuple(alvos.values())
         return PlanoDeLeitura(
             canal=canal,
@@ -252,6 +254,7 @@ class LeituraDoCanal:
             alvos=ordem[: limites.conversas_por_rodada],
             sobras=ordem[limites.conversas_por_rodada :],
             listagem=listagem,
+            recusadas=tuple(sorted(recusadas)),
         )
 
     def planejar_aviso(self, tx: Connection, conversa: ConversaNoCanal) -> PlanoDeLeitura:
@@ -376,8 +379,10 @@ class LeituraDoCanal:
         agora = self._agora()
         if listagem is not None and not self._fechar(tx, conta, listagem, agora):
             return ResultadoDaLeitura(superada=True)
+        for recusada in plano.recusadas:
+            self._anotar_falha(tx, conta, canal_id, recusada, agora)
         novas = 0
-        completa = not feita.sobras and (listagem is None or listagem.completa)
+        completa = not (feita.sobras or plano.recusadas) and (listagem is None or listagem.completa)
         for leitura in feita.conversas:
             desfecho = leitura.desfecho
             if desfecho in (Desfecho.LIDA, Desfecho.TRUNCADA):
