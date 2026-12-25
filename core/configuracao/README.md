@@ -29,7 +29,8 @@ ADR-64). Regras gerais em [`core/AGENTS.md`](../AGENTS.md). Dado operacional (pr
 | `fixar_ferramentas(manifesto)`, `conferir_ferramentas(configuracao, manifesto)` | Prende a configuração às tools e ao schema da proposta |
 
 Toda função recebe a transação do ponto de entrada (ADR-82). Erro de escrita é exceção, e nada foi
-gravado. Autorizar quem registra, aprova e publica é de quem chama, antes.
+gravado. Versão gravada que o validador atual não aceita mais levanta `ConfiguracaoRecusada` na leitura:
+o turno para com alerta até haver outra publicação. Autorizar quem registra, aprova e publica é de quem chama, antes.
 
 ## O que uma versão identifica
 
@@ -38,8 +39,10 @@ gravado. Autorizar quem registra, aprova e publica é de quem chama, antes.
 
 - **Modelo:** id do provedor com data (`-AAAAMMDD` ou `-AAAA-MM-DD`) ou, só na Claude da geração
   4.6 em diante, sem data, porque o próprio id é a versão (`claude-sonnet-5-6`, `claude-haiku-5-5`;
-  ADR-126). Apelido (`-latest`, `claude-haiku-4-5`) é recusado; outro id sem data também, mesmo
-  que o provedor diga que ele é fixo (ADR-27).
+  ADR-126) e com `provedor` `anthropic`. Apelido (`latest` em qualquer posição, `claude-haiku-4-5`) é
+  recusado; outro id sem data também, mesmo que o provedor diga que ele é fixo (ADR-27).
+- **Provedor:** o turno só vai ao modelo se o provedor ligado tem o nome, a região e a retenção
+  publicados. Trocar um deles exige publicar de novo; até lá, o copiloto da loja para com alerta.
 - **Prompt e política:** o identificador sai do resumo do texto; o do prompt inclui as tools. Texto novo é identificador novo, e
   ninguém o digita. Só tem letras, porque a medição recusa versão com dez dígitos seguidos.
 - **Pack:** nome, versão e resumo do manifesto. Quem monta o turno chama `conferir_pack` antes do
@@ -60,8 +63,9 @@ quem registra a candidata; no turno ele é usado como está.
 | `core.configuracao_publicacao` | versão publicada: a trilha, com autor, hora e versão restaurada |
 | `core.configuracao_vigente` | marca e loja: o ponteiro e a trava entre publicações |
 
-Gatilhos recusam `UPDATE` nas três primeiras e publicação de candidata sem as duas aprovações, mesmo
-por SQL direto. Não há dado pessoal aqui; texto com número de cartão é recusado.
+Gatilhos recusam `UPDATE` e `DELETE` nas três primeiras e publicação de candidata sem as duas
+aprovações, e um `CHECK` exige que modelo, pack e versão do pack sejam os do conteúdo, mesmo por SQL
+direto. Não há dado pessoal aqui; texto com número de cartão é recusado.
 
 ## O que falta
 

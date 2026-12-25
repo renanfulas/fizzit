@@ -32,6 +32,7 @@ from core.conversas.dominio.copiloto import (
     MotivoDoAlertaDoCopiloto,
     Parada,
     Preparo,
+    ProvedorLigado,
     Recusada,
 )
 from core.conversas.dominio.turno import (
@@ -62,6 +63,7 @@ __all__ = [
     "MotivoDoAlertaDoTurno",
     "Parada",
     "Preparo",
+    "ProvedorLigado",
     "Recusada",
     "Reivindicacao",
     "TurnoRegistrado",

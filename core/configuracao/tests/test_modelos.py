@@ -26,15 +26,20 @@ CARTAO = "4111111111111111"  # número de teste publicado
         "modelo-ficticio-20260101",
         "fornecedor.modelo-20260101-v1:0",
         "claude-haiku-4-5-20251001",
-        # Sem data: na Claude, da geração 4.6 em diante, o id é a própria versão.
-        "claude-opus-4-6",
-        "claude-sonnet-5",
-        "claude-sonnet-5-6",
-        "claude-haiku-5-5",
     ],
 )
-def test_versao_fixa_e_aceita(modelo: str) -> None:
+def test_versao_com_data_e_aceita(modelo: str) -> None:
     assert configuracao_ficticia(modelo=modelo).modelo == modelo
+
+
+@pytest.mark.parametrize(
+    "modelo", ["claude-opus-4-6", "claude-sonnet-5", "claude-sonnet-5-6", "claude-haiku-5-5"]
+)
+def test_claude_sem_data_so_vale_no_provedor_dela(modelo: str) -> None:
+    """Da geração 4.6 em diante o id é a versão, mas só quem o emite garante isso (ADR-126)."""
+    assert configuracao_ficticia(modelo=modelo, provedor="anthropic").modelo == modelo
+    with pytest.raises(ValidationError, match="modelo sem data"):
+        configuracao_ficticia(modelo=modelo, provedor="intermediario")
 
 
 @pytest.mark.parametrize(
@@ -43,6 +48,10 @@ def test_versao_fixa_e_aceita(modelo: str) -> None:
         "modelo-ficticio",
         "modelo-ficticio-latest",
         "modelo-ficticio-20260101-latest",
+        "modelo-ficticio-latest-20260101",
+        "modelo-ficticio-20260101:latest",
+        "modelo-ficticio-20260101-LATEST",
+        "claude-latest-5",
         "modelo-4-5",
         "modelo-5-6",  # o formato sem data só vale para a Claude
         "modelo-2026-13-01",
@@ -59,8 +68,8 @@ def test_versao_fixa_e_aceita(modelo: str) -> None:
     ],
 )
 def test_apelido_e_recusado(modelo: str) -> None:
-    with pytest.raises(ValidationError):
-        configuracao_ficticia(modelo=modelo)
+    with pytest.raises(ValidationError, match="modelo sem versão fixa|day is out|month must"):
+        configuracao_ficticia(modelo=modelo, provedor="anthropic")
 
 
 def test_todo_comportamento_e_a_retencao_sao_obrigatorios() -> None:

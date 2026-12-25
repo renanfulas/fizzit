@@ -181,6 +181,21 @@ def test_o_prazo_e_do_turno_inteiro() -> None:
     assert [p.prazo_em_segundos for p in provedor.pedidos] == [5, 2]
 
 
+def test_prazo_vencido_no_meio_das_tools_nao_consulta_a_proxima() -> None:
+    tempo, buscas = Tempo(), []
+
+    class Lenta(ConsultaQueCai):
+        def buscar(self, escopo: Any, filtro: Any, cursor: str | None = None) -> Any:
+            buscas.append(tempo.agora)
+            tempo.agora += 3
+            return super().buscar(escopo, filtro, cursor)
+
+    provedor = ProvedorFalso((chamada(1), chamada(2), chamada(3)), PROPOSTA_FICTICIA)
+    saida = agente(provedor, relogio=tempo, catalogo=Lenta()).propor(regras(), FALAS)
+    assert (saida.saida, saida.falha) == (Saida.SEM_LLM, Codigo.TEMPO_ESGOTADO)
+    assert buscas == [0, 3] and len(provedor.pedidos) == 1
+
+
 def test_limite_do_turno_encurta_o_prazo_da_configuracao() -> None:
     provedor = ProvedorFalso(PROPOSTA_FICTICIA)
     agente(provedor, relogio=Tempo()).propor(regras(), FALAS, limite_em_segundos=2)

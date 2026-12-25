@@ -44,7 +44,8 @@ modelo, as tools e o pack rodam sem transação, e outra transação curta reval
 consulta do agente é uma transação só de leitura, com prazo e com o crachá do bot conferido nela.
 `TurnosDoCopiloto.atender(conta)` devolve a sugestão e não a publica. `servir.py` não o chama: a nota
 privada, o grupo sem sugestão e a troca da resposta fixa são da C1.9. A espera pelo modelo
-(`espera_maxima`, 40 s) precisa caber no prazo da reivindicação (60 s).
+(`espera_maxima`, 40 s), a consulta em curso, as duas leituras finais e o pack precisam caber no
+prazo da reivindicação (60 s): senão, `TurnosDoCopiloto` nem monta.
 
 ### Atendente humano (C0.24; ADR-115)
 

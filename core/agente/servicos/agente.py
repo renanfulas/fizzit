@@ -170,9 +170,10 @@ class Agente:
             if chamadas > regras.maximo_de_chamadas:
                 raise andamento.parar(MotivoSemSugestao.TETO_DE_CHAMADAS)
             andamento.mensagens.append(ChamadasDoModelo(chamadas=resposta.chamadas))
-            andamento.mensagens.extend(
-                self._ferramentas.executar(regras.escopo, chamada) for chamada in resposta.chamadas
-            )
+            for chamada in resposta.chamadas:
+                if ate - self._relogio() <= 0:  # a resposta dela já não voltaria ao modelo
+                    raise andamento.falhar(CodigoDaFalhaDoModelo.TEMPO_ESGOTADO)
+                andamento.mensagens.append(self._ferramentas.executar(regras.escopo, chamada))
 
     def _pode_gastar(self) -> bool:
         try:

@@ -29,7 +29,7 @@ O modo sem LLM por botões é da C2.7. Até lá, `sem_llm` quer dizer turno sem 
 ## Limites
 
 - **Prazo:** o da configuração vale para o turno inteiro, somadas as chamadas. O provedor que passa
-  dele é abandonado numa thread.
+  dele é abandonado numa thread, e nenhuma tool começa depois dele.
 - **Tools:** `maximo_de_chamadas` da configuração, no turno inteiro.
 - **Disjuntor:** três falhas seguidas do provedor, de uma tool ou do pack param as chamadas por 30 s
   (`LimitesDoAgente`). Valores ainda sem medição (ADR-70).
