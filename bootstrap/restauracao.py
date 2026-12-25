@@ -13,7 +13,7 @@ qualquer worker de efeito da conta restaurada:
    exclusão numa transação curta da conta, pelo aplicador do tipo; tipo sem aplicador não é
    pulado, e a conta não é liberada.
 4. `liberar(...)`: solta a trava se, e só se, não há mais nada a reconciliar e há o recibo do
-   diário desta conta.
+   diário desta conta, desta restauração. Repetir `iniciar` invalida o recibo: reaplique de novo.
 
 O que **não** está aqui, por depender da instância gerenciada da ADR-101 (ainda não
 provisionada): a medição de RPO e RTO, o ensaio de PITR e o
@@ -109,10 +109,13 @@ def reaplicar_exclusoes(
     `aplicadores` liga cada tipo de exclusão ao módulo dono do dado (a exclusão da conta inteira
     ainda não passa pelo diário, #134). A leitura do diário é rede e roda sem transação; cada
     entrada é aplicada numa transação curta própria, que o aplicador não confirma nem desfaz. Tipo
-    sem aplicador levanta `TipoSemAplicador` e nada é liberado (ADR-52).
+    sem aplicador levanta `TipoSemAplicador` e nada é liberado (ADR-52). O recibo vale para a
+    restauração em curso; sem nenhuma, levanta `RestauracaoNaoIniciada` antes de ler o diário.
     """
     if chave.conta != conta:
         raise ValueError("a chave é de outra conta")
+    with transacao(engine, conta, somente_leitura=True) as tx:
+        restauracao = efeitos.restauracao_em_curso(tx)
 
     def aplicar(entrada: EntradaDeExclusao) -> None:
         aplicador = aplicadores.get(entrada.tipo)
@@ -121,7 +124,7 @@ def reaplicar_exclusoes(
         with transacao(engine, conta) as tx:
             aplicador.aplicar(tx, entrada)
 
-    return efeitos.reaplicar_exclusoes(diario, chave, aplicar)
+    return efeitos.reaplicar_exclusoes(diario, chave, aplicar, restauracao=restauracao)
 
 
 def liberar(

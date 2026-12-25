@@ -112,7 +112,7 @@ não reordene: a ordem é o que impede um efeito repetido.
 
    Cada conta ganha a trava de efeitos e todo item `pendente`, `em_voo` ou `desconhecida` passa a
    `desconhecida` com motivo `restauracao`; `aceita`, `falhou`, `bloqueada` e `escalada` ficam como
-   estavam. É seguro repetir. **Só passe ao próximo passo quando a chamada voltar sem erro**:
+   estavam. É seguro repetir, mas repetir invalida o recibo do passo 8: refaça-o. **Só passe ao próximo passo quando a chamada voltar sem erro**:
    conta que ficou de fora enviaria da outbox restaurada. O `servir` recusa subir com conta que o
    diretório não conhece; se for o caso, rode `preparar` e repita este passo. O despachante ainda
    percebe o banco que voltou no tempo e não envia (ADR-118), mas não em todo caso: não pule este
@@ -147,6 +147,10 @@ não reordene: a ordem é o que impede um efeito repetido.
    Lê o diário externo do começo à cabeça e reaplica cada exclusão, em ordem, pelo módulo dono do
    dado (idempotente). Entrada que não abre, lacuna na sequência, diário fora do ar ou tipo sem
    aplicador **interrompem**: a conta fica suspensa (ADR-52). Corrija a causa e repita.
+
+   No fim, o diário fica fechado para o banco antigo: se um processo dele ainda publicar uma
+   exclusão, recebe `GeracaoEncerrada` e ela não entra. Uma exclusão recusada assim não foi feita no
+   banco restaurado: refaça-a nele.
 9. **Reespelhar o inbox (ADR-75), sem enviar nada ao cliente.** Compare as conversas do core com o
    Chatwoot restaurado, por janela de tempo, e corrija a divergência a partir do core (a fonte de
    verdade). O reespelhamento idempotente ainda não existe (pendência): até lá, a conferência é
@@ -162,7 +166,7 @@ não reordene: a ordem é o que impede um efeito repetido.
     o arquivo da conta e repita.
 
     Levanta, sem mudar nada, se a conta não está em restauração, se falta o recibo do diário desta
-    conta ou se algum item ainda está desconhecido. Itens `escalada` não bloqueiam e voltam em
+    conta e desta restauração ou se algum item ainda está desconhecido. Itens `escalada` não bloqueiam e voltam em
     `escaladas`: seguem para decisão humana, sem envio. Só então desbloqueie as credenciais de
     saída, reabra o ingress e suba os demais workers.
 11. **Encerrar.** Registre `T_fim`, o RPO (último estado durável recuperado contra o ponto do
@@ -200,10 +204,6 @@ não reordene: a ordem é o que impede um efeito repetido.
 - **Passo 7**: não existe como subir só o despachante; `servir` sobe a rota, os turnos e o envio
   juntos. A trava segura o envio, mas os turnos registram respostas novas em `pendente`, que saem
   na liberação.
-- **Marcador do item**: o item em dúvida pela restauração é reconhecido pela coluna `motivo`
-  (`restauracao`), sem coluna própria nem `CHECK` no banco, porque a tarefa não altera migration.
-  Promover a coluna dedicada, com a regra "nunca volta a `pendente`" também no banco, quando houver
-  migration autorizada.
 - **Janela entre o restore e o passo 6**: a defesa é a ordem (workers parados e credenciais de saída
   bloqueadas); a marca do banco (ADR-118) é a segunda barreira, com os limites acima.
 - **Exclusão de conta inteira recusada até a issue #134**: o diário sela cada entrada com a chave da
@@ -214,8 +214,9 @@ não reordene: a ordem é o que impede um efeito repetido.
   conta sem chave não é liberada.
 - **Item escalado sem caminho de decisão**: não há comando, com autorização e auditoria, para
   reenviar ou descartar o item que a restauração escalou.
-- **Recibo do diário**: vale por conta, não por restauração, e é prova em memória; não detecta
-  recibo velho reaproveitado nem exclusão acrescentada depois dele.
+- **Diário corrompido de forma permanente**: a conta fica presa, sem caminho registrado para uma
+  pessoa assumir o risco e liberá-la. Fim do diário apagado no armazenamento não é detectado; a
+  defesa é a retenção imutável (ADR-65).
 - **Adaptadores**: diário real em objetos de outra conta, cofre e worker do despachante no
   `bootstrap/`; publicação do diário pela outbox (ADR-60: a exclusão só é dada como concluída
   depois de publicada) fica com a tarefa de exclusão de conta (issue #134).

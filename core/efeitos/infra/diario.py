@@ -20,6 +20,11 @@ Este módulo **não importa banco**: o diário não pode depender do que o resto
 armazenamento do diário) nunca fica dentro de transação (ADR-89): `registrar_exclusao` e
 `reaplicar_exclusoes` rodam fora dela; a reaplicação entrega cada entrada a um callback que o
 `bootstrap/` liga a uma transação curta da conta. Nada aqui loga.
+
+**Geração (#137).** Depois de um restore ainda pode chegar ao diário uma exclusão publicada pelo
+banco antigo, que o banco restaurado não tem. A reaplicação termina fechando o diário para as
+gerações anteriores à restauração, num passo atômico com o acréscimo: ou a exclusão entra antes e é
+reaplicada, ou é recusada (`GeracaoEncerrada`) a quem publica. Nenhuma entra sem ser reaplicada.
 """
 
 from __future__ import annotations
@@ -49,6 +54,7 @@ from core.efeitos.dominio.restauracao import (
     EntradaSelada,
     ExclusaoDeContaInteiraRecusada,
     ExclusoesReaplicadas,
+    GeracaoEncerrada,
     _recibo,
 )
 from core.observabilidade.api import iniciar_span
@@ -67,22 +73,29 @@ class DiarioDeExclusoes(Protocol):
     conta, versionamento e retenção imutável; o adaptador real depende da instância da ADR-101).
 
     **Só de acréscimo:** a porta não tem como alterar nem apagar uma entrada, e um adaptador não
-    pode oferecê-lo. Todo método pode levantar `DiarioIndisponivel`; qualquer outra exceção é
-    tratada como indisponibilidade pelo chamador. As posições vão de 1 em diante, sem lacuna, por
-    conta. Cada conta lê só o próprio diário.
+    pode oferecê-lo. Todo método pode levantar `DiarioIndisponivel`; qualquer outra exceção, fora
+    `GeracaoEncerrada` no acréscimo, é tratada como indisponibilidade pelo chamador. As posições
+    vão de 1 em diante, sem lacuna, por conta. Cada conta lê só o próprio diário.
+
+    `acrescentar` e `fechar` da mesma conta são atômicos entre si (por exemplo, disputando a mesma
+    próxima posição com gravação condicional): quem perde vê o resultado de quem ganhou.
     """
 
-    def acrescentar(self, conta: str, id: UUID, selado: bytes) -> int:
+    def acrescentar(self, conta: str, id: UUID, selado: bytes, *, geracao: UUID | None) -> int:
         """Acrescenta ao fim e devolve a posição. Idempotente por `(conta, id)`: repetir um id já
-        gravado devolve a posição que ele já tem e **não** substitui o conteúdo."""
+        gravado devolve a posição que ele já tem, em qualquer geração, e **não** substitui o
+        conteúdo. Id novo com `geracao` diferente da vigente (`None` antes do primeiro `fechar`)
+        levanta `GeracaoEncerrada` e nada é gravado."""
         ...
 
     def ler(self, conta: str, *, depois_de: int, limite: int) -> Sequence[EntradaSelada]:
         """Até `limite` entradas com posição maior que `depois_de`, em ordem."""
         ...
 
-    def cabeca(self, conta: str) -> int:
-        """Posição da última entrada da conta (0 se o diário está vazio)."""
+    def fechar(self, conta: str, *, ate: int, geracao: UUID) -> int:
+        """Torna `geracao` a vigente **só se** a última entrada está na posição `ate` (0 com o
+        diário vazio), e devolve a posição da última entrada. Se ela é outra, nada muda. Repetir
+        com a geração já vigente não muda nada."""
         ...
 
 
@@ -155,6 +168,7 @@ def registrar_exclusao(
     *,
     tipo: str,
     em: datetime,
+    geracao: UUID | None,
     identificador: str | None = None,
     referencia: str | None = None,
     id: UUID | None = None,
@@ -166,6 +180,9 @@ def registrar_exclusao(
     publicada). Passe o `identificador` (vira HMAC aqui) **ou** a `referencia` já pseudonimizada.
     Repetir o mesmo `id` não duplica a entrada. `tipo="conta"` (conta inteira) é recusado com
     `ExclusaoDeContaInteiraRecusada` até a issue #134.
+
+    `geracao` é a do banco de quem publica (`geracao_do_diario(tx)`). Se o diário já está noutra,
+    levanta `GeracaoEncerrada`: a exclusão não foi registrada e não pode ser dada como concluída.
     """
     if tipo == TIPO_CONTA_INTEIRA:
         raise ExclusaoDeContaInteiraRecusada(
@@ -184,7 +201,9 @@ def registrar_exclusao(
     )
     selado = selar_entrada(chave, entrada)
     try:
-        diario.acrescentar(chave.conta, entrada.id, selado)
+        diario.acrescentar(chave.conta, entrada.id, selado, geracao=geracao)
+    except GeracaoEncerrada:
+        raise GeracaoEncerrada("o diário já está noutra geração") from None
     except Exception:  # noqa: BLE001 - qualquer falha do armazenamento é indisponibilidade
         raise DiarioIndisponivel("o diário não aceitou a entrada") from None
     return entrada
@@ -194,16 +213,22 @@ def reaplicar_exclusoes(
     diario: DiarioDeExclusoes,
     chave: ChaveDaConta,
     aplicar: Callable[[EntradaDeExclusao], None],
+    *,
+    restauracao: UUID,
 ) -> ExclusoesReaplicadas:
-    """Lê o diário da conta do começo até a cabeça e entrega cada exclusão a `aplicar`, em ordem.
+    """Lê o diário da conta do começo ao fim, entrega cada exclusão a `aplicar`, em ordem, e o
+    fecha para bancos anteriores à `restauracao` em curso (`restauracao_em_curso(tx)`).
 
     Chamar fora de transação: a leitura é rede (ADR-89). `aplicar` abre a própria transação curta
     da conta (o `bootstrap/`) e é idempotente, então repetir a reaplicação inteira é seguro. Para
     na primeira falha, sem recibo: diário indisponível ou incoerente (`DiarioIndisponivel`),
     entrada que não abre ou lacuna na sequência (`DiarioIlegivel`), ou o erro de `aplicar` (por
-    exemplo `TipoSemAplicador`). Termina só quando a leitura da cabeça confirma que nada ficou
-    para trás; o recibo registra até onde foi.
+    exemplo `TipoSemAplicador`). Termina só quando o diário aceita fechar na posição lida: se uma
+    exclusão entrou depois da última leitura, ele não fecha, e ela é lida e reaplicada antes do
+    recibo.
     """
+    if not isinstance(restauracao, UUID):
+        raise TypeError("restauracao precisa ser o UUID da restauração em curso")
     conta = chave.conta
     with iniciar_span(
         "efeitos.exclusoes_reaplicar",
@@ -211,6 +236,7 @@ def reaplicar_exclusoes(
     ) as span:
         posicao = 0
         total = 0
+        fim = 0  # onde o diário disse estar a última entrada, quando não aceitou fechar
         while True:
             try:
                 lote = diario.ler(conta, depois_de=posicao, limite=TAMANHO_DO_LOTE)
@@ -224,13 +250,15 @@ def reaplicar_exclusoes(
                 total += 1
             if lote:
                 continue
+            if fim > posicao:
+                raise DiarioIndisponivel("o diário tem entrada que a leitura não devolve")
             try:
-                cabeca = diario.cabeca(conta)
+                fim = diario.fechar(conta, ate=posicao, geracao=restauracao)
             except Exception:  # noqa: BLE001 - qualquer falha do armazenamento
-                raise DiarioIndisponivel("o diário não informou a cabeça") from None
-            if cabeca > posicao:
-                # A cabeça passa do que a leitura devolveu: o armazenamento está incoerente.
-                raise DiarioIndisponivel("a cabeça do diário passa do que foi lido")
-            break
+                raise DiarioIndisponivel("o diário não respondeu ao fechamento") from None
+            if fim < posicao:
+                raise DiarioIndisponivel("o diário perdeu entradas que já foram lidas")
+            if fim == posicao:
+                break
         span.definir_atributo("fizzit.itens", total)
-        return _recibo(conta, posicao, total)
+        return _recibo(conta, restauracao, posicao, total)

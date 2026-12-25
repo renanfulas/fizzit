@@ -46,10 +46,12 @@ item da outbox ainda não terminado em resultado desconhecido (nunca reenviado s
 `NAO_EFETIVADO` escala para uma pessoa; conta com trava de outro motivo levanta
 `TravaDeOutroMotivo` e uma pessoa a solta antes); `situacao_da_restauracao(tx)`; e
 `concluir_restauracao(tx, recibo)`, que só solta a trava com nada a reconciliar e com o recibo de
-`reaplicar_exclusoes(diario, chave, aplicar)` (fora de transação). O diário de exclusões fica fora
-do banco restaurável (porta `DiarioDeExclusoes`, só de acréscimo): `registrar_exclusao`,
-`pseudonimizar`, `EntradaDeExclusao`. `AplicadorDeExclusoes` é a porta que cada módulo dono do
-dado implementa para reaplicar a exclusão.
+`reaplicar_exclusoes(diario, chave, aplicar, restauracao=)` (fora de transação) para o id que
+`restauracao_em_curso(tx)` devolve. O diário de exclusões fica fora do banco restaurável (porta
+`DiarioDeExclusoes`, só de acréscimo): `registrar_exclusao`, `pseudonimizar`, `EntradaDeExclusao`.
+Quem publica apresenta `geracao_do_diario(tx)`; o banco que ficou para trás recebe
+`GeracaoEncerrada`. `AplicadorDeExclusoes` é a porta que cada módulo dono do dado implementa para
+reaplicar a exclusão.
 
 Alertas duráveis para qualquer módulo de camada acima (issue #63), no mesmo padrão:
 
@@ -106,6 +108,7 @@ from core.efeitos.dominio.restauracao import (
     ExclusaoDeContaInteiraRecusada,
     ExclusoesNaoReaplicadas,
     ExclusoesReaplicadas,
+    GeracaoEncerrada,
     ReconciliacaoPendente,
     RestauracaoConcluida,
     RestauracaoEmCurso,
@@ -150,7 +153,9 @@ from core.efeitos.infra.repositorio import (
 from core.efeitos.infra.restauracao import (
     AplicadorDeExclusoes,
     concluir_restauracao,
+    geracao_do_diario,
     iniciar_restauracao,
+    restauracao_em_curso,
     situacao_da_restauracao,
 )
 
@@ -180,6 +185,7 @@ __all__ = [
     "LimitesDoAcompanhamento",
     "ExclusoesNaoReaplicadas",
     "ExclusoesReaplicadas",
+    "GeracaoEncerrada",
     "LimitesDoDespacho",
     "MOTIVO_CONVERSA_MUDOU",
     "MOTIVO_DA_RESTAURACAO",
@@ -215,6 +221,7 @@ __all__ = [
     "efeitos_travados",
     "marca_do_banco",
     "entregar_alertas",
+    "geracao_do_diario",
     "iniciar_restauracao",
     "liberar_efeitos",
     "listar_alertas_pendentes",
@@ -226,6 +233,7 @@ __all__ = [
     "registrar_exclusao",
     "registrar_operacao",
     "reservar_alertas",
+    "restauracao_em_curso",
     "situacao",
     "situacao_da_restauracao",
     "total_de_uso",

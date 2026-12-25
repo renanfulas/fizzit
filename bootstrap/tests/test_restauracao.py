@@ -154,7 +154,12 @@ def test_restaurar_antes_de_uma_exclusao_a_reaplica_antes_de_liberar(
     # Depois do ponto: a conta exclui o contato e a exclusão vai ao diário externo.
     _excluir_contato(banco, A, apagado)
     api.registrar_exclusao(
-        diario, chaves[A], tipo="contato", identificador="contato-0001", em=c.relogio()
+        diario,
+        chaves[A],
+        tipo="contato",
+        identificador="contato-0001",
+        geracao=None,
+        em=c.relogio(),
     )
     assert _contatos(engine_admin, A) == {mantido}
 
@@ -177,6 +182,18 @@ def test_restaurar_antes_de_uma_exclusao_a_reaplica_antes_de_liberar(
     assert _contatos(engine_admin, A) == {mantido}, "a exclusão foi reaplicada antes de liberar"
     assert (recibo.conta, recibo.ate, recibo.total) == (A, 1, 1)
 
+    # Entre a reaplicação e a liberação, o banco antigo ainda tenta publicar outra exclusão: o
+    # diário a recusa, em vez de guardá-la sem que ninguém a reaplique (#137).
+    with pytest.raises(api.GeracaoEncerrada):
+        api.registrar_exclusao(
+            diario,
+            chaves[A],
+            tipo="contato",
+            identificador="contato-0002",
+            geracao=None,
+            em=c.relogio(),
+        )
+
     concluida = restauracao.liberar(banco, A, recibo=recibo, marcas=MarcasEmMemoria())
     assert concluida == RestauracaoConcluida(conta=A, escaladas=0, exclusoes_reaplicadas=1)
     assert _travada(banco, A) is False
@@ -192,10 +209,15 @@ def test_a_conta_nao_e_liberada_com_tipo_sem_aplicador_nem_com_diario_fora_do_ar
     c = cena(chaves)
     diario = DiarioEmMemoria()
     api.registrar_exclusao(
-        diario, chaves[A], tipo="contato", identificador="contato-0001", em=c.relogio()
+        diario,
+        chaves[A],
+        tipo="contato",
+        identificador="contato-0001",
+        geracao=None,
+        em=c.relogio(),
     )
     api.registrar_exclusao(
-        diario, chaves[A], tipo="midia", identificador="midia-0001", em=c.relogio()
+        diario, chaves[A], tipo="midia", identificador="midia-0001", geracao=None, em=c.relogio()
     )
     restauracao.iniciar(banco, _Contas(A), relogio=c.relogio, limites=limites())
     contatos = AplicadorDeContatos()
@@ -256,7 +278,12 @@ def test_ensaio_com_envio_exclusao_e_conta_vizinha(
     )
     _excluir_contato(banco, A, apagado)
     api.registrar_exclusao(
-        diario, chaves[A], tipo="contato", identificador="contato-0001", em=antigo.relogio()
+        diario,
+        chaves[A],
+        tipo="contato",
+        identificador="contato-0001",
+        geracao=None,
+        em=antigo.relogio(),
     )
 
     restaurar(engine_admin, (CONTATOS,))  # o banco volta ao ponto: os dois itens voltam `pendente`
@@ -311,28 +338,34 @@ def test_liberar_exige_conta_em_restauracao_e_nada_a_reconciliar(
     c = cena(chaves)
     diario = DiarioEmMemoria()
     item = registrar(banco, chaves[A], A, destinatario=uuid4())
-    recibo = restauracao.reaplicar_exclusoes(
-        banco, A, chave=chaves[A], diario=diario, aplicadores={}
-    )
 
+    def reaplicar(conta: str) -> api.ExclusoesReaplicadas:
+        return restauracao.reaplicar_exclusoes(
+            banco, conta, chave=chaves[conta], diario=diario, aplicadores={}
+        )
+
+    # Sem restauração em curso, nem o recibo sai.
     with pytest.raises(api.RestauracaoNaoIniciada):
-        restauracao.liberar(banco, A, recibo=recibo, marcas=MarcasEmMemoria())
+        reaplicar(A)
 
-    restauracao.iniciar(banco, _Contas(A), relogio=c.relogio, limites=limites())
+    restauracao.iniciar(banco, _Contas(A, B), relogio=c.relogio, limites=limites())
+    recibo = reaplicar(A)
     with pytest.raises(api.ReconciliacaoPendente) as erro:
         restauracao.liberar(banco, A, recibo=recibo, marcas=MarcasEmMemoria())
     assert erro.value.pendentes == 1
     assert _travada(banco, A) is True
 
     # O recibo é da conta: o de outra conta não libera esta.
-    outro = restauracao.reaplicar_exclusoes(
-        banco, B, chave=chaves[B], diario=diario, aplicadores={}
-    )
     with pytest.raises(api.ExclusoesNaoReaplicadas):
-        restauracao.liberar(banco, A, recibo=outro, marcas=MarcasEmMemoria())
+        restauracao.liberar(banco, A, recibo=reaplicar(B), marcas=MarcasEmMemoria())
 
     c.provedor.efeitos[f"fz-{item.operacao_id.hex}"].append("externo-0001")
     ciclo(c.despachante, banco, A)
+    # Repetir o início é seguro, mas o recibo tirado antes dele não vale mais.
+    restauracao.iniciar(banco, _Contas(A, B), relogio=c.relogio, limites=limites())
+    with pytest.raises(api.ExclusoesNaoReaplicadas):
+        restauracao.liberar(banco, A, recibo=recibo, marcas=MarcasEmMemoria())
+    recibo = reaplicar(A)
     assert restauracao.liberar(banco, A, recibo=recibo, marcas=MarcasEmMemoria()).escaladas == 0
 
 

@@ -242,6 +242,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612241610_claude_kernel_decisao.sql`
 - `migrations/core/202612242000_claude_base_formato_do_id_de_conta.sql`
 - `migrations/core/202612242200_claude_autorizacao_acao.sql`
+- `migrations/core/202612250100_claude_efeitos_restauracao.sql`
 - `migrations/learning/202612241400_codex_learning_medicao.sql`
 - `migrations/learning/202612242310_codex_learning_formato_do_id.sql`
 <!-- gerado:fim migracoes -->

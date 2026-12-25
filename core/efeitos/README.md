@@ -231,10 +231,12 @@ antes de qualquer worker, o `bootstrap/` (`bootstrap/restauracao.py`) chama, por
 
 1. `iniciar_restauracao(tx, agora=, limites=)`: **na mesma transação**, trava os efeitos com o
    motivo reservado `restauracao` e põe todo item `pendente`, `em_voo` ou `desconhecida` em
-   `desconhecida` com `motivo = 'restauracao'`, sem tentativa em voo, prazo de reconciliação
-   recomeçado em `agora` (o do banco restaurado é do passado) e carência de `max(carencia, em_voo)`
-   antes de a leitura `NAO_EFETIVADO` valer. `aceita`, `falhou`, `bloqueada` e `escalada` ficam como
-   estão. Idempotente: com a restauração já iniciada devolve 0 e não marca o que nasceu depois.
+   `desconhecida` com `motivo = 'restauracao'` e `da_restauracao` ligado, sem tentativa em voo,
+   prazo de reconciliação recomeçado em `agora` (o do banco restaurado é do passado) e carência de
+   `max(carencia, em_voo)` antes de a leitura `NAO_EFETIVADO` valer. `aceita`, `falhou`, `bloqueada` e `escalada` ficam como
+   estão. Idempotente: com a restauração já iniciada devolve 0 e não marca o que nasceu depois; só
+   troca o id da restauração, o que invalida o recibo já emitido (o banco pode ter sido restaurado
+   de novo, para um ponto em que a trava já existia).
    Conta que já tem trava de **outro** motivo (um incidente, por exemplo) levanta
    `TravaDeOutroMotivo`, sem mudar nada: a restauração não herda nem substitui essa trava, e uma
    pessoa a solta de forma explícita (`liberar_efeitos`) antes de repetir o início. A gravação da
@@ -245,49 +247,51 @@ antes de qualquer worker, o `bootstrap/` (`bootstrap/restauracao.py`) chama, por
    (o efeito não se repete); `NAO_EFETIVADO` depois da carência escala com `motivo =
    'restauracao_nao_efetivada'` e alerta `restauracao_nao_efetivada`; `INDETERMINADO` segue até o
    prazo e escala com `prazo_de_reconciliacao`. **Nenhum caminho devolve um item da restauração a
-   `pendente`**: o despachante preserva o motivo enquanto o item segue desconhecido e a leitura
-   `NAO_EFETIVADO` pula `_tentar_de_novo`. Uma pessoa decide sobre o escalado.
+   `pendente`**: `da_restauracao` nunca é desligado, a leitura `NAO_EFETIVADO` pula
+   `_tentar_de_novo` e o `CHECK` da tabela recusa o item em `pendente` ou `em_voo`. Uma pessoa
+   decide sobre o escalado.
 3. `situacao_da_restauracao(tx)`: `em_curso`, `a_reconciliar` (itens ainda desconhecidos) e
    `escaladas`.
 4. `concluir_restauracao(tx, recibo)`: solta a trava se, e só se, a conta está em restauração
-   (`RestauracaoNaoIniciada`), há o recibo do diário **desta** conta (`ExclusoesNaoReaplicadas`) e
-   nada resta a reconciliar (`ReconciliacaoPendente`). Item `escalada` não bloqueia: não é elegível a
-   envio e já gerou alerta. O `DELETE` da trava é condicional (`motivo = 'restauracao'`): nunca solta
+   (`RestauracaoNaoIniciada`), há o recibo do diário **desta** conta e **desta** restauração
+   (`ExclusoesNaoReaplicadas`) e nada resta a reconciliar (`ReconciliacaoPendente`). Item `escalada`
+   não bloqueia: não é elegível a envio e já gerou alerta. O `DELETE` da trava é condicional (`motivo = 'restauracao'`): nunca solta
    uma trava de outro motivo, e depois de concluir não sobra trava nenhuma.
 
 **Diário de exclusões** (`infra/diario.py`, ADR-60): fora do banco restaurável, só de acréscimo,
 pseudonimizado e cifrado. A porta `DiarioDeExclusoes` tem só `acrescentar` (idempotente por id, nunca
-substitui), `ler` e `cabeca`; o adaptador real (objetos em outra conta, ADR-65) depende da instância
+substitui), `ler` e `fechar`; o adaptador real (objetos em outra conta, ADR-65) depende da instância
 da ADR-101. Cada entrada (`EntradaDeExclusao`: id, conta, tipo, referência, data) guarda um HMAC
 (`pseudonimizar`, com a chave de índice da conta) e nunca o dado apagado. Sai cifrada com a chave da
 conta, com conta e id no dado associado. **A exclusão da conta inteira (`tipo="conta"`) está
 recusada**: `registrar_exclusao` levanta `ExclusaoDeContaInteiraRecusada` até a issue #134, porque a
 entrada seria selada com a chave da própria conta, que a exclusão apaga (ADR-11), e não abriria mais.
-`reaplicar_exclusoes(diario, chave, aplicar)` lê do começo à cabeça **fora de transação**, abre cada
-entrada (`DiarioIlegivel` se não abre ou se falta uma posição; `DiarioIndisponivel` se o
-armazenamento falha ou é incoerente) e entrega a `aplicar`; só devolve o recibo
-(`ExclusoesReaplicadas`, que o construtor não monta à mão) depois de chegar à cabeça. O módulo do
+`reaplicar_exclusoes(diario, chave, aplicar, restauracao=)` lê do começo ao fim **fora de
+transação**, abre cada entrada (`DiarioIlegivel` se não abre ou se falta uma posição;
+`DiarioIndisponivel` se o armazenamento falha ou é incoerente) e entrega a `aplicar`; só devolve o recibo
+(`ExclusoesReaplicadas`, que o construtor não monta à mão) depois de fechar o diário. O módulo do
 diário não importa banco. Cada módulo dono do dado implementa `AplicadorDeExclusoes` (idempotente, na
 transação curta que recebe); tipo sem aplicador não é pulado (`TipoSemAplicador`).
+
+**Geração do diário (#137).** Uma exclusão publicada pelo banco antigo pode chegar depois da última
+leitura, e o banco restaurado não a teria. Por isso a reaplicação termina em `fechar(conta, ate=,
+geracao=)`, atômico com `acrescentar`: se algo entrou depois da posição lida, o diário não fecha e a
+leitura continua; se fecha, só publica quem apresenta a geração nova, e o banco que ficou para trás
+recebe `GeracaoEncerrada` (a exclusão não foi registrada, então não é dada como concluída: quem
+publica relê a geração ou alerta). A geração é o id da restauração. `concluir_restauracao` a grava em
+`core.efeitos_marca`, e `geracao_do_diario(tx)` a devolve a quem chama `registrar_exclusao`.
 
 **Fora desta tarefa por depender da instância (ADR-101)**: medição de RPO e RTO, ensaio de PITR e
 adaptador real do diário.
 
-**Pendências da restauração (C0.8), a abrir como issues; nada disto foi implementado:**
+**Pendências da restauração (C0.8, issue #137); nada disto foi implementado:**
 
-- **Marcador do item sem coluna própria nem `CHECK`**: o item em dúvida pela restauração é
-  reconhecido pela coluna `motivo`, porque a tarefa não altera migration. A regra "nunca volta a
-  `pendente`" vive só no código do despachante. Promover a coluna dedicada, com a regra também no
-  banco, quando houver migration autorizada.
-- **Janela entre o restore e `iniciar_restauracao`**: coberta só pela ordem do runbook (workers
-  parados, credenciais de saída bloqueadas). Um marcador externo de "geração do banco", conferido
-  pelo despachante antes de enviar, fecharia a janela.
 - **Item escalado sem caminho de decisão**: não há comando, com autorização e auditoria, para uma
   pessoa reenviar ou descartar o item que a restauração escalou; hoje seria uma operação nova pelo
   domínio ou SQL.
-- **Recibo do diário vale por conta, não por restauração**: não detecta recibo velho reaproveitado
-  numa restauração seguinte, nem exclusão acrescentada ao diário depois do recibo; é prova em
-  memória, não durável.
+- **Diário perdido ou truncado**: entrada que não abre trava a conta, sem caminho registrado para
+  uma pessoa liberá-la mesmo assim; fim do diário apagado no armazenamento só é notado se acontece
+  durante a leitura. A defesa é a retenção imutável do armazenamento (ADR-65).
 - **Exclusão da conta inteira** (issue #134): o diário recusa `tipo="conta"`; o selo precisa de
   chave de instalação, legível sem a chave da conta.
 - **Adaptadores e publicação**: diário real (objetos em outra conta), cofre e worker do despachante
