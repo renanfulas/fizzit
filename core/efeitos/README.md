@@ -130,8 +130,13 @@ mensagem, é `core/envio`.
   nada muda: decisão repetida ou atrasada não vale para uma escalada nova.
 - `OperacaoEscalada.pode_ter_saido` é falso só quando se sabe que nada saiu (`recusas_esgotadas`,
   `sem_vaga_esgotada`, `restauracao_nao_efetivada`). Nos outros casos, reenviar pode repetir o efeito.
+  A coluna `saida_incerta` guarda essa dúvida no reenvio e nunca é desligada: uma recusa posterior não
+  diz nada sobre a tentativa que pode ter saído.
 - O reenvio e o início da restauração se serializam pela mesma trava, para a operação não voltar à
-  fila sem a restauração a ver.
+  fila sem a restauração a ver. O reenvio confirmado antes de uma trava por incidente espera a
+  liberação, como qualquer operação pendente.
+- A reenviada volta com a sequência antiga, à frente das outras do destinatário. Se já há uma tentativa
+  em aberto para ele, ela espera (ADR-79).
 
 ## Status de entrega depois do aceite (ADR-116, #204)
 
@@ -268,8 +273,8 @@ antes de qualquer worker, o `bootstrap/` (`bootstrap/restauracao.py`) chama, por
    `desconhecida` com `motivo = 'restauracao'` e `da_restauracao` ligado, sem tentativa em voo,
    prazo de reconciliação recomeçado em `agora` (o do banco restaurado é do passado) e carência de
    `max(carencia, em_voo)` antes de a leitura `NAO_EFETIVADO` valer. `aceita`, `falhou` e `bloqueada` ficam como
-   estão. A `escalada` segue à espera de uma pessoa, mas perde a garantia de que nada saiu: ela pode
-   ter sido reenviada depois do ponto (ADR-131). **Obrigatório depois de cada restore, mesmo com a trava já posta**: repetir marca de novo
+   estão. A `escalada` segue à espera de uma pessoa, mas perde a garantia de que nada saiu
+   (`saida_incerta`): ela pode ter sido reenviada depois do ponto (ADR-131). **Obrigatório depois de cada restore, mesmo com a trava já posta**: repetir marca de novo
    tudo o que está em aberto, com prazos novos, e troca o id da restauração, o que invalida o recibo
    já emitido. Num segundo restore, para um ponto em que a trava já existia, o item `pendente` pode
    ter saído depois da liberação anterior. Repetir sem outro restore também é seguro; o preço é a

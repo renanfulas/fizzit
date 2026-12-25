@@ -30,7 +30,6 @@ from uuid import UUID
 from sqlalchemy import Connection, text
 
 from core.base.api import conta_da_transacao, novo_id
-from core.efeitos.dominio.escaladas import MOTIVOS_SEM_SAIDA
 from core.efeitos.dominio.modelos import LimitesDoDespacho
 from core.efeitos.dominio.restauracao import (
     MOTIVO_DA_RESTAURACAO,
@@ -171,11 +170,9 @@ def iniciar_restauracao(tx: Connection, *, agora: datetime, limites: LimitesDoDe
         ).rowcount
         tx.execute(
             text(
-                f"UPDATE {_TABELA} SET atualizada_em = now(), motivo = "
-                "CASE WHEN motivo = ANY(:sem_saida) THEN :m ELSE motivo END "
+                f"UPDATE {_TABELA} SET saida_incerta = true, atualizada_em = now() "
                 "WHERE estado = 'escalada'"
-            ),
-            {"m": MOTIVO_DA_RESTAURACAO, "sem_saida": sorted(MOTIVOS_SEM_SAIDA)},
+            )
         )
         span.definir_atributo("fizzit.itens", marcadas)
         return int(marcadas)

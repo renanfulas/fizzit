@@ -13,6 +13,7 @@ from sqlalchemy import Connection, text
 
 from core.efeitos.dominio.escaladas import (
     MOTIVO_DESCARTADA,
+    MOTIVOS_SEM_SAIDA,
     EfeitosTravados,
     EscaladaMudou,
     OperacaoEscalada,
@@ -25,8 +26,8 @@ def listar_escaladas(tx: Connection, *, acao: str) -> list[OperacaoEscalada]:
     """As operações de `acao` da conta que esperam decisão, da mais antiga."""
     linhas = tx.execute(
         text(
-            f"SELECT id, agregado_tipo, agregado_id, motivo, atualizada_em FROM {TABELA} "
-            "WHERE estado = 'escalada' AND acao = :a ORDER BY id"
+            f"SELECT id, agregado_tipo, agregado_id, motivo, atualizada_em, saida_incerta "
+            f"FROM {TABELA} WHERE estado = 'escalada' AND acao = :a ORDER BY id"
         ),
         {"a": acao},
     ).all()
@@ -36,6 +37,7 @@ def listar_escaladas(tx: Connection, *, acao: str) -> list[OperacaoEscalada]:
             agregado=RefAgregado(tipo=linha.agregado_tipo, id=linha.agregado_id),
             motivo=linha.motivo,
             desde=linha.atualizada_em,
+            saida_incerta=linha.saida_incerta,
         )
         for linha in linhas
     ]
@@ -45,8 +47,9 @@ def reenviar_escalada(tx: Connection, operacao_id: UUID, *, acao: str, desde: da
     """Devolve a operação à fila, com a mesma chave e as contagens zeradas.
 
     Não dispensa conferência nenhuma: a admissão confere de novo as precondições, e o provedor, a
-    conversa e a janela. Levanta `EfeitosTravados` com a conta travada e `EscaladaMudou` se ela não
-    está mais escalada desde `desde`.
+    conversa e a janela. Se ela pode ter saído antes, isso fica guardado para a próxima escalada.
+    Levanta `EfeitosTravados` com a conta travada e `EscaladaMudou` se ela não está mais escalada
+    desde `desde`.
     """
     # Sem a mesma trava, uma restauração iniciada no meio não veria a operação voltar à fila e a
     # deixaria sair na liberação, sem passar pela leitura no provedor.
@@ -56,8 +59,9 @@ def reenviar_escalada(tx: Connection, operacao_id: UUID, *, acao: str, desde: da
     _mudar(
         tx,
         "estado = 'pendente', motivo = NULL, recusas = 0, primeira_recusa_em = NULL, "
-        "sem_vaga_desde = NULL, carencia_ate = NULL, da_restauracao = false",
-        {"i": operacao_id, "a": acao},
+        "sem_vaga_desde = NULL, carencia_ate = NULL, da_restauracao = false, "
+        "saida_incerta = saida_incerta OR motivo IS NULL OR motivo <> ALL(:sem_saida)",
+        {"i": operacao_id, "a": acao, "sem_saida": sorted(MOTIVOS_SEM_SAIDA)},
         desde,
     )
 

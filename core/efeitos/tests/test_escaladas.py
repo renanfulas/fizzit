@@ -7,16 +7,16 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from core.base.api import transacao
 from core.efeitos.api import (
-    MOTIVO_DA_RESTAURACAO,
     MOTIVO_DESCARTADA,
     EfeitosTravados,
     EscaladaMudou,
@@ -40,9 +40,11 @@ from core.efeitos.tests.apoio import (
     A,
     B,
     Cena,
+    admitir,
     cena,
     ciclo,
     ciclos,
+    concluir,
     contar,
     motivos,
     registrar,
@@ -73,6 +75,14 @@ def _vencer(c: Cena, engine: Engine, operacao: UUID, conta: str = A) -> None:
     assert situacao(engine, conta, operacao).estado == EstadoDaOperacao.ESCALADA
 
 
+def _recusar_ate_escalar(c: Cena, engine: Engine, operacao: UUID) -> None:
+    """O provedor recusa sem fazer nada, até o sistema desistir."""
+    c.provedor.roteiro[operacao] = ["erro_transitorio"] * 20
+    ciclos(c.despachante, engine, c.relogio, A, voltas=12)
+    atual = situacao(engine, A, operacao)
+    assert (atual.estado, atual.motivo) == (EstadoDaOperacao.ESCALADA, "recusas_esgotadas")
+
+
 def _listar(engine: Engine, conta: str = A, acao: str = ACAO) -> list[OperacaoEscalada]:
     with transacao(engine, conta, somente_leitura=True) as tx:
         return listar_escaladas(tx, acao=acao)
@@ -88,13 +98,14 @@ def _decidir(
 @pytest.mark.parametrize("motivo", SEM_SAIDA)
 def test_escalou_sabendo_que_nada_saiu(motivo: str) -> None:
     agregado = RefAgregado(tipo="conversa", id=uuid4())
-    assert not OperacaoEscalada(uuid4(), agregado, motivo, INICIO).pode_ter_saido
+    assert not OperacaoEscalada(uuid4(), agregado, motivo, INICIO, False).pode_ter_saido
+    assert OperacaoEscalada(uuid4(), agregado, motivo, INICIO, True).pode_ter_saido
 
 
 @pytest.mark.parametrize("motivo", [None, "restauracao", "motivo_novo"])
 def test_na_duvida_a_mensagem_pode_ter_saido(motivo: str | None) -> None:
     agregado = RefAgregado(tipo="conversa", id=uuid4())
-    assert OperacaoEscalada(uuid4(), agregado, motivo, INICIO).pode_ter_saido
+    assert OperacaoEscalada(uuid4(), agregado, motivo, INICIO, False).pode_ter_saido
 
 
 @pytest.mark.banco
@@ -135,12 +146,7 @@ def test_reenviada_recomeca_a_contagem_de_recusas(
 ) -> None:
     c = cena(chaves)
     operacao = registrar(banco, chaves[A], A).operacao_id
-    c.provedor.roteiro[operacao] = ["erro_transitorio"] * 200
-    for _ in range(200):
-        if situacao(banco, A, operacao).estado == EstadoDaOperacao.ESCALADA:
-            break
-        ciclo(c.despachante, banco, A)
-        c.relogio.avancar(timedelta(minutes=5))
+    _recusar_ate_escalar(c, banco, operacao)
     (vista,) = _listar(banco)
     assert (vista.motivo, vista.pode_ter_saido) == ("recusas_esgotadas", False)
 
@@ -149,6 +155,50 @@ def test_reenviada_recomeca_a_contagem_de_recusas(
     assert contar(engine_admin, zerada) == 1
     ciclo(c.despachante, banco, A)  # mais uma recusa não a escala de cara
     assert situacao(banco, A, operacao).estado == EstadoDaOperacao.PENDENTE
+
+
+@pytest.mark.banco
+@pytest.mark.parametrize("com_restore", [False, True])
+def test_a_duvida_de_que_saiu_sobrevive_ao_reenvio_recusado(
+    banco: Engine, chaves: dict[str, Any], com_restore: bool
+) -> None:
+    # A primeira pode ter saído. A reenviada foi recusada sem sair, e isso não diz nada sobre ela.
+    c = cena(chaves)
+    operacao = registrar(banco, chaves[A], A).operacao_id
+    if com_restore:
+        _recusar_ate_escalar(c, banco, operacao)
+        with transacao(banco, A) as tx:
+            iniciar_restauracao(tx, agora=c.relogio(), limites=limites())
+        with transacao(banco, A) as tx:
+            tx.execute(text("DELETE FROM core.efeitos_trava"))
+    else:
+        _vencer(c, banco, operacao)
+    for _ in range(2):
+        (vista,) = _listar(banco)
+        assert vista.pode_ter_saido
+        _decidir(reenviar_escalada, banco, vista)
+        _recusar_ate_escalar(c, banco, operacao)
+    (vista,) = _listar(banco)
+    assert (vista.motivo, vista.pode_ter_saido) == ("recusas_esgotadas", True)
+
+
+@pytest.mark.banco
+def test_reenviada_espera_a_que_ja_esta_em_voo_para_o_mesmo_destinatario(
+    banco: Engine, chaves: dict[str, Any]
+) -> None:
+    c, destino = cena(chaves), uuid4()
+    antiga = _escalar(c, banco, chaves, destinatario=destino)
+    nova = registrar(banco, chaves[A], A, destinatario=destino).operacao_id
+    (em_voo,) = admitir(c.despachante, banco, A)
+    assert em_voo.operacao_id == nova
+    (vista,) = _listar(banco)
+    _decidir(reenviar_escalada, banco, vista)
+
+    assert admitir(cena(chaves, relogio=c.relogio).despachante, banco, A) == []
+    concluir(c.despachante, banco, A, em_voo, c.despachante.executar(em_voo))
+    ciclos(c.despachante, banco, c.relogio, A, voltas=2)
+    assert situacao(banco, A, antiga).estado == EstadoDaOperacao.ACEITA
+    assert situacao(banco, A, nova).estado == EstadoDaOperacao.ACEITA
 
 
 @pytest.mark.banco
@@ -212,7 +262,7 @@ def test_so_a_escalada_da_conta_e_da_acao_e_decidida(
     (vista,) = _listar(banco)
     pendente = registrar(banco, chaves[A], A).operacao_id
     assert _listar(banco, B) == [] and _listar(banco, A, "estornar") == []
-    nunca_escalou = OperacaoEscalada(pendente, vista.agregado, None, vista.desde)
+    nunca_escalou = replace(vista, operacao_id=pendente)
     for conta, acao, alvo in (
         (B, ACAO, vista),
         (A, "estornar", vista),
@@ -285,7 +335,8 @@ def test_depois_de_um_restore_a_escalada_pode_ter_saido(
     with transacao(banco, A) as tx:
         assert iniciar_restauracao(tx, agora=INICIO, limites=limites()) == 0
     (depois,) = _listar(banco)
-    assert (depois.motivo, depois.pode_ter_saido) == (MOTIVO_DA_RESTAURACAO, True)
+    assert (antes.pode_ter_saido, depois.pode_ter_saido) == (False, True)
+    assert depois.motivo == motivo
     with pytest.raises(EscaladaMudou):
         _decidir(descartar_escalada, banco, antes)
     _decidir(descartar_escalada, banco, depois)

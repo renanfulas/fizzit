@@ -42,8 +42,10 @@ class OperacaoEscalada:
     agregado: RefAgregado
     motivo: str | None
     desde: datetime
+    saida_incerta: bool
+    """Uma tentativa anterior a esta escalada pode ter saído: o motivo de agora não desfaz isso."""
 
     @property
     def pode_ter_saido(self) -> bool:
         """O provedor pode ter feito o efeito: reenviar pode repeti-lo."""
-        return self.motivo not in MOTIVOS_SEM_SAIDA
+        return self.saida_incerta or self.motivo not in MOTIVOS_SEM_SAIDA
