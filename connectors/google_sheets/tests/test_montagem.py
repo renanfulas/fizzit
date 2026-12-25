@@ -231,16 +231,33 @@ def test_segredo_invalido_e_recusado_sem_eco(campos: dict[str, str]) -> None:
         {"credencial": ["segredo"]},
         {"credencial": b"segredo"},
         {"chave_privada": b"segredo"},
+        {"segredo": "x"},
         ["segredo"],
         b"segredo",
     ],
 )
-def test_segredo_fora_de_um_texto_nao_volta_no_erro(dados: object) -> None:
+def test_segredo_fora_do_lugar_nao_volta_no_erro(dados: object) -> None:
+    validos = {"email_da_conta": EMAIL, "chave_privada": chave_em_texto()}
+    tentativas: list[Callable[[], object]] = [lambda: SegredosDoGoogleSheets.model_validate(dados)]
+    if isinstance(dados, dict):
+        tentativas.append(lambda: SegredosDoGoogleSheets(**{**validos, **dados}))
+    if b"segredo" not in (dados, *(dados.values() if isinstance(dados, dict) else ())):
+        tentativas.append(lambda: SegredosDoGoogleSheets.model_validate_json(json.dumps(dados)))
+    for tentar in tentativas:
+        with pytest.raises(ValidationError) as erro:
+            tentar()
+        assert "segredo" not in str(erro.value) + repr(erro.value.errors()) + erro.value.json()
+
+
+def test_credencial_em_json_vale_e_a_malformada_nao_volta_no_erro() -> None:
+    dados = {"email_da_conta": EMAIL, "chave_privada": chave_em_texto()}
+    texto = json.dumps(dados)
+    lida = SegredosDoGoogleSheets.model_validate_json(texto)
+    assert lida == SegredosDoGoogleSheets.model_validate(dados)
     with pytest.raises(ValidationError) as erro:
-        SegredosDoGoogleSheets.model_validate(dados)
-    assert "segredo" not in str(erro.value)
-    assert "segredo" not in repr(erro.value.errors())
-    assert "segredo" not in erro.value.json()
+        SegredosDoGoogleSheets.model_validate_json(texto[:-1])
+    visto = str(erro.value) + repr(erro.value.errors()) + erro.value.json()
+    assert "PRIVATE KEY" not in visto and EMAIL not in visto
 
 
 # O envio de verdade, contra um servidor em 127.0.0.1.

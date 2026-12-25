@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 from contracts.catalogo import CargaDeCatalogo, CargaRecusada, EscopoDoCatalogo
+from contracts.modelo import SemEntradaNoErro
 
 from .client import ClienteGoogleSheets, Enviar, enviar_http
 from .formato import interpretar
@@ -51,15 +52,11 @@ class ConfiguracaoDoGoogleSheets(BaseModel):
     tempo_limite: Annotated[float, Field(gt=0, le=60, allow_inf_nan=False)] = 15.0
 
 
-def _mascarado(valor: object) -> SecretStr:
-    """O segredo que for texto segue para a validação; o resto vira vazio, que ela recusa."""
-    if isinstance(valor, SecretStr):
-        return valor
-    return SecretStr(valor if isinstance(valor, str) else "")
+class SegredosDoGoogleSheets(SemEntradaNoErro):
+    """``client_email`` e ``private_key`` da conta de serviço, do cofre da conta (ADR-45).
 
-
-class SegredosDoGoogleSheets(BaseModel):
-    """``client_email`` e ``private_key`` da conta de serviço, do cofre da conta (ADR-45)."""
+    O erro de validação não traz o que foi recebido (``SemEntradaNoErro``).
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
@@ -68,13 +65,11 @@ class SegredosDoGoogleSheets(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _mascarar(cls, dados: object) -> object:
-        # ``hide_input_in_errors`` só limpa o texto do erro; ``errors()`` e ``json()`` levam o que
-        # foi recebido. Por isso o valor já chega mascarado, mesmo sob um nome de campo errado, e
-        # o que não é texto (dicionário aninhado, lista, bytes) é descartado em vez de repassado.
-        if isinstance(dados, Mapping):
-            return {k: _mascarado(v) for k, v in dados.items()}
-        return _mascarado(dados)
+    def _so_campos_conhecidos(cls, dados: object) -> object:
+        # O erro de campo extra cita o nome dele, que pode ser o segredo no lugar errado.
+        if isinstance(dados, Mapping) and not dados.keys() <= cls.model_fields.keys():
+            raise ValueError("campo desconhecido na credencial")
+        return dados
 
 
 class FonteGoogleSheets:
