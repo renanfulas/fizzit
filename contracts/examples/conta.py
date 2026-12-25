@@ -28,15 +28,23 @@ LOJA_DE_OUTRA_CONTA: dict[str, Any] = {
     "id": "loja-0001",
 }
 
-# Borda: limites aceitos. A conta segue o formato do core (minúsculas, dígitos e hífen, até 64);
+# Borda: limites aceitos. O id de conta mais longo é o da quarentena, com 64 caracteres (ADR-105);
 # o id opaco aceita ASCII imprimível sem espaço (letras, dígitos, ".", "_", ":", "-"), até 128.
-CONTA_NO_LIMITE: str = "a" * 64
+CONTA_NO_LIMITE: str = "quarentena-" + "a" * 53
 IDS_VALIDOS: list[str] = ["loja-0001", "Loja_01", "sku:0001.v2", "x" * 128]
 
 # Borda: payloads recusados com ValidationError.
 CONTEXTOS_INVALIDOS: dict[str, dict[str, Any]] = {
     "sem conta": {"fuso_horario": "America/Sao_Paulo"},
     "conta vazia": {"tenant_id": "", "fuso_horario": "America/Sao_Paulo"},
+    "conta no formato anterior": {
+        "tenant_id": "empresa-xxxx",
+        "fuso_horario": "America/Sao_Paulo",
+    },
+    "conta com verificador errado": {
+        "tenant_id": "conta-aaaaaaaaaaaaaaaa0",
+        "fuso_horario": "America/Sao_Paulo",
+    },
     "conta com espaço": {"tenant_id": "empresa aaaa", "fuso_horario": "America/Sao_Paulo"},
     "conta com maiúscula": {"tenant_id": "Empresa-AAAA", "fuso_horario": "America/Sao_Paulo"},
     "conta com sublinhado": {"tenant_id": "empresa_aaaa", "fuso_horario": "America/Sao_Paulo"},

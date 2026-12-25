@@ -19,6 +19,8 @@ from datetime import datetime, timedelta
 from typing import NoReturn, final
 from uuid import UUID
 
+from contracts.conta import id_de_conta_valido
+
 MOTIVO_DA_RESTAURACAO = "restauracao"
 """Motivo (coluna `motivo`) do item que a restauração pôs em resultado desconhecido, e também o
 motivo da trava de efeitos que ela cria. Reservado: só `iniciar_restauracao` o grava, e a trava com
@@ -34,7 +36,6 @@ TIPO_CONTA_INTEIRA = "conta"
 modelo, mas `registrar_exclusao` a recusa até a issue #134 (o selo usaria a chave que a exclusão
 apaga)."""
 
-CONTA = re.compile(r"[a-z0-9-]{1,64}")
 TIPO = re.compile(r"[a-z_]{1,64}")
 REFERENCIA = re.compile(r"v[0-9]{1,5}:[0-9a-f]{64}")
 
@@ -124,7 +125,7 @@ class EntradaDeExclusao:
     def __post_init__(self) -> None:
         if not isinstance(self.id, UUID):
             raise ValueError("id precisa ser UUID")
-        if type(self.conta) is not str or not CONTA.fullmatch(self.conta):
+        if type(self.conta) is not str or not id_de_conta_valido(self.conta):
             raise ValueError("conta fora do formato")
         if type(self.tipo) is not str or not TIPO.fullmatch(self.tipo):
             raise ValueError("tipo fora do formato [a-z_]")

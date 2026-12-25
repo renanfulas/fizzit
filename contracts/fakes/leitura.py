@@ -29,6 +29,7 @@ from contracts.fakes.canal import (
     INSTANTE_PADRAO,
     CasoDeContrato,
 )
+from contracts.fakes.conta import outra_conta_ficticia
 from contracts.interpretacao import MensagemRecebida
 from contracts.leitura import (
     AutorDaMensagem,
@@ -660,7 +661,7 @@ def _caso_de_outro_canal(
     canal = cenario.conversa.canal
     alheios = (
         CanalRef(tenant_id=canal.tenant_id, id=f"{canal.id}-outro"),
-        CanalRef(tenant_id=f"{canal.tenant_id}-outra", id=canal.id),
+        CanalRef(tenant_id=outra_conta_ficticia(canal.tenant_id), id=canal.id),
     )
 
     def executar(impl: LeitorDeConversas) -> list[Any]:

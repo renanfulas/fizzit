@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 CONVERSA: dict[str, Any] = {
-    "canal": {"tenant_id": "empresa-aaaa", "id": "canal-0001"},
+    "canal": {"tenant_id": "conta-aaaaaaaaaaaaaaaag", "id": "canal-0001"},
     "id": "42",
 }
 PEDIDO: dict[str, Any] = {

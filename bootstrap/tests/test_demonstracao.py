@@ -13,12 +13,13 @@ from sqlalchemy import Engine, text
 
 from bootstrap.demonstracao import CofreEmArquivo, gerar
 from cli.main import main
+from contracts.fakes.conta import id_de_conta_ficticio
 
 if TYPE_CHECKING:
     from banco_teste import BancoIsolado
 
 RAIZ = Path(__file__).resolve().parents[2]
-CONTA = "empresa-demo"
+CONTA = id_de_conta_ficticio(100)
 
 
 def _scanner() -> ModuleType:
@@ -91,7 +92,7 @@ def test_mesma_semente_gera_os_mesmos_nomes_em_outra_conta(
 @pytest.mark.banco
 def test_gerador_respeita_a_rls(engine_app: Engine, tmp_path: Path) -> None:
     gerar(engine_app, CONTA, 11, CofreEmArquivo(tmp_path / "c.json"))
-    assert all(v == 0 for v in _contagens(engine_app, "empresa-ccc").values())
+    assert all(v == 0 for v in _contagens(engine_app, id_de_conta_ficticio(101)).values())
 
 
 @pytest.mark.banco
@@ -103,7 +104,7 @@ def test_saida_do_gerador_passa_no_scanner_de_dados_sensiveis(
     from core.contatos import api as contatos
 
     cofre = CofreEmArquivo(tmp_path / "d.json")
-    conta = "empresa-scanner"
+    conta = id_de_conta_ficticio(102)
     gerar(engine_app, conta, 5, cofre)
     chave = chave_da_conta(cofre, mestra_de_demonstracao(5), conta)
     linhas = list(_nomes(engine_app, conta))
@@ -130,7 +131,7 @@ def test_comando_demo_e_idempotente(
     args = [
         "demo",
         "--conta",
-        "empresa-ddd",
+        id_de_conta_ficticio(103),
         "--semente",
         "9",
         "--url",

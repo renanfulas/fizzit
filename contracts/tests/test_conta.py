@@ -6,6 +6,7 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from contracts.conta import (
+    PADRAO_DO_TENANT_ID,
     ContaDivergente,
     EmpresaRef,
     IdExterno,
@@ -93,10 +94,10 @@ def test_limites_aceitos_da_conta_e_do_id() -> None:
 
 def test_formato_da_conta_no_json_schema_e_o_do_core() -> None:
     propriedade = TenantContext.model_json_schema()["properties"]["tenant_id"]
-    assert propriedade["pattern"] == "^[a-z0-9-]{1,64}$"
+    assert propriedade["pattern"] == PADRAO_DO_TENANT_ID
     assert propriedade["maxLength"] == 64
     referencia = LojaRef.model_json_schema()["properties"]
-    assert referencia["tenant_id"]["pattern"] == "^[a-z0-9-]{1,64}$"
+    assert referencia["tenant_id"]["pattern"] == PADRAO_DO_TENANT_ID
     assert referencia["id"]["pattern"] == "^[A-Za-z0-9._:-]{1,128}$"
 
 
