@@ -350,7 +350,8 @@ class PedidoFalso:
         self._estado.configurada = False
 
     def emitir_cobranca(self, cobranca: str, pedido: PedidoRef, revisao: int) -> None:
-        self._estado.cobrancas[(pedido.tenant_id, cobranca)] = (pedido, revisao)
+        # O id é único na conta: emitido de novo, segue sendo do primeiro pedido.
+        self._estado.cobrancas.setdefault((pedido.tenant_id, cobranca), (pedido, revisao))
 
 
 # ---------------------------------------------------------------------------------------------

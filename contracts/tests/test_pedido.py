@@ -130,6 +130,21 @@ def test_preparo_e_cancelamento_concorrentes_tem_um_vencedor() -> None:
     assert sum(isinstance(saida, ComandoAplicado) for saida in saidas) == 1
 
 
+def test_fake_nao_quita_dois_pedidos_com_o_mesmo_id_de_cobranca() -> None:
+    falso = pedido_falso()
+    saidas = []
+    for numero in (1, 2):
+        roteiro = Roteiro(falso, cenario_ficticio(), numero)
+        roteiro.cobranca = "cobranca-unica"
+        roteiro.levar_a(EstadoDoPedido.ACEITO)
+        roteiro.cobrar()
+        saidas.append(roteiro.fazer(AcaoDoPedido.REGISTRAR_PAGAMENTO))
+    primeira, segunda = saidas
+    assert isinstance(primeira, ComandoAplicado)
+    assert isinstance(segunda, ComandoNegado)
+    assert segunda.motivo is MotivoDaNegativa.COBRANCA_DIVERGENTE
+
+
 # Os casos precisam reprovar quem quebra o contrato.
 
 
@@ -216,10 +231,13 @@ class _AceitaCobrancaAlheia(_Embrulho):
         self._falso.emitir_cobranca(cobranca, pedido, revisao)
 
     def executar(self, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
-        if comando.pagamento is not None:
-            cobranca = comando.pagamento.cobranca
-            if self._aceita(self._emitidas.get(cobranca), comando):
-                self._falso.emitir_cobranca(cobranca, comando.pedido, comando.revisao)
+        pago = comando.pagamento
+        if pago is not None and self._aceita(self._emitidas.get(pago.cobranca), comando):
+            # Aceitar é passar ao fake uma cobrança certa no lugar da que veio.
+            certa = f"certa-{comando.pedido.id}"
+            self._falso.emitir_cobranca(certa, comando.pedido, comando.revisao)
+            pago = pago.model_copy(update={"cobranca": certa})
+            comando = comando.model_copy(update={"pagamento": pago})
         return super().executar(comando)
 
 
