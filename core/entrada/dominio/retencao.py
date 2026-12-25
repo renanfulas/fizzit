@@ -1,4 +1,4 @@
-"""Prazos da retenção da entrada (issue #230; ADR-39, ADR-49, ADR-127)."""
+"""Prazos da retenção da entrada (issue #230; ADR-39, ADR-49, ADR-129)."""
 
 from __future__ import annotations
 

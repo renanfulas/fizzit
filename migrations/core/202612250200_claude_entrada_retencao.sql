@@ -1,4 +1,4 @@
--- Retenção da entrada (issue #230; ADR-39, ADR-49, ADR-127).
+-- Retenção da entrada (issue #230; ADR-39, ADR-49, ADR-129).
 --
 -- A limpeza roda no papel da aplicação, em lotes, e precisa apagar das duas trilhas da entrada,
 -- que antes só aceitavam acréscimo (#46, B5). O banco segura o prazo: linha com menos de 90 dias

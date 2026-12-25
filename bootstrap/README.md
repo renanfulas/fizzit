@@ -137,7 +137,7 @@ esperando. Quem opera precisa vigiar o processo e o banco por fora.
 - Calibrar `VAGAS_POR_CONTA` com carga medida (ADR-70): o valor de hoje é um padrão, e a medição
   pedida no #159 não foi feita.
 - Exclusão e exportação de conta (#230, #134), antes do primeiro cliente real.
-- Os prazos da retenção são o padrão para todas as contas (`LimitesDaRetencao`; ADR-127). Quando a
+- Os prazos da retenção são o padrão para todas as contas (`LimitesDaRetencao`; ADR-129). Quando a
   política publicada da conta os trouxer, troque a função `limites` da montagem.
 - Cota de avisos entre processos, cota de turnos por conta e teto de memória das leituras: a cota de
   avisos é por processo, conta só os assinados (o limite bruto é do proxy) e cada leitura do

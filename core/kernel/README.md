@@ -26,7 +26,7 @@ resposta do pack.
 - Autorizar quem lê é de quem chama.
 
 O `bootstrap/` apaga as vencidas de cada conta de hora em hora e alerta quando
-`ha_decisao_vencida(tx, antes=)` mostra atraso (ADR-127).
+`ha_decisao_vencida(tx, antes=)` mostra atraso (ADR-129).
 
 **O que falta:** a exclusão a pedido do cliente (ADR-39) precisará alcançar esta tabela.
 

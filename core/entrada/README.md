@@ -215,7 +215,7 @@ ela, que pode ser um encerramento; a varredura que troca o controle de várias c
 com a admissão de vários envios, e então o banco desfaz uma das duas: a conversa é lida na rodada
 seguinte, ou o envio volta à fila com o alerta `conferente_indisponivel`.
 
-## Retenção (issue #230; ADR-39, ADR-49, ADR-127)
+## Retenção (issue #230; ADR-39, ADR-49, ADR-129)
 
 `RetencaoDaEntrada` apaga o que passou do prazo, por conta. O `bootstrap/` roda cada item de `etapas`
 numa transação curta, repete enquanto algum lote vier cheio e alerta quando `atrasada(tx)`.

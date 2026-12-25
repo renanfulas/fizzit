@@ -53,7 +53,7 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   em [`core/configuracao`](../core/configuracao/README.md), e registro de decisão cifrado e com
   retenção, em [`core/kernel`](../core/kernel/README.md) (C1.6). Falta quem rode as verificações.
 - Limpeza do que passou do prazo na entrada e no registro de decisão, de hora em hora, com alerta de
-  atraso (#230, ADR-127). Os prazos padrão esperam confirmação antes do primeiro cliente real.
+  atraso (#230, ADR-129). Os prazos padrão esperam confirmação antes do primeiro cliente real.
 - Agente do copiloto, com teto, prazo e disjuntor, em [`core/agente`](../core/agente/README.md), e o
   turno em três etapas com revalidação antes de gravar, em `core/conversas` e
   `bootstrap/atendimento/copiloto.py` (C1.7). Testado com modelo e pack falsos e ainda não ligado:
@@ -252,7 +252,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 127 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-127.
+- Total: 129 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-129.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

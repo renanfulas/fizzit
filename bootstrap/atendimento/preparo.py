@@ -15,7 +15,7 @@ from core.base.api import aplicar_migracoes
 MIGRATIONS = Path(__file__).resolve().parent.parent.parent / "migrations" / "core"
 
 # Trilhas da entrada: a aplicação insere e lê, sem reescrever (#46, B5). Apaga só o que passou da
-# retenção: um gatilho recusa a linha com menos de 90 dias (ADR-127).
+# retenção: um gatilho recusa a linha com menos de 90 dias (ADR-129).
 _SEM_REESCRITA = ("core.entrada_evento", "core.entrada_quarentena_descarte")
 _IDENTIFICADOR = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 

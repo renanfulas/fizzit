@@ -193,3 +193,32 @@ def test_reprocesso_venenoso_sem_copia_na_conta_deixa_o_item_da_celula(
     assert [i.id for i in _na_celula(banco_ingress, ingress)] == [item.id]
     assert contar(engine_admin, "entrada_quarentena") == antes + 1
     assert len(_duraveis(banco_ingress, A)) == duraveis_antes
+
+
+@pytest.mark.banco
+def test_retencao_da_conta_menor_que_a_idade_do_item_descarta_com_alerta(
+    banco_ingress: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    """A retenção da conta conta a partir do recebimento: a cópia pode nascer vencida. Ela ainda
+    libera o item da célula, mas só some pelo descarte, com registro e alerta durável."""
+    from core.base.api import transacao
+
+    limites = limites_da_conta(retencao=timedelta(hours=1))
+    ingress = montar(chaves, quarentena_da_conta=lambda _conta: limites)
+    item = _quarentenar_e_ligar_rota(banco_ingress, ingress, "evento-celula-0090", 90)
+    ingress.relogio.avancar(timedelta(hours=2))
+    entrada = ingress.entrada
+    passo = entrada.preparar_reprocesso(item)
+    assert passo is not None
+    resultado = _gravar(banco_ingress, ingress, passo)
+    assert resultado == api.EmQuarentena(motivo="interpretacao")
+    assert resultado.quarentena_id == item.id
+    assert _apagar(banco_ingress, ingress, item, resultado) is True
+    assert _na_celula(banco_ingress, ingress) == []
+    assert _na_conta(banco_ingress, ingress, A) == []  # vencida: fora da listagem
+    assert contar(engine_admin, "entrada_quarentena") == 1
+    with transacao(banco_ingress, A) as tx:
+        [registro] = entrada.descartar_vencidas_da_conta(tx)
+    assert registro.id_evento == "evento-celula-0090"
+    assert contar(engine_admin, "entrada_quarentena") == 0
+    assert sorted(a.motivo for a in _duraveis(banco_ingress, A)) == ["descarte", "interpretacao"]

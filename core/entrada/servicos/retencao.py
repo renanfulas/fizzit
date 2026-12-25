@@ -1,4 +1,4 @@
-"""Limpeza da entrada de uma conta (issue #230; ADR-39, ADR-49, ADR-127).
+"""Limpeza da entrada de uma conta (issue #230; ADR-39, ADR-49, ADR-129).
 
 Cada item de `etapas` apaga um lote de uma tabela, na transação curta da conta, e diz se encheu o
 lote: quem chama (o `bootstrap/`) repete até nenhuma encher. `atrasada` olha os próprios dados, não

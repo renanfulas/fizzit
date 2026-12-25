@@ -305,7 +305,7 @@ def test_o_preparo_tira_da_aplicacao_a_reescrita_da_trilha(
         c.a.cliente_escreve()
         c.volta(CONTA_A)
         assert len(c.a.enviadas) == 1
-        # Apagar, só o que passou do prazo: o gatilho recusa o resto (ADR-127).
+        # Apagar, só o que passou do prazo: o gatilho recusa o resto (ADR-129).
         no_prazo = pytest.raises(DBAPIError, match="no prazo de retenção")
         with no_prazo, transacao(c.engine, CONTA_A) as tx:
             tx.execute(text("DELETE FROM core.entrada_evento"))

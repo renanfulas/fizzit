@@ -18,6 +18,8 @@ Regras do schema:
 - Conta com o prefixo reservado `quarentena-` nunca entra (é a pseudo-conta da quarentena da
   célula, ADR-57): o `CHECK` só aceita `conta-`, além da recusa em `Diretorio.vincular`.
 - Vínculo fixo da F0 (ADR-59): `geracao` nasce 1; não há troca, remoção nem validade aplicada.
+  O papel `fizzit_controle`, quando existe e não é quem cria, fica sem `UPDATE`, `DELETE` e
+  `TRUNCATE` em `controle.vinculo`.
 """
 
 from __future__ import annotations
@@ -74,6 +76,17 @@ _DDL: tuple[str, ...] = (
     "COMMENT ON COLUMN controle.vinculo.celula IS 'classe:interna'",
     "COMMENT ON COLUMN controle.vinculo.geracao IS 'classe:interna'",
     "COMMENT ON COLUMN controle.vinculo.criado_em IS 'classe:interna'",
+    # O vínculo é fixo (ADR-59): o papel da aplicação lê e insere. Os privilégios padrão do
+    # provisionamento dão UPDATE e DELETE em toda tabela nova; aqui eles saem deste diretório.
+    """
+    DO $$
+    BEGIN
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fizzit_controle')
+           AND current_user <> 'fizzit_controle' THEN
+            REVOKE UPDATE, DELETE, TRUNCATE ON controle.vinculo FROM fizzit_controle;
+        END IF;
+    END $$
+    """,
 )
 
 

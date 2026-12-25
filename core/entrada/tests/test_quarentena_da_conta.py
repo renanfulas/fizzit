@@ -277,6 +277,10 @@ def test_reprocesso_com_o_conector_corrigido_admite_uma_vez_e_apaga_a_copia(
     assert recusada == api.Recusada("interpretacao")
     with transacao(banco_ingress, A) as tx, pytest.raises(api.ReprocessoNaoConfirmado):
         entrada.apagar_da_quarentena(tx, item, resultado=recusada)
+    # Nem o recibo com o id do próprio item: este já é a cópia da conta, a única que existe.
+    proprio = api.EmQuarentena(motivo="interpretacao", quarentena_id=item.id)
+    with transacao(banco_ingress, A) as tx, pytest.raises(api.ReprocessoNaoConfirmado):
+        entrada.apagar_da_quarentena(tx, item, resultado=proprio)
     assert contar(engine_admin, "entrada_quarentena") == 1
     assert len(_duraveis(banco_ingress, A)) == 1
 

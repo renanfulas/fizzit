@@ -275,7 +275,7 @@ class Atendimento:
     # -- retenção -----------------------------------------------------------------------------
 
     def reter(self, conta: str) -> Limpeza:
-        """Apaga um lote de cada tabela com prazo (ADR-127). Uma que falha não para nem atrasa as
+        """Apaga um lote de cada tabela com prazo (ADR-129). Uma que falha não para nem atrasa as
         outras; o atraso dela vira alerta em `vigiar`."""
         cheia = False
         falhas = []

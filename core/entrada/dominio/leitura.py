@@ -36,7 +36,7 @@ class LimitesDaLeitura:
       (por canal) e `colisao` (por conversa).
     - `frescor`: mensagem escrita há mais que isso entra marcada como atrasada.
     - `idade_maxima`: mensagem escrita há mais que isso e ainda sem registro é histórico, e não vira
-      envelope. É o que deixa a retenção apagar o registro de mensagem antiga (ADR-127): por isso
+      envelope. É o que deixa a retenção apagar o registro de mensagem antiga (ADR-129): por isso
       fica abaixo do prazo mínimo dela.
     - `adiantamento_tolerado`: mensagem de cliente com hora à nossa frente por mais que isso gera
       `relogio_adiantado`; o envio trata entrada no futuro como janela fechada.

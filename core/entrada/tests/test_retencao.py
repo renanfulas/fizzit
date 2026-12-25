@@ -1,4 +1,4 @@
-"""Retenção da entrada (issue #230; ADR-39, ADR-49, ADR-127).
+"""Retenção da entrada (issue #230; ADR-39, ADR-49, ADR-129).
 
 As linhas envelhecem pelo admin, para uma data fixa no passado: o gatilho do banco usa o relógio
 real, e o teste não pode depender do dia em que roda.

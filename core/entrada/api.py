@@ -38,7 +38,7 @@ exigida ainda não veio, e `conversas_a_reler` lista as que a esperam, para o wo
 (C0.21). `ControleDaConversa` é a porta por onde a leitura avisa que um humano assumiu a conversa ou
 a encerrou (C0.24, ADR-115); quem a cumpre é `core.conversas`.
 
-Retenção (issue #230, ADR-127): `RetencaoDaEntrada.etapas` apaga, um lote por transação da conta, o
+Retenção (issue #230, ADR-129): `RetencaoDaEntrada.etapas` apaga, um lote por transação da conta, o
 que passou dos prazos de `LimitesDaRetencao`; `atrasada` diz ao `bootstrap/` se a limpeza parou.
 """
 
