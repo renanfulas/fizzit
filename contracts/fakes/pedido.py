@@ -803,13 +803,29 @@ def casos_de_contrato(cenario: CenarioDePedido | None = None) -> list[CasoDeCont
         trocada = outro.fazer(_A.REGISTRAR_PAGAMENTO, pagamento=dono.pagamento())
         return (trocada,), outro.atual(), dono.fazer(_A.REGISTRAR_PAGAMENTO)
 
-    def de_outra_revisao(impl: ImplementacaoDePedido) -> Any:
+    def aceitar_editado(impl: ImplementacaoDePedido, **mudancas: Any) -> Roteiro:
+        """Pedido editado antes do aceite e aceito na revisão 2, ainda sem cobrança."""
         r = Roteiro(impl, c)
         r.levar_a(_E.AGUARDANDO_ACEITE)
-        # Os mesmos itens dão o mesmo total: só a revisão distingue a cobrança certa.
-        impl.comandos.revisar(r.pedir("rev-2", versao_esperada=r.atual().versao))
+        impl.comandos.revisar(r.pedir("rev-2", versao_esperada=r.atual().versao, **mudancas))
         r.fazer(_A.CONFIRMAR)
         r.fazer(_A.ACEITAR)
+        return r
+
+    def editado(impl: ImplementacaoDePedido) -> Any:
+        # Menos itens dão outro total: vale o da revisão 2.
+        r = aceitar_editado(impl, itens=(ItemPedido(item=c.itens[0].id, quantidade=1),))
+        r.cobrar()
+        return r.fazer(_A.REGISTRAR_PAGAMENTO), r.atual()
+
+    def verificar_editado(saida: Any) -> None:
+        paga, atual = saida
+        _exigir(isinstance(paga, ComandoAplicado), f"pedido editado não foi quitado: {paga!r}")
+        _exigir(atual.estado is _E.PAGO and atual.revisao == 2, "a revisão 2 não ficou paga")
+
+    def de_outra_revisao(impl: ImplementacaoDePedido) -> Any:
+        # Os mesmos itens dão o mesmo total: só a revisão distingue a cobrança certa.
+        r = aceitar_editado(impl)
         impl.emitir_cobranca(r.cobranca, r.pedido, 1)
         r.vencer_prazo()
         return r.fazer(_A.EXPIRAR), r.fazer(_A.REGISTRAR_PAGAMENTO), r.atual()
@@ -955,6 +971,7 @@ def casos_de_contrato(cenario: CenarioDePedido | None = None) -> list[CasoDeCont
             "uma cobrança não quita dois pedidos", mesma_cobranca, verificar_mesma_cobranca
         ),
         CasoDeContrato("cobrança de outro pedido não quita", de_outro_pedido, verificar_emissao),
+        CasoDeContrato("pedido editado é quitado pela revisão 2", editado, verificar_editado),
         CasoDeContrato(
             "cobrança de outra revisão não quita nem deixa expirar",
             de_outra_revisao,

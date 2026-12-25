@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from contracts.dinheiro import Money
 from contracts.examples import pedido as exemplos
 from contracts.fakes.canal import CasoDeContrato
 from contracts.fakes.pedido import (
@@ -276,6 +277,17 @@ class _ConfereOValorAntes(_Embrulho):
         return saida
 
 
+class _ComparaComAPrimeiraRevisao(_Embrulho):
+    def executar(self, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
+        pago = comando.pagamento
+        primeira = self._falso.consulta.revisao(comando.loja, comando.pedido, 1)
+        if pago is not None and primeira is not None and pago.valor != primeira.preco.total:
+            # Valor zero nunca é o total: o fake nega com ``valor_divergente``.
+            pago = pago.model_copy(update={"valor": Money.zero(pago.valor.moeda)})
+            comando = comando.model_copy(update={"pagamento": pago})
+        return super().executar(comando)
+
+
 class _UmaAbertaPorPedido(_Embrulho):
     """Certa: o banco tem índice único de cobrança aberta por pedido e de id por conta."""
 
@@ -292,6 +304,10 @@ class _UmaAbertaPorPedido(_Embrulho):
 
 def _certa(emitidas: Emitidas, cobranca: str, comando: ComandoDoPedido) -> bool:
     return (cobranca, comando.pedido, comando.revisao) in emitidas
+
+
+def _certa_so_na_primeira(emitidas: Emitidas, cobranca: str, comando: ComandoDoPedido) -> bool:
+    return comando.revisao == 1 and _certa(emitidas, cobranca, comando)
 
 
 def _de_qualquer_pedido(emitidas: Emitidas, cobranca: str, comando: ComandoDoPedido) -> bool:
@@ -320,6 +336,7 @@ def _gravada_sem_a_conta(emitidas: Emitidas, cobranca: str, comando: ComandoDoPe
 
 DOIS_PEDIDOS = "uma cobrança não quita dois pedidos"
 OUTRO_PEDIDO = "cobrança de outro pedido não quita"
+EDITADO = "pedido editado é quitado pela revisão 2"
 OUTRA_REVISAO = "cobrança de outra revisão não quita nem deixa expirar"
 OUTRA_CONTA = "cobrança de outra conta não se mistura"
 NINGUEM_EMITIU = "cobrança que ninguém emitiu não quita"
@@ -335,6 +352,10 @@ NINGUEM_EMITIU = "cobrança que ninguém emitiu não quita"
             {DOIS_PEDIDOS, OUTRO_PEDIDO, OUTRA_REVISAO},
             id="de qualquer pedido",
         ),
+        pytest.param(
+            lambda: _OutraRegra(_certa_so_na_primeira), {EDITADO}, id="só quita a revisão 1"
+        ),
+        pytest.param(_ComparaComAPrimeiraRevisao, {EDITADO}, id="total da primeira revisão"),
         pytest.param(
             lambda: _OutraRegra(_ultima_do_pedido), {OUTRA_REVISAO}, id="a última do pedido"
         ),
