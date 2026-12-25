@@ -260,6 +260,17 @@ def test_credencial_em_json_vale_e_a_malformada_nao_volta_no_erro() -> None:
     assert "PRIVATE KEY" not in visto and EMAIL not in visto
 
 
+def test_copia_e_construcao_da_credencial_tambem_validam() -> None:
+    """Sem validar, a chave ficaria como texto comum e sairia no ``repr``."""
+    outra = {"email_da_conta": EMAIL.replace("@", "-b@"), "chave_privada": chave_em_texto()}
+    for feito in (
+        SegredosDoGoogleSheets.model_construct(None, **outra),
+        segredos().model_copy(update=outra),
+    ):
+        assert feito == SegredosDoGoogleSheets.model_validate(outra)
+        assert "PRIVATE KEY" not in repr(feito) + str(feito) + repr(feito.model_dump())
+
+
 # O envio de verdade, contra um servidor em 127.0.0.1.
 
 

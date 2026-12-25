@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 from contracts.catalogo import CargaDeCatalogo, CargaRecusada, EscopoDoCatalogo
-from contracts.modelo import SemEntradaNoErro
+from contracts.modelo import ModeloImutavel, SemEntradaNoErro
 
 from .client import ClienteGoogleSheets, Enviar, enviar_http
 from .formato import interpretar
@@ -52,10 +52,11 @@ class ConfiguracaoDoGoogleSheets(BaseModel):
     tempo_limite: Annotated[float, Field(gt=0, le=60, allow_inf_nan=False)] = 15.0
 
 
-class SegredosDoGoogleSheets(SemEntradaNoErro):
+class SegredosDoGoogleSheets(SemEntradaNoErro, ModeloImutavel):
     """``client_email`` e ``private_key`` da conta de serviço, do cofre da conta (ADR-45).
 
-    O erro de validação não traz o que foi recebido (``SemEntradaNoErro``).
+    O erro de validação não traz o que foi recebido (``SemEntradaNoErro``), e cópia ou construção
+    sem validar não deixa a chave como texto comum (``ModeloImutavel``).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)

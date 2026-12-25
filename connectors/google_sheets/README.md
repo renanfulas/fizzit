@@ -91,7 +91,7 @@ Cada erro traz linha (como aparece na planilha), campo e motivo, nunca o conteú
 
 O `escopo` (marca e loja) vem do servidor. O conector não lê credencial, endereço nem proxy do ambiente. Para desligar uma loja, o `bootstrap/` deixa de montar a fonte dela. A sandbox é uma planilha de teste com dados fictícios.
 
-Os segredos chegam por `SegredosDoGoogleSheets`, do construtor, de `model_validate` ou de `model_validate_json`. O erro de validação não traz o que foi recebido nem o nome de um campo desconhecido, que pode ser o segredo no lugar errado.
+Os segredos chegam por `SegredosDoGoogleSheets`, do construtor, de `model_validate` ou de `model_validate_json`. O erro de validação não traz o que foi recebido nem o nome de um campo desconhecido, que pode ser o segredo no lugar errado. JSON malformado lido por `TypeAdapter` ou por um modelo que contenha este não tem essa proteção: leia a credencial sozinha, com `model_validate_json`.
 
 ## Falhas de acesso
 
