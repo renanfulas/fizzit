@@ -30,6 +30,7 @@ from core.entrada.api import (
     RefConversa,
     VersoesDoIndice,
     capturas_pendentes,
+    conversas_a_reler,
     devolver_a_fila,
     marcar_consumidos,
     ultima_vista,
@@ -357,6 +358,41 @@ def test_conversa_que_sempre_falha_alerta_uma_vez_e_nao_segura_as_outras(cena: C
     cena.provedor.leitor.mensagens["conversa-ruim"] = guardadas
     assert cena.varrer().mensagens == 1
     assert "m-ruim" in cena.fila()
+
+
+def test_conversa_gravada_com_id_recusado_alerta_e_nao_para_o_canal(cena: Cena) -> None:
+    """Issue 228: a regra do id (ADR-117) pode ser mais nova que a linha. A linha nasce pelo admin
+    porque o contrato já não deixa a leitura criá-la."""
+    from core.base.api import transacao
+
+    recusado = "contato@example.com"
+    with cena.admin.begin() as con:
+        con.execute(
+            text(
+                "INSERT INTO core.entrada_leitura "
+                "(tenant_id, id, canal_id, conversa, devida_em, reler_desde) "
+                "VALUES (:t, gen_random_uuid(), :c, :v, :a, :a)"
+            ),
+            {"t": A, "c": CANAL_A.id, "v": recusado, "a": cena.relogio()},
+        )
+
+    def a_reler() -> list[str]:
+        with transacao(cena.engine, A, somente_leitura=True) as tx:
+            return [c.id for c in conversas_a_reler(tx, limite=10)]
+
+    assert a_reler() == []
+    for n in range(5):
+        cena.provedor.escrever(f"m-{n}")
+        assert cena.varrer().mensagens == 1
+        cena.relogio.avancar(MINUTO)
+    assert cena.fila() == [f"m-{n}" for n in range(5)]
+    assert cena.alertas() == ["leitura_falhou"], "um alerta só, sem a varredura parar"
+    assert not any(recusado in linha for linha in linhas(cena.admin, "efeitos_"))
+    with cena.admin.connect() as con:
+        falhas = con.execute(
+            text("SELECT falhas FROM core.entrada_leitura WHERE conversa = :v"), {"v": recusado}
+        ).scalar_one()
+    assert falhas == 5, "segue devida, para ser lida se a regra voltar a aceitá-la"
 
 
 def test_falha_passageira_nao_poe_a_conversa_no_rodizio(nova_cena: Callable[..., Cena]) -> None:

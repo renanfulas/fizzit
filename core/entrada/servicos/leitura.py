@@ -190,7 +190,10 @@ class LeituraDoCanal:
         )
 
     def planejar(self, tx: Connection, listagem: Listagem) -> PlanoDeLeitura:
-        """Escolhe o que ler: as devidas, as alteradas, as que vêm falhando e as que esperam."""
+        """Escolhe o que ler: as devidas, as alteradas, as que vêm falhando e as que esperam.
+
+        A conversa gravada com um id que o contrato recusa (ADR-117) não se lê nem para o canal:
+        conta como falha de leitura, com o mesmo alerta."""
         varredura = listagem.varredura
         canal, limites = varredura.canal, self._limites
         conta = exigir_conta(tx, canal.tenant_id)
@@ -199,19 +202,18 @@ class LeituraDoCanal:
         listadas = {c.conversa.id for c in (*listagem.alteradas, *listagem.em_espera)}
         estados = repositorio.estados(tx, conta, canal.id, sorted(listadas))
         alvos: dict[str, Alvo] = {}
+        recusadas: set[str] = set()
 
-        def incluir(conversa: str) -> None:
-            if conversa not in alvos:
-                alvos[conversa] = _alvo(
-                    chave, ConversaNoCanal(canal=canal, id=conversa), estados.get(conversa)
-                )
+        def incluir(conversa: ConversaNoCanal) -> None:
+            if conversa.id not in alvos:
+                alvos[conversa.id] = _alvo(chave, conversa, estados.get(conversa.id))
 
         def listada(conversa: ConversaLida) -> None:
             # A que falha sempre entra só pelo rodízio: não gasta o tempo das outras. Uma falha
             # passageira não a tira do caminho normal.
             estado = estados.get(conversa.conversa.id)
             if estado is None or estado["falhas"] < limites.falhas_da_conversa:
-                incluir(conversa.conversa.id)
+                incluir(conversa.conversa)
 
         def devidas(*, em_rodizio: bool, limite: int) -> None:
             for linha in repositorio.devidas(
@@ -222,8 +224,12 @@ class LeituraDoCanal:
                 em_rodizio=em_rodizio,
                 limite=limite,
             ):
-                estados[str(linha["conversa"])] = linha
-                incluir(str(linha["conversa"]))
+                gravada = _gravada(canal, linha)
+                if gravada is None:
+                    recusadas.add(str(linha["conversa"]))
+                    continue
+                estados[gravada.id] = linha
+                incluir(gravada)
 
         devidas(em_rodizio=False, limite=limites.conversas_por_rodada)
         for conversa in reversed(listagem.alteradas):
@@ -235,6 +241,9 @@ class LeituraDoCanal:
             estado = estados.get(conversa.conversa.id)
             if desde is not None and (estado is None or estado["espera_alertada"] != desde):
                 listada(conversa)
+        # No fim: anotada antes, a mesma linha voltaria pelo rodízio e contaria duas vezes.
+        for recusada in sorted(recusadas):
+            self._anotar_falha(tx, conta, canal.id, recusada, self._agora())
         ordem = tuple(alvos.values())
         return PlanoDeLeitura(
             canal=canal,
@@ -628,6 +637,15 @@ def _alvo(chave: ChaveDaConta, conversa: ConversaNoCanal, estado: RowMapping | N
     )
 
 
+def _gravada(canal: CanalRef, linha: RowMapping) -> ConversaNoCanal | None:
+    """A conversa de uma linha do banco; `None` se o contrato recusa o id. A regra do id (ADR-117)
+    pode ser mais nova que a linha. O erro tem o valor, então não sobe."""
+    try:
+        return ConversaNoCanal(canal=canal, id=str(linha["conversa"]))
+    except ValueError:
+        return None
+
+
 def _bytes(estado: RowMapping | None) -> bytes | None:
     cifrado = None if estado is None else estado["sinal_do_atendente_cifrado"]
     return None if cifrado is None else bytes(cifrado)
@@ -655,14 +673,13 @@ def devolver_para_releitura(
 def conversas_a_reler(tx: Connection, *, limite: int) -> list[ConversaNoCanal]:
     """Conversas da conta que esperam a leitura exigida por `devolver_para_releitura`, para o worker
     lê-las já, com `planejar_aviso`. Sem isso o cliente espera a varredura, que as lê do mesmo jeito
-    e cuida das que falham."""
+    e cuida das que falham, inclusive a de id recusado pelo contrato, que fica fora daqui."""
     conta = conta_da_transacao(tx)
-    return [
-        ConversaNoCanal(
-            canal=CanalRef(tenant_id=conta, id=str(linha["canal_id"])), id=str(linha["conversa"])
-        )
+    conversas = (
+        _gravada(CanalRef(tenant_id=conta, id=str(linha["canal_id"])), linha)
         for linha in repositorio.a_reler(tx, conta, limite)
-    ]
+    )
+    return [conversa for conversa in conversas if conversa is not None]
 
 
 def espera_releitura(tx: Connection, conversa: RefConversa) -> bool:
