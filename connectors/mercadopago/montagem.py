@@ -21,8 +21,8 @@ from pydantic import (
 from contracts.conta import EmpresaRef
 
 from .aviso import AvisosMercadoPago
-from .cliente import Abrir, ClienteMercadoPago, abrir_pela_rede
-from .leitura import ConsultaMercadoPago
+from .cliente import Abrir, ClienteMercadoPago, Disjuntor, abrir_pela_rede
+from .leitura import ConsultaMercadoPago, ContaNoProvedor
 from .provedor import ProvedorMercadoPago
 
 
@@ -38,12 +38,23 @@ _Segredo = Annotated[SecretStr, AfterValidator(_legivel)]
 
 
 class ConfiguracaoDoMercadoPago(BaseModel):
-    """Configuração da empresa, sem segredo. ``tempo_limite`` vale para a operação inteira."""
+    """Configuração da empresa, sem segredo.
+
+    - ``recebedor``: id do usuário do Mercado Pago que recebe (``collector_id``).
+    - ``producao``: o ``live_mode`` que toda cobrança lida precisa ter.
+    - ``tempo_limite``: segundos para a operação inteira.
+    - ``falhas_seguidas`` e ``pausa``: depois de quantas falhas do provedor o conector para de
+      chamar, e por quantos segundos.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     empresa: EmpresaRef
+    recebedor: Annotated[str, Field(pattern=r"^[0-9]{1,20}$")]
+    producao: Annotated[bool, Field(strict=True)]
     tempo_limite: Annotated[float, Field(gt=0, le=30, allow_inf_nan=False)]
+    falhas_seguidas: Annotated[int, Field(ge=1, le=100)]
+    pausa: Annotated[float, Field(gt=0, le=3600, allow_inf_nan=False)]
 
 
 class SegredosDoMercadoPago(BaseModel):
@@ -94,18 +105,27 @@ def build_mercadopago(
     configuracao: ConfiguracaoDoMercadoPago,
     segredos: SegredosDoMercadoPago,
     *,
+    ligada: Callable[[], bool],
     abrir: Abrir = abrir_pela_rede,
     relogio: Callable[[], datetime] = _agora,
 ) -> PagamentoMercadoPago:
-    """``abrir`` e ``relogio`` trocam a rede e a hora nos testes."""
-    cliente = ClienteMercadoPago(segredos.token, abrir)
-    limite = configuracao.tempo_limite
-    consulta = ConsultaMercadoPago(
-        cliente, configuracao.empresa, tempo_limite=limite, relogio=relogio
+    """Uma instância por empresa e processo: o disjuntor e as chaves lembradas vivem nela.
+
+    ``ligada`` é lida a cada cobrança nova, para desligar a empresa sem reiniciar. ``abrir`` e
+    ``relogio`` trocam a rede e a hora nos testes.
+    """
+    leitura, escrita = (
+        Disjuntor(configuracao.falhas_seguidas, configuracao.pausa) for _ in range(2)
     )
+    cliente = ClienteMercadoPago(segredos.token, abrir, leitura=leitura, escrita=escrita)
+    limite = configuracao.tempo_limite
+    conta = ContaNoProvedor(
+        configuracao.empresa, configuracao.recebedor, producao=configuracao.producao
+    )
+    consulta = ConsultaMercadoPago(cliente, conta, tempo_limite=limite, relogio=relogio)
     return PagamentoMercadoPago(
         provedor=ProvedorMercadoPago(
-            cliente, consulta, configuracao.empresa, tempo_limite=limite, relogio=relogio
+            cliente, consulta, conta, ligada=ligada, tempo_limite=limite, relogio=relogio
         ),
         consulta=consulta,
         avisos=AvisosMercadoPago(segredos.segredos_do_aviso),
