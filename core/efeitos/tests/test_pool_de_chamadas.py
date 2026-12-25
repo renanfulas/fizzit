@@ -493,7 +493,7 @@ def _concluir_sem_vaga(
         tentativa_modo="enviar",
         prazo_de_reconciliacao=None,
         sem_vaga_desde=sem_vaga_desde,
-        motivo=None,
+        da_restauracao=False,
     )
     tx = MagicMock()
     tx.execute.return_value.first.return_value = linha
@@ -578,7 +578,7 @@ def _concluir_direto(
         carencia_ate=None,
         recusas=0,
         primeira_recusa_em=None,
-        motivo=None,
+        da_restauracao=False,
     )
     for nome, valor in campos.items():
         setattr(linha, nome, valor)
@@ -591,16 +591,16 @@ def _concluir_direto(
     return next(g for g in gravados if "s" in g)
 
 
-@pytest.mark.parametrize("motivo", [None, "restauracao"])
+@pytest.mark.parametrize(("da_restauracao", "motivo"), [(False, None), (True, "restauracao")])
 def test_leitura_sem_vaga_nao_escala_por_marca_velha(
-    monkeypatch: pytest.MonkeyPatch, motivo: str | None
+    monkeypatch: pytest.MonkeyPatch, da_restauracao: bool, motivo: str | None
 ) -> None:
     """O envio de uma operação desconhecida pode ter saído: nunca vira "sem vaga"."""
     gravado = _concluir_direto(
         monkeypatch,
         ModoDaTentativa.RECONCILIAR,
         Desfecho(tipo=TipoDeDesfecho.NAO_TENTADO, pool_esgotado=True),
-        motivo=motivo,
+        da_restauracao=da_restauracao,
     )
 
     assert (gravado["e"], gravado["m"], gravado["s"]) == ("desconhecida", motivo, None)
