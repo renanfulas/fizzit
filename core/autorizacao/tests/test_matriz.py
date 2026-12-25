@@ -141,6 +141,18 @@ def test_template_da_equipe_so_com_campos_permitidos_passa() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "campo,classe",
+    [("observacao", ClasseDeDado.INTERNA), ("custo", ClasseDeDado.FINANCEIRA_FISCAL)],
+    ids=["texto_livre_como_interna", "financeiro_que_nao_e_o_total"],
+)
+def test_template_da_equipe_com_campo_fora_da_lista_reprova(
+    campo: str, classe: ClasseDeDado
+) -> None:
+    with pytest.raises(TemplateDaEquipeReprovado, match=campo):
+        validar_template_da_equipe({"numero_pedido": ClasseDeDado.INTERNA, campo: classe})
+
+
 def test_template_a_partir_de_modelo_pydantic() -> None:
     from typing import Annotated
 
@@ -150,10 +162,10 @@ def test_template_a_partir_de_modelo_pydantic() -> None:
     from core.autorizacao.api import validar_modelo_da_equipe
 
     class Bom(BaseModel):
-        numero: Annotated[int, classe(ClasseDeDado.INTERNA)]
+        numero_pedido: Annotated[int, classe(ClasseDeDado.INTERNA)]
 
     class Ruim(BaseModel):
-        numero: Annotated[int, classe(ClasseDeDado.INTERNA)]
+        numero_pedido: Annotated[int, classe(ClasseDeDado.INTERNA)]
         endereco: Annotated[str, classe(ClasseDeDado.PESSOAL)]
 
     validar_modelo_da_equipe(Bom)
