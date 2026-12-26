@@ -350,6 +350,9 @@ def test_chamado_que_falha_depois_do_modelo_nao_desfaz_o_turno(
 @banco
 def test_grupo_sem_sugestao_recebe_o_chamado_da_midia(montar: Any) -> None:
     c = montar(ProvedorFalso(), fracao=1.0)
+    c.chegou()  # sorteia a conversa para o grupo sem sugestão
+    assert c.publicadas == []
+    c.servico.relogio.avancar(timedelta(minutes=2))
     c.chegou("")
     [nota] = c.publicadas
     assert nota["private"] is True and nota["content"] == chamado.SEM_TEXTO
