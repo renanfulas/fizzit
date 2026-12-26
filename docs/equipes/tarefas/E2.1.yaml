@@ -1,0 +1,34 @@
+id: E2.1
+titulo: Evals do fluxo pago
+onda: 4
+equipe: claude
+agente: engenheiro-evals
+modelo: forte
+risco: alto
+depende_de:
+- C2.5
+- C2.6
+prompt: F2 · Evals e integrador
+anexos:
+- '### F2 · Regras comuns dos executores'
+pode_editar:
+- evals/core/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-67
+- ADR-90
+- ADR-91
+aceite:
+- Zero violação dos seis critérios bloqueadores com falhas injetadas
+comandos:
+- python -m pytest evals/core -q
+- python -m pytest -m banco -rs
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- Um ensaio exigir provedor real
+requer_decisoes_de:
+- C1.2
+- C2.1
+- C2.2

@@ -25,6 +25,10 @@ function travar() {
   el("aprovar").disabled=el("recusar").disabled=ocupada || !id;
 }
 function moeda(centavos) { return brl.format(centavos/100); }
+function quando(data) {
+  return new Date(data).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",
+    weekday:"short",day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"});
+}
 function disponibilidade(disponivel) { return disponivel ? "Disponível" : "Esgotado"; }
 
 function mostrar(dados) {
@@ -53,6 +57,14 @@ function mostrar(dados) {
     if (anterior.disponivel!==item.disponivel) {
       criar(ficha,"p",disponibilidade(anterior.disponivel)+" → "+disponibilidade(item.disponivel));
     }
+  }
+  // Aprovar também cria ou encerra lembretes: mostre cada um antes.
+  for (const fato of proposta.fatos) {
+    const ficha=criar(mudancas,"article","");
+    criar(ficha,"h3","Lembrete de reposição · "+(atuais.get(fato.produto)?.nome ?? fato.produto));
+    const lembrete=proposta.agenda.find(a=>a.id===fato.produto);
+    if (fato.tipo==="voltou") criar(ficha,"p","Encerrar o lembrete");
+    else criar(ficha,"p","Criar lembrete de compra"+(lembrete ? " · "+quando(lembrete.data) : ""));
   }
   id=dados.revisar;
   el("mapear").hidden=true;

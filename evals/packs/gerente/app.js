@@ -37,7 +37,7 @@ function catalogo() {
   const itens = estado.atual.itens;
   el("cardapio").innerHTML = `<div class="entre"><h2>Cardápio atual</h2><small>Versão ${estado.atual.versao}</small></div>
     ${itens.map(i => `<div class="linha">${foto(i)}<div class="cresce"><b>${seguro(i.nome)}</b>
-    <small>${i.disponivel ? i.unidade : '<em>Esgotado</em>'}</small></div>
+    <small>${i.disponivel ? seguro(i.unidade) : '<em>Esgotado</em>'}</small></div>
     <strong>${moeda(i.centavos)}</strong></div>`).join("")}
     <p class="nota">Os preços só mudam após sua confirmação.</p>`;
 }
@@ -86,8 +86,11 @@ function detalhe(p) {
   }
   const produtos = linhas(p).map(({hoje,novo}) => {
     const campos = [];
-    if (!hoje) campos.push("Novo item · Unidade · " + moeda(novo.centavos) + " · Disponível");
+    if (!hoje) campos.push("Novo item · " + seguro(novo.unidade) + " · " + moeda(novo.centavos) +
+      " · " + (novo.disponivel ? "Disponível" : "Esgotado"));
     else {
+      if (hoje.nome !== novo.nome) campos.push(seguro(hoje.nome) + " → " + seguro(novo.nome));
+      if (hoje.unidade !== novo.unidade) campos.push(seguro(hoje.unidade) + " → " + seguro(novo.unidade));
       if (hoje.centavos !== novo.centavos) campos.push(moeda(hoje.centavos) + " → " + moeda(novo.centavos));
       if (hoje.disponivel !== novo.disponivel) campos.push(novo.disponivel ? "Esgotado → Disponível":"Disponível → Esgotado");
     }

@@ -209,10 +209,12 @@ def test_modelos_sao_imutaveis_e_revalidam() -> None:
     with pytest.raises(ValidationError):
         setattr(consulta, campo, "outra")
     with pytest.raises(ValidationError):
-        consulta.model_copy(update={"tenant_id": "empresa-bbbb"})
+        consulta.model_copy(update={"tenant_id": "conta-bbbbbbbbbbbbbbbbr"})
     with pytest.raises(ValidationError):
         consulta.model_copy(update={"destinatario": "0000000000000"})
-    alheia = ConversaNoCanal(canal=CanalRef(tenant_id="empresa-aaaa", id="canal-0002"), id="4217")
+    alheia = ConversaNoCanal(
+        canal=CanalRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id="canal-0002"), id="4217"
+    )
     with pytest.raises(ValidationError):
         consulta.model_copy(update={"conversa": alheia})
     resultado = ResultadoDaReconciliacao.indeterminado()

@@ -19,8 +19,14 @@ Regras do v1:
 - A conversa do provedor (``ConversaNoCanal``, ADR-108) é opcional no ``Envio``: quando vem, o
   transporte cria a mensagem nela e em nenhuma outra, e a reconciliação lê nela. Campo novo
   opcional, compatível com o v1.
-- Recebimento de mensagens e de avisos de status (webhook) não faz parte deste contrato; o recibo
-  só sabe avançar o status de forma monotônica quando o core aplica um aviso já conferido.
+- A conferência antes do envio (``Envio.ultima_vista``, ADR-110) é opcional e só vale no canal que a
+  declara (``CapacidadesDoCanal.confere_antes_de_enviar``); nos outros o envio é recusado, nunca
+  feito sem conferir. Campos novos opcionais, compatíveis com o v1.
+- Recebimento de mensagens e de avisos de status (webhook) não faz parte deste contrato; a leitura
+  de conversas é a porta ``LeitorDeConversas`` (``contracts/leitura.py``). O recibo
+  só sabe avançar o status de forma monotônica quando o core aplica um aviso já conferido. A
+  recusa que chega depois do recibo se lê pela porta ``LeitorDeStatusDeEntrega``
+  (``contracts/status_de_entrega.py``, ADR-116).
 """
 
 from __future__ import annotations
@@ -35,7 +41,7 @@ from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import IdExterno, IdOpaco, LojaRef, MarcaRef, _Referencia
 from contracts.midia import MidiaRef, TipoDeMidia
-from contracts.modelo import ModeloImutavel
+from contracts.modelo import ModeloImutavel, SemEntradaNoErro
 
 # Quantidade declarada por um canal: 0 é "sem suporte"; ``None`` no campo é "não verificado".
 Limite = Annotated[int, Field(strict=True, ge=0)]
@@ -131,6 +137,11 @@ CODIGO_CONVERSA_INEXISTENTE = "conversa-inexistente"
 CODIGO_CONVERSA_DE_OUTRO_CONTATO = "conversa-de-outro-contato"
 """``RecusadoPeloProvedor.codigo`` da conversa de outro contato ou de outra inbox (ADR-108)."""
 
+CODIGO_CONVERSA_MUDOU = "conversa_mudou"
+"""``RecusadoPeloProvedor.codigo``, sempre definitivo: a conversa mudou depois de
+``Envio.ultima_vista`` e nada foi enviado (``ChannelTransport.enviar``, item 8; ADR-110). Só
+minúsculas e ``_``, a forma que a outbox guarda sem trocar."""
+
 
 class ResultadoDesconhecido(ErroDeCanal):
     """Tempo esgotado ou resposta perdida: a mensagem pode ter saído ou não.
@@ -142,7 +153,8 @@ class ResultadoDesconhecido(ErroDeCanal):
     O transporte não promete deduplicar no provedor depois deste erro: repetir com a mesma chave
     pode gerar mensagem duplicada. Por isso quem chama não repete: segura a fila do destinatário
     e reconcilia por leitura (``ReconciliadorDeEnvio``); só volta a enviar com a mesma chave se a
-    leitura responder ``nao_efetivado`` (ADR-50, ADR-68, ADR-79).
+    leitura responder ``nao_efetivado`` (ADR-50, ADR-68, ADR-79). A única exceção é a decisão
+    registrada de uma pessoa: item c de ``ChannelTransport.enviar`` (ADR-131).
     """
 
 
@@ -158,36 +170,69 @@ class CanalRef(_Referencia):
     contém nome de provedor nem número.
     """
 
+    # A instância aninhada (na identidade, na conversa, na consulta) é validada de novo (ADR-117).
+    model_config = ConfigDict(revalidate_instances="always")
+
     tipo: Annotated[Literal["canal"], classe(ClasseDeDado.PUBLICA)] = "canal"
 
 
-class IdentidadeNoCanal(BaseModel):
+class IdentidadeNoCanal(SemEntradaNoErro, ModeloImutavel):
     """Identidade de um contato dentro de um canal da conta (ADR-07). Versão: v1.
 
     ``id_no_canal`` é o identificador que o provedor usa (no WhatsApp pode ser o número), por isso
     é dado pessoal. A mesma pessoa em dois canais tem duas identidades; unir exige verificação
     fora deste contrato.
+
+    Imutável e sem extras (``ModeloImutavel``). O modelo que a recebe pronta (``Envio``) a valida de
+    novo: identidade adulterada por ``object.__setattr__`` ou pelo ``model_construct`` cru do
+    Pydantic levanta ``ValidationError`` ali, sem repetir o valor (ADR-117).
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+    model_config = ConfigDict(
+        frozen=True, extra="forbid", hide_input_in_errors=True, revalidate_instances="always"
+    )
 
     canal: Annotated[CanalRef, classe(ClasseDeDado.INTERNA)]
     id_no_canal: Annotated[IdExterno, classe(ClasseDeDado.PESSOAL)]
 
 
-# Barreira barata, igual à do core na C0.6: o id da conversa fica em claro, então não pode ter a
-# forma de um telefone (``+`` opcional e 10 a 15 dígitos). Ids numéricos curtos ou longos passam.
-_FORMA_DE_TELEFONE = re.compile(r"\+?[0-9]{10,15}")
+# O id da conversa fica em claro (classe ``interna``), então não pode carregar telefone, e-mail nem
+# WAMID (ADR-117). Telefone é procurado sem os separadores com que costuma ser escrito.
+_SEPARADORES_DE_TELEFONE = re.compile(r"[-+.()\s]")
+_DIGITOS_DE_TELEFONE = re.compile(r"[0-9]{10}")
+# UUID canônico ou os mesmos 32 hexadecimais sem hífen, com ao menos uma letra. Sem esta exceção,
+# cerca de 8% dos UUIDs sorteados formariam 10 dígitos seguidos e seriam recusados.
+_UUID = re.compile(
+    r"(?=.*[a-f])(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{32})", re.IGNORECASE
+)
 
 
-def _sem_forma_de_telefone(valor: str) -> str:
-    if _FORMA_DE_TELEFONE.fullmatch(valor):
-        raise ValueError("fora do formato")
+def _sem_dado_pessoal(valor: str) -> str:
+    # A mensagem diz qual regra recusou e nunca repete o valor.
+    if _UUID.fullmatch(valor):
+        return valor
+    if "@" in valor:
+        raise ValueError("fora do formato: tem arroba")
+    if valor.lower().startswith("wamid."):
+        raise ValueError("fora do formato: prefixo de id de mensagem (WAMID)")
+    if _DIGITOS_DE_TELEFONE.search(_SEPARADORES_DE_TELEFONE.sub("", valor)):
+        raise ValueError("fora do formato: 10 ou mais dígitos seguidos")
     return valor
 
 
-IdDaConversa = Annotated[IdExterno, AfterValidator(_sem_forma_de_telefone)]
-"""Id da conversa no provedor: ``IdExterno`` sem a forma de telefone. Versão: v1.
+IdDaConversa = Annotated[IdExterno, AfterValidator(_sem_dado_pessoal)]
+"""Id da conversa no provedor: ``IdExterno`` sem forma de dado pessoal (ADR-117). Versão: v1.
+
+Recusa:
+
+- ``@`` em qualquer posição (e-mail, id de contato do WhatsApp);
+- o prefixo ``wamid.``, em maiúsculas ou minúsculas (o WAMID embute o telefone, ADR-98);
+- 10 ou mais dígitos seguidos depois de tirar ``+ - . ( )`` e espaços, em qualquer parte do id.
+
+Aceita sempre o UUID inteiro, canônico (8-4-4-4-12) ou com 32 hexadecimais, desde que tenha ao menos
+uma letra. Id numérico de até 9 dígitos passa. Outro id com 10 dígitos seguidos é recusado mesmo que
+não seja telefone, inclusive o UUID com prefixo e, de vez em quando, o hexadecimal que não é UUID. O
+conector só tem o id do provedor: canal com id assim não se liga sem antes mudar esta regra.
 
 Definido aqui desde a ADR-108 e reexportado por ``contracts.interpretacao``, onde nasceu
 (``MensagemRecebida.conversa``); as duas importações dão o mesmo tipo.
@@ -205,15 +250,18 @@ class ConversaNoCanal(ModeloImutavel):
       da consulta (``Envio`` e ``ConsultaDeReconciliacao`` recusam conversa de outro canal).
     - ``id``: id opaco da conversa no provedor (no Chatwoot, o id da conversa na conta da
       instalação). **Nunca** telefone, ``wa_id``, e-mail, ``contact_inbox.source_id`` (no WhatsApp
-      é o ``wa_id``) nem id de mensagem (WAMID, ADR-98). Forma de telefone é recusada, mas a
-      garantia é de quem monta, não da barreira.
+      é o ``wa_id``) nem id de mensagem (WAMID, ADR-98). ``IdDaConversa`` recusa essas formas,
+      mas a garantia é de quem monta, não da barreira.
 
     Classe ``interna`` (ADR-37): não identifica pessoa sozinha. Pode ir a log e trace só como
     atributo estruturado, nunca em texto livre; prefira o id da operação ou da conversa do core.
-    Imutável, sem extras, comparável por valor; o ``ValidationError`` não repete o valor.
+    Imutável, sem extras, comparável por valor; o ``ValidationError`` não repete o valor. Quem a
+    recebe pronta (``Envio``, consultas de reconciliação e de status) a valida de novo (ADR-117).
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+    model_config = ConfigDict(
+        frozen=True, extra="forbid", hide_input_in_errors=True, revalidate_instances="always"
+    )
 
     canal: Annotated[CanalRef, classe(ClasseDeDado.INTERNA)]
     id: Annotated[IdDaConversa, classe(ClasseDeDado.INTERNA)]
@@ -304,7 +352,7 @@ class Recibo(BaseModel):
 # ---------------------------------------------------------------------------------------------
 
 
-class _Conteudo(BaseModel):
+class _Conteudo(SemEntradaNoErro):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
 
@@ -315,7 +363,7 @@ class Texto(_Conteudo):
     corpo: Annotated[TextoDaMensagem, classe(ClasseDeDado.PESSOAL)]
 
 
-class Opcao(BaseModel):
+class Opcao(SemEntradaNoErro):
     """Uma opção de escolha. ``id`` volta ao core quando o contato escolhe. Versão: v1.
 
     O ``id`` é opaco para o conector (por exemplo ``confirmar:<rascunho>:<revisão>``) e deve
@@ -444,9 +492,12 @@ class CapacidadesDoCanal(BaseModel):
     - ``max_opcoes_lista``: opções desenhadas como lista.
     - ``tipos_de_midia``: tipos que o canal anexa.
     - ``templates``: envia template aprovado no provedor.
-    - ``status_informados``: status que o canal informa depois de ``enviada``.
+    - ``status_informados``: status que o canal informa depois de ``enviada``, por aviso ou pela
+      porta ``LeitorDeStatusDeEntrega``.
     - ``identidade``: tipo de identificador do contato.
     - ``politica``: janela, fora da janela e envio proativo.
+    - ``confere_antes_de_enviar``: cumpre ``Envio.ultima_vista`` (``ChannelTransport.enviar``,
+      item 8). Sem ela, envio com ``ultima_vista`` é recusado.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
@@ -460,6 +511,7 @@ class CapacidadesDoCanal(BaseModel):
     status_informados: Annotated[frozenset[DeliveryStatus] | None, classe(ClasseDeDado.INTERNA)] = (
         None
     )
+    confere_antes_de_enviar: Annotated[bool | None, classe(ClasseDeDado.INTERNA)] = None
 
     @property
     def max_opcoes(self) -> int:
@@ -483,12 +535,16 @@ class CapacidadesDoCanal(BaseModel):
             raise ConteudoNaoSuportado("canal sem template declarado")
 
     def conferir_envio(self, envio: Envio, agora: datetime) -> None:
-        """Confere conteúdo e política de envio, nesta ordem, sem efeito.
+        """Confere conteúdo, suporte a ``ultima_vista`` e política, nesta ordem, sem efeito.
 
-        Levanta ``ConteudoNaoSuportado`` ou ``ForaDaJanela`` (``so_template`` admite só
-        ``Template``; ``nao_envia`` não admite nada) e ``ValueError`` se ``agora`` não tem fuso.
+        Levanta ``ConteudoNaoSuportado`` (inclusive para ``ultima_vista`` em canal que não declara
+        ``confere_antes_de_enviar``) ou ``ForaDaJanela`` (``so_template`` admite só ``Template``;
+        ``nao_envia`` não admite nada) e ``ValueError`` se ``agora`` não tem fuso. Não olha a
+        conversa: a conferência do item 8 é do transporte.
         """
         self.conferir_conteudo(envio.conteudo)
+        if envio.ultima_vista is not None and not self.confere_antes_de_enviar:
+            raise ConteudoNaoSuportado("canal sem conferência antes do envio declarada")
         modo = self.politica.modo(envio.ultima_entrada_em, agora)
         if modo is ModoDeEnvio.LIVRE:
             return
@@ -522,7 +578,7 @@ class DescricaoDoCanal(BaseModel):
 # ---------------------------------------------------------------------------------------------
 
 
-class Envio(ModeloImutavel):
+class Envio(SemEntradaNoErro, ModeloImutavel):
     """Pedido de envio de uma mensagem a um contato num canal. Versão: v1.
 
     - ``chave_idempotencia``: vem da outbox e fica associada a este envio para sempre; nunca é
@@ -537,21 +593,31 @@ class Envio(ModeloImutavel):
       ``None`` deixa o transporte como era, mas então a reconciliação de um provedor que só lê
       mensagens por conversa (o Chatwoot) responde ``indeterminado``. Conversa de outro canal
       que o do destinatário levanta ``ValidationError``.
+    - ``ultima_vista``: id (``MensagemLida.id``, ``contracts/leitura.py``) da última mensagem da
+      conversa que quem decidiu a resposta viu (ADR-110). Com ela, o transporte só envia se a
+      conversa não mudou depois (``ChannelTransport.enviar``, item 8). É a última **vista**, de
+      qualquer autor, não a última respondida. ``None``: envia sem conferir. Só vale com
+      ``conversa`` (senão ``ValidationError``) e em canal que declara
+      ``confere_antes_de_enviar``. Dado pessoal (ADR-98); não aparece no ``repr``.
 
     O que quem chama garante ao montar o ``Envio`` (a outbox, ligada pelo ``bootstrap/``):
 
-    - O ``Envio`` inteiro (destinatário com o canal, conteúdo, ``ultima_entrada_em`` e
-      ``conversa``) é fixado no registro da operação; cada tentativa o reconstrói só a partir da
-      carga registrada e da chave, nunca de estado atual (assim a repetição é o mesmo envio, na
-      mesma conversa).
+    - O ``Envio`` inteiro (destinatário com o canal, conteúdo, ``ultima_entrada_em``,
+      ``conversa`` e ``ultima_vista``) é fixado no registro da operação; cada tentativa o
+      reconstrói só a partir da carga registrada e da chave, nunca de estado atual (assim a
+      repetição é o mesmo envio, na mesma conversa).
     - A ``ConsultaDeReconciliacao`` de um envio usa o mesmo canal, o mesmo destinatário e a mesma
       ``conversa`` do envio original (``None`` se o envio não tinha), com a mesma chave.
     - Template enviado porque a janela fechou depois do registro é operação nova, com chave nova;
-      nunca a mesma chave com outro conteúdo.
+      nunca a mesma chave com outro conteúdo. Ele leva a mesma ``ultima_vista`` do texto que
+      substitui: sem ela, sairia por cima de um humano que já respondeu.
+    - Em canal que confere, envio sem ``ultima_vista`` é só o de efeito não conversacional
+      (aviso transacional, ADR-58).
 
     Imutável e sem extras (``ModeloImutavel``): ``model_copy(update=...)`` e ``model_construct``
     validam como o construtor, inclusive a conversa do mesmo canal. O ``ValidationError`` não
-    repete o valor recebido (``hide_input_in_errors``), porque o envio tem dado pessoal.
+    repete o valor recebido, nem em ``errors()`` (``SemEntradaNoErro``), porque o envio tem
+    dado pessoal.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
@@ -561,11 +627,16 @@ class Envio(ModeloImutavel):
     chave_idempotencia: Annotated[IdOpaco, classe(ClasseDeDado.INTERNA)]
     ultima_entrada_em: Annotated[AwareDatetime | None, classe(ClasseDeDado.INTERNA)] = None
     conversa: Annotated[ConversaNoCanal | None, classe(ClasseDeDado.INTERNA)] = None
+    ultima_vista: Annotated[IdExterno | None, Field(repr=False), classe(ClasseDeDado.PESSOAL)] = (
+        None
+    )
 
     @model_validator(mode="after")
     def _conversa_do_canal(self) -> Self:
         if self.conversa is not None and self.conversa.canal != self.destinatario.canal:
             raise ValueError("conversa de outro canal")
+        if self.ultima_vista is not None and self.conversa is None:
+            raise ValueError("ultima_vista exige a conversa")
         return self
 
 
@@ -590,8 +661,12 @@ class ChannelTransport(Protocol):
         a. A chave fica associada a um único envio para sempre; nunca é reusada para outro.
         b. A mesma chave só volta ao ``enviar`` com o mesmo envio, e só depois de
            ``RecusadoPeloProvedor`` não definitivo ou de uma leitura do ``ReconciliadorDeEnvio``
-           que responda ``nao_efetivado`` (nada saiu).
-        c. Depois de ``ResultadoDesconhecido``, quem chama reconcilia por leitura e não repete.
+           que responda ``nao_efetivado`` (nada saiu). Única exceção: a do item c.
+        c. Depois de ``ResultadoDesconhecido``, quem chama reconcilia por leitura e, sozinho,
+           não repete sem ``nao_efetivado``. Única exceção (ADR-131): a leitura não resolveu
+           até o prazo, ou um restore pôs o envio em dúvida, e uma pessoa decidiu reenviar, com
+           a decisão registrada e aceitando que a mensagem pode se repetir. Vai o mesmo envio,
+           com a mesma chave.
         d. A durabilidade da associação entre chave e envio, entre reinícios, é de quem chama.
         e. Tradução dos erros para a outbox: ``RecusadoPeloProvedor`` vira recusa com o mesmo
            ``definitivo``; ``CanalDivergente``, ``ConteudoNaoSuportado``, ``ForaDaJanela`` e
@@ -600,6 +675,9 @@ class ChannelTransport(Protocol):
            desconhecido.
         f. O prazo da tentativa em voo (``em_voo``) é maior que o tempo-limite total do item 6
            mais a margem de relógio.
+        g. ``RecusadoPeloProvedor`` com ``CODIGO_CONVERSA_MUDOU`` encerra a operação sem envio.
+           Quem chama relê a conversa e decide de novo; se houver outra resposta, é operação
+           nova, com chave nova, nunca a mesma chave com outra ``ultima_vista``.
 
         O que o transporte garante, na ordem em que confere:
         1. Destinatário de outro canal ou conta: ``CanalDivergente``.
@@ -618,8 +696,9 @@ class ChannelTransport(Protocol):
            Depois de ``RecusadoPeloProvedor``, uma nova chamada com a mesma chave e o mesmo envio
            é tentada normalmente, sem recusa e sem devolver nada sem tentar. Depois de
            ``ResultadoDesconhecido``, a nova chamada só acontece quando quem chama provou
-           ``nao_efetivado`` por leitura (item c), e o transporte a trata do mesmo jeito,
-           sem recusa. Casos de contrato: a recusa em ``CASO_DEPOIS_DA_RECUSA``
+           ``nao_efetivado`` por leitura ou quando uma pessoa decidiu reenviar (item c). O
+           transporte não sabe qual dos dois foi e a trata do mesmo jeito, sem recusa.
+           Casos de contrato: a recusa em ``CASO_DEPOIS_DA_RECUSA``
            (``contracts/fakes/canal.py``); a repetição depois do desconhecido, que lê antes de
            repetir, em ``CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO``
            (``contracts/fakes/reconciliacao.py``), para quem oferece as duas portas. Nenhum
@@ -658,6 +737,27 @@ class ChannelTransport(Protocol):
            Chatwoot, porque o id de uma conversa pode voltar a valer para outro contato.
            A conversa entra na impressão do envio: a mesma chave com outra conversa, ou sem
            conversa, é ``ChaveDeIdempotenciaReutilizada``.
+        8. Com ``envio.ultima_vista`` (ADR-110), seja texto ou template, depois dos itens 1 a 3
+           e 7, antes do POST e sem nada sair, o transporte olha as mensagens posteriores a ela
+           na conversa. "Posterior" é pela ordem em que o provedor registrou as mensagens, a de
+           ``LeitorDeConversas.ler_mensagens``, nunca pela hora em que foram escritas:
+           a. Alguma é de cliente ou de humano, ou a conversa não tem mais a mensagem
+              ``ultima_vista``: ``RecusadoPeloProvedor`` com ``CODIGO_CONVERSA_MUDOU`` e
+              ``definitivo=True``. Olhar só a mais nova não basta: uma saudação automática
+              depois da mensagem do cliente a esconderia.
+           b. Só há mensagem automática ou do próprio bot (``AutorDaMensagem``), ou nenhuma: envia.
+           c. Falha ao conferir (tempo esgotado, erro do provedor, página truncada):
+              ``RecusadoPeloProvedor`` com ``definitivo=False``, nunca "não mudou".
+              ``FalhaDeLeitura`` não sai de ``enviar``: quem chama a tomaria por resultado
+              desconhecido, e aqui nada foi enviado.
+           Sem cache, nem por chave: cada tentativa confere de novo, o mais perto possível do
+           POST, porque um humano pode ter respondido depois de uma recusa transitória. A chave
+           já concluída devolve o recibo sem conferir (item 2). ``ultima_vista`` entra na
+           impressão do envio, como a conversa. Canal que não declara
+           ``confere_antes_de_enviar`` recusa com ``ConteudoNaoSuportado`` (item 3).
+           Limites aceitos: mensagem que chega entre a conferência e o POST não é vista
+           (ADR-110), nem a que fica visível atrás da ``ultima_vista`` (chegou atrasada ao
+           provedor); a varredura recupera as duas.
 
         Memória do transporte: a chave só é memorizada depois do sucesso, com o recibo. Memorizar
         ou reservar a chave antes do POST é proibido, porque recusaria a nova tentativa legítima

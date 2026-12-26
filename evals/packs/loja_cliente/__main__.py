@@ -48,7 +48,10 @@ def main() -> None:
             gerar = pilha.enter_context(motor(args.runtime, args.llm, camadas_gpu=args.camadas_gpu))
         urls = pilha.enter_context(
             servir(
-                gerar=gerar, transcrever=voz, exemplos_gerente=gerente, exemplos_cliente=cliente,
+                gerar=gerar,
+                transcrever=voz,
+                exemplos_gerente=gerente,
+                exemplos_cliente=cliente,
                 apps=apps,
             )
         )

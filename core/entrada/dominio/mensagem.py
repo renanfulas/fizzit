@@ -39,7 +39,8 @@ class RefConversa:
 
 @dataclass(frozen=True, repr=False)
 class Envelope:
-    """Entrada admitida na conta, pendente de turno. `texto` já sai redigido.
+    """Entrada admitida na conta, pendente de turno. `texto` já sai redigido. `contato` é o id do
+    contato no provedor, usado para responder; `None` se o conector não o informa.
 
     `repr` só com o id do envelope (ADR-98: o id do envelope é o que pode ir a log e trace).
     """
@@ -53,6 +54,7 @@ class Envelope:
     recebido_em: datetime
     atrasado: bool
     traceparent: str | None = None
+    contato: str | None = None
 
     def __repr__(self) -> str:
         return f"Envelope(id={self.id})"

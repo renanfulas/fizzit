@@ -46,7 +46,7 @@ dependente só espera esse PR; o resto segue.
   mudança entra sem branch e PR, nem mesmo de docs.
 - PRs pequenos, um cenário por PR. O CI roda `scripts/check_ownership.py`, que falha se o PR
   tocar pasta da outra equipe.
-- Antes de abrir o PR: testes da pasta, `ruff`, `mypy`, lint de importação, `scripts/check_docs.py`
+- Antes de abrir o PR: testes da pasta, `ruff` (check e format), `mypy`, lint de importação, `scripts/check_docs.py`
   com os docs atualizados (seção "Documentação viva" do `AGENTS.md`) e o bloco de passagem na descrição.
 
 ## 4. Revisão cruzada
@@ -70,17 +70,33 @@ uma linha, exatamente neste formato (sha de 7 a 40 caracteres hexadecimais minú
 revisao-seguranca: aprovado @ <sha>
 ```
 
-O workflow `revisao-seguranca` (só leitura, sem segredos) reprova o PR se, depois do último sha
-aprovado, entrou commit do PR que mude arquivo de `core/`, `contracts/`, `controle/` ou
-`migrations/`. Não contam merge de main, commit que já está em main e mudança fora dessas pastas
-(como `docs/MAPA.md`). Só vale comentário de quem tem associação OWNER, MEMBER ou COLLABORATOR com o
-repositório, e vale o último. Se o histórico for reescrito (force push) e o sha aprovado sumir, o
-check reprova.
+Achado bloqueador encontrado depois da aprovação, inclusive no mesmo sha, se registra com outra
+linha no mesmo formato, além da explicação em prosa:
 
-Depois de nova revisão: comente o novo `revisao-seguranca: aprovado @ <sha do head revisado>` e
-rode o job de novo ("Re-run jobs"), porque comentário não dispara o workflow. Limites: o check ignora
-resolução de conflito feita dentro de commit de merge e não protege contra autor que altere o próprio
-script; a revisão humana do diff de `scripts/` e `.github/` cobre isso. Lógica em
+```text
+revisao-seguranca: bloqueado @ <sha>
+```
+
+O workflow `revisao-seguranca` (sem segredos) lê a última linha de estado, `aprovado` ou
+`bloqueado`, na ordem dos comentários. A aprovação é estrita: só o formato exato, em minúsculas
+(o que não casa deixa o check vermelho, que é o lado seguro). O bloqueio é tolerante: qualquer
+linha com `revisao-seguranca: bloqueado`, com recuo, crases, marcador de lista, maiúsculas ou sem
+sha, vale como bloqueio. Fim de linha CRLF (comentário escrito pela web ou `gh --body-file` no
+Windows) é normalizado. Prosa que não cita `revisao-seguranca` não muda o estado. Com `bloqueado` por último, o
+check reprova até uma aprovação posterior. Com `aprovado`, reprova se depois desse sha entrou commit
+do PR que mude arquivo de `core/`, `contracts/`, `controle/` ou `migrations/`. Não contam merge de
+main, commit que já está em main e mudança fora dessas pastas (como `docs/MAPA.md`). Só vale
+comentário de quem tem associação OWNER, MEMBER ou COLLABORATOR com o repositório. Se o histórico
+for reescrito (force push) e o sha aprovado sumir, o check reprova.
+
+Comentário que cita `revisao-seguranca` (criado, editado, inclusive para tirar a linha, ou apagado)
+reexecuta sozinho o check do head do PR (job `reexecuta-ao-comentar`, que roda com o código da
+main). Se o check ainda estiver em andamento, o job espera ele terminar e então reexecuta; se não
+conseguir reexecutar, o job fica vermelho e é preciso rodar "Re-run jobs". Um check verde não supera um bloqueio
+posterior: confira a última linha de estado antes de integrar. Depois da correção e de nova revisão,
+comente `revisao-seguranca: aprovado @ <sha do head revisado>`. Limites: o check ignora resolução de
+conflito feita dentro de commit de merge e não protege contra autor que altere o próprio script; a
+revisão humana do diff de `scripts/` e `.github/` cobre isso. Lógica em
 `scripts/revisao_seguranca.py`, testada em `tests/test_revisao_seguranca.py`.
 
 ## 5. Integração

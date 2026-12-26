@@ -8,9 +8,9 @@ from .publico import Revisao
 from .resultado import Apuracao, Cobertura, Estorno, Experimento, Janela, Mensagem, Venda, apurar
 
 
-def fatos(revisao: Revisao) -> tuple[
-    Experimento, Cobertura, tuple[Venda, ...], tuple[Estorno, ...], tuple[Mensagem, ...]
-]:
+def fatos(
+    revisao: Revisao,
+) -> tuple[Experimento, Cobertura, tuple[Venda, ...], tuple[Estorno, ...], tuple[Mensagem, ...]]:
     inicio = datetime.combine(revisao.dia, time(9), ZoneInfo("America/Sao_Paulo"))
     fim = inicio + timedelta(days=7)
     fechamento = fim + timedelta(days=2)
@@ -35,8 +35,13 @@ def fatos(revisao: Revisao) -> tuple[
     )
     mensagens = tuple(
         Mensagem(
-            campanha.loja, f"m-{n}", inicio, campanha.experimento, contato,
-            "entregue" if n < 14 else "falhou", campanha.custo_mensagem,
+            campanha.loja,
+            f"m-{n}",
+            inicio,
+            campanha.experimento,
+            contato,
+            "entregue" if n < 14 else "falhou",
+            campanha.custo_mensagem,
         )
         for n, contato in enumerate(revisao.oferta[:17])
     )
@@ -47,7 +52,10 @@ def exemplo_resultado(revisao: Revisao) -> tuple[Experimento, Apuracao, Apuracao
     experimento, cobertura, vendas, estornos, mensagens = fatos(revisao)
     completa = apurar(experimento, cobertura, vendas, estornos, mensagens)
     incompleta = apurar(
-        experimento, replace(cobertura, estornos_ate=experimento.janela.fim),
-        vendas, (), mensagens,
+        experimento,
+        replace(cobertura, estornos_ate=experimento.janela.fim),
+        vendas,
+        (),
+        mensagens,
     )
     return experimento, completa, incompleta

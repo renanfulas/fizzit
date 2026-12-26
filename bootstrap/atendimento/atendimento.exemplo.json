@@ -1,0 +1,20 @@
+{
+  "celula": "celula-0001",
+  "contas": [
+    {
+      "conta": "conta-aaaaaaaaaaaaaaaag",
+      "canal": "canal-0001",
+      "instalacao": "instalacao-aaaa",
+      "marca": "marca-0001",
+      "chatwoot": {
+        "base_url": "http://127.0.0.1:3000",
+        "account_id": "1",
+        "inbox_id": "1",
+        "marcador_verificado": false
+      },
+      "token_ref": "env:FIZZIT_CHATWOOT_TOKEN_AAAA",
+      "chave_marcador_ref": "env:FIZZIT_CHATWOOT_MARCADOR_AAAA",
+      "segredos_do_aviso_ref": ["env:FIZZIT_CHATWOOT_AVISO_AAAA"]
+    }
+  ]
+}

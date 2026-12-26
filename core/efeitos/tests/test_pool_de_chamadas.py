@@ -16,13 +16,16 @@ from __future__ import annotations
 
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FuturoTimeout
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import Engine, text
 
+from contracts.fakes.conta import id_de_conta_ficticio
 from core.efeitos.api import (
     Desfecho,
     EfeitoRecusado,
@@ -66,7 +69,7 @@ def _contas_para_encher_o_pool() -> list[str]:
     numero = 0
     while restante > 0:
         usadas = min(VAGAS_POR_CONTA, restante)
-        contas.extend([f"empresa-{numero:04d}"] * usadas)
+        contas.extend([id_de_conta_ficticio(numero)] * usadas)
         restante -= usadas
         numero += 1
     return contas
@@ -111,7 +114,9 @@ def test_varias_contas_penduradas_esgotam_so_o_teto_global() -> None:
         assert despachante.envios_abandonados == VAGAS_NO_PROVEDOR
         chegaram = provedor.envios
         # Pool inteiro ocupado: até uma conta nova fica sem vaga, e nada é chamado.
-        nova = despachante.executar(tentativa(ModoDaTentativa.ENVIAR, conta="empresa-9999"))
+        nova = despachante.executar(
+            tentativa(ModoDaTentativa.ENVIAR, conta=id_de_conta_ficticio(9999))
+        )
         assert nova.tipo is TipoDeDesfecho.NAO_TENTADO
         assert nova.pool_esgotado is True
         assert provedor.envios == chegaram
@@ -165,14 +170,16 @@ def test_o_alerta_do_pool_existe_no_catalogo_de_efeitos() -> None:
 
 def test_vagas_respeitam_o_teto_da_conta_e_o_global_e_nao_acumulam_contas() -> None:
     vagas = _Vagas(total=3, por_conta=2)
-    assert vagas.tomar("empresa-aaaa") and vagas.tomar("empresa-aaaa")
-    assert not vagas.tomar("empresa-aaaa")  # teto da conta
-    assert vagas.tomar("empresa-bbbb")
-    assert not vagas.tomar("empresa-cccc")  # teto global, mesmo para conta que não usou nada
-    for conta in ("empresa-aaaa", "empresa-aaaa", "empresa-bbbb"):
+    assert vagas.tomar("conta-aaaaaaaaaaaaaaaag") and vagas.tomar("conta-aaaaaaaaaaaaaaaag")
+    assert not vagas.tomar("conta-aaaaaaaaaaaaaaaag")  # teto da conta
+    assert vagas.tomar("conta-bbbbbbbbbbbbbbbbr")
+    assert not vagas.tomar(
+        "conta-cccccccccccccccc0"
+    )  # teto global, mesmo para conta que não usou nada
+    for conta in ("conta-aaaaaaaaaaaaaaaag", "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"):
         vagas.devolver(conta)
-    assert vagas.tomar("empresa-cccc")
-    vagas.devolver("empresa-cccc")
+    assert vagas.tomar("conta-cccccccccccccccc0")
+    vagas.devolver("conta-cccccccccccccccc0")
     assert vagas._em_uso == 0
     assert vagas._da_conta == {}  # o dicionário não cresce com as contas que passaram
 
@@ -463,3 +470,190 @@ def test_chamada_que_nao_terminou_no_limite_continua_abandonada() -> None:
     finally:
         provedor.soltar()
     assert esperar(lambda: despachante.envios_abandonados == 0)
+
+
+def _concluir_sem_vaga(
+    monkeypatch: pytest.MonkeyPatch, sem_vaga_desde: datetime | None, *, depois: timedelta
+) -> tuple[dict[str, Any], list[str]]:
+    """`concluir` de um envio sem vaga, sem banco: o que grava na operação e o que alerta."""
+    despachante = despachante_sem_banco(ProvedorPendurado())
+    agora = datetime(2027, 1, 5, 12, tzinfo=UTC) + depois
+    alertas: list[str] = []
+    monkeypatch.setattr(despachante, "_agora", lambda: agora)
+    monkeypatch.setattr(
+        despachante, "_gravar_alertas", lambda tx, a, q: alertas.extend(x.motivo.value for x in a)
+    )
+    monkeypatch.setattr("core.efeitos.infra.despacho.conta_da_transacao", lambda tx: A)
+    item = tentativa(ModoDaTentativa.ENVIAR)
+    linha = SimpleNamespace(
+        id=item.operacao_id,
+        acao=item.acao,
+        classe="transacional",
+        origem="pedido:1",
+        tentativa_modo="enviar",
+        prazo_de_reconciliacao=None,
+        sem_vaga_desde=sem_vaga_desde,
+        da_restauracao=False,
+    )
+    tx = MagicMock()
+    tx.execute.return_value.first.return_value = linha
+    despachante.concluir(tx, item, Desfecho(tipo=TipoDeDesfecho.NAO_TENTADO, pool_esgotado=True))
+    return tx.execute.call_args_list[-1].args[1], alertas
+
+
+def test_envio_sem_vaga_marca_a_primeira_vez_e_escala_no_prazo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    inicio = datetime(2027, 1, 5, 12, tzinfo=UTC)
+
+    gravado, alertas = _concluir_sem_vaga(monkeypatch, None, depois=timedelta())
+    assert (gravado["e"], gravado["s"]) == ("pendente", inicio)
+    assert alertas == ["pool_esgotado"]
+
+    gravado, alertas = _concluir_sem_vaga(monkeypatch, inicio, depois=timedelta(minutes=29))
+    assert (gravado["e"], gravado["s"]) == ("pendente", inicio), "a primeira vez não se move"
+
+    gravado, alertas = _concluir_sem_vaga(monkeypatch, inicio, depois=timedelta(days=1))
+    assert (gravado["e"], gravado["m"]) == ("escalada", "sem_vaga_esgotada")
+    assert alertas == ["sem_vaga_esgotada", "pool_esgotado"]
+
+
+@pytest.mark.banco
+def test_envio_sem_vaga_escala_no_prazo_com_alerta_e_a_fila_segue(
+    banco: Any, chaves: dict[str, Any]
+) -> None:
+    from core.efeitos.tests.apoio import PRAZO, Relogio, ciclo, motivos, registrar, situacao
+
+    provedor = ProvedorPendurado()
+    relogio = Relogio()
+    alertas: list[Any] = []
+    despachante = despachante_com_banco(provedor, relogio, chaves, alertas)
+    destinatario = uuid4()
+    try:
+        abandonar_envios(despachante, provedor, [A] * VAGAS_POR_CONTA)
+        primeira = registrar(banco, chaves[A], A, destinatario=destinatario)
+        segunda = registrar(banco, chaves[A], A, destinatario=destinatario)
+        ciclo(despachante, banco, A)
+        relogio.avancar(PRAZO - timedelta(seconds=1))
+        ciclo(despachante, banco, A)
+        assert situacao(banco, A, primeira.operacao_id).estado == EstadoDaOperacao.PENDENTE
+        assert situacao(banco, A, segunda.operacao_id).estado == EstadoDaOperacao.PENDENTE
+
+        relogio.avancar(timedelta(minutes=1))
+        ciclo(despachante, banco, A)
+        ciclo(despachante, banco, A)
+
+        assert situacao(banco, A, primeira.operacao_id).estado == EstadoDaOperacao.ESCALADA
+        assert motivos(alertas, primeira.operacao_id) == ["sem_vaga_esgotada"]
+        # A cabeça saiu da fila; a seguinte conta o prazo dela.
+        assert situacao(banco, A, segunda.operacao_id).estado == EstadoDaOperacao.PENDENTE
+        assert motivos(alertas, segunda.operacao_id) == []
+        assert primeira.operacao_id not in provedor.operacoes
+    finally:
+        provedor.soltar()
+    assert esperar(lambda: despachante.envios_abandonados == 0)
+
+
+def _concluir_direto(
+    monkeypatch: pytest.MonkeyPatch,
+    modo: ModoDaTentativa,
+    desfecho: Desfecho,
+    **campos: Any,
+) -> dict[str, Any]:
+    """`concluir` sem banco sobre uma linha com marca velha de sem vaga: o que grava nela."""
+    despachante = despachante_sem_banco(ProvedorPendurado())
+    agora = datetime(2027, 1, 5, 12, tzinfo=UTC)
+    monkeypatch.setattr(despachante, "_agora", lambda: agora)
+    monkeypatch.setattr(despachante, "_gravar_alertas", lambda tx, a, q: None)
+    monkeypatch.setattr("core.efeitos.infra.despacho.conta_da_transacao", lambda tx: A)
+    item = tentativa(modo)
+    linha = SimpleNamespace(
+        id=item.operacao_id,
+        acao=item.acao,
+        classe="transacional",
+        origem="pedido:1",
+        tentativa_modo=modo.value,
+        prazo_de_reconciliacao=agora + timedelta(minutes=29),
+        sem_vaga_desde=agora - timedelta(days=1),
+        carencia_ate=None,
+        recusas=0,
+        primeira_recusa_em=None,
+        da_restauracao=False,
+    )
+    for nome, valor in campos.items():
+        setattr(linha, nome, valor)
+    tx = MagicMock()
+    tx.execute.return_value.first.return_value = linha
+    despachante.concluir(tx, item, desfecho)
+    gravados: list[dict[str, Any]] = [
+        c.args[1] for c in tx.execute.call_args_list if len(c.args) > 1
+    ]
+    return next(g for g in gravados if "s" in g)
+
+
+@pytest.mark.parametrize(("da_restauracao", "motivo"), [(False, None), (True, "restauracao")])
+def test_leitura_sem_vaga_nao_escala_por_marca_velha(
+    monkeypatch: pytest.MonkeyPatch, da_restauracao: bool, motivo: str | None
+) -> None:
+    """O envio de uma operação desconhecida pode ter saído: nunca vira "sem vaga"."""
+    gravado = _concluir_direto(
+        monkeypatch,
+        ModoDaTentativa.RECONCILIAR,
+        Desfecho(tipo=TipoDeDesfecho.NAO_TENTADO, pool_esgotado=True),
+        da_restauracao=da_restauracao,
+    )
+
+    assert (gravado["e"], gravado["m"], gravado["s"]) == ("desconhecida", motivo, None)
+    assert gravado["prazo"] == datetime(2027, 1, 5, 12, 29, tzinfo=UTC)
+
+
+def test_tentativa_que_teve_vaga_zera_a_contagem(monkeypatch: pytest.MonkeyPatch) -> None:
+    gravado = _concluir_direto(
+        monkeypatch,
+        ModoDaTentativa.ENVIAR,
+        Desfecho(tipo=TipoDeDesfecho.RECUSADO, codigo="limite_de_taxa", definitivo=False),
+    )
+
+    assert (gravado["e"], gravado["s"]) == ("pendente", None)
+
+
+@pytest.mark.banco
+def test_vencimento_em_voo_e_restauracao_zeram_a_marca(
+    banco: Any, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    from core.base.api import transacao
+    from core.efeitos import api
+    from core.efeitos.tests.apoio import EM_VOO, Relogio, admitir, registrar, situacao
+    from core.efeitos.tests.apoio_restauracao import como_administrador, limites
+
+    relogio = Relogio()
+    despachante = despachante_com_banco(ProvedorPendurado(), relogio, chaves, [])
+
+    def marcar(operacao_id: UUID) -> None:
+        como_administrador(
+            engine_admin,
+            "UPDATE core.efeitos_operacao SET sem_vaga_desde = now() WHERE id = :i",
+            i=operacao_id,
+        )
+
+    def marca(operacao_id: UUID) -> object:
+        with engine_admin.connect() as con:
+            return con.execute(
+                text("SELECT sem_vaga_desde FROM core.efeitos_operacao WHERE id = :i"),
+                {"i": operacao_id},
+            ).scalar_one()
+
+    em_voo = registrar(banco, chaves[A], A, destinatario=uuid4())
+    assert len(admitir(despachante, banco, A)) == 1  # admitida e nunca concluída
+    marcar(em_voo.operacao_id)
+    relogio.avancar(EM_VOO + timedelta(seconds=1))
+    admitir(despachante, banco, A)
+    assert situacao(banco, A, em_voo.operacao_id).estado == EstadoDaOperacao.DESCONHECIDA
+    assert marca(em_voo.operacao_id) is None
+
+    pendente = registrar(banco, chaves[A], A, destinatario=uuid4())
+    marcar(pendente.operacao_id)
+    with transacao(banco, A) as tx:
+        api.iniciar_restauracao(tx, agora=relogio(), limites=limites())
+    assert situacao(banco, A, pendente.operacao_id).estado == EstadoDaOperacao.DESCONHECIDA
+    assert marca(pendente.operacao_id) is None

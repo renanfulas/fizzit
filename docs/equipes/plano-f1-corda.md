@@ -29,6 +29,10 @@ STATUS:
 
 # C.O.R.D.A. · F1 — copiloto
 
+> **2026-12-24 (ADR-119):** este plano virou a entrada do gerador de contexto da F1. Os cartões estão em
+> `tarefas/` (C1.x, X1.x, E1.1). A construção está autorizada antes do gate F0; ligar qualquer coisa,
+> não. O texto abaixo, escrito antes, continua valendo para ordem, aceites e prompts.
+
 ## C · Contexto
 
 Esta branch reúne o plano F1 e os [pedidos de fechamento da F0](pedidos-claude-fechamento-f0.md)
@@ -68,6 +72,9 @@ efeito externo pela outbox, fora das tools do modelo, e depende de contrato que 
 essa operação. A nota não confirma pedido nem autoriza ação comercial: essa autorização continua
 dependente da confirmação da revisão vigente no kernel.
 
+**Resolvido em 2026-12-24 pela ADR-125:** a nota é sugestão e a ADR-58 vale como está; o contrato é
+`contracts/nota.py` (C1.3). O texto abaixo fica como registro do bloqueio anterior.
+
 Antes de definir o contrato ou implementar a nota, o integrador e a pessoa responsável pela decisão
 precisam resolver sua classificação e compatibilidade com as ADR-54/58: a ADR-58 bloqueia mensagens
 conversacionais do bot após a tomada humana, mas não há contrato publicado para esta nota privada.
@@ -100,7 +107,7 @@ de 14 dias sem amostra suficiente não aprova o gate.
    seguem classes de dados e regras de privacidade. Conteúdo de conversa não é coletado por padrão.
 7. **Expansão de escopo.** API genérica, canais adicionais, pagamento, despacho, aprendizado e pack
    clínica não são requisitos de aceite da F1.
-8. **Saída privada sem contrato ou decisão de controle.** O ensaio local de nota com `private=true`
+8. **Saída privada sem contrato ou decisão de controle** (resolvido pela ADR-125). O ensaio local de nota com `private=true`
    no [spike Chatwoot](../spikes/chatwoot.md) não publica uma porta nem comprova isolamento no piloto.
    Antes do contrato, resolver como a nota é admitida quando um humano controla a conversa segundo
    ADR-54/58. Não presumir suporte no `ChannelTransport` v1, criar exceção à ADR-58, recriar

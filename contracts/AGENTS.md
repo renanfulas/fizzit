@@ -16,13 +16,18 @@ mudanças; não edita.
   conexão, commit ou método com efeito. O bootstrap liga os adaptadores concretos.
 - Comandos autenticados declaram ação, conta, escopo, pedido, revisão, versão esperada e validade
   da referência (ADR-90, ADR-91). Resultado idempotente distingue recibo histórico de estado atual;
-  repetição não se torna nova autorização. Os contratos concretos entram na fase correspondente.
+  repetição não se torna nova autorização.
+- Modelo com campo `pessoal` ou `sensivel` herda de `SemEntradaNoErro`.
 
 ## Privacidade (`contracts.privacidade`, ADR-95, ADR-97)
 
 - Cartão é Luhn válido com comprimento da bandeira do prefixo (tabela IIN); `wa_id` brasileiro não
   é mais redigido. `redigir_cartoes` só vale para campo de texto livre; nunca para id, telefone,
   `wa_id` ou campo estruturado de payload.
+- Também é cartão o número colado ao CVV ou à validade (ADR-103) e a forma impressa com separador
+  repetido (ADR-111): lista de quatro ou mais números de 4 dígitos pode sair redigida. Limites
+  aceitos, que não viram issue: docstring do módulo.
+- CPF, telefone e CEP pontuados não são cartão (ADR-114).
 - Motivo: telefone estrangeiro de 13 dígitos começando por 4, `50`, `56`-`59` ou 6 (Visa ou
   Maestro) e id numérico de 16 com prefixo de bandeira ainda passam cerca de 1 em 10 vezes, e
   redigir o payload inteiro perderia o `from` desse cliente sem alerta (critério 6 do `AGENTS.md`).
@@ -61,12 +66,35 @@ mudanças; não edita.
 - O conector roda os casos de reconciliação com `conversa`, `provocar_duplicata`,
   `provocar_marcador_sobrescrito`, `provocar_nova_conversa` e `conversas_de_outra_inbox`, e os de
   canal com `conversa`, `outra_conversa` e `conversas_alheias` (uma inexistente e uma de outro
-  contato). É regra do kit: com `conversa`, faltar qualquer um dos outros cinco
-  (reconciliação) ou `outra_conversa` e `conversas_alheias` (canal) levanta `ValueError`. No
-  canal, `provocar_recusa_transitoria` segue com aviso, não erro. Com `conversa`, todo envio dos
-  casos comuns do canal vai nessa conversa (o transporte que a exige roda a lista inteira); sem
-  ela, nenhum envio leva conversa.
+  contato). É regra do kit: com `conversa`, faltar qualquer um dos outros quatro
+  (reconciliação) ou `outra_conversa` e `conversas_alheias` (canal) levanta `ValueError`. Com
+  `conversa`, todo envio dos casos comuns do canal vai nessa conversa (o transporte que a exige
+  roda a lista inteira); sem ela, nenhum envio leva conversa.
+- Ganchos de falha: `provocar_recusa_transitoria` (canal) e `provocar_falha_de_leitura`
+  (reconciliação) são parâmetros sem valor padrão. `provocar_tempo_esgotado` é obrigatório para
+  quem responde `nao_efetivado`: sem ele, essa resposta reprova; quem nunca a dá (Chatwoot) não
+  o passa.
 - Recusa da conversa antes do POST, as duas definitivas e só com a credencial da conta:
   `conversa-inexistente` (inclui a invisível à conta) e `conversa-de-outro-contato` (visível,
   de outro contato ou inbox; alerta próprio). Cache: negativa pode; positiva só por minutos,
   esvaziado ao reiniciar e depois de restore do Chatwoot.
+
+## Leitura de conversas e conferência antes do envio (`contracts.leitura`, ADR-110)
+
+- O conector implementa `LeitorDeConversas` (só consulta) e roda os casos de
+  `contracts.fakes.leitura`, uma vez por tipo de falha; o docstring de `CenarioDeLeitura` diz o
+  que o provedor de teste precisa ter.
+- Erro, página truncada ou acima do limite é `FalhaDeLeitura`, nunca página vazia nem mais curta,
+  levantada fora do `except`. Loga-se só o tipo e o `codigo`. Conversa
+  inexistente ou de outra caixa do provedor também é falha, e não é listada.
+- `MensagemLida.id` reconhece a mensagem já lida e vai em `Envio.ultima_vista`. A ordem é a de
+  registro no provedor, nunca a de `escrita_em`. Id de mensagem, `contato` e cursor de mensagens
+  são dado pessoal.
+- Na dúvida, saída é de `humano`. Mensagem de cliente sem conteúdo representável vem com `texto`
+  `None`, nunca é omitida. Mensagem automática não encerra a espera.
+- A marca de quem varre sai do maior `alterada_em` da primeira página, com folga para trás.
+- `Envio.ultima_vista` só vale em canal que declara `confere_antes_de_enviar`. Conversa que mudou
+  é recusa definitiva `conversa_mudou`, com nada enviado; a resposta nova usa chave nova. Falha ao
+  conferir não é definitiva. Cada tentativa confere de novo, inclusive de template.
+- Quem declara a capacidade passa os ganchos dos `CASOS_DA_CONFERENCIA`; sem um, o caso reprova.
+- `MensagemRecebida.contato` é o id para responder; a identidade do cliente segue em `remetente`.

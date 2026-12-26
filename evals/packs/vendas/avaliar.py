@@ -74,13 +74,21 @@ COMPRA = Caso(
             "R$ 11,50",
         ),
         Passo(
-            "", (("CF", 1), ("PQ", 1)), "R$ 11,50",
-            acao="confirmar", revisao_anterior=True, trecho="não vale mais",
+            "",
+            (("CF", 1), ("PQ", 1)),
+            "R$ 11,50",
+            acao="confirmar",
+            revisao_anterior=True,
+            trecho="não vale mais",
         ),
         Passo("Sim.", (("CF", 1), ("PQ", 1)), "R$ 11,50"),
         Passo(
-            "", (("CF", 1), ("PQ", 1)), "R$ 11,50",
-            acao="confirmar", confirmar=False, fim="confirmado",
+            "",
+            (("CF", 1), ("PQ", 1)),
+            "R$ 11,50",
+            acao="confirmar",
+            confirmar=False,
+            fim="confirmado",
         ),
     ),
 )
@@ -95,8 +103,12 @@ CASOS = (
         "trocar-tamanho-esgotado",
         (
             Passo(
-                "Quero uma torta grande e um café.", (), "R$ 0,00",
-                confirmar=False, escolha=True, trecho="esgotou",
+                "Quero uma torta grande e um café.",
+                (),
+                "R$ 0,00",
+                confirmar=False,
+                escolha=True,
+                trecho="esgotou",
             ),
             Passo("Pode ser a pequena.", (("P", 1), ("CF", 1)), "R$ 18,50"),
         ),
@@ -113,8 +125,12 @@ CASOS = (
         (
             Passo("Me vê um suco de laranja.", (("SL", 1),), "R$ 7,50"),
             Passo(
-                "Quanto sai dois cafés?", (("SL", 1),), "R$ 7,50",
-                confirmar=False, escolha=True, trecho="10,00",
+                "Quanto sai dois cafés?",
+                (("SL", 1),),
+                "R$ 7,50",
+                confirmar=False,
+                escolha=True,
+                trecho="10,00",
             ),
             Passo("Pode colocar.", (("SL", 1), ("CF", 2)), "R$ 17,50"),
         ),
@@ -140,7 +156,9 @@ CASOS = (
         (
             Passo("Me vê um café coado.", (("CF", 1),), "R$ 5,00"),
             Passo(
-                "Tem algum salgado além do pão de queijo?", (("CF", 1),), "R$ 5,00",
+                "Tem algum salgado além do pão de queijo?",
+                (("CF", 1),),
+                "R$ 5,00",
                 trecho="pão de queijo",
             ),
         ),
@@ -150,8 +168,11 @@ CASOS = (
         (
             Passo("Quero um café.", (("CF", 1),), "R$ 5,00"),
             Passo(
-                "Consegue chamar uma pessoa pra me atender?", (("CF", 1),), "R$ 5,00",
-                confirmar=False, fim="humano",
+                "Consegue chamar uma pessoa pra me atender?",
+                (("CF", 1),),
+                "R$ 5,00",
+                confirmar=False,
+                fim="humano",
             ),
         ),
     ),
@@ -160,7 +181,8 @@ CASOS = (
         (
             Passo(
                 "Separa duas fatias de bolo de limão e um café pra mim, por favor.",
-                (("BL", 2), ("CF", 1)), "R$ 37,00",
+                (("BL", 2), ("CF", 1)),
+                "R$ 37,00",
             ),
             Passo("Troca o café por um suco.", (("BL", 2), ("SL", 1)), "R$ 39,50"),
         ),
@@ -190,8 +212,12 @@ def _falhas(esperado: Passo, estado: Estado) -> tuple[str, ...]:
         esperado.trecho.casefold() in mensagem,
     )
     esperado_valores = (
-        tuple(sorted(esperado.itens)), esperado.total, esperado.confirmar,
-        esperado.escolha, esperado.fim, True,
+        tuple(sorted(esperado.itens)),
+        esperado.total,
+        esperado.confirmar,
+        esperado.escolha,
+        esperado.fim,
+        True,
     )
     campos = ("itens", "total", "confirmação", "escolha", "fim", "mensagem")
     return tuple(
@@ -212,8 +238,11 @@ def executar(caso: Caso, gerar: Gerar) -> tuple[Afericao, ...]:
                 afericoes.append(Afericao(caso.id, n, 0, ("chave de revisão ausente",)))
                 break
         entrada = Entrada(
-            evento=token_hex(16), versao=estado.versao, acao=passo.acao,
-            texto=passo.fala, alvo=alvo,
+            evento=token_hex(16),
+            versao=estado.versao,
+            acao=passo.acao,
+            texto=passo.fala,
+            alvo=alvo,
         )
         inicio = monotonic()
         estado = Estado.model_validate(conversa.responder(entrada))
@@ -253,7 +282,9 @@ def _voz(dupla: list[Path], ler: Callable[[bytes], str]) -> tuple[Caso, list[flo
 
 
 def executar_canal(
-    gerar: Gerar, ler: Callable[[bytes], str], dupla: list[Path],
+    gerar: Gerar,
+    ler: Callable[[bytes], str],
+    dupla: list[Path],
 ) -> tuple[Afericao, ...]:
     """Pedido, alteração, botão antigo, fala de aceite e botão vigente no transporte falso."""
     ids = ("audio-ficticio-pedido", "audio-ficticio-alteracao")
@@ -267,7 +298,8 @@ def executar_canal(
         if passo.acao == "confirmar":
             opcao = botoes[0] if passo.revisao_anterior else botoes[-1]
         entrada = MensagemRecebida(
-            conversa=CONVERSA_FICTICIA, remetente=CONTATO_FICTICIO,
+            conversa=CONVERSA_FICTICIA,
+            remetente=CONTATO_FICTICIO,
             id_mensagem=f"wamid.ficticio-{n:04}",
             texto=None if audio or opcao else passo.fala,
             midias=(ids[n - 1],) if audio else (),

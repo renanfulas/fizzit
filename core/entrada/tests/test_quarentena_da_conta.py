@@ -12,13 +12,15 @@
 - Banco: `motivo` amarra a pseudo-conta a `sem_rota` e a conta real a `interpretacao`;
   `core.entrada_evento` segue recusando a pseudo-conta.
 
-Dados fictícios: `empresa-aaaa`, `empresa-bbbb`, "Cliente Teste", ids sintéticos e marcadores
-montados em tempo de execução.
+Dados fictícios: `conta-aaaaaaaaaaaaaaaag`, `conta-bbbbbbbbbbbbbbbbr`, "Cliente Teste", ids
+sintéticos e marcadores montados em tempo de execução.
 """
 
 from __future__ import annotations
 
 import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from typing import Any, cast
 
@@ -199,6 +201,9 @@ def test_colisao_na_quarentena_da_conta_da_200_e_alerta_duravel_sem_gravar_o_cor
     igual = receber(banco_ingress, ingress, requisicao("evento-veneno-0050", _veneno(50)))
     assert igual.resultado == api.Duplicada()
     assert len(_duraveis(banco_ingress, A)) == 2
+    # Outra colisão do mesmo item, com o alerta anterior ainda à espera, não grava mais um.
+    receber(banco_ingress, ingress, requisicao("evento-veneno-0050", _veneno(52)))
+    assert len(_duraveis(banco_ingress, A)) == 2
     # O alerta durável é da conta: outra conta não o vê.
     assert _duraveis(banco_ingress, B) == []
 
@@ -272,6 +277,10 @@ def test_reprocesso_com_o_conector_corrigido_admite_uma_vez_e_apaga_a_copia(
     assert recusada == api.Recusada("interpretacao")
     with transacao(banco_ingress, A) as tx, pytest.raises(api.ReprocessoNaoConfirmado):
         entrada.apagar_da_quarentena(tx, item, resultado=recusada)
+    # Nem o recibo com o id do próprio item: este já é a cópia da conta, a única que existe.
+    proprio = api.EmQuarentena(motivo="interpretacao", quarentena_id=item.id)
+    with transacao(banco_ingress, A) as tx, pytest.raises(api.ReprocessoNaoConfirmado):
+        entrada.apagar_da_quarentena(tx, item, resultado=proprio)
     assert contar(engine_admin, "entrada_quarentena") == 1
     assert len(_duraveis(banco_ingress, A)) == 1
 
@@ -588,3 +597,37 @@ def codigos_sem_200() -> bool:
     return all(
         api.codigo_http(api.Recusada(motivo)) != 200 for motivo in get_args(api.MotivoDeRecusa)
     )
+
+
+@pytest.mark.banco
+def test_dois_reprocessos_ao_mesmo_tempo_admitem_uma_vez(
+    banco_ingress: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    from core.base.api import criar_engine, transacao
+
+    ingress = montar(chaves)
+    receber(banco_ingress, ingress, requisicao("evento-veneno-0060", _veneno(60)))
+    [item] = _itens(banco_ingress, ingress, A, ORIGEM_A)
+    _corrigir_conector(ingress, chaves)
+    passo = ingress.entrada.preparar_reprocesso(item)
+    assert passo is not None
+
+    url = banco_ingress.url.render_as_string(hide_password=False)
+    engines = [criar_engine(url, pool_size=1, max_overflow=0, pool_timeout=10) for _ in range(2)]
+    largada = threading.Barrier(2)
+
+    def reprocessar(engine: Engine) -> type:
+        with transacao(engine, A) as tx:
+            largada.wait(timeout=10)
+            return type(ingress.entrada.gravar(tx, passo))
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            resultados = list(pool.map(reprocessar, engines))
+    finally:
+        for engine in engines:
+            engine.dispose()
+
+    assert sorted(r.__name__ for r in resultados) == ["Admitida", "Duplicada"]
+    assert contar(engine_admin, "entrada_envelope") == 1
+    assert contar(engine_admin, "entrada_evento") == 1

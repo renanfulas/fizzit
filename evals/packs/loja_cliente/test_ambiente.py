@@ -12,8 +12,12 @@ from .ambiente import servir
 
 
 def http(
-    url: str, rota: str, corpo: dict[str, object] | None = None, *,
-    sessao: str = "", codigo: int = 200,
+    url: str,
+    rota: str,
+    corpo: dict[str, object] | None = None,
+    *,
+    sessao: str = "",
+    codigo: int = 200,
 ) -> dict[str, Any]:
     destino = urlsplit(url)
     assert destino.hostname is not None and destino.port is not None
@@ -22,8 +26,10 @@ def http(
     cabecalhos = {"Origin": origem, "Content-Type": "application/json", "X-Sessao": sessao}
     try:
         con.request(
-            "GET" if corpo is None else "POST", rota,
-            body=None if corpo is None else json.dumps(corpo), headers=cabecalhos,
+            "GET" if corpo is None else "POST",
+            rota,
+            body=None if corpo is None else json.dumps(corpo),
+            headers=cabecalhos,
         )
         resposta = con.getresponse()
         assert resposta.status == codigo
@@ -45,11 +51,17 @@ def aprovar(gerente: str, revisao: dict[str, Any]) -> None:
 
 
 def turno(
-    cliente: str, sessao: str, versao: int, acao: str = "falar", *,
-    texto: str = "", alvo: str = "",
+    cliente: str,
+    sessao: str,
+    versao: int,
+    acao: str = "falar",
+    *,
+    texto: str = "",
+    alvo: str = "",
 ) -> dict[str, Any]:
     return http(
-        cliente, "/turno",
+        cliente,
+        "/turno",
         {"evento": uuid4().hex, "versao": versao, "acao": acao, "texto": texto, "alvo": alvo},
         sessao=sessao,
     )
@@ -135,7 +147,8 @@ def test_preco_muda_enquanto_modelo_espera_sem_travar_a_loja() -> None:
     with servir(gerar=gerar) as urls, ThreadPoolExecutor(max_workers=1) as pool:
         sessao = http(urls.cliente, "/iniciar", {})["sessao"]
         revisao = http(
-            urls.gerente, "/acao",
+            urls.gerente,
+            "/acao",
             {"acao": "revisar", "simples": True, "texto": "O café coado custa 7 reais."},
         )["revisar"]
         atendimento = pool.submit(turno, urls.cliente, sessao, 0, texto="Mais dois cafés.")

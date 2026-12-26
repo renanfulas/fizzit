@@ -41,6 +41,10 @@ TAREFAS = RAIZ / "docs" / "equipes" / "tarefas"
 PLANOS = (
     RAIZ / "docs" / "equipes" / "plano-f0-corda.md",
     RAIZ / "docs" / "equipes" / "plano-f0-onda3.md",
+    RAIZ / "docs" / "equipes" / "plano-f0-entrada-por-leitura.md",
+    RAIZ / "docs" / "equipes" / "plano-f1-corda.md",
+    RAIZ / "docs" / "equipes" / "plano-f2-corda.md",
+    RAIZ / "docs" / "equipes" / "plano-f3-corda.md",
 )
 GUIA = RAIZ / "docs" / "arquitetura" / "README.md"
 DECISOES = RAIZ / "docs" / "decisoes.md"
@@ -51,8 +55,20 @@ ESTADOS_TAREFAS = RAIZ / "docs" / "equipes" / "estado-tarefas.yaml"
 # o recorte antigo. O limite é explícito e nunca autoriza truncar esse bloco.
 ORCAMENTO_TOKENS = 18000
 CAMPOS_OBRIGATORIOS = (
-    "id", "titulo", "onda", "equipe", "agente", "modelo", "risco", "depende_de", "prompt",
-    "pode_editar", "adrs", "aceite", "comandos", "pare_se",
+    "id",
+    "titulo",
+    "onda",
+    "equipe",
+    "agente",
+    "modelo",
+    "risco",
+    "depende_de",
+    "prompt",
+    "pode_editar",
+    "adrs",
+    "aceite",
+    "comandos",
+    "pare_se",
 )
 # Listas de texto do schema: tipo errado (ex.: "" no lugar de []) não pode passar em silêncio.
 CAMPOS_LISTA_OBRIGATORIOS = ("depende_de", "pode_editar", "adrs", "aceite", "comandos", "pare_se")
@@ -60,9 +76,7 @@ CAMPOS_LISTA_OPCIONAIS = ("guia", "anexos", "modulos")
 MODELOS = {"forte", "padrao", "barato"}
 RISCOS = {"alto", "normal"}
 ADR = re.compile(r"ADR-(\d+)")
-LINHA_ADR = re.compile(
-    r"\|\s*ADR-(\d+)\s*\|[^|]*\|\s*([^|]+?)\s*\|\s*(.+?)\s*\|\s*(.*?)\s*\|\s*$"
-)
+LINHA_ADR = re.compile(r"\|\s*ADR-(\d+)\s*\|[^|]*\|\s*([^|]+?)\s*\|\s*(.+?)\s*\|\s*(.*?)\s*\|\s*$")
 
 
 def texto_dos_planos() -> str:
@@ -76,6 +90,7 @@ def tokens(texto: str) -> int:
 
 # ---------- leitura dos docs em fatias ----------
 
+
 def secao(texto: str, titulo: str) -> str:
     """Conteúdo de um título markdown até o próximo título de nível igual ou maior."""
     linhas = texto.splitlines()
@@ -88,7 +103,7 @@ def secao(texto: str, titulo: str) -> str:
                 if m and len(m.group(1)) <= nivel:
                     fim = j
                     break
-            return "\n".join(linhas[i + 1:fim]).strip()
+            return "\n".join(linhas[i + 1 : fim]).strip()
     raise KeyError(f"título não encontrado: {titulo}")
 
 
@@ -201,6 +216,7 @@ def donos() -> dict[str, list[str]]:
 
 
 # ---------- cartões ----------
+
 
 @dataclass
 class Cartao:
@@ -329,8 +345,7 @@ def validar(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao])
         erros.append("produz_decisoes deve ser booleano")
     for campo in ("decisoes_produzidas", "requer_decisoes_de"):
         if campo in d and (
-            not isinstance(d[campo], list)
-            or not all(isinstance(item, str) for item in d[campo])
+            not isinstance(d[campo], list) or not all(isinstance(item, str) for item in d[campo])
         ):
             erros.append(f"{campo} deve ser uma lista de referências")
             return erros
@@ -353,8 +368,10 @@ def validar(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao])
     if produtoras - declaradas:
         erros.append("falta requer_decisoes_de: " + ", ".join(sorted(produtoras - declaradas)))
     if declaradas - produtoras:
-        erros.append("requer_decisoes_de não é dependência produtora: "
-                     + ", ".join(sorted(declaradas - produtoras)))
+        erros.append(
+            "requer_decisoes_de não é dependência produtora: "
+            + ", ".join(sorted(declaradas - produtoras))
+        )
     try:
         recebidas = decisoes_das_dependencias(cartao, todos)
     except ValueError as erro:
@@ -388,15 +405,21 @@ def validar(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao])
             secao(plano, anexo)
         except KeyError:
             erros.append(f"anexo '{anexo}' não é título do plano")
-    linhas_guia = {linha[0] for linha in linhas_de_tabela(secao_por_prefixo(
-        GUIA.read_text(encoding="utf-8"), "## 5. "))}
+    linhas_guia = {
+        linha[0]
+        for linha in linhas_de_tabela(secao_por_prefixo(GUIA.read_text(encoding="utf-8"), "## 5. "))
+    }
     for titulo in d.get("guia", []):
         if titulo not in linhas_guia:
             erros.append(f"linha do guia '{titulo}' não existe na seção 5")
     permitidos = donos()
     equipe = permitidos.get(d["equipe"], []) + permitidos["compartilhados"]
-    outras = [p for nome, caminhos in permitidos.items()
-              if nome not in (d["equipe"], "compartilhados") for p in caminhos]
+    outras = [
+        p
+        for nome, caminhos in permitidos.items()
+        if nome not in (d["equipe"], "compartilhados")
+        for p in caminhos
+    ]
     for caminho in d["pode_editar"]:
         da_equipe = any(caminho.startswith(p) for p in equipe)
         # Pelo equipes.yaml, arquivo que não casa com nada pertence ao integrador (equipe claude).
@@ -408,30 +431,36 @@ def validar(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao])
 
 # ---------- montagem do pacote ----------
 
+
 def parte_fixa() -> str:
     agents = AGENTS.read_text(encoding="utf-8")
     guia = GUIA.read_text(encoding="utf-8")
-    return "\n\n".join([
-        "## Parte fixa (igual para toda tarefa)",
-        "### Regras universais obrigatórias (`AGENTS.md` integral)\n\n" + agents.strip(),
-        "### Regras que não se quebram\n\n" + secao_por_prefixo(guia, "## 1. "),
-    ])
+    return "\n\n".join(
+        [
+            "## Parte fixa (igual para toda tarefa)",
+            "### Regras universais obrigatórias (`AGENTS.md` integral)\n\n" + agents.strip(),
+            "### Regras que não se quebram\n\n" + secao_por_prefixo(guia, "## 1. "),
+        ]
+    )
 
 
 def bloco_cartao(d: dict[str, Any]) -> str:
     def lista(chave: str) -> str:
         return "\n".join(f"- {item}" for item in d.get(chave) or []) or "- nenhum"
 
-    return "\n\n".join([
-        f"## Cartão da tarefa {d['id']}",
-        f"**{d['titulo']}** · onda {d['onda']} · equipe {d['equipe']} · agente `{d['agente']}` · "
-        f"modelo {d['modelo']} · risco {d['risco']}",
-        "**Depende de:** " + (", ".join(d["depende_de"]) or "nada"),
-        "**Pode editar** (fora disso, pare e peça):\n\n" + lista("pode_editar"),
-        "**Aceite** (testes que precisam passar):\n\n" + lista("aceite"),
-        "**Comandos antes do PR:**\n\n" + lista("comandos"),
-        "**Pare e devolva quando:**\n\n" + lista("pare_se"),
-    ])
+    return "\n\n".join(
+        [
+            f"## Cartão da tarefa {d['id']}",
+            f"**{d['titulo']}** · onda {d['onda']} · equipe {d['equipe']} · "
+            f"agente `{d['agente']}` · "
+            f"modelo {d['modelo']} · risco {d['risco']}",
+            "**Depende de:** " + (", ".join(d["depende_de"]) or "nada"),
+            "**Pode editar** (fora disso, pare e peça):\n\n" + lista("pode_editar"),
+            "**Aceite** (testes que precisam passar):\n\n" + lista("aceite"),
+            "**Comandos antes do PR:**\n\n" + lista("comandos"),
+            "**Pare e devolva quando:**\n\n" + lista("pare_se"),
+        ]
+    )
 
 
 def bloco_decisoes(adrs: list[str], todas: dict[str, Decisao]) -> tuple[str, set[str]]:
@@ -452,11 +481,18 @@ def bloco_regras_da_pasta(caminhos: list[str], adrs: set[str]) -> str:
         arquivo = RAIZ / pasta / "AGENTS.md"
         if not arquivo.is_file():
             continue
-        partes.append(f"### `{pasta}/AGENTS.md` (integral e obrigatório)\n\n"
-                      + arquivo.read_text(encoding="utf-8").strip())
+        partes.append(
+            f"### `{pasta}/AGENTS.md` (integral e obrigatório)\n\n"
+            + arquivo.read_text(encoding="utf-8").strip()
+        )
     if not partes:
         return ""
     return "## Regras da pasta\n\n" + "\n\n".join(partes)
+
+
+def cita(texto: str, termo: str) -> bool:
+    """Termo inteiro: ADR-11 não casa com ADR-112, nem X0.4 com X0.4a."""
+    return re.search(rf"(?<![A-Za-z0-9]){re.escape(termo)}(?![A-Za-z0-9])", texto) is not None
 
 
 def bloco_guia(d: dict[str, Any], adrs: set[str]) -> str:
@@ -465,19 +501,26 @@ def bloco_guia(d: dict[str, Any], adrs: set[str]) -> str:
     linhas = linhas_de_tabela(secao_por_prefixo(guia, "## 5. "))
     escolhidas = [linha for linha in linhas if linha[0] in set(d.get("guia", []))]
     if escolhidas:
-        partes.append("### Onde cada coisa entra\n\n| Se você vai... | Faça em | Leia antes |\n"
-                      "| --- | --- | --- |\n"
-                      + "\n".join("| " + " | ".join(linha) + " |" for linha in escolhidas))
+        partes.append(
+            "### Onde cada coisa entra\n\n| Se você vai... | Faça em | Leia antes |\n"
+            "| --- | --- | --- |\n"
+            + "\n".join("| " + " | ".join(linha) + " |" for linha in escolhidas)
+        )
     if d.get("modulos"):
         camadas = secao_por_prefixo(guia, "## 4. ")
         tabela = "\n".join(linha for linha in camadas.splitlines() if linha.startswith("|"))
         partes.append("### Camadas do core\n\n" + tabela)
     termos = {d["id"], *d["depende_de"], *(d.get("modulos") or []), *adrs}
-    abertos = [linha for linha in linhas_de_tabela(secao_por_prefixo(guia, "## 7. "))
-               if any(termo in " ".join(linha) for termo in termos)]
+    abertos = [
+        linha
+        for linha in linhas_de_tabela(secao_por_prefixo(guia, "## 7. "))
+        if any(cita(" ".join(linha), termo) for termo in termos)
+    ]
     if abertos:
-        partes.append("### Pontos em aberto que tocam a tarefa (não construa em cima)\n\n"
-                      + "\n".join(f"- {a[0]}: {a[1]} Bloqueia: {a[2]}." for a in abertos))
+        partes.append(
+            "### Pontos em aberto que tocam a tarefa (não construa em cima)\n\n"
+            + "\n".join(f"- {a[0]}: {a[1]} Bloqueia: {a[2]}." for a in abertos)
+        )
     return "## Guia de arquitetura\n\n" + "\n\n".join(partes) if partes else ""
 
 
@@ -497,8 +540,9 @@ def montar(cartao: Cartao, *, previa: bool = False) -> str:
     )
     plano = texto_dos_planos()
     prompt = secao(plano, f"### {d['prompt']}")
-    anexos = "\n\n".join(f"### {a.lstrip('#').strip()}\n\n{secao(plano, a)}"
-                         for a in d.get("anexos", []))
+    anexos = "\n\n".join(
+        f"### {a.lstrip('#').strip()}\n\n{secao(plano, a)}" for a in d.get("anexos", [])
+    )
     partes = [
         "# Pacote de contexto",
         "Leia o pacote inteiro: regras universais e locais são integrais; as decisões listadas "
@@ -507,7 +551,8 @@ def montar(cartao: Cartao, *, previa: bool = False) -> str:
         parte_fixa(),
         bloco_cartao(d),
         ("## BLOQUEADO — prévia não executável\n\n" + "\n".join(f"- {p}" for p in pendencias))
-        if pendencias else "",
+        if pendencias
+        else "",
         "## Prompt da tarefa\n\n" + prompt,
         ("## Trechos do plano\n\n" + anexos) if anexos else "",
         decisoes_txt,
@@ -517,8 +562,10 @@ def montar(cartao: Cartao, *, previa: bool = False) -> str:
     texto = "\n\n".join(p for p in partes if p).rstrip() + "\n"
     tamanho = tokens(texto)
     if tamanho > ORCAMENTO_TOKENS:
-        raise ValueError(f"pacote obrigatório com {tamanho} tokens excede o orçamento de "
-                         f"{ORCAMENTO_TOKENS}; ajuste o escopo ou orçamento, sem truncar regras")
+        raise ValueError(
+            f"pacote obrigatório com {tamanho} tokens excede o orçamento de "
+            f"{ORCAMENTO_TOKENS}; ajuste o escopo ou orçamento, sem truncar regras"
+        )
     return texto + f"\n<!-- tamanho estimado: {tokens(texto)} tokens -->\n"
 
 
@@ -545,21 +592,42 @@ def indicios_github(cartao: Cartao) -> list[str]:
         # Sem `FIZZIT_GITHUB_REPO` (`dono/repo`), o `gh` usa o remote do checkout em `RAIZ`.
         repo = os.environ.get("FIZZIT_GITHUB_REPO", "").strip()
         processo = subprocess.run(
-            ["gh", *(["-R", repo] if repo else []), "pr", "list", "--state", "all",
-             "--limit", "300", "--json", "number,title,state,headRefName,url"],
-            cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", timeout=15, check=True,
+            [
+                "gh",
+                *(["-R", repo] if repo else []),
+                "pr",
+                "list",
+                "--state",
+                "all",
+                "--limit",
+                "300",
+                "--json",
+                "number,title,state,headRefName,url",
+            ],
+            cwd=RAIZ,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=15,
+            check=True,
         )
         prs = json.loads(processo.stdout)
     except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as erro:
         return [f"GitHub indisponível: {erro}"]
     identificador = re.compile(rf"(?<![A-Za-z0-9]){re.escape(cartao.id)}(?![A-Za-z0-9])", re.I)
-    relacionados = [pr for pr in prs if identificador.search(pr.get("title", ""))
-                    or identificador.search(pr.get("headRefName", ""))]
+    relacionados = [
+        pr
+        for pr in prs
+        if identificador.search(pr.get("title", ""))
+        or identificador.search(pr.get("headRefName", ""))
+    ]
     if not relacionados:
-        return ["nenhum PR relacionado encontrado (indício incompleto; "
-                "não prova ausência de trabalho)"]
-    return [f"PR #{pr['number']} · {pr['state']} · {pr['title']} · {pr['url']}"
-            for pr in relacionados]
+        return [
+            "nenhum PR relacionado encontrado (indício incompleto; não prova ausência de trabalho)"
+        ]
+    return [
+        f"PR #{pr['number']} · {pr['state']} · {pr['title']} · {pr['url']}" for pr in relacionados
+    ]
 
 
 def equipe_esperada(tarefa: str, todos: dict[str, Cartao]) -> str | None:
@@ -596,8 +664,7 @@ def situacao(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao]
             erros_dependencia = validar(todos[dependencia], todos, todas)
             if erros_dependencia:
                 motivos.append(
-                    f"cartão da dependência {dependencia} inválido: "
-                    + "; ".join(erros_dependencia)
+                    f"cartão da dependência {dependencia} inválido: " + "; ".join(erros_dependencia)
                 )
         entrada = registro.get(dependencia)
         estado = entrada.get("estado") if isinstance(entrada, dict) else None
@@ -609,19 +676,19 @@ def situacao(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao]
                 "não é a dona da tarefa"
             )
         elif estado not in {"concluida", "dispensada"}:
-            motivos.append(
-                f"dependência {dependencia} sem status canônico concluida/dispensada"
-            )
-        elif (not isinstance(evidencias, list) or not evidencias
-              or not all(isinstance(item, str) and item.strip() for item in evidencias)):
+            motivos.append(f"dependência {dependencia} sem status canônico concluida/dispensada")
+        elif (
+            not isinstance(evidencias, list)
+            or not evidencias
+            or not all(isinstance(item, str) and item.strip() for item in evidencias)
+        ):
             motivos.append(f"dependência {dependencia} sem evidência no registro canônico")
     guia = GUIA.read_text(encoding="utf-8")
     alvos = {cartao.id, *dependencias}
     for linha in linhas_de_tabela(secao_por_prefixo(guia, "## 7. ")):
         conteudo = " ".join(linha)
         bloqueia = linha[2] if len(linha) > 2 else ""
-        if not any(re.search(rf"(?<![A-Za-z0-9]){re.escape(t)}(?![A-Za-z0-9])", bloqueia)
-                   for t in alvos):
+        if not any(cita(bloqueia, alvo) for alvo in alvos):
             continue
         situacao_ponto = linha[1] if len(linha) > 1 else ""
         citadas = [f"ADR-{int(numero):02d}" for numero in ADR.findall(situacao_ponto)]
@@ -640,16 +707,19 @@ def situacao(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao]
         if pendentes:
             motivos.append(f"ponto em aberto da seção 7: {conteudo}")
         elif aceitas:
-            motivos.append("inconsistência documental: seção 7 ainda bloqueia a tarefa, embora "
-                           f"{', '.join(aceitas)} esteja aceita")
+            motivos.append(
+                "inconsistência documental: seção 7 ainda bloqueia a tarefa, embora "
+                f"{', '.join(aceitas)} esteja aceita"
+            )
         elif not citadas:
             motivos.append(f"ponto em aberto da seção 7: {conteudo}")
     return list(dict.fromkeys(motivos))
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("tarefa", nargs="?", help="id do cartão, por exemplo C0.4a")
     parser.add_argument("--listar", action="store_true")
     parser.add_argument("--verificar", action="store_true")
@@ -698,8 +768,10 @@ def main(argv: list[str] | None = None) -> int:
             estado = (
                 "BLOQUEADO (prévia incompleta)" if bloqueios(cartao, todos) else "contexto completo"
             )
-            print(f"{cartao.id:10} {tokens(pacote):6} tokens  {estado}  "
-                  f"{d.get('agente', '?'):20} {d.get('titulo', '')}")
+            print(
+                f"{cartao.id:10} {tokens(pacote):6} tokens  {estado}  "
+                f"{d.get('agente', '?'):20} {d.get('titulo', '')}"
+            )
         return 0
     if args.tarefa not in todos:
         print(f"ERRO: não há cartão {args.tarefa} em docs/equipes/tarefas/", file=sys.stderr)

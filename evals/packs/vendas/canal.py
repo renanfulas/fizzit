@@ -43,7 +43,8 @@ class RevisaoExibida(BaseModel):
             if e.pergunta and e.pergunta not in corpo:
                 corpo += f"\n\n{e.pergunta}"
             return Escolha(
-                corpo=corpo, opcoes=(
+                corpo=corpo,
+                opcoes=(
                     Opcao(id=f"escolher:{e.chave}", rotulo=e.rotulo),
                     Opcao(id=f"voltar:{e.chave}", rotulo="Manter como está"),
                 ),
@@ -54,8 +55,9 @@ class RevisaoExibida(BaseModel):
         if self.confirmar:
             return Escolha(
                 corpo=corpo,
-                opcoes=(Opcao(id=f"confirmar:pedido-teste:{self.confirmar}",
-                             rotulo="Confirmar pedido"),),
+                opcoes=(
+                    Opcao(id=f"confirmar:pedido-teste:{self.confirmar}", rotulo="Confirmar pedido"),
+                ),
             )
         return Texto(corpo=corpo)
 
@@ -104,13 +106,18 @@ class CanalFicticio:
         if not self.conversa.fim:
             evento = token_hex(16)
             conteudo = self._gerar(mensagem, opcao, evento)
-            recibo = self.transporte.enviar(Envio(
-                destinatario=self.destinatario,
-                conversa=self.referencia,
-                conteudo=conteudo,
-                chave_idempotencia=evento,
-                ultima_entrada_em=self.transporte.relogio(),
-            ))
+            # Antes do envio: se ele falhar, a reentrega não repete a mudança nem manda de novo
+            # sem saber se saiu (contrato do canal, obrigação c).
+            self.vistos[mensagem.id_mensagem] = (resumo, None)
+            recibo = self.transporte.enviar(
+                Envio(
+                    destinatario=self.destinatario,
+                    conversa=self.referencia,
+                    conteudo=conteudo,
+                    chave_idempotencia=evento,
+                    ultima_entrada_em=self.transporte.relogio(),
+                )
+            )
         self.vistos[mensagem.id_mensagem] = (resumo, recibo)
         return recibo
 

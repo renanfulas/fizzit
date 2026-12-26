@@ -254,6 +254,10 @@ def test_surrogate_isolado_no_json_nao_vira_envelope_nem_vaza(
         ("conversa", "+" + "55" + "11" + "9" * 9, "conversa"),
         ("conversa", "55" + "11" + "9" * 9, "conversa"),
         ("conversa", "1" * 10, "conversa"),
+        ("conversa", "1" * 16, "conversa"),
+        ("conversa", "conversa-" + "1" * 12, "conversa"),
+        ("conversa", "cliente@example.com", "conversa"),
+        ("conversa", wamid_sintetico("b4-0003"), "conversa"),
         ("midias", ("https://example.com/midia-0001",), "midia"),
         ("midias", ("s3://troque-aqui/midia-0001",), "midia"),
     ],
@@ -276,7 +280,7 @@ def test_conversa_com_forma_de_telefone_e_midia_url_recusadas_sem_eco(
 
 
 def test_ids_opacos_com_digitos_seguem_aceitos() -> None:
-    for conversa in ("123", "1" * 9, "1" * 16, "conversa-" + "1" * 12):
+    for conversa in ("123", "1" * 9, "conversa-" + "1" * 9, "a0000000-0000-4000-8000-00000000000b"):
         MensagemRecebida(
             conversa=conversa,
             remetente="+" + "55" + "11" + "9" * 9,

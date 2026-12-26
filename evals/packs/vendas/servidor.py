@@ -1,6 +1,7 @@
 """Servidor de ensaio exclusivo do consumidor, sem superfícies administrativas."""
 
 import json
+import sys
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,6 +21,11 @@ from .leitura import Pergunta
 
 PASTA = Path(__file__).parent
 COMUM = PASTA.parent / "gerente"
+
+
+class _Servidor(ThreadingHTTPServer):
+    # No Windows, reusar o endereço deixa um segundo servidor tomar a mesma porta.
+    allow_reuse_address = sys.platform != "win32"
 
 
 def criar_servidor(
@@ -144,7 +150,8 @@ def criar_servidor(
                         return
                     ident = token_hex(24)
                     sessoes[ident] = Conversa(
-                        ler if gerar else None, abrir_catalogo=abrir_catalogo,
+                        ler if gerar else None,
+                        abrir_catalogo=abrir_catalogo,
                         registrar_pedido=registrar_pedido,
                     )
                     self._json(
@@ -204,4 +211,4 @@ def criar_servidor(
             finally:
                 microfone.release()
 
-    return ThreadingHTTPServer(("127.0.0.1", porta), Local)
+    return _Servidor(("127.0.0.1", porta), Local)

@@ -111,6 +111,24 @@ def ler_empresa_da_loja(tx: Connection, loja_id: uuid.UUID) -> uuid.UUID | None:
     return None if valor is None else uuid.UUID(str(valor))
 
 
+def existe_empresa(tx: Connection, empresa_id: uuid.UUID) -> bool:
+    sql = text("SELECT 1 FROM core.organizacao_empresa WHERE id = :i")
+    return tx.execute(sql, {"i": empresa_id}).first() is not None
+
+
+def existe_marca(tx: Connection, marca_id: uuid.UUID) -> bool:
+    sql = text("SELECT 1 FROM core.organizacao_marca WHERE id = :i")
+    return tx.execute(sql, {"i": marca_id}).first() is not None
+
+
+def ler_marcas_por_loja(tx: Connection) -> dict[uuid.UUID, frozenset[uuid.UUID]]:
+    linhas = tx.execute(text("SELECT loja_id, marca_id FROM core.organizacao_loja_marca"))
+    achadas: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for loja, marca in linhas:
+        achadas.setdefault(uuid.UUID(str(loja)), set()).add(uuid.UUID(str(marca)))
+    return {loja: frozenset(marcas) for loja, marcas in achadas.items()}
+
+
 def ler_lojas_da_conta(tx: Connection) -> list[tuple[uuid.UUID, uuid.UUID]]:
     linhas = tx.execute(text("SELECT id, empresa_id FROM core.organizacao_loja ORDER BY id"))
     return [(uuid.UUID(str(a)), uuid.UUID(str(b))) for a, b in linhas]

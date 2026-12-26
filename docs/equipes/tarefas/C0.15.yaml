@@ -19,7 +19,7 @@ pode_editar:
   - .env.example
   - docs/arquitetura/
   - docs/decisoes.md
-adrs: [ADR-45, ADR-72, ADR-74, ADR-96, ADR-107]
+adrs: [ADR-45, ADR-72, ADR-74, ADR-96, ADR-107, ADR-110]
 guia: ["Mandar mensagem à equipe da loja", "Ler rota de canal ou dado do plano de controle"]
 aceite:
   - Mensagem de teste entra e sai pelo número da marca piloto, vinculado à empresa dona no diretório

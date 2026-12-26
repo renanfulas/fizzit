@@ -1,0 +1,32 @@
+id: X1.1
+titulo: Importação de catálogo por planilha
+onda: 2
+equipe: codex
+agente: dev_conectores
+modelo: forte
+risco: alto
+depende_de:
+- C1.1
+prompt: F1 · Dev conectores
+anexos:
+- '### F1 · Regras comuns dos executores'
+pode_editar:
+- connectors/google_sheets/
+- pyproject.toml
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-12
+- ADR-17
+- ADR-64
+aceite:
+- Linha inválida, id repetido, moeda ou preço malformado reprovam a carga inteira
+- Testes sem rede; a fábrica não lê credencial do ambiente
+comandos:
+- python -m pytest connectors/google_sheets -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- O contrato de carga não comportar um campo da planilha
+guia:
+- Mudar configuração ou dado operacional

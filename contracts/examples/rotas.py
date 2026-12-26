@@ -1,20 +1,25 @@
 """Exemplos do contrato de rotas v1: origem, rota e conta desconhecida, com casos de borda.
 
-Contas fictícias ``empresa-aaaa`` e ``empresa-bbbb``; namespaces, conexões, células e vínculos
-são ids sintéticos. Nenhum número de telefone, nome ou texto de mensagem.
+Contas fictícias ``conta-aaaaaaaaaaaaaaaag`` e ``conta-bbbbbbbbbbbbbbbbr``; namespaces, conexões,
+células e vínculos são ids sintéticos. Nenhum número de telefone, nome ou texto de mensagem.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-# Caminho feliz: a inbox 0001 da instalação de teste está vinculada ao canal 0001 da empresa-aaaa.
+# Caminho feliz: a inbox 0001 da instalação de teste está vinculada ao canal 0001 da
+# conta-aaaaaaaaaaaaaaaag.
 ORIGEM: dict[str, Any] = {"namespace": "chatwoot:instalacao-0001", "conexao": "inbox-0001"}
-CANAL: dict[str, Any] = {"tipo": "canal", "tenant_id": "empresa-aaaa", "id": "canal-0001"}
+CANAL: dict[str, Any] = {
+    "tipo": "canal",
+    "tenant_id": "conta-aaaaaaaaaaaaaaaag",
+    "id": "canal-0001",
+}
 ROTA: dict[str, Any] = {
     "tipo": "rota",
     "origem": ORIGEM,
-    "tenant_id": "empresa-aaaa",
+    "tenant_id": "conta-aaaaaaaaaaaaaaaag",
     "canal": CANAL,
     "celula": "celula-0001",
     "vinculo": "vinculo-0001",
@@ -46,7 +51,7 @@ ORIGEM_EM_MAIUSCULAS: dict[str, Any] = {
 # levanta ReatribuicaoDesabilitada na F0, e a rota acima continua valendo.
 CANAL_DE_OUTRA_CONTA: dict[str, Any] = {
     "tipo": "canal",
-    "tenant_id": "empresa-bbbb",
+    "tenant_id": "conta-bbbbbbbbbbbbbbbbr",
     "id": "canal-0001",
 }
 

@@ -110,10 +110,10 @@ flowchart TB
 | Processo | Faz | Escala por | Estado |
 | --- | --- | --- | --- |
 | `api-web` | Recebe webhooks de canal e de provedor, autentica, limita, deduplica, grava e responde depois do commit; serve a API | Réplicas sem estado | Nenhum além do banco |
-| Worker de turno | Reivindica e lê contexto em transação curta; chama o agente fora dela; aplica a proposta em nova transação com revalidação | Réplicas; cota de turnos por conta | Fila no Postgres; nenhum lock ou conexão retidos durante o modelo |
+| Worker de turno | Reivindica e lê contexto em transação curta; chama o agente fora dela; aplica a proposta em nova transação com revalidação | Réplicas; vários turnos do copiloto por conta ao mesmo tempo, com teto (ADR-134) | Fila no Postgres; nenhum lock ou conexão retidos durante o modelo |
 | Dispatcher da outbox | Admite tentativas, confere precondições e versão de controle, chama o provedor com chave de idempotência, reconcilia; uma tentativa em voo por destinatário (ADR-79) | Réplicas com reivindicação com prazo | Outbox e operações |
 | Captura de mídia | Baixa, cifra por conta e publica a referência, com prazo e alternativa | Réplicas com prioridade | Tarefas de captura |
-| Agendador | Vencimento de reserva e Pix, reconciliação, retenção, renovação das rotas, jornadas | Uma instância ativa por tarefa | Tarefas agendadas no banco |
+| Agendador | Vencimento de reserva e Pix, reconciliação, retenção, renovação das rotas, jornadas, leitura da planilha do catálogo | Uma instância ativa por tarefa | Tarefas agendadas no banco |
 
 - Todos os processos são papéis do mesmo pacote, montados pelo `bootstrap/` e iniciados pela CLI.
   Rotas HTTP e workers chamam a `api` dos módulos do core (ADR-78); as tools do agente recebem só
@@ -130,6 +130,12 @@ flowchart TB
   conta permite (ADR-06, ADR-85).
   Regras de código do core para a observabilidade (detalhe movido de `core/AGENTS.md`; teste
   em `core/observabilidade/tests/`):
+  - Texto livre não sai do código para log, trace nem mensagem de erro: registra-se o id (ADR-112).
+    A trava é `tests/test_trava_de_log.py`, que lê a árvore do código de produção e reprova log,
+    `print`, traceback e o conteúdo de exceção; o que ela não vê está no docstring dela. Não há
+    saneador de texto livre.
+  - Tempo e tokens de cada chamada ao modelo saem também numa linha do log do atendimento, sem
+    conteúdo, para medir latência e custo sem coletor ([`bootstrap/README.md`](../../bootstrap/README.md)).
   - Instrumente só por `core.observabilidade.api.iniciar_span(nome, atributos)`, que entrega um
     `SpanSeguro` (só `definir_atributo`, `definir_atributos` e `esta_gravando`); nunca o `Span` cru
     do OpenTelemetry, `record_exception`, `add_event` nem `update_name`. Nome do span em
@@ -139,9 +145,8 @@ flowchart TB
     domínio (canal, etapa, resultado, motivo, módulo, operação, provedor, modo, estado,
     `gen_ai.operation.name`) só passa se estiver na lista fechada da chave em
     `api.VALORES_PERMITIDOS`: valor novo entra lá, com teste. Id (`fizzit.*_id`) só como UUID
-    canônico em minúsculas, versão 4 ou 7 e variante RFC 4122. `fizzit.tenant` só no formato de id
-    de conta (`[a-z0-9]` em grupos separados por `-`, até 64); limite: não distingue `empresa-xxxx`
-    de nome de pessoa escrito como id, por isso o id de conta nunca pode ser nome de pessoa.
+    canônico em minúsculas, versão 4 ou 7 e variante RFC 4122. `fizzit.tenant` só com o id de
+    conta da ADR-105 (aleatório, com verificador) ou `quarentena-<celula>`.
     `fizzit.pack` e `fizzit.capacidade` estão fora até terem lista fechada. Números: inteiro ou
     float com parte inteira de até 7 dígitos, status HTTP de 100 a 599, booleano. Chave nova entra
     na lista com formato e teste.
@@ -200,11 +205,22 @@ sequenceDiagram
 Sem conta conhecida ou com rota vencida, o envelope vai para a quarentena, no schema `core` sob a
 pseudo-conta reservada `quarentena-<celula>`, cifrado e com prazo curto (ADR-57, ADR-71, ADR-97). Se o
 modelo falhar, estiver lento ou o teto de gasto acabar, o turno segue por botões e listas (ADR-04).
+No Chatwoot, o webhook só avisa (ADR-110): o Fizzit lê a conversa
+pela API, e a mensagem lida é que vira envelope. Uma varredura por minuto cobre aviso perdido, e a
+lista de conversas sem resposta do Chatwoot recupera e alerta o que escapou. Antes de enviar, o
+conector confere se a conversa mudou; se mudou, nada sai, as mensagens voltam à fila, a conversa é
+relida e o core decide de novo. Há uma resposta por vez em cada conversa, com limite de refeitas e
+alerta. Tudo isso já está ligado em `bootstrap/atendimento`, por enquanto com uma resposta fixa do
+servidor no lugar do modelo e só em ambiente de desenvolvimento (C0.9;
+[`bootstrap/README.md`](../../bootstrap/README.md)).
 Durante o turno, o agente consulta tools só de leitura; conta, loja e crachá vêm do servidor, e
 todo ID que o modelo devolve é conferido contra esse escopo (ADR-86).
 As consultas usam portas segregadas e transações curtas somente leitura. O modelo não recebe uma
 sessão de banco; mudança de versão enquanto ele responde é revalidada na T2, sem aplicar proposta
-antiga silenciosamente (ADR-88, ADR-89).
+antiga silenciosamente (ADR-88, ADR-89). O agente e essas etapas estão ligados ao atendimento, com
+a sugestão em nota privada, só nos canais em que o arquivo de contas o pede (C1.7, C1.9;
+[`bootstrap/README.md`](../../bootstrap/README.md)). Nota que sai pública para as notas do canal
+até uma pessoa conferir (ADR-125).
 O dispatcher ordena a submissão por destinatário, mas aceite pelo provedor não prova ordem de
 entrega ou de visualização. Um envio com resultado desconhecido pode chegar depois do próximo,
 inclusive após o prazo de reconciliação (ADR-79, ADR-90). A interface mostra o estado atual.
@@ -238,7 +254,8 @@ sequenceDiagram
   Note over F,MP: Pix vencido: fecha e consulta a cobrança antes de liberar a reserva
 ```
 
-Decisões do fluxo: ADR-51, ADR-62, ADR-63, ADR-67, ADR-69, ADR-73, ADR-90, ADR-91.
+Decisões do fluxo: ADR-51, ADR-62, ADR-63, ADR-67, ADR-69, ADR-73, ADR-90, ADR-91,
+ADR-122. Estados, ações e quem pode cada uma estão em `contracts/pedido.py`.
 
 O aviso de pagamento, mesmo recebido uma vez só, pode estar atrasado. A equipe inicia o preparo
 somente após a ação no servidor: ela exige identidade/crachá válidos, revisão e versão de estado
@@ -264,16 +281,24 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Falha | Comportamento | Decisão |
 | --- | --- | --- |
 | Webhook repetido ou fora de ordem | Deduplica pela origem; estado do provedor só avança | ADR-02, ADR-71 |
+| Webhook do Chatwoot perdido | A varredura lê a conversa; passado o prazo sem resposta, alerta | ADR-110 |
+| Varredura parada (credencial recusada, Chatwoot fora) | Marca não avança; alerta fora do WhatsApp; retoma de onde parou | ADR-84, ADR-110 |
+| Cliente ou humano escreve antes de a resposta sair | Conferência recusa sem enviar; o core relê e decide de novo, até o limite; depois, alerta | ADR-110 |
+| Relógio do Chatwoot adiantado | A resposta pode ser recusada como fora da janela; alerta `relogio_adiantado` | ADR-110 |
 | Queda entre gravar e chamar o provedor | A outbox retoma a operação com a mesma chave | ADR-50 |
 | Timeout depois de chamar o provedor | Resultado desconhecido; consulta antes de repetir; alerta se não der | ADR-50 |
+| Envio que o sistema desistiu de tentar | Escalado com alerta; só o gerente reenvia ou descarta, com auditoria | ADR-131 |
+| Canal recusa depois do recibo (Chatwoot `failed`) | O core relê o status de cada envio; falha ou leitura que não fecha no prazo alerta, sem reenvio. | ADR-116 |
+| Carga de catálogo com linha inválida ou versão esperada antiga | Nada é publicado; a versão anterior segue valendo inteira | ADR-64, ADR-120 |
 | Modelo fora, lento ou sem orçamento | Modo sem LLM por botões e listas | ADR-04 |
 | Rota vencida ou conta desconhecida | Quarentena cifrada com limites e alerta | ADR-57, ADR-59, ADR-71 |
 | Mídia indisponível ou expirada | ACK não espera; turno recebe alternativa ou handoff | ADR-55 |
 | Humano assume com envio em trânsito | Mensagens conversacionais antigas caem; efeitos válidos seguem | ADR-54, ADR-58, ADR-68 |
+| Humano escreve no canal | O bot se cala na conversa; só volta quando uma pessoa encerra o atendimento. Cada mensagem dele e cada encerramento valem uma vez: registro que o provedor deixa de mostrar não faz o anterior valer de novo | ADR-115 |
 | Ninguém assume a conversa | Aguardando humano com prazo e alerta | ADR-66 |
 | Loja não aceita no prazo | Escalona, avisa o cliente e encerra sem cobrança | ADR-62, ADR-67 |
 | Pix pago depois de liberar a reserva | Nova reserva atômica ou exceção com estorno pelo teto | ADR-51, ADR-63 |
-| Banco perdido | PITR, restore suspenso (efeitos travados), outbox restaurada em resultado desconhecido (lida no provedor, nunca reenviada sozinha), diário de exclusões reaplicado antes de liberar e reespelhamento; runbook em `deploy/restauracao/`, RPO e RTO pendentes até a instância da ADR-101 | ADR-53, ADR-60, ADR-75, ADR-101 |
+| Banco perdido | PITR, banco que voltou no tempo não envia (marca guardada fora dele), restore suspenso (efeitos travados), outbox restaurada em resultado desconhecido (lida no provedor, nunca reenviada sozinha), diário de exclusões reaplicado antes de liberar e reespelhamento; runbook em `deploy/restauracao/`, RPO e RTO pendentes até a instância da ADR-101 | ADR-53, ADR-60, ADR-75, ADR-101, ADR-118 |
 | Mensagem anterior sem resposta do provedor | Segura só aquele destinatário até o prazo de reconciliação; depois segue com alerta | ADR-79 |
 | Aviso antigo de pagamento chega após cancelamento | Aviso não autoriza preparo; ação no servidor recusa revisão/estado incompatíveis | ADR-90 |
 | Iniciar preparo disputa com cancelar | Uma transição vence; repetição não reexecuta, e devolve recibo mais estado atual | ADR-90 |
@@ -307,6 +332,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 - conectores independentes entre si
 - packs independentes entre si
 - kit de contrato só é importado pelos testes
+- fakes de contracts só são importados pelos testes
 - código de aplicação não importa suítes de teste
 - aprendizado só importa contracts
 - cli monta pelo bootstrap, sem importar conectores, packs ou aprendizado direto
@@ -323,7 +349,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | 4 | `core/pagamentos/` | Cobrança, estorno e reconciliação com o provedor de pagamento. |
 | 5 | `core/catalogo/` | Catálogo e dado operacional de venda: itens, preço, esgotado e validação de carga. |
 | 5 | `core/conhecimento/` | Base de conhecimento para dúvidas abertas: políticas e perguntas frequentes. Nunca responde preço nem disponibilidade. |
-| 5 | `core/entrada/` | Webhooks de canal e de provedor: autenticação, limites, deduplicação, roteamento e quarentena. |
+| 5 | `core/entrada/` | Webhook e leitura de canal: autenticação, limites, deduplicação, roteamento e quarentena. |
 | 5 | `core/envio/` | Controle bot/humano e sua versão, admissão de envio, status de entrega, templates e canal da equipe. |
 | 6 | `core/midia/` | Captura, cifra por conta e referência de mídia, com prazo e alternativa. |
 | 6 | `core/contatos/` | Contato com uma identidade por canal, consentimento e opt-in de marketing. |
@@ -359,21 +385,21 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | --- | --- | --- |
 | Fazer spike de um provedor | `docs/spikes/<assunto>.md`, com sim, não ou não verificado e evidência anonimizada; código do spike fora do repositório | ADR-01, ADR-70 |
 | Integrar um canal novo | `connectors/<canal>/`, pelo `ChannelTransport` | ADR-07, `connectors/AGENTS.md` |
-| Atender um segmento novo | `packs/<nome>/`, declarando capacidades | ADR-03, ADR-17, `packs/AGENTS.md` |
-| Mudar uma regra de venda | `core/kernel/` (`dominio/`), com teste e caso de eval | ADR-54, ADR-67, ADR-69 |
-| Chamar um provedor com efeito | Operação em `core/efeitos/` e chamada no conector | ADR-50, ADR-68 |
+| Atender um segmento novo | `packs/<nome>/`, declarando capacidades | ADR-03, ADR-17, ADR-121, `packs/AGENTS.md` |
+| Mudar uma regra de venda | `core/kernel/` (`dominio/`), com teste e caso de eval | ADR-54, ADR-67, ADR-69, ADR-122 |
+| Chamar um provedor com efeito | Operação em `core/efeitos/` e chamada no conector; um só `Despachante` por processo | ADR-50, ADR-68, ADR-123; entrega: ADR-124 |
 | Mexer em estoque, agenda ou reserva | `core/recursos/` | ADR-20, ADR-51 |
-| Mexer em cobrança ou estorno | `core/pagamentos/` | ADR-25, ADR-51, ADR-63 |
+| Mexer em cobrança ou estorno | `core/pagamentos/` | ADR-25, ADR-51, ADR-63, ADR-123 |
 | Mandar mensagem à equipe da loja | `core/envio/`, por template e com dado mínimo; comando tem referência assinada e autorização atual, e aviso não libera preparo sozinho | ADR-62, ADR-72, ADR-73, ADR-74, ADR-90, ADR-91, ADR-92 |
-| Tratar handoff ou espera por humano | `core/conversas/`, tomada pela `api` de `core/envio/` | ADR-54, ADR-66 |
-| Receber webhook de um provedor | `core/entrada/` | ADR-02, ADR-55, ADR-71 |
+| Tratar handoff ou espera por humano | `core/conversas/`, tomada pela `api` de `core/envio/` | ADR-54, ADR-66, ADR-115 |
+| Receber webhook de um provedor | `core/entrada/` | ADR-02, ADR-55, ADR-71, ADR-110 |
 | Guardar dado pessoal | Classe de dado, cifra por conta, em `core/contatos/` quando for do consumidor; busca por igualdade por índice cego, cartão nunca gravado, WAMID cifrado e nunca cru em log | ADR-11, ADR-37, ADR-95, ADR-98 |
 | Decidir quem vê o quê | `core/autorizacao/` (`pode()`, `escopos_visiveis()`) | ADR-21, ADR-47 |
 | Mudar configuração ou dado operacional | `core/configuracao/` ou `core/catalogo/` | ADR-22, ADR-64 |
 | Criar tabela | `migrations/core/`, prefixo do módulo dono, RLS forçada, classe de dado | ADR-37, ADR-42, ADR-49, ADR-78 |
 | Agendar tarefa recorrente | Agendador no `bootstrap/`, chamando a `api` do módulo dono | ADR-78 |
 | Escrever texto com preço, horário ou política | Montado pelo servidor a partir do banco, nunca pelo modelo | ADR-24, ADR-69 |
-| Criar uma tool do agente | `core/agente/`, por Protocol de consulta de `contracts/` injetado pelo `bootstrap/`; escopo do servidor, transação curta somente leitura, tipos, limite e eval | ADR-86, ADR-88, ADR-89 |
+| Criar uma tool do agente | `core/agente/`, por Protocol de consulta de `contracts/` injetado pelo `bootstrap/`; escopo do servidor, transação curta somente leitura, tipos, limite e eval | ADR-86, ADR-88, ADR-89, ADR-121 |
 | Instrumentar código | `core/observabilidade/` no core; API do OpenTelemetry nos conectores | ADR-06, ADR-85 |
 | Ler rota de canal ou dado do plano de controle | Contrato de rotas em `contracts/`, implementado em `controle/` | ADR-52, ADR-81 |
 | Escrever teste que precisa de banco | Marcador `banco`, contra Postgres real no CI | ADR-83 |
@@ -405,11 +431,16 @@ C0.9 seguem as condições da ADR-96, incluindo reconciliação após timeout e 
 produção. Um bloqueio residual sobre esses cartões aqui é inconsistência documental e precisa ser
 corrigido antes de a situação ser considerada liberada.
 
+O catálogo de tools do agente foi decidido pela ADR-121: `buscar_itens` e `listar_informacoes`, em
+`contracts/ferramentas.py`.
+
 | Ponto | Situação | Bloqueia |
 | --- | --- | --- |
 | Licença | ADR-30 proposta | Tornar o repositório público |
+| Planilha e pausa pela conversa | A planilha substitui o catálogo inteiro quando muda (ADR-132); falta decidir quem vence quando a pausa da ADR-128 existir | Construir a pausa pela conversa |
 | Hospedagem do Langfuse | Adiada e desligada (ADR-94); decidir com custo, região e retenção antes de enviar conteúdo (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
-| Catálogo de tools do agente | Regras fixadas na ADR-86; quais tools existem e o formato de cada uma ficam para a F1a | Agente do copiloto (F1a) |
+| Cassete HTTP | ADR-112 aceita: remover; teste de conector usa resposta sintética escrita à mão | X0.8; não corrigir mais casos dele |
+| Cadastro lido como cartão | A ADR-114 resolve o cadastro com pontuação. Só com dígitos, na mesma mensagem, ainda sai redigido em 5% a 8% das vezes; decidir se a F1 pede um dado por mensagem | Coleta de cadastro por texto livre (F1) |
 
 ## 8. Como manter este guia
 

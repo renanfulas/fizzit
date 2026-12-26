@@ -19,7 +19,7 @@ caminho de máquina, token e chave reais ficam no runbook privado da instalaçã
 | PITR de 7 dias e backup base diário ligados na instância | **Pendente**: a instância da ADR-101 não está provisionada |
 | Ensaio de restore, **RPO** e **RTO** medidos | **Pendente: não medido, aguarda a instância da ADR-101** |
 | Ensaio do Chatwoot (PITR do banco inteiro) e do reespelhamento (ADR-75) | **Pendente** |
-| Worker do despachante e adaptador do cofre ligados no `bootstrap/` | **Pendente**: o ritual abaixo chama as funções, mas não há processo que as rode |
+| Despachante ligado no `bootstrap/` (`servir`) | Pronto só em desenvolvimento; o adaptador do cofre de produção está **pendente**, e o ritual abaixo ainda é chamado à mão |
 
 Os testes do repositório **simulam o estado** que um restore deixa (o banco volta no tempo, o
 provedor falso não): provam que o código não repete efeito e não libera a conta antes da hora. Não
@@ -81,7 +81,8 @@ não reordene: a ordem é o que impede um efeito repetido.
    sem sobrescrever a original até conferir. Os três bancos lógicos no **mesmo** ponto. O Chatwoot é
    restaurado **inteiro**: não há restore por conta (ADR-96, condição 3). Registre a hora em que o
    restore terminou e o último estado durável recuperado (insumo do RPO).
-3. **Chaves.** Confirme que o cofre está como estava no incidente: **não** restaure o cofre a um
+3. **Chaves e marcas.** O registro das marcas do banco (ADR-118) também **não** é restaurado.
+   Confirme que o cofre está como estava no incidente: **não** restaure o cofre a um
    ponto anterior. Apagar a chave de uma conta é o que torna ilegível o dado dela, inclusive nos
    backups (ADR-11); um cofre antigo ressuscitaria chave de conta já excluída, e o diário atual não
    consegue provar essa exclusão (ver pendências: a entrada de conta inteira é selada com a chave
@@ -94,16 +95,32 @@ não reordene: a ordem é o que impede um efeito repetido.
 5. **Subir só o banco, sem workers.** Aponte a aplicação restaurada para `<instancia-restaurada>`,
    com o ingress e os workers ainda parados e as credenciais de saída ainda bloqueadas.
 6. **Suspender os efeitos (`bootstrap.restauracao.iniciar`).** Para **todas** as contas do banco,
-   antes de qualquer worker:
+   antes de qualquer worker. A lista de contas não vem de quem opera: sai do diretório restaurado,
+   pela célula (`controle.conta`):
 
    ```python
-   restauracao.iniciar(engine, contas, relogio=agora_utc, limites=limites_do_despacho)
+   diretorio = Diretorio(engine_do_controle, celula=celula)
+   restauracao.iniciar(engine, diretorio, relogio=agora_utc, limites=limites_do_despacho)
    ```
 
+   A `celula` é a do arquivo de configuração do atendimento (`FIZZIT_ATENDIMENTO_CONFIG`), copiada
+   dele: uma célula errada que tenha contas suspende as dela e volta sem erro.
+
+   Falha numa conta não interrompe as outras: ela é tentada de novo no fim e, se continuar
+   falhando, o erro sobe; corrija e repita. Diretório sem conta nenhuma é erro (banco ou célula
+   errados).
+
    Cada conta ganha a trava de efeitos e todo item `pendente`, `em_voo` ou `desconhecida` passa a
-   `desconhecida` com motivo `restauracao`; `aceita`, `falhou`, `bloqueada` e `escalada` ficam como
-   estavam. É seguro repetir. **Só passe ao próximo passo com o retorno completo para todas as
-   contas**: conta que ficou de fora enviaria da outbox restaurada.
+   `desconhecida` com motivo `restauracao`; `aceita`, `falhou` e `bloqueada` ficam como
+   estavam, e a `escalada` segue à espera de decisão, agora com o aviso de que pode ter saído. **Este passo é obrigatório depois de cada restore**, mesmo que `situacao` já mostre
+   `em_curso=True`: o banco pode ter voltado para dentro de uma restauração anterior, com itens que
+   saíram depois dela. Repetir é seguro, mas invalida o recibo do passo 8 (refaça-o) e marca também
+   as respostas registradas durante a trava, que escalam se a leitura mostrar que não saíram.
+   **Só passe ao próximo passo quando a chamada voltar sem erro**:
+   conta que ficou de fora enviaria da outbox restaurada. O `servir` recusa subir com conta que o
+   diretório não conhece; se for o caso, rode `preparar` e repita este passo. O despachante ainda
+   percebe o banco que voltou no tempo e não envia (ADR-118), mas não em todo caso: não pule este
+   passo (ver pendências).
 
    Conta que já tem trava de efeitos de **outro motivo** (um incidente, por exemplo) faz o início
    levantar `TravaDeOutroMotivo`, com a conta e o motivo, sem mudar nada: a restauração não herda
@@ -119,8 +136,9 @@ não reordene: a ordem é o que impede um efeito repetido.
 
    `a_reconciliar` precisa chegar a zero. Leitura que acha o efeito fecha o item como `aceita`.
    Leitura que diz que nada saiu, ou prazo vencido sem resposta (o Chatwoot no modo transporte
-   responde `INDETERMINADO` até `source_id` e `echo_id` serem ensaiados), **escala com alerta**: uma
-   pessoa decide caso a caso se o cliente ainda precisa da mensagem. Nunca reenviar em lote.
+   responde `INDETERMINADO` até o marcador da mensagem ser ensaiado com WhatsApp de teste), **escala com alerta**: uma
+   pessoa decide caso a caso se o cliente ainda precisa da mensagem. Nunca reenviar em lote. Quem
+   decide é o gerente da conta, depois da liberação, com `bootstrap.escalados` (ADR-131).
    Callbacks posteriores a `T_ponto` (status, pagamento) se recuperam consultando o provedor
    (ADR-50), não por cópia local.
 8. **Reaplicar o diário de exclusões**, por conta:
@@ -134,6 +152,12 @@ não reordene: a ordem é o que impede um efeito repetido.
    Lê o diário externo do começo à cabeça e reaplica cada exclusão, em ordem, pelo módulo dono do
    dado (idempotente). Entrada que não abre, lacuna na sequência, diário fora do ar ou tipo sem
    aplicador **interrompem**: a conta fica suspensa (ADR-52). Corrija a causa e repita.
+
+   No fim, o diário fica fechado para o banco antigo: se um processo dele ainda publicar uma
+   exclusão, recebe `GeracaoEncerrada` e ela não entra. Uma exclusão recusada assim não foi feita no
+   banco restaurado: refaça-a nele. Se é a própria reaplicação que levanta `GeracaoEncerrada`, outra
+   pessoa repetiu o passo 6 e fechou o diário antes, ou o passo 6 não foi repetido depois de um
+   restore: confira quem está no ritual e recomece do passo 6.
 9. **Reespelhar o inbox (ADR-75), sem enviar nada ao cliente.** Compare as conversas do core com o
    Chatwoot restaurado, por janela de tempo, e corrija a divergência a partir do core (a fonte de
    verdade). O reespelhamento idempotente ainda não existe (pendência): até lá, a conferência é
@@ -141,13 +165,20 @@ não reordene: a ordem é o que impede um efeito repetido.
 10. **Liberar, conta a conta, por quem tem o papel.**
 
     ```python
-    restauracao.liberar(engine, conta, recibo=recibo)
+    restauracao.liberar(engine, conta, recibo=recibo, marcas=marcas)
     ```
 
+    `marcas` é o mesmo registro que o `servir` usa (`MarcasEmArquivo`, em `<cofre>.marcas/`): a
+    liberação leva a marca do banco até a de fora. Registro ilegível faz a liberação falhar; apague
+    o arquivo da conta e repita.
+
     Levanta, sem mudar nada, se a conta não está em restauração, se falta o recibo do diário desta
-    conta ou se algum item ainda está desconhecido. Itens `escalada` não bloqueiam e voltam em
+    conta e desta restauração ou se algum item ainda está desconhecido. Itens `escalada` não bloqueiam e voltam em
     `escaladas`: seguem para decisão humana, sem envio. Só então desbloqueie as credenciais de
     saída, reabra o ingress e suba os demais workers.
+    **Desistir do restore e voltar à instância original** depois do passo 8: o diário já está fechado
+    para ela, e toda exclusão recebe `GeracaoEncerrada`. Pare os workers e rode nela os passos 6, 7, 8
+    e 10; só então ela volta a atender.
 11. **Encerrar.** Registre `T_fim`, o RPO (último estado durável recuperado contra o ponto do
     incidente, incluindo bancos e diário externo) e o RTO (`T_incidente` até `T_fim`, com chaves,
     mídia, exclusões e reconciliação aplicáveis; subir o processo sozinho não encerra o relógio),
@@ -170,23 +201,30 @@ não reordene: a ordem é o que impede um efeito repetido.
 
 - **Medição**: RPO e RTO, ensaio de PITR e tempo de restauração do Postgres gerenciado; dependem da
   instância da ADR-101.
-- **Marcador do item**: o item em dúvida pela restauração é reconhecido pela coluna `motivo`
-  (`restauracao`), sem coluna própria nem `CHECK` no banco, porque a tarefa não altera migration.
-  Promover a coluna dedicada, com a regra "nunca volta a `pendente`" também no banco, quando houver
-  migration autorizada.
+- **Passo 6 pulado**: o despachante percebe o banco que voltou no tempo pela marca guardada fora
+  dele (ADR-118), não envia e alerta `marca_do_banco_divergente`; falta então rodar o passo 6.
+  Não percebe quando nenhum envio foi admitido depois do ponto do restore: aí não há o que
+  duplicar entre os marcados, mas um item pendente pode sair com o contexto antigo. Também não
+  percebe restore para antes de envios feitos antes da ADR-118 (sem marca), nem registro perdido
+  junto com banco sem marca.
+- **Registro das marcas perdido com o banco são**: o envio para (`marca_do_banco_divergente`).
+  Confirme que não houve restore e faça o ritual da conta (passos 6, 7, 8 e 10); a liberação
+  recria o registro. O registro da marca de produção
+  (fora do banco, como o cofre) ainda não existe: hoje é uma pasta local, só em desenvolvimento.
+- **Passo 7**: não existe como subir só o despachante; `servir` sobe a rota, os turnos e o envio
+  juntos. A trava segura o envio, mas os turnos registram respostas novas em `pendente`, que saem
+  na liberação (ou escalam, se o passo 6 for repetido antes dela).
 - **Janela entre o restore e o passo 6**: a defesa é a ordem (workers parados e credenciais de saída
-  bloqueadas). Um marcador externo de "geração do banco", lido pelo despachante antes de enviar,
-  fecharia a janela; não existe ainda.
+  bloqueadas); a marca do banco (ADR-118) é a segunda barreira, com os limites acima.
 - **Exclusão de conta inteira recusada até a issue #134**: o diário sela cada entrada com a chave da
   própria conta, e a exclusão da conta inteira apaga essa chave (ADR-11); depois disso a entrada não
   abre. Por isso `registrar_exclusao(tipo="conta")` levanta `ExclusaoDeContaInteiraRecusada` e nada
   chega ao diário. O registro de conta inteira precisa de um selo com chave de instalação, legível
   sem a chave da conta (ADR-60 pede só o id da conta); até lá, o cofre nunca volta no tempo e a
   conta sem chave não é liberada.
-- **Item escalado sem caminho de decisão**: não há comando, com autorização e auditoria, para
-  reenviar ou descartar o item que a restauração escalou.
-- **Recibo do diário**: vale por conta, não por restauração, e é prova em memória; não detecta
-  recibo velho reaproveitado nem exclusão acrescentada depois dele.
+- **Diário corrompido de forma permanente**: a conta fica presa, sem caminho registrado para uma
+  pessoa assumir o risco e liberá-la. Fim do diário apagado no armazenamento não é detectado; a
+  defesa é a retenção imutável (ADR-65).
 - **Adaptadores**: diário real em objetos de outra conta, cofre e worker do despachante no
   `bootstrap/`; publicação do diário pela outbox (ADR-60: a exclusão só é dada como concluída
   depois de publicada) fica com a tarefa de exclusão de conta (issue #134).

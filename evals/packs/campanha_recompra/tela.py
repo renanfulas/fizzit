@@ -44,7 +44,9 @@ footer { margin-top: 16px; }
 }
 """
 
-ESTILO_RESULTADO = ESTILO + """
+ESTILO_RESULTADO = (
+    ESTILO
+    + """
 #final:checked ~ .paineis #apurada, #pendente:checked ~ .paineis #cobertura { display: block; }
 .variacao { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 table { border-collapse: collapse; width: 100%; }
@@ -53,6 +55,7 @@ th, td { padding: 8px 4px; border-bottom: 1px solid #d7ded4; text-align: left; }
 td { white-space: nowrap; }
 @media (max-width: 390px) { th, td { font-size: .9rem; } }
 """
+)
 
 
 def _brl(centavos: int) -> str:
@@ -62,9 +65,7 @@ def _brl(centavos: int) -> str:
 
 
 def _painel(id_html: str, titulo: str, revisao: Revisao, *, aviso: str, alerta: bool) -> str:
-    lista = "".join(
-        f"<li>{motivo} · {quantidade}</li>" for motivo, quantidade in revisao.exclusoes
-    )
+    lista = "".join(f"<li>{motivo} · {quantidade}</li>" for motivo, quantidade in revisao.exclusoes)
     bloqueios = "".join(f"<li>{escape(erro)}</li>" for erro in revisao.bloqueios)
     classe = "status bloqueado" if alerta else "status"
     impedimentos = f"<ul>{bloqueios}</ul>" if bloqueios else ""
@@ -89,13 +90,17 @@ def pagina(base: Revisao, descadastro: Revisao, falta: Revisao, *, servida: bool
     oferta = base.campanha
     produto = escape(oferta.nome_produto)
     primeira = _painel(
-        "inicial", "Público revisado", base,
+        "inicial",
+        "Público revisado",
+        base,
         aviso="Pronto para revisar." if not base.bloqueios else "Revisão bloqueada.",
         alerta=bool(base.bloqueios),
     )
     publico_mudou = not conferir(base, descadastro)
     revogada = _painel(
-        "descadastro", "Descadastro recebido", descadastro,
+        "descadastro",
+        "Descadastro recebido",
+        descadastro,
         aviso=(
             "A revisão anterior perdeu a validade. Confira o público atualizado."
             if publico_mudou
@@ -104,12 +109,16 @@ def pagina(base: Revisao, descadastro: Revisao, falta: Revisao, *, servida: bool
         alerta=publico_mudou,
     )
     esgotada = _painel(
-        "esgotado", "Estoque depois da revisão", falta,
+        "esgotado",
+        "Estoque depois da revisão",
+        falta,
         aviso="Campanha bloqueada." if falta.bloqueios else "Estoque revalidado.",
         alerta=bool(falta.bloqueios),
     )
-    estilo = '<link rel="stylesheet" href="/campanha-recompra.css">' if servida else (
-        f"<style>{ESTILO}</style>"
+    estilo = (
+        '<link rel="stylesheet" href="/campanha-recompra.css">'
+        if servida
+        else (f"<style>{ESTILO}</style>")
     )
     return f"""<!doctype html>
 <html lang="pt-BR">
@@ -170,8 +179,11 @@ def _comparacao(comparacao: Comparacao) -> str:
         ("Estornos", _brl(oferta.estornado), _brl(controle.estornado)),
         ("Custo do produto", _brl(oferta.custo_produto), _brl(controle.custo_produto)),
         ("Custo das mensagens", _brl(oferta.custo_mensagens), _brl(controle.custo_mensagens)),
-        ("Margem por pessoa", _brl(round(oferta.margem_por_pessoa)),
-         _brl(round(controle.margem_por_pessoa))),
+        (
+            "Margem por pessoa",
+            _brl(round(oferta.margem_por_pessoa)),
+            _brl(round(controle.margem_por_pessoa)),
+        ),
     )
     ganho = comparacao.ganho_recompra
     margem = comparacao.ganho_margem
@@ -183,8 +195,7 @@ def _comparacao(comparacao: Comparacao) -> str:
     taxa_delta = ("+" if ganho > 0 else "") + _percentual(ganho) + " p.p."
     margem_delta = ("+" if margem > 0 else "") + _brl(round(margem))
     corpo = "".join(
-        f"<tr><th scope='row'>{label}</th><td>{a}</td><td>{b}</td></tr>"
-        for label, a, b in linhas
+        f"<tr><th scope='row'>{label}</th><td>{a}</td><td>{b}</td></tr>" for label, a, b in linhas
     )
     return f"""<p>{texto}</p>
 <dl class="variacao">
@@ -199,7 +210,11 @@ def _comparacao(comparacao: Comparacao) -> str:
 
 
 def pagina_resultado(
-    experimento: Experimento, completa: Apuracao, incompleta: Apuracao, *, servida: bool = False,
+    experimento: Experimento,
+    completa: Apuracao,
+    incompleta: Apuracao,
+    *,
+    servida: bool = False,
 ) -> str:
     fuso = ZoneInfo("America/Sao_Paulo")
     formato = "%d/%m às %Hh%M"
@@ -207,8 +222,10 @@ def pagina_resultado(
     fim = experimento.janela.fim.astimezone(fuso).strftime(formato)
     bloqueios = "".join(f"<li>{escape(p)}</li>" for p in incompleta.pendencias)
     medicao = _comparacao(completa.comparacao) if completa.comparacao else ""
-    estilo = '<link rel="stylesheet" href="/resultado-campanha.css">' if servida else (
-        f"<style>{ESTILO_RESULTADO}</style>"
+    estilo = (
+        '<link rel="stylesheet" href="/resultado-campanha.css">'
+        if servida
+        else (f"<style>{ESTILO_RESULTADO}</style>")
     )
     return f"""<!doctype html>
 <html lang="pt-BR">

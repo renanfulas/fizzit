@@ -378,7 +378,8 @@ def test_texto_livre_redigido_e_campos_estruturados_intactos(
     digitos = cartao.replace(" ", "")
     remetente = remetente_com_forma_de_cartao()
     id_mensagem = wamid_sintetico(digitos)
-    conversa = "conversa-" + digitos
+    # Com "/": 10 dígitos seguidos o contrato recusa no id da conversa (ADR-117).
+    conversa = "conversa-" + cartao.replace(" ", "/")
     midia = "midia-" + digitos
     texto = "Cliente Teste MARCADOR-TEXTO-0001: meu cartão é " + cartao + ", pode cobrar?"
     # Cada campo estruturado tem forma de cartão: se a redação fosse aplicada a ele, mudaria.

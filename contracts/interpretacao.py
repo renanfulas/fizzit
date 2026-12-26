@@ -35,14 +35,13 @@ Regras do v1:
 - **Ids opacos.** ``conversa`` e ``midias`` são ids do provedor (a conversa e o anexo no Chatwoot,
   ADR-96), nunca telefone, ``wa_id``, e-mail nem URL. No Chatwoot, ``conversa`` é o id da
   conversa, **nunca** ``contact_inbox.source_id``, que numa inbox do WhatsApp é o ``wa_id`` do
-  cliente (e passa pela barreira de forma de telefone se vier com prefixo ou sufixo). O core
-  guarda os dois em claro para agrupar o turno e capturar a mídia depois do commit. O modelo
-  recusa a forma de telefone na conversa e ``://`` na mídia, mas a garantia é do conector, não
-  da barreira.
-- **Campos estruturados intactos.** ``conversa``, ``remetente``, ``id_mensagem`` e ``midias`` saem
-  exatamente como o provedor os deu: nunca passam por ``redigir_cartoes`` (ADR-95; redigir o
-  remetente perderia o cliente sem alerta). ``texto`` sai como o cliente escreveu: quem grava
-  (o envelope do core) redige.
+  cliente. O core guarda os dois em claro para agrupar o turno e capturar a mídia depois do
+  commit. O modelo recusa telefone (com ou sem separador), ``@`` e ``wamid.`` na conversa
+  (``IdDaConversa``, ADR-117) e ``://`` na mídia, mas a garantia é do conector, não da barreira.
+- **Campos estruturados intactos.** ``conversa``, ``remetente``, ``id_mensagem``, ``midias`` e
+  ``contato`` saem exatamente como o provedor os deu: nunca passam por ``redigir_cartoes``
+  (ADR-95; redigir o remetente perderia o cliente sem alerta). ``texto`` sai como o cliente
+  escreveu: quem grava (o envelope do core) redige.
 - **Log.** ``repr`` e ``str`` de ``MensagemRecebida`` não mostram nenhum campo, e
   ``MensagemInvalida`` não repete o valor recebido. Mesmo assim, quem consome não loga o corpo,
   o remetente, o texto nem o id da mensagem (ADR-85, ADR-98). Do erro, quem consome loga, alerta
@@ -86,7 +85,14 @@ MAXIMO_ID_DA_MENSAGEM: Final = 512
 MAXIMO_MIDIAS: Final = 32
 MAXIMO_ID_DA_MIDIA: Final = 256
 
-CAMPOS_DA_MENSAGEM: Final = ("conversa", "remetente", "id_mensagem", "texto", "midias")
+CAMPOS_DA_MENSAGEM: Final = (
+    "conversa",
+    "remetente",
+    "id_mensagem",
+    "texto",
+    "midias",
+    "contato",
+)
 """Campos de ``MensagemRecebida``, na ordem do construtor. Versão: v1."""
 
 CAMPO_CORPO: Final = "corpo"
@@ -182,6 +188,10 @@ TextoLivre = Annotated[str, AfterValidator(_em_utf8)]
 """Texto livre do cliente, codificável em UTF-8. Versão: v1."""
 
 
+def _ausente(valor: object) -> bool:
+    return valor is None
+
+
 def _campo_do_erro(erro: ValidationError) -> str | None:
     """Nome do primeiro campo com erro, sem o valor recebido."""
     for detalhe in erro.errors(include_url=False, include_context=False, include_input=False):
@@ -200,8 +210,8 @@ class MensagemRecebida(ModeloImutavel):
     """Mensagem do cliente lida do corpo autenticado pelo conector. Versão: v1.
 
     - ``conversa``: id da conversa no provedor (a conversa do Chatwoot, ADR-96). O core o guarda
-      em claro para agrupar o turno: nunca telefone, ``wa_id``, e-mail nem URL. Forma de telefone
-      (``+`` opcional e 10 a 15 dígitos) é recusada.
+      em claro para agrupar o turno: nunca telefone, ``wa_id``, e-mail nem URL. Telefone, ``@`` e
+      ``wamid.`` são recusados (``IdDaConversa``, ADR-117).
     - ``remetente``: id do contato no canal (``wa_id``, telefone). Dado pessoal; o core só o
       guarda cifrado.
     - ``id_mensagem``: id da mensagem no canal de origem (WAMID, que embute o telefone, ADR-98).
@@ -210,6 +220,11 @@ class MensagemRecebida(ModeloImutavel):
       redige com ``redigir_cartoes``.
     - ``midias``: ids opacos das mídias a capturar depois do commit (ADR-55), até 32, nunca URL
       (``://`` é recusado): a URL do provedor expira e pode carregar credencial.
+    - ``contato``: id do contato no provedor, usado para responder: vira
+      ``IdentidadeNoCanal.id_no_canal`` do ``Envio`` (no Chatwoot, o id do contato, que não é o
+      telefone). Dado pessoal. Não substitui ``remetente``, que continua sendo a identidade do
+      cliente. ``None``: o conector não informa id próprio para responder, e ``model_dump`` sai
+      sem o campo, igual ao de antes. Opcional, compatível com o v1 (ADR-110).
 
     Garantias: imutável, sem campos extras, tipos estritos (``5511`` não vira texto; ``midias``
     é ``tuple``: lista é recusada no construtor, em ``model_validate`` e em dados vindos de
@@ -230,6 +245,9 @@ class MensagemRecebida(ModeloImutavel):
     midias: Annotated[
         tuple[IdDaMidia, ...], Field(max_length=MAXIMO_MIDIAS), classe(ClasseDeDado.INTERNA)
     ] = ()
+    contato: Annotated[
+        IdExterno | None, Field(exclude_if=_ausente), classe(ClasseDeDado.PESSOAL)
+    ] = None
 
     @model_validator(mode="wrap")
     @classmethod

@@ -43,9 +43,7 @@ COMPRAS = tuple(
 def exemplo() -> tuple[Revisao, Revisao, Revisao]:
     inicial = preparar(CAMPANHA, DIA, CONTATOS, COMPRAS, estoque_livre=28)
     desistiu = inicial.oferta[0]
-    contatos = tuple(
-        replace(c, whatsapp="revogado") if c.id == desistiu else c for c in CONTATOS
-    )
+    contatos = tuple(replace(c, whatsapp="revogado") if c.id == desistiu else c for c in CONTATOS)
     descadastro = preparar(CAMPANHA, DIA, contatos, COMPRAS, estoque_livre=28)
     esgotado = preparar(CAMPANHA, DIA, CONTATOS, COMPRAS, estoque_livre=0)
     return inicial, descadastro, esgotado

@@ -114,7 +114,7 @@ from contracts.rotas import (
 )
 from core.entrada.tests.apoio import ChavesSobDemanda
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 CELULA = "celula-0001"
 NS = "chatwoot:instalacao-0001"
 OUTRO_NS = "chatwoot:instalacao-0002"

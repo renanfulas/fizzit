@@ -1,0 +1,33 @@
+id: C1.4
+titulo: Contrato dos fatos de medição do copiloto
+onda: 1
+equipe: claude
+agente: arquiteto-contratos
+modelo: padrao
+risco: normal
+depende_de:
+- C1.0
+prompt: F1 · Arquiteto de contratos
+anexos:
+- '### F1 · Regras comuns dos executores'
+pode_editar:
+- contracts/
+- docs/decisoes.md
+- docs/arquitetura/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-15
+- ADR-16
+- ADR-76
+aceite:
+- Cada fato tem origem deduplicável por conta e versão de configuração
+- Nenhum fato carrega telefone, nome, texto de conversa nem id de mensagem do provedor
+comandos:
+- python -m pytest contracts -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- A medição precisar de dado pessoal
+guia:
+- Guardar dado pessoal

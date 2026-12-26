@@ -23,6 +23,7 @@ Níveis (`Nivel`): `NENHUM < AGREGADO < SEM_PESSOAIS < COMPLETO`. A matriz míni
 | `ler_configuracao` | completo | nenhum | nenhum | nenhum |
 | `ler_relatorios` | completo | completo | nenhum | nenhum |
 | `exportar`, `gerir_crachas` | sim | não | não | não |
+| `reenviar_envio`, `descartar_envio` | não | sim | não | não |
 
 Vários crachás da mesma pessoa: vale o maior nível entre os que cobrem o alvo.
 
@@ -34,11 +35,11 @@ Toda função recebe a transação aberta pelo ponto de entrada e nunca confirma
 | --- | --- |
 | `pode(tx, pessoa, acao, alvo, *, nivel, relacoes)` | Decisão pura, só lê. `nivel` é o mínimo pedido. |
 | `escopos_visiveis(tx, pessoa, acao, *, nivel, relacoes)` | Ids das lojas da conta em que a pessoa pode. |
-| `acessar(tx, pessoa, acao, alvo, *, objeto_id, nivel, relacoes)` | Decide como `pode` e grava auditoria do acesso sensível (conversas, financeiro, exportação, pedido completo), inclusive a recusa. Devolve `Decisao` (use `.permitido`; não vira booleano, para a recusa não passar em silêncio): levantar desfaria a auditoria. Na recusa, o ponto de entrada confirma a transação antes de responder 403, senão a auditoria da recusa se perde. Precisa de transação de escrita. |
-| `contexto_do_bot(tx, bot, loja, candidatos)` | Só crachás de papel `bot` que cobrem a loja contam; sem eles o contexto sai vazio. Filtra os campos candidatos do modelo pelo crachá do bot: área sem nível some, `AGREGADO` não leva campo, `SEM_PESSOAIS` tira classe pessoal e sensível. |
-| `conceder_cracha`, `revogar_cracha`, `criar_titular_da_conta` | Só quem gere crachás concede ou revoga; titular não se concede. Ambas gravam auditoria (`gerir_crachas`, `objeto_id` = id do crachá); revogar o último titular vigente levanta `UltimoTitular`. A remoção em destino remoto (ADR-56) é da Plataforma. |
+| `acessar(tx, pessoa, acao, alvo, *, objeto_id, nivel, relacoes)` | Decide como `pode` e grava auditoria do acesso sensível (conversas, financeiro, exportação, pedido completo) e da decisão sobre o envio escalado (ADR-131), inclusive a recusa. Devolve `Decisao` (use `.permitido`; não vira booleano, para a recusa não passar em silêncio): levantar desfaria a auditoria. Na recusa, o ponto de entrada confirma a transação antes de responder 403, senão a auditoria da recusa se perde. Precisa de transação de escrita. |
+| `contexto_do_bot(tx, bot, loja, candidatos)` | Só crachás de papel `bot` que cobrem a loja contam; sem eles o contexto sai vazio. Filtra os campos candidatos do modelo pelo crachá do bot: área sem nível some, `AGREGADO` não leva campo, `SEM_PESSOAIS` tira classe pessoal e sensível e recusa (`TypeError`) valor que não seja escalar no que sobra. |
+| `conceder_cracha`, `revogar_cracha`, `criar_titular_da_conta` | Só quem gere crachás concede ou revoga; titular não se concede. Conceder e revogar se serializam por conta (trava nas linhas dos titulares, antes de conferir a permissão). Ambas gravam auditoria (`gerir_crachas`, `objeto_id` = id do crachá); revogar o último titular vigente levanta `UltimoTitular`. A remoção em destino remoto (ADR-56) é da Plataforma. |
 | `participa_do_canal_da_equipe(tx, pessoa, loja, *, relacoes)` | Derivada dos crachás; bot não participa. |
-| `validar_template_da_equipe`, `validar_modelo_da_equipe` | Reprovam campo pessoal, sensível ou sem classe no template do canal da equipe (ADR-74). |
+| `validar_template_da_equipe`, `validar_modelo_da_equipe` | Só passam os campos `numero_pedido`, `loja`, `itens`, `total` e `botoes`, com classe não pessoal (ADR-74). Campo novo entra em `CAMPOS_PERMITIDOS`, com revisão. Nos modelos de dentro, todo campo precisa de classe não pessoal; tipo aberto (`dict`, `Any`) não é inspecionado. |
 
 ## Derivados, nunca gravados (ADR-47)
 
@@ -51,9 +52,19 @@ consulta; revogada ou vencida não gera crachá, e titular nunca é derivado. A 
 | Tabela | Observação |
 | --- | --- |
 | `core.autorizacao_cracha` | `pessoa_id`, `papel`, `escopo_tipo` e exatamente o dono do escopo, com FKs compostas para empresa, marca e loja; `revogado_em` tira o acesso na hora. |
-| `core.autorizacao_auditoria` | Só ids e categorias (`pessoa_id`, `acao`, escopo, `objeto_id`, `permitido`), nunca o dado. Gatilho recusa `UPDATE` e `DELETE`. |
+| `core.autorizacao_auditoria` | Só ids e categorias (`pessoa_id`, `acao`, escopo, `objeto_id`, `permitido`), nunca o dado. Gatilho recusa `UPDATE` e `DELETE`; `acao` só aceita o que está na matriz (`202612252200_claude_autorizacao_envio_escalado.sql`; ação nova pede outra migration). |
 
-Todas as colunas são classe `interna`; RLS forçada com a política por conta.
+Todas as colunas são classe `interna` (`pessoa_id` é um id opaco); RLS forçada com a política por
+conta.
+
+## Decisões que valem aqui (ADR-127)
+
+- A matriz de níveis é decisão de produto. O bot lê a conversa completa, com o telefone; a
+  restrição ao contato do turno fica na porta de consulta (ADR-86), não na matriz.
+- O contexto do bot não gera auditoria própria: no turno aplicado, o registro de decisão (ADR-34)
+  guarda, cifrado e com retenção, o que o modelo recebeu. Não fica registro da tentativa recusada na
+  revalidação (controle assumido por pessoa, crachá, configuração ou catálogo mudados,
+  reivindicação perdida), da interrompida antes de gravar nem do turno que citou id fora da loja.
 
 ## Limites desta tarefa
 
@@ -61,5 +72,6 @@ Sem API de agência, heranças administrativas completas nem revogação remota 
 
 ## Pendências registradas (revisão de segurança, sem implementar)
 
-B2 a B6, B8 e B9 e a observação das ADR-39 e ADR-60 (exportação e exclusão da conta) ficam como pendências
-do revisor-seguranca, sem código nesta tarefa; o detalhe está no bloco de passagem do PR.
+B9 (auditar concessão recusada) segue na issue #134: a recusa levanta e desfaz a transação, então
+quem registra é a camada que expuser a gestão de crachás, em transação própria. A exclusão da conta
+com a auditoria imutável (ADR-39, ADR-60) também é da #134. `AGREGADO` ainda devolve área vazia.

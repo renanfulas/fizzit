@@ -16,11 +16,17 @@ from .test_vendas import modelo
 
 
 def mensagem(
-    evento: int, texto: str | None = None, *, midia: str = "", conversa: str = CONVERSA_FICTICIA,
+    evento: int,
+    texto: str | None = None,
+    *,
+    midia: str = "",
+    conversa: str = CONVERSA_FICTICIA,
 ) -> MensagemRecebida:
     return MensagemRecebida(
-        conversa=conversa, remetente=CONTATO_FICTICIO,
-        id_mensagem=f"wamid.ficticio-{evento:04}", texto=texto,
+        conversa=conversa,
+        remetente=CONTATO_FICTICIO,
+        id_mensagem=f"wamid.ficticio-{evento:04}",
+        texto=texto,
         midias=(midia,) if midia else (),
     )
 
@@ -92,8 +98,10 @@ def test_destinatarios_e_conversas_divergentes_e_evento_reusado() -> None:
     transporte = TransporteFalso()
     canal = CanalFicticio(Conversa(None), lambda _: "", transporte=transporte)
     outra = CanalFicticio(
-        Conversa(None), lambda _: "",
-        transporte=transporte, conversa_externa=OUTRA_CONVERSA_FICTICIA,
+        Conversa(None),
+        lambda _: "",
+        transporte=transporte,
+        conversa_externa=OUTRA_CONVERSA_FICTICIA,
     )
     canal.receber(mensagem(1, "Quero um café."))
     opcao = botao(canal)
@@ -152,3 +160,21 @@ def test_fala_ambigua_suprime_confirmacao_ate_esclarecer() -> None:
     canal.receber(mensagem(4, "O de limão."))
     assert "R$ 37,00" in ultima(canal).corpo
     assert botao(canal) != anterior
+
+
+def test_reentrega_depois_de_falha_no_envio_nao_repete_o_pedido(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    canal = CanalFicticio(Conversa(None), lambda _: "")
+
+    def cair(_: object) -> None:
+        raise ConnectionError("queda ensaiada")
+
+    monkeypatch.setattr(canal.transporte, "enviar", cair)
+    with pytest.raises(ConnectionError):
+        canal.receber(mensagem(1, "Quero dois cafés."))
+    versao = canal.conversa.versao
+
+    monkeypatch.undo()
+    assert canal.receber(mensagem(1, "Quero dois cafés.")) is None
+    assert canal.conversa.versao == versao
