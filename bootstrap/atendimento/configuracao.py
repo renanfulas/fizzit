@@ -8,6 +8,7 @@ import json
 import uuid
 from collections.abc import Mapping
 from contextlib import suppress
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
@@ -21,6 +22,7 @@ from pydantic import (
     model_validator,
 )
 
+from bootstrap.atendimento import saida
 from bootstrap.atendimento.canais import CanalLigado
 from bootstrap.atendimento.copiloto import LigacaoDoCopiloto
 from connectors.anthropic import ConfiguracaoDoAnthropic, SegredosDoAnthropic, build_anthropic
@@ -233,6 +235,7 @@ def ligar_copiloto(
             SegredosDoAnthropic(
                 chave_da_api=SecretStr(resolver_segredo(copiloto.chave_ref, ambiente))
             ),
+            medir=partial(saida.chamada_ao_modelo, conta),
         ),
     )
 

@@ -18,6 +18,8 @@ from pathlib import Path
 from types import TracebackType
 from typing import TextIO
 
+from connectors.anthropic import MedidaDaChamada
+
 _RAIZ_PROPRIA = "fizzit."
 _processo = logging.getLogger("fizzit.atendimento")
 _alerta = logging.getLogger("fizzit.alerta")
@@ -47,6 +49,22 @@ def conta_nova(conta: str) -> None:
 
 def avisos(contagem: Mapping[str, int]) -> None:
     _processo.info("avisos desde a partida: %s", dict(contagem))
+
+
+def chamada_ao_modelo(conta: str, medida: MedidaDaChamada) -> None:
+    """Uma linha por chamada, para latência e custo. `entrada` é o que não passou pelo cache."""
+    _processo.info(
+        "chamada ao modelo: conta=%s modelo=%s resultado=%s ms=%d "
+        "entrada=%s cache_gravado=%s cache_lido=%s saida=%s",
+        conta,
+        medida.modelo,
+        medida.falha or "ok",
+        medida.segundos * 1000,
+        *(
+            "-" if tokens is None else tokens
+            for tokens in (medida.entrada, medida.cache_gravado, medida.cache_lido, medida.saida)
+        ),
+    )
 
 
 def loja_cadastrada(conta: str, marca: uuid.UUID, loja: uuid.UUID) -> None:
