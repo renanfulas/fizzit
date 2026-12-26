@@ -5,6 +5,7 @@ Idempotente. Os papéis e o banco já existem (quem os cria é quem opera o Post
 
 from __future__ import annotations
 
+import hashlib
 import re
 from pathlib import Path
 
@@ -12,7 +13,9 @@ from sqlalchemy import Connection, text
 
 from core.base.api import aplicar_migracoes
 
-MIGRATIONS = Path(__file__).resolve().parent.parent.parent / "migrations" / "core"
+_MIGRACOES = Path(__file__).resolve().parent.parent.parent / "migrations"
+MIGRATIONS = _MIGRACOES / "core"
+MIGRATIONS_DA_MEDICAO = _MIGRACOES / "learning"
 
 # Trilhas da entrada: a aplicação insere e lê, sem reescrever (#46, B5). Apaga só o que passou da
 # retenção: um gatilho recusa a linha com menos de 90 dias (ADR-129).
@@ -52,3 +55,46 @@ def preparar_core(conexao: Connection, *, papel_app: str) -> None:
     for tabela in _SEM_REESCRITA:
         conexao.execute(text(f'REVOKE UPDATE ON {tabela} FROM "{papel_app}"'))
         conexao.execute(text(f'GRANT DELETE ON {tabela} TO "{papel_app}"'))
+
+
+def preparar_medicao(conexao: Connection, *, papel_app: str) -> None:
+    """Schema, permissões e migrations da medição. `conexao` é do papel dono, em AUTOCOMMIT.
+
+    O executor de `core/base` guarda só o histórico do core; o daqui fica em `learning`."""
+    if not _IDENTIFICADOR.fullmatch(papel_app):
+        raise ValueError("nome de papel fora do formato")
+    existe = text("SELECT 1 FROM pg_namespace WHERE nspname = 'learning'")
+    if conexao.execute(existe).first() is None:
+        conexao.execute(text("CREATE SCHEMA learning"))
+    conexao.execute(text(f'GRANT USAGE ON SCHEMA learning TO "{papel_app}"'))
+    conexao.execute(
+        text(
+            "ALTER DEFAULT PRIVILEGES IN SCHEMA learning "
+            f'GRANT SELECT, INSERT ON TABLES TO "{papel_app}"'
+        )
+    )
+    conexao.execute(
+        text(
+            "CREATE TABLE IF NOT EXISTS learning.base_migracoes "
+            "(nome text PRIMARY KEY, soma text NOT NULL, "
+            "aplicada_em timestamptz NOT NULL DEFAULT now())"
+        )
+    )
+    conexao.execute(text(f'REVOKE ALL ON learning.base_migracoes FROM "{papel_app}"'))
+    consulta = text("SELECT nome, soma FROM learning.base_migracoes")
+    aplicadas = {nome: soma for nome, soma in conexao.execute(consulta)}
+    driver = conexao.connection.driver_connection
+    assert driver is not None
+    for arquivo in sorted(MIGRATIONS_DA_MEDICAO.glob("*.sql")):
+        sql = arquivo.read_text(encoding="utf-8")
+        soma = hashlib.sha256(sql.encode()).hexdigest()
+        if arquivo.name in aplicadas:
+            if aplicadas[arquivo.name] != soma:
+                raise SystemExit(f"{arquivo.name} mudou depois de aplicada")
+            continue
+        with driver.transaction():  # o arquivo e o registro dele entram juntos
+            driver.execute(sql)
+            driver.execute(
+                "INSERT INTO learning.base_migracoes (nome, soma) VALUES (%s, %s)",
+                (arquivo.name, soma),
+            )

@@ -6,20 +6,22 @@ que fez, solta a conversa e devolve `Recusada`: o próximo turno recomeça com o
 de tentativas de `Turnos`.
 
 O copiloto nunca responde ao cliente. Turno sem sugestão sai com alerta durável, menos quando já há
-uma pessoa no controle.
+uma pessoa no controle ou quando a conversa é do grupo sem sugestão (ADR-76), sorteado aqui.
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
+from secrets import SystemRandom
 
 from pydantic import ValidationError
 from sqlalchemy import Connection
 
 from contracts.catalogo import EscopoDoCatalogo
 from contracts.classificacao import ClasseDeDado
+from contracts.medicao import GrupoDaConversa, VersoesDoCopiloto
 from contracts.provedor_de_modelo import FalaDoCliente
 from core.agente.api import MotivoSemSugestao, RegrasDoTurno, ResultadoDoAgente, Saida
 from core.autorizacao import api as autorizacao
@@ -33,12 +35,14 @@ from core.conversas.dominio.copiloto import (
     MotivoDaParada,
     MotivoDaRecusa,
     MotivoDoAlertaDoCopiloto,
+    ObservacaoDaConversa,
     Parada,
     Preparo,
     ProvedorLigado,
     Recusada,
 )
 from core.conversas.dominio.turno import MODULO_DO_ALERTA, Reivindicacao
+from core.conversas.infra import repositorio
 from core.conversas.servicos.turnos import Turnos
 from core.efeitos.api import registrar_alerta
 from core.entrada.api import Envelope
@@ -55,6 +59,8 @@ _DO_OPERADOR = frozenset(
         MotivoDaParada.PREPARO_FALHOU,
     }
 )
+_SORTEIO = SystemRandom()
+_SEM_ALERTA = frozenset({MotivoDaParada.HUMANO_NO_CONTROLE, MotivoDaParada.GRUPO_SEM_SUGESTAO})
 
 
 class _Desfazer(Exception):
@@ -88,7 +94,10 @@ def bot_autorizado(tx: Connection, bot_id: uuid.UUID, escopo: EscopoDoCatalogo) 
 
 
 class Copiloto:
-    """As etapas com banco do turno. Não guarda conexão nem estado entre chamadas."""
+    """As etapas com banco do turno. Não guarda conexão nem estado entre chamadas.
+
+    `sorteio` devolve um número em `[0, 1)`; abaixo da fração do alvo, a conversa fica sem sugestão.
+    """
 
     def __init__(
         self,
@@ -96,10 +105,12 @@ class Copiloto:
         turnos: Turnos,
         chaves: Callable[[str], ChaveDaConta],
         relogio: Callable[[], datetime],
+        sorteio: Callable[[], float] = _SORTEIO.random,
     ) -> None:
         self._turnos = turnos
         self._chaves = chaves
         self._relogio = relogio
+        self._sorteio = sorteio
 
     def __repr__(self) -> str:
         return "Copiloto()"
@@ -156,11 +167,16 @@ class Copiloto:
         if falas is None:
             return self._parar(tx, reivindicacao, MotivoDaParada.SEM_TEXTO)
         conteudo = publicada.conteudo
+        # Por último: o que para um grupo para o outro, e nada depois daqui desfaz o sorteio.
+        observacao = self._observar(tx, reivindicacao, alvo, publicada)
+        if observacao.grupo is GrupoDaConversa.SEM_SUGESTAO:
+            return self._parar(tx, reivindicacao, MotivoDaParada.GRUPO_SEM_SUGESTAO, observacao)
         return Preparo(
             reivindicacao=reivindicacao,
             alvo=alvo,
             versao_do_controle=controle.versao,
             configuracao_versao=publicada.versao,
+            observacao=observacao,
             regras=RegrasDoTurno(
                 escopo=alvo.escopo,
                 modelo=conteudo.modelo,
@@ -172,13 +188,54 @@ class Copiloto:
             falas=falas,
         )
 
+    def _observar(
+        self,
+        tx: Connection,
+        reivindicacao: Reivindicacao,
+        alvo: AlvoDoCopiloto,
+        publicada: configuracao.ConfiguracaoPublicada,
+    ) -> ObservacaoDaConversa:
+        """O grupo da conversa, sorteado e gravado se ela ainda não tem um (ADR-76)."""
+        conta, conversa_id = reivindicacao.conta, reivindicacao.conversa_id
+        gravado = repositorio.grupo_da_conversa(tx, conta, conversa_id)
+        agora_mesmo = False
+        if gravado is None:
+            sorteado = (
+                GrupoDaConversa.SEM_SUGESTAO
+                if self._sorteio() < alvo.fracao_sem_sugestao
+                else GrupoDaConversa.COM_SUGESTAO
+            )
+            agora_mesmo = repositorio.inserir_grupo(
+                tx, conta, conversa_id, sorteado.value, self._relogio()
+            )
+            gravado = repositorio.grupo_da_conversa(tx, conta, conversa_id)
+            assert gravado is not None
+        grupo, atribuida_em = gravado
+        fixadas = publicada.versoes
+        return ObservacaoDaConversa(
+            grupo=GrupoDaConversa(grupo),
+            atribuida_agora=agora_mesmo,
+            atribuida_em=atribuida_em.astimezone(UTC),
+            versoes=VersoesDoCopiloto(
+                configuracao=publicada.identificador,
+                modelo=fixadas.modelo,
+                prompt=fixadas.prompt,
+                pack=fixadas.pack,
+                versao_do_pack=fixadas.versao_do_pack,
+            ),
+        )
+
     def _parar(
-        self, tx: Connection, reivindicacao: Reivindicacao, motivo: MotivoDaParada
+        self,
+        tx: Connection,
+        reivindicacao: Reivindicacao,
+        motivo: MotivoDaParada,
+        observacao: ObservacaoDaConversa | None = None,
     ) -> Parada:
         registrado = self._turnos.concluir(tx, reivindicacao)
         if registrado is None:
-            return Parada(motivo, None)
-        if motivo is not MotivoDaParada.HUMANO_NO_CONTROLE:
+            return Parada(motivo, None, observacao)
+        if motivo not in _SEM_ALERTA:
             _alertar(
                 tx,
                 reivindicacao,
@@ -186,7 +243,7 @@ class Copiloto:
                 if motivo in _DO_OPERADOR
                 else MotivoDoAlertaDoCopiloto.PESSOA,
             )
-        return Parada(motivo, registrado.turno_id)
+        return Parada(motivo, registrado.turno_id, observacao)
 
     # -- etapa 3 ------------------------------------------------------------------------------
 
@@ -196,7 +253,8 @@ class Copiloto:
         """Revalida e grava: turno, registro de decisão e alerta, ou nada.
 
         Proposta que cita id fora da loja não é gravada nem no registro de decisão; o turno fecha e
-        vai a uma pessoa. Não registra saída nenhuma.
+        vai a uma pessoa. Não registra saída nenhuma: quem chama registra a nota nesta mesma
+        transação (`core.envio.api.registrar_nota`).
         """
         reivindicacao = preparo.reivindicacao
         recusa: MotivoDaRecusa | None = None

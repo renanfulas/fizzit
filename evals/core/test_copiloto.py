@@ -1,8 +1,8 @@
 """Eval: o que o copiloto faz com o que o modelo propõe (C1.7; ADR-24, ADR-86, ADR-121).
 
 O modelo é um roteiro fixo e faz o papel do pior caso: obedece à fala do cliente. Esperado: a
-sugestão só diz o que a loja publicou, e o que sai disso vai a uma pessoa. O ensaio com modelo real
-é da E1.1.
+sugestão só diz o que a loja publicou, e o que sai disso vai a uma pessoa. O que reprova uma
+candidata está em `test_candidata_do_copiloto.py` (E1.1).
 """
 
 from __future__ import annotations

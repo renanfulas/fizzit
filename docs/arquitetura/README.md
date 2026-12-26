@@ -215,8 +215,10 @@ Durante o turno, o agente consulta tools só de leitura; conta, loja e crachá v
 todo ID que o modelo devolve é conferido contra esse escopo (ADR-86).
 As consultas usam portas segregadas e transações curtas somente leitura. O modelo não recebe uma
 sessão de banco; mudança de versão enquanto ele responde é revalidada na T2, sem aplicar proposta
-antiga silenciosamente (ADR-88, ADR-89). O agente e essas etapas existem e ainda não estão ligados
-(C1.7; [`core/agente/README.md`](../../core/agente/README.md)).
+antiga silenciosamente (ADR-88, ADR-89). O agente e essas etapas estão ligados ao atendimento, com
+a sugestão em nota privada, só nos canais em que o arquivo de contas o pede (C1.7, C1.9;
+[`bootstrap/README.md`](../../bootstrap/README.md)). Nota que sai pública para as notas do canal
+até uma pessoa conferir (ADR-125).
 O dispatcher ordena a submissão por destinatário, mas aceite pelo provedor não prova ordem de
 entrega ou de visualização. Um envio com resultado desconhecido pode chegar depois do próximo,
 inclusive após o prazo de reconciliação (ADR-79, ADR-90). A interface mostra o estado atual.

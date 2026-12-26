@@ -54,7 +54,20 @@ transação. O pipeline está em `bootstrap/atendimento/copiloto.py`.
 - **Id que a loja não tem:** a proposta não é gravada, nem no registro de decisão. O turno fecha e
   vai a uma pessoa. Id não conferido nunca é gravado: proposta que pede uma pessoa guarda só o motivo.
 - **Contexto:** só as mensagens do turno. O que veio antes na conversa ainda não vai ao modelo.
-- Nada é enviado: quem publica a sugestão registra a saída na transação do `aplicar` (C1.9).
+- Nada é enviado: quem publica a sugestão registra a nota na transação do `aplicar`, com
+  `core.envio.api.registrar_nota` e a origem `origem_da_nota(turno_id)` (C1.10; ligação na C1.9).
+
+### Grupo sem sugestão (C1.10; ADR-76)
+
+- **Sorteio:** `preparar` sorteia o grupo da conversa uma vez, depois de todas as conferências, que
+  valem para os dois grupos. O grupo fica em `core.conversas_grupo`, que não aceita alteração: fração
+  ou configuração nova, repetição e recuperação leem o gravado.
+- **Fração:** `AlvoDoCopiloto.fracao_sem_sugestao`, de 0 a 1, obrigatória e sem valor padrão (ADR-119).
+- **Conversa sem sugestão:** o turno é concluído sem modelo, sem nota, sem registro de decisão e sem
+  alerta, com `Parada(GRUPO_SEM_SUGESTAO)`.
+- **Medição:** `Preparo.observacao` e a `Parada` desse grupo trazem `ObservacaoDaConversa(grupo,
+  atribuida_agora, atribuida_em, versoes)`, o que os fatos de `contracts/medicao.py` pedem. As
+  `versoes` são as do turno; só com `atribuida_agora` elas são também as do sorteio.
 
 ### Conversa que mudou antes do envio (C0.21; ADR-110)
 
@@ -166,6 +179,7 @@ Decisões desta tarefa:
 | `core.conversas_conversa` | `tenant_id`, `id`, `canal_id`, `conversa`, `geracao`, `reivindicada_ate`, `criada_em`, `tentativas` | Única por `(tenant_id, canal_id, conversa)` |
 | `core.conversas_turno` | `tenant_id`, `id`, `conversa_id`, `geracao`, `registrado_em` | Único por `(tenant_id, conversa_id, geracao)` |
 | `core.conversas_turno_envelope` | `tenant_id`, `turno_id`, `envelope_id`, `posicao`, `refeitas` | Chave `(tenant_id, turno_id, envelope_id)`. `refeitas` nulo: o turno vale para o envelope, e só um pode valer (índice único parcial) |
+| `core.conversas_grupo` | `tenant_id`, `conversa_id`, `grupo`, `atribuida_em` | Em `202612252350_claude_conversas_grupo.sql`. Chave `(tenant_id, conversa_id)`; `grupo` em `com_sugestao`/`sem_sugestao`; gatilho recusa `UPDATE` |
 
 Todas com RLS forçada pela política de `core/base` e classe `interna` em cada coluna; nenhuma
 guarda texto, remetente ou id de mensagem do cliente. A conversa do provedor (`conversa`) fica em
