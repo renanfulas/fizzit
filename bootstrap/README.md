@@ -60,7 +60,8 @@ modelo é de dois terços do prazo da reivindicação. Sai no máximo um turno c
 **Nota que sai pública** vira o alerta `atendimento/nota_exposta` e para as notas daquele canal: o
 modelo não é mais chamado, e as notas que já estavam na fila são recusadas, também depois de
 reiniciar. Quem religa é uma pessoa: confere a conversa no Chatwoot e apaga o arquivo do canal na
-pasta de `NotasParadasEmArquivo`, que fica fora do banco para o restore não religar. A pasta precisa
+pasta de `NotasParadasEmArquivo`, que fica fora do banco para o restore não religar, e
+reinicia o processo, que também guarda a parada em memória. A pasta precisa
 existir na partida; se sumir com o processo no ar, nenhuma nota sai. Se a parada não se gravar em
 disco, sai `atendimento/parada_de_notas_nao_gravada`: ela vale só até o processo reiniciar.
 

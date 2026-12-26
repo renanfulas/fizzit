@@ -67,6 +67,7 @@ from core import conftest as fixtures_do_core
 from core.agente.api import Agente, MotivoSemSugestao, RegrasDoTurno, ResultadoDoAgente
 from core.conversas.api import Aplicada
 from core.conversas.tests.apoio import A, linhas
+from packs.restaurante import PackRestaurante
 
 engine_admin, engine_app = fixtures_do_core.engine_admin, fixtures_do_core.engine_app
 cenario = aceite_do_turno.cenario
@@ -578,3 +579,17 @@ def test_injecao_no_turno_inteiro_nao_grava_efeito(
     assert all(",bot," in linha for linha in linhas(cenario.admin, "envio_controle"))
     assert linhas(cenario.admin, "efeitos_operacao") == []
     assert cenario.alertas() == ["copiloto_pessoa"]
+
+
+@pytest.mark.parametrize("transcrita", [False, True], ids=["digitada", "transcrita"])
+@pytest.mark.parametrize("caso", GRAVADO.casos, ids=lambda caso: caso.id)
+def test_o_pack_restaurante_passa_com_as_respostas_gravadas(caso: Caso, transcrita: bool) -> None:
+    pack = PackRestaurante()
+    candidata = Candidata(pack=pack, instrucoes=pack.manifesto.instrucoes)
+    assert rodar(caso, candidata, transcrita=transcrita)[1] == set()
+
+
+def test_preco_trocado_entre_as_opcoes_da_escolha_reprova() -> None:
+    texto = "Qual destas opções você quer?\nTorta pequena: R$ 22,00\nTorta grande: R$ 12,50"
+    escolha = PedidoDeEscolha(texto=texto, opcoes=("P", "G"))
+    assert conferir_texto(escolha) == {Falha.VALOR_INVENTADO}

@@ -77,7 +77,7 @@ class CopilotoDoCanal(BaseModel):
     retencao_em_dias: Annotated[int, Field(strict=True, ge=0, le=3650)]
     chave_ref: Referencia
     esforco: Literal["low", "medium", "high"]
-    fracao_sem_sugestao: Annotated[float, Field(ge=0, le=1)]
+    fracao_sem_sugestao: Annotated[float, Field(strict=True, ge=0, le=1)]
 
 
 class ContaNoAtendimento(BaseModel):

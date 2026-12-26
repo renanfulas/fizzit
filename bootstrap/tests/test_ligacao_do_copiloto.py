@@ -68,6 +68,8 @@ def test_sem_a_chave_do_modelo_o_processo_nao_monta() -> None:
         {"provedor": "outro"},
         {"chave_ref": CHAVE},
         {"fracao_sem_sugestao": 1.5},
+        {"fracao_sem_sugestao": True},  # viraria 1.0: ninguém receberia sugestão
+        {"fracao_sem_sugestao": "0.5"},
         {"loja": "loja-0001"},
         {"modelo": "claude-sonnet-5-6"},  # modelo só vale publicado (ADR-64)
     ],
