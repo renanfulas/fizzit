@@ -1,0 +1,45 @@
+id: C2.11
+titulo: Página pública de pagamento
+onda: 4
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+depende_de:
+- C2.10
+prompt: F2 · Dev core
+anexos:
+- '### F2 · Regras comuns dos executores'
+- '### F2 · Segurança da página pública'
+pode_editar:
+- bootstrap/
+- migrations/core/
+- evals/core/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-42
+- ADR-92
+- ADR-94
+- ADR-95
+- ADR-136
+aceite:
+- Abrir o link, inclusive pela prévia do aplicativo de mensagem, não confirma nem cobra
+- O papel do banco da página não lê conversa nem contato e não grava na outbox
+- A página não mostra nome, telefone, endereço nem conversa do cliente
+- Esperando, negado, vencido, cobrança recusada e pagamento em conferência aparecem com o que fazer
+- Cada item da segurança da página pública tem um teste de ataque
+comandos:
+- python -m pytest bootstrap evals/core -q
+- python -m pytest -m banco -rs
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- A página precisar da chave da conta ou de número de cartão
+- O endereço público precisar de valor padrão no código
+guia:
+- Mexer na página de pagamento da loja
+requer_decisoes_de:
+- C1.2
+- C2.1
+- C2.2

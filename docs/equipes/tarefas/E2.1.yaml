@@ -8,6 +8,7 @@ risco: alto
 depende_de:
 - C2.5
 - C2.6
+- C2.11
 prompt: F2 · Evals e integrador
 anexos:
 - '### F2 · Regras comuns dos executores'

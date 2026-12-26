@@ -110,7 +110,7 @@ Texto completo na ADR (`docs/decisoes.md`); resumo no `core/AGENTS.md` e no guia
 | Módulos, camadas e transação do core | ADR-78, ADR-80, ADR-82, ADR-88, ADR-89 |
 | Plano de controle e roteamento | ADR-52, ADR-59, ADR-81 |
 | Autorização por crachás e revogação | ADR-21, ADR-47, ADR-56 |
-| Links de acesso autenticados e consumo de token | ADR-92 |
+| Links de acesso e de pagamento, token | ADR-92, ADR-136 |
 | Classificação de dados e cifra por conta | ADR-11, ADR-37 |
 | Configuração publicada e dado operacional | ADR-12, ADR-22, ADR-64 |
 | Credenciais no escopo dono | ADR-45 |
@@ -233,4 +233,4 @@ cada onda e propõe a mudança num PR pequeno.
 ## Fora do escopo até nova decisão
 
 Console visual completo (antes do Gate Plataforma só a API), multi-idioma, app mobile próprio,
-integração com PDV, segundo provedor de pagamento, receita por insumo, rede de franquia. Canais novos entram como conector, pelo contrato (ADR-07).
+integração com PDV, terceiro provedor de pagamento, receita por insumo, rede de franquia. Canais novos entram como conector, pelo contrato (ADR-07).

@@ -42,8 +42,8 @@ Toda mudança respeita estas regras. Cada uma tem a decisão de origem e uma ver
 12. Aviso de pagamento é notificação. Iniciar preparo exige ação autenticada e idempotente que
     confira revisão, versão e estado atuais, pagamento e aceite; compete atomicamente com o
     cancelamento. Recibo anterior não vira autorização atual (ADR-90).
-13. Canal compartilhado e link não concedem autorização por si: conta vem de referência assinada
-    verificada; identidade, crachá e escopo são conferidos antes da ação ou da exibição (ADR-91, ADR-92).
+13. Canal compartilhado e link não autorizam: conta vem de referência assinada verificada;
+    identidade, crachá e escopo se conferem antes de agir ou exibir (ADR-91, ADR-92; exceção: ADR-136).
 
 ## 2. System design
 
@@ -236,13 +236,14 @@ sequenceDiagram
   participant F as Fizzit
   actor L as Equipe da loja
   participant MP as Mercado Pago
-  C->>F: toca confirmar na revisão exibida
+  F->>C: resumo e link da página da loja
+  C->>F: abre o link e toca Confirmar e pagar na revisão exibida
   F->>F: congela a revisão e reserva com prazo, de forma atômica
   F->>L: template de novo pedido pelo número do operador
   L->>F: toca aceitar
   F->>L: aguardando pagamento, não prepare
   F->>MP: cria a cobrança Pix pela outbox
-  F->>C: Pix com valor vindo do banco
+  F->>C: Pix na página, com valor vindo do banco, e aviso na conversa
   MP-->>F: aviso de pagamento
   F->>MP: consulta o pagamento
   F->>L: pagamento confirmado, botão Iniciar preparo
@@ -255,7 +256,14 @@ sequenceDiagram
 ```
 
 Decisões do fluxo: ADR-51, ADR-62, ADR-63, ADR-67, ADR-69, ADR-73, ADR-90, ADR-91,
-ADR-122. Estados, ações e quem pode cada uma estão em `contracts/pedido.py`.
+ADR-122, ADR-136. Estados, ações e quem pode cada uma estão em `contracts/pedido.py`.
+
+O link serve só para conferir e pagar; o pedido se monta na conversa. Como ele pode ser
+encaminhado, a página não mostra nome, telefone nem endereço, e abri-la não confirma nem cobra. O
+cartão vem depois do Pix, sempre na página do provedor (ADR-136). O padrão é o Mercado Pago, e a
+empresa pode escolher outro por configuração (ADR-137). A página da loja roda em processo separado do
+atendimento, e as defesas obrigatórias estão em
+[`plano-f2-corda.md`](../equipes/plano-f2-corda.md). Nada disso está construído.
 
 O aviso de pagamento, mesmo recebido uma vez só, pode estar atrasado. A equipe inicia o preparo
 somente após a ação no servidor: ela exige identidade/crachá válidos, revisão e versão de estado
@@ -297,7 +305,7 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Humano escreve no canal | O bot se cala na conversa; só volta quando uma pessoa encerra o atendimento. Cada mensagem dele e cada encerramento valem uma vez: registro que o provedor deixa de mostrar não faz o anterior valer de novo | ADR-115 |
 | Ninguém assume a conversa | Aguardando humano com prazo e alerta | ADR-66 |
 | Loja não aceita no prazo | Escalona, avisa o cliente e encerra sem cobrança | ADR-62, ADR-67 |
-| Pix pago depois de liberar a reserva | Nova reserva atômica ou exceção com estorno pelo teto | ADR-51, ADR-63 |
+| Pix pago depois de o pedido encerrar | Pedido encerrado não reabre: exceção com devolução pelo teto | ADR-51, ADR-63, ADR-122 |
 | Banco perdido | PITR, banco que voltou no tempo não envia (marca guardada fora dele), restore suspenso (efeitos travados), outbox restaurada em resultado desconhecido (lida no provedor, nunca reenviada sozinha), diário de exclusões reaplicado antes de liberar e reespelhamento; runbook em `deploy/restauracao/`, RPO e RTO pendentes até a instância da ADR-101 | ADR-53, ADR-60, ADR-75, ADR-101, ADR-118 |
 | Mensagem anterior sem resposta do provedor | Segura só aquele destinatário até o prazo de reconciliação; depois segue com alerta | ADR-79 |
 | Aviso antigo de pagamento chega após cancelamento | Aviso não autoriza preparo; ação no servidor recusa revisão/estado incompatíveis | ADR-90 |
@@ -390,6 +398,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | Chamar um provedor com efeito | Operação em `core/efeitos/` e chamada no conector; um só `Despachante` por processo | ADR-50, ADR-68, ADR-123; entrega: ADR-124 |
 | Mexer em estoque, agenda ou reserva | `core/recursos/` | ADR-20, ADR-51 |
 | Mexer em cobrança ou estorno | `core/pagamentos/` | ADR-25, ADR-51, ADR-63, ADR-123 |
+| Mexer na página de pagamento da loja | Processo próprio no `bootstrap/`, sem a chave da conta e sem gravar na outbox: deixa um pedido de confirmação, que o atendimento executa pela `api` de `core/kernel/`; sem dado pessoal na tela e sem número de cartão | ADR-67, ADR-92, ADR-95, ADR-136 |
 | Mandar mensagem à equipe da loja | `core/envio/`, por template e com dado mínimo; comando tem referência assinada e autorização atual, e aviso não libera preparo sozinho | ADR-62, ADR-72, ADR-73, ADR-74, ADR-90, ADR-91, ADR-92 |
 | Tratar handoff ou espera por humano | `core/conversas/`, tomada pela `api` de `core/envio/` | ADR-54, ADR-66, ADR-115 |
 | Receber webhook de um provedor | `core/entrada/` | ADR-02, ADR-55, ADR-71, ADR-110 |
@@ -438,6 +447,10 @@ O catálogo de tools do agente foi decidido pela ADR-121: `buscar_itens` e `list
 | --- | --- | --- |
 | Licença | ADR-30 proposta | Tornar o repositório público |
 | Planilha e pausa pela conversa | A planilha substitui o catálogo inteiro quando muda (ADR-132); falta decidir quem vence quando a pausa da ADR-128 existir | Construir a pausa pela conversa |
+| Aceite automático da loja | Toda cobrança espera o aceite de uma pessoa (ADR-136); falta decidir as condições (loja aberta, item disponível, limite de pedidos) e a devolução quando falhar | Ligar cobrança sem aceite de uma pessoa |
+| Pagamento na entrega | O contrato do pedido só inicia preparo de pedido pago (ADR-122); saber da primeira loja quantos pedidos são pagos na entrega | Atender loja que recebe na entrega |
+| Endereço público da página de pagamento | Decidir entre um domínio da instalação e um por loja, e quem cuida do certificado (ADR-136) | Publicar a página de pagamento |
+| Apple Pay e Google Pay | Conferir com um link de teste do Mercado Pago, em iPhone e Android (ADR-137) | Prometer as carteiras a uma loja |
 | Hospedagem do Langfuse | Adiada e desligada (ADR-94); decidir com custo, região e retenção antes de enviar conteúdo (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
 | Cassete HTTP | ADR-112 aceita: remover; teste de conector usa resposta sintética escrita à mão | X0.8; não corrigir mais casos dele |
 | Cadastro lido como cartão | A ADR-114 resolve o cadastro com pontuação. Só com dígitos, na mesma mensagem, ainda sai redigido em 5% a 8% das vezes; decidir se a F1 pede um dado por mensagem | Coleta de cadastro por texto livre (F1) |
