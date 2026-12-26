@@ -33,9 +33,10 @@ def test_publico_fica_disjunto_e_livre_de_contatos_inelegiveis() -> None:
 
 
 def test_reentrega_e_ordem_nao_mudam_grupos() -> None:
-    assert preparar_exemplo(
-        compras=tuple(reversed(COMPRAS)) + COMPRAS[:3], contatos=CONTATOS[::-1]
-    ) == preparar_exemplo()
+    assert (
+        preparar_exemplo(compras=tuple(reversed(COMPRAS)) + COMPRAS[:3], contatos=CONTATOS[::-1])
+        == preparar_exemplo()
+    )
 
 
 def test_descadastro_invalida_revisao_e_preserva_o_controle() -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -45,6 +46,11 @@ class PainelPedidos:
     decidir: Callable[[bytes], dict[str, object]]
 
 
+class _Servidor(ThreadingHTTPServer):
+    # No Windows, reusar o endereço deixa um segundo servidor tomar a mesma porta.
+    allow_reuse_address = sys.platform != "win32"
+
+
 def reconhecedor(pasta: Path, *, contexto: str | None = None) -> Transcrever:
     """Carregamento opcional. Sem baixar modelos e sem mandar áudio para fora."""
     np = import_module("numpy")
@@ -64,9 +70,9 @@ def reconhecedor(pasta: Path, *, contexto: str | None = None) -> Transcrever:
             sinal,
             language="pt",
             beam_size=3,
-            initial_prompt=contexto or (
-                "Cardápio. Torta pequena, torta grande, café coado, "
-                "suco de laranja, pão de queijo."
+            initial_prompt=contexto
+            or (
+                "Cardápio. Torta pequena, torta grande, café coado, suco de laranja, pão de queijo."
             ),
         )
         return " ".join(s.text.strip() for s in segmentos if s.no_speech_prob < 0.65)
@@ -223,7 +229,11 @@ def criar_servidor(
 
         def do_POST(self) -> None:
             if not self._permitido() or self.path not in (
-                "/acao", "/audio", "/conversa", "/pedidos/decisao", "/planilha/revisar",
+                "/acao",
+                "/audio",
+                "/conversa",
+                "/pedidos/decisao",
+                "/planilha/revisar",
                 "/planilha/colunas",
             ):
                 self._json({}, 403)
@@ -342,4 +352,4 @@ def criar_servidor(
             finally:
                 voz.release()
 
-    return ThreadingHTTPServer(("127.0.0.1", porta), Local)
+    return _Servidor(("127.0.0.1", porta), Local)

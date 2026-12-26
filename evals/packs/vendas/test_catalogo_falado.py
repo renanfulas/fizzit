@@ -63,13 +63,16 @@ def test_gerador_recebe_so_referencias_conhecidas_e_sem_precos(vitrine: dict[str
         assert "1600" not in dados and "Fatia" not in dados
         codigo = esquema["properties"]["itens"]["items"]["properties"]["item"]
         assert codigo["enum"] == ["BL", "CF"]
-        return json.dumps({
-            "tipo": "pedido",
-            "itens": [
-                {"item": "BL", "acao": "somar", "qtd": 2},
-                {"item": "CF", "acao": "somar", "qtd": 1},
-            ],
-        })
+        return json.dumps(
+            {
+                "tipo": "pedido",
+                "itens": [
+                    {"item": "BL", "acao": "somar", "qtd": 2},
+                    {"item": "CF", "acao": "somar", "qtd": 1},
+                ],
+            }
+        )
+
     c = Conversa(gerar, vitrine)
     r = pedir(c, "Vê se arruma duas fatias de bolo de limão e um café pra mim, por favor.")
     assert r["total"] == "R$ 37,00" and c.carrinho == {"BL": 2, "CF": 1}

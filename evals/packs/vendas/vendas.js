@@ -177,6 +177,22 @@ function acompanhar(numero, status) {
   }
   consultar();
 }
+async function recuperarPedido() {
+  try {
+    const r=await fetch("/meu-pedido",{headers:{"X-Sessao":dados.sessao}});
+    if (!r.ok) return false;
+    const pedido=await r.json();
+    terminou=true;
+    const balao=criar(chat,"article","Seu pedido já entrou na fila. Não faça outro.","opcoes");
+    const status=criar(balao,"p","Pedido "+pedido.numero);
+    status.setAttribute("role","status");
+    acompanhar(pedido.numero,status);
+    fim();
+    return true;
+  } catch {
+    return false;
+  }
+}
 async function enviar(campos, legenda="", audio=false, exemplo=false) {
   if (enviando || terminou) return;
   enviando=true;
@@ -200,7 +216,9 @@ async function enviar(campos, legenda="", audio=false, exemplo=false) {
     responder(r);
   } catch {
     espera.remove();
-    erro("Perdi a conexão com o teste local. Recomece em Novo pedido.");
+    // A confirmação pode ter chegado: olhe a fila antes de mandar recomeçar.
+    if (campos.acao!=="confirmar" || !await recuperarPedido())
+      erro("Perdi a conexão com o teste local. Recomece em Novo pedido.");
   } finally {
     enviando=false;
     travar(terminou);

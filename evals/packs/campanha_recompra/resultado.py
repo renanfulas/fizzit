@@ -212,13 +212,18 @@ def apurar(
 
     pessoas = set(revisao.oferta + revisao.controle)
     vendas_unicas = _unicos(
-        venda for venda in vendas
-        if venda.loja == campanha.loja and venda.produto == campanha.produto
-        and venda.contato in pessoas and janela.inicio <= venda.instante < janela.fim
+        venda
+        for venda in vendas
+        if venda.loja == campanha.loja
+        and venda.produto == campanha.produto
+        and venda.contato in pessoas
+        and janela.inicio <= venda.instante < janela.fim
     )
     devolucoes = _unicos(
-        estorno for estorno in estornos
-        if estorno.loja == campanha.loja and estorno.venda in vendas_unicas
+        estorno
+        for estorno in estornos
+        if estorno.loja == campanha.loja
+        and estorno.venda in vendas_unicas
         and estorno.instante < janela.fechamento
     )
     abatimentos: Counter[str] = Counter()
@@ -229,8 +234,10 @@ def apurar(
             raise ValueError("A devolução é anterior à venda ou supera o valor recebido.")
 
     envios = _unicos(
-        msg for msg in mensagens
-        if msg.loja == campanha.loja and msg.experimento == campanha.experimento
+        msg
+        for msg in mensagens
+        if msg.loja == campanha.loja
+        and msg.experimento == campanha.experimento
         and msg.instante < janela.fim
     )
     por_contato: dict[str, Mensagem] = {}

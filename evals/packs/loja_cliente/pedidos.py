@@ -72,7 +72,10 @@ class Pedido:
 
 class Fila:
     def __init__(
-        self, data_loja: Callable[[], datetime], relogio: Callable[[], float] = monotonic, *,
+        self,
+        data_loja: Callable[[], datetime],
+        relogio: Callable[[], float] = monotonic,
+        *,
         prazo: float = 300,
     ) -> None:
         self._agora = data_loja

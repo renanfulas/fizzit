@@ -74,7 +74,9 @@ def _pagina(titulo: str, corpo: str) -> str:
 
 def _roteiro(cliente: str, *, voz: bool) -> str:
     gravacao = "Grave, anexe um áudio ou escreva." if voz else "Escreva no chat ou use o cardápio."
-    return _pagina("Experimente o Fizzit", f"""
+    return _pagina(
+        "Experimente o Fizzit",
+        f"""
   <p>Faça um pedido como cliente e veja a loja receber a revisão confirmada.</p>
   <div class="grade">
     <section class="cartao">
@@ -105,7 +107,8 @@ def _roteiro(cliente: str, *, voz: bool) -> str:
     </section>
   </div>
   <p>Use dados fictícios. A fila e o cardápio ficam em memória durante a execução.</p>
-""")
+""",
+    )
 
 
 def _semana(resumo: SemanaFila) -> str:
@@ -115,7 +118,9 @@ def _semana(resumo: SemanaFila) -> str:
         f"<li>{escape(item['nome'])} · {item['qtd']} un.</li>" for item in resumo["itens_aceitos"]
     )
     lista = f"<ul>{itens}</ul>" if itens else "<p>Nenhum item aceito na semana do ensaio.</p>"
-    return _pagina("Pedidos desta semana", f"""
+    return _pagina(
+        "Pedidos desta semana",
+        f"""
   <nav><a href="/ensaio">Início do ensaio</a> · <a href="/pedidos">Acompanhar pedidos</a></nav>
   <p>{inicio} a {fim} · Semana da loja no ensaio</p>
   <section class="cartao" aria-label="Situação dos pedidos">
@@ -134,7 +139,8 @@ def _semana(resumo: SemanaFila) -> str:
     <h2 id="itens">Itens aceitos</h2>
     {lista}
   </section>
-""")
+""",
+    )
 
 
 def paginas(cliente: str, semana: Callable[[], SemanaFila], *, voz: bool) -> dict[str, PaginaLocal]:
@@ -149,7 +155,8 @@ def paginas(cliente: str, semana: Callable[[], SemanaFila], *, voz: bool) -> dic
         "/campanha-recompra": ("text/html", campanhas.pagina(*escolhas, servida=True)),
         "/campanha-recompra.css": ("text/css", campanhas.ESTILO),
         "/resultado-campanha": (
-            "text/html", campanhas.pagina_resultado(*exemplo_resultado(escolhas[0]), servida=True),
+            "text/html",
+            campanhas.pagina_resultado(*exemplo_resultado(escolhas[0]), servida=True),
         ),
         "/resultado-campanha.css": ("text/css", campanhas.ESTILO_RESULTADO),
     }

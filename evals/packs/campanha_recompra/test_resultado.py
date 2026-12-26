@@ -48,17 +48,13 @@ def test_compras_de_quem_nao_recebeu_a_oferta_contam_para_seu_grupo() -> None:
 
 
 def test_reentregas_identicas_nao_afetam_resultado() -> None:
-    repetido = apurar(
-        EXPERIMENTO, COBERTURA, VENDAS[1:] + VENDAS, ESTORNOS * 2, MENSAGENS * 2
-    )
+    repetido = apurar(EXPERIMENTO, COBERTURA, VENDAS[1:] + VENDAS, ESTORNOS * 2, MENSAGENS * 2)
     assert repetido.comparacao == completa()
 
 
 @pytest.mark.parametrize("dias", [1, 2])
 def test_estorno_fora_do_fechamento_nao_muda_a_apuracao(dias: int) -> None:
-    tardio = replace(
-        ESTORNOS[0], instante=EXPERIMENTO.janela.fechamento + timedelta(days=dias - 1)
-    )
+    tardio = replace(ESTORNOS[0], instante=EXPERIMENTO.janela.fechamento + timedelta(days=dias - 1))
     resultado = apurar(EXPERIMENTO, COBERTURA, VENDAS, (tardio,), MENSAGENS).comparacao
     assert resultado is not None
     assert resultado.oferta.recompraram == 9
@@ -81,9 +77,7 @@ def test_compra_antes_e_no_limite_final_nao_pertence_a_janela() -> None:
         replace(compra, instante=imediatamente_antes),
         replace(compra, instante=EXPERIMENTO.janela.fim),
     )
-    resultado = apurar(
-        EXPERIMENTO, COBERTURA, VENDAS + depois, ESTORNOS, MENSAGENS
-    )
+    resultado = apurar(EXPERIMENTO, COBERTURA, VENDAS + depois, ESTORNOS, MENSAGENS)
     assert resultado.comparacao == completa()
 
 
@@ -97,7 +91,9 @@ def test_conta_loja_produto_e_experimento_filtram_fatos_antes_da_deduplicacao() 
         replace(compra, produto="cafe"),
     )
     resultado = apurar(
-        EXPERIMENTO, COBERTURA, VENDAS + extras,
+        EXPERIMENTO,
+        COBERTURA,
+        VENDAS + extras,
         ESTORNOS + (replace(ESTORNOS[0], loja=outra_conta, valor=700),),
         MENSAGENS + (replace(MENSAGENS[0], experimento="outro"),),
     )

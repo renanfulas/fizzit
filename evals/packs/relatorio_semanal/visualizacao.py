@@ -78,9 +78,7 @@ def _destaques(itens: tuple[Item, ...], dias_conciliados: int) -> str:
             notas.append(f"Mais vendidos entre os registros da semana · {nomes}, {unidades} cada.")
         else:
             medida = "unidade" if unidades == 1 else "unidades"
-            notas.append(
-                f"Mais vendido nas vendas registradas · {nomes}, {unidades} {medida}."
-            )
+            notas.append(f"Mais vendido nas vendas registradas · {nomes}, {unidades} {medida}.")
     elif dias_conciliados == 7:
         notas.append("A semana fechou sem vendas pagas.")
     else:
@@ -113,8 +111,10 @@ def renderizar(resumo: Resumo, *, servida: bool = False) -> str:
     elif resumo.financeiro is None:
         alerta = '<p class="referencia">Prévia da equipe com indicadores de produto.</p>'
     valores = "" if resumo.financeiro is None else _valores(resumo.financeiro)
-    estilo = '<link rel="stylesheet" href="/resumo-semanal.css">' if servida else (
-        f"<style>{ESTILO}</style>"
+    estilo = (
+        '<link rel="stylesheet" href="/resumo-semanal.css">'
+        if servida
+        else (f"<style>{ESTILO}</style>")
     )
     linhas = []
     for item in resumo.itens:

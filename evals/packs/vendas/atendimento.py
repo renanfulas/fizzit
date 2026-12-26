@@ -78,8 +78,16 @@ class Entrada(Dados):
     evento: str = Field(pattern=r"^[0-9a-f]{32}$")
     versao: int = Field(ge=0)
     acao: Literal[
-        "falar", "mais", "menos", "remover", "escolher", "voltar", "ver",
-        "revisar", "confirmar", "limpar",
+        "falar",
+        "mais",
+        "menos",
+        "remover",
+        "escolher",
+        "voltar",
+        "ver",
+        "revisar",
+        "confirmar",
+        "limpar",
     ]
     texto: str = Field(default="", max_length=360)
     alvo: str = Field(default="", max_length=64)
@@ -123,7 +131,10 @@ class Escolha:
 
 class Conversa:
     def __init__(
-        self, gerar: Gerar | None, catalogo: dict[str, Produto] | None = None, *,
+        self,
+        gerar: Gerar | None,
+        catalogo: dict[str, Produto] | None = None,
+        *,
         abrir_catalogo: AbrirCatalogo | None = None,
         registrar_pedido: RegistrarPedido | None = None,
     ):
@@ -173,8 +184,11 @@ class Conversa:
             "pedido": self.pedido,
             "itens": [
                 {
-                    "id": k, "qtd": n, "nome": p.nome,
-                    "valor": dinheiro(n * p.centavos), "disponivel": self._disponivel(k),
+                    "id": k,
+                    "qtd": n,
+                    "nome": p.nome,
+                    "valor": dinheiro(n * p.centavos),
+                    "disponivel": self._disponivel(k),
                 }
                 for k, n, p in linhas
             ],
@@ -225,8 +239,11 @@ class Conversa:
                 self.catalogo = catalogo
                 r = self.revisao
                 if (
-                    not r or self.escolha or self.ambiguidade
-                    or alvo != r.chave or monotonic() >= r.limite
+                    not r
+                    or self.escolha
+                    or self.ambiguidade
+                    or alvo != r.chave
+                    or monotonic() >= r.limite
                 ):
                     raise Pergunta("Esta confirmação não vale mais. Confira o pedido atual.")
                 if any(not self._disponivel(k) for k, _, _ in r.linhas):
@@ -254,14 +271,12 @@ class Conversa:
             return self._mostrar_pedido(recalcular=acao == "revisar")
         if acao in ("mais", "menos", "remover"):
             operacao = {"mais": "somar", "menos": "diminuir", "remover": "tirar"}[acao]
-            item = Alteracao.model_validate(
-                {"item": alvo, "acao": operacao, "qtd": 1}
-            )
+            item = Alteracao.model_validate({"item": alvo, "acao": operacao, "qtd": 1})
             return self._aplicar((item,))
         frase = normalizar(entrada.texto).strip(" !.,?")
         pedidos_humanos = tuple(_TRANSFERENCIA.finditer(frase))
         if any(
-            not _NEGOU_TRANSFERENCIA.search(frase[:pedido.start()]) for pedido in pedidos_humanos
+            not _NEGOU_TRANSFERENCIA.search(frase[: pedido.start()]) for pedido in pedidos_humanos
         ):
             self.fim = "humano"
             self.escolha = None
@@ -335,7 +350,12 @@ class Conversa:
                 return str(pendencia)
         try:
             leitura = interpretar(
-                texto, self.carrinho.copy(), foco, self.gerar, nomes=nomes, aliases=aliases,
+                texto,
+                self.carrinho.copy(),
+                foco,
+                self.gerar,
+                nomes=nomes,
+                aliases=aliases,
             )
         except Ambiguidade as ambiguidade:
             self.ambiguidade = ambiguidade
@@ -357,11 +377,21 @@ class Conversa:
             return "Confira seu pedido para retirada."
 
     def _opcao(
-        self, pergunta: str, rotulo: str, itens: tuple[Alteracao, ...], *,
-        consulta: bool = False, alternativa: bool = False,
+        self,
+        pergunta: str,
+        rotulo: str,
+        itens: tuple[Alteracao, ...],
+        *,
+        consulta: bool = False,
+        alternativa: bool = False,
     ) -> None:
         self.escolha = Escolha(
-            token_hex(16), pergunta, rotulo, itens, consulta, alternativa,
+            token_hex(16),
+            pergunta,
+            rotulo,
+            itens,
+            consulta,
+            alternativa,
             tuple((i.item, self.catalogo[i.item]) for i in itens),
         )
 
@@ -400,7 +430,10 @@ class Conversa:
         return self._aplicar(e.itens, e.consulta, escolha=e)
 
     def _aplicar(
-        self, itens: tuple[Alteracao, ...], consulta: bool = False, *,
+        self,
+        itens: tuple[Alteracao, ...],
+        consulta: bool = False,
+        *,
         escolha: Escolha | None = None,
         nomes_lidos: dict[str, str] | None = None,
     ) -> str:

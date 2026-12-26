@@ -54,8 +54,12 @@ def servir(
 ) -> Iterator[Enderecos]:
     loja = Ensaio()
     loja.itens = tuple(
-        item.model_copy(update={"centavos": CARDAPIO[item.id].centavos,
-                                "disponivel": CARDAPIO[item.id].disponivel})
+        item.model_copy(
+            update={
+                "centavos": CARDAPIO[item.id].centavos,
+                "disponivel": CARDAPIO[item.id].disponivel,
+            }
+        )
         for item in loja.itens
     )
     trava_loja = Lock()
@@ -118,14 +122,21 @@ def servir(
     with ExitStack() as pilha:
         cliente = pilha.enter_context(
             montar_cliente(
-                gerar=modelo, transcrever=leitor, exemplos=exemplos_cliente, abrir_catalogo=leitura,
-                registrar_pedido=pedidos.registrar, consultar_pedido=consultar_pedido,
+                gerar=modelo,
+                transcrever=leitor,
+                exemplos=exemplos_cliente,
+                abrir_catalogo=leitura,
+                registrar_pedido=pedidos.registrar,
+                consultar_pedido=consultar_pedido,
             )
         )
         endereco_cliente = f"http://127.0.0.1:{cliente.server_port}/"
         gerente = pilha.enter_context(
             montar_gerente(
-                loja, gerar=modelo, transcrever=leitor, exemplos=exemplos_gerente,
+                loja,
+                gerar=modelo,
+                transcrever=leitor,
+                exemplos=exemplos_gerente,
                 trava_loja=trava_loja,
                 pedidos=PainelPedidos(Path(__file__).parent, listar_pedidos, decidir_pedido),
                 paginas=paginas(endereco_cliente, semana, voz=bool(transcrever)),

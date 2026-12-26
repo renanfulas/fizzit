@@ -24,8 +24,14 @@ APELIDOS = {
 }
 PRECO = re.compile(r"([0-9]{1,4})(?:[.,]([0-9]{1,2}))?")
 DISPONIBILIDADE = {
-    "sim": True, "true": True, "disponivel": True, "ativo": True,
-    "nao": False, "false": False, "esgotado": False, "inativo": False,
+    "sim": True,
+    "true": True,
+    "disponivel": True,
+    "ativo": True,
+    "nao": False,
+    "false": False,
+    "esgotado": False,
+    "inativo": False,
 }
 
 
@@ -119,6 +125,8 @@ def _rotulo(valor: str) -> str:
         raise ValueError("Preencha nome e unidade como texto, sem fórmulas.")
     if any(category(c).startswith("C") or c in "\u2028\u2029" for c in valor):
         raise ValueError("Nome e unidade devem caber em uma linha de texto.")
+    if "<" in valor or ">" in valor:
+        raise ValueError("Nome e unidade não aceitam os sinais de menor e maior.")
     if redigir_cartoes(valor) != valor:
         raise ValueError("Use dados fictícios de produto, sem números de cartão.")
     return valor
@@ -167,8 +175,11 @@ def ler_csv(corpo: bytes, colunas: Colunas | None = None) -> tuple[Item, ...]:
                 raise ValueError(f"Linha {posicao}: marque a disponibilidade como sim ou não.")
             try:
                 item = Item(
-                    id=codigo, nome=_rotulo(nome), unidade=_rotulo(unidade),
-                    centavos=_centavos(preco), disponivel=DISPONIBILIDADE[estado],
+                    id=codigo,
+                    nome=_rotulo(nome),
+                    unidade=_rotulo(unidade),
+                    centavos=_centavos(preco),
+                    disponivel=DISPONIBILIDADE[estado],
                 )
             except ValidationError:
                 raise ValueError(f"Linha {posicao}: revise os dados do produto.") from None

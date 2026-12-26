@@ -26,19 +26,24 @@ def test_confirmacao_repetida_so_cria_um_pedido_e_aceite_atualiza_cliente() -> N
         sessao = http(urls.cliente, "/iniciar", {})["sessao"]
         proposta = turno(urls.cliente, sessao, 0, texto="Quero dois cafés.")
         comando = {
-            "evento": uuid4().hex, "versao": 1, "acao": "confirmar", "alvo": proposta["confirmar"],
+            "evento": uuid4().hex,
+            "versao": 1,
+            "acao": "confirmar",
+            "alvo": proposta["confirmar"],
         }
         recibo = http(urls.cliente, "/turno", comando, sessao=sessao)
         assert http(urls.cliente, "/turno", comando, sessao=sessao) == recibo
         assert "Aguarde o aceite" in recibo["mensagem"]
         fila = http(urls.gerente, "/pedidos/estado")
-        pedido, = fila["pedidos"]
+        (pedido,) = fila["pedidos"]
         assert pedido["estado"] == "aguardando" and pedido["centavos"] == 1000
         assert fila["semana"]["solicitados"] == 1
         assert fila["semana"]["aceitos"] == 0
 
         decisao = {
-            "evento": uuid4().hex, "pedido": pedido["numero"], "versao": pedido["versao"],
+            "evento": uuid4().hex,
+            "pedido": pedido["numero"],
+            "versao": pedido["versao"],
             "aceitar": True,
         }
         assert not http(urls.gerente, "/pedidos/decisao", decisao)["repetido"]
@@ -75,9 +80,7 @@ def test_item_pausado_depois_da_solicitacao_bloqueia_aceite() -> None:
         falha = http(urls.gerente, "/pedidos/decisao", decisao, codigo=409)
         assert "indisponível" in falha["erro"]
         assert http(urls.cliente, "/meu-pedido", sessao=sessao)["estado"] == "aguardando"
-        http(
-            urls.gerente, "/pedidos/decisao", {**decisao, "evento": uuid4().hex, "aceitar": False}
-        )
+        http(urls.gerente, "/pedidos/decisao", {**decisao, "evento": uuid4().hex, "aceitar": False})
         assert http(urls.cliente, "/meu-pedido", sessao=sessao)["estado"] == "recusado"
 
 

@@ -6,8 +6,20 @@ from dataclasses import dataclass
 from evals.packs.gerente.fala import normalizar
 
 _SEM_APELIDO = {
-    "o", "a", "os", "as", "um", "uma", "pedido", "loja", "menu",
-    "cardapio", "produto", "porcao", "unidade", "pacote",
+    "o",
+    "a",
+    "os",
+    "as",
+    "um",
+    "uma",
+    "pedido",
+    "loja",
+    "menu",
+    "cardapio",
+    "produto",
+    "porcao",
+    "unidade",
+    "pacote",
 }
 
 
@@ -56,8 +68,10 @@ def localizar(frase: str, nomes: dict[str, str]) -> Mencoes:
         palavra = frase[inicio:fim]
         if " " not in palavra:
             candidatos = sorted(
-                set(candidatos) | {
-                    k for k, (_, apelido) in formas.items()
+                set(candidatos)
+                | {
+                    k
+                    for k, (_, apelido) in formas.items()
                     if apelido is not None and re.fullmatch(apelido, palavra)
                 }
             )

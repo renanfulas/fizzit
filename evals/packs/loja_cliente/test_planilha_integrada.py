@@ -13,8 +13,12 @@ MODELO = (Path(__file__).parent.parent / "gerente" / "modelo-cardapio.csv").read
 
 
 def carregar(
-    url: str, dados: bytes, status: int = 200, *,
-    rota: str = "/planilha/revisar", colunas: dict[str, int] | None = None,
+    url: str,
+    dados: bytes,
+    status: int = 200,
+    *,
+    rota: str = "/planilha/revisar",
+    colunas: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     destino = urlsplit(url)
     assert destino.hostname is not None and destino.port is not None
