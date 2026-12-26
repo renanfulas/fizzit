@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
+from contextlib import suppress
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, SecretStr, model_validator
@@ -16,8 +19,8 @@ from contracts.provedor_de_modelo import (
     RespostaDoModelo,
 )
 
-from .client import MAX_RESPOSTA_BYTES, Enviar, Resposta, enviar_http
-from .formato import corpo_do_pedido, ler_resposta
+from .client import MAX_RESPOSTA_BYTES, Enviar, enviar_http
+from .formato import MensagemDoClaude, abrir_mensagem, corpo_do_pedido, ler_resposta
 
 
 def _chave_valida(chave: SecretStr) -> SecretStr:
@@ -56,35 +59,91 @@ class SegredosDoAnthropic(SemEntradaNoErro, ModeloImutavel):
         return dados
 
 
+@dataclass(frozen=True, slots=True)
+class MedidaDaChamada:
+    """Tempo e tokens de uma chamada à API. Sem conteúdo: pode ir a log.
+
+    ``modelo`` é o do pedido, que vem da configuração publicada. ``entrada`` não inclui o cache, que
+    tem outro preço. Sem uso lido na resposta, os tokens ficam ``None``.
+    """
+
+    modelo: str
+    falha: CodigoDaFalhaDoModelo | None
+    segundos: float
+    entrada: int | None = None
+    cache_gravado: int | None = None
+    cache_lido: int | None = None
+    saida: int | None = None
+
+
+Medir = Callable[[MedidaDaChamada], object]
+"""Recebe a medida na thread da chamada, antes de ``completar`` devolver ou falhar."""
+
+
 class ProvedorAnthropic:
     """``ProvedorDeModelo`` v1 sobre a Messages API. Não guarda pedido nem resposta."""
 
-    def __init__(self, chave: SecretStr, esforco: str | None, enviar: Enviar) -> None:
+    def __init__(
+        self, chave: SecretStr, esforco: str | None, enviar: Enviar, medir: Medir | None
+    ) -> None:
         self._chave = chave
         self._esforco = esforco
         self._enviar = enviar
+        self._medir = medir
 
     def completar(self, pedido: PedidoAoModelo) -> RespostaDoModelo:
         # A API não aceita terminar na fala da loja: não há o que o cliente espere de resposta.
         if isinstance(pedido.mensagens[-1], FalaDaLoja):
             raise FalhaDoModelo(CodigoDaFalhaDoModelo.PEDIDO_RECUSADO)
-        resposta = self._pedir(corpo_do_pedido(pedido, self._esforco), pedido.prazo_em_segundos)
+        corpo = corpo_do_pedido(pedido, self._esforco)
+        inicio = time.monotonic()
+        mensagem = self._pedir(corpo, pedido.prazo_em_segundos)
+        segundos = time.monotonic() - inicio
+        if isinstance(mensagem, CodigoDaFalhaDoModelo):
+            resposta: RespostaDoModelo | FalhaDoModelo = FalhaDoModelo(mensagem)
+        else:
+            resposta = ler_resposta(mensagem)
+        if self._medir is not None:
+            with suppress(Exception):  # defeito de quem mede não pode custar a resposta
+                self._medir(_medida(pedido.modelo, segundos, mensagem, resposta))
         # Fora de ``except``: a falha não leva a exceção original, que pode guardar o pedido.
-        if isinstance(resposta, CodigoDaFalhaDoModelo):
-            raise FalhaDoModelo(resposta)
-        if resposta.status != 200:
-            raise FalhaDoModelo(_codigo_do_status(resposta.status))
-        if len(resposta.corpo) > MAX_RESPOSTA_BYTES:
-            raise FalhaDoModelo(CodigoDaFalhaDoModelo.SAIDA_INVALIDA)
-        return ler_resposta(resposta.corpo)
+        if isinstance(resposta, FalhaDoModelo):
+            raise resposta
+        return resposta
 
-    def _pedir(self, corpo: bytes, prazo: float) -> Resposta | CodigoDaFalhaDoModelo:
+    def _pedir(self, corpo: bytes, prazo: float) -> MensagemDoClaude | CodigoDaFalhaDoModelo:
         try:
-            return self._enviar(self._chave.get_secret_value(), corpo, prazo)
+            resposta = self._enviar(self._chave.get_secret_value(), corpo, prazo)
         except TimeoutError:
             return CodigoDaFalhaDoModelo.TEMPO_ESGOTADO
         except OSError:
             return CodigoDaFalhaDoModelo.INDISPONIVEL
+        if resposta.status != 200:
+            return _codigo_do_status(resposta.status)
+        if len(resposta.corpo) > MAX_RESPOSTA_BYTES:
+            return CodigoDaFalhaDoModelo.SAIDA_INVALIDA
+        return abrir_mensagem(resposta.corpo) or CodigoDaFalhaDoModelo.SAIDA_INVALIDA
+
+
+def _medida(
+    modelo: str,
+    segundos: float,
+    mensagem: MensagemDoClaude | CodigoDaFalhaDoModelo,
+    resposta: RespostaDoModelo | FalhaDoModelo,
+) -> MedidaDaChamada:
+    falha = resposta.codigo if isinstance(resposta, FalhaDoModelo) else None
+    if isinstance(mensagem, CodigoDaFalhaDoModelo):
+        return MedidaDaChamada(modelo, falha, segundos)
+    uso = mensagem.usage
+    return MedidaDaChamada(
+        modelo,
+        falha,
+        segundos,
+        entrada=uso.input_tokens,
+        cache_gravado=uso.cache_creation_input_tokens or 0,
+        cache_lido=uso.cache_read_input_tokens or 0,
+        saida=uso.output_tokens,
+    )
 
 
 def _codigo_do_status(status: int) -> CodigoDaFalhaDoModelo:
@@ -104,6 +163,8 @@ def build_anthropic(
     segredos: SegredosDoAnthropic,
     *,
     enviar: Enviar = enviar_http,
+    medir: Medir | None = None,
 ) -> ProvedorAnthropic:
-    """Um provedor por conta, com a chave dela. ``enviar`` troca o HTTP nos testes."""
-    return ProvedorAnthropic(segredos.chave_da_api, configuracao.esforco, enviar)
+    """Um provedor por conta, com a chave dela. ``enviar`` troca o HTTP nos testes; ``medir`` recebe
+    o tempo e os tokens de cada chamada que saiu, inclusive a que falhou."""
+    return ProvedorAnthropic(segredos.chave_da_api, configuracao.esforco, enviar, medir)

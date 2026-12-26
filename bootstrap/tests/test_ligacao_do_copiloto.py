@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from bootstrap.atendimento import configuracao
 from bootstrap.atendimento.configuracao import (
     ContaNoAtendimento,
     CopilotoDoCanal,
@@ -18,6 +20,7 @@ from bootstrap.atendimento.configuracao import (
 from bootstrap.atendimento.notas import NotasParadasEmArquivo
 from bootstrap.atendimento.servir import _pasta_das_notas_paradas
 from bootstrap.tests.apoio import CONTA_A, Instalacao
+from connectors.anthropic import MedidaDaChamada
 from core.conversas.api import ProvedorLigado
 from packs.restaurante import PackRestaurante
 
@@ -54,6 +57,17 @@ def test_a_ligacao_leva_o_escopo_da_conta_e_o_destino_contratado() -> None:
     assert ligacao.bot_id == uuid.UUID(int=3) and isinstance(ligacao.pack, PackRestaurante)
     assert ligacao.destino == ProvedorLigado("anthropic", "global", 30)
     assert CHAVE not in repr(ligacao) and CHAVE not in repr(ligacao.provedor)
+
+
+def test_cada_chamada_ao_modelo_vai_ao_log_com_a_conta(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    opcoes: dict[str, Any] = {}
+    monkeypatch.setattr(configuracao, "build_anthropic", lambda *_, **resto: opcoes.update(resto))
+    ligar_copiloto(CONTA_A, CopilotoDoCanal.model_validate(CAMPOS), {"MODELO": CHAVE})
+    with caplog.at_level(logging.INFO, "fizzit.atendimento"):
+        opcoes["medir"](MedidaDaChamada("claude-sonnet-5-6", None, 0.5))
+    assert f"chamada ao modelo: conta={CONTA_A} modelo=claude-sonnet-5-6" in caplog.text
 
 
 def test_sem_a_chave_do_modelo_o_processo_nao_monta() -> None:

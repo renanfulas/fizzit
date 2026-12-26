@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 from typing import Any
 
 import aiohttp
@@ -17,10 +18,12 @@ from pydantic import ValidationError
 from connectors._testing.contract import verificar_contrato
 from connectors.anthropic import (
     ConfiguracaoDoAnthropic,
+    MedidaDaChamada,
     ProvedorAnthropic,
     SegredosDoAnthropic,
     build_anthropic,
     client,
+    montagem,
 )
 from connectors.anthropic.client import MAX_RESPOSTA_BYTES, Resposta, enviar_http
 from connectors.anthropic.formato import EM_BRANCO, INICIO_PELA_LOJA, MARCA_DE_TRANSCRICAO
@@ -241,6 +244,69 @@ def test_uso_soma_o_cache_e_modelo_e_o_informado() -> None:
     )
     assert resposta.uso == UsoDeTokens(entrada=1107, saida=20)
     assert resposta.modelo == "claude-sonnet-5-6"
+
+
+def medidas(saida: bytes | int | Exception, *mensagens: Mensagem) -> list[MedidaDaChamada]:
+    anotadas: list[MedidaDaChamada] = []
+    medido = build_anthropic(
+        ConfiguracaoDoAnthropic(),
+        SegredosDoAnthropic.model_validate({"chave_da_api": CHAVE}),
+        enviar=ClaudeSimulado(saida),
+        medir=anotadas.append,
+    )
+    with contextlib.suppress(FalhaDoModelo):
+        medido.completar(pedido_com(*mensagens) if mensagens else pedido_ficticio())
+    return anotadas
+
+
+def test_cada_chamada_e_medida_com_o_cache_separado() -> None:
+    uso = {**USO, "cache_creation_input_tokens": 7, "cache_read_input_tokens": 3}
+    [medida] = medidas(mensagem(TEXTO, uso=uso))
+    assert (medida.entrada, medida.saida) == (100, 20)
+    assert (medida.cache_gravado, medida.cache_lido) == (7, 3)
+    assert medida.modelo == pedido_ficticio().modelo
+    assert medida.falha is None
+
+
+def test_medida_leva_a_duracao_da_chamada(monkeypatch: pytest.MonkeyPatch) -> None:
+    marcas = iter([10.0, 11.5])
+    monkeypatch.setattr(montagem, "time", SimpleNamespace(monotonic=lambda: next(marcas)))
+    [medida] = medidas(mensagem(TEXTO))
+    assert medida.segundos == 1.5
+
+
+@pytest.mark.parametrize(
+    ("saida", "falha", "entrada"),
+    [
+        (mensagem(fim="refusal"), CodigoDaFalhaDoModelo.RECUSA, 100),  # cobrada mesmo assim
+        (mensagem(TEXTO, fim="max_tokens"), CodigoDaFalhaDoModelo.SAIDA_INVALIDA, 100),
+        (b"{", CodigoDaFalhaDoModelo.SAIDA_INVALIDA, None),
+        (429, CodigoDaFalhaDoModelo.LIMITE_DE_USO, None),
+        (TimeoutError(), CodigoDaFalhaDoModelo.TEMPO_ESGOTADO, None),
+    ],
+)
+def test_falha_tambem_e_medida(
+    saida: bytes | int | Exception, falha: CodigoDaFalhaDoModelo, entrada: int | None
+) -> None:
+    [medida] = medidas(saida)
+    assert (medida.falha, medida.entrada) == (falha, entrada)
+
+
+def test_pedido_que_nao_sai_nao_e_medido() -> None:
+    assert medidas(mensagem(TEXTO), FalaDaLoja(texto="Oi")) == []
+
+
+def test_medidor_com_defeito_nao_derruba_a_resposta() -> None:
+    def quebrar(medida: MedidaDaChamada) -> None:
+        raise RuntimeError
+
+    medido = build_anthropic(
+        ConfiguracaoDoAnthropic(),
+        SegredosDoAnthropic.model_validate({"chave_da_api": CHAVE}),
+        enviar=ClaudeSimulado(mensagem(TEXTO)),
+        medir=quebrar,
+    )
+    assert medido.completar(pedido_ficticio()).proposta is not None
 
 
 def test_texto_e_chamada_juntos_valem_as_chamadas() -> None:

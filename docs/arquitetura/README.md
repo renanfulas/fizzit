@@ -134,6 +134,8 @@ flowchart TB
     A trava é `tests/test_trava_de_log.py`, que lê a árvore do código de produção e reprova log,
     `print`, traceback e o conteúdo de exceção; o que ela não vê está no docstring dela. Não há
     saneador de texto livre.
+  - Tempo e tokens de cada chamada ao modelo saem também numa linha do log do atendimento, sem
+    conteúdo, para medir latência e custo sem coletor ([`bootstrap/README.md`](../../bootstrap/README.md)).
   - Instrumente só por `core.observabilidade.api.iniciar_span(nome, atributos)`, que entrega um
     `SpanSeguro` (só `definir_atributo`, `definir_atributos` e `esta_gravando`); nunca o `Span` cru
     do OpenTelemetry, `record_exception`, `add_event` nem `update_name`. Nome do span em

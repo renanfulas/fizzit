@@ -12,6 +12,8 @@ from collections.abc import Iterator
 import pytest
 
 from bootstrap.atendimento import saida
+from connectors.anthropic import MedidaDaChamada
+from contracts.provedor_de_modelo import CodigoDaFalhaDoModelo
 
 TEXTO = "texto-ficticio-do-cliente"
 
@@ -76,3 +78,33 @@ def test_linhas_do_fizzit_saem_inteiras(escrito: io.StringIO) -> None:
         "varredura da conta conta-aaaaaaaaaaaaaaaag falhou: OperationalError" in escrito.getvalue()
     )
     assert "avisos desde a partida: {'aceito': 2}" in escrito.getvalue()
+
+
+def test_chamada_ao_modelo_sai_com_tempo_tokens_e_cache(escrito: io.StringIO) -> None:
+    conta = "conta-aaaaaaaaaaaaaaaag"
+    saida.chamada_ao_modelo(
+        conta,
+        MedidaDaChamada(
+            modelo="claude-sonnet-5-6",
+            falha=None,
+            segundos=1.2345,
+            entrada=100,
+            cache_gravado=0,
+            cache_lido=2500,
+            saida=20,
+        ),
+    )
+    saida.chamada_ao_modelo(
+        conta,
+        MedidaDaChamada(
+            modelo="claude-sonnet-5-6", falha=CodigoDaFalhaDoModelo.TEMPO_ESGOTADO, segundos=20
+        ),
+    )
+
+    assert (
+        f"chamada ao modelo: conta={conta} modelo=claude-sonnet-5-6 resultado=ok ms=1234 "
+        "entrada=100 cache_gravado=0 cache_lido=2500 saida=20\n"
+    ) in escrito.getvalue()
+    assert (
+        "resultado=tempo_esgotado ms=20000 entrada=- cache_gravado=- cache_lido=- saida=-\n"
+    ) in escrito.getvalue()

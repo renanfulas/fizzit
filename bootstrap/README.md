@@ -69,6 +69,18 @@ disco, sai `atendimento/parada_de_notas_nao_gravada`: ela vale só até o proces
 atribuição da conversa, logo depois da etapa que sorteou o grupo), e falha ali só é registrada no log. A sugestão exibida só conta com a nota confirmada como privada; o que
 liga a nota ao turno vive em memória, e processo reiniciado entre os dois não a conta.
 
+**Tempo e custo do modelo:** cada chamada à API deixa uma linha no log do processo, também a que
+falhou, sem nada da conversa. Um turno faz uma chamada ou mais, e cada consulta de tool pede outra.
+
+```text
+chamada ao modelo: conta=<id> modelo=claude-sonnet-5-6 resultado=ok ms=1234 entrada=100 cache_gravado=0 cache_lido=2500 saida=20
+```
+
+`entrada` não inclui o cache: os quatro números de tokens têm preços diferentes no provedor.
+`resultado` é `ok` ou o código da falha. `-` quer dizer que não houve uso para ler: erro, prazo
+esgotado ou resposta ilegível. O provedor pode ter cobrado mesmo assim, então a soma do log é o custo
+mínimo.
+
 A nota não conta como resposta: cliente esperando há mais de 5 minutos segue gerando
 `entrada/espera_vencida`.
 

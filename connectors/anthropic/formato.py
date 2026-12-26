@@ -168,18 +168,15 @@ class _Uso(_DoClaude):
     cache_read_input_tokens: Annotated[int | None, Field(ge=0)] = None
 
 
-class _Mensagem(_DoClaude):
+class MensagemDoClaude(_DoClaude):
     model: str
     stop_reason: str | None
     content: Annotated[list[dict[str, Any]], Field(repr=False)]
     usage: _Uso
 
 
-def ler_resposta(corpo: bytes) -> RespostaDoModelo:
-    """A resposta no contrato, ou ``FalhaDoModelo`` com o uso cobrado. Não conserta saída."""
-    mensagem = _abrir(corpo)
-    if mensagem is None:
-        raise FalhaDoModelo(CodigoDaFalhaDoModelo.SAIDA_INVALIDA)
+def ler_resposta(mensagem: MensagemDoClaude) -> RespostaDoModelo | FalhaDoModelo:
+    """A resposta no contrato, ou a falha com o uso cobrado. Não conserta saída."""
     u = mensagem.usage
     uso = UsoDeTokens(
         # `input_tokens` não inclui o que passou pelo cache.
@@ -189,21 +186,18 @@ def ler_resposta(corpo: bytes) -> RespostaDoModelo:
         saida=u.output_tokens,
     )
     if mensagem.stop_reason == "refusal":
-        raise FalhaDoModelo(CodigoDaFalhaDoModelo.RECUSA, uso=uso)
-    resposta = _montar(mensagem, uso)
-    if resposta is None:
-        raise FalhaDoModelo(CodigoDaFalhaDoModelo.SAIDA_INVALIDA, uso=uso)
-    return resposta
+        return FalhaDoModelo(CodigoDaFalhaDoModelo.RECUSA, uso=uso)
+    return _montar(mensagem, uso) or FalhaDoModelo(CodigoDaFalhaDoModelo.SAIDA_INVALIDA, uso=uso)
 
 
-def _abrir(corpo: bytes) -> _Mensagem | None:
+def abrir_mensagem(corpo: bytes) -> MensagemDoClaude | None:
     try:
-        return _Mensagem.model_validate_json(corpo)
+        return MensagemDoClaude.model_validate_json(corpo)
     except ValidationError:
         return None
 
 
-def _montar(mensagem: _Mensagem, uso: UsoDeTokens) -> RespostaDoModelo | None:
+def _montar(mensagem: MensagemDoClaude, uso: UsoDeTokens) -> RespostaDoModelo | None:
     """Só nos dois fins completos; cortada ou fora do schema (`max_tokens` etc.) dá ``None``."""
     try:
         if mensagem.stop_reason == "tool_use":
