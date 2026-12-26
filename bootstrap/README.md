@@ -47,9 +47,10 @@ com copiloto **não há resposta automática**:
 | Turno | O que acontece |
 | --- | --- |
 | Sugestão ou pedido de escolha | Nota privada na conversa, para o atendente (ADR-125) |
-| Encaminhamento, falha do modelo ou algo que só o operador resolve | Alerta; nada sai |
+| Caso para uma pessoa, falha do modelo, áudio ou imagem | Nota privada que chama o atendente, com o motivo (ADR-133), e alerta |
+| Algo que só o operador resolve (crachá, publicação, deploy) antes do modelo | Alerta; nada sai |
 | Número de cartão | Só o aviso de não enviar e apagar vai ao cliente (ADR-103) |
-| Conversa do grupo sem sugestão, sorteado uma vez por conversa | Nada: nem modelo, nem nota (ADR-76) |
+| Conversa do grupo sem sugestão, sorteado uma vez por conversa | Sem modelo nem sugestão (ADR-76); só o chamado de áudio ou imagem (ADR-133) |
 | Atendente no controle, antes ou durante o turno | Nada |
 
 `atendimento/copiloto.py` roda o turno em três etapas: uma transação curta prepara, o modelo, as
@@ -57,7 +58,7 @@ tools e o pack rodam sem transação, e outra revalida, grava e põe a nota na o
 agente é uma transação só de leitura, com prazo e com o crachá do bot conferido nela. A espera pelo
 modelo é de dois terços do prazo da reivindicação.
 
-**Vários clientes ao mesmo tempo (ADR-133).** Na conta com copiloto, os turnos saem do worker e rodam
+**Vários clientes ao mesmo tempo (ADR-134).** Na conta com copiloto, os turnos saem do worker e rodam
 em threads próprias, um por thread: quatro por conta, ou o que
 `turnos_do_copiloto_por_conta` disser no arquivo de contas (de 1 a 16, vale para todas as contas).
 O worker só lê avisos e envia, sem esperar o modelo. Quem termina um turno procura logo o próximo e
@@ -69,6 +70,8 @@ acorda o envio; a pausa de um segundo só vale com a fila vazia ou depois de fal
 - O disjuntor é um por canal: com o provedor fora, os turnos que já estavam nele terminam, e nenhum
   outro o chama. Três falhas simultâneas bastam para abri-lo.
 - O número é por processo: dois processos `servir` na mesma conta somam os turnos.
+- Com o disjuntor aberto, o turno termina na hora e a fila anda sem sugestão: o atendente é chamado
+  em cada conversa (ADR-133), e ela não ganha sugestão depois que o provedor volta.
 
 **Nota que sai pública** vira o alerta `atendimento/nota_exposta` e para as notas daquele canal: o
 modelo não é mais chamado, e as notas que já estavam na fila são recusadas, também depois de

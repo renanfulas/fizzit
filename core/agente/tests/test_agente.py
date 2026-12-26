@@ -273,7 +273,14 @@ def test_disjuntor_vale_para_turnos_simultaneos() -> None:
     assert {r.motivo for r in todos()} == {MotivoSemSugestao.DISJUNTOR_ABERTO}
     assert len(chamadas) == simultaneos
 
-    fora_do_ar, tempo.agora = False, 31
+    # Depois da pausa, com o provedor ainda fora, um só ensaia a volta.
+    tempo.agora, juntos = 31, threading.Barrier(1)
+    assert (
+        sorted(r.motivo for r in todos() if r.motivo).count(MotivoSemSugestao.FALHA_DO_MODELO) == 1
+    )
+    assert len(chamadas) == simultaneos + 1
+
+    fora_do_ar, tempo.agora = False, 62
     assert Saida.SUGESTAO in {r.saida for r in todos()}
     assert {r.saida for r in todos()} == {Saida.SUGESTAO}
 

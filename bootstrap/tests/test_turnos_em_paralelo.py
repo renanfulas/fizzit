@@ -1,4 +1,4 @@
-"""Vários clientes da mesma conta ao mesmo tempo no copiloto (ADR-133).
+"""Vários clientes da mesma conta ao mesmo tempo no copiloto (ADR-134).
 
 Os testes `no_ar` rodam as threads de `servir`, com o pool do tamanho que `montar` lhe dá e sem
 folga: thread que precisasse de duas conexões esgotaria o tempo. O modelo é falso e lento; o banco e

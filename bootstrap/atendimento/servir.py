@@ -5,7 +5,7 @@ sobe a rota do aviso e, por conta, seis threads: o worker (avisos, turnos, envio
 de um minuto, a releitura do status dos envios, a retenção, a vigia e a entrega dos alertas. Vigia e
 alertas ficam à parte porque são o que precisa funcionar quando as outras travam. Na conta com
 copiloto os turnos saem do worker e ganham threads próprias, uma por cliente atendido ao mesmo
-tempo: o modelo demora, e o envio não espera por ele (ADR-133).
+tempo: o modelo demora, e o envio não espera por ele (ADR-134).
 
 Só ambiente de desenvolvimento por enquanto: o cofre das chaves é um arquivo local, fora do
 repositório. Nenhuma linha de log leva mais que o nome da etapa, o id da conta e o tipo do erro.

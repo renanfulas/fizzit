@@ -256,6 +256,7 @@ class ProvedorDeModelo(Protocol):
         """Um passo do modelo. Sem efeito no Fizzit; pode ter custo, informado em ``uso``.
 
         Se o modelo devolver proposta e chamadas juntas, valem as chamadas. Levanta só
-        ``FalhaDoModelo``, no máximo pouco depois de ``prazo_em_segundos``.
+        ``FalhaDoModelo``, no máximo pouco depois de ``prazo_em_segundos``. É chamado por várias
+        threads na mesma instância, ao mesmo tempo (ADR-134).
         """
         ...

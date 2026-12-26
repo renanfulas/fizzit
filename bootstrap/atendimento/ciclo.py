@@ -34,7 +34,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import Connection, Engine
 
-from bootstrap.atendimento import saida
+from bootstrap.atendimento import chamado, saida
 from bootstrap.atendimento.alertas import MODULO, AlertaExterno, Coletor, MotivoDoAtendimento
 from bootstrap.atendimento.canais import CanalLigado
 from bootstrap.atendimento.copiloto import LigacaoDoCopiloto, TurnosDoCopiloto
@@ -404,6 +404,7 @@ class Atendimento:
                         preparo = copiloto.preparar(tx, reivindicacao)
                         if isinstance(preparo, conversas.Parada):
                             self._avisar_do_cartao(tx, reivindicacao, preparo, versao)
+                            self._chamar_pela_midia(tx, reivindicacao, preparo, versao)
             if reivindicacao is None:
                 break
             if copiloto is not None and preparo is not None:
@@ -445,6 +446,24 @@ class Atendimento:
                 tx, MotivoDoAtendimento.RESPOSTA_NAO_MONTADA, reivindicacao.conversa_id
             )
 
+    def _chamar_pela_midia(
+        self,
+        tx: Connection,
+        reivindicacao: conversas.Reivindicacao,
+        parada: conversas.Parada,
+        versao: int,
+    ) -> None:
+        """Áudio, imagem ou texto que não vai ao modelo: o atendente é chamado na conversa.
+
+        Num ponto de salvamento, como o aviso de cartão. O alerta do turno sai de todo jeito."""
+        if parada.turno_id is None or parada.motivo is not conversas.MotivoDaParada.SEM_TEXTO:
+            return
+        try:
+            with ponto_de_salvamento(tx):
+                self._chamar(tx, reivindicacao, parada.turno_id, versao, chamado.SEM_TEXTO)
+        except Exception as erro:  # noqa: BLE001 - o turno fica concluído, com o alerta dele
+            saida.falha("chamado_do_atendente", reivindicacao.conta, type(erro).__name__)
+
     def _turno_do_copiloto(
         self,
         copiloto: TurnosDoCopiloto,
@@ -473,12 +492,41 @@ class Atendimento:
     def _anotar(
         self, tx: Connection, preparo: conversas.Preparo, aplicada: conversas.Aplicada
     ) -> uuid.UUID | None:
-        """A sugestão vira nota privada na transação que a gravou (ADR-125). Encaminhamento não tem
-        texto: quem avisa o atendente é o alerta do turno."""
+        """O turno vira nota privada na transação que o gravou (ADR-125): a sugestão ou, sem ela, o
+        chamado ao atendente (ADR-133). Só devolve a operação da sugestão: chamado não é medido."""
         resposta = aplicada.resposta
-        if not isinstance(resposta, Sugestao | PedidoDeEscolha):
-            return None
-        reivindicacao = preparo.reivindicacao
+        reivindicacao, versao = preparo.reivindicacao, preparo.versao_do_controle
+        if isinstance(resposta, Sugestao | PedidoDeEscolha):
+            return self._por_nota(tx, reivindicacao, aplicada.turno_id, versao, resposta.texto)
+        try:
+            with ponto_de_salvamento(tx):  # defeito no chamado não desfaz o turno nem o alerta
+                texto = chamado.texto_do_chamado(resposta)
+                self._chamar(tx, reivindicacao, aplicada.turno_id, versao, texto)
+        except Exception as erro:  # noqa: BLE001 - o turno fica concluído, com o alerta dele
+            saida.falha("chamado_do_atendente", reivindicacao.conta, type(erro).__name__)
+        return None
+
+    def _chamar(
+        self,
+        tx: Connection,
+        reivindicacao: conversas.Reivindicacao,
+        turno_id: uuid.UUID,
+        versao: int,
+        texto: str,
+    ) -> None:
+        """Chamado não entra na fila de canal parado: a outbox o recusaria, com um alerta além do
+        que o turno já tem. A sugestão entra, porque a recusa dela é o único alerta imediato."""
+        if not self._notas_do_canal_paradas(reivindicacao.conversa.canal):
+            self._por_nota(tx, reivindicacao, turno_id, versao, texto)
+
+    def _por_nota(
+        self,
+        tx: Connection,
+        reivindicacao: conversas.Reivindicacao,
+        turno_id: uuid.UUID,
+        versao: int,
+        texto: str,
+    ) -> uuid.UUID | None:
         conversa = ConversaNoCanal(
             canal=reivindicacao.conversa.canal,
             id=reivindicacao.envelopes[-1].conversa.conversa,
@@ -488,10 +536,10 @@ class Atendimento:
             self._chaves[reivindicacao.conta],
             envio.NotaARegistrar(
                 conversa_id=reivindicacao.conversa_id,
-                origem=conversas.origem_da_nota(aplicada.turno_id),
-                versao_controle=preparo.versao_do_controle,
+                origem=conversas.origem_da_nota(turno_id),
+                versao_controle=versao,
                 conversa=conversa,
-                texto=resposta.texto,
+                texto=texto,
             ),
         )
         if isinstance(registrada, envio.RespostaRegistrada):

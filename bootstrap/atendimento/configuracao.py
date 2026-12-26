@@ -145,7 +145,7 @@ class ConfiguracaoDoAtendimento(BaseModel):
     contas: Annotated[tuple[ContaNoAtendimento, ...], Field(min_length=1)]
     catalogos: tuple[CatalogoDaLoja, ...] = ()
     turnos_do_copiloto_por_conta: Annotated[int, Field(strict=True, ge=1, le=16)] = 4
-    """Quantos clientes de uma conta o copiloto atende ao mesmo tempo (ADR-133). Cada um a mais é
+    """Quantos clientes de uma conta o copiloto atende ao mesmo tempo (ADR-134). Cada um a mais é
     uma thread e uma conexão com o banco por conta com copiloto."""
 
     @model_validator(mode="after")

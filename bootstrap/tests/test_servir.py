@@ -105,7 +105,7 @@ def test_cada_conta_tem_um_so_worker_de_envio(monkeypatch: pytest.MonkeyPatch) -
         thread.join(5)
 
     assert sorted(envios) == [(f"worker-{conta}", conta) for conta in contas]
-    # Na conta com copiloto, o worker não faz turno: o envio não espera o modelo (ADR-133).
+    # Na conta com copiloto, o worker não faz turno: o envio não espera o modelo (ADR-134).
     assert sorted(turnos) == [
         (f"copiloto-1-{contas[1]}", contas[1]),
         (f"copiloto-2-{contas[1]}", contas[1]),
