@@ -2,6 +2,7 @@
 
 from .montagem import (
     ConfiguracaoDoAnthropic,
+    MedidaDaChamada,
     ProvedorAnthropic,
     SegredosDoAnthropic,
     build_anthropic,
@@ -9,6 +10,7 @@ from .montagem import (
 
 __all__ = [
     "ConfiguracaoDoAnthropic",
+    "MedidaDaChamada",
     "ProvedorAnthropic",
     "SegredosDoAnthropic",
     "build_anthropic",

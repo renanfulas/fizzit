@@ -7,7 +7,7 @@ provedor = build_anthropic(ConfiguracaoDoAnthropic(), SegredosDoAnthropic(chave_
 resposta = provedor.completar(pedido)
 ```
 
-**Ainda não está ligado no `bootstrap/`.** Um por conta, com a chave dela, vinda do cofre (ADR-45). O conector não lê variável de ambiente nem proxy. Para desligar uma conta, o `bootstrap/` deixa de montá-lo.
+O `bootstrap/` monta um por canal com copiloto, com a chave da conta (ADR-45). O conector não lê variável de ambiente nem proxy. Para desligar uma conta, o `bootstrap/` deixa de montá-lo.
 
 ## Configurar
 
@@ -40,7 +40,11 @@ Nos modelos atuais o raciocínio não se desliga, e conta no teto de tokens. Com
 | `recusa` | o modelo se negou |
 | `saida_invalida` | resposta cortada, fora do schema, ilegível ou acima de 4 MiB |
 
-O corpo do erro não é lido, porque pode repetir o pedido. Não há nova tentativa. `uso` soma os tokens lidos e gravados no cache, então o custo calculado sobre ele é aproximado.
+O corpo do erro não é lido, porque pode repetir o pedido. Não há nova tentativa. `uso` soma os tokens lidos e gravados no cache, então o custo calculado sobre ele é aproximado; o detalhe vai na medida.
+
+## Medida de cada chamada
+
+`build_anthropic(..., medir=funcao)` entrega uma `MedidaDaChamada` por chamada que saiu, inclusive a que falhou: modelo pedido, falha, segundos e tokens, com o cache separado. Não leva conteúdo. O conector não escreve log; quem monta decide o destino. Erro dentro de `medir` é ignorado, para não custar a resposta ao cliente.
 
 ## Por que HTTP direto, sem o SDK
 
