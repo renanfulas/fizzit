@@ -116,15 +116,15 @@ C2.9 acrescenta o que o link pede e o contrato ainda não tem.
 - **Onde a cobrança nasceu.** Cobrança e operação guardam o provedor e a conta recebedora. Ler, cancelar,
   devolver e aplicar aviso usam os gravados, nunca a configuração atual. Cobrança já lida que o
   provedor deixa de achar é alerta, não inexistente.
-- **Depois de pago.** Sem preparo no prazo configurado, alerta a loja e depois o operador. Cobrança
-  devolvida ou contestada impede iniciar preparo.
+- **Depois de pago.** Sem preparo no prazo configurado, alerta a loja e depois o operador. Leitura
+  devolvida, contestada ou sem solução impede iniciar preparo.
 - **Devolução.** A chave nasce da cobrança e do motivo. Pedida não é feita: é acompanhada até efetivar,
   recusa ou atraso alerta, e o cliente é avisado ao pedir e ao concluir.
 - **Conferência diária dos dois lados.** Pago aqui e não no provedor, pago ou estornado no provedor e não
   aqui: qualquer diferença vira alerta para uma pessoa e nunca muda o estado sozinha. Lê também a lista
   do provedor no período, para achar a cobrança que um banco restaurado perdeu. Não rodou: alerta.
 - **Banco restaurado.** A conta só é liberada depois de ler no provedor as cobranças desde o ponto
-  restaurado. Cobrança sem par alerta e segura o pedido.
+  restaurado e de uma pessoa resolver cada cobrança sem par, com alerta e registro.
 
 ### Segunda etapa: cartão e carteiras (ADR-137)
 
@@ -206,8 +206,8 @@ Cada item tem um teste que tenta o ataque e precisa falhar nele.
    para o cliente comparar no banco.
 5. Limite de pedidos abertos atingido gera alerta e resposta clara. Quem já confirmou sempre vê o Pix.
 6. O pedido de confirmação tem prazo configurado e resposta: esperando, feito, negado ou vencido. Vencido
-   não executa, alerta e apaga o e-mail. A resposta e a linha da página mudam na transação do comando:
-   pedido confirmado nunca aparece como vencido, nem o cancelado com Pix.
+   não executa e alerta. Toda resposta apaga o e-mail. A resposta e a linha da página mudam na
+   transação do comando: pedido confirmado nunca aparece como vencido, nem o cancelado com Pix.
 7. Pedido de entrega só se confirma se a conversa mostrou o endereço daquela revisão.
 ```
 

@@ -35,8 +35,8 @@ aceite:
 - Estorno acima do teto vira exceção com alerta, sem execução automática
 - Id numérico longo e código Pix sobrevivem a queda logo depois da resposta do provedor
 - Leitura sem solução, pago sem preparo e devolução parada alertam no prazo configurado
-- Cobrança devolvida ou contestada impede iniciar preparo
-- Conta restaurada não é liberada com cobrança do provedor sem par no banco
+- Depois de paga, leitura devolvida, contestada ou sem solução impede iniciar preparo
+- Conta restaurada só é liberada após ler o provedor e uma pessoa resolver cada cobrança sem par
 comandos:
 - python -m pytest core/pagamentos core/efeitos tests -q
 - python -m pytest -m banco -rs

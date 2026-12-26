@@ -42,8 +42,8 @@ Toda mudança respeita estas regras. Cada uma tem a decisão de origem e uma ver
 12. Aviso de pagamento é notificação. Iniciar preparo exige ação autenticada e idempotente que
     confira revisão, versão e estado atuais, pagamento e aceite; compete atomicamente com o
     cancelamento. Recibo anterior não vira autorização atual (ADR-90).
-13. Canal compartilhado e link não autorizam por si: conta vem de referência assinada verificada;
-    identidade, crachá e escopo se conferem antes de agir ou exibir (ADR-91, ADR-92, ADR-136).
+13. Canal compartilhado e link não autorizam: conta vem de referência assinada verificada;
+    identidade, crachá e escopo se conferem antes de agir ou exibir (ADR-91, ADR-92; exceção: ADR-136).
 
 ## 2. System design
 
