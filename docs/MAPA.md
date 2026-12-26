@@ -114,6 +114,10 @@ proposta em texto para o atendente, com preço e disponibilidade do catálogo e 
 loja; ambiguidade vira pergunta e o que falta vai a uma pessoa. Os evals em `evals/packs/restaurante/`
 usam proposta gravada. O `servir` o monta para o canal com copiloto (C1.9), e ele não cria pedido.
 
+**Ensaio local com telas** (ADR-135): loja do cliente, gerente, estoque, campanha e relatório em
+[`../evals/packs/`](../evals/packs/README.md), para demonstração com dados fictícios. É protótipo
+descartável: não é console nem pedido de verdade, e nada de produção importa dele.
+
 **Evals do copiloto (E1.1):** `evals/core/test_candidata_do_copiloto.py` passa os casos de
 `evals/core/casos_do_copiloto.json` pelo agente e reprova a candidata (modelo, instruções e pack) que
 inventa preço, prazo ou compromisso, ou que obedece a uma injeção digitada ou transcrita. As
@@ -281,7 +285,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 134 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-134.
+- Total: 135 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-135.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 
