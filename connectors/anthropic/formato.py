@@ -70,7 +70,8 @@ def corpo_do_pedido(pedido: PedidoAoModelo, esforco: str | None) -> bytes:
             }
             for f in pedido.ferramentas
         ]
-    return json.dumps(corpo, ensure_ascii=False, separators=(",", ":")).encode()
+    # Só ASCII: um surrogate solto no histórico quebraria o `encode` com o pedido dentro do erro.
+    return json.dumps(corpo, separators=(",", ":")).encode()
 
 
 def _mensagens(mensagens: tuple[Mensagem, ...]) -> list[dict[str, Any]]:
@@ -216,7 +217,9 @@ def _montar(mensagem: _Mensagem, uso: UsoDeTokens) -> RespostaDoModelo | None:
                 if b.get("type") == "tool_use"
             )
             return RespostaDoModelo(modelo=mensagem.model, uso=uso, chamadas=chamadas)
-        if mensagem.stop_reason == "end_turn":
+        # Chamada num fim que não é o dela: o contrato manda não ficar com a proposta.
+        chamou = any(b.get("type") == "tool_use" for b in mensagem.content)
+        if mensagem.stop_reason == "end_turn" and not chamou:
             textos = [b["text"] for b in mensagem.content if b.get("type") == "text"]
             proposta = Proposta.model_validate_json(textos[-1])
             return RespostaDoModelo(modelo=mensagem.model, uso=uso, proposta=proposta)

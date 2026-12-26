@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
-from collections.abc import Callable
+import threading
+import time
+from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 import aiohttp
@@ -16,6 +20,7 @@ from connectors.anthropic import (
     ProvedorAnthropic,
     SegredosDoAnthropic,
     build_anthropic,
+    client,
 )
 from connectors.anthropic.client import MAX_RESPOSTA_BYTES, Resposta, enviar_http
 from connectors.anthropic.formato import EM_BRANCO, INICIO_PELA_LOJA, MARCA_DE_TRANSCRICAO
@@ -320,3 +325,77 @@ def test_envio_nao_leva_a_excecao_original(
         enviar_http(CHAVE, b"{}", 1)
     assert CHAVE not in str(erro.value)
     assert erro.value.__cause__ is None and erro.value.__context__ is None
+
+
+def test_chamada_com_fim_de_texto_nao_vira_proposta() -> None:
+    assert falha(mensagem(TEXTO, TOOL_USE)).codigo is CodigoDaFalhaDoModelo.SAIDA_INVALIDA
+
+
+def test_surrogate_no_historico_nao_quebra_o_pedido() -> None:
+    chamada = CHAMADA_FICTICIA.model_copy(update={"argumentos": '{"termo":"\\ud800"}'})
+    corpo = enviado(
+        FalaDoCliente(texto="Tem torta?"),
+        ChamadasDoModelo(chamadas=(chamada,)),
+        RespostaDaFerramenta(chamada=chamada.id, conteudo="{}"),
+    )
+    assert corpo["messages"][1]["content"][0]["input"] == {"termo": "\ud800"}
+
+
+# --- O envio de verdade, contra um servidor local ------------------------------------------------
+
+
+class _Servidor(BaseHTTPRequestHandler):
+    caminhos: list[str] = []
+
+    def do_POST(self) -> None:
+        self.caminhos.append(self.path)
+        self.rfile.read(int(self.headers["content-length"]))
+        if self.path == "/parado":
+            time.sleep(1)
+            return
+        status = {"/desvio": 307, "/erro": 400}.get(self.path, 200)
+        corpo = b"x" * (2 * MAX_RESPOSTA_BYTES if self.path == "/enorme" else 10)
+        self.send_response(status)
+        if status == 307:
+            self.send_header("location", "/alvo")
+        self.send_header("content-length", str(len(corpo)))
+        self.end_headers()
+        with contextlib.suppress(OSError):  # o cliente parou de ler
+            self.wfile.write(corpo)
+
+    def log_message(self, *_: object) -> None: ...
+
+
+@pytest.fixture
+def servidor(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], None]]:
+    _Servidor.caminhos.clear()
+    http = ThreadingHTTPServer(("127.0.0.1", 0), _Servidor)
+    threading.Thread(target=http.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{http.server_port}"
+    yield lambda caminho: monkeypatch.setattr(client, "URL_DAS_MENSAGENS", base + caminho)
+    http.shutdown()
+    http.server_close()
+
+
+@pytest.mark.parametrize(
+    ("caminho", "status", "lido"), [("/ok", 200, 10), ("/desvio", 307, 0), ("/erro", 400, 0)]
+)
+def test_envio_nao_segue_desvio_nem_le_corpo_de_erro(
+    servidor: Callable[[str], None], caminho: str, status: int, lido: int
+) -> None:
+    servidor(caminho)
+    resposta = enviar_http(CHAVE, b"{}", 5)
+    assert (resposta.status, len(resposta.corpo)) == (status, lido)
+    assert _Servidor.caminhos == [caminho]
+
+
+def test_envio_para_de_ler_no_limite(servidor: Callable[[str], None]) -> None:
+    servidor("/enorme")
+    lido = len(enviar_http(CHAVE, b"{}", 10).corpo)
+    assert MAX_RESPOSTA_BYTES < lido < MAX_RESPOSTA_BYTES + 1_048_576
+
+
+def test_envio_respeita_o_prazo(servidor: Callable[[str], None]) -> None:
+    servidor("/parado")
+    with pytest.raises(TimeoutError):
+        enviar_http(CHAVE, b"{}", 0.2)
