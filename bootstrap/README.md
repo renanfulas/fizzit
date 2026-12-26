@@ -47,9 +47,10 @@ com copiloto **não há resposta automática**:
 | Turno | O que acontece |
 | --- | --- |
 | Sugestão ou pedido de escolha | Nota privada na conversa, para o atendente (ADR-125) |
-| Encaminhamento, falha do modelo ou algo que só o operador resolve | Alerta; nada sai |
+| Caso para uma pessoa, falha do modelo, áudio ou imagem | Nota privada que chama o atendente, com o motivo (ADR-133), e alerta |
+| Algo que só o operador resolve (crachá, publicação, deploy) antes do modelo | Alerta; nada sai |
 | Número de cartão | Só o aviso de não enviar e apagar vai ao cliente (ADR-103) |
-| Conversa do grupo sem sugestão, sorteado uma vez por conversa | Nada: nem modelo, nem nota (ADR-76) |
+| Conversa do grupo sem sugestão, sorteado uma vez por conversa | Sem modelo nem sugestão (ADR-76); só o chamado de áudio ou imagem (ADR-133) |
 | Atendente no controle, antes ou durante o turno | Nada |
 
 `atendimento/copiloto.py` roda o turno em três etapas: uma transação curta prepara, o modelo, as

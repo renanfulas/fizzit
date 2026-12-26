@@ -63,7 +63,7 @@ transação. O pipeline está em `bootstrap/atendimento/copiloto.py`.
   valem para os dois grupos. O grupo fica em `core.conversas_grupo`, que não aceita alteração: fração
   ou configuração nova, repetição e recuperação leem o gravado.
 - **Fração:** `AlvoDoCopiloto.fracao_sem_sugestao`, de 0 a 1, obrigatória e sem valor padrão (ADR-119).
-- **Conversa sem sugestão:** o turno é concluído sem modelo, sem nota, sem registro de decisão e sem
+- **Conversa sem sugestão:** o turno é concluído sem modelo, sem nota de sugestão (o chamado de áudio ou imagem é do `bootstrap/`, ADR-133), sem registro de decisão e sem
   alerta, com `Parada(GRUPO_SEM_SUGESTAO)`.
 - **Medição:** `Preparo.observacao` e a `Parada` desse grupo trazem `ObservacaoDaConversa(grupo,
   atribuida_agora, atribuida_em, versoes)`, o que os fatos de `contracts/medicao.py` pedem. As

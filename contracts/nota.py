@@ -9,7 +9,8 @@ não há campo que escolha a visibilidade.
 - **Quem admite é a outbox.** A nota é efeito ``conversacional`` e leva a versão de controle da
   conversa no item da outbox, não aqui: a porta não sabe quem controla a conversa. Se uma ADR nova
   mudar essa regra, muda a admissão no core, e este contrato continua o mesmo.
-- **Conversa do grupo sem sugestão** (ADR-76) não chega aqui: o core nem cria o efeito.
+- **Conversa do grupo sem sugestão** (ADR-76) não recebe sugestão. Só o chamado de áudio ou imagem
+  chega aqui, igual nos dois grupos (ADR-133).
 - **Falha nunca vira mensagem pública.** Não há alternativa por outro caminho; sem nota, o atendente
   responde sem sugestão.
 - As falhas são as de ``contracts.provedor``, levantadas fora do ``except``.

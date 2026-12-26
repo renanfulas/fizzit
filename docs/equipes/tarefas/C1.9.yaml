@@ -28,7 +28,7 @@ adrs:
 - ADR-76
 aceite:
 - Mensagem de teste gera sugestão em nota privada, sem resposta automática
-- Conversa de holdout não gera nota, nem em repetição ou recuperação
+- Conversa de holdout não gera nota de sugestão, nem em repetição ou recuperação
 comandos:
 - python -m pytest bootstrap evals/core -q
 - python -m pytest -m banco -rs
