@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 from typing import Any
 
 import aiohttp
@@ -22,6 +23,7 @@ from connectors.anthropic import (
     SegredosDoAnthropic,
     build_anthropic,
     client,
+    montagem,
 )
 from connectors.anthropic.client import MAX_RESPOSTA_BYTES, Resposta, enviar_http
 from connectors.anthropic.formato import EM_BRANCO, INICIO_PELA_LOJA, MARCA_DE_TRANSCRICAO
@@ -263,7 +265,14 @@ def test_cada_chamada_e_medida_com_o_cache_separado() -> None:
     assert (medida.entrada, medida.saida) == (100, 20)
     assert (medida.cache_gravado, medida.cache_lido) == (7, 3)
     assert medida.modelo == pedido_ficticio().modelo
-    assert medida.falha is None and medida.segundos >= 0
+    assert medida.falha is None
+
+
+def test_medida_leva_a_duracao_da_chamada(monkeypatch: pytest.MonkeyPatch) -> None:
+    marcas = iter([10.0, 11.5])
+    monkeypatch.setattr(montagem, "time", SimpleNamespace(monotonic=lambda: next(marcas)))
+    [medida] = medidas(mensagem(TEXTO))
+    assert medida.segundos == 1.5
 
 
 @pytest.mark.parametrize(

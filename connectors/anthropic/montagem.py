@@ -64,7 +64,7 @@ class MedidaDaChamada:
     """Tempo e tokens de uma chamada à API. Sem conteúdo: pode ir a log.
 
     ``modelo`` é o do pedido, que vem da configuração publicada. ``entrada`` não inclui o cache, que
-    tem outro preço. Sem uso informado pela API, os tokens ficam ``None``.
+    tem outro preço. Sem uso lido na resposta, os tokens ficam ``None``.
     """
 
     modelo: str
