@@ -5,8 +5,9 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-const fonte = fs.readFileSync(path.join(__dirname, "app.js"), "utf-8");
-const funcao = nome => fonte.match(new RegExp("\\nfunction " + nome + "\\([\\s\\S]*?\\n}\\n"))[0];
+const ler = arquivo => fs.readFileSync(path.join(__dirname, arquivo), "utf-8").replaceAll("\r\n", "\n");
+const fonte = ler("app.js");
+const funcao = (nome, texto = fonte) => texto.match(new RegExp("\\nfunction " + nome + "\\([\\s\\S]*?\\n}\\n"))[0];
 
 function detalhe(hoje, novo) {
   const contexto = vm.createContext({
@@ -29,4 +30,23 @@ test("mudança de nome e de unidade aparece na aprovação", () => {
 test("item novo mostra a unidade e a disponibilidade que serão gravadas", () => {
   const html = detalhe(null, {...cafe, unidade: "<b>Fatia</b>", disponivel: false});
   assert.match(html, /&lt;b&gt;Fatia&lt;\/b&gt; · R\$ 500 · Esgotado/);
+});
+
+test("a publicação da planilha mostra o lembrete que cria e o que encerra", () => {
+  const textos = [];
+  const criar = (pai, tag, texto) => { textos.push(texto); return {}; };
+  const contexto = vm.createContext({
+    criar, moeda: v => "R$ " + v, disponibilidade: d => d ? "Disponível" : "Esgotado",
+    quando: () => "segunda 08:00", mensagem: () => {}, id: "",
+    el: () => ({replaceChildren: () => {}}),
+  });
+  vm.runInContext(funcao("mostrar", ler("planilha.js")), contexto);
+  const item = {id: "CF", ...cafe};
+  contexto.mostrar({revisar: "r1", linhas: 1, estado: {atual: {itens: [item]}, pendentes: [{
+    id: "r1", entrada: {itens: [{...item, disponivel: false}]},
+    fatos: [{produto: "CF", tipo: "esgotou"}, {produto: "CF", tipo: "voltou"}],
+    agenda: [{id: "CF", data: "2026-12-28T11:00:00Z"}],
+  }]}});
+  assert.ok(textos.includes("Criar lembrete de compra · segunda 08:00"));
+  assert.ok(textos.includes("Encerrar o lembrete"));
 });

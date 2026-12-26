@@ -187,6 +187,7 @@ class Conversa:
                     "id": k,
                     "qtd": n,
                     "nome": p.nome,
+                    "descricao": p.descricao,
                     "valor": dinheiro(n * p.centavos),
                     "disponivel": self._disponivel(k),
                 }

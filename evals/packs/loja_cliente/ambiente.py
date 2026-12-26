@@ -53,6 +53,8 @@ def servir(
     exemplos_cliente: tuple[Path, ...] = (),
 ) -> Iterator[Enderecos]:
     loja = Ensaio()
+    # A descrição longa do cardápio só vale enquanto a unidade de venda não muda.
+    unidades = {item.id: item.unidade for item in loja.itens}
     loja.itens = tuple(
         item.model_copy(
             update={
@@ -74,7 +76,9 @@ def servir(
             yield {
                 item.id: Produto(
                     item.nome,
-                    CARDAPIO[item.id].descricao if item.id in CARDAPIO else item.unidade,
+                    CARDAPIO[item.id].descricao
+                    if item.id in CARDAPIO and item.unidade == unidades.get(item.id)
+                    else item.unidade,
                     item.centavos,
                     item.disponivel,
                 )

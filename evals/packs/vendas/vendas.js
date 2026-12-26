@@ -84,7 +84,7 @@ function resumo(balao, r) {
   for (const item of r.itens) {
     const linha = criar(caixa,"div","","linhaItem");
     const nome = criar(linha,"span",item.nome);
-    if (item.id==="PQ") criar(nome,"small","Pacote com 6");
+    if (item.id==="PQ") criar(nome,"small",item.descricao);
     if (r.fim) {
       criar(linha,"span","× "+item.qtd);
     } else if (!item.disponivel) {
@@ -218,7 +218,9 @@ async function enviar(campos, legenda="", audio=false, exemplo=false) {
     espera.remove();
     // A confirmação pode ter chegado: olhe a fila antes de mandar recomeçar.
     if (campos.acao!=="confirmar" || !await recuperarPedido())
-      erro("Perdi a conexão com o teste local. Recomece em Novo pedido.");
+      erro(campos.acao==="confirmar"
+        ? "Perdi a conexão. O pedido pode ter entrado: confira a fila da loja antes de fazer outro."
+        : "Perdi a conexão com o teste local. Recomece em Novo pedido.");
   } finally {
     enviando=false;
     travar(terminou);
