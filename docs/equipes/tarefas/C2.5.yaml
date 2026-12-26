@@ -11,6 +11,7 @@ depende_de:
 prompt: F2 · Dev core
 anexos:
 - '### F2 · Regras comuns dos executores'
+- '### Cobrança: o que não pode ficar no meio'
 pode_editar:
 - core/
 - migrations/core/
@@ -25,9 +26,17 @@ adrs:
 - ADR-63
 - ADR-68
 aceite:
-- Cobrança só nasce depois do aceite e nunca em dobro
+- Cobrança só nasce depois do aceite e nunca em dobro, nem com o banco restaurado para antes do aceite
+- Cobrança e operação guardam provedor e conta recebedora, e toda operação posterior usa os gravados
 - Pagamento depois do cancelamento não reabre o pedido
+- Sem o aviso do provedor, ou com queda no meio dele, a varredura acha o pagamento
+- Cobrança de resultado desconhecido encerra sem segunda cobrança, com aviso e responsável
+- A conferência diária alerta a diferença entre o banco e o provedor, nos dois sentidos
 - Estorno acima do teto vira exceção com alerta, sem execução automática
+- Id numérico longo e código Pix sobrevivem a queda logo depois da resposta do provedor
+- Leitura sem solução, pago sem preparo e devolução parada alertam no prazo configurado
+- Cobrança devolvida ou contestada impede iniciar preparo
+- Conta restaurada não é liberada com cobrança do provedor sem par no banco
 comandos:
 - python -m pytest core/pagamentos core/efeitos tests -q
 - python -m pytest -m banco -rs

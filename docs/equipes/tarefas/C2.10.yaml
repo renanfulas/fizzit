@@ -1,0 +1,46 @@
+id: C2.10
+titulo: Link de pagamento e execução da confirmação
+onda: 3
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+depende_de:
+- C2.4
+- C2.5
+- C2.9
+prompt: F2 · Dev core
+anexos:
+- '### F2 · Regras comuns dos executores'
+- '### F2 · Segurança do link'
+pode_editar:
+- core/
+- migrations/core/
+- evals/core/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-42
+- ADR-97
+- ADR-136
+aceite:
+- Dois toques, duas pessoas ou um banco restaurado geram uma cobrança só
+- O link nunca chega ao modelo, a log ou a trace, nem quando o cliente o cola de volta
+- Cada item da segurança do link tem um teste de ataque
+- Quem perdeu o link recebe o mesmo de novo, sem derrubar a página aberta
+- Queda depois de confirmar não deixa a página dizer negado ou vencido
+- A tabela da página e a do pedido de confirmação nascem aqui, com RLS
+- Pedido sem o segredo do link é recusado com alerta; vencido não executa, alerta e apaga o e-mail
+- A empresa ganha o nome cadastral, cifrado; ele vai pronto na tabela da página e na conversa
+comandos:
+- python -m pytest core/kernel core/envio evals/core -q
+- python -m pytest -m banco -rs
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- A chave do link precisar ser a mesma do canal da equipe
+- O prazo do link ou o teto de tentativas precisar de valor padrão no código
+requer_decisoes_de:
+- C1.2
+- C2.1
+- C2.2

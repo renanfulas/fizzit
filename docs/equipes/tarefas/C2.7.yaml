@@ -7,6 +7,7 @@ modelo: forte
 risco: alto
 depende_de:
 - C2.4
+- C2.10
 - C1.7
 prompt: F2 · Dev core
 anexos:
@@ -24,7 +25,8 @@ adrs:
 - ADR-04
 - ADR-66
 aceite:
-- Com o modelo fora, o pedido se conclui por botões ou vai a uma pessoa com prazo
+- Com o modelo fora, os botões levam ao link e o pedido se conclui, ou vai a uma pessoa com prazo
+- Sem o e-mail que o provedor exige, nada se confirma
 comandos:
 - python -m pytest core/conversas evals/core -q
 - python -m pytest -m banco -rs
@@ -37,3 +39,4 @@ modulos:
 requer_decisoes_de:
 - C1.2
 - C2.1
+- C2.2

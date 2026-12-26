@@ -72,6 +72,9 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   (C2.3 em diante).
 - Contrato da F3: entrega, neutro, com cotação, despacho, consulta e aviso (C3.1, ADR-124). O
   provedor não foi escolhido, e nada o implementa ainda.
+- Decisão da F2: o cliente confirma e paga por um link com a página da loja, primeiro com Pix (ADR-136).
+  O provedor padrão é o Mercado Pago; cada empresa pode trocar por configuração (ADR-137).
+  São as tarefas C2.9 (contrato), C2.10 (link), C2.11 (página pública) e X2.5 (conector), ainda sem código.
 - Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
@@ -285,7 +288,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 135 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-135.
+- Total: 137 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-137.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

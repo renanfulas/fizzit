@@ -1,0 +1,40 @@
+id: X2.5
+titulo: Ajustes do conector do Mercado Pago para o link
+onda: 3
+equipe: codex
+agente: dev_conectores
+modelo: forte
+risco: alto
+depende_de:
+- C2.9
+- X2.1
+prompt: F2 · Dev conectores
+anexos:
+- '### F2 · Regras comuns dos executores'
+pode_editar:
+- connectors/mercadopago/
+- docs/spikes/
+- pyproject.toml
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-45
+- ADR-123
+- ADR-136
+aceite:
+- Os casos novos do contrato passam sem rede
+- E-mail inválido vira a recusa neutra; nenhuma outra recusa vira
+- Lista por período incompleta levanta ConsultaIndisponivel; item ilegível vem marcado
+comandos:
+- python -m pytest connectors/mercadopago -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- A documentação pública não confirmar um comportamento que o contrato exige
+guia:
+- Chamar um provedor com efeito
+- Receber webhook de um provedor
+requer_decisoes_de:
+- C1.2
+- C2.1
+- C2.2

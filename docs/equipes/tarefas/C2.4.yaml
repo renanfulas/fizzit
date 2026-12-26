@@ -8,6 +8,7 @@ risco: alto
 depende_de:
 - C2.1
 - C2.3
+- C2.9
 prompt: F2 · Dev core
 anexos:
 - '### F2 · Regras comuns dos executores'
@@ -28,6 +29,9 @@ aceite:
 - Revisão velha não confirma; só o aceite da revisão vigente libera cobrança
 - 'Preparo e cancelamento concorrem na mesma versão: um vence'
 - Prazo de aceite vencido encerra sem cobrar, com alerta
+- Acima do limite configurado de pedidos abertos por cliente ou loja, mesmo com duas confirmações juntas, confirmar é negado, com alerta e resposta clara
+- O e-mail do pagador é gravado na transação da confirmação, ou nada é gravado
+- Entrega só se confirma se a conversa mostrou o endereço da revisão
 comandos:
 - python -m pytest core/kernel tests -q
 - python -m pytest -m banco -rs

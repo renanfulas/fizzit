@@ -1,0 +1,45 @@
+id: C2.9
+titulo: Ajustes de contrato para o link de pagamento
+onda: 2
+equipe: claude
+agente: arquiteto-contratos
+modelo: forte
+risco: alto
+depende_de:
+- C2.1
+prompt: F2 · Arquiteto de contratos
+anexos:
+- '### F2 · Regras comuns dos executores'
+- '### F2 · Segurança do link'
+pode_editar:
+- contracts/
+- docs/decisoes.md
+- docs/arquitetura/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-67
+- ADR-95
+- ADR-123
+- ADR-136
+aceite:
+- O e-mail do pagador entra na transação da confirmação e nunca aparece em repr, log ou erro
+- O recibo distingue a confirmação pelo link da feita na conversa
+- Há negativa por limite de pedidos abertos e por endereço da revisão não mostrado na conversa
+- Há recusa neutra de e-mail inválido e comando para corrigi-lo depois dela
+- Há leitura das nossas cobranças por período, resposta incompleta é erro e item ilegível vem marcado, sem derrubar a lista
+- Outro e-mail na mesma confirmação é repetição, e vale o primeiro
+- Iniciar preparo tem negativa para cobrança devolvida ou contestada
+- Implementação escrita para o v1 atual continua passando nos casos de contrato
+comandos:
+- python -m pytest contracts -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- O contrato precisar de campo específico de um provedor
+guia:
+- Mudar uma regra de venda
+- Mexer em cobrança ou estorno
+requer_decisoes_de:
+- C1.2
+- C2.1

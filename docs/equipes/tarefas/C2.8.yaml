@@ -9,6 +9,8 @@ depende_de:
 - C2.5
 - C2.6
 - C2.7
+- C2.11
+- X2.5
 - X2.1
 - X2.3
 - E2.1
@@ -27,7 +29,9 @@ adrs:
 - ADR-82
 - ADR-89
 aceite:
+- A liberação da conta restaurada passa pela leitura das cobranças no provedor
 - Pedido fictício vai de ponta a ponta com efeitos reais desligados
+- Aviso de pagamento sem assinatura válida é recusado, e o repetido não gera rajada de consultas
 comandos:
 - python -m pytest bootstrap evals/core -q
 - python -m pytest -m banco -rs
