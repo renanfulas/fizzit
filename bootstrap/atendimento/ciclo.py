@@ -459,7 +459,7 @@ class Atendimento:
             return
         try:
             with ponto_de_salvamento(tx):
-                self._por_nota(tx, reivindicacao, parada.turno_id, versao, chamado.SEM_TEXTO)
+                self._chamar(tx, reivindicacao, parada.turno_id, versao, chamado.SEM_TEXTO)
         except Exception as erro:  # noqa: BLE001 - o turno fica concluído, com o alerta dele
             saida.falha("chamado_do_atendente", reivindicacao.conta, type(erro).__name__)
 
@@ -497,9 +497,26 @@ class Atendimento:
         reivindicacao, versao = preparo.reivindicacao, preparo.versao_do_controle
         if isinstance(resposta, Sugestao | PedidoDeEscolha):
             return self._por_nota(tx, reivindicacao, aplicada.turno_id, versao, resposta.texto)
-        texto = chamado.texto_do_chamado(resposta)
-        self._por_nota(tx, reivindicacao, aplicada.turno_id, versao, texto)
+        try:
+            with ponto_de_salvamento(tx):  # defeito no chamado não desfaz o turno nem o alerta
+                texto = chamado.texto_do_chamado(resposta)
+                self._chamar(tx, reivindicacao, aplicada.turno_id, versao, texto)
+        except Exception as erro:  # noqa: BLE001 - o turno fica concluído, com o alerta dele
+            saida.falha("chamado_do_atendente", reivindicacao.conta, type(erro).__name__)
         return None
+
+    def _chamar(
+        self,
+        tx: Connection,
+        reivindicacao: conversas.Reivindicacao,
+        turno_id: uuid.UUID,
+        versao: int,
+        texto: str,
+    ) -> None:
+        """Chamado não entra na fila de canal parado: a outbox o recusaria, com um alerta além do
+        que o turno já tem. A sugestão entra, porque a recusa dela é o único alerta imediato."""
+        if not self._notas_do_canal_paradas(reivindicacao.conversa.canal):
+            self._por_nota(tx, reivindicacao, turno_id, versao, texto)
 
     def _por_nota(
         self,
@@ -509,8 +526,6 @@ class Atendimento:
         versao: int,
         texto: str,
     ) -> uuid.UUID | None:
-        if self._notas_do_canal_paradas(reivindicacao.conversa.canal):
-            return None  # a outbox recusaria, com um alerta a mais por turno
         conversa = ConversaNoCanal(
             canal=reivindicacao.conversa.canal,
             id=reivindicacao.envelopes[-1].conversa.conversa,

@@ -321,6 +321,40 @@ def test_canal_parado_nao_enfileira_chamado(montar: Any) -> None:
     assert c.publicadas == [] and c.servico.operacoes(A) == []
 
 
+@banco
+def test_canal_que_para_com_o_modelo_pensando_alerta_a_sugestao_perdida(montar: Any) -> None:
+    provedor = ProvedorComMeio(PROPOSTA_FICTICIA)
+    c = montar(provedor)
+    provedor.durante = lambda: c.paradas.parar(CANAL)
+    c.chegou()
+    assert c.publicadas == [] and c.servico.operacoes(A) == ["falhou"]
+    assert "recusado" in c.motivos()
+
+
+@banco
+def test_chamado_que_falha_depois_do_modelo_nao_desfaz_o_turno(
+    montar: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provedor = ProvedorComMeio(Proposta(pessoa=MotivoDePessoa.RECLAMACAO))
+    c = montar(provedor)
+
+    def quebra(*_: object) -> None:
+        raise RuntimeError("defeito ao montar o chamado")
+
+    monkeypatch.setattr(c.servico.atendimento, "_por_nota", quebra)
+    c.chegou()
+    assert c.publicadas == [] and c.motivos() == ["copiloto_pessoa"]
+    assert c.servico.consulta("SELECT count(*) FROM core.conversas_turno")[0][0] == 1
+
+
+@banco
+def test_grupo_sem_sugestao_recebe_o_chamado_da_midia(montar: Any) -> None:
+    c = montar(ProvedorFalso(), fracao=1.0)
+    c.chegou("")
+    [nota] = c.publicadas
+    assert nota["private"] is True and nota["content"] == chamado.SEM_TEXTO
+
+
 # --- Falhas --------------------------------------------------------------------------------------
 
 
