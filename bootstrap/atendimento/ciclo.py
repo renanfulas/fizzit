@@ -16,7 +16,8 @@ Canal sem copiloto recebe a resposta fixa, montada pelo servidor (ADR-24, ADR-69
 de cartão quando o cliente mandou um (ADR-103). Canal com copiloto (C1.9) não recebe resposta
 automática: o turno vira nota privada para o atendente (ADR-125), e só o aviso de cartão sai ao
 cliente. Os métodos não guardam
-conexão entre chamadas; contas diferentes podem rodar em threads diferentes.
+conexão entre chamadas; contas diferentes podem rodar em threads diferentes, e
+`responder_turnos` da mesma conta também: a reivindicação no banco dá cada conversa a uma só.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import Connection, Engine
 
-from bootstrap.atendimento import saida
+from bootstrap.atendimento import chamado, saida
 from bootstrap.atendimento.alertas import MODULO, AlertaExterno, Coletor, MotivoDoAtendimento
 from bootstrap.atendimento.canais import CanalLigado
 from bootstrap.atendimento.copiloto import LigacaoDoCopiloto, TurnosDoCopiloto
@@ -386,8 +387,8 @@ class Atendimento:
     def responder_turnos(self, conta: str) -> int:
         """Um turno por conversa livre; devolve quantos.
 
-        Sem copiloto, o turno registra a resposta fixa. Com copiloto, sai no máximo um por volta: o
-        modelo demora, e o envio não pode esperar por ele."""
+        Sem copiloto, o turno registra a resposta fixa. Com copiloto, volta depois de um turno com
+        modelo, que demora: o envio não pode esperar por ele, e quem chama o faz de outra thread."""
         feitos = 0
         for _ in range(self._limites.turnos_por_volta):
             copiloto, preparo = None, None
@@ -403,6 +404,7 @@ class Atendimento:
                         preparo = copiloto.preparar(tx, reivindicacao)
                         if isinstance(preparo, conversas.Parada):
                             self._avisar_do_cartao(tx, reivindicacao, preparo, versao)
+                            self._chamar_pela_midia(tx, reivindicacao, preparo, versao)
             if reivindicacao is None:
                 break
             if copiloto is not None and preparo is not None:
@@ -412,7 +414,7 @@ class Atendimento:
                     self._medidor.atribuida(reivindicacao.conta, conversa_id, observacao)
                 self._turno_do_copiloto(copiloto, reivindicacao, preparo)
                 feitos += 1
-                if isinstance(preparo, conversas.Preparo):  # houve modelo: o despacho vem antes
+                if isinstance(preparo, conversas.Preparo):  # houve modelo
                     break
                 continue
             with self._com_alertas(conta) as tx, retomar_contexto(reivindicacao.traceparent):
@@ -444,6 +446,24 @@ class Atendimento:
                 tx, MotivoDoAtendimento.RESPOSTA_NAO_MONTADA, reivindicacao.conversa_id
             )
 
+    def _chamar_pela_midia(
+        self,
+        tx: Connection,
+        reivindicacao: conversas.Reivindicacao,
+        parada: conversas.Parada,
+        versao: int,
+    ) -> None:
+        """Áudio, imagem ou texto que não vai ao modelo: o atendente é chamado na conversa.
+
+        Num ponto de salvamento, como o aviso de cartão. O alerta do turno sai de todo jeito."""
+        if parada.turno_id is None or parada.motivo is not conversas.MotivoDaParada.SEM_TEXTO:
+            return
+        try:
+            with ponto_de_salvamento(tx):
+                self._chamar(tx, reivindicacao, parada.turno_id, versao, chamado.SEM_TEXTO)
+        except Exception as erro:  # noqa: BLE001 - o turno fica concluído, com o alerta dele
+            saida.falha("chamado_do_atendente", reivindicacao.conta, type(erro).__name__)
+
     def _turno_do_copiloto(
         self,
         copiloto: TurnosDoCopiloto,
@@ -453,31 +473,60 @@ class Atendimento:
         conta, conversa = reivindicacao.conta, reivindicacao.conversa_id
         if isinstance(preparo, conversas.Parada):
             if preparo.observacao is not None and preparo.turno_id is not None:
-                momento = Momento(conta, conversa, preparo.turno_id, preparo.observacao)
-                self._medidor.turno(momento)
+                self._medidor.turno(Momento(conta, conversa, preparo.turno_id, preparo.observacao))
             return
         with retomar_contexto(reivindicacao.traceparent):
             resultado = copiloto.propor(preparo)
-            operacao = None
+            momento: Momento | None = None
             with self._com_alertas(conta) as tx:
                 aplicada = copiloto.aplicar(tx, preparo, resultado)
                 if isinstance(aplicada, conversas.Aplicada):
+                    momento = Momento(conta, conversa, aplicada.turno_id, preparo.observacao)
                     operacao = self._anotar(tx, preparo, aplicada)
-        if isinstance(aplicada, conversas.Aplicada):
-            momento = Momento(conta, conversa, aplicada.turno_id, preparo.observacao)
+                    if operacao is not None:
+                        # Antes do commit: depois dele, o envio já pode publicar a nota.
+                        self._medidor.nota_na_fila(operacao, momento)
+        if momento is not None:
             self._medidor.turno(momento)
-            if operacao is not None:
-                self._medidor.nota_na_fila(operacao, momento)
 
     def _anotar(
         self, tx: Connection, preparo: conversas.Preparo, aplicada: conversas.Aplicada
     ) -> uuid.UUID | None:
-        """A sugestão vira nota privada na transação que a gravou (ADR-125). Encaminhamento não tem
-        texto: quem avisa o atendente é o alerta do turno."""
+        """O turno vira nota privada na transação que o gravou (ADR-125): a sugestão ou, sem ela, o
+        chamado ao atendente (ADR-133). Só devolve a operação da sugestão: chamado não é medido."""
         resposta = aplicada.resposta
-        if not isinstance(resposta, Sugestao | PedidoDeEscolha):
-            return None
-        reivindicacao = preparo.reivindicacao
+        reivindicacao, versao = preparo.reivindicacao, preparo.versao_do_controle
+        if isinstance(resposta, Sugestao | PedidoDeEscolha):
+            return self._por_nota(tx, reivindicacao, aplicada.turno_id, versao, resposta.texto)
+        try:
+            with ponto_de_salvamento(tx):  # defeito no chamado não desfaz o turno nem o alerta
+                texto = chamado.texto_do_chamado(resposta)
+                self._chamar(tx, reivindicacao, aplicada.turno_id, versao, texto)
+        except Exception as erro:  # noqa: BLE001 - o turno fica concluído, com o alerta dele
+            saida.falha("chamado_do_atendente", reivindicacao.conta, type(erro).__name__)
+        return None
+
+    def _chamar(
+        self,
+        tx: Connection,
+        reivindicacao: conversas.Reivindicacao,
+        turno_id: uuid.UUID,
+        versao: int,
+        texto: str,
+    ) -> None:
+        """Chamado não entra na fila de canal parado: a outbox o recusaria, com um alerta além do
+        que o turno já tem. A sugestão entra, porque a recusa dela é o único alerta imediato."""
+        if not self._notas_do_canal_paradas(reivindicacao.conversa.canal):
+            self._por_nota(tx, reivindicacao, turno_id, versao, texto)
+
+    def _por_nota(
+        self,
+        tx: Connection,
+        reivindicacao: conversas.Reivindicacao,
+        turno_id: uuid.UUID,
+        versao: int,
+        texto: str,
+    ) -> uuid.UUID | None:
         conversa = ConversaNoCanal(
             canal=reivindicacao.conversa.canal,
             id=reivindicacao.envelopes[-1].conversa.conversa,
@@ -487,10 +536,10 @@ class Atendimento:
             self._chaves[reivindicacao.conta],
             envio.NotaARegistrar(
                 conversa_id=reivindicacao.conversa_id,
-                origem=conversas.origem_da_nota(aplicada.turno_id),
-                versao_controle=preparo.versao_do_controle,
+                origem=conversas.origem_da_nota(turno_id),
+                versao_controle=versao,
                 conversa=conversa,
-                texto=resposta.texto,
+                texto=texto,
             ),
         )
         if isinstance(registrada, envio.RespostaRegistrada):

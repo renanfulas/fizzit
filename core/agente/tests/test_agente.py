@@ -6,6 +6,7 @@ import json
 import threading
 import time
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
@@ -33,6 +34,7 @@ from contracts.proposta import IntencaoProposta, ItemProposto, MotivoDePessoa, P
 from contracts.provedor_de_modelo import (
     CodigoDaFalhaDoModelo,
     FalaDoCliente,
+    FalhaDoModelo,
     PedidoAoModelo,
     RespostaDaFerramenta,
     RespostaDoModelo,
@@ -238,6 +240,49 @@ def test_disjuntor_para_de_chamar_o_provedor_e_volta_depois_da_pausa() -> None:
     assert alvo.propor(regras(), FALAS).motivo is MotivoSemSugestao.DISJUNTOR_ABERTO
     tempo.agora = 62
     assert alvo.propor(regras(), FALAS).saida is Saida.SUGESTAO
+
+
+def test_disjuntor_vale_para_turnos_simultaneos() -> None:
+    """Quem já estava no provedor termina; depois disso ninguém chama, e um só ensaia a volta."""
+    simultaneos = 4
+    tempo, trava = Tempo(), threading.Lock()
+    juntos = threading.Barrier(simultaneos)
+    chamadas: list[bool] = []
+
+    class ForaDoAr(ProvedorFalso):
+        def completar(self, pedido: PedidoAoModelo) -> RespostaDoModelo:
+            with trava:
+                chamadas.append(fora_do_ar)
+            if fora_do_ar:
+                juntos.wait(5)
+                raise FalhaDoModelo(Codigo.INDISPONIVEL)
+            return RespostaDoModelo(
+                modelo=pedido.modelo, uso=USO_FICTICIO, proposta=PROPOSTA_FICTICIA
+            )
+
+    def todos() -> list[ResultadoDoAgente]:
+        with ThreadPoolExecutor(simultaneos) as threads:
+            turnos = [threads.submit(alvo.propor, regras(), FALAS) for _ in range(simultaneos)]
+            return [turno.result(10) for turno in turnos]
+
+    fora_do_ar = True
+    alvo = agente(
+        ForaDoAr(), relogio=tempo, limites=LimitesDoAgente(falhas=3, pausa_em_segundos=30)
+    )
+    assert {r.motivo for r in todos()} == {MotivoSemSugestao.FALHA_DO_MODELO}
+    assert {r.motivo for r in todos()} == {MotivoSemSugestao.DISJUNTOR_ABERTO}
+    assert len(chamadas) == simultaneos
+
+    # Depois da pausa, com o provedor ainda fora, um só ensaia a volta.
+    tempo.agora, juntos = 31, threading.Barrier(1)
+    assert (
+        sorted(r.motivo for r in todos() if r.motivo).count(MotivoSemSugestao.FALHA_DO_MODELO) == 1
+    )
+    assert len(chamadas) == simultaneos + 1
+
+    fora_do_ar, tempo.agora = False, 62
+    assert Saida.SUGESTAO in {r.saida for r in todos()}
+    assert {r.saida for r in todos()} == {Saida.SUGESTAO}
 
 
 # --- Tools ---------------------------------------------------------------------------------------

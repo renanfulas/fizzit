@@ -35,7 +35,7 @@ resposta é relido por até dez minutos, e a recusa vira alerta, sem reenvio (AD
 
 O processo mantém **um só `Despachante`**, para todas as contas: é nele que vivem as vagas e o
 registro das chamadas abandonadas, e recriá-lo perde a proteção contra reenvio. Há um worker de
-envio por conta, que envia em série, longe do teto `VAGAS_POR_CONTA` (valor ainda sem carga medida,
+envio por conta, também com copiloto, que envia em série, longe do teto `VAGAS_POR_CONTA` (valor ainda sem carga medida,
 ADR-70); a releitura do status usa as mesmas vagas, uma chamada por vez. A proteção vale dentro de um processo: o tempo-limite de rede do provedor precisa ser menor
 que o `em_voo` da outbox.
 
@@ -47,15 +47,31 @@ com copiloto **não há resposta automática**:
 | Turno | O que acontece |
 | --- | --- |
 | Sugestão ou pedido de escolha | Nota privada na conversa, para o atendente (ADR-125) |
-| Encaminhamento, falha do modelo ou algo que só o operador resolve | Alerta; nada sai |
+| Caso para uma pessoa, falha do modelo, áudio ou imagem | Nota privada que chama o atendente, com o motivo (ADR-133), e alerta |
+| Algo que só o operador resolve (crachá, publicação, deploy) antes do modelo | Alerta; nada sai |
 | Número de cartão | Só o aviso de não enviar e apagar vai ao cliente (ADR-103) |
-| Conversa do grupo sem sugestão, sorteado uma vez por conversa | Nada: nem modelo, nem nota (ADR-76) |
+| Conversa do grupo sem sugestão, sorteado uma vez por conversa | Sem modelo nem sugestão (ADR-76); só o chamado de áudio ou imagem (ADR-133) |
 | Atendente no controle, antes ou durante o turno | Nada |
 
 `atendimento/copiloto.py` roda o turno em três etapas: uma transação curta prepara, o modelo, as
 tools e o pack rodam sem transação, e outra revalida, grava e põe a nota na outbox. Cada consulta do
 agente é uma transação só de leitura, com prazo e com o crachá do bot conferido nela. A espera pelo
-modelo é de dois terços do prazo da reivindicação. Sai no máximo um turno com modelo por volta.
+modelo é de dois terços do prazo da reivindicação.
+
+**Vários clientes ao mesmo tempo (ADR-134).** Na conta com copiloto, os turnos saem do worker e rodam
+em threads próprias, um por thread: quatro por conta, ou o que
+`turnos_do_copiloto_por_conta` disser no arquivo de contas (de 1 a 16, vale para todas as contas).
+O worker só lê avisos e envia, sem esperar o modelo. Quem termina um turno procura logo o próximo e
+acorda o envio; a pausa de um segundo só vale com a fila vazia ou depois de falha.
+
+- Uma conversa nunca tem dois turnos ao mesmo tempo: a reivindicação no banco a dá a uma thread só.
+- Cada thread usa uma conexão, já contada no pool do processo. Ao aumentar o valor, confira o
+  `max_connections` do Postgres e o limite de chamadas do provedor.
+- O disjuntor é um por canal: com o provedor fora, os turnos que já estavam nele terminam, e nenhum
+  outro o chama. Três falhas simultâneas bastam para abri-lo.
+- O número é por processo: dois processos `servir` na mesma conta somam os turnos.
+- Com o disjuntor aberto, o turno termina na hora e a fila anda sem sugestão: o atendente é chamado
+  em cada conversa (ADR-133), e ela não ganha sugestão depois que o provedor volta.
 
 **Nota que sai pública** vira o alerta `atendimento/nota_exposta` e para as notas daquele canal: o
 modelo não é mais chamado, e as notas que já estavam na fila são recusadas, também depois de
@@ -95,6 +111,8 @@ resposta fixa; tirar o bloco e reiniciar desliga.
 }
 ```
 
+Fora de `contas`, `"turnos_do_copiloto_por_conta": 4` é opcional.
+
 - `regiao` e `retencao_em_dias` são o contratado com o provedor e precisam ser iguais aos da
   configuração publicada; senão o turno para antes de a fala do cliente sair (ADR-34).
 - Modelo, instruções e informações da loja não ficam aqui: só valem publicados (ADR-64). Sem catálogo
@@ -103,7 +121,8 @@ resposta fixa; tirar o bloco e reiniciar desliga.
   ligar: sem a pasta, `servir` não sobe com copiloto.
 
 **Falta:** o comando que cria o crachá do bot, roda as verificações e publica a configuração, e o
-teto de gasto por conta (ADR-04). Até lá, o limite é o do painel do provedor.
+teto de gasto por conta (ADR-04). Até lá, o limite é o do painel do provedor. O teto será conferido
+no começo de cada turno: com quatro threads, até três turnos podem passar dele.
 
 ### Atendente humano (C0.24; ADR-115)
 
@@ -210,7 +229,7 @@ cliente, mas cada resposta espera a varredura, até um minuto.
    conta e vínculo das rotas. Repetir não muda o que já existe.
 4. `python -m bootstrap.atendimento servir` sobe a rota e, por conta, o worker, a varredura, a
    vigia, a releitura de status, a limpeza do que passou do prazo (de hora em hora) e a entrega de
-   alertas. Os dois comandos recusam um `DATABASE_URL` que ignore ou possa
+   alertas; na conta com copiloto, também as threads dos turnos. Os dois comandos recusam um `DATABASE_URL` que ignore ou possa
    desligar a RLS.
 
 Mensagem escrita antes da primeira varredura é histórico e nunca é respondida: suba o processo
@@ -267,8 +286,8 @@ esperando. Quem opera precisa vigiar o processo e o banco por fora.
 - Os prazos da retenção são o padrão para todas as contas (`LimitesDaRetencao`; ADR-129), e o texto
   da resposta segue o da mensagem do cliente (ADR-130). Quando a política publicada da conta os
   trouxer, troque a função `limites` da montagem.
-- Cota de avisos entre processos, cota de turnos por conta e teto de memória das leituras: a cota de
-  avisos é por processo, conta só os assinados (o limite bruto é do proxy) e cada leitura do
+- Cota de avisos e de turnos entre processos, e teto de memória das leituras: as duas cotas são por
+  processo, a de avisos conta só os assinados (o limite bruto é do proxy) e cada leitura do
   Chatwoot aceita até 64 MiB.
 - Cartão dividido em mensagens: só é visto quando as partes caem no mesmo turno, e o worker pega a
   fila a cada segundo, sem esperar o cliente terminar de digitar (ADR-103).

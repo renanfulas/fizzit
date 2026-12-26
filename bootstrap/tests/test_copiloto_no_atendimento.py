@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from bootstrap.atendimento import chamado
 from bootstrap.atendimento.ciclo import Atendimento, LimitesDoAtendimento
 from bootstrap.atendimento.copiloto import LigacaoDoCopiloto
 from bootstrap.atendimento.notas import NotasParadasEmArquivo, NotasParadasEmMemoria
@@ -30,6 +31,7 @@ from contracts.fakes.provedor_de_modelo import (
     ProvedorFalso,
 )
 from contracts.medicao import FatoDeMedicao, GrupoDaConversa, ResultadoDoRegistro
+from contracts.proposta import MotivoDePessoa, Proposta
 from contracts.provedor_de_modelo import CodigoDaFalhaDoModelo, PedidoAoModelo, RespostaDoModelo
 from core.autorizacao import api as autorizacao
 from core.base.api import transacao
@@ -80,7 +82,9 @@ class Copiloto:
     fatos: Fatos = field(default_factory=Fatos)
     paradas: NotasParadasEmMemoria = field(default_factory=NotasParadasEmMemoria)
 
-    def ligar(self, fracao: float = 0.0, **limites: Any) -> Atendimento:
+    def ligar(
+        self, fracao: float = 0.0, *, modelo_ligado: Any = lambda: True, **limites: Any
+    ) -> Atendimento:
         """Um processo novo do serviço, com o copiloto no canal da conta A."""
         self.servico.atendimento = Atendimento(
             self.servico.engine,
@@ -97,6 +101,7 @@ class Copiloto:
                     pack=PackFalso(),
                     destino=conversas.ProvedorLigado("fake", "sao-paulo", 0),
                     provedor=self.provedor,
+                    modelo_ligado=modelo_ligado,
                 )
             },
             notas_paradas=self.paradas,
@@ -259,14 +264,113 @@ def test_atendente_que_assume_com_o_modelo_pensando_nao_recebe_nota(montar: Any)
     assert c.fatos.tipos() == ["conversa_atribuida"]
 
 
+# --- Chamado ao atendente (ADR-133) ---------------------------------------------------------------
+
+
+@banco
+def test_caso_de_pessoa_chama_o_atendente_em_nota_privada(montar: Any) -> None:
+    c = montar(ProvedorFalso(Proposta(pessoa=MotivoDePessoa.SEGURANCA)))
+    c.chegou("A torta tem leite? Tenho alergia.")
+    [nota] = c.publicadas
+    assert nota["private"] is True
+    assert nota["content"].startswith(chamado.COMECO) and "alergia" in nota["content"]
+    assert c.motivos() == ["copiloto_pessoa"]
+    assert c.fatos.tipos() == ["conversa_atribuida", "sugestao_elegivel"]
+    c.servico.volta(A)
+    assert len(c.publicadas) == 1
+
+
+@banco
+def test_mensagem_sem_texto_chama_o_atendente_sem_modelo(montar: Any) -> None:
+    c = montar(ProvedorFalso())
+    c.chegou("")
+    [nota] = c.publicadas
+    assert nota["private"] is True and nota["content"] == chamado.SEM_TEXTO
+    assert c.provedor.pedidos == [] and c.motivos() == ["copiloto_pessoa"]
+
+
+@banco
+def test_chamado_que_falha_nao_desfaz_o_turno(montar: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    c = montar(ProvedorFalso())
+
+    def quebra(*_: object) -> None:
+        raise RuntimeError("defeito ao montar o chamado")
+
+    monkeypatch.setattr(c.servico.atendimento, "_por_nota", quebra)
+    c.chegou("")
+    assert c.publicadas == [] and c.motivos() == ["copiloto_pessoa"]
+    assert c.servico.consulta("SELECT count(*) FROM core.conversas_turno")[0][0] == 1
+
+
+@banco
+def test_atendente_no_controle_nao_recebe_chamado(montar: Any) -> None:
+    provedor = ProvedorComMeio(Proposta(pessoa=MotivoDePessoa.RECLAMACAO))
+    c = montar(provedor)
+
+    def assume() -> None:
+        c.servico.a.atendente_responde()
+        c.servico.atendimento.varrer(A)
+
+    provedor.durante = assume
+    c.chegou()
+    assert c.publicadas == [] and c.servico.operacoes(A) == []
+
+
+@banco
+def test_canal_parado_nao_enfileira_chamado(montar: Any) -> None:
+    c = montar(ProvedorFalso())
+    c.paradas.parar(CANAL)
+    c.chegou()
+    assert c.publicadas == [] and c.servico.operacoes(A) == []
+
+
+@banco
+def test_canal_que_para_com_o_modelo_pensando_alerta_a_sugestao_perdida(montar: Any) -> None:
+    provedor = ProvedorComMeio(PROPOSTA_FICTICIA)
+    c = montar(provedor)
+    provedor.durante = lambda: c.paradas.parar(CANAL)
+    c.chegou()
+    assert c.publicadas == [] and c.servico.operacoes(A) == ["falhou"]
+    assert "recusado" in c.motivos()
+
+
+@banco
+def test_chamado_que_falha_depois_do_modelo_nao_desfaz_o_turno(
+    montar: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provedor = ProvedorComMeio(Proposta(pessoa=MotivoDePessoa.RECLAMACAO))
+    c = montar(provedor)
+
+    def quebra(*_: object) -> None:
+        raise RuntimeError("defeito ao montar o chamado")
+
+    monkeypatch.setattr(c.servico.atendimento, "_por_nota", quebra)
+    c.chegou()
+    assert c.publicadas == [] and c.motivos() == ["copiloto_pessoa"]
+    assert c.servico.consulta("SELECT count(*) FROM core.conversas_turno")[0][0] == 1
+
+
+@banco
+def test_grupo_sem_sugestao_recebe_o_chamado_da_midia(montar: Any) -> None:
+    c = montar(ProvedorFalso(), fracao=1.0)
+    c.chegou()  # sorteia a conversa para o grupo sem sugestão
+    assert c.publicadas == []
+    c.servico.relogio.avancar(timedelta(minutes=2))
+    c.chegou("")
+    [nota] = c.publicadas
+    assert nota["private"] is True and nota["content"] == chamado.SEM_TEXTO
+
+
 # --- Falhas --------------------------------------------------------------------------------------
 
 
 @banco
-def test_modelo_fora_do_ar_alerta_e_nada_sai(montar: Any) -> None:
+def test_modelo_fora_do_ar_alerta_e_chama_o_atendente(montar: Any) -> None:
     c = montar(ProvedorFalso(CodigoDaFalhaDoModelo.INDISPONIVEL))
     c.chegou()
-    assert c.publicadas == []
+    [nota] = c.publicadas
+    assert nota["private"] is True and nota["content"] == chamado.SEM_SUGESTAO
+    assert "sugestao_exibida" not in c.fatos.tipos()
     assert c.motivos() == ["copiloto_sem_modelo"]
 
 
