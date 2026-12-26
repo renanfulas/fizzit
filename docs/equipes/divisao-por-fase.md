@@ -338,6 +338,12 @@ Contratos publicados para a F2 e a F3, sem consumidor ligado:
   ligação no `bootstrap/`. O que falta conferir em sandbox está em
   [`../spikes/mercadopago.md`](../spikes/mercadopago.md).
 
+Core da F2 construído, sem ligar:
+
+- C2.3 · reserva: `core/recursos`, com saldo por local, reserva ligada à revisão e trava por cobrança
+  aberta. O kernel (C2.4) chama `reservar`, `liberar` e `consumir`; a cobrança (C2.5) chama
+  `abrir_cobranca` e `encerrar_cobranca`. Agenda e estoque de sistema externo ficaram de fora.
+
 ### Fases seguintes
 
 O integrador detalha cada fase no mesmo formato (tarefas numeradas, subagente, aceite e prompts
