@@ -299,7 +299,7 @@ aplicadas ao guia do líder. O planejamento não aprova a F0 nem ativa cartões 
 
 | Referência de preparação | Dono Codex | Dependência específica | Situação desta entrega |
 | --- | --- | --- | --- |
-| X1.1 · sync de planilha | `dev_conectores` | Contrato de catálogo/carga; core publicado para o ensaio integrado | Contrato em `contracts/catalogo.py` (C1.1), com `casos_da_fonte()`; conector em `connectors/google_sheets/` e publicação em `core/catalogo` (C1.5); falta o adaptador do `bootstrap/` e ler uma planilha de teste de verdade |
+| X1.1 · sync de planilha | `dev_conectores` | Contrato de catálogo/carga; core publicado para o ensaio integrado | Contrato em `contracts/catalogo.py` (C1.1), com `casos_da_fonte()`; conector em `connectors/google_sheets/`, à espera de revisão; publicação em `core/catalogo` (C1.5); ligada no `bootstrap/` (ADR-132); falta ler uma planilha de teste de verdade |
 | X1.2 · restaurante v0 | `dev_packs` | Catálogo, proposta e interface de pack | Pack em `packs/restaurante/` e evals com proposta gravada em `evals/packs/restaurante/`, em revisão; o `servir` monta o pack (C1.9); falta o gate com modelo real |
 | X1.3 · notas privadas | `dev_conectores` | Porta privada e controle humano resolvidos; X0.4 | Contrato em `contracts/nota.py` (C1.3, ADR-125), com `casos_de_contrato()`; implementada em `connectors/chatwoot/nota.py`, ligada ao atendimento (C1.9); ensaio com WhatsApp na P0.2 |
 | X1.4 · medição do copiloto | `dev_aprendizado` | Fatos versionados e unidade de comparação definida | Contrato em `contracts/medicao.py` (C1.4), com `casos_de_contrato()`; holdout F1 por conversa, distinto do marketing; construída em `learning/medicao/` (ADR-119), alimentada pela ligação da C1.9 |

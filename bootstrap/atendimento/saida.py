@@ -13,7 +13,7 @@ import logging
 import sys
 import threading
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from types import TracebackType
 from typing import TextIO
@@ -47,6 +47,53 @@ def conta_nova(conta: str) -> None:
 
 def avisos(contagem: Mapping[str, int]) -> None:
     _processo.info("avisos desde a partida: %s", dict(contagem))
+
+
+def loja_cadastrada(conta: str, marca: uuid.UUID, loja: uuid.UUID) -> None:
+    """Os ids que quem opera copia para o catálogo na configuração."""
+    _processo.info("conta %s: marca=%s loja=%s", conta, marca, loja)
+
+
+def catalogo_publicado(conta: str, marca: str, loja: str, versao: int, itens: int) -> None:
+    _processo.info(
+        "catálogo da conta %s, marca %s, loja %s: versão %s publicada com %s itens",
+        conta,
+        marca,
+        loja,
+        versao,
+        itens,
+    )
+
+
+def catalogo_sem_mudanca(conta: str, marca: str, loja: str) -> None:
+    _processo.info(
+        "catálogo da conta %s, marca %s, loja %s: a planilha não mudou", conta, marca, loja
+    )
+
+
+def catalogo_indisponivel(conta: str, marca: str, loja: str, codigo: str) -> None:
+    _processo.error(
+        "catálogo da conta %s, marca %s, loja %s: planilha sem publicar (%s)",
+        conta,
+        marca,
+        loja,
+        codigo,
+    )
+
+
+def catalogo_recusado(
+    conta: str,
+    marca: str,
+    loja: str,
+    erros: Iterable[tuple[int | None, str | None, str]],
+    total: int,
+) -> None:
+    """Onde corrigir: linha, campo e motivo, em vocabulário fechado. Nunca o que está na célula."""
+    _processo.error(
+        "catálogo da conta %s, marca %s, loja %s: recusado, erros=%s", conta, marca, loja, total
+    )
+    for linha, campo, motivo in erros:
+        _processo.error("  linha=%s campo=%s motivo=%s", linha or "-", campo or "-", motivo)
 
 
 class _SemTextoDeFora(logging.Filter):

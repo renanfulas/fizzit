@@ -4,19 +4,29 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import uuid
 from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
 from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    model_validator,
+)
 
 from bootstrap.atendimento.canais import CanalLigado
 from bootstrap.atendimento.copiloto import LigacaoDoCopiloto
 from connectors.anthropic import ConfiguracaoDoAnthropic, SegredosDoAnthropic, build_anthropic
 from connectors.chatwoot import ConfiguracaoDoChatwoot, SegredosDoChatwoot, build_chatwoot
 from connectors.chatwoot.client import AbrirURL
+from connectors.google_sheets import ConfiguracaoDoGoogleSheets, SegredosDoGoogleSheets
 from contracts.canal import (
     CanalRef,
     CapacidadesDoCanal,
@@ -84,6 +94,34 @@ class ContaNoAtendimento(BaseModel):
     copiloto: CopilotoDoCanal | None = None
 
 
+def _id_do_cadastro(valor: str) -> str:
+    """Só a forma canônica do UUID: é a que o catálogo conhece."""
+    ident = None
+    with suppress(ValueError):
+        ident = uuid.UUID(valor)
+    if ident is None or str(ident) != valor:
+        raise ValueError("use o id que o cadastro da loja mostrou")
+    return valor
+
+
+IdDoCadastro = Annotated[str, AfterValidator(_id_do_cadastro)]
+
+
+class CatalogoDaLoja(BaseModel):
+    """A planilha de uma loja vendendo por uma marca (ADR-120, ADR-132).
+
+    `credencial_ref` aponta para o JSON da conta de serviço, como o Google o entrega.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    conta: TenantId
+    marca: IdDoCadastro
+    loja: IdDoCadastro
+    planilha: ConfiguracaoDoGoogleSheets
+    credencial_ref: Referencia
+
+
 def _e_loopback(nome: str) -> bool:
     try:
         return ipaddress.ip_address(nome).is_loopback
@@ -105,6 +143,7 @@ class ConfiguracaoDoAtendimento(BaseModel):
 
     celula: IdOpaco
     contas: Annotated[tuple[ContaNoAtendimento, ...], Field(min_length=1)]
+    catalogos: tuple[CatalogoDaLoja, ...] = ()
 
     @model_validator(mode="after")
     def _sem_repeticao(self) -> Self:
@@ -125,6 +164,22 @@ class ConfiguracaoDoAtendimento(BaseModel):
         ]
         if len(set(caixas)) != len(caixas):
             raise ValueError("a mesma caixa em dois canais responderia duas vezes")
+        return self
+
+    @model_validator(mode="after")
+    def _catalogos_coerentes(self) -> Self:
+        atendidas = {conta.conta for conta in self.contas}
+        if any(c.conta not in atendidas for c in self.catalogos):
+            raise ValueError("catálogo de conta que não é atendida")
+        escopos = [(c.conta, c.marca, c.loja) for c in self.catalogos]
+        if len(set(escopos)) != len(escopos):
+            raise ValueError("duas planilhas para a mesma marca e loja")
+        # Quem edita o arquivo por uma empresa alcança as outras abas dele (critério 1).
+        arquivos: dict[str, set[str]] = {}
+        for c in self.catalogos:
+            arquivos.setdefault(c.planilha.id_da_planilha, set()).add(c.conta)
+        if any(len(contas) > 1 for contas in arquivos.values()):
+            raise ValueError("duas empresas com a mesma planilha")
         return self
 
 
@@ -180,6 +235,23 @@ def ligar_copiloto(
             ),
         ),
     )
+
+
+def segredos_da_planilha(
+    catalogo: CatalogoDaLoja, ambiente: Mapping[str, str]
+) -> SegredosDoGoogleSheets:
+    texto = resolver_segredo(catalogo.credencial_ref, ambiente)
+    segredos = None
+    # O erro do JSON guarda o texto inteiro, que é a chave: nada dele sai daqui.
+    with suppress(ValueError, KeyError, TypeError, RecursionError):
+        dados = json.loads(texto)
+        segredos = SegredosDoGoogleSheets.model_validate(
+            {"email_da_conta": dados["client_email"], "chave_privada": dados["private_key"]}
+        )
+    if segredos is None:
+        ref = catalogo.credencial_ref
+        raise SegredoAusente(f"credencial da planilha inválida em {ref}", ref)
+    return segredos
 
 
 def ligar_canal(

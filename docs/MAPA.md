@@ -38,14 +38,16 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   reconciliação de envio por leitura.
 - Contratos da F1: catálogo, com fonte, publicação e consulta em portas separadas (C1.1, ADR-120).
   O core publica, volta e consulta por versão, em [`core/catalogo`](../core/catalogo/README.md)
-  (C1.5); falta o adaptador no `bootstrap/` que abre a transação e liga a planilha.
-  Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121).
+  (C1.5). O `bootstrap/` lê a planilha de cada loja configurada e publica o que mudou
+  (ADR-132, [`bootstrap/README.md`](../bootstrap/README.md)); o copiloto o consulta no canal ligado (C1.9).
+  Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Há
+  implementação no pack (abaixo) e no agente do core.
   Fatos de medição do copiloto, sem dado pessoal (C1.4, ADR-76), e nota
   privada ao atendente, em porta separada do canal (C1.3, ADR-125), implementada no conector do
   Chatwoot (X1.3) e ligada ao atendimento (C1.9).
 - Conector de planilha ([`connectors/google_sheets/`](../connectors/google_sheets/README.md), X1.1): lê o
   catálogo de uma loja e entrega a carga inteira ou a recusa inteira. Testado só com respostas
-  sintéticas; não está ligado no `bootstrap/` nem leu planilha de verdade.
+  sintéticas; ligado no `bootstrap/`, ainda sem ter lido planilha de verdade.
 - Conector do Claude ([`connectors/anthropic/`](../connectors/anthropic/README.md)): implementa o
   provedor de modelo (C1.2). Ensaiado com o modelo real e falas fictícias; o `bootstrap/` o
   monta para o canal com copiloto (C1.9).
@@ -117,7 +119,7 @@ inventa preço, prazo ou compromisso, ou que obedece a uma injeção digitada ou
 respostas do modelo foram escritas à mão. Faltam o ensaio com modelo real, a transcrição de verdade
 (C1.8), os casos do pack real (X1.2) e gravar o resultado como verificação da configuração.
 
-**O que ainda não existe:** modelo, catálogo ligado a uma fonte e pedido; cofre de chaves de produção; e nenhum
+**O que ainda não existe:** modelo e pedido; cofre de chaves de produção; e nenhum
 cliente real é ligado. A recusa do WhatsApp depois do recibo já vira alerta: o core relê o status de
 cada resposta enviada (ADR-116, #204), com os dois limites que o ensaio com WhatsApp (P0.2) revê. As ondas 1 e 2
 estão fechadas (R3 concluída em 2026-12-15, depois da correção do scanner no #74 e da revalidação
@@ -175,9 +177,9 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 91 | `AGENTS.md` |
-| `core/` | claude | 195 | `AGENTS.md` |
+| `core/` | claude | 196 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
-| `bootstrap/` | claude | 38 | — |
+| `bootstrap/` | claude | 41 | — |
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 44 | `AGENTS.md` |
 | `packs/` | codex | 3 | `AGENTS.md` |
@@ -268,6 +270,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612251800_claude_efeitos_retencao_da_carga.sql`
 - `migrations/core/202612252200_claude_autorizacao_envio_escalado.sql`
 - `migrations/core/202612252210_claude_efeitos_saida_incerta.sql`
+- `migrations/core/202612252300_claude_catalogo_resumo.sql`
 - `migrations/core/202612252350_claude_conversas_grupo.sql`
 - `migrations/learning/202612241400_codex_learning_medicao.sql`
 - `migrations/learning/202612242310_codex_learning_formato_do_id.sql`
@@ -277,7 +280,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 131 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-131.
+- Total: 132 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-132.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

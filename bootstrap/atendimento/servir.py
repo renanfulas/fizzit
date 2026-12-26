@@ -31,6 +31,15 @@ from bootstrap.atendimento.alertas import (
     coletor_do_destino,
 )
 from bootstrap.atendimento.canais import CanalLigado, FilaDeAvisos
+from bootstrap.atendimento.catalogos import (
+    LojaJaCadastrada,
+    SincroniaDosCatalogos,
+    cadastrar_loja,
+    ligar_catalogo,
+    ligar_catalogo_sem_parar,
+    lojas_cadastradas,
+    mostrar,
+)
 from bootstrap.atendimento.ciclo import Atendimento
 from bootstrap.atendimento.configuracao import (
     ConfiguracaoDoAtendimento,
@@ -39,6 +48,7 @@ from bootstrap.atendimento.configuracao import (
     ligar_copiloto,
     resolver_segredo,
     segredos_da_conta,
+    segredos_da_planilha,
 )
 from bootstrap.atendimento.marcas import MarcasEmArquivo
 from bootstrap.atendimento.notas import NotasParadasEmArquivo
@@ -48,9 +58,11 @@ from bootstrap.atendimento.preparo import (
     recusar_papel_sem_rls,
 )
 from bootstrap.atendimento.rota import RotaDoAviso, criar_app
+from bootstrap.catalogo import sincronizar_catalogo
 from bootstrap.demonstracao import CofreEmArquivo
 from bootstrap.observabilidade import configurar_observabilidade
 from contracts.canal import CanalRef
+from contracts.catalogo import EscopoDesconhecido, FonteIndisponivel
 from controle.api import Diretorio, aplicar_esquema
 from core.base.api import (
     ChaveDaConta,
@@ -64,8 +76,9 @@ from learning.medicao.registro import RegistroDeFatosPostgres
 INTERVALO_DO_WORKER = 1.0
 INTERVALO_DA_VARREDURA = 60.0
 INTERVALO_DA_RETENCAO = 3600.0
+INTERVALO_DO_CATALOGO = 120.0
 THREADS_POR_CONTA = 6
-"""worker, varredura, vigia, alertas, status e retenção."""
+"""worker, varredura, vigia, alertas, status e retenção. Conta com planilha tem mais uma."""
 SEM_ESPERA = object()
 """Devolvido por um passo que tem mais a fazer já."""
 
@@ -188,15 +201,16 @@ class Montagem:
     diretorio: Diretorio
     falhas: VigiaDasFalhas
     falhas_da_entrega: VigiaDasFalhas
+    sincronia: SincroniaDosCatalogos | None = None
 
     @property
     def contas(self) -> list[str]:
         return sorted({canal.canal.tenant_id for canal in self.canais})
 
 
-def _tamanho_do_pool(contas: int) -> int:
+def _tamanho_do_pool(contas: int, com_catalogo: int = 0) -> int:
     """Uma conexão por thread de `iniciar_trabalhadores`: cada uma faz uma transação por vez."""
-    return THREADS_POR_CONTA * contas
+    return THREADS_POR_CONTA * contas + com_catalogo
 
 
 def _exigir_contas_no_diretorio(contas: Iterable[str], diretorio: Diretorio) -> None:
@@ -223,9 +237,10 @@ def montar(ambiente: Mapping[str, str]) -> Montagem:
         if c.copiloto is not None
     }
     notas_paradas = NotasParadasEmArquivo(_pasta_das_notas_paradas(ambiente)) if copiloto else None
+    catalogos = [ligar_catalogo_sem_parar(c, ambiente) for c in configuracao.catalogos]
     engine = _motor_do_processo(
         _texto_da_url(_url(ambiente, "DATABASE_URL")),
-        pool_size=_tamanho_do_pool(len(chaves)),
+        pool_size=_tamanho_do_pool(len(chaves), len({c.conta for c in catalogos})),
         max_overflow=2,
     )
     _conferir_papel_da_aplicacao(engine)
@@ -257,6 +272,9 @@ def montar(ambiente: Mapping[str, str]) -> Montagem:
         diretorio,
         falhas=VigiaDasFalhas(coletor),
         falhas_da_entrega=VigiaDasFalhas(coletor),
+        sincronia=SincroniaDosCatalogos(
+            engine, catalogos, coletor=coletor, relogio=lambda: datetime.now(UTC)
+        ),
     )
 
 
@@ -317,6 +335,16 @@ def passo_dos_alertas(montagem: Montagem, conta: str) -> None:
     _tentar("alerta direto", conta, lambda: montagem.falhas_da_entrega.registrar(conta, entregou))
 
 
+def passo_do_catalogo(sincronia: SincroniaDosCatalogos, conta: str) -> None:
+    """Em thread própria: a planilha lenta não atrasa a resposta de quem espera."""
+    completou = True
+    for ligado in sincronia.da_conta(conta):
+        # Uma loja que falha não impede a leitura das outras.
+        leu = _tentar("catálogo", conta, lambda lg=ligado: sincronia.sincronizar(lg))  # type: ignore[misc]
+        completou = leu and completou
+    _tentar("alerta direto", conta, lambda: sincronia.falhas.registrar(conta, completou))
+
+
 def passo_da_vigia(montagem: Montagem, conta: str) -> None:
     completou = _tentar("vigia", conta, lambda: montagem.atendimento.vigiar(conta))
     _tentar("alerta direto", conta, lambda: montagem.falhas.registrar(conta, completou))
@@ -333,7 +361,7 @@ def _repetir(parar: threading.Event, intervalo: float, passo: Callable[[], objec
 def iniciar_trabalhadores(montagem: Montagem, parar: threading.Event) -> list[threading.Thread]:
     threads = []
     for conta in montagem.contas:
-        passos: tuple[tuple[str, float, Callable[[], object]], ...] = (
+        passos: list[tuple[str, float, Callable[[], object]]] = [
             ("worker", INTERVALO_DO_WORKER, lambda c=conta: passo_do_worker(montagem, c)),  # type: ignore[misc]
             (
                 "varredura",
@@ -344,7 +372,16 @@ def iniciar_trabalhadores(montagem: Montagem, parar: threading.Event) -> list[th
             ("alertas", INTERVALO_DO_WORKER, lambda c=conta: passo_dos_alertas(montagem, c)),  # type: ignore[misc]
             ("status", INTERVALO_DO_WORKER, lambda c=conta: passo_do_status(montagem, c)),  # type: ignore[misc]
             ("retencao", INTERVALO_DA_RETENCAO, lambda c=conta: passo_da_retencao(montagem, c)),  # type: ignore[misc]
-        )
+        ]
+        sincronia = montagem.sincronia
+        if sincronia is not None and conta in sincronia.contas:
+            passos.append(
+                (
+                    "catalogo",
+                    INTERVALO_DO_CATALOGO,
+                    lambda s=sincronia, c=conta: passo_do_catalogo(s, c),  # type: ignore[misc]
+                )
+            )
         for nome, intervalo, passo in passos:
             thread = threading.Thread(
                 target=_repetir,
@@ -355,6 +392,93 @@ def iniciar_trabalhadores(montagem: Montagem, parar: threading.Event) -> list[th
             thread.start()
             threads.append(thread)
     return threads
+
+
+def _engine_dos_comandos(ambiente: Mapping[str, str]) -> Engine:
+    engine = _motor_do_processo(_texto_da_url(_url(ambiente, "DATABASE_URL")))
+    _conferir_papel_da_aplicacao(engine)
+    return engine
+
+
+def cadastrar(
+    ambiente: Mapping[str, str],
+    conta: str,
+    *,
+    empresa: str,
+    marca: str,
+    loja: str,
+    fuso: str,
+    mais_uma: bool,
+) -> None:
+    """Cadastra a loja e mostra os ids que vão na configuração do catálogo."""
+    engine = _engine_dos_comandos(ambiente)
+    try:
+        ids = cadastrar_loja(
+            engine, conta, empresa=empresa, marca=marca, loja=loja, fuso=fuso, mais_uma=mais_uma
+        )
+    except LojaJaCadastrada:
+        raise SystemExit(
+            "a conta já tem loja: veja com `lojas`, ou use --mais-uma para criar outra"
+        ) from None
+    finally:
+        engine.dispose()
+    saida.loja_cadastrada(conta, *ids)
+
+
+def listar_lojas(ambiente: Mapping[str, str], conta: str) -> None:
+    engine = _engine_dos_comandos(ambiente)
+    try:
+        for marca, loja in lojas_cadastradas(engine, conta):
+            saida.loja_cadastrada(conta, marca, loja)
+    finally:
+        engine.dispose()
+
+
+def sincronizar_agora(
+    ambiente: Mapping[str, str],
+    *,
+    forcar: bool = False,
+    conta: str | None = None,
+    marca: str | None = None,
+    loja: str | None = None,
+) -> bool:
+    """Lê uma vez cada planilha escolhida e mostra o resultado; `False` se alguma não entrou.
+
+    `forcar` passa por cima de uma volta, então vale para um catálogo só. Não grava alerta: quem
+    pediu está olhando.
+    """
+    escolhidos = [
+        c
+        for c in _configuracao(ambiente).catalogos
+        if conta in (None, c.conta) and marca in (None, c.marca) and loja in (None, c.loja)
+    ]
+    if forcar and (conta is None or loja is None or len(escolhidos) > 1):
+        raise SystemExit(
+            "--forcar passa por cima de uma volta: diga --conta, --loja e, se a loja vende por "
+            "duas marcas, --marca"
+        )
+    if not escolhidos:
+        raise SystemExit("nenhum catálogo na configuração para esse pedido")
+    catalogos = [ligar_catalogo(c, segredos_da_planilha(c, ambiente)) for c in escolhidos]
+    engine = _engine_dos_comandos(ambiente)
+    tudo_certo = True
+    try:
+        for ligado in catalogos:
+            try:
+                resultado = sincronizar_catalogo(engine, ligado.escopo, ligado.fonte, forcar=forcar)
+            except EscopoDesconhecido:
+                saida.catalogo_indisponivel(
+                    ligado.conta, ligado.marca, ligado.loja, "loja-sem-cadastro"
+                )
+                tudo_certo = False
+            except FonteIndisponivel as falha:
+                saida.catalogo_indisponivel(ligado.conta, ligado.marca, ligado.loja, falha.codigo)
+                tudo_certo = False
+            else:
+                tudo_certo = mostrar(ligado, resultado) and tudo_certo
+    finally:
+        engine.dispose()
+    return tudo_certo
 
 
 def servir(ambiente: Mapping[str, str]) -> None:

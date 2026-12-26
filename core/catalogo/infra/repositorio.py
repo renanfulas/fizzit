@@ -65,12 +65,35 @@ def avancar(tx: Connection, escopo: Escopo, atual: int | None) -> int | None:
 
 
 def contar_itens(tx: Connection, escopo: Escopo, versao: int) -> int | None:
-    """Itens da versão, ou `None` se ela não existe no escopo."""
+    """Itens guardados da versão, ou `None` se ela não existe no escopo ou já perdeu os itens.
+
+    Conta as linhas, não a trilha: a versão antiga continua na trilha depois da limpeza.
+    """
     itens = tx.execute(
-        text(f"SELECT itens FROM core.catalogo_publicacao WHERE {_ONDE} AND versao = :v"),
+        text(f"SELECT count(*) FROM core.catalogo_item WHERE {_ONDE} AND versao = :v"),
         escopo.parametros(v=versao),
+    ).scalar_one()
+    return int(itens) or None
+
+
+def ultimo_resumo(tx: Connection, escopo: Escopo) -> bytes | None:
+    """Resumo da última carga que a sincronia publicou no escopo, ou `None`."""
+    resumo = tx.execute(
+        text(
+            f"SELECT resumo_da_carga FROM core.catalogo_publicacao WHERE {_ONDE} "
+            "AND resumo_da_carga IS NOT NULL ORDER BY versao DESC LIMIT 1"
+        ),
+        escopo.parametros(),
     ).scalar_one_or_none()
-    return None if itens is None else int(itens)
+    return None if resumo is None else bytes(resumo)
+
+
+def apagar_itens_ate(tx: Connection, escopo: Escopo, versao: int) -> None:
+    """Apaga os itens das versões até `versao`. A trilha em `catalogo_publicacao` fica."""
+    tx.execute(
+        text(f"DELETE FROM core.catalogo_item WHERE {_ONDE} AND versao <= :v"),
+        escopo.parametros(v=versao),
+    )
 
 
 def inserir_publicacao(
@@ -81,15 +104,17 @@ def inserir_publicacao(
     itens: int,
     autor: AutorDaPublicacao,
     restaura: int | None,
+    resumo: bytes | None,
 ) -> datetime:
     """Grava a linha da trilha e devolve a hora da publicação, em UTC."""
     em: datetime = tx.execute(
         text(
             "INSERT INTO core.catalogo_publicacao "
-            "(tenant_id, marca_id, loja_id, versao, itens, autor_tipo, autor_id, restaura) "
-            "VALUES (:t, :m, :l, :v, :n, :at, :ai, :r) RETURNING publicado_em"
+            "(tenant_id, marca_id, loja_id, versao, itens, autor_tipo, autor_id, restaura, "
+            "resumo_da_carga) VALUES (:t, :m, :l, :v, :n, :at, :ai, :r, :h) "
+            "RETURNING publicado_em"
         ),
-        escopo.parametros(v=versao, n=itens, at=autor.tipo, ai=autor.id, r=restaura),
+        escopo.parametros(v=versao, n=itens, at=autor.tipo, ai=autor.id, r=restaura, h=resumo),
     ).scalar_one()
     return em.astimezone(UTC)
 

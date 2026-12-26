@@ -33,6 +33,8 @@ class MotivoDoAtendimento(StrEnum):
     RETENCAO_ATRASADA = "retencao_atrasada"  # dado da conta passou do prazo e não foi apagado
     NOTA_EXPOSTA = "nota_exposta"  # uma nota saiu pública; as notas do canal pararam (ADR-125)
     PARADA_NAO_GRAVADA = "parada_de_notas_nao_gravada"  # só na memória: reiniciar religa
+    CATALOGO_RECUSADO = "catalogo_recusado"  # a planilha da loja tem erro; vale o anterior
+    CATALOGO_INDISPONIVEL = "catalogo_indisponivel"  # a planilha não se deixa ler
 
 
 @dataclass(frozen=True)
