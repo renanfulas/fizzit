@@ -113,7 +113,7 @@ flowchart TB
 | Worker de turno | Reivindica e lê contexto em transação curta; chama o agente fora dela; aplica a proposta em nova transação com revalidação | Réplicas; cota de turnos por conta | Fila no Postgres; nenhum lock ou conexão retidos durante o modelo |
 | Dispatcher da outbox | Admite tentativas, confere precondições e versão de controle, chama o provedor com chave de idempotência, reconcilia; uma tentativa em voo por destinatário (ADR-79) | Réplicas com reivindicação com prazo | Outbox e operações |
 | Captura de mídia | Baixa, cifra por conta e publica a referência, com prazo e alternativa | Réplicas com prioridade | Tarefas de captura |
-| Agendador | Vencimento de reserva e Pix, reconciliação, retenção, renovação das rotas, jornadas | Uma instância ativa por tarefa | Tarefas agendadas no banco |
+| Agendador | Vencimento de reserva e Pix, reconciliação, retenção, renovação das rotas, jornadas, leitura da planilha do catálogo | Uma instância ativa por tarefa | Tarefas agendadas no banco |
 
 - Todos os processos são papéis do mesmo pacote, montados pelo `bootstrap/` e iniciados pela CLI.
   Rotas HTTP e workers chamam a `api` dos módulos do core (ADR-78); as tools do agente recebem só
@@ -433,6 +433,7 @@ O catálogo de tools do agente foi decidido pela ADR-121: `buscar_itens` e `list
 | Ponto | Situação | Bloqueia |
 | --- | --- | --- |
 | Licença | ADR-30 proposta | Tornar o repositório público |
+| Planilha e pausa pela conversa | A planilha substitui o catálogo inteiro quando muda (ADR-132); falta decidir quem vence quando a pausa da ADR-128 existir | Construir a pausa pela conversa |
 | Hospedagem do Langfuse | Adiada e desligada (ADR-94); decidir com custo, região e retenção antes de enviar conteúdo (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
 | Cassete HTTP | ADR-112 aceita: remover; teste de conector usa resposta sintética escrita à mão | X0.8; não corrigir mais casos dele |
 | Cadastro lido como cartão | A ADR-114 resolve o cadastro com pontuação. Só com dígitos, na mesma mensagem, ainda sai redigido em 5% a 8% das vezes; decidir se a F1 pede um dado por mensagem | Coleta de cadastro por texto livre (F1) |

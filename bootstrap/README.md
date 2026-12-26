@@ -6,6 +6,7 @@ transação (ADR-82) e o único que importa core e conectores juntos.
 | Peça | O que é |
 | --- | --- |
 | `demonstracao.py` | Conta de demonstração com dados fictícios (`fizzit demo`) |
+| `catalogo.py` | Lê a origem do catálogo e publica o que mudou (ADR-132) |
 | `observabilidade.py` | SDK do OpenTelemetry e saneamento dos spans |
 | `restauracao.py` | Passos da restauração depois de um restore do banco |
 | `escalados.py` | O gerente lista, reenvia ou descarta o envio que escalou (ADR-131) |
@@ -91,6 +92,45 @@ seguinte do worker, se ainda couber: com uma pessoa no controle, mensagem nova d
 fechada, ele não sai. Se a conversa já teve outra resposta depois dela, a reenviada cai com o alerta
 `efeitos/recusado`. `EscaladaMudou` pede para listar de novo.
 
+### Cardápio por planilha (ADR-132)
+
+Cada marca e loja configurada tem uma planilha do Google, no formato de
+[`connectors/google_sheets/README.md`](../connectors/google_sheets/README.md). O `servir` a lê a
+cada dois minutos e publica uma versão nova quando o conteúdo muda; uma linha errada recusa a
+planilha inteira e o catálogo anterior segue valendo. Por enquanto nada consulta esse catálogo: a
+resposta ao cliente continua fixa até o copiloto ser ligado (C1.9).
+
+Para ligar uma loja, depois do `preparar`:
+
+1. Crie uma conta de serviço no Google Cloud com a API do Sheets ligada, baixe a chave JSON para
+   fora do repositório e compartilhe a planilha com o e-mail dela, só como leitor. A localidade da
+   planilha precisa ser Brasil.
+2. `python -m bootstrap.atendimento cadastrar-loja --conta <id> --empresa "Empresa XXXX" --marca "Marca" --loja "Loja"`
+   mostra os ids de marca e loja; `lojas --conta <id>` os mostra de novo.
+3. Acrescente ao arquivo de configuração:
+
+   ```json
+   "catalogos": [
+     {
+       "conta": "conta-aaaaaaaaaaaaaaaag",
+       "marca": "<id mostrado>",
+       "loja": "<id mostrado>",
+       "planilha": {"id_da_planilha": "<o trecho entre /d/ e /edit>", "aba": "Cardápio"},
+       "credencial_ref": "file:/caminho/fora/do/repositorio/conta-de-servico.json"
+     }
+   ]
+   ```
+4. `python -m bootstrap.atendimento sincronizar-catalogo` lê uma vez e mostra o que entrou ou qual
+   linha corrigir. Reinicie o `servir` para ele passar a ler sozinho.
+
+A volta de versão (`core.catalogo.api.voltar`) ainda não tem comando: para desfazer um erro, corrija
+a planilha. Depois de uma volta, `sincronizar-catalogo --forcar --conta <id> --loja <id>` publica a
+planilha mesmo sem mudança; em loja com duas marcas, acrescente `--marca <id>`.
+
+Credencial que falta ou loja sem cadastro não impedem o atendimento de subir: viram
+`atendimento/catalogo_indisponivel` na primeira leitura. O alerta leva o id da loja; o log diz também
+a marca.
+
 ### Rodar (só desenvolvimento)
 
 Precisa de um Postgres com os papéis e os bancos já criados (o dono do banco do core é o papel de
@@ -142,6 +182,8 @@ sobe.
 | Status que não se consegue ler até o prazo, inclusive com a releitura parada | `efeitos/entrega_sem_leitura` |
 | Dado que passou do prazo de retenção há mais de um dia e continua no banco | `atendimento/retencao_atrasada`, uma vez por dia |
 | Vigia ou entrega de alertas sem completar por 2 min seguidos (em geral, banco fora) | `atendimento/etapas_falhando`, direto ao destino, sem passar pelo banco |
+| Planilha com erro há mais de 5 min; vale o catálogo anterior | `atendimento/catalogo_recusado` |
+| Planilha sem leitura há mais de 15 min, ou na hora se o acesso foi negado ou ela foi apagada | `atendimento/catalogo_indisponivel` |
 
 Processo que reinicia antes de 2 min, toda vez, não encerra releitura parada pela vigia: ela conta
 o prazo de espera em memória.
@@ -158,6 +200,8 @@ esperando. Quem opera precisa vigiar o processo e o banco por fora.
   WhatsApp (P0.2), **antes do primeiro cliente real**.
 - Cofre de chaves de produção: hoje é um arquivo local, e o processo só sobe com
   `APP_ENV=development`.
+- Planilha do cardápio: nunca foi lida uma de verdade. Os alertas vão a quem opera, não à loja, e
+  a credencial fica em arquivo, como os demais segredos de desenvolvimento (ADR-45).
 - Calibrar `VAGAS_POR_CONTA` com carga medida (ADR-70): o valor de hoje é um padrão, e a medição
   pedida no #159 não foi feita.
 - Exclusão e exportação de conta (#134), antes do primeiro cliente real.
