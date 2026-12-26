@@ -82,7 +82,9 @@ class Copiloto:
     fatos: Fatos = field(default_factory=Fatos)
     paradas: NotasParadasEmMemoria = field(default_factory=NotasParadasEmMemoria)
 
-    def ligar(self, fracao: float = 0.0, **limites: Any) -> Atendimento:
+    def ligar(
+        self, fracao: float = 0.0, *, modelo_ligado: Any = lambda: True, **limites: Any
+    ) -> Atendimento:
         """Um processo novo do serviço, com o copiloto no canal da conta A."""
         self.servico.atendimento = Atendimento(
             self.servico.engine,
@@ -99,6 +101,7 @@ class Copiloto:
                     pack=PackFalso(),
                     destino=conversas.ProvedorLigado("fake", "sao-paulo", 0),
                     provedor=self.provedor,
+                    modelo_ligado=modelo_ligado,
                 )
             },
             notas_paradas=self.paradas,

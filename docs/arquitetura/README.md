@@ -110,7 +110,7 @@ flowchart TB
 | Processo | Faz | Escala por | Estado |
 | --- | --- | --- | --- |
 | `api-web` | Recebe webhooks de canal e de provedor, autentica, limita, deduplica, grava e responde depois do commit; serve a API | Réplicas sem estado | Nenhum além do banco |
-| Worker de turno | Reivindica e lê contexto em transação curta; chama o agente fora dela; aplica a proposta em nova transação com revalidação | Réplicas; cota de turnos por conta | Fila no Postgres; nenhum lock ou conexão retidos durante o modelo |
+| Worker de turno | Reivindica e lê contexto em transação curta; chama o agente fora dela; aplica a proposta em nova transação com revalidação | Réplicas; vários turnos do copiloto por conta ao mesmo tempo, com teto (ADR-134) | Fila no Postgres; nenhum lock ou conexão retidos durante o modelo |
 | Dispatcher da outbox | Admite tentativas, confere precondições e versão de controle, chama o provedor com chave de idempotência, reconcilia; uma tentativa em voo por destinatário (ADR-79) | Réplicas com reivindicação com prazo | Outbox e operações |
 | Captura de mídia | Baixa, cifra por conta e publica a referência, com prazo e alternativa | Réplicas com prioridade | Tarefas de captura |
 | Agendador | Vencimento de reserva e Pix, reconciliação, retenção, renovação das rotas, jornadas, leitura da planilha do catálogo | Uma instância ativa por tarefa | Tarefas agendadas no banco |

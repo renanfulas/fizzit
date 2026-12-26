@@ -62,7 +62,8 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   sugestão, sorteado e gravado por conversa, e a nota privada como efeito próprio da outbox estão em
   `core/conversas` e `core/envio` (C1.10). A C1.9 ligou tudo ao atendimento: a sugestão sai como
   nota privada, sem resposta automática, e nota que sair pública para o canal
-  ([`bootstrap/`](../bootstrap/README.md)). O `servir` o liga nos canais com
+  ([`bootstrap/`](../bootstrap/README.md)). Vários clientes da mesma conta são atendidos ao mesmo
+  tempo, até um teto (ADR-134). O `servir` o liga nos canais com
   `copiloto` no arquivo de contas; falta o comando que verifica e publica a configuração.
 - Medição do copiloto (X1.4): registro dos fatos no schema `learning` e métricas com denominador em
   [`../learning/medicao/`](../learning/medicao/README.md), alimentados pela ligação da C1.9.
@@ -179,7 +180,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `contracts/` | claude | 91 | `AGENTS.md` |
 | `core/` | claude | 196 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
-| `bootstrap/` | claude | 43 | — |
+| `bootstrap/` | claude | 44 | — |
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 44 | `AGENTS.md` |
 | `packs/` | codex | 3 | `AGENTS.md` |
@@ -280,7 +281,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 133 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-133.
+- Total: 134 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-134.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

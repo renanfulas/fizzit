@@ -162,6 +162,24 @@ def test_duas_empresas_em_instalacoes_separadas_valem() -> None:
     assert [c.conta for c in configurado.contas] == [CONTA_A, CONTA_B]
 
 
+def test_turnos_do_copiloto_por_conta_tem_padrao_e_teto() -> None:
+    dados = _configuracao(Instalacao(CONTA_A, "aaaa", 3001))
+    assert ConfiguracaoDoAtendimento.model_validate(dados).turnos_do_copiloto_por_conta == 4
+
+    um_por_vez = ConfiguracaoDoAtendimento.model_validate(
+        {**dados, "turnos_do_copiloto_por_conta": 1}
+    )
+    assert um_por_vez.turnos_do_copiloto_por_conta == 1
+
+
+@pytest.mark.parametrize("turnos", [0, 17, "4", True, 2.5])
+def test_quantidade_de_turnos_fora_do_teto_e_recusada(turnos: object) -> None:
+    dados = _configuracao(Instalacao(CONTA_A, "aaaa", 3001))
+
+    with pytest.raises(ValueError, match="turnos_do_copiloto_por_conta"):
+        ConfiguracaoDoAtendimento.model_validate({**dados, "turnos_do_copiloto_por_conta": turnos})
+
+
 def test_a_mesma_caixa_em_dois_canais_e_recusada() -> None:
     a = Instalacao(CONTA_A, "aaaa", 3001)
     dados = _configuracao(a, a)

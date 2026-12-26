@@ -48,6 +48,9 @@ class LigacaoDoCopiloto:
     `destino` descreve `provedor` com os nomes da configuração, e só quem monta sabe se é verdade.
     Se a publicada disser outro provedor, região ou retenção, o turno para antes de mandar a fala
     do cliente (ADR-34).
+
+    `modelo_ligado` é consultada no começo de cada turno, por várias threads: os turnos que já
+    passaram por ela terminam, e o gasto pode exceder o teto em até um turno por thread a mais.
     """
 
     escopo: EscopoDoCatalogo
