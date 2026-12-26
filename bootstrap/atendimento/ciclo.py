@@ -16,7 +16,8 @@ Canal sem copiloto recebe a resposta fixa, montada pelo servidor (ADR-24, ADR-69
 de cartão quando o cliente mandou um (ADR-103). Canal com copiloto (C1.9) não recebe resposta
 automática: o turno vira nota privada para o atendente (ADR-125), e só o aviso de cartão sai ao
 cliente. Os métodos não guardam
-conexão entre chamadas; contas diferentes podem rodar em threads diferentes.
+conexão entre chamadas; contas diferentes podem rodar em threads diferentes, e
+`responder_turnos` da mesma conta também: a reivindicação no banco dá cada conversa a uma só.
 """
 
 from __future__ import annotations
@@ -386,8 +387,8 @@ class Atendimento:
     def responder_turnos(self, conta: str) -> int:
         """Um turno por conversa livre; devolve quantos.
 
-        Sem copiloto, o turno registra a resposta fixa. Com copiloto, sai no máximo um por volta: o
-        modelo demora, e o envio não pode esperar por ele."""
+        Sem copiloto, o turno registra a resposta fixa. Com copiloto, volta depois de um turno com
+        modelo, que demora: o envio não pode esperar por ele, e quem chama o faz de outra thread."""
         feitos = 0
         for _ in range(self._limites.turnos_por_volta):
             copiloto, preparo = None, None
@@ -412,7 +413,7 @@ class Atendimento:
                     self._medidor.atribuida(reivindicacao.conta, conversa_id, observacao)
                 self._turno_do_copiloto(copiloto, reivindicacao, preparo)
                 feitos += 1
-                if isinstance(preparo, conversas.Preparo):  # houve modelo: o despacho vem antes
+                if isinstance(preparo, conversas.Preparo):  # houve modelo
                     break
                 continue
             with self._com_alertas(conta) as tx, retomar_contexto(reivindicacao.traceparent):
@@ -453,21 +454,21 @@ class Atendimento:
         conta, conversa = reivindicacao.conta, reivindicacao.conversa_id
         if isinstance(preparo, conversas.Parada):
             if preparo.observacao is not None and preparo.turno_id is not None:
-                momento = Momento(conta, conversa, preparo.turno_id, preparo.observacao)
-                self._medidor.turno(momento)
+                self._medidor.turno(Momento(conta, conversa, preparo.turno_id, preparo.observacao))
             return
         with retomar_contexto(reivindicacao.traceparent):
             resultado = copiloto.propor(preparo)
-            operacao = None
+            momento: Momento | None = None
             with self._com_alertas(conta) as tx:
                 aplicada = copiloto.aplicar(tx, preparo, resultado)
                 if isinstance(aplicada, conversas.Aplicada):
+                    momento = Momento(conta, conversa, aplicada.turno_id, preparo.observacao)
                     operacao = self._anotar(tx, preparo, aplicada)
-        if isinstance(aplicada, conversas.Aplicada):
-            momento = Momento(conta, conversa, aplicada.turno_id, preparo.observacao)
+                    if operacao is not None:
+                        # Antes do commit: depois dele, o envio já pode publicar a nota.
+                        self._medidor.nota_na_fila(operacao, momento)
+        if momento is not None:
             self._medidor.turno(momento)
-            if operacao is not None:
-                self._medidor.nota_na_fila(operacao, momento)
 
     def _anotar(
         self, tx: Connection, preparo: conversas.Preparo, aplicada: conversas.Aplicada

@@ -3,7 +3,9 @@
 `preparar` roda uma vez (e pode repetir): banco, chaves das contas e vínculos das rotas. `servir`
 sobe a rota do aviso e, por conta, seis threads: o worker (avisos, turnos, envio), a varredura
 de um minuto, a releitura do status dos envios, a retenção, a vigia e a entrega dos alertas. Vigia e
-alertas ficam à parte porque são o que precisa funcionar quando as outras travam.
+alertas ficam à parte porque são o que precisa funcionar quando as outras travam. Na conta com
+copiloto os turnos saem do worker e ganham threads próprias, uma por cliente atendido ao mesmo
+tempo: o modelo demora, e o envio não espera por ele (ADR-133).
 
 Só ambiente de desenvolvimento por enquanto: o cofre das chaves é um arquivo local, fora do
 repositório. Nenhuma linha de log leva mais que o nome da etapa, o id da conta e o tipo do erro.
@@ -16,7 +18,7 @@ import os
 import secrets
 import threading
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -78,7 +80,8 @@ INTERVALO_DA_VARREDURA = 60.0
 INTERVALO_DA_RETENCAO = 3600.0
 INTERVALO_DO_CATALOGO = 120.0
 THREADS_POR_CONTA = 6
-"""worker, varredura, vigia, alertas, status e retenção. Conta com planilha tem mais uma."""
+"""worker, varredura, vigia, alertas, status e retenção. Conta com planilha tem mais uma; conta com
+copiloto, mais `Montagem.turnos_do_copiloto`."""
 SEM_ESPERA = object()
 """Devolvido por um passo que tem mais a fazer já."""
 
@@ -202,15 +205,18 @@ class Montagem:
     falhas: VigiaDasFalhas
     falhas_da_entrega: VigiaDasFalhas
     sincronia: SincroniaDosCatalogos | None = None
+    turnos_do_copiloto: Mapping[str, int] = field(default_factory=dict)
+    """Conta com copiloto e quantos turnos dela rodam ao mesmo tempo."""
 
     @property
     def contas(self) -> list[str]:
         return sorted({canal.canal.tenant_id for canal in self.canais})
 
 
-def _tamanho_do_pool(contas: int, com_catalogo: int = 0) -> int:
-    """Uma conexão por thread de `iniciar_trabalhadores`: cada uma faz uma transação por vez."""
-    return THREADS_POR_CONTA * contas + com_catalogo
+def _tamanho_do_pool(contas: int, com_catalogo: int = 0, turnos_do_copiloto: int = 0) -> int:
+    """Uma conexão por thread de `iniciar_trabalhadores`: cada uma faz uma transação por vez.
+    `turnos_do_copiloto` é a soma de todas as contas."""
+    return THREADS_POR_CONTA * contas + com_catalogo + turnos_do_copiloto
 
 
 def _exigir_contas_no_diretorio(contas: Iterable[str], diretorio: Diretorio) -> None:
@@ -237,10 +243,13 @@ def montar(ambiente: Mapping[str, str]) -> Montagem:
         if c.copiloto is not None
     }
     notas_paradas = NotasParadasEmArquivo(_pasta_das_notas_paradas(ambiente)) if copiloto else None
+    turnos = {ref.tenant_id: configuracao.turnos_do_copiloto_por_conta for ref in copiloto}
     catalogos = [ligar_catalogo_sem_parar(c, ambiente) for c in configuracao.catalogos]
     engine = _motor_do_processo(
         _texto_da_url(_url(ambiente, "DATABASE_URL")),
-        pool_size=_tamanho_do_pool(len(chaves), len({c.conta for c in catalogos})),
+        pool_size=_tamanho_do_pool(
+            len(chaves), len({c.conta for c in catalogos}), sum(turnos.values())
+        ),
         max_overflow=2,
     )
     _conferir_papel_da_aplicacao(engine)
@@ -275,6 +284,7 @@ def montar(ambiente: Mapping[str, str]) -> Montagem:
         sincronia=SincroniaDosCatalogos(
             engine, catalogos, coletor=coletor, relogio=lambda: datetime.now(UTC)
         ),
+        turnos_do_copiloto=turnos,
     )
 
 
@@ -288,12 +298,33 @@ def _tentar(nome: str, conta: str, etapa: Callable[[], object]) -> bool:
     return True
 
 
-def passo_do_worker(montagem: Montagem, conta: str) -> None:
+def passo_do_worker(montagem: Montagem, conta: str, chegou: threading.Event) -> None:
+    """`chegou` acorda os turnos do copiloto, que não rodam aqui: o envio não espera o modelo."""
     atendimento = montagem.atendimento
     for conversa in montagem.fila.tirar(conta):
         _tentar("leitura do aviso", conta, lambda c=conversa: atendimento.ler_conversa(c))  # type: ignore[misc]
-    _tentar("turno", conta, lambda: atendimento.responder_turnos(conta))
+        chegou.set()
+    if conta not in montagem.turnos_do_copiloto:
+        _tentar("turno", conta, lambda: atendimento.responder_turnos(conta))
     _tentar("envio", conta, lambda: atendimento.despachar(conta))
+
+
+def passo_do_copiloto(montagem: Montagem, conta: str, pronto: threading.Event) -> object:
+    """Um turno, numa das threads da conta; `pronto` acorda o envio.
+
+    Se respondeu, pode haver mais gente na fila, e a próxima volta sai sem esperar (`SEM_ESPERA`).
+    """
+    feitos = 0
+
+    def responder() -> None:
+        nonlocal feitos
+        feitos = montagem.atendimento.responder_turnos(conta)
+
+    _tentar("turno", conta, responder)
+    if not feitos:
+        return None
+    pronto.set()
+    return SEM_ESPERA
 
 
 def passo_do_status(montagem: Montagem, conta: str) -> object:
@@ -352,17 +383,33 @@ def passo_da_vigia(montagem: Montagem, conta: str) -> None:
     saida.avisos(montagem.rota.contagem)
 
 
-def _repetir(parar: threading.Event, intervalo: float, passo: Callable[[], object]) -> None:
+def _repetir(
+    parar: threading.Event,
+    intervalo: float,
+    passo: Callable[[], object],
+    chamado: threading.Event | None = None,
+) -> None:
+    """`chamado` encurta a pausa. Com ele, `parar` só é visto no fim dela: use pausa curta."""
     while not parar.is_set():
-        if passo() is not SEM_ESPERA:
+        if passo() is SEM_ESPERA:
+            continue
+        if chamado is None:
             parar.wait(intervalo)
+        elif chamado.wait(intervalo):
+            chamado.clear()  # antes do passo: o que chegar durante ele chama de novo
 
 
 def iniciar_trabalhadores(montagem: Montagem, parar: threading.Event) -> list[threading.Thread]:
     threads = []
     for conta in montagem.contas:
+        chegou, pronto = threading.Event(), threading.Event()
+        chamados = {"worker": pronto}
         passos: list[tuple[str, float, Callable[[], object]]] = [
-            ("worker", INTERVALO_DO_WORKER, lambda c=conta: passo_do_worker(montagem, c)),  # type: ignore[misc]
+            (
+                "worker",
+                INTERVALO_DO_WORKER,
+                lambda c=conta, e=chegou: passo_do_worker(montagem, c, e),  # type: ignore[misc]
+            ),
             (
                 "varredura",
                 INTERVALO_DA_VARREDURA,
@@ -382,10 +429,19 @@ def iniciar_trabalhadores(montagem: Montagem, parar: threading.Event) -> list[th
                     lambda s=sincronia, c=conta: passo_do_catalogo(s, c),  # type: ignore[misc]
                 )
             )
+        for numero in range(1, montagem.turnos_do_copiloto.get(conta, 0) + 1):
+            chamados[f"copiloto-{numero}"] = chegou
+            passos.append(
+                (
+                    f"copiloto-{numero}",
+                    INTERVALO_DO_WORKER,
+                    lambda c=conta, e=pronto: passo_do_copiloto(montagem, c, e),  # type: ignore[misc]
+                )
+            )
         for nome, intervalo, passo in passos:
             thread = threading.Thread(
                 target=_repetir,
-                args=(parar, intervalo, passo),
+                args=(parar, intervalo, passo, chamados.get(nome)),
                 name=f"{nome}-{conta}",
                 daemon=True,
             )

@@ -2,11 +2,13 @@
 
 Só depois de a transação do core confirmar. Falha aqui nunca derruba o turno nem o envio: fato que
 falta é "não medido". A sugestão exibida só é contada com a nota confirmada como privada, e o que
-liga a nota ao turno vive em memória: processo reiniciado entre os dois não conta a exibição.
+liga a nota ao turno vive em memória: processo reiniciado entre os dois não conta a exibição. Turno
+e envio rodam em threads diferentes, e a exibição pode ser gravada antes do turno dela.
 """
 
 from __future__ import annotations
 
+import threading
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -40,6 +42,7 @@ class Medidor:
     def __init__(self, registro: RegistroDeFatos | None, relogio: Callable[[], datetime]) -> None:
         self._registro = registro
         self._relogio = relogio
+        self._trava = threading.Lock()
         self._notas: dict[uuid.UUID, Momento] = {}
 
     def atribuida(
@@ -75,12 +78,14 @@ class Medidor:
         )
 
     def nota_na_fila(self, operacao_id: uuid.UUID, momento: Momento) -> None:
-        self._notas[operacao_id] = momento
-        while len(self._notas) > _NOTAS_LEMBRADAS:  # nota que nunca saiu não se acumula
-            self._notas.pop(next(iter(self._notas)), None)
+        with self._trava:
+            self._notas[operacao_id] = momento
+            while len(self._notas) > _NOTAS_LEMBRADAS:  # nota que nunca saiu não se acumula
+                self._notas.pop(next(iter(self._notas)))
 
     def nota_publicada(self, operacao_id: uuid.UUID) -> None:
-        momento = self._notas.pop(operacao_id, None)
+        with self._trava:
+            momento = self._notas.pop(operacao_id, None)
         if momento is None:
             return
         self._registrar(
