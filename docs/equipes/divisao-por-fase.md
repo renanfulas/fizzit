@@ -299,11 +299,19 @@ aplicadas ao guia do líder. O planejamento não aprova a F0 nem ativa cartões 
 
 | Referência de preparação | Dono Codex | Dependência específica | Situação desta entrega |
 | --- | --- | --- | --- |
-| X1.1 · sync de planilha | `dev_conectores` | Contrato de catálogo/carga; core publicado para o ensaio integrado | Contrato em `contracts/catalogo.py` (C1.1), com `casos_da_fonte()`; conector em `connectors/google_sheets/`, à espera de revisão; publicação em `core/catalogo` (C1.5); falta o adaptador do `bootstrap/`, ler uma planilha de teste de verdade e ligar (C1.9) |
-| X1.2 · restaurante v0 | `dev_packs` | Catálogo, proposta e interface de pack | Pack em `packs/restaurante/` e evals com proposta gravada em `evals/packs/restaurante/`, em revisão; falta a ligação (C1.7) e o gate com modelo (E1.1) |
-| X1.3 · notas privadas | `dev_conectores` | Porta privada e controle humano resolvidos; X0.4 | Contrato em `contracts/nota.py` (C1.3, ADR-125), com `casos_de_contrato()`; implementada em `connectors/chatwoot/nota.py`, sem ligar; ensaio com WhatsApp na P0.2 |
-| X1.4 · medição do copiloto | `dev_aprendizado` | Fatos versionados e unidade de comparação definida | Contrato em `contracts/medicao.py` (C1.4), com `casos_de_contrato()`; holdout F1 por conversa, distinto do marketing; construída em `learning/medicao/` (ADR-119), sem ligar |
+| X1.1 · sync de planilha | `dev_conectores` | Contrato de catálogo/carga; core publicado para o ensaio integrado | Contrato em `contracts/catalogo.py` (C1.1), com `casos_da_fonte()`; conector em `connectors/google_sheets/` e publicação em `core/catalogo` (C1.5); falta o adaptador do `bootstrap/` e ler uma planilha de teste de verdade |
+| X1.2 · restaurante v0 | `dev_packs` | Catálogo, proposta e interface de pack | Pack em `packs/restaurante/` e evals com proposta gravada em `evals/packs/restaurante/`, em revisão; o `servir` monta o pack (C1.9); falta o gate com modelo real |
+| X1.3 · notas privadas | `dev_conectores` | Porta privada e controle humano resolvidos; X0.4 | Contrato em `contracts/nota.py` (C1.3, ADR-125), com `casos_de_contrato()`; implementada em `connectors/chatwoot/nota.py`, ligada ao atendimento (C1.9); ensaio com WhatsApp na P0.2 |
+| X1.4 · medição do copiloto | `dev_aprendizado` | Fatos versionados e unidade de comparação definida | Contrato em `contracts/medicao.py` (C1.4), com `casos_de_contrato()`; holdout F1 por conversa, distinto do marketing; construída em `learning/medicao/` (ADR-119), alimentada pela ligação da C1.9 |
 | X1.5 · kit de contrato | `testador_contratos` | Cada contrato específico publicado | Casos de catálogo e nota em `connectors/_testing/`; cada conector roda os mesmos na própria implementação (X1.1, X1.3) |
+
+Do lado do core, a **C1.10** (`dev-core`, cartão em `tarefas/C1.10.yaml`) entrega as duas peças que a
+ligação da C1.9 consome: o grupo sem sugestão, sorteado e gravado por conversa em `core/conversas`
+(ADR-76), e a nota privada como efeito próprio da outbox em `core/envio` (ADR-58, ADR-125). Nada é
+ligado por ela.
+
+A **C1.9** liga o copiloto ao atendimento (`bootstrap/`), provada com modelo falso e Chatwoot
+simulado. O `servir` o liga pelo arquivo de contas; falta o comando que verifica e publica a configuração.
 
 As referências acima ainda não são cartões em `tarefas/`; o integrador registra o plano F1 no
 gerador e publica os cartões depois do gate F0. A situação vigente continua no issue de sincronia

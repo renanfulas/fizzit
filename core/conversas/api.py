@@ -18,6 +18,10 @@ Outros módulos do core importam só daqui, e só se estiverem numa camada acima
   `Copiloto.aplicar(tx, preparo, resultado)`, a etapa 3, que revalida tudo antes de gravar. Entre as
   duas, sem transação, roda `core.agente.api.Agente`. `bot_autorizado(tx, bot_id, escopo)` diz se o
   bot ainda pode ler as conversas e o catálogo da loja.
+- Grupo sem sugestão (C1.10; ADR-76): `preparar` sorteia o grupo da conversa uma vez, pela
+  `AlvoDoCopiloto.fracao_sem_sugestao`, e o grava. `Preparo.observacao` e, no grupo sem sugestão,
+  `Parada.observacao` (`ObservacaoDaConversa`) dão o que os fatos de `contracts.medicao` pedem.
+  `origem_da_nota(turno_id)` é a origem da nota privada na outbox.
 - Cartão no chat (ADR-103): `aviso_de_cartao(reivindicacao.envelopes)` devolve o texto fixo de
   segurança, ou `None` se o cliente não mandou cartão.
 """
@@ -31,6 +35,7 @@ from core.conversas.dominio.copiloto import (
     MotivoDaParada,
     MotivoDaRecusa,
     MotivoDoAlertaDoCopiloto,
+    ObservacaoDaConversa,
     Parada,
     Preparo,
     ProvedorLigado,
@@ -43,6 +48,7 @@ from core.conversas.dominio.turno import (
     MotivoDoAlertaDoTurno,
     Reivindicacao,
     TurnoRegistrado,
+    origem_da_nota,
     origem_da_resposta,
 )
 from core.conversas.servicos.atendente import ControlePeloCanal
@@ -62,6 +68,7 @@ __all__ = [
     "MotivoDaRecusa",
     "MotivoDoAlertaDoCopiloto",
     "MotivoDoAlertaDoTurno",
+    "ObservacaoDaConversa",
     "Parada",
     "Preparo",
     "ProvedorLigado",
@@ -72,6 +79,7 @@ __all__ = [
     "aviso_de_cartao",
     "bot_autorizado",
     "listar_turnos",
+    "origem_da_nota",
     "origem_da_resposta",
     "rearmar",
     "ref_da_conversa",

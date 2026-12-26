@@ -1,0 +1,46 @@
+id: C1.10
+titulo: Grupo sem sugestão e nota privada na outbox
+onda: 4
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+depende_de:
+- C1.3
+- C1.4
+- C1.7
+prompt: F1 · Dev core e evals
+anexos:
+- '### F1 · Regras comuns dos executores'
+pode_editar:
+- core/
+- migrations/core/
+- docs/decisoes.md
+- docs/arquitetura/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-58
+- ADR-76
+- ADR-79
+- ADR-125
+aceite:
+- O grupo é sorteado uma vez por conversa, gravado, e não muda com fração nova, repetição ou recuperação
+- Conversa sem sugestão conclui o turno sem modelo, sem nota e sem alerta
+- Nota registrada cai na admissão se o controle mudou, e não segura o turno seguinte nem a resposta ao cliente
+comandos:
+- python -m pytest core/conversas core/envio bootstrap/tests/test_copiloto.py tests -q
+- python -m pytest -m banco -rs
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- A fração do grupo sem sugestão precisar de valor padrão
+- Faltar gate operacional para ligar fora de desenvolvimento
+guia:
+- Guardar dado pessoal
+modulos:
+- conversas
+- envio
+requer_decisoes_de:
+- C1.2
+- C1.3

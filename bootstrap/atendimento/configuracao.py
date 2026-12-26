@@ -4,14 +4,17 @@
 from __future__ import annotations
 
 import ipaddress
+import uuid
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 from bootstrap.atendimento.canais import CanalLigado
+from bootstrap.atendimento.copiloto import LigacaoDoCopiloto
+from connectors.anthropic import ConfiguracaoDoAnthropic, SegredosDoAnthropic, build_anthropic
 from connectors.chatwoot import ConfiguracaoDoChatwoot, SegredosDoChatwoot, build_chatwoot
 from connectors.chatwoot.client import AbrirURL
 from contracts.canal import (
@@ -22,8 +25,12 @@ from contracts.canal import (
     PoliticaDeEnvio,
     TipoDeIdentidade,
 )
-from contracts.conta import IdOpaco, MarcaRef, TenantId
+from contracts.catalogo import EscopoDoCatalogo
+from contracts.conta import IdOpaco, LojaRef, MarcaRef, TenantId
+from contracts.pack import Pack
 from contracts.rotas import OrigemAutenticada
+from core.conversas.api import ProvedorLigado
+from packs.restaurante import PackRestaurante
 
 _JANELA_DO_WHATSAPP = 24 * 60 * 60
 
@@ -38,6 +45,31 @@ class SegredoAusente(Exception):
         self.campo = campo
 
 
+_PACKS: dict[str, type[Pack]] = {"restaurante": PackRestaurante}
+
+
+class CopilotoDoCanal(BaseModel):
+    """Liga o copiloto num canal (C1.9): o cliente deixa de receber resposta automática.
+
+    `marca`, `loja` e `bot` são ids do cadastro da conta. `regiao` e `retencao_em_dias` são
+    o contratado com o provedor; se a configuração publicada disser outra coisa, o turno para
+    antes de a fala sair (ADR-34). Modelo e regras não ficam aqui: só valem publicados (ADR-64).
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    marca: uuid.UUID
+    loja: uuid.UUID
+    bot: uuid.UUID
+    pack: Literal["restaurante"]
+    provedor: Literal["anthropic"]
+    regiao: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")]
+    retencao_em_dias: Annotated[int, Field(strict=True, ge=0, le=3650)]
+    chave_ref: Referencia
+    esforco: Literal["low", "medium", "high"]
+    fracao_sem_sugestao: Annotated[float, Field(ge=0, le=1)]
+
+
 class ContaNoAtendimento(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
@@ -49,6 +81,7 @@ class ContaNoAtendimento(BaseModel):
     token_ref: Referencia
     chave_marcador_ref: Referencia
     segredos_do_aviso_ref: Annotated[tuple[Referencia, ...], Field(min_length=1, max_length=2)]
+    copiloto: CopilotoDoCanal | None = None
 
 
 def _e_loopback(nome: str) -> bool:
@@ -125,6 +158,27 @@ def segredos_da_conta(conta: ContaNoAtendimento, ambiente: Mapping[str, str]) ->
                 resolver_segredo(ref, ambiente) for ref in conta.segredos_do_aviso_ref
             ],
         }
+    )
+
+
+def ligar_copiloto(
+    conta: str, copiloto: CopilotoDoCanal, ambiente: Mapping[str, str]
+) -> LigacaoDoCopiloto:
+    return LigacaoDoCopiloto(
+        escopo=EscopoDoCatalogo(
+            marca=MarcaRef(tenant_id=conta, id=str(copiloto.marca)),
+            loja=LojaRef(tenant_id=conta, id=str(copiloto.loja)),
+        ),
+        bot_id=copiloto.bot,
+        fracao_sem_sugestao=copiloto.fracao_sem_sugestao,
+        pack=_PACKS[copiloto.pack](),
+        destino=ProvedorLigado(copiloto.provedor, copiloto.regiao, copiloto.retencao_em_dias),
+        provedor=build_anthropic(
+            ConfiguracaoDoAnthropic(esforco=copiloto.esforco),
+            SegredosDoAnthropic(
+                chave_da_api=SecretStr(resolver_segredo(copiloto.chave_ref, ambiente))
+            ),
+        ),
     )
 
 

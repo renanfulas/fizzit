@@ -4,8 +4,9 @@
                      sem transação: modelo, tools (uma leitura curta cada) e pack
                      transação curta: revalida e grava
 
-Devolve a sugestão e não a publica: a nota privada, o grupo sem sugestão e a troca da resposta fixa
-são da C1.9. Por isso nada aqui é ligado por `servir.py`.
+Devolve a sugestão e não a publica: quem registra a nota na outbox é o `Atendimento` (C1.9), na
+transação da etapa 3. `servir.py` o liga nos canais com `copiloto` na
+configuração.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ from contracts.catalogo import (
 from contracts.informacoes import InformacoesAprovadas
 from contracts.pack import Pack
 from contracts.provedor_de_modelo import ProvedorDeModelo
-from core.agente.api import Agente, LimitesDoAgente
+from core.agente.api import Agente, LimitesDoAgente, ResultadoDoAgente
 from core.base.api import ChaveDaConta, transacao
 from core.catalogo import api as catalogo
 from core.configuracao import api as configuracao
@@ -51,6 +52,7 @@ class LigacaoDoCopiloto:
 
     escopo: EscopoDoCatalogo
     bot_id: uuid.UUID
+    fracao_sem_sugestao: float
     pack: Pack = field(repr=False)
     destino: conversas.ProvedorLigado
     provedor: ProvedorDeModelo = field(repr=False)
@@ -152,6 +154,7 @@ class TurnosDoCopiloto:
                     ligacao.bot_id,
                     ligacao.destino,
                     ligacao.pack.manifesto,
+                    ligacao.fracao_sem_sugestao,
                 ),
                 agente=Agente(
                     provedor=ligacao.provedor,
@@ -171,25 +174,41 @@ class TurnosDoCopiloto:
         """As portas de leitura que o agente do canal recebe."""
         return self._ligados[canal].consultas
 
+    def atende(self, canal: CanalRef) -> bool:
+        return canal in self._ligados
+
+    def preparar(
+        self, tx: Connection, reivindicacao: conversas.Reivindicacao
+    ) -> conversas.Preparo | conversas.Parada:
+        """Etapa 1, na transação de quem reivindicou."""
+        ligado = self._ligados.get(reivindicacao.conversa.canal)
+        return self._copiloto.preparar(tx, reivindicacao, None if ligado is None else ligado.alvo)
+
+    def propor(self, preparo: conversas.Preparo) -> ResultadoDoAgente:
+        """Etapa 2, sem transação."""
+        ligado = self._ligados[preparo.reivindicacao.conversa.canal]
+        return ligado.agente.propor(
+            preparo.regras, preparo.falas, limite_em_segundos=self._espera.total_seconds()
+        )
+
+    def aplicar(
+        self, tx: Connection, preparo: conversas.Preparo, resultado: ResultadoDoAgente
+    ) -> conversas.Aplicada | conversas.Recusada:
+        """Etapa 3. Quem publica a sugestão registra a nota nesta mesma transação."""
+        return self._copiloto.aplicar(tx, preparo, resultado)
+
     def atender(
         self, conta: str
     ) -> conversas.Aplicada | conversas.Recusada | conversas.Parada | None:
-        """Um turno da conta; `None` se não há conversa livre."""
+        """As três etapas sem publicar nada; `None` se não há conversa livre."""
         with self._abrir(conta) as tx:
             reivindicacao = self._turnos.reivindicar(tx)
             if reivindicacao is None:
                 return None
-            ligado = self._ligados.get(reivindicacao.conversa.canal)
-            alvo = None if ligado is None else ligado.alvo
-            preparo = self._copiloto.preparar(tx, reivindicacao, alvo)
-        if ligado is None or isinstance(preparo, conversas.Parada):
-            assert isinstance(preparo, conversas.Parada)
+            preparo = self.preparar(tx, reivindicacao)
+        if isinstance(preparo, conversas.Parada):
             return preparo
         with retomar_contexto(reivindicacao.traceparent):
-            resultado = ligado.agente.propor(
-                preparo.regras,
-                preparo.falas,
-                limite_em_segundos=self._espera.total_seconds(),
-            )
+            resultado = self.propor(preparo)
             with self._abrir(conta) as tx:
-                return self._copiloto.aplicar(tx, preparo, resultado)
+                return self.aplicar(tx, preparo, resultado)

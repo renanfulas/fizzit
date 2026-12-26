@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 
 from contracts.catalogo import EscopoDoCatalogo
+from contracts.medicao import GrupoDaConversa, VersoesDoCopiloto
 from contracts.pack import ManifestoDoPack, RespostaDoPack
 from contracts.provedor_de_modelo import FalaDoCliente
 from core.agente.api import MotivoSemSugestao, RegrasDoTurno, Saida
@@ -27,23 +29,47 @@ class AlvoDoCopiloto:
     """Por quem o copiloto fala num canal: vem do servidor, nunca da mensagem nem do modelo.
 
     `provedor` precisa ser o publicado: a fala não vai a outro provedor, região ou retenção.
+    `fracao_sem_sugestao`, de 0 a 1, é a parte das conversas que fica sem sugestão para comparação
+    (ADR-76). É escolha do negócio: sem valor padrão (ADR-119). Mudá-la só vale para conversa ainda
+    sem grupo.
     """
 
     escopo: EscopoDoCatalogo
     bot_id: uuid.UUID
     provedor: ProvedorLigado
     manifesto: ManifestoDoPack = field(repr=False)
+    fracao_sem_sugestao: float
+
+    def __post_init__(self) -> None:
+        fracao = self.fracao_sem_sugestao
+        if type(fracao) not in (int, float) or not 0 <= fracao <= 1:
+            raise ValueError("fracao_sem_sugestao precisa ser número de 0 a 1")
+
+
+@dataclass(frozen=True, slots=True)
+class ObservacaoDaConversa:
+    """O que os fatos de `contracts.medicao` pedem, sem consultar de novo.
+
+    `atribuida_agora` só é `True` na transação que sorteou o grupo; `atribuida_em` é sempre a do
+    sorteio. `versoes` são as da configuração vigente neste turno.
+    """
+
+    grupo: GrupoDaConversa
+    atribuida_agora: bool
+    atribuida_em: datetime
+    versoes: VersoesDoCopiloto
 
 
 @dataclass(frozen=True, slots=True)
 class Preparo:
     """A etapa 1 pronta. `versao_do_controle` e `configuracao_versao` são conferidas de novo na
-    etapa 3."""
+    etapa 3. Só existe para conversa do grupo com sugestão."""
 
     reivindicacao: Reivindicacao
     alvo: AlvoDoCopiloto
     versao_do_controle: int
     configuracao_versao: int
+    observacao: ObservacaoDaConversa
     regras: RegrasDoTurno
     falas: tuple[FalaDoCliente, ...] = field(repr=False)
 
@@ -51,7 +77,8 @@ class Preparo:
 class MotivoDaParada(StrEnum):
     """Por que o turno terminou antes do modelo."""
 
-    HUMANO_NO_CONTROLE = "humano_no_controle"  # o único sem alerta: já há uma pessoa
+    HUMANO_NO_CONTROLE = "humano_no_controle"  # sem alerta: já há uma pessoa
+    GRUPO_SEM_SUGESTAO = "grupo_sem_sugestao"  # sem alerta: é o grupo de comparação (ADR-76)
     SEM_AUTORIZACAO = "sem_autorizacao"
     SEM_CONFIGURACAO = "sem_configuracao"
     CONFIGURACAO_RECUSADA = "configuracao_recusada"  # a publicada não passa no validador atual
@@ -81,10 +108,11 @@ class MotivoDoAlertaDoCopiloto(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Parada:
-    """O turno foi concluído sem modelo."""
+    """O turno foi concluído sem modelo. `observacao` só vem com `GRUPO_SEM_SUGESTAO`."""
 
     motivo: MotivoDaParada
     turno_id: uuid.UUID | None
+    observacao: ObservacaoDaConversa | None = None
 
 
 @dataclass(frozen=True, slots=True)

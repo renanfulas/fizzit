@@ -38,15 +38,58 @@ envio por conta, que envia em série, longe do teto `VAGAS_POR_CONTA` (valor ain
 ADR-70); a releitura do status usa as mesmas vagas, uma chamada por vez. A proteção vale dentro de um processo: o tempo-limite de rede do provedor precisa ser menor
 que o `em_voo` da outbox.
 
-### Copiloto (C1.7), ainda não ligado
+### Copiloto (C1.7, C1.9)
 
-`atendimento/copiloto.py` roda um turno com modelo em três etapas: uma transação curta prepara, o
-modelo, as tools e o pack rodam sem transação, e outra transação curta revalida e grava. Cada
-consulta do agente é uma transação só de leitura, com prazo e com o crachá do bot conferido nela.
-`TurnosDoCopiloto.atender(conta)` devolve a sugestão e não a publica. `servir.py` não o chama: a nota
-privada, o grupo sem sugestão e a troca da resposta fixa são da C1.9. A espera pelo modelo
-(`espera_maxima`, 40 s), a consulta em curso, as duas leituras finais e o pack precisam caber no
-prazo da reivindicação (60 s): senão, `TurnosDoCopiloto` nem monta.
+`Atendimento` aceita `copiloto` (canal → `LigacaoDoCopiloto`), `notas_paradas` e `medicao`. No canal
+com copiloto **não há resposta automática**:
+
+| Turno | O que acontece |
+| --- | --- |
+| Sugestão ou pedido de escolha | Nota privada na conversa, para o atendente (ADR-125) |
+| Encaminhamento, falha do modelo ou algo que só o operador resolve | Alerta; nada sai |
+| Número de cartão | Só o aviso de não enviar e apagar vai ao cliente (ADR-103) |
+| Conversa do grupo sem sugestão, sorteado uma vez por conversa | Nada: nem modelo, nem nota (ADR-76) |
+| Atendente no controle, antes ou durante o turno | Nada |
+
+`atendimento/copiloto.py` roda o turno em três etapas: uma transação curta prepara, o modelo, as
+tools e o pack rodam sem transação, e outra revalida, grava e põe a nota na outbox. Cada consulta do
+agente é uma transação só de leitura, com prazo e com o crachá do bot conferido nela. A espera pelo
+modelo é de dois terços do prazo da reivindicação. Sai no máximo um turno com modelo por volta.
+
+**Nota que sai pública** vira o alerta `atendimento/nota_exposta` e para as notas daquele canal: o
+modelo não é mais chamado, e as notas que já estavam na fila são recusadas, também depois de
+reiniciar. Quem religa é uma pessoa: confere a conversa no Chatwoot e apaga o arquivo do canal na
+pasta de `NotasParadasEmArquivo`, que fica fora do banco para o restore não religar. A pasta precisa
+existir na partida; se sumir com o processo no ar, nenhuma nota sai. Se a parada não se gravar em
+disco, sai `atendimento/parada_de_notas_nao_gravada`: ela vale só até o processo reiniciar.
+
+**Medição** (`contracts/medicao.py`): os fatos são gravados depois de a transação confirmar (a
+atribuição da conversa, logo depois da etapa que sorteou o grupo), e falha ali só é registrada no log. A sugestão exibida só conta com a nota confirmada como privada; o que
+liga a nota ao turno vive em memória, e processo reiniciado entre os dois não a conta.
+
+A nota não conta como resposta: cliente esperando há mais de 5 minutos segue gerando
+`entrada/espera_vencida`.
+
+**Ligar num canal:** acrescente `copiloto` à conta no arquivo de contas. Sem ele, o canal segue com a
+resposta fixa; tirar o bloco e reiniciar desliga.
+
+```json
+"copiloto": {
+  "marca": "<id da marca>", "loja": "<id da loja>", "bot": "<id do bot>",
+  "pack": "restaurante", "provedor": "anthropic", "regiao": "global", "retencao_em_dias": 30,
+  "chave_ref": "env:ANTHROPIC_API_KEY", "esforco": "low", "fracao_sem_sugestao": 0
+}
+```
+
+- `regiao` e `retencao_em_dias` são o contratado com o provedor e precisam ser iguais aos da
+  configuração publicada; senão o turno para antes de a fala do cliente sair (ADR-34).
+- Modelo, instruções e informações da loja não ficam aqui: só valem publicados (ADR-64). Sem catálogo
+  ou configuração publicados, ou sem crachá do bot na loja, nada é sugerido e sai alerta.
+- `preparar` cria o schema da medição e a pasta `<FIZZIT_COFRE_DEV>.notas-paradas`. Rode-o antes de
+  ligar: sem a pasta, `servir` não sobe com copiloto.
+
+**Falta:** o comando que roda as verificações e publica a configuração, a leitura da planilha pelo
+processo e o teto de gasto por conta (ADR-04). Até lá, o limite é o do painel do provedor.
 
 ### Atendente humano (C0.24; ADR-115)
 
@@ -133,6 +176,9 @@ sobe.
 | Conversa que não se deixa ler, ou longa demais para saber quem a atende | `entrada/leitura_falhou` |
 | Relógio do Chatwoot adiantado em relação a este servidor | `entrada/relogio_adiantado` |
 | Mensagem sem turno há mais de 5 min | `conversas/sem_resposta` |
+| Copiloto: o cliente precisa de uma pessoa, o modelo falhou, ou só o operador resolve | `conversas/copiloto_pessoa`, `conversas/copiloto_sem_modelo`, `conversas/copiloto_parado` |
+| Copiloto: nota que saiu pública | `atendimento/nota_exposta` |
+| Copiloto: canal parado que não se gravou em disco | `atendimento/parada_de_notas_nao_gravada` |
 | Envio com resultado desconhecido | `efeitos/resultado_desconhecido` e, no prazo, `efeitos/prazo_de_reconciliacao` |
 | Conversa de outro contato ou de outra caixa | `efeitos/conversa_de_outro_contato` |
 | Envio que passou 10 min sem vaga no pool de chamadas | `efeitos/sem_vaga_esgotada` |

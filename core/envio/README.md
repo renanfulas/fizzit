@@ -74,6 +74,17 @@ As duas últimas devolvem a `Decisao` de `core/autorizacao`: na recusa, quem cha
 antes de responder, senão a auditoria se perde. A mensagem não diz de que loja é: com uma loja na conta,
 decide o gerente dela; com mais de uma, só o gerente da conta inteira. Só entra operação de
 `acao="enviar_mensagem"`; cobrança e estorno têm regra própria.
+## Nota privada do copiloto (C1.10; ADR-58, ADR-79, ADR-125)
+
+| Nome | Uso |
+| --- | --- |
+| `NotaARegistrar(conversa_id, origem, versao_controle, conversa, texto)` | A nota de um turno. O texto é dado pessoal: só fica em `carga`, sem número de cartão e fora de `repr`; fora do contrato levanta `CargaInvalida`, sem mostrá-lo. |
+| `registrar_nota(tx, chave, pedido)` | Na transação do `Copiloto.aplicar`: operação `conversacional` com `acao="publicar_nota"` (`ACAO_NOTA`), agregado conversa e a versão de controle. Mesmas recusas de `responder` e mesma conferência na admissão. Conversa de outra conta levanta `ContaDivergente`. |
+| `montar_nota(carga, chave_idempotencia)` | No provedor ligado pelo `bootstrap/`, o `contracts.nota.PedidoDeNota` da tentativa. |
+
+A nota não leva a precondição `confere_a_conversa` e tem fila própria (`destinatario` derivado do id
+da conversa): pendente ou sem resultado, não segura o turno seguinte nem a resposta ao cliente; só as
+notas seguintes da mesma conversa esperam por ela.
 
 ## Tabela (`migrations/core/202612101220_claude_envio_controle.sql`)
 

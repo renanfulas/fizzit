@@ -138,12 +138,19 @@ class AlertaDoTurno:
 
 
 _ORIGEM = "conversas:turno:"
+_ORIGEM_DA_NOTA = "conversas:nota:"
 
 
 def origem_da_resposta(turno_id: uuid.UUID) -> str:
     """A origem, na outbox, da resposta do turno. Turno novo, origem e chave novas: a resposta
     refeita nunca reusa as da que caiu (ADR-110)."""
     return f"{_ORIGEM}{turno_id}"
+
+
+def origem_da_nota(turno_id: uuid.UUID) -> str:
+    """A origem, na outbox, da nota privada do turno (C1.10). Não é a da resposta: os dois efeitos
+    convivem, e nota recusada nunca refaz o turno."""
+    return f"{_ORIGEM_DA_NOTA}{turno_id}"
 
 
 def turno_da_origem(origem: str) -> uuid.UUID | None:

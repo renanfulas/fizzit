@@ -109,7 +109,7 @@ def test_worker_nao_sobe_com_conta_fora_do_diretorio() -> None:
 
 def test_montar_recusa_conta_fora_do_diretorio(monkeypatch: pytest.MonkeyPatch) -> None:
     configuracao = MagicMock(
-        contas=[MagicMock(conta="conta-cccccccccccccccc0")], celula="celula-0001"
+        contas=[MagicMock(conta="conta-cccccccccccccccc0", copiloto=None)], celula="celula-0001"
     )
     monkeypatch.setattr(servir, "_configuracao", lambda ambiente: configuracao)
     for nome in (

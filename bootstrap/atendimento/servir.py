@@ -36,14 +36,21 @@ from bootstrap.atendimento.configuracao import (
     ConfiguracaoDoAtendimento,
     carregar,
     ligar_canal,
+    ligar_copiloto,
     resolver_segredo,
     segredos_da_conta,
 )
 from bootstrap.atendimento.marcas import MarcasEmArquivo
-from bootstrap.atendimento.preparo import preparar_core, recusar_papel_sem_rls
+from bootstrap.atendimento.notas import NotasParadasEmArquivo
+from bootstrap.atendimento.preparo import (
+    preparar_core,
+    preparar_medicao,
+    recusar_papel_sem_rls,
+)
 from bootstrap.atendimento.rota import RotaDoAviso, criar_app
 from bootstrap.demonstracao import CofreEmArquivo
 from bootstrap.observabilidade import configurar_observabilidade
+from contracts.canal import CanalRef
 from controle.api import Diretorio, aplicar_esquema
 from core.base.api import (
     ChaveDaConta,
@@ -52,6 +59,7 @@ from core.base.api import (
     criar_chave_da_conta,
     criar_engine,
 )
+from learning.medicao.registro import RegistroDeFatosPostgres
 
 INTERVALO_DO_WORKER = 1.0
 INTERVALO_DA_VARREDURA = 60.0
@@ -108,6 +116,12 @@ def _marcas(ambiente: Mapping[str, str]) -> MarcasEmArquivo:
     return MarcasEmArquivo(cofre.with_name(f"{cofre.name}.marcas"))
 
 
+def _pasta_das_notas_paradas(ambiente: Mapping[str, str]) -> Path:
+    """Ao lado do cofre, como as marcas: o restore do banco não religa as notas (ADR-125)."""
+    cofre = Path(_exigir(ambiente, "FIZZIT_COFRE_DEV"))
+    return cofre.with_name(f"{cofre.name}.notas-paradas")
+
+
 def _mestra(ambiente: Mapping[str, str]) -> bytes:
     try:
         return bytes.fromhex(resolver_segredo(_exigir(ambiente, "MASTER_KEY_REF"), ambiente))
@@ -140,6 +154,7 @@ def preparar(ambiente: Mapping[str, str]) -> None:
     )
     with dono.connect() as con:
         preparar_core(con, papel_app=papel_app)
+        preparar_medicao(con, papel_app=papel_app)
     dono.dispose()
     aplicacao = criar_engine(_texto_da_url(_url(ambiente, "DATABASE_URL")))
     _conferir_papel_da_aplicacao(aplicacao)
@@ -151,6 +166,8 @@ def preparar(ambiente: Mapping[str, str]) -> None:
         if con.execute(text("SELECT to_regclass('controle.vinculo')")).scalar_one() is None:
             aplicar_esquema(con)
 
+    # Só aqui: na partida, pasta que sumiu é volume não montado, e o copiloto não sobe.
+    _pasta_das_notas_paradas(ambiente).mkdir(parents=True, exist_ok=True)
     _criar_mestra_se_faltar(ambiente)
     mestra = _mestra(ambiente)
     diretorio = Diretorio(controle, celula=configuracao.celula)
@@ -200,6 +217,12 @@ def montar(ambiente: Mapping[str, str]) -> Montagem:
         conta.conta: chave_da_conta(cofre, mestra, conta.conta) for conta in configuracao.contas
     }
     canais = [ligar_canal(c, segredos_da_conta(c, ambiente)) for c in configuracao.contas]
+    copiloto = {
+        CanalRef(tenant_id=c.conta, id=c.canal): ligar_copiloto(c.conta, c.copiloto, ambiente)
+        for c in configuracao.contas
+        if c.copiloto is not None
+    }
+    notas_paradas = NotasParadasEmArquivo(_pasta_das_notas_paradas(ambiente)) if copiloto else None
     engine = _motor_do_processo(
         _texto_da_url(_url(ambiente, "DATABASE_URL")),
         pool_size=_tamanho_do_pool(len(chaves)),
@@ -220,6 +243,9 @@ def montar(ambiente: Mapping[str, str]) -> Montagem:
         coletor=coletor,
         relogio=lambda: datetime.now(UTC),
         marcas=_marcas(ambiente),
+        copiloto=copiloto,
+        notas_paradas=notas_paradas,
+        medicao=RegistroDeFatosPostgres(engine) if copiloto else None,
     )
     fila = FilaDeAvisos()
     rota = RotaDoAviso(canais, diretorio, fila)

@@ -9,20 +9,27 @@ está no controle na versão do pedido; `ConferenteDoControle` confere a mesma v
 trava, na admissão de cada tentativa. `montar_resposta` fixa na carga a última mensagem vista, e
 `montar_envio` refaz dela o `Envio` de cada tentativa (C0.21; ADR-110). O status do Chatwoot não
 muda o controle (ADR-96, condição 4). `listar_escalados`, `reenviar_escalado` e
-`descartar_escalado` são a decisão do gerente sobre a mensagem que escalou (ADR-131). Toda função
-recebe a transação da etapa e nunca a confirma
+`descartar_escalado` são a decisão do gerente sobre a mensagem que escalou (ADR-131).
+
+Nota privada do copiloto (C1.10; ADR-125): `registrar_nota(tx, chave, NotaARegistrar)` a põe na
+outbox com a ação `ACAO_NOTA`, a mesma versão de controle e fila própria; `montar_nota` refaz dela o
+`contracts.nota.PedidoDeNota` de cada tentativa.
+
+Toda função recebe a transação da etapa e nunca a confirma
 (ADR-82). Detalhes em `core/envio/README.md`.
 """
 
 from __future__ import annotations
 
-from core.envio.dominio.carga import CargaInvalida, carga_do_envio, montar_envio
+from core.envio.dominio.carga import CargaInvalida, carga_do_envio, montar_envio, montar_nota
 from core.envio.dominio.controle import (
+    ACAO_NOTA,
     ACAO_RESPOSTA,
     AGREGADO_CONVERSA,
     Controle,
     EstadoDoControle,
     MotivoDaRecusa,
+    NotaARegistrar,
     PedidoDeResposta,
     RespostaRecusada,
     RespostaRegistrada,
@@ -36,6 +43,7 @@ from core.envio.servicos.controle import (
     encerrar_atendimento,
     estado_do_controle,
     montar_resposta,
+    registrar_nota,
     responder,
     resposta_em_aberto,
 )
@@ -46,6 +54,7 @@ from core.envio.servicos.escalados import (
 )
 
 __all__ = [
+    "ACAO_NOTA",
     "ACAO_RESPOSTA",
     "AGREGADO_CONVERSA",
     "CargaInvalida",
@@ -53,6 +62,7 @@ __all__ = [
     "Controle",
     "EstadoDoControle",
     "MotivoDaRecusa",
+    "NotaARegistrar",
     "PedidoDeResposta",
     "RespostaRecusada",
     "RespostaRegistrada",
@@ -66,8 +76,10 @@ __all__ = [
     "estado_do_controle",
     "listar_escalados",
     "montar_envio",
+    "montar_nota",
     "montar_resposta",
     "reenviar_escalado",
+    "registrar_nota",
     "responder",
     "resposta_em_aberto",
 ]

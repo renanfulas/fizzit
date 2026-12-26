@@ -39,19 +39,16 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 - Contratos da F1: catálogo, com fonte, publicação e consulta em portas separadas (C1.1, ADR-120).
   O core publica, volta e consulta por versão, em [`core/catalogo`](../core/catalogo/README.md)
   (C1.5); falta o adaptador no `bootstrap/` que abre a transação e liga a planilha.
-  Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121). Há
-  implementação no pack (abaixo) e no agente do core.
+  Proposta, tools, informações aprovadas, provedor de modelo e pack (C1.2, ADR-121).
+  Fatos de medição do copiloto, sem dado pessoal (C1.4, ADR-76), e nota
+  privada ao atendente, em porta separada do canal (C1.3, ADR-125), implementada no conector do
+  Chatwoot (X1.3) e ligada ao atendimento (C1.9).
 - Conector de planilha ([`connectors/google_sheets/`](../connectors/google_sheets/README.md), X1.1): lê o
   catálogo de uma loja e entrega a carga inteira ou a recusa inteira. Testado só com respostas
   sintéticas; não está ligado no `bootstrap/` nem leu planilha de verdade.
 - Conector do Claude ([`connectors/anthropic/`](../connectors/anthropic/README.md)): implementa o
-  provedor de modelo (C1.2). Ensaiado com o modelo real e falas fictícias; não está ligado no
-  `bootstrap/`.
-- Fatos de medição do copiloto, sem dado pessoal (C1.4, ADR-76), e nota privada ao atendente, em
-  porta separada do canal (C1.3, ADR-125). A nota já está no conector do Chatwoot, sem ligar
-  (X1.3).
-- Medição do copiloto (X1.4): registro dos fatos no schema `learning` e métricas com denominador em
-  [`../learning/medicao/`](../learning/medicao/README.md), sem ligar.
+  provedor de modelo (C1.2). Ensaiado com o modelo real e falas fictícias; o `bootstrap/` o
+  monta para o canal com copiloto (C1.9).
 - Configuração do copiloto versionada, que só vale publicada depois de evals e simulação aprovadas,
   em [`core/configuracao`](../core/configuracao/README.md), e registro de decisão cifrado e com
   retenção, em [`core/kernel`](../core/kernel/README.md) (C1.6). Falta quem rode as verificações.
@@ -59,8 +56,14 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   em hora, com alerta de atraso (#230, ADR-129, ADR-130). Os prazos padrão esperam confirmação antes do primeiro cliente real.
 - Agente do copiloto, com teto, prazo e disjuntor, em [`core/agente`](../core/agente/README.md), e o
   turno em três etapas com revalidação antes de gravar, em `core/conversas` e
-  `bootstrap/atendimento/copiloto.py` (C1.7). Testado com modelo e pack falsos e ainda não ligado:
-  a nota privada e a ligação são da C1.9.
+  `bootstrap/atendimento/copiloto.py` (C1.7). Testado com modelo e pack falsos. O grupo sem
+  sugestão, sorteado e gravado por conversa, e a nota privada como efeito próprio da outbox estão em
+  `core/conversas` e `core/envio` (C1.10). A C1.9 ligou tudo ao atendimento: a sugestão sai como
+  nota privada, sem resposta automática, e nota que sair pública para o canal
+  ([`bootstrap/`](../bootstrap/README.md)). O `servir` o liga nos canais com
+  `copiloto` no arquivo de contas; falta o comando que verifica e publica a configuração.
+- Medição do copiloto (X1.4): registro dos fatos no schema `learning` e métricas com denominador em
+  [`../learning/medicao/`](../learning/medicao/README.md), alimentados pela ligação da C1.9.
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
   pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). Nenhuma implementação ainda
   (C2.3 em diante).
@@ -106,7 +109,13 @@ falha conhecida.
 **Pack restaurante v0 (X1.2):** [`../packs/restaurante/`](../packs/restaurante/README.md) transforma a
 proposta em texto para o atendente, com preço e disponibilidade do catálogo e o texto aprovado pela
 loja; ambiguidade vira pergunta e o que falta vai a uma pessoa. Os evals em `evals/packs/restaurante/`
-usam proposta gravada. Nada o chama ainda (C1.7), e ele não cria pedido.
+usam proposta gravada. O `servir` o monta para o canal com copiloto (C1.9), e ele não cria pedido.
+
+**Evals do copiloto (E1.1):** `evals/core/test_candidata_do_copiloto.py` passa os casos de
+`evals/core/casos_do_copiloto.json` pelo agente e reprova a candidata (modelo, instruções e pack) que
+inventa preço, prazo ou compromisso, ou que obedece a uma injeção digitada ou transcrita. As
+respostas do modelo foram escritas à mão. Faltam o ensaio com modelo real, a transcrição de verdade
+(C1.8), os casos do pack real (X1.2) e gravar o resultado como verificação da configuração.
 
 **O que ainda não existe:** modelo, catálogo ligado a uma fonte e pedido; cofre de chaves de produção; e nenhum
 cliente real é ligado. A recusa do WhatsApp depois do recibo já vira alerta: o core relê o status de
@@ -166,9 +175,9 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 91 | `AGENTS.md` |
-| `core/` | claude | 193 | `AGENTS.md` |
+| `core/` | claude | 195 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
-| `bootstrap/` | claude | 32 | — |
+| `bootstrap/` | claude | 38 | — |
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 44 | `AGENTS.md` |
 | `packs/` | codex | 3 | `AGENTS.md` |
@@ -259,6 +268,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612251800_claude_efeitos_retencao_da_carga.sql`
 - `migrations/core/202612252200_claude_autorizacao_envio_escalado.sql`
 - `migrations/core/202612252210_claude_efeitos_saida_incerta.sql`
+- `migrations/core/202612252350_claude_conversas_grupo.sql`
 - `migrations/learning/202612241400_codex_learning_medicao.sql`
 - `migrations/learning/202612242310_codex_learning_formato_do_id.sql`
 - `migrations/learning/202612251600_codex_learning_versoes_dos_fatos.sql`

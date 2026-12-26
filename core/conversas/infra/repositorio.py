@@ -2,7 +2,8 @@
 
 Tabelas em `migrations/core/202612101210_claude_conversas_turno.sql` (`tentativas` em
 `202612101420_claude_conversas_tentativas.sql`; `refeitas` em
-`202612221310_claude_conversas_refeitas.sql`). Nenhum parâmetro leva dado do cliente: só ids,
+`202612221310_claude_conversas_refeitas.sql`; o grupo em
+`202612252350_claude_conversas_grupo.sql`). Nenhum parâmetro leva dado do cliente: só ids,
 geração, tentativas e prazos.
 """
 
@@ -255,6 +256,35 @@ def travar_do_turno(tx: Connection, conta: str, turno_id: uuid.UUID) -> RowMappi
         .mappings()
         .first()
     )
+
+
+def grupo_da_conversa(
+    tx: Connection, conta: str, conversa_id: uuid.UUID
+) -> tuple[str, datetime] | None:
+    """`(grupo, atribuida_em)`; `None` se a conversa ainda não foi sorteada."""
+    linha = tx.execute(
+        text(
+            "SELECT grupo, atribuida_em FROM core.conversas_grupo "
+            "WHERE tenant_id = :t AND conversa_id = :c"
+        ),
+        {"t": conta, "c": conversa_id},
+    ).first()
+    return None if linha is None else (str(linha.grupo), linha.atribuida_em)
+
+
+def inserir_grupo(
+    tx: Connection, conta: str, conversa_id: uuid.UUID, grupo: str, agora: datetime
+) -> bool:
+    """Grava o grupo sorteado; `False` se a conversa já tinha um, que continua valendo."""
+    valor = tx.execute(
+        text(
+            "INSERT INTO core.conversas_grupo (tenant_id, conversa_id, grupo, atribuida_em) "
+            "VALUES (:t, :c, :g, :a) "
+            "ON CONFLICT (tenant_id, conversa_id) DO NOTHING RETURNING conversa_id"
+        ),
+        {"t": conta, "c": conversa_id, "g": grupo, "a": agora},
+    ).scalar_one_or_none()
+    return valor is not None
 
 
 def turnos_da_conversa(tx: Connection, conta: str, conversa_id: uuid.UUID) -> Sequence[RowMapping]:

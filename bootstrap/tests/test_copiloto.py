@@ -111,6 +111,7 @@ class Cenario:
                 CANAL_A: LigacaoDoCopiloto(
                     escopo=self.escopo,
                     bot_id=self.bot,
+                    fracao_sem_sugestao=0,
                     pack=pack or PackFalso(),
                     destino=conversas.ProvedorLigado("fake", "sao-paulo", 0),
                     provedor=provedor,

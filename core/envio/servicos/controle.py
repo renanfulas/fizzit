@@ -1,11 +1,11 @@
 """Controle bot/humano com versão e a admissão da resposta do bot (C0.6; ADR-54, ADR-58, ADR-96).
 
 Tomada (`assumir`), devolução (`devolver_ao_bot`), fim do atendimento (`encerrar_atendimento`),
-registro da resposta (`responder`) e admissão de envio pela outbox (`ConferenteDoControle`) travam a
-mesma linha de `core.envio_controle`: a
-versão lida por um passa pela serialização dos outros (ADR-54). Só a operação `conversacional`
-carrega a versão de controle e cai na transferência; o aviso `transacional` segue as ADR-50 e
-ADR-68 e não passa por aqui (ADR-58). O status do Chatwoot não muda o controle (ADR-96, cond. 4).
+registro da resposta (`responder`) ou da nota (`registrar_nota`) e admissão de envio pela outbox
+(`ConferenteDoControle`) travam a mesma linha de `core.envio_controle`: a versão lida por um passa
+pela serialização dos outros (ADR-54). Só a operação `conversacional` carrega a versão de controle e
+cai na transferência; o aviso `transacional` segue as ADR-50 e ADR-68 e não passa por aqui (ADR-58).
+O status do Chatwoot não muda o controle (ADR-96, cond. 4).
 
 Toda função recebe a transação da etapa, aberta pelo ponto de entrada, e nunca a confirma (ADR-82).
 Nada aqui loga.
@@ -19,15 +19,18 @@ from datetime import datetime
 from sqlalchemy import Connection
 
 from contracts.canal import CapacidadesDoCanal, Conteudo, ConversaNoCanal, IdentidadeNoCanal
+from contracts.conta import ContaDivergente
 from core.base.api import ChaveDaConta, conta_da_transacao
 from core.efeitos import api as efeitos
 from core.envio.dominio.carga import carga_do_envio
 from core.envio.dominio.controle import (
+    ACAO_NOTA,
     ACAO_RESPOSTA,
     AGREGADO_CONVERSA,
     CONFERE_A_CONVERSA,
     Controle,
     EstadoDoControle,
+    NotaARegistrar,
     PedidoDeResposta,
     RespostaRecusada,
     RespostaRegistrada,
@@ -43,6 +46,7 @@ __all__ = [
     "encerrar_atendimento",
     "estado_do_controle",
     "montar_resposta",
+    "registrar_nota",
     "responder",
     "resposta_em_aberto",
 ]
@@ -173,6 +177,39 @@ def responder(
     """
     if type(pedido) is not PedidoDeResposta:
         raise TypeError("pedido precisa ser PedidoDeResposta")
+    return _registrar(
+        tx,
+        chave,
+        pedido,
+        acao=ACAO_RESPOSTA,
+        precondicoes={CONFERE_A_CONVERSA: True} if pedido.confere else {},
+    )
+
+
+def registrar_nota(
+    tx: Connection, chave: ChaveDaConta, pedido: NotaARegistrar
+) -> RespostaRegistrada | RespostaRecusada:
+    """Registra a nota privada do turno na outbox, na transação do `Copiloto.aplicar` (ADR-125).
+
+    Conversacional como a resposta, com as mesmas recusas e a mesma conferência na admissão
+    (ADR-58). Vai sem `CONFERE_A_CONVERSA` e em fila própria: pendente, não segura o turno seguinte
+    nem a resposta ao cliente. Conversa de outra conta levanta `ContaDivergente`."""
+    if type(pedido) is not NotaARegistrar:
+        raise TypeError("pedido precisa ser NotaARegistrar")
+    conta, da_nota = conta_da_transacao(tx), pedido.conversa.canal.tenant_id
+    if da_nota != conta:
+        raise ContaDivergente(conta, da_nota)
+    return _registrar(tx, chave, pedido, acao=ACAO_NOTA, precondicoes={})
+
+
+def _registrar(
+    tx: Connection,
+    chave: ChaveDaConta,
+    pedido: PedidoDeResposta | NotaARegistrar,
+    *,
+    acao: str,
+    precondicoes: dict[str, bool],
+) -> RespostaRegistrada | RespostaRecusada:
     conta = conta_da_transacao(tx)
     controle, versao = repositorio.travar(tx, conta, pedido.conversa_id)
     if versao != pedido.versao_controle:
@@ -184,12 +221,12 @@ def responder(
         chave,
         efeitos.PedidoDeOperacao(
             origem=pedido.origem,
-            acao=ACAO_RESPOSTA,
+            acao=acao,
             classe=efeitos.ClasseDoEfeito.CONVERSACIONAL,
             agregado=efeitos.RefAgregado(tipo=AGREGADO_CONVERSA, id=pedido.conversa_id),
             revisao=_REVISAO_DA_CONVERSA,
             versao=pedido.versao_controle,
-            precondicoes={CONFERE_A_CONVERSA: True} if pedido.confere else {},
+            precondicoes=precondicoes,
             versao_controle=pedido.versao_controle,
             destinatario=pedido.destinatario,
             carga=pedido.carga,
