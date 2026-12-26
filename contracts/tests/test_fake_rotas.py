@@ -32,8 +32,8 @@ from contracts.rotas import (
     RotaResolvida,
 )
 
-CANAL_A = CanalRef(tenant_id="empresa-aaaa", id="canal-0001")
-CANAL_B = CanalRef(tenant_id="empresa-bbbb", id="canal-0001")
+CANAL_A = CanalRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id="canal-0001")
+CANAL_B = CanalRef(tenant_id="conta-bbbbbbbbbbbbbbbbr", id="canal-0001")
 
 
 def verificar(factory: Callable[[], Any], casos: Iterable[CasoDeContrato]) -> None:
@@ -155,7 +155,7 @@ def test_vinculos_iniciais_e_uma_celula() -> None:
     a = diretorio.resolver(origem_ficticia("inbox-0001"))
     b = diretorio.resolver(origem_ficticia("inbox-0002"))
     assert isinstance(a, RotaResolvida) and isinstance(b, RotaResolvida)
-    assert (a.tenant_id, b.tenant_id) == ("empresa-aaaa", "empresa-bbbb")
+    assert (a.tenant_id, b.tenant_id) == ("conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr")
     assert a.celula == b.celula == CELULA_PADRAO
     assert diretorio.consultas == 2
 
@@ -200,7 +200,12 @@ def test_erros_nao_carregam_origem_nem_conta() -> None:
         diretorio.resolver(crua)
     for erro in (reatribuicao.value, sem_autenticacao.value):
         texto = str(erro) + repr(erro.args)
-        for proibido in ("inbox-secreta-0001", "empresa-aaaa", "empresa-bbbb", "instalacao"):
+        for proibido in (
+            "inbox-secreta-0001",
+            "conta-aaaaaaaaaaaaaaaag",
+            "conta-bbbbbbbbbbbbbbbbr",
+            "instalacao",
+        ):
             assert proibido not in texto
 
 
@@ -284,8 +289,8 @@ def test_fake_revalida_origem_forjada() -> None:
 @pytest.mark.parametrize(
     "canal",
     [
-        MarcaRef(tenant_id="empresa-aaaa", id="marca-0001"),
-        {"tipo": "canal", "tenant_id": "empresa-aaaa", "id": "canal-0001"},
+        MarcaRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id="marca-0001"),
+        {"tipo": "canal", "tenant_id": "conta-aaaaaaaaaaaaaaaag", "id": "canal-0001"},
         "canal-0001",
         _forjar(CanalRef, tipo="canal", tenant_id="EMPRESA AAAA", id="canal-0001"),
     ],

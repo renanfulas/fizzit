@@ -19,9 +19,15 @@ Registro, na transação de quem muda o estado:
 - `marca_do_banco(tx)`, `alinhar_marca(tx, marca)`, `SEM_REGISTRO_DA_MARCA`,
   `REGISTRO_DA_MARCA_ILEGIVEL` e
   `Despachante.admitir(tx, marca_externa=...)`: banco que voltou no tempo não envia (#137, B2).
+- `apagar_cargas_vencidas(tx, agora=, prazo=, lote=)` e `ha_carga_vencida(tx, antes=)`: o texto
+  enviado sai depois do prazo, e a operação fica (ADR-130).
+- `listar_escaladas(tx, acao=)`, `reenviar_escalada(tx, id, acao=, desde=)` e
+  `descartar_escalada(tx, id, acao=, desde=)`: o que uma pessoa faz com a operação escalada; quem
+  chama confere antes se ela pode (ADR-131).
 - `travar_efeitos(tx, motivo)`, `liberar_efeitos(tx)`, `efeitos_travados(tx)`. O motivo
   `restauracao` é reservado: a trava dele só nasce em `iniciar_restauracao` e só sai em
-  `concluir_restauracao` (`liberar_efeitos` levanta `RestauracaoEmCurso`).
+  `concluir_restauracao` (`liberar_efeitos` levanta `RestauracaoEmCurso`, e `travar_efeitos` com
+  outro motivo também, enquanto a restauração está em curso).
 
 Despacho, pelo worker do `bootstrap/`: `Despachante(...)` com `admitir(tx)`, `executar(tentativa)`
 sem transação e `concluir(tx, tentativa, desfecho)`. Portas: `ProvedorDeEfeito`,
@@ -45,10 +51,13 @@ item da outbox ainda não terminado em resultado desconhecido (nunca reenviado s
 `NAO_EFETIVADO` escala para uma pessoa; conta com trava de outro motivo levanta
 `TravaDeOutroMotivo` e uma pessoa a solta antes); `situacao_da_restauracao(tx)`; e
 `concluir_restauracao(tx, recibo)`, que só solta a trava com nada a reconciliar e com o recibo de
-`reaplicar_exclusoes(diario, chave, aplicar)` (fora de transação). O diário de exclusões fica fora
-do banco restaurável (porta `DiarioDeExclusoes`, só de acréscimo): `registrar_exclusao`,
-`pseudonimizar`, `EntradaDeExclusao`. `AplicadorDeExclusoes` é a porta que cada módulo dono do
-dado implementa para reaplicar a exclusão.
+`reaplicar_exclusoes(diario, chave, aplicar, restauracao=)` (fora de transação) para esta
+restauração; `restauracao` é a função que lê `restauracao_em_curso(tx)` do banco. O diário de
+exclusões fica fora do banco restaurável (porta `DiarioDeExclusoes`, só de acréscimo):
+`registrar_exclusao`, `pseudonimizar`, `EntradaDeExclusao`.
+Quem publica apresenta `geracao_do_diario(tx)`; o banco que ficou para trás recebe
+`GeracaoEncerrada`. `AplicadorDeExclusoes` é a porta que cada módulo dono do dado implementa para
+reaplicar a exclusão.
 
 Alertas duráveis para qualquer módulo de camada acima (issue #63), no mesmo padrão:
 
@@ -63,6 +72,12 @@ Alertas duráveis para qualquer módulo de camada acima (issue #63), no mesmo pa
 
 from __future__ import annotations
 
+from core.efeitos.dominio.escaladas import (
+    MOTIVO_DESCARTADA,
+    EfeitosTravados,
+    EscaladaMudou,
+    OperacaoEscalada,
+)
 from core.efeitos.dominio.modelos import (
     MOTIVO_CONVERSA_MUDOU,
     REGISTRO_DA_MARCA_ILEGIVEL,
@@ -105,6 +120,7 @@ from core.efeitos.dominio.restauracao import (
     ExclusaoDeContaInteiraRecusada,
     ExclusoesNaoReaplicadas,
     ExclusoesReaplicadas,
+    GeracaoEncerrada,
     ReconciliacaoPendente,
     RestauracaoConcluida,
     RestauracaoEmCurso,
@@ -133,6 +149,11 @@ from core.efeitos.infra.diario import (
     reaplicar_exclusoes,
     registrar_exclusao,
 )
+from core.efeitos.infra.escaladas import (
+    descartar_escalada,
+    listar_escaladas,
+    reenviar_escalada,
+)
 from core.efeitos.infra.repositorio import (
     agregados_em_aberto,
     alinhar_marca,
@@ -149,9 +170,12 @@ from core.efeitos.infra.repositorio import (
 from core.efeitos.infra.restauracao import (
     AplicadorDeExclusoes,
     concluir_restauracao,
+    geracao_do_diario,
     iniciar_restauracao,
+    restauracao_em_curso,
     situacao_da_restauracao,
 )
+from core.efeitos.infra.retencao import apagar_cargas_vencidas, ha_carga_vencida
 
 __all__ = [
     "Alerta",
@@ -169,24 +193,29 @@ __all__ = [
     "Efeito",
     "EfeitoDesconhecido",
     "EfeitoRecusado",
+    "EfeitosTravados",
     "EntradaDeExclusao",
     "EntradaSelada",
     "EntregaDeAlertas",
     "ExclusaoDeContaInteiraRecusada",
+    "EscaladaMudou",
     "EstadoDaOperacao",
     "LeitorDeStatusDoEfeito",
     "LeituraDeStatus",
     "LimitesDoAcompanhamento",
     "ExclusoesNaoReaplicadas",
     "ExclusoesReaplicadas",
+    "GeracaoEncerrada",
     "LimitesDoDespacho",
     "MOTIVO_CONVERSA_MUDOU",
     "MOTIVO_DA_RESTAURACAO",
+    "MOTIVO_DESCARTADA",
     "MOTIVO_NAO_EFETIVADO_NA_RESTAURACAO",
     "REGISTRO_DA_MARCA_ILEGIVEL",
     "SEM_REGISTRO_DA_MARCA",
     "ModoDaTentativa",
     "MotivoDoAlerta",
+    "OperacaoEscalada",
     "OperacaoRegistrada",
     "PedidoDeOperacao",
     "PedidoInvalido",
@@ -208,15 +237,20 @@ __all__ = [
     "TravaDeOutroMotivo",
     "Uso",
     "agregados_em_aberto",
+    "apagar_cargas_vencidas",
     "concluir_restauracao",
     "confirmar_alertas",
     "alinhar_marca",
+    "descartar_escalada",
     "efeitos_travados",
     "marca_do_banco",
     "entregar_alertas",
+    "geracao_do_diario",
+    "ha_carga_vencida",
     "iniciar_restauracao",
     "liberar_efeitos",
     "listar_alertas_pendentes",
+    "listar_escaladas",
     "listar_falhas",
     "listar_pendencias",
     "pseudonimizar",
@@ -224,7 +258,9 @@ __all__ = [
     "registrar_alerta",
     "registrar_exclusao",
     "registrar_operacao",
+    "reenviar_escalada",
     "reservar_alertas",
+    "restauracao_em_curso",
     "situacao",
     "situacao_da_restauracao",
     "total_de_uso",

@@ -11,6 +11,9 @@ recebem a transação aberta pelo ponto de entrada e nunca confirmam, desfazem n
 
 A transação precisa ser da conta do escopo: outra conta levanta `ContaDivergente`. Autorizar quem
 publica é de quem chama, antes.
+
+A sincronia de uma origem (planilha) usa `publicar_se_mudou`, que não está nas portas do contrato.
+Só as `VERSOES_COM_ITENS` últimas versões guardam os itens; a trilha guarda todas (ADR-132).
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import Connection
@@ -45,7 +49,28 @@ from core.catalogo.infra.repositorio import Escopo
 from core.observabilidade.api import SpanSeguro, iniciar_span
 from core.organizacao.api import marcas_da_loja
 
-__all__ = ["buscar", "obter", "publicar", "voltar"]
+__all__ = [
+    "VERSOES_COM_ITENS",
+    "SemMudanca",
+    "buscar",
+    "obter",
+    "publicar",
+    "publicar_se_mudou",
+    "versao_vigente",
+    "voltar",
+]
+
+VERSOES_COM_ITENS = 30
+"""Quantas versões, contando a vigente, ainda podem ser consultadas ou voltar a valer."""
+
+
+@dataclass(frozen=True)
+class SemMudanca:
+    """A origem continua igual à última que publicou. `versao` é a vigente, que pode ser outra
+    (volta ou publicação avulsa depois da sincronia)."""
+
+    versao: int | None
+
 
 _IDS: TypeAdapter[tuple[str, ...]] = TypeAdapter(tuple[IdOpaco, ...])
 
@@ -65,13 +90,39 @@ def publicar(
         atual = repositorio.ler_vigente(tx, escopo, travar=True)
         if atual != esperada:
             return VersaoObsoleta(escopo=carga.escopo, atual=atual)
-        versao = repositorio.avancar(tx, escopo, atual)
-        if versao is None:
-            return VersaoObsoleta(escopo=carga.escopo, atual=repositorio.ler_vigente(tx, escopo))
-        recibo = _registrar(tx, escopo, carga.escopo, versao, len(carga.itens), autor, None)
-        repositorio.inserir_itens(tx, escopo, versao, carga.itens)
-        _marcar(span, recibo)
-        return recibo
+        return _gravar_carga(tx, span, escopo, carga, atual, autor, None)
+
+
+def versao_vigente(tx: Connection, escopo: EscopoDoCatalogo) -> int | None:
+    """Versão que está valendo, ou `None` se o escopo não tem catálogo."""
+    interno = _escopo(tx, escopo)
+    return None if interno is None else repositorio.ler_vigente(tx, interno)
+
+
+def publicar_se_mudou(
+    tx: Connection,
+    carga: CargaDeCatalogo,
+    *,
+    esperada: int | None,
+    autor: AutorDaPublicacao,
+    forcar: bool = False,
+) -> CatalogoPublicado | SemMudanca | VersaoObsoleta:
+    """Publica a carga da origem só se ela mudou desde a última que esta função publicou.
+
+    A comparação é com essa última, e não com a vigente: a volta feita por uma pessoa continua
+    valendo enquanto a origem não muda. `forcar` publica mesmo sem mudança. `esperada` é a
+    vigente de antes de ler a origem: se outra publicação ou volta aconteceu no meio, o que se leu
+    pode ser velho e a resposta é `VersaoObsoleta`. Levanta `EscopoDesconhecido`.
+    """
+    with _span("catalogo.publicar", carga.escopo) as span:
+        escopo = _escopo_ligado(tx, carga.escopo)
+        atual = repositorio.ler_vigente(tx, escopo, travar=True)
+        if atual != esperada:
+            return VersaoObsoleta(escopo=carga.escopo, atual=atual)
+        resumo = listagem.resumo_da_carga(carga)
+        if not forcar and repositorio.ultimo_resumo(tx, escopo) == resumo:
+            return SemMudanca(versao=atual)
+        return _gravar_carga(tx, span, escopo, carga, atual, autor, resumo)
 
 
 def voltar(
@@ -100,8 +151,9 @@ def voltar(
         versao = repositorio.avancar(tx, interno, atual)
         if versao is None:
             return VersaoObsoleta(escopo=escopo, atual=repositorio.ler_vigente(tx, interno))
-        recibo = _registrar(tx, interno, escopo, versao, itens, autor, para)
+        recibo = _registrar(tx, interno, escopo, versao, itens, autor, para, None)
         repositorio.copiar_itens(tx, interno, de=para, para=versao)
+        repositorio.apagar_itens_ate(tx, interno, versao - VERSOES_COM_ITENS)
         _marcar(span, recibo)
         return recibo
 
@@ -210,13 +262,33 @@ def _registrar(
     itens: int,
     autor: AutorDaPublicacao,
     restaura: int | None,
+    resumo: bytes | None,
 ) -> CatalogoPublicado:
     em = repositorio.inserir_publicacao(
-        tx, interno, versao, itens=itens, autor=autor, restaura=restaura
+        tx, interno, versao, itens=itens, autor=autor, restaura=restaura, resumo=resumo
     )
     return CatalogoPublicado(
         escopo=escopo, versao=versao, itens=itens, autor=autor, publicado_em=em, restaura=restaura
     )
+
+
+def _gravar_carga(
+    tx: Connection,
+    span: SpanSeguro,
+    interno: Escopo,
+    carga: CargaDeCatalogo,
+    atual: int | None,
+    autor: AutorDaPublicacao,
+    resumo: bytes | None,
+) -> CatalogoPublicado | VersaoObsoleta:
+    versao = repositorio.avancar(tx, interno, atual)
+    if versao is None:
+        return VersaoObsoleta(escopo=carga.escopo, atual=repositorio.ler_vigente(tx, interno))
+    recibo = _registrar(tx, interno, carga.escopo, versao, len(carga.itens), autor, None, resumo)
+    repositorio.inserir_itens(tx, interno, versao, carga.itens)
+    repositorio.apagar_itens_ate(tx, interno, versao - VERSOES_COM_ITENS)
+    _marcar(span, recibo)
+    return recibo
 
 
 def _span(nome: str, escopo: EscopoDoCatalogo) -> AbstractContextManager[SpanSeguro]:

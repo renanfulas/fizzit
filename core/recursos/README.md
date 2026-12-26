@@ -55,7 +55,7 @@ quem conduz a cobrança registra aqui a abertura e o desfecho dela.
   menor que o reservado é aceita, para não seguir vendendo o que não existe, e aparece em `falta`:
   quem chama avisa a equipe.
 
-## Tabelas (`migrations/core/202612241800_claude_recursos.sql`)
+## Tabelas (`migrations/core/202612260100_claude_recursos.sql`)
 
 | Tabela | Uma linha por |
 | --- | --- |

@@ -7,13 +7,17 @@ Cada método alterna transação curta e rede, nunca as duas juntas:
     responder_turnos(conta)  um turno por conversa, com a resposta fixa registrada na outbox
     despachar(conta)         envia o que está na outbox e relê as conversas que mudaram
     acompanhar(conta)        relê o status dos envios aceitos; recusa depois do aceite vira alerta
-    vigiar(conta)            varredura parada, mensagem sem turno e releitura sem fim viram
-                             alerta
+    vigiar(conta)            varredura parada, mensagem sem turno, releitura sem fim e limpeza
+                             atrasada viram alerta
+    reter(conta)             apaga o que passou do prazo de retenção
     entregar_alertas(conta)  leva os alertas duráveis ao coletor
 
-Não há modelo aqui: o texto é fixo, montado pelo servidor (ADR-24, ADR-69), e vira o aviso de cartão
-quando o cliente mandou um (ADR-103). Os métodos não guardam
-conexão entre chamadas; contas diferentes podem rodar em threads diferentes.
+Canal sem copiloto recebe a resposta fixa, montada pelo servidor (ADR-24, ADR-69), que vira o aviso
+de cartão quando o cliente mandou um (ADR-103). Canal com copiloto (C1.9) não recebe resposta
+automática: o turno vira nota privada para o atendente (ADR-125), e só o aviso de cartão sai ao
+cliente. Os métodos não guardam
+conexão entre chamadas; contas diferentes podem rodar em threads diferentes, e
+`responder_turnos` da mesma conta também: a reivindicação no banco dá cada conversa a uma só.
 """
 
 from __future__ import annotations
@@ -25,21 +29,28 @@ import threading
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 from sqlalchemy import Connection, Engine
 
+from bootstrap.atendimento import chamado, saida
 from bootstrap.atendimento.alertas import MODULO, AlertaExterno, Coletor, MotivoDoAtendimento
 from bootstrap.atendimento.canais import CanalLigado
+from bootstrap.atendimento.copiloto import LigacaoDoCopiloto, TurnosDoCopiloto
 from bootstrap.atendimento.marcas import RegistroDaMarca
+from bootstrap.atendimento.medicao import Medidor, Momento
+from bootstrap.atendimento.notas import NotasParadas
 from bootstrap.atendimento.provedor import ProvedorDosCanais
 from contracts.canal import CanalRef, ConversaNoCanal, IdentidadeNoCanal, Texto
-from core.base.api import ChaveDaConta, chave_do_indice, transacao
+from contracts.medicao import RegistroDeFatos
+from contracts.pack import PedidoDeEscolha, Sugestao
+from core.base.api import ChaveDaConta, chave_do_indice, ponto_de_salvamento, transacao
 from core.conversas import api as conversas
 from core.efeitos import api as efeitos
 from core.entrada import api as entrada
 from core.envio import api as envio
+from core.kernel import api as kernel
 from core.observabilidade.api import retomar_contexto
 
 RESPOSTA_FIXA = "Recebemos a sua mensagem. Esta é uma resposta automática."
@@ -62,10 +73,20 @@ def _turno_padrao() -> conversas.LimitesDoTurno:
 
 
 @dataclass(frozen=True)
+class Limpeza:
+    """Uma volta da retenção. `cheia`: algum lote veio cheio, e há mais a apagar. `falhas`: etapa e
+    tipo do erro das que não concluíram, sem a mensagem, que pode trazer dado do cliente."""
+
+    cheia: bool
+    falhas: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
 class LimitesDoAtendimento:
     turno: conversas.LimitesDoTurno = field(default_factory=_turno_padrao)
     leitura: entrada.LimitesDaLeitura = field(default_factory=entrada.LimitesDaLeitura)
     despacho: efeitos.LimitesDoDespacho = field(default_factory=_despacho_padrao)
+    retencao: entrada.LimitesDaRetencao = field(default_factory=entrada.LimitesDaRetencao)
     atraso_do_conector: timedelta = timedelta(seconds=10)
     margem_de_relogio: timedelta = timedelta(seconds=10)
     repetir_alerta: timedelta = timedelta(hours=1)
@@ -94,6 +115,9 @@ class Atendimento:
         coletor: Coletor,
         relogio: Callable[[], datetime],
         marcas: RegistroDaMarca,
+        copiloto: Mapping[CanalRef, LigacaoDoCopiloto] | None = None,
+        notas_paradas: NotasParadas | None = None,
+        medicao: RegistroDeFatos | None = None,
         limites: LimitesDoAtendimento | None = None,
     ) -> None:
         self._engine = engine
@@ -114,16 +138,26 @@ class Atendimento:
             relogio=relogio,
             limites=self._limites.leitura,
         )
+        self._retencao = entrada.RetencaoDaEntrada(
+            chaves=self._chave, relogio=relogio, limites=lambda conta: self._limites.retencao
+        )
         self._turnos = conversas.Turnos(
             chaves=self._chave,
             relogio=relogio,
             limites=self._limites.turno,
             alertar=self._guardar_alerta_do_turno,
         )
+        self._medidor = Medidor(medicao, relogio)
+        self._notas_paradas = notas_paradas
+        self._copiloto = self._ligar_copiloto(dict(copiloto or {}))
         # Um só por processo: as vagas e as chamadas abandonadas vivem na instância.
         provedor = ProvedorDosCanais(
             {ref: canal.chatwoot.transporte for ref, canal in self._canais.items()},
             relogio=relogio,
+            notas={ref: canal.chatwoot.notas for ref, canal in self._canais.items()},
+            ao_publicar=lambda efeito: self._medidor.nota_publicada(efeito.operacao_id),
+            ao_expor=self._parar_notas,
+            parada=self._notas_do_canal_paradas,
         )
         self._despachante = efeitos.Despachante(
             provedor=provedor,
@@ -138,6 +172,54 @@ class Atendimento:
 
     def __repr__(self) -> str:
         return "Atendimento()"
+
+    def _ligar_copiloto(
+        self, ligacoes: dict[CanalRef, LigacaoDoCopiloto]
+    ) -> TurnosDoCopiloto | None:
+        if not ligacoes:
+            return None
+        paradas = self._notas_paradas
+        if paradas is None:
+            raise ValueError("copiloto exige o registro de notas paradas")
+        if not ligacoes.keys() <= self._canais.keys():
+            raise ValueError("copiloto de canal que o processo não atende")
+
+        def com_notas(canal: CanalRef, ligacao: LigacaoDoCopiloto) -> LigacaoDoCopiloto:
+            """Canal com notas paradas não gasta modelo: o turno vai a uma pessoa."""
+            ligado = ligacao.modelo_ligado
+            return replace(ligacao, modelo_ligado=lambda: not paradas.parada(canal) and ligado())
+
+        return TurnosDoCopiloto(
+            self._engine,
+            turnos=self._turnos,
+            chaves=self._chaves,
+            relogio=self._relogio,
+            ligacoes={ref: com_notas(ref, ligacao) for ref, ligacao in ligacoes.items()},
+            # O modelo precisa responder antes de a reivindicação vencer.
+            espera_maxima=self._limites.turno.reivindicacao * 2 / 3,
+            abrir=self._com_alertas,
+        )
+
+    def _notas_do_canal_paradas(self, canal: CanalRef) -> bool:
+        """Sem o registro não há como saber: nenhuma nota sai."""
+        return self._notas_paradas is None or self._notas_paradas.parada(canal)
+
+    def _parar_notas(self, canal: CanalRef, efeito: efeitos.Efeito) -> bool:
+        """Uma nota saiu pública (ADR-125): o canal para e alguém é avisado. `False` se o alerta
+        não gravou."""
+        motivos = [MotivoDoAtendimento.NOTA_EXPOSTA]
+        if self._notas_paradas is not None and not self._notas_paradas.parar(canal):
+            motivos.append(MotivoDoAtendimento.PARADA_NAO_GRAVADA)
+        try:
+            with transacao(self._engine, canal.tenant_id) as tx:
+                for motivo in motivos:
+                    efeitos.registrar_alerta(
+                        tx, modulo=MODULO, motivo=motivo.value, referencia=efeito.operacao_id
+                    )
+        except Exception as erro:  # noqa: BLE001 - o envio precisa terminar de ser anotado
+            saida.falha("nota_exposta", canal.tenant_id, type(erro).__name__)
+            return False
+        return True
 
     def _chave(self, conta: str) -> ChaveDaConta:
         return self._chaves[conta]
@@ -254,13 +336,62 @@ class Atendimento:
             self._turnos.vigiar(tx)
         with transacao(self._engine, conta) as tx:
             self._despachante.vigiar_leituras_de_status(tx)
+        with transacao(self._engine, conta) as tx:
+            self._vigiar_retencao(tx)
+
+    # -- retenção -----------------------------------------------------------------------------
+
+    def reter(self, conta: str) -> Limpeza:
+        """Apaga um lote de cada tabela com prazo (ADR-129, ADR-130). Uma que falha não para nem
+        atrasa as outras; o atraso dela vira alerta em `vigiar`."""
+        cheia = False
+        falhas = []
+        for etapa in (*self._retencao.etapas, self._apagar_decisoes, self._apagar_respostas):
+            try:
+                with transacao(self._engine, conta) as tx:
+                    encheu = etapa(tx)
+            except Exception as erro:  # noqa: BLE001 - quem chama registra
+                falhas.append((etapa.__name__.strip("_"), type(erro).__name__))
+            else:
+                cheia = encheu or cheia
+        return Limpeza(cheia, tuple(falhas))
+
+    def _apagar_decisoes(self, tx: Connection) -> bool:
+        lote = self._limites.retencao.lote
+        return kernel.apagar_decisoes_vencidas(tx, agora=self._relogio(), lote=lote) >= lote
+
+    def _apagar_respostas(self, tx: Connection) -> bool:
+        # A resposta fica o mesmo tempo que a mensagem do cliente (ADR-130).
+        prazo, lote = self._limites.retencao.envelope, self._limites.retencao.lote
+        agora = self._relogio()
+        return efeitos.apagar_cargas_vencidas(tx, agora=agora, prazo=prazo, lote=lote) >= lote
+
+    def _vigiar_retencao(self, tx: Connection) -> None:
+        agora = self._relogio()
+        antes = agora - self._limites.retencao.tolerancia
+        if (
+            self._retencao.atrasada(tx)
+            or kernel.ha_decisao_vencida(tx, antes=antes)
+            or efeitos.ha_carga_vencida(tx, antes=antes - self._limites.retencao.envelope)
+        ):
+            efeitos.registrar_alerta(
+                tx,
+                modulo=MODULO,
+                motivo=MotivoDoAtendimento.RETENCAO_ATRASADA.value,
+                agora=agora,
+                silencio=self._limites.retencao.tolerancia,
+            )
 
     # -- turno --------------------------------------------------------------------------------
 
     def responder_turnos(self, conta: str) -> int:
-        """Registra o turno de cada conversa livre e a resposta fixa dela; devolve quantos."""
+        """Um turno por conversa livre; devolve quantos.
+
+        Sem copiloto, o turno registra a resposta fixa. Com copiloto, volta depois de um turno com
+        modelo, que demora: o envio não pode esperar por ele, e quem chama o faz de outra thread."""
         feitos = 0
         for _ in range(self._limites.turnos_por_volta):
+            copiloto, preparo = None, None
             with self._com_alertas(conta) as tx:
                 reivindicacao = self._turnos.reivindicar(tx)
                 if reivindicacao is None:
@@ -268,14 +399,152 @@ class Atendimento:
                 else:
                     # A versão da etapa 1: quem assumir daqui em diante derruba a resposta.
                     versao = envio.estado_do_controle(tx, reivindicacao.conversa_id).versao
+                    if self._copiloto and self._copiloto.atende(reivindicacao.conversa.canal):
+                        copiloto = self._copiloto
+                        preparo = copiloto.preparar(tx, reivindicacao)
+                        if isinstance(preparo, conversas.Parada):
+                            self._avisar_do_cartao(tx, reivindicacao, preparo, versao)
+                            self._chamar_pela_midia(tx, reivindicacao, preparo, versao)
             if reivindicacao is None:
                 break
+            if copiloto is not None and preparo is not None:
+                observacao = preparo.observacao
+                if observacao is not None and observacao.atribuida_agora:
+                    conversa_id = reivindicacao.conversa_id
+                    self._medidor.atribuida(reivindicacao.conta, conversa_id, observacao)
+                self._turno_do_copiloto(copiloto, reivindicacao, preparo)
+                feitos += 1
+                if isinstance(preparo, conversas.Preparo):  # houve modelo
+                    break
+                continue
             with self._com_alertas(conta) as tx, retomar_contexto(reivindicacao.traceparent):
                 registrado = self._turnos.concluir(tx, reivindicacao)
                 if registrado is not None:
                     self._responder(tx, reivindicacao, registrado.turno_id, versao)
             feitos += 1
         return feitos
+
+    def _avisar_do_cartao(
+        self,
+        tx: Connection,
+        reivindicacao: conversas.Reivindicacao,
+        parada: conversas.Parada,
+        versao: int,
+    ) -> None:
+        """A única mensagem que um canal com copiloto manda ao cliente (ADR-103).
+
+        Num ponto de salvamento: defeito aqui não desfaz a reivindicação nem a conclusão do turno.
+        """
+        if parada.turno_id is None or not conversas.aviso_de_cartao(reivindicacao.envelopes):
+            return
+        try:
+            with ponto_de_salvamento(tx):
+                self._responder(tx, reivindicacao, parada.turno_id, versao)
+        except Exception as erro:  # noqa: BLE001 - o turno fica concluído e alguém é avisado
+            saida.falha("aviso_de_cartao", reivindicacao.conta, type(erro).__name__)
+            self._alertar_conversa(
+                tx, MotivoDoAtendimento.RESPOSTA_NAO_MONTADA, reivindicacao.conversa_id
+            )
+
+    def _chamar_pela_midia(
+        self,
+        tx: Connection,
+        reivindicacao: conversas.Reivindicacao,
+        parada: conversas.Parada,
+        versao: int,
+    ) -> None:
+        """Áudio, imagem ou texto que não vai ao modelo: o atendente é chamado na conversa.
+
+        Num ponto de salvamento, como o aviso de cartão. O alerta do turno sai de todo jeito."""
+        if parada.turno_id is None or parada.motivo is not conversas.MotivoDaParada.SEM_TEXTO:
+            return
+        try:
+            with ponto_de_salvamento(tx):
+                self._chamar(tx, reivindicacao, parada.turno_id, versao, chamado.SEM_TEXTO)
+        except Exception as erro:  # noqa: BLE001 - o turno fica concluído, com o alerta dele
+            saida.falha("chamado_do_atendente", reivindicacao.conta, type(erro).__name__)
+
+    def _turno_do_copiloto(
+        self,
+        copiloto: TurnosDoCopiloto,
+        reivindicacao: conversas.Reivindicacao,
+        preparo: conversas.Preparo | conversas.Parada,
+    ) -> None:
+        conta, conversa = reivindicacao.conta, reivindicacao.conversa_id
+        if isinstance(preparo, conversas.Parada):
+            if preparo.observacao is not None and preparo.turno_id is not None:
+                self._medidor.turno(Momento(conta, conversa, preparo.turno_id, preparo.observacao))
+            return
+        with retomar_contexto(reivindicacao.traceparent):
+            resultado = copiloto.propor(preparo)
+            momento: Momento | None = None
+            with self._com_alertas(conta) as tx:
+                aplicada = copiloto.aplicar(tx, preparo, resultado)
+                if isinstance(aplicada, conversas.Aplicada):
+                    momento = Momento(conta, conversa, aplicada.turno_id, preparo.observacao)
+                    operacao = self._anotar(tx, preparo, aplicada)
+                    if operacao is not None:
+                        # Antes do commit: depois dele, o envio já pode publicar a nota.
+                        self._medidor.nota_na_fila(operacao, momento)
+        if momento is not None:
+            self._medidor.turno(momento)
+
+    def _anotar(
+        self, tx: Connection, preparo: conversas.Preparo, aplicada: conversas.Aplicada
+    ) -> uuid.UUID | None:
+        """O turno vira nota privada na transação que o gravou (ADR-125): a sugestão ou, sem ela, o
+        chamado ao atendente (ADR-133). Só devolve a operação da sugestão: chamado não é medido."""
+        resposta = aplicada.resposta
+        reivindicacao, versao = preparo.reivindicacao, preparo.versao_do_controle
+        if isinstance(resposta, Sugestao | PedidoDeEscolha):
+            return self._por_nota(tx, reivindicacao, aplicada.turno_id, versao, resposta.texto)
+        try:
+            with ponto_de_salvamento(tx):  # defeito no chamado não desfaz o turno nem o alerta
+                texto = chamado.texto_do_chamado(resposta)
+                self._chamar(tx, reivindicacao, aplicada.turno_id, versao, texto)
+        except Exception as erro:  # noqa: BLE001 - o turno fica concluído, com o alerta dele
+            saida.falha("chamado_do_atendente", reivindicacao.conta, type(erro).__name__)
+        return None
+
+    def _chamar(
+        self,
+        tx: Connection,
+        reivindicacao: conversas.Reivindicacao,
+        turno_id: uuid.UUID,
+        versao: int,
+        texto: str,
+    ) -> None:
+        """Chamado não entra na fila de canal parado: a outbox o recusaria, com um alerta além do
+        que o turno já tem. A sugestão entra, porque a recusa dela é o único alerta imediato."""
+        if not self._notas_do_canal_paradas(reivindicacao.conversa.canal):
+            self._por_nota(tx, reivindicacao, turno_id, versao, texto)
+
+    def _por_nota(
+        self,
+        tx: Connection,
+        reivindicacao: conversas.Reivindicacao,
+        turno_id: uuid.UUID,
+        versao: int,
+        texto: str,
+    ) -> uuid.UUID | None:
+        conversa = ConversaNoCanal(
+            canal=reivindicacao.conversa.canal,
+            id=reivindicacao.envelopes[-1].conversa.conversa,
+        )
+        registrada = envio.registrar_nota(
+            tx,
+            self._chaves[reivindicacao.conta],
+            envio.NotaARegistrar(
+                conversa_id=reivindicacao.conversa_id,
+                origem=conversas.origem_da_nota(turno_id),
+                versao_controle=versao,
+                conversa=conversa,
+                texto=texto,
+            ),
+        )
+        if isinstance(registrada, envio.RespostaRegistrada):
+            return registrada.operacao_id
+        return None
 
     def _responder(
         self,

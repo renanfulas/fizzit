@@ -28,6 +28,7 @@ uso. Se quem chama desfaz a transação, tudo some junto, inclusive o número de
   com o mesmo pedido devolve a operação existente (`nova=False`, estado atual), sem gravar outra
   operação nem outro uso, inclusive em transações concorrentes. Pedido diferente (a carga é
   comparada decifrada; `True` e `1` são precondições diferentes) levanta `ConflitoDeOrigem`.
+  Depois que a carga saiu pelo prazo (ver "Retenção da carga"), comparam-se os outros campos.
 - Sequência por `(conta, destinatario)`: a linha de `core.efeitos_sequencia` fica travada até o fim
   da transação do registro, então números do mesmo destinatário saem em ordem de confirmação, sem
   buraco nem repetição.
@@ -115,6 +116,28 @@ aviso transacional, nunca. A resposta nova é outra operação, com origem e cha
 `alertas_pendentes`, o número de alertas dela gravados e ainda não entregues. A sequência ordena
 admissão e envio, não a exibição ao cliente (ADR-79).
 
+## Decisão sobre a operação escalada (ADR-131, #137)
+
+Escalada, a operação não anda sozinha. `listar_escaladas(tx, acao=)` mostra o que espera, e uma pessoa
+decide. Quem pode decidir é conferido e registrado pelo módulo dono da ação, na mesma transação; para
+mensagem, é `core/envio`.
+
+- `reenviar_escalada(tx, id, acao=, desde=)` devolve a operação a `pendente`, com a mesma chave, as
+  contagens de recusa zeradas e `da_restauracao` desligado. A admissão confere tudo de novo. Se falhar
+  outra vez, escala e alerta outra vez. Com a conta travada, levanta `EfeitosTravados`.
+- `descartar_escalada(tx, id, acao=, desde=)` a encerra como `bloqueada`, com motivo `descartada`.
+- `desde` é a data que a lista trouxe. Se a operação mudou depois, as duas levantam `EscaladaMudou` e
+  nada muda: decisão repetida ou atrasada não vale para uma escalada nova.
+- `OperacaoEscalada.pode_ter_saido` é falso só quando se sabe que nada saiu (`recusas_esgotadas`,
+  `sem_vaga_esgotada`, `restauracao_nao_efetivada`). Nos outros casos, reenviar pode repetir o efeito.
+  A coluna `saida_incerta` guarda essa dúvida no reenvio e nunca é desligada: uma recusa posterior não
+  diz nada sobre a tentativa que pode ter saído.
+- O reenvio e o início da restauração se serializam pela mesma trava, para a operação não voltar à
+  fila sem a restauração a ver. O reenvio confirmado antes de uma trava por incidente espera a
+  liberação, como qualquer operação pendente.
+- A reenviada volta com a sequência antiga, à frente das outras do destinatário. Se já há uma tentativa
+  em aberto para ele, ela espera (ADR-79).
+
 ## Status de entrega depois do aceite (ADR-116, #204)
 
 O provedor pode aceitar a mensagem e recusá-la depois. Com `LimitesDoDespacho.acompanhamento`
@@ -189,7 +212,8 @@ operação, ação e classe; nunca carga, `id_externo`, telefone nem mensagem de
 **Para outros módulos (reuso pelo `bootstrap/`):** a `api` expõe o mesmo padrão sem o despachante:
 `registrar_alerta(tx, modulo=, motivo=, referencia=, acao=, classe=, agora=, silencio=)` na
 transação da transição (códigos `[a-z_]` e referência UUID; qualquer outra coisa levanta
-`ValueError`). `motivo` é um código do catálogo do módulo (um `StrEnum` como `MotivoDoAlerta`),
+`ValueError`). Com referência, cada chamada grava um alerta; `enquanto_pendente=True` devolve o que ainda
+espera entrega para o mesmo módulo, motivo e referência (quem chama serializa). `motivo` é um código do catálogo do módulo (um `StrEnum` como `MotivoDoAlerta`),
 nunca texto livre, nome, telefone ou mensagem de erro; no módulo `efeitos` só valem os valores de
 `MotivoDoAlerta`, e linha antiga fora dele é entregue como `motivo_desconhecido`. Depois vêm
 `reservar_alertas(tx, modulo=, agora=, reserva=, limite=)`, `entregar_alertas(alertas, coletor,
@@ -197,6 +221,22 @@ id_de=)` sem transação, `confirmar_alertas(tx, entrega, modulo=, agora=, esper
 alertas do `modulo`; ids que não são `UUID` levantam `ValueError`) e
 `listar_alertas_pendentes(tx, modulo=None)`. O `Turnos` de `core/conversas` (camada 1) e a entrada
 (camada 5) podem importá-la; cada um filtra pelo seu `modulo`.
+
+## Retenção da carga (ADR-130, issue #230)
+
+A carga é o texto que foi ao cliente. `apagar_cargas_vencidas(tx, agora=, prazo=, lote=)` apaga a das
+operações da conta terminadas há mais de `prazo`, contado de `atualizada_em` e conferido também no
+relógio do banco; `ha_carga_vencida(tx, antes=)` mostra o atraso. O `bootstrap/` roda as duas com o
+prazo da mensagem do cliente (90 dias por padrão), de hora em hora.
+
+- **A linha fica**, com origem, chave, estado, uso e `id_externo`: sem ela, o mesmo pedido viraria
+  outro envio (critério 4). Ficam também a conversa (`agregado_id`) e o `destinatario`, pseudônimo que
+  a chave da conta religa à pessoa; os dois saem com a exclusão de conta (#134).
+- **Só perde a carga** a operação `aceita`, `falhou` ou `bloqueada` sem entrega acompanhada. O
+  `CHECK` `efeitos_operacao_sem_carga_ck` recusa o resto, então operação sem carga nunca volta à fila.
+- **A `escalada` conserva a carga** até alguém decidir sobre ela (ADR-131); descartada, o prazo começa
+  a contar. Sem decisão, não tem prazo nem conta como atraso; resolver antes do primeiro cliente real
+  (#230).
 
 ## Trava da conta (ADR-53)
 
@@ -208,6 +248,10 @@ nenhum envio dela é admitido. Outras contas não são afetadas. O motivo `resta
 (`motivo <> 'restauracao'`), nunca ler e depois apagar: em `READ COMMITTED`, uma restauração
 iniciada por outra conexão entre as duas instruções teria a trava dela apagada (teste com duas
 conexões em `test_restauracao.py`).
+
+Com a restauração em curso, `travar_efeitos` com outro motivo levanta `RestauracaoEmCurso` (#137,
+M3). A conta tem uma trava só; engolir o incidente faria `concluir_restauracao` soltar os efeitos
+com ele aberto. Quem trava por incidente repete depois que a restauração for concluída.
 
 ## Marca do banco (ADR-118)
 
@@ -226,63 +270,71 @@ antes de qualquer worker, o `bootstrap/` (`bootstrap/restauracao.py`) chama, por
 
 1. `iniciar_restauracao(tx, agora=, limites=)`: **na mesma transação**, trava os efeitos com o
    motivo reservado `restauracao` e põe todo item `pendente`, `em_voo` ou `desconhecida` em
-   `desconhecida` com `motivo = 'restauracao'`, sem tentativa em voo, prazo de reconciliação
-   recomeçado em `agora` (o do banco restaurado é do passado) e carência de `max(carencia, em_voo)`
-   antes de a leitura `NAO_EFETIVADO` valer. `aceita`, `falhou`, `bloqueada` e `escalada` ficam como
-   estão. Idempotente: com a restauração já iniciada devolve 0 e não marca o que nasceu depois.
+   `desconhecida` com `motivo = 'restauracao'` e `da_restauracao` ligado, sem tentativa em voo,
+   prazo de reconciliação recomeçado em `agora` (o do banco restaurado é do passado) e carência de
+   `max(carencia, em_voo)` antes de a leitura `NAO_EFETIVADO` valer. `aceita`, `falhou` e `bloqueada` ficam como
+   estão. A `escalada` segue à espera de uma pessoa, mas perde a garantia de que nada saiu
+   (`saida_incerta`): ela pode ter sido reenviada depois do ponto (ADR-131). **Obrigatório depois de cada restore, mesmo com a trava já posta**: repetir marca de novo
+   tudo o que está em aberto, com prazos novos, e troca o id da restauração, o que invalida o recibo
+   já emitido. Num segundo restore, para um ponto em que a trava já existia, o item `pendente` pode
+   ter saído depois da liberação anterior. Repetir sem outro restore também é seguro; o preço é a
+   resposta registrada durante a trava escalar, se não saiu, em vez de sair sozinha.
    Conta que já tem trava de **outro** motivo (um incidente, por exemplo) levanta
    `TravaDeOutroMotivo`, sem mudar nada: a restauração não herda nem substitui essa trava, e uma
    pessoa a solta de forma explícita (`liberar_efeitos`) antes de repetir o início. A gravação da
-   trava é `INSERT ... ON CONFLICT DO NOTHING`, então uma trava posta por outra conexão no meio do
-   início também recusa.
+   trava só troca a da própria restauração, então uma posta por outra conexão no meio do início
+   também recusa.
 2. O despachante **só lê** enquanto a conta está travada. A conclusão tardia de uma tentativa do
    processo antigo é ignorada (o id de tentativa foi limpo). `EFETIVADO` fecha o item como `aceita`
    (o efeito não se repete); `NAO_EFETIVADO` depois da carência escala com `motivo =
    'restauracao_nao_efetivada'` e alerta `restauracao_nao_efetivada`; `INDETERMINADO` segue até o
-   prazo e escala com `prazo_de_reconciliacao`. **Nenhum caminho devolve um item da restauração a
-   `pendente`**: o despachante preserva o motivo enquanto o item segue desconhecido e a leitura
-   `NAO_EFETIVADO` pula `_tentar_de_novo`. Uma pessoa decide sobre o escalado.
+   prazo e escala com `prazo_de_reconciliacao`. **Nada devolve sozinho um item da restauração a
+   `pendente`**: a leitura `NAO_EFETIVADO` pula `_tentar_de_novo` e o `CHECK` da tabela recusa o item
+   em `pendente` ou `em_voo` enquanto `da_restauracao` está ligado. Só a decisão de uma pessoa sobre o
+   escalado o desliga (`reenviar_escalada`), e só depois de a conta ser liberada.
 3. `situacao_da_restauracao(tx)`: `em_curso`, `a_reconciliar` (itens ainda desconhecidos) e
    `escaladas`.
 4. `concluir_restauracao(tx, recibo)`: solta a trava se, e só se, a conta está em restauração
-   (`RestauracaoNaoIniciada`), há o recibo do diário **desta** conta (`ExclusoesNaoReaplicadas`) e
-   nada resta a reconciliar (`ReconciliacaoPendente`). Item `escalada` não bloqueia: não é elegível a
-   envio e já gerou alerta. O `DELETE` da trava é condicional (`motivo = 'restauracao'`): nunca solta
+   (`RestauracaoNaoIniciada`), há o recibo do diário **desta** conta e **desta** restauração
+   (`ExclusoesNaoReaplicadas`) e nada resta a reconciliar (`ReconciliacaoPendente`). Item `escalada`
+   não bloqueia: não é elegível a envio e já gerou alerta. O `DELETE` da trava é condicional (`motivo = 'restauracao'`): nunca solta
    uma trava de outro motivo, e depois de concluir não sobra trava nenhuma.
 
 **Diário de exclusões** (`infra/diario.py`, ADR-60): fora do banco restaurável, só de acréscimo,
 pseudonimizado e cifrado. A porta `DiarioDeExclusoes` tem só `acrescentar` (idempotente por id, nunca
-substitui), `ler` e `cabeca`; o adaptador real (objetos em outra conta, ADR-65) depende da instância
+substitui), `ler`, `geracao` e `fechar`; o adaptador real (objetos em outra conta, ADR-65) depende da instância
 da ADR-101. Cada entrada (`EntradaDeExclusao`: id, conta, tipo, referência, data) guarda um HMAC
 (`pseudonimizar`, com a chave de índice da conta) e nunca o dado apagado. Sai cifrada com a chave da
 conta, com conta e id no dado associado. **A exclusão da conta inteira (`tipo="conta"`) está
 recusada**: `registrar_exclusao` levanta `ExclusaoDeContaInteiraRecusada` até a issue #134, porque a
 entrada seria selada com a chave da própria conta, que a exclusão apaga (ADR-11), e não abriria mais.
-`reaplicar_exclusoes(diario, chave, aplicar)` lê do começo à cabeça **fora de transação**, abre cada
-entrada (`DiarioIlegivel` se não abre ou se falta uma posição; `DiarioIndisponivel` se o
-armazenamento falha ou é incoerente) e entrega a `aplicar`; só devolve o recibo
-(`ExclusoesReaplicadas`, que o construtor não monta à mão) depois de chegar à cabeça. O módulo do
+`reaplicar_exclusoes(diario, chave, aplicar, restauracao=)` lê do começo ao fim **fora de
+transação**, abre cada entrada (`DiarioIlegivel` se não abre ou se falta uma posição;
+`DiarioIndisponivel` se o armazenamento falha ou é incoerente) e entrega a `aplicar`; só devolve o recibo
+(`ExclusoesReaplicadas`, que o construtor não monta à mão) depois de fechar o diário. O módulo do
 diário não importa banco. Cada módulo dono do dado implementa `AplicadorDeExclusoes` (idempotente, na
 transação curta que recebe); tipo sem aplicador não é pulado (`TipoSemAplicador`).
+
+**Geração do diário (#137).** Uma exclusão publicada pelo banco antigo pode chegar depois da última
+leitura, e o banco restaurado não a teria. Por isso a reaplicação termina em `fechar(conta, ate=,
+anterior=, geracao=)`, atômico com `acrescentar`: se algo entrou depois da posição lida, o diário não fecha e a
+leitura continua; se fecha, só publica quem apresenta a geração nova, e o banco que ficou para trás
+recebe `GeracaoEncerrada` (a exclusão não foi registrada, então não é dada como concluída: quem
+publica relê a geração ou alerta). A geração é o id da restauração. `concluir_restauracao` a grava em
+`core.efeitos_marca`, e `geracao_do_diario(tx)` a devolve a quem chama `registrar_exclusao`.
+O diário nunca volta a uma geração superada: `fechar` leva a vigente lida **antes** da restauração em
+curso (`anterior`) e levanta `GeracaoEncerrada` se ela já é outra, ou se a geração pedida já valeu e
+foi superada. É o caso de duas pessoas na mesma conta, de um fechamento atrasado na rede e do restore
+para dentro de uma restauração antiga sem repetir o início; quem recebe o erro repete o ritual.
 
 **Fora desta tarefa por depender da instância (ADR-101)**: medição de RPO e RTO, ensaio de PITR e
 adaptador real do diário.
 
-**Pendências da restauração (C0.8), a abrir como issues; nada disto foi implementado:**
+**Pendências da restauração (C0.8, issue #137); nada disto foi implementado:**
 
-- **Marcador do item sem coluna própria nem `CHECK`**: o item em dúvida pela restauração é
-  reconhecido pela coluna `motivo`, porque a tarefa não altera migration. A regra "nunca volta a
-  `pendente`" vive só no código do despachante. Promover a coluna dedicada, com a regra também no
-  banco, quando houver migration autorizada.
-- **Janela entre o restore e `iniciar_restauracao`**: coberta só pela ordem do runbook (workers
-  parados, credenciais de saída bloqueadas). Um marcador externo de "geração do banco", conferido
-  pelo despachante antes de enviar, fecharia a janela.
-- **Item escalado sem caminho de decisão**: não há comando, com autorização e auditoria, para uma
-  pessoa reenviar ou descartar o item que a restauração escalou; hoje seria uma operação nova pelo
-  domínio ou SQL.
-- **Recibo do diário vale por conta, não por restauração**: não detecta recibo velho reaproveitado
-  numa restauração seguinte, nem exclusão acrescentada ao diário depois do recibo; é prova em
-  memória, não durável.
+- **Diário perdido ou truncado**: entrada que não abre trava a conta, sem caminho registrado para
+  uma pessoa liberá-la mesmo assim; fim do diário apagado no armazenamento só é notado se acontece
+  durante a leitura. A defesa é a retenção imutável do armazenamento (ADR-65).
 - **Exclusão da conta inteira** (issue #134): o diário recusa `tipo="conta"`; o selo precisa de
   chave de instalação, legível sem a chave da conta.
 - **Adaptadores e publicação**: diário real (objetos em outra conta), cofre e worker do despachante
@@ -360,16 +412,16 @@ O alerta gravado em `core.efeitos_alerta` tem só colunas de classe `interna`.
   métrica o estoque de alertas pendentes por idade (`listar_alertas_pendentes`, com
   `tentativas_de_entrega`) e alertar, por outro canal, quando o mais antigo passar de um limite:
   é o sinal de coletor fora do ar.
-- **Retenção dos alertas entregues (ADR-49):** as linhas entregues ficam na tabela; a limpeza em
-  lotes por conta, com a retenção da classe, fica pendente para a tarefa de retenção.
+- **Retenção (ADR-49, ADR-130):** os alertas entregues, que não têm dado pessoal, e a carga da
+  operação `escalada` sobre a qual ninguém decidiu ainda não têm prazo (#230).
 - **Ponto de salvamento no conferente (M2):** o conferente roda dentro de
   `core.base.api.ponto_de_salvamento(tx)`, que desfaz só o bloco e nunca confirma nem desfaz a
   transação de quem chama; o `SAVEPOINT` fica em `core/base`. **Pendência do integrador:**
   registrar a precisão da ADR-82 sobre `SAVEPOINT` (a numeração de ADRs está em disputa com o
   PR #52, então `docs/decisoes.md` não foi editado).
-- **Chave sem outra carga para conferir (A3):** com uma única operação na conta e cifrado que não
-  abre, não dá para separar chave errada de linha corrompida: a volta para com
-  `chave_indisponivel` até um operador agir.
+- **Chave sem outra carga para conferir (A3):** com uma única carga na conta (as outras já
+  apagadas pelo prazo não contam) e cifrado que não abre, não dá para separar chave errada de linha
+  corrompida: a volta para com `chave_indisponivel` até um operador agir.
 - **Prazo em voo depende do provedor (A2):** o despachante não chama a rede depois do prazo, mas
   só o tempo-limite de rede do próprio provedor impede que uma chamada já iniciada termine depois
   dele. Vale também para a chamada abandonada pelo tempo-limite do despachante (abaixo).

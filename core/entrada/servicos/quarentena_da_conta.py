@@ -174,7 +174,8 @@ class QuarentenaDaConta:
         Conteúdo outro (colisão, issue #88 B4): o corpo novo **não** é gravado (o item guardado
         segue como referência e a premissa de id único por namespace falhou), sai o alerta
         agregado `colisao` e, na mesma transação, o alerta durável `colisao` com referência ao id
-        do item guardado, sem corpo nem id do evento. O recibo sai sem `quarentena_id`: no
+        do item guardado, sem corpo nem id do evento; enquanto esse alerta espera entrega, outra
+        colisão do mesmo item não grava mais um (#231). O recibo sai sem `quarentena_id`: no
         reprocesso, a cópia da célula divergente não pode ser apagada (B2 da revisão do gate).
         """
         item_id, resumo_anterior = anterior
@@ -184,6 +185,7 @@ class QuarentenaDaConta:
                 modulo=MODULO_DO_ALERTA,
                 motivo=MotivoDoAlertaDuravel.COLISAO.value,
                 referencia=item_id,
+                enquanto_pendente=True,  # sob a trava da quarentena da conta
             )
         return repetido(
             self._alertas,
@@ -357,60 +359,62 @@ class QuarentenaDaConta:
         return repositorio.apagar(tx, conta, item.id)
 
     def descartar_vencidas(self, tx: Connection, lote: int) -> list[RegistroDeDescarte]:
-        """Apaga os itens vencidos da conta da transação e registra sem conteúdo, com o alerta
-        durável `descarte` (referência ao id do item) por registro novo."""
-        if isinstance(lote, bool) or not isinstance(lote, int) or lote < 1:
-            raise ValueError("lote precisa ser inteiro positivo")
-        conta = _conta_real(tx)
-        chave = self._chave(tx, conta)
-        agora = self._agora()
-        registros: list[RegistroDeDescarte] = []
-        for linha in repositorio.apagar_vencidas(tx, conta, agora, lote, motivo=MOTIVO):
-            origem = OrigemAutenticada(
-                namespace=str(linha["namespace"]), conexao=str(linha["conexao"])
-            )
-            ident = novo_id()
-            cifrado = bytes(linha["id_evento_cifrado"])
-            try:
-                id_evento: str | None = decifrar_id(
-                    chave, cifrado, tabela=_TABELA, linha=linha["id"]
-                )
-            except CifraIlegivel:
-                id_evento = None
-            recebido_em = linha["recebido_em"].astimezone(UTC)
-            novo = repositorio.registrar_descarte(
+        chave = self._chave(tx, _conta_real(tx))
+        return descartar_vencidas(tx, chave, agora=self._agora(), lote=lote, alertas=self._alertas)
+
+
+def descartar_vencidas(
+    tx: Connection, chave: ChaveDaConta, *, agora: datetime, lote: int, alertas: Alertas
+) -> list[RegistroDeDescarte]:
+    """Apaga os itens vencidos da conta da transação e registra sem conteúdo, com o alerta
+    durável `descarte` (referência ao id do item) por registro novo. A retenção agendada a chama
+    direto: só precisa da chave da conta."""
+    if isinstance(lote, bool) or not isinstance(lote, int) or lote < 1:
+        raise ValueError("lote precisa ser inteiro positivo")
+    conta = _conta_real(tx)
+    registros: list[RegistroDeDescarte] = []
+    for linha in repositorio.apagar_vencidas(tx, conta, agora, lote, motivo=MOTIVO):
+        origem = OrigemAutenticada(namespace=str(linha["namespace"]), conexao=str(linha["conexao"]))
+        ident = novo_id()
+        cifrado = bytes(linha["id_evento_cifrado"])
+        try:
+            id_evento: str | None = decifrar_id(chave, cifrado, tabela=_TABELA, linha=linha["id"])
+        except CifraIlegivel:
+            id_evento = None
+        recebido_em = linha["recebido_em"].astimezone(UTC)
+        novo = repositorio.registrar_descarte(
+            tx,
+            conta,
+            ident,
+            origem.namespace,
+            origem.conexao,
+            cifrado
+            if id_evento is None
+            else cifrar_id(chave, id_evento, tabela=_TABELA_DO_DESCARTE, linha=ident),
+            str(linha["id_evento_indice"]),
+            recebido_em,
+            agora,
+            motivo=MOTIVO,
+        )
+        if novo:
+            registrar_alerta(
                 tx,
-                conta,
-                ident,
-                origem.namespace,
-                origem.conexao,
-                cifrado
-                if id_evento is None
-                else cifrar_id(chave, id_evento, tabela=_TABELA_DO_DESCARTE, linha=ident),
-                str(linha["id_evento_indice"]),
-                recebido_em,
-                agora,
-                motivo=MOTIVO,
+                modulo=MODULO_DO_ALERTA,
+                motivo=MotivoDoAlertaDuravel.DESCARTE.value,
+                referencia=linha["id"],
             )
-            if novo:
-                registrar_alerta(
-                    tx,
-                    modulo=MODULO_DO_ALERTA,
-                    motivo=MotivoDoAlertaDuravel.DESCARTE.value,
-                    referencia=linha["id"],
-                )
-            if id_evento is None:
-                self._alertas.anotar("conteudo_divergente", origem)
-                continue
-            if not novo:
-                continue
-            registros.append(
-                RegistroDeDescarte(
-                    origem=origem,
-                    id_evento=id_evento,
-                    recebido_em=recebido_em,
-                    descartado_em=agora,
-                )
+        if id_evento is None:
+            alertas.anotar("conteudo_divergente", origem)
+            continue
+        if not novo:
+            continue
+        registros.append(
+            RegistroDeDescarte(
+                origem=origem,
+                id_evento=id_evento,
+                recebido_em=recebido_em,
+                descartado_em=agora,
             )
-            self._alertas.anotar("descarte", origem)
-        return registros
+        )
+        alertas.anotar("descarte", origem)
+    return registros

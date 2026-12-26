@@ -31,6 +31,8 @@ pare_se:
 - O contrato precisar de campo específico de um provedor
 guia:
 - Chamar um provedor com efeito
+produz_decisoes: true
+decisoes_produzidas: [ADR-124]
 requer_decisoes_de:
 - C1.2
 - C2.1

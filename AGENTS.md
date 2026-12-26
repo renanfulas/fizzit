@@ -101,11 +101,11 @@ Texto completo na ADR (`docs/decisoes.md`); resumo no `core/AGENTS.md` e no guia
 | Rascunho, revisão, reserva e preço guardado | ADR-20, ADR-51, ADR-54, ADR-69 |
 | Aceite da loja e Pix no piloto | ADR-62, ADR-67, ADR-73 |
 | Preço decomposto, pagamento e estorno | ADR-09, ADR-10, ADR-25, ADR-63 |
-| Efeitos externos e outbox | ADR-50, ADR-68 |
+| Efeitos e outbox | ADR-50, ADR-68, ADR-130 |
 | Modelo, tools, portas de consulta e modo sem LLM | ADR-04, ADR-27, ADR-34, ADR-86, ADR-88, ADR-89 |
 | Compromissos com o consumidor | ADR-24 |
 | Organização da conta | ADR-19 |
-| Tenancy, chaves, id de conta e armazenamento | ADR-18, ADR-41, ADR-49, ADR-105 |
+| Tenancy, chaves, id de conta, armazenamento | ADR-18, ADR-41, ADR-49, ADR-105, ADR-129 |
 | RLS, camada de dados e cadastros | ADR-42, ADR-43, ADR-44 |
 | Módulos, camadas e transação do core | ADR-78, ADR-80, ADR-82, ADR-88, ADR-89 |
 | Plano de controle e roteamento | ADR-52, ADR-59, ADR-81 |

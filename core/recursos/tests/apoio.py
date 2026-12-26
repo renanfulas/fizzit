@@ -16,7 +16,7 @@ from core.base.api import criar_engine, transacao
 from core.organizacao import api as organizacao
 from core.recursos import api
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 TABELAS = ("recursos_item", "recursos_ajuste", "recursos_reserva", "recursos_reserva_linha")
 AUTOR = AutorDaPublicacao(tipo="pessoa", id="operador-1")
 AGORA = datetime(2027, 1, 10, 15, 0, tzinfo=UTC)

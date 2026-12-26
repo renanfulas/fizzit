@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Gerente da loja · Fizzit</title>
+  <link rel="icon" href="/marca.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="estilos.css">
+  <script defer src="revisao.js"></script>
+  <script defer src="voz.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <svg class="sprites" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5,10v2a7,7 0 0 0 14,0v-2M12,19v3"/></symbol>
+    <symbol id="sobe" viewBox="0 0 24 24"><path d="M5,14v5a2,2 0 0 0 2,2h10a2,2 0 0 0 2,-2v-5M12,16V3m-6,6 6,-6 6,6"/></symbol>
+    <symbol id="seta" viewBox="0 0 24 24"><path d="M4,12h16m-7,-7 7,7 -7,7"/></symbol>
+    <symbol id="sino" viewBox="0 0 24 24"><path d="M5,15v-5a7,7 0 0 1 14,0v5l2,3H3ZM10,21q2,2 4,0"/></symbol>
+    <symbol id="loja" viewBox="0 0 24 24"><path d="M4,12v9h16v-9M9,21v-6h6v6M3,9l2,-6h14l2,6a3,3 0 0 1 -6,0a3,3 0 0 1 -6,0a3,3 0 0 1 -6,0ZM9,9l1,-6m5,6 -1,-6"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M7,4l13,8 -13,8Z" fill="currentColor"/></symbol>
+    <symbol id="ok" viewBox="0 0 24 24"><path d="M4,12l5,5 11,-11"/></symbol>
+    <symbol id="pausa" viewBox="0 0 24 24"><path d="M8,6v12M16,6v12" stroke-width="4"/></symbol>
+    <symbol id="pacote" viewBox="0 0 24 24"><path d="M3,7l9,-5 9,5v10l-9,5 -9,-5ZM3,7l9,5 9,-5M12,12v10M8,4l9,5"/></symbol>
+    <symbol id="prancheta" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="5" rx="2"/><path d="M8,4H4v18h16V4h-4M8,14l3,3 5,-6"/></symbol>
+    <symbol id="grafico" viewBox="0 0 24 24"><path d="M5,20v-8M12,20V4M19,20V8" stroke-width="3"/></symbol>
+    <symbol id="casa" viewBox="0 0 24 24"><path d="M3,10l9,-8 9,8v11h-7v-7h-4v7H3Z"/></symbol>
+  </svg>
+  <header>
+    <div class="limite barra">
+      <div class="marca"><img src="marca.svg" alt="">Fizzit</div>
+      <nav aria-label="Áreas da loja">
+        <button data-aba="inicio"><svg><use href="#casa"/></svg>Início</button>
+        <button data-aba="central"><svg><use href="#prancheta"/></svg>Aprovações<span id="contador"></span></button>
+        <button data-aba="estoque"><svg><use href="#pacote"/></svg>Estoque</button>
+        <button data-aba="semana"><svg><use href="#grafico"/></svg>Semana</button>
+      </nav>
+      <div class="local"><svg><use href="#loja"/></svg>Loja Norte</div>
+    </div>
+  </header>
+  <main class="limite">
+    <div class="titulo">
+      <div><p class="kicker">Sexta, 18 de dezembro de 2026</p><h1 id="titulo">O que mudou na loja?</h1></div>
+      <span class="demo">Simulação local</span>
+    </div>
+    <section id="inicio" class="grade">
+      <div>
+        <article id="comando" class="painel entrada">
+          <div class="voz">
+            <button id="gravar" class="microfone" aria-label="Gravar áudio"><svg><use href="#mic"/></svg></button>
+            <div><h2 id="acaoVoz">Gravar uma mudança</h2><p id="dica">Fale o nome do produto e o que mudou.</p></div>
+            <button class="leve" id="arquivo"><svg><use href="#sobe"/></svg>Áudio</button>
+            <input hidden type="file" id="anexo" accept="audio/*,.opus,.ogg">
+          </div>
+          <div id="amostras" hidden>
+            <button id="ouvir" aria-label="Ouvir exemplo"><svg><use href="#play"/></svg></button>
+            <div id="onda" aria-hidden="true"></div>
+            <select id="tipoExemplo" aria-label="Áudio fictício"><option>Preço e falta</option><option>Cadastro</option></select>
+            <button id="testar" class="leve">Transcrever</button>
+          </div>
+          <form id="revisar">
+            <a class="ir-conversa" href="/conversa">Testar em conversa</a>
+            <label for="frase" id="legenda">Ou escreva aqui</label>
+            <textarea id="frase" maxlength="360" rows="3" required placeholder="Ex.: Acabou o café coado.">A torta pequena foi pra treze e cinquenta e acabou a grande. Me lembra de comprar na segunda.</textarea>
+            <div class="exemplos"><button type="button" data-frase="0">Preço e falta</button><button type="button" data-frase="1">Novo produto</button><button type="button" data-frase="2">Item crítico</button></div>
+            <div id="esclarecer" hidden aria-live="polite"></div>
+            <p id="processo" hidden role="status">Conferindo o que mudou…</p>
+            <button class="principal" id="enviar">Revisar mudanças<svg><use href="#seta"/></svg></button>
+          </form>
+        </article>
+        <article class="painel" id="lembretes"></article>
+      </div>
+      <article class="painel" id="cardapio"></article>
+    </section>
+    <section id="central" hidden></section>
+    <section id="estoque" hidden class="grade">
+      <article class="painel">
+        <h2>Refrigerante em lata</h2>
+        <p>Simule o próximo pedido com dois lotes de 350 ml.</p>
+        <form id="simular">
+          <label for="ritmo">Vendas por dia <output id="media">2</output></label>
+          <input id="ritmo" type="range" min="0" max="30" value="2">
+          <label for="caminho">Unidades já a caminho</label>
+          <input id="caminho" type="number" min="0" max="200" required value="0">
+          <label class="check"><input type="checkbox" id="cobertura" checked> Todas as vendas estão registradas</label>
+          <button class="principal">Calcular sugestão<svg><use href="#seta"/></svg></button>
+        </form>
+      </article>
+      <article id="projecao" class="painel"></article>
+    </section>
+    <section id="semana" hidden class="grade"></section>
+    <footer>Loja fictícia · Horário de São Paulo · Dados em memória até o servidor encerrar. Use apenas exemplos fictícios.</footer>
+  </main>
+  <dialog id="dialogo" aria-labelledby="cabecalho">
+    <div id="revisao"></div>
+    <div id="falha" role="alert"></div>
+  </dialog>
+  <div id="aviso" role="status" hidden></div>
+</body>
+</html>

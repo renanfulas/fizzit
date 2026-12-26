@@ -129,6 +129,8 @@ def _mesmo_pedido(
     ).all()
     if tuple(Uso(medida=u.medida, quantidade=int(u.quantidade)) for u in usos) != pedido.uso:
         return False
+    if linha.carga_cifrada is None:
+        return True  # apagada pelo prazo (ADR-130): o resto confere, e o efeito não se repete
     gravada = decifrar(chave, bytes(linha.carga_cifrada), associado=associado_da_carga(linha.id))
     return gravada == pedido.carga
 
@@ -292,19 +294,26 @@ def travar_efeitos(tx: Connection, motivo: str) -> None:
     """Trava os envios da conta da transação; idempotente (mantém o primeiro motivo).
 
     O motivo `restauracao` é reservado: a trava dele nasce só em `iniciar_restauracao`, que também
-    marca os itens da outbox, e sai só em `concluir_restauracao`.
+    marca os itens da outbox, e sai só em `concluir_restauracao`. Com a restauração em curso levanta
+    `RestauracaoEmCurso`: a conta tem uma trava só, e o motivo novo sumiria quando a restauração
+    fosse concluída, soltando os efeitos com o problema aberto. Quem chama repete depois.
     """
     if type(motivo) is not str or not CODIGO.fullmatch(motivo):
         raise ValueError("motivo fora do formato [a-z_]")
     if motivo == MOTIVO_DA_RESTAURACAO:
         raise ValueError("motivo reservado à restauração: use iniciar_restauracao")
-    tx.execute(
+    # O `DO UPDATE` sem mudança devolve o motivo vigente e trava a linha até o fim da transação:
+    # ler depois de um `DO NOTHING` deixaria a restauração apagar a trava entre as duas instruções.
+    vigente = tx.execute(
         text(
             "INSERT INTO core.efeitos_trava (tenant_id, motivo) VALUES (:c, :m) "
-            "ON CONFLICT (tenant_id) DO NOTHING"
+            "ON CONFLICT (tenant_id) DO UPDATE SET motivo = efeitos_trava.motivo "
+            "RETURNING motivo"
         ),
         {"c": conta_da_transacao(tx), "m": motivo},
-    )
+    ).scalar_one()
+    if vigente == MOTIVO_DA_RESTAURACAO:
+        raise RestauracaoEmCurso("restauração em curso: trave de novo depois de concluí-la")
 
 
 def liberar_efeitos(tx: Connection) -> None:
@@ -323,6 +332,15 @@ def liberar_efeitos(tx: Connection) -> None:
         motivo = tx.execute(text("SELECT motivo FROM core.efeitos_trava")).scalar()
         if motivo == MOTIVO_DA_RESTAURACAO:
             raise RestauracaoEmCurso("a trava é de uma restauração: use concluir_restauracao")
+
+
+def serializar_restauracao(tx: Connection) -> None:
+    """Espera quem estiver iniciando ou concluindo a restauração da conta, ou devolvendo à fila uma
+    operação escalada, até o fim da transação."""
+    tx.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+        {"k": f"fizzit:efeitos:restauracao:{conta_da_transacao(tx)}"},
+    )
 
 
 def efeitos_travados(tx: Connection) -> bool:

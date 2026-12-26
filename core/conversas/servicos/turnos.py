@@ -63,7 +63,7 @@ from core.entrada import api as entrada
 from core.envio import api as envio
 from core.observabilidade.api import contexto_atual, iniciar_span, retomar_contexto
 
-__all__ = ["Turnos", "listar_turnos", "rearmar"]
+__all__ = ["Turnos", "listar_turnos", "rearmar", "ref_da_conversa"]
 
 
 class _ForaDaFila(Exception):
@@ -105,6 +105,10 @@ class Turnos:
             self._alertar(alerta)
         except Exception:  # noqa: BLE001 - o coletor de alertas não decide o turno
             self.alertas_nao_entregues += 1
+
+    @property
+    def limites(self) -> LimitesDoTurno:
+        return self._limites
 
     def __repr__(self) -> str:
         return "Turnos()"
@@ -267,15 +271,26 @@ class Turnos:
         repositorio.liberar(tx, conta, conversa_id)
         return TurnoRegistrado(turno_id=turno_id, conversa_id=conversa_id, envelopes=ids)
 
+    def soltar(self, tx: Connection, reivindicacao: Reivindicacao) -> None:
+        """Desiste do turno sem concluir. As mensagens seguem na fila, a conversa fica livre já e a
+        tentativa conta: quem desiste sempre para no teto, com alerta."""
+        conta = conta_da_transacao(tx)
+        if conta == reivindicacao.conta:
+            repositorio.soltar(tx, conta, reivindicacao.conversa_id, reivindicacao.geracao)
+
     def refazer(self, tx: Connection, origem: str) -> bool:
         """`core.efeitos.api.RefazResposta`; ver o docstring do módulo. `False` se `origem` não é de
-        um turno da conta que ainda vale."""
+        um turno da conta que ainda vale, ou se a conversa já teve outro turno depois dele."""
         conta = conta_da_transacao(tx)
         turno_id = turno_da_origem(origem)
         if turno_id is None:
             return False
         conversa = repositorio.travar_do_turno(tx, conta, turno_id)
         if conversa is None:
+            return False
+        # Só a resposta que uma pessoa reenviou cai com um turno depois dela: a conversa já andou, e
+        # devolver as mensagens antigas geraria mais uma resposta (ADR-131).
+        if repositorio.ha_turno_posterior(tx, conta, turno_id):
             return False
         soltos = repositorio.soltar_envelopes(tx, conta, turno_id)
         if not soltos:
@@ -331,6 +346,17 @@ def rearmar(tx: Connection, conversa_id: uuid.UUID) -> bool:
         return False
     repositorio.zerar_refeitas(tx, conta, conversa_id)
     return True
+
+
+def ref_da_conversa(tx: Connection, conversa_id: uuid.UUID) -> entrada.RefConversa | None:
+    """O canal e o id no provedor da conversa do core; `None` se ela não é da conta."""
+    conta = conta_da_transacao(tx)
+    linha = repositorio.ref_da_conversa(tx, conta, conversa_id)
+    if linha is None:
+        return None
+    return entrada.RefConversa(
+        canal=CanalRef(tenant_id=conta, id=str(linha["canal_id"])), conversa=str(linha["conversa"])
+    )
 
 
 def listar_turnos(tx: Connection, conversa_id: uuid.UUID) -> list[TurnoRegistrado]:

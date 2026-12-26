@@ -29,8 +29,8 @@ from connectors.chatwoot import SegredosDoChatwoot
 from connectors.chatwoot.tests.simulado import ATENDENTE, CAIXA, ChatwootSimulado, Resposta
 from core.base.api import ChaveDaConta, chave_da_conta, criar_chave_da_conta
 
-CONTA_A = "empresa-aaaa"
-CONTA_B = "empresa-bbbb"
+CONTA_A = "conta-aaaaaaaaaaaaaaaag"
+CONTA_B = "conta-bbbbbbbbbbbbbbbbr"
 
 
 class Relogio:
@@ -134,6 +134,10 @@ class Instalacao:
 
     def atendente_responde(self, conversa: int = 1) -> None:
         self.chatwoot.escrever(conversa, self._agora_na_conversa(conversa), sender=ATENDENTE)
+
+    def atendente_resolve(self, conversa: int = 1) -> None:
+        """Uma pessoa da conta marca a conversa como resolvida."""
+        self.chatwoot.resolver(conversa, self._agora_na_conversa(conversa))
 
     def celular_registra_atrasada(self, conversa: int = 1, *, ha: timedelta) -> None:
         """O atendente escreveu pelo celular há `ha`, e o Chatwoot só a registra agora."""

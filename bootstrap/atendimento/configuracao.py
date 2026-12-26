@@ -4,16 +4,31 @@
 from __future__ import annotations
 
 import ipaddress
+import json
+import uuid
 from collections.abc import Mapping
+from contextlib import suppress
+from functools import partial
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    model_validator,
+)
 
+from bootstrap.atendimento import saida
 from bootstrap.atendimento.canais import CanalLigado
+from bootstrap.atendimento.copiloto import LigacaoDoCopiloto
+from connectors.anthropic import ConfiguracaoDoAnthropic, SegredosDoAnthropic, build_anthropic
 from connectors.chatwoot import ConfiguracaoDoChatwoot, SegredosDoChatwoot, build_chatwoot
 from connectors.chatwoot.client import AbrirURL
+from connectors.google_sheets import ConfiguracaoDoGoogleSheets, SegredosDoGoogleSheets
 from contracts.canal import (
     CanalRef,
     CapacidadesDoCanal,
@@ -22,8 +37,12 @@ from contracts.canal import (
     PoliticaDeEnvio,
     TipoDeIdentidade,
 )
-from contracts.conta import IdOpaco, MarcaRef, TenantId
+from contracts.catalogo import EscopoDoCatalogo
+from contracts.conta import IdOpaco, LojaRef, MarcaRef, TenantId
+from contracts.pack import Pack
 from contracts.rotas import OrigemAutenticada
+from core.conversas.api import ProvedorLigado
+from packs.restaurante import PackRestaurante
 
 _JANELA_DO_WHATSAPP = 24 * 60 * 60
 
@@ -38,6 +57,31 @@ class SegredoAusente(Exception):
         self.campo = campo
 
 
+_PACKS: dict[str, type[Pack]] = {"restaurante": PackRestaurante}
+
+
+class CopilotoDoCanal(BaseModel):
+    """Liga o copiloto num canal (C1.9): o cliente deixa de receber resposta automática.
+
+    `marca`, `loja` e `bot` são ids do cadastro da conta. `regiao` e `retencao_em_dias` são
+    o contratado com o provedor; se a configuração publicada disser outra coisa, o turno para
+    antes de a fala sair (ADR-34). Modelo e regras não ficam aqui: só valem publicados (ADR-64).
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    marca: uuid.UUID
+    loja: uuid.UUID
+    bot: uuid.UUID
+    pack: Literal["restaurante"]
+    provedor: Literal["anthropic"]
+    regiao: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")]
+    retencao_em_dias: Annotated[int, Field(strict=True, ge=0, le=3650)]
+    chave_ref: Referencia
+    esforco: Literal["low", "medium", "high"]
+    fracao_sem_sugestao: Annotated[float, Field(strict=True, ge=0, le=1)]
+
+
 class ContaNoAtendimento(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
@@ -49,6 +93,35 @@ class ContaNoAtendimento(BaseModel):
     token_ref: Referencia
     chave_marcador_ref: Referencia
     segredos_do_aviso_ref: Annotated[tuple[Referencia, ...], Field(min_length=1, max_length=2)]
+    copiloto: CopilotoDoCanal | None = None
+
+
+def _id_do_cadastro(valor: str) -> str:
+    """Só a forma canônica do UUID: é a que o catálogo conhece."""
+    ident = None
+    with suppress(ValueError):
+        ident = uuid.UUID(valor)
+    if ident is None or str(ident) != valor:
+        raise ValueError("use o id que o cadastro da loja mostrou")
+    return valor
+
+
+IdDoCadastro = Annotated[str, AfterValidator(_id_do_cadastro)]
+
+
+class CatalogoDaLoja(BaseModel):
+    """A planilha de uma loja vendendo por uma marca (ADR-120, ADR-132).
+
+    `credencial_ref` aponta para o JSON da conta de serviço, como o Google o entrega.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    conta: TenantId
+    marca: IdDoCadastro
+    loja: IdDoCadastro
+    planilha: ConfiguracaoDoGoogleSheets
+    credencial_ref: Referencia
 
 
 def _e_loopback(nome: str) -> bool:
@@ -72,6 +145,10 @@ class ConfiguracaoDoAtendimento(BaseModel):
 
     celula: IdOpaco
     contas: Annotated[tuple[ContaNoAtendimento, ...], Field(min_length=1)]
+    catalogos: tuple[CatalogoDaLoja, ...] = ()
+    turnos_do_copiloto_por_conta: Annotated[int, Field(strict=True, ge=1, le=16)] = 4
+    """Quantos clientes de uma conta o copiloto atende ao mesmo tempo (ADR-134). Cada um a mais é
+    uma thread e uma conexão com o banco por conta com copiloto."""
 
     @model_validator(mode="after")
     def _sem_repeticao(self) -> Self:
@@ -92,6 +169,22 @@ class ConfiguracaoDoAtendimento(BaseModel):
         ]
         if len(set(caixas)) != len(caixas):
             raise ValueError("a mesma caixa em dois canais responderia duas vezes")
+        return self
+
+    @model_validator(mode="after")
+    def _catalogos_coerentes(self) -> Self:
+        atendidas = {conta.conta for conta in self.contas}
+        if any(c.conta not in atendidas for c in self.catalogos):
+            raise ValueError("catálogo de conta que não é atendida")
+        escopos = [(c.conta, c.marca, c.loja) for c in self.catalogos]
+        if len(set(escopos)) != len(escopos):
+            raise ValueError("duas planilhas para a mesma marca e loja")
+        # Quem edita o arquivo por uma empresa alcança as outras abas dele (critério 1).
+        arquivos: dict[str, set[str]] = {}
+        for c in self.catalogos:
+            arquivos.setdefault(c.planilha.id_da_planilha, set()).add(c.conta)
+        if any(len(contas) > 1 for contas in arquivos.values()):
+            raise ValueError("duas empresas com a mesma planilha")
         return self
 
 
@@ -126,6 +219,45 @@ def segredos_da_conta(conta: ContaNoAtendimento, ambiente: Mapping[str, str]) ->
             ],
         }
     )
+
+
+def ligar_copiloto(
+    conta: str, copiloto: CopilotoDoCanal, ambiente: Mapping[str, str]
+) -> LigacaoDoCopiloto:
+    return LigacaoDoCopiloto(
+        escopo=EscopoDoCatalogo(
+            marca=MarcaRef(tenant_id=conta, id=str(copiloto.marca)),
+            loja=LojaRef(tenant_id=conta, id=str(copiloto.loja)),
+        ),
+        bot_id=copiloto.bot,
+        fracao_sem_sugestao=copiloto.fracao_sem_sugestao,
+        pack=_PACKS[copiloto.pack](),
+        destino=ProvedorLigado(copiloto.provedor, copiloto.regiao, copiloto.retencao_em_dias),
+        provedor=build_anthropic(
+            ConfiguracaoDoAnthropic(esforco=copiloto.esforco),
+            SegredosDoAnthropic(
+                chave_da_api=SecretStr(resolver_segredo(copiloto.chave_ref, ambiente))
+            ),
+            medir=partial(saida.chamada_ao_modelo, conta),
+        ),
+    )
+
+
+def segredos_da_planilha(
+    catalogo: CatalogoDaLoja, ambiente: Mapping[str, str]
+) -> SegredosDoGoogleSheets:
+    texto = resolver_segredo(catalogo.credencial_ref, ambiente)
+    segredos = None
+    # O erro do JSON guarda o texto inteiro, que é a chave: nada dele sai daqui.
+    with suppress(ValueError, KeyError, TypeError, RecursionError):
+        dados = json.loads(texto)
+        segredos = SegredosDoGoogleSheets.model_validate(
+            {"email_da_conta": dados["client_email"], "chave_privada": dados["private_key"]}
+        )
+    if segredos is None:
+        ref = catalogo.credencial_ref
+        raise SegredoAusente(f"credencial da planilha inválida em {ref}", ref)
+    return segredos
 
 
 def ligar_canal(

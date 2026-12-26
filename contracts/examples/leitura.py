@@ -1,7 +1,7 @@
 """Exemplos do ``LeitorDeConversas`` v1: mensagens, encerramentos, listagens e casos de borda.
 
-Conta fictícia ``empresa-aaaa``; ids, textos e horários fictícios. Os dicionários são o que o
-``model_validate`` de cada modelo recebe; o formato do provedor é de cada conector.
+Conta fictícia ``conta-aaaaaaaaaaaaaaaag``; ids, textos e horários fictícios. Os dicionários são o
+que o ``model_validate`` de cada modelo recebe; o formato do provedor é de cada conector.
 """
 
 from __future__ import annotations

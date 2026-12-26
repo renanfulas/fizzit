@@ -8,7 +8,8 @@
 - `novo_engine`: engines da aplicação por `criar_engine`, cada um com pool de uma conexão e espera
   curta pelo pool: se a `api` abrir conexão própria por fora da transação recebida, o teste falha
   em segundos em vez de travar.
-- `chaves`: chave da conta de `empresa-aaaa` e `empresa-bbbb`, com mestra sorteada por teste.
+- `chaves`: chave da conta de `conta-aaaaaaaaaaaaaaaag` e `conta-bbbbbbbbbbbbbbbbr`, com mestra
+  sorteada por teste.
 """
 
 from __future__ import annotations

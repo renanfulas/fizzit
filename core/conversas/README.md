@@ -19,8 +19,8 @@ etapa.
    rápidas agrupadas) e grava prazo (`relogio() + reivindicacao`), geração nova e mais uma
    tentativa. Devolve `Reivindicacao(conta, conversa_id, conversa, geracao, envelopes)` (`repr` sem
    envelopes) ou `None`.
-2. Modelo e rede, fora de qualquer transação: F1. Hoje o turno só é registrado, e o
-   `bootstrap/atendimento` monta a resposta fixa na mesma transação do `concluir` (C0.9).
+2. Modelo e rede, fora de qualquer transação: o copiloto (abaixo), ainda não ligado. No atendimento
+   ligado, o `bootstrap/atendimento` monta a resposta fixa na mesma transação do `concluir` (C0.9).
 3. `concluir(tx, reivindicacao)`, transação curta de escrita: trava a conversa e revalida a mesma
    geração com prazo em vigor; se perdeu, `None` e nada muda. Se vale, registra o turno (único por
    conversa e geração), liga cada envelope ao turno (um envelope em um só turno que vale), tira-os
@@ -30,9 +30,44 @@ etapa.
 
 `vigiar(tx)` (tarefa agendada, transação curta da conta) emite `AlertaDoTurno(sem_resposta, conta,
 conversa_id)` para cada conversa (até `varredura`) cujo envelope pendente mais antigo chegou
-(`recebido_em`) há mais de `sem_resposta`, e devolve quantas. `rearmar(tx, conversa_id)` é a ação
+(`recebido_em`) há mais de `sem_resposta`, e devolve quantas. `ref_da_conversa(tx, conversa_id)` diz qual é a conversa no provedor. `rearmar(tx, conversa_id)` é a ação
 do operador que zera as tentativas e as refeitas e libera a conversa parada (`False` se não é da
 conta).
+
+### Copiloto (C1.7; ADR-88, ADR-89)
+
+`Copiloto` tem as duas etapas com banco; entre elas roda o [`core/agente`](../agente/README.md), sem
+transação. O pipeline está em `bootstrap/atendimento/copiloto.py`.
+
+- **`preparar(tx, reivindicacao, alvo)`** confere controle, crachá do bot, configuração publicada,
+  provedor ligado (nome, região e retenção, ADR-34), pack e tools, e monta as falas. Configuração que
+  o validador atual não aceita para com `configuracao_recusada`. Se o modelo não pode ser chamado, conclui o turno e devolve
+  `Parada`. Só o controle humano para sem alerta. Cartão, mesmo dividido em mensagens, e mídia vão a
+  uma pessoa. Erro na própria preparação também fecha o turno, com `copiloto_parado`: se subisse,
+  desfaria a contagem da tentativa e a conversa voltaria para sempre.
+- **`aplicar(tx, preparo, resultado)`** confere de novo reivindicação, controle, crachá, versão da
+  configuração, e relê os itens e as informações usados na resposta. Se algo mudou, devolve
+  `Recusada`, nada fica gravado e a conversa é solta na hora: o próximo turno recomeça com o dado
+  novo, até o teto de tentativas.
+- **O que grava:** o turno, o registro de decisão do kernel e, sem sugestão, um alerta durável:
+  `copiloto_pessoa`, `copiloto_sem_modelo` ou `copiloto_parado` (só o operador resolve).
+- **Id que a loja não tem:** a proposta não é gravada, nem no registro de decisão. O turno fecha e
+  vai a uma pessoa. Id não conferido nunca é gravado: proposta que pede uma pessoa guarda só o motivo.
+- **Contexto:** só as mensagens do turno. O que veio antes na conversa ainda não vai ao modelo.
+- Nada é enviado: quem publica a sugestão registra a nota na transação do `aplicar`, com
+  `core.envio.api.registrar_nota` e a origem `origem_da_nota(turno_id)` (C1.10; ligação na C1.9).
+
+### Grupo sem sugestão (C1.10; ADR-76)
+
+- **Sorteio:** `preparar` sorteia o grupo da conversa uma vez, depois de todas as conferências, que
+  valem para os dois grupos. O grupo fica em `core.conversas_grupo`, que não aceita alteração: fração
+  ou configuração nova, repetição e recuperação leem o gravado.
+- **Fração:** `AlvoDoCopiloto.fracao_sem_sugestao`, de 0 a 1, obrigatória e sem valor padrão (ADR-119).
+- **Conversa sem sugestão:** o turno é concluído sem modelo, sem nota de sugestão (o chamado de áudio ou imagem é do `bootstrap/`, ADR-133), sem registro de decisão e sem
+  alerta, com `Parada(GRUPO_SEM_SUGESTAO)`.
+- **Medição:** `Preparo.observacao` e a `Parada` desse grupo trazem `ObservacaoDaConversa(grupo,
+  atribuida_agora, atribuida_em, versoes)`, o que os fatos de `contracts/medicao.py` pedem. As
+  `versoes` são as do turno; só com `atribuida_agora` elas são também as do sorteio.
 
 ### Conversa que mudou antes do envio (C0.21; ADR-110)
 
@@ -48,6 +83,8 @@ mensagem que o turno viu.
 - **`refazer(tx, origem)`** é a porta `core.efeitos.api.RefazResposta`; o `bootstrap/` passa o
   `Turnos` ao `Despachante(refaz=...)`. Na transação que encerra a resposta velha sem envio, as
   mensagens dela voltam à fila e a conversa pede releitura. Uma queda não separa as duas coisas.
+  Se a conversa já teve outro turno depois dele, nada volta à fila: só acontece com a resposta que o
+  gerente reenviou (ADR-131), e ela termina com alerta.
 - **O turno seguinte** só começa depois da releitura e de `pausa_ao_refazer` vezes o número de
   refeitas. Ele vê tudo o que o cliente escreveu, e nada do que um humano já respondeu. A resposta
   dele tem turno, origem e chave próprios.
@@ -142,6 +179,7 @@ Decisões desta tarefa:
 | `core.conversas_conversa` | `tenant_id`, `id`, `canal_id`, `conversa`, `geracao`, `reivindicada_ate`, `criada_em`, `tentativas` | Única por `(tenant_id, canal_id, conversa)` |
 | `core.conversas_turno` | `tenant_id`, `id`, `conversa_id`, `geracao`, `registrado_em` | Único por `(tenant_id, conversa_id, geracao)` |
 | `core.conversas_turno_envelope` | `tenant_id`, `turno_id`, `envelope_id`, `posicao`, `refeitas` | Chave `(tenant_id, turno_id, envelope_id)`. `refeitas` nulo: o turno vale para o envelope, e só um pode valer (índice único parcial) |
+| `core.conversas_grupo` | `tenant_id`, `conversa_id`, `grupo`, `atribuida_em` | Em `202612252350_claude_conversas_grupo.sql`. Chave `(tenant_id, conversa_id)`; `grupo` em `com_sugestao`/`sem_sugestao`; gatilho recusa `UPDATE` |
 
 Todas com RLS forçada pela política de `core/base` e classe `interna` em cada coluna; nenhuma
 guarda texto, remetente ou id de mensagem do cliente. A conversa do provedor (`conversa`) fica em

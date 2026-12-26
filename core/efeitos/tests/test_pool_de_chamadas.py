@@ -25,6 +25,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import Engine, text
 
+from contracts.fakes.conta import id_de_conta_ficticio
 from core.efeitos.api import (
     Desfecho,
     EfeitoRecusado,
@@ -68,7 +69,7 @@ def _contas_para_encher_o_pool() -> list[str]:
     numero = 0
     while restante > 0:
         usadas = min(VAGAS_POR_CONTA, restante)
-        contas.extend([f"empresa-{numero:04d}"] * usadas)
+        contas.extend([id_de_conta_ficticio(numero)] * usadas)
         restante -= usadas
         numero += 1
     return contas
@@ -113,7 +114,9 @@ def test_varias_contas_penduradas_esgotam_so_o_teto_global() -> None:
         assert despachante.envios_abandonados == VAGAS_NO_PROVEDOR
         chegaram = provedor.envios
         # Pool inteiro ocupado: até uma conta nova fica sem vaga, e nada é chamado.
-        nova = despachante.executar(tentativa(ModoDaTentativa.ENVIAR, conta="empresa-9999"))
+        nova = despachante.executar(
+            tentativa(ModoDaTentativa.ENVIAR, conta=id_de_conta_ficticio(9999))
+        )
         assert nova.tipo is TipoDeDesfecho.NAO_TENTADO
         assert nova.pool_esgotado is True
         assert provedor.envios == chegaram
@@ -167,14 +170,16 @@ def test_o_alerta_do_pool_existe_no_catalogo_de_efeitos() -> None:
 
 def test_vagas_respeitam_o_teto_da_conta_e_o_global_e_nao_acumulam_contas() -> None:
     vagas = _Vagas(total=3, por_conta=2)
-    assert vagas.tomar("empresa-aaaa") and vagas.tomar("empresa-aaaa")
-    assert not vagas.tomar("empresa-aaaa")  # teto da conta
-    assert vagas.tomar("empresa-bbbb")
-    assert not vagas.tomar("empresa-cccc")  # teto global, mesmo para conta que não usou nada
-    for conta in ("empresa-aaaa", "empresa-aaaa", "empresa-bbbb"):
+    assert vagas.tomar("conta-aaaaaaaaaaaaaaaag") and vagas.tomar("conta-aaaaaaaaaaaaaaaag")
+    assert not vagas.tomar("conta-aaaaaaaaaaaaaaaag")  # teto da conta
+    assert vagas.tomar("conta-bbbbbbbbbbbbbbbbr")
+    assert not vagas.tomar(
+        "conta-cccccccccccccccc0"
+    )  # teto global, mesmo para conta que não usou nada
+    for conta in ("conta-aaaaaaaaaaaaaaaag", "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"):
         vagas.devolver(conta)
-    assert vagas.tomar("empresa-cccc")
-    vagas.devolver("empresa-cccc")
+    assert vagas.tomar("conta-cccccccccccccccc0")
+    vagas.devolver("conta-cccccccccccccccc0")
     assert vagas._em_uso == 0
     assert vagas._da_conta == {}  # o dicionário não cresce com as contas que passaram
 
@@ -488,7 +493,7 @@ def _concluir_sem_vaga(
         tentativa_modo="enviar",
         prazo_de_reconciliacao=None,
         sem_vaga_desde=sem_vaga_desde,
-        motivo=None,
+        da_restauracao=False,
     )
     tx = MagicMock()
     tx.execute.return_value.first.return_value = linha
@@ -573,7 +578,7 @@ def _concluir_direto(
         carencia_ate=None,
         recusas=0,
         primeira_recusa_em=None,
-        motivo=None,
+        da_restauracao=False,
     )
     for nome, valor in campos.items():
         setattr(linha, nome, valor)
@@ -586,16 +591,16 @@ def _concluir_direto(
     return next(g for g in gravados if "s" in g)
 
 
-@pytest.mark.parametrize("motivo", [None, "restauracao"])
+@pytest.mark.parametrize(("da_restauracao", "motivo"), [(False, None), (True, "restauracao")])
 def test_leitura_sem_vaga_nao_escala_por_marca_velha(
-    monkeypatch: pytest.MonkeyPatch, motivo: str | None
+    monkeypatch: pytest.MonkeyPatch, da_restauracao: bool, motivo: str | None
 ) -> None:
     """O envio de uma operação desconhecida pode ter saído: nunca vira "sem vaga"."""
     gravado = _concluir_direto(
         monkeypatch,
         ModoDaTentativa.RECONCILIAR,
         Desfecho(tipo=TipoDeDesfecho.NAO_TENTADO, pool_esgotado=True),
-        motivo=motivo,
+        da_restauracao=da_restauracao,
     )
 
     assert (gravado["e"], gravado["m"], gravado["s"]) == ("desconhecida", motivo, None)

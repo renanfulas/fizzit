@@ -546,13 +546,18 @@ class Despachante:
     def _cabecas(self, tx: Connection, agora: datetime, travada: bool) -> list[Any]:
         # A cabeça de cada destinatário é a operação de menor sequência ainda não terminada; as
         # sem destinatário são independentes. A elegibilidade é filtrada no SQL, antes do LIMIT:
-        # operações que esperam não podem ocupar o lote e esconder as que já podem sair.
+        # operações que esperam não podem ocupar o lote e esconder as que já podem sair. A operação
+        # que uma pessoa reenviou volta com a sequência antiga e passa à frente da que já está em
+        # voo: o destinatário com tentativa em aberto espera (ADR-79).
         parametros = {"agora": agora, "travada": travada, "lote": self._limites.lote}
         com_destino = tx.execute(
             text(
                 f"SELECT * FROM (SELECT DISTINCT ON (destinatario) {_LINHA} FROM {TABELA} "
                 f"WHERE destinatario IS NOT NULL AND estado IN {_ATIVOS} "
                 f"ORDER BY destinatario, sequencia) cabeca WHERE {_ELEGIVEL} "
+                f"AND NOT EXISTS (SELECT 1 FROM {TABELA} aberta "
+                "WHERE aberta.destinatario = cabeca.destinatario "
+                f"AND aberta.estado IN {_ATIVOS} AND aberta.tentativa_id IS NOT NULL) "
                 "ORDER BY id LIMIT :lote"
             ),
             parametros,
@@ -588,7 +593,10 @@ class Despachante:
     def _chave_confere(self, tx: Connection, chave: ChaveDaConta, exceto: UUID) -> bool:
         """A chave abre a carga de outra operação da conta? Sem outra, não dá para confirmar."""
         outra = tx.execute(
-            text(f"SELECT id, carga_cifrada FROM {TABELA} WHERE id <> :i ORDER BY id DESC LIMIT 1"),
+            text(
+                f"SELECT id, carga_cifrada FROM {TABELA} "
+                "WHERE id <> :i AND carga_cifrada IS NOT NULL ORDER BY id DESC LIMIT 1"
+            ),
             {"i": exceto},
         ).first()
         if outra is None:
@@ -853,7 +861,7 @@ class Despachante:
         linha = tx.execute(
             text(
                 "SELECT id, origem, acao, classe, tentativa_modo, prazo_de_reconciliacao, recusas, "
-                f"primeira_recusa_em, sem_vaga_desde, carencia_ate, motivo FROM {TABELA} "
+                f"primeira_recusa_em, sem_vaga_desde, carencia_ate, da_restauracao FROM {TABELA} "
                 "WHERE id = :i AND tentativa_id = :t FOR UPDATE"
             ),
             {"i": tentativa.operacao_id, "t": tentativa.tentativa_id},
@@ -934,7 +942,7 @@ class Despachante:
         elif tipo is TipoDeDesfecho.NAO_EFETIVADO and (
             linha.carencia_ate is None or agora >= linha.carencia_ate
         ):
-            if linha.motivo == MOTIVO_DA_RESTAURACAO:
+            if linha.da_restauracao:
                 # Item que a restauração pôs em dúvida: a leitura diz que nada saiu, mas o banco
                 # voltou no tempo e o contexto pode ter mudado (cancelamento, handoff). Quem
                 # decide é uma pessoa; nada volta a `pendente` sozinho (ADR-60).
@@ -1182,9 +1190,8 @@ _ALERTA_DA_RECUSA = {
 
 
 def _motivo_da_restauracao(linha: Any) -> str | None:
-    """O item em dúvida pela restauração mantém o motivo enquanto a leitura não o resolve: é ele
-    que impede o caminho de volta a `pendente`."""
-    return MOTIVO_DA_RESTAURACAO if linha.motivo == MOTIVO_DA_RESTAURACAO else None
+    """O item em dúvida pela restauração mantém o motivo enquanto a leitura não o resolve."""
+    return MOTIVO_DA_RESTAURACAO if linha.da_restauracao else None
 
 
 def _id_do_alerta(alerta: Alerta) -> UUID:

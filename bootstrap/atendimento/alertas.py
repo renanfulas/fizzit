@@ -30,6 +30,11 @@ class MotivoDoAtendimento(StrEnum):
     RESPOSTA_NAO_MONTADA = "resposta_nao_montada"
     ETAPAS_FALHANDO = "etapas_falhando"  # vigia ou entrega não completa: em geral, o banco caiu
     MARCA_INDISPONIVEL = "marca_indisponivel"  # registro fora do banco não lê ou não grava (#137)
+    RETENCAO_ATRASADA = "retencao_atrasada"  # dado da conta passou do prazo e não foi apagado
+    NOTA_EXPOSTA = "nota_exposta"  # uma nota saiu pública; as notas do canal pararam (ADR-125)
+    PARADA_NAO_GRAVADA = "parada_de_notas_nao_gravada"  # só na memória: reiniciar religa
+    CATALOGO_RECUSADO = "catalogo_recusado"  # a planilha da loja tem erro; vale o anterior
+    CATALOGO_INDISPONIVEL = "catalogo_indisponivel"  # a planilha não se deixa ler
 
 
 @dataclass(frozen=True)

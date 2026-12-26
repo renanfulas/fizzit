@@ -41,7 +41,7 @@ from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import IdExterno, IdOpaco, LojaRef, MarcaRef, _Referencia
 from contracts.midia import MidiaRef, TipoDeMidia
-from contracts.modelo import ModeloImutavel
+from contracts.modelo import ModeloImutavel, SemEntradaNoErro
 
 # Quantidade declarada por um canal: 0 é "sem suporte"; ``None`` no campo é "não verificado".
 Limite = Annotated[int, Field(strict=True, ge=0)]
@@ -153,7 +153,8 @@ class ResultadoDesconhecido(ErroDeCanal):
     O transporte não promete deduplicar no provedor depois deste erro: repetir com a mesma chave
     pode gerar mensagem duplicada. Por isso quem chama não repete: segura a fila do destinatário
     e reconcilia por leitura (``ReconciliadorDeEnvio``); só volta a enviar com a mesma chave se a
-    leitura responder ``nao_efetivado`` (ADR-50, ADR-68, ADR-79).
+    leitura responder ``nao_efetivado`` (ADR-50, ADR-68, ADR-79). A única exceção é a decisão
+    registrada de uma pessoa: item c de ``ChannelTransport.enviar`` (ADR-131).
     """
 
 
@@ -175,7 +176,7 @@ class CanalRef(_Referencia):
     tipo: Annotated[Literal["canal"], classe(ClasseDeDado.PUBLICA)] = "canal"
 
 
-class IdentidadeNoCanal(ModeloImutavel):
+class IdentidadeNoCanal(SemEntradaNoErro, ModeloImutavel):
     """Identidade de um contato dentro de um canal da conta (ADR-07). Versão: v1.
 
     ``id_no_canal`` é o identificador que o provedor usa (no WhatsApp pode ser o número), por isso
@@ -351,7 +352,7 @@ class Recibo(BaseModel):
 # ---------------------------------------------------------------------------------------------
 
 
-class _Conteudo(BaseModel):
+class _Conteudo(SemEntradaNoErro):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
 
@@ -362,7 +363,7 @@ class Texto(_Conteudo):
     corpo: Annotated[TextoDaMensagem, classe(ClasseDeDado.PESSOAL)]
 
 
-class Opcao(BaseModel):
+class Opcao(SemEntradaNoErro):
     """Uma opção de escolha. ``id`` volta ao core quando o contato escolhe. Versão: v1.
 
     O ``id`` é opaco para o conector (por exemplo ``confirmar:<rascunho>:<revisão>``) e deve
@@ -577,7 +578,7 @@ class DescricaoDoCanal(BaseModel):
 # ---------------------------------------------------------------------------------------------
 
 
-class Envio(ModeloImutavel):
+class Envio(SemEntradaNoErro, ModeloImutavel):
     """Pedido de envio de uma mensagem a um contato num canal. Versão: v1.
 
     - ``chave_idempotencia``: vem da outbox e fica associada a este envio para sempre; nunca é
@@ -615,7 +616,8 @@ class Envio(ModeloImutavel):
 
     Imutável e sem extras (``ModeloImutavel``): ``model_copy(update=...)`` e ``model_construct``
     validam como o construtor, inclusive a conversa do mesmo canal. O ``ValidationError`` não
-    repete o valor recebido (``hide_input_in_errors``), porque o envio tem dado pessoal.
+    repete o valor recebido, nem em ``errors()`` (``SemEntradaNoErro``), porque o envio tem
+    dado pessoal.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
@@ -659,8 +661,12 @@ class ChannelTransport(Protocol):
         a. A chave fica associada a um único envio para sempre; nunca é reusada para outro.
         b. A mesma chave só volta ao ``enviar`` com o mesmo envio, e só depois de
            ``RecusadoPeloProvedor`` não definitivo ou de uma leitura do ``ReconciliadorDeEnvio``
-           que responda ``nao_efetivado`` (nada saiu).
-        c. Depois de ``ResultadoDesconhecido``, quem chama reconcilia por leitura e não repete.
+           que responda ``nao_efetivado`` (nada saiu). Única exceção: a do item c.
+        c. Depois de ``ResultadoDesconhecido``, quem chama reconcilia por leitura e, sozinho,
+           não repete sem ``nao_efetivado``. Única exceção (ADR-131): a leitura não resolveu
+           até o prazo, ou um restore pôs o envio em dúvida, e uma pessoa decidiu reenviar, com
+           a decisão registrada e aceitando que a mensagem pode se repetir. Vai o mesmo envio,
+           com a mesma chave.
         d. A durabilidade da associação entre chave e envio, entre reinícios, é de quem chama.
         e. Tradução dos erros para a outbox: ``RecusadoPeloProvedor`` vira recusa com o mesmo
            ``definitivo``; ``CanalDivergente``, ``ConteudoNaoSuportado``, ``ForaDaJanela`` e
@@ -690,8 +696,9 @@ class ChannelTransport(Protocol):
            Depois de ``RecusadoPeloProvedor``, uma nova chamada com a mesma chave e o mesmo envio
            é tentada normalmente, sem recusa e sem devolver nada sem tentar. Depois de
            ``ResultadoDesconhecido``, a nova chamada só acontece quando quem chama provou
-           ``nao_efetivado`` por leitura (item c), e o transporte a trata do mesmo jeito,
-           sem recusa. Casos de contrato: a recusa em ``CASO_DEPOIS_DA_RECUSA``
+           ``nao_efetivado`` por leitura ou quando uma pessoa decidiu reenviar (item c). O
+           transporte não sabe qual dos dois foi e a trata do mesmo jeito, sem recusa.
+           Casos de contrato: a recusa em ``CASO_DEPOIS_DA_RECUSA``
            (``contracts/fakes/canal.py``); a repetição depois do desconhecido, que lê antes de
            repetir, em ``CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO``
            (``contracts/fakes/reconciliacao.py``), para quem oferece as duas portas. Nenhum

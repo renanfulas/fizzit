@@ -18,7 +18,8 @@ Regras do v1:
 
 - A resposta é fechada: ``efetivado``, ``nao_efetivado`` ou ``indeterminado``. ``indeterminado``
   é resposta legítima e o padrão seguro: na dúvida, a leitura responde ``indeterminado``, e quem
-  chama nunca reenvia por causa dele (lê de novo depois e, vencido o prazo, escala com alerta).
+  chama nunca reenvia por causa dele (lê de novo depois e, vencido o prazo, escala com alerta;
+  daí em diante, reenviar é decisão registrada de uma pessoa, ADR-131).
 - O erro perigoso é ``nao_efetivado`` falso, porque autoriza o reenvio e duplica a mensagem
   (critério 4). Ele só sai de leitura confiável e completa; ``efetivado`` falso deixa o cliente sem
   a mensagem, e por isso só sai quando a leitura acha a mensagem desta tentativa.
@@ -94,7 +95,8 @@ class SituacaoDoEnvio(StrEnum):
       por aceito com o id externo lido e não reenvia.
     - ``nao_efetivado``: a leitura é confiável e completa e a mensagem não saiu, nem pode mais
       sair pela tentativa original. Quem chama pode reenviar com a mesma chave.
-    - ``indeterminado``: não dá para afirmar nenhum dos dois. Padrão seguro; nunca vira reenvio.
+    - ``indeterminado``: não dá para afirmar nenhum dos dois. Padrão seguro; sozinho, nunca vira
+      reenvio.
     """
 
     EFETIVADO = "efetivado"

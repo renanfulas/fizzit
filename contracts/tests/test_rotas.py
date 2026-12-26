@@ -80,7 +80,7 @@ def test_rota_do_exemplo_e_valida() -> None:
     rota = RotaResolvida.model_validate(exemplos.ROTA)
     assert rota.origem == OrigemAutenticada.model_validate(exemplos.ORIGEM)
     assert rota.canal == CanalRef.model_validate(exemplos.CANAL)
-    assert rota.tenant_id == "empresa-aaaa"
+    assert rota.tenant_id == "conta-aaaaaaaaaaaaaaaag"
     assert rota.geracao == 1
     assert RotaResolvida.model_validate(rota.model_dump()) == rota
     assert RotaResolvida.model_validate_json(rota.model_dump_json()) == rota
@@ -99,7 +99,7 @@ def test_conta_desconhecida_nao_traz_conta_nem_canal() -> None:
     assert set(ContaDesconhecida.model_fields) == {"tipo", "origem"}
     with pytest.raises(ValidationError):
         ContaDesconhecida.model_validate(
-            exemplos.CONTA_DESCONHECIDA | {"tenant_id": "empresa-aaaa"}
+            exemplos.CONTA_DESCONHECIDA | {"tenant_id": "conta-aaaaaaaaaaaaaaaag"}
         )
 
 
@@ -152,7 +152,7 @@ def test_modelos_sao_imutaveis(modelo: type[BaseModel]) -> None:
 def test_copia_e_construcao_revalidam() -> None:
     rota = RotaResolvida.model_validate(exemplos.ROTA)
     with pytest.raises(ValidationError):
-        rota.model_copy(update={"tenant_id": "empresa-bbbb"})
+        rota.model_copy(update={"tenant_id": "conta-bbbbbbbbbbbbbbbbr"})
     with pytest.raises(ValidationError):
         rota.model_copy(update={"geracao": 0})
     with pytest.raises(ValidationError):

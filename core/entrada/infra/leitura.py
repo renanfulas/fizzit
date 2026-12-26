@@ -110,6 +110,28 @@ def marcar_parada(
     return None if valor is None else uuid.UUID(str(valor))
 
 
+def marcar_relogio_adiantado(
+    tx: Connection,
+    conta: str,
+    canal_id: str,
+    *,
+    agora: datetime,
+    alertada_ate: datetime,
+) -> uuid.UUID | None:
+    """O id da varredura do canal, se o último alerta de relógio dele é antigo; anota o novo.
+
+    Quando anota, trava a linha do canal: chame antes de travar conversa, como `fechar_rodada`."""
+    valor = tx.execute(
+        text(
+            "UPDATE core.entrada_varredura SET relogio_alertado_em = :a "
+            "WHERE tenant_id = :t AND canal_id = :c "
+            "AND (relogio_alertado_em IS NULL OR relogio_alertado_em <= :s) RETURNING id"
+        ),
+        {"t": conta, "c": canal_id, "a": agora, "s": alertada_ate},
+    ).scalar_one_or_none()
+    return None if valor is None else uuid.UUID(str(valor))
+
+
 # -- estado de cada conversa ------------------------------------------------------------------
 
 
@@ -130,20 +152,27 @@ def estados(
 
 
 def devidas(
-    tx: Connection, conta: str, canal_id: str, *, falhas: int, em_rodizio: bool, limite: int
+    tx: Connection,
+    conta: str,
+    canal_id: str,
+    *,
+    falhas: int,
+    em_rodizio: bool,
+    limite: int,
+    fora: Sequence[str] = (),
 ) -> Sequence[RowMapping]:
     """Conversas que ainda precisam ser lidas, a que espera há mais tempo primeiro. `em_rodizio`: só
     as que já falharam `falhas` vezes seguidas, a tentada há mais tempo primeiro; senão, só as
-    outras."""
+    outras. As de `fora` saem antes do limite."""
     filtro, ordem = ("falhas >= :f", "tentada_em") if em_rodizio else ("falhas < :f", "devida_em")
     return (
         tx.execute(
             text(
                 f"SELECT {_ESTADO} FROM core.entrada_leitura "
                 "WHERE tenant_id = :t AND canal_id = :c AND devida_em IS NOT NULL "
-                f"AND {filtro} ORDER BY {ordem}, id LIMIT :l"
-            ),
-            {"t": conta, "c": canal_id, "f": falhas, "l": limite},
+                f"AND {filtro} AND conversa <> ALL(:x) ORDER BY {ordem}, id LIMIT :l"
+            ).bindparams(bindparam("x", type_=ARRAY(Text))),
+            {"t": conta, "c": canal_id, "f": falhas, "l": limite, "x": list(fora)},
         )
         .mappings()
         .all()
@@ -226,6 +255,21 @@ def anotar_sinal(
         },
     )
     return bool(resultado.rowcount)
+
+
+def sinal_mudou(
+    tx: Connection, conta: str, canal_id: str, conversa: str, anterior: bytes | None
+) -> bool:
+    """`True` se outra leitura trocou o sinal depois do plano que viu `anterior`. Trava a linha da
+    conversa até o fim da transação."""
+    atual = tx.execute(
+        text(
+            "SELECT sinal_do_atendente_cifrado FROM core.entrada_leitura "
+            "WHERE tenant_id = :t AND canal_id = :c AND conversa = :v FOR UPDATE"
+        ),
+        {"t": conta, "c": canal_id, "v": conversa},
+    ).scalar_one_or_none()
+    return (None if atual is None else bytes(atual)) != anterior
 
 
 def vencer_nao_vistas(
@@ -400,8 +444,8 @@ def cifrar_sinal(chave: ChaveDaConta, ident: uuid.UUID, marca: str) -> bytes:
 
 
 def abrir_sinal(chave: ChaveDaConta, linha: RowMapping | None) -> str | None:
-    """A marca do último sinal aplicado; `None` se não há ou se o cifrado não abre. O sinal então
-    vale de novo, uma vez: uma troca de controle feita por código depois dele seria desfeita."""
+    """A marca do último sinal aplicado; `None` se não há ou se o cifrado não abre. Os registros já
+    vistos continuam reconhecidos pela deduplicação (`core.entrada_evento`)."""
     return _abrir(chave, linha, "sinal_do_atendente_cifrado", b"sinal_do_atendente")
 
 

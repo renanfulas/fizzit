@@ -20,7 +20,8 @@ para que cada teste falhe sozinho enquanto a api não existe.
   chama o provedor sem transação e conclui noutra transação curta. Depois de cada commit, entrega
   os alertas gravados (`entregar`: reserva curta, coletor sem transação, confirmação curta).
 
-Dados fictícios: contas `empresa-aaaa` e `empresa-bbbb`, "Cliente Teste" e marcadores de texto.
+Dados fictícios: contas `conta-aaaaaaaaaaaaaaaag` e `conta-bbbbbbbbbbbbbbbbr`, "Cliente Teste" e
+marcadores de texto.
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import Connection, Engine, text
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 INICIO = datetime(2027, 1, 4, 12, 0, tzinfo=UTC)
 EM_VOO = timedelta(seconds=60)
 ESPERA = timedelta(seconds=10)

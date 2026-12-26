@@ -13,10 +13,12 @@ import logging
 import sys
 import threading
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from types import TracebackType
 from typing import TextIO
+
+from connectors.anthropic import MedidaDaChamada
 
 _RAIZ_PROPRIA = "fizzit."
 _processo = logging.getLogger("fizzit.atendimento")
@@ -40,8 +42,76 @@ def falha(etapa: str, conta: str, tipo: str) -> None:
     _processo.error("%s da conta %s falhou: %s", etapa, conta, tipo)
 
 
+def conta_nova(conta: str) -> None:
+    """O id que o comando `novo-id` gerou, para quem opera copiar na configuração (ADR-105)."""
+    _processo.info("id de conta novo: %s", conta)
+
+
 def avisos(contagem: Mapping[str, int]) -> None:
     _processo.info("avisos desde a partida: %s", dict(contagem))
+
+
+def chamada_ao_modelo(conta: str, medida: MedidaDaChamada) -> None:
+    """Uma linha por chamada, para latência e custo. `entrada` é o que não passou pelo cache."""
+    _processo.info(
+        "chamada ao modelo: conta=%s modelo=%s resultado=%s ms=%d "
+        "entrada=%s cache_gravado=%s cache_lido=%s saida=%s",
+        conta,
+        medida.modelo,
+        medida.falha or "ok",
+        medida.segundos * 1000,
+        *(
+            "-" if tokens is None else tokens
+            for tokens in (medida.entrada, medida.cache_gravado, medida.cache_lido, medida.saida)
+        ),
+    )
+
+
+def loja_cadastrada(conta: str, marca: uuid.UUID, loja: uuid.UUID) -> None:
+    """Os ids que quem opera copia para o catálogo na configuração."""
+    _processo.info("conta %s: marca=%s loja=%s", conta, marca, loja)
+
+
+def catalogo_publicado(conta: str, marca: str, loja: str, versao: int, itens: int) -> None:
+    _processo.info(
+        "catálogo da conta %s, marca %s, loja %s: versão %s publicada com %s itens",
+        conta,
+        marca,
+        loja,
+        versao,
+        itens,
+    )
+
+
+def catalogo_sem_mudanca(conta: str, marca: str, loja: str) -> None:
+    _processo.info(
+        "catálogo da conta %s, marca %s, loja %s: a planilha não mudou", conta, marca, loja
+    )
+
+
+def catalogo_indisponivel(conta: str, marca: str, loja: str, codigo: str) -> None:
+    _processo.error(
+        "catálogo da conta %s, marca %s, loja %s: planilha sem publicar (%s)",
+        conta,
+        marca,
+        loja,
+        codigo,
+    )
+
+
+def catalogo_recusado(
+    conta: str,
+    marca: str,
+    loja: str,
+    erros: Iterable[tuple[int | None, str | None, str]],
+    total: int,
+) -> None:
+    """Onde corrigir: linha, campo e motivo, em vocabulário fechado. Nunca o que está na célula."""
+    _processo.error(
+        "catálogo da conta %s, marca %s, loja %s: recusado, erros=%s", conta, marca, loja, total
+    )
+    for linha, campo, motivo in erros:
+        _processo.error("  linha=%s campo=%s motivo=%s", linha or "-", campo or "-", motivo)
 
 
 class _SemTextoDeFora(logging.Filter):

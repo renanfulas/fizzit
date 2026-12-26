@@ -63,6 +63,14 @@ def mensagem(
     )
 
 
+def sumir_com_encerramentos(leitor: LeitorFalso, conversa: str = CONVERSA) -> None:
+    """O leitor deixa de informar os encerramentos já feitos: quem resolveu foi removido ou
+    renomeado no provedor, e sem prova de que foi uma pessoa ele não conta. Ficam guardados à parte:
+    o fake conta os encerramentos para dar o id, e um id de provedor não se repete."""
+    sumidos = leitor._encerrados.pop(conversa, [])
+    leitor._encerrados.setdefault("sumidos", []).extend(sumidos)
+
+
 @dataclass
 class Provedor:
     """A caixa do canal. As mensagens ficam da mais nova para a mais antiga, como no contrato."""
@@ -105,6 +113,14 @@ class Provedor:
             alterada = agora
         self.definir(conversa, alterada, espera)
         return nova
+
+    def sumir_com_encerramentos(self, conversa: str = CONVERSA) -> None:
+        sumir_com_encerramentos(self.leitor, conversa)
+
+    def apagar(self, id_mensagem: str, conversa: str = CONVERSA) -> None:
+        """A mensagem some do provedor."""
+        mensagens = self.leitor.mensagens[conversa]
+        mensagens[:] = [m for m in mensagens if m.id != id_mensagem]
 
     def definir(self, conversa: str, alterada_em: datetime, espera: datetime | None) -> None:
         self.leitor.conversas = [c for c in self.leitor.conversas if c.conversa.id != conversa]

@@ -111,8 +111,12 @@ não reordene: a ordem é o que impede um efeito repetido.
    errados).
 
    Cada conta ganha a trava de efeitos e todo item `pendente`, `em_voo` ou `desconhecida` passa a
-   `desconhecida` com motivo `restauracao`; `aceita`, `falhou`, `bloqueada` e `escalada` ficam como
-   estavam. É seguro repetir. **Só passe ao próximo passo quando a chamada voltar sem erro**:
+   `desconhecida` com motivo `restauracao`; `aceita`, `falhou` e `bloqueada` ficam como
+   estavam, e a `escalada` segue à espera de decisão, agora com o aviso de que pode ter saído. **Este passo é obrigatório depois de cada restore**, mesmo que `situacao` já mostre
+   `em_curso=True`: o banco pode ter voltado para dentro de uma restauração anterior, com itens que
+   saíram depois dela. Repetir é seguro, mas invalida o recibo do passo 8 (refaça-o) e marca também
+   as respostas registradas durante a trava, que escalam se a leitura mostrar que não saíram.
+   **Só passe ao próximo passo quando a chamada voltar sem erro**:
    conta que ficou de fora enviaria da outbox restaurada. O `servir` recusa subir com conta que o
    diretório não conhece; se for o caso, rode `preparar` e repita este passo. O despachante ainda
    percebe o banco que voltou no tempo e não envia (ADR-118), mas não em todo caso: não pule este
@@ -133,7 +137,8 @@ não reordene: a ordem é o que impede um efeito repetido.
    `a_reconciliar` precisa chegar a zero. Leitura que acha o efeito fecha o item como `aceita`.
    Leitura que diz que nada saiu, ou prazo vencido sem resposta (o Chatwoot no modo transporte
    responde `INDETERMINADO` até o marcador da mensagem ser ensaiado com WhatsApp de teste), **escala com alerta**: uma
-   pessoa decide caso a caso se o cliente ainda precisa da mensagem. Nunca reenviar em lote.
+   pessoa decide caso a caso se o cliente ainda precisa da mensagem. Nunca reenviar em lote. Quem
+   decide é o gerente da conta, depois da liberação, com `bootstrap.escalados` (ADR-131).
    Callbacks posteriores a `T_ponto` (status, pagamento) se recuperam consultando o provedor
    (ADR-50), não por cópia local.
 8. **Reaplicar o diário de exclusões**, por conta:
@@ -147,6 +152,12 @@ não reordene: a ordem é o que impede um efeito repetido.
    Lê o diário externo do começo à cabeça e reaplica cada exclusão, em ordem, pelo módulo dono do
    dado (idempotente). Entrada que não abre, lacuna na sequência, diário fora do ar ou tipo sem
    aplicador **interrompem**: a conta fica suspensa (ADR-52). Corrija a causa e repita.
+
+   No fim, o diário fica fechado para o banco antigo: se um processo dele ainda publicar uma
+   exclusão, recebe `GeracaoEncerrada` e ela não entra. Uma exclusão recusada assim não foi feita no
+   banco restaurado: refaça-a nele. Se é a própria reaplicação que levanta `GeracaoEncerrada`, outra
+   pessoa repetiu o passo 6 e fechou o diário antes, ou o passo 6 não foi repetido depois de um
+   restore: confira quem está no ritual e recomece do passo 6.
 9. **Reespelhar o inbox (ADR-75), sem enviar nada ao cliente.** Compare as conversas do core com o
    Chatwoot restaurado, por janela de tempo, e corrija a divergência a partir do core (a fonte de
    verdade). O reespelhamento idempotente ainda não existe (pendência): até lá, a conferência é
@@ -162,9 +173,12 @@ não reordene: a ordem é o que impede um efeito repetido.
     o arquivo da conta e repita.
 
     Levanta, sem mudar nada, se a conta não está em restauração, se falta o recibo do diário desta
-    conta ou se algum item ainda está desconhecido. Itens `escalada` não bloqueiam e voltam em
+    conta e desta restauração ou se algum item ainda está desconhecido. Itens `escalada` não bloqueiam e voltam em
     `escaladas`: seguem para decisão humana, sem envio. Só então desbloqueie as credenciais de
     saída, reabra o ingress e suba os demais workers.
+    **Desistir do restore e voltar à instância original** depois do passo 8: o diário já está fechado
+    para ela, e toda exclusão recebe `GeracaoEncerrada`. Pare os workers e rode nela os passos 6, 7, 8
+    e 10; só então ela volta a atender.
 11. **Encerrar.** Registre `T_fim`, o RPO (último estado durável recuperado contra o ponto do
     incidente, incluindo bancos e diário externo) e o RTO (`T_incidente` até `T_fim`, com chaves,
     mídia, exclusões e reconciliação aplicáveis; subir o processo sozinho não encerra o relógio),
@@ -199,11 +213,7 @@ não reordene: a ordem é o que impede um efeito repetido.
   (fora do banco, como o cofre) ainda não existe: hoje é uma pasta local, só em desenvolvimento.
 - **Passo 7**: não existe como subir só o despachante; `servir` sobe a rota, os turnos e o envio
   juntos. A trava segura o envio, mas os turnos registram respostas novas em `pendente`, que saem
-  na liberação.
-- **Marcador do item**: o item em dúvida pela restauração é reconhecido pela coluna `motivo`
-  (`restauracao`), sem coluna própria nem `CHECK` no banco, porque a tarefa não altera migration.
-  Promover a coluna dedicada, com a regra "nunca volta a `pendente`" também no banco, quando houver
-  migration autorizada.
+  na liberação (ou escalam, se o passo 6 for repetido antes dela).
 - **Janela entre o restore e o passo 6**: a defesa é a ordem (workers parados e credenciais de saída
   bloqueadas); a marca do banco (ADR-118) é a segunda barreira, com os limites acima.
 - **Exclusão de conta inteira recusada até a issue #134**: o diário sela cada entrada com a chave da
@@ -212,10 +222,9 @@ não reordene: a ordem é o que impede um efeito repetido.
   chega ao diário. O registro de conta inteira precisa de um selo com chave de instalação, legível
   sem a chave da conta (ADR-60 pede só o id da conta); até lá, o cofre nunca volta no tempo e a
   conta sem chave não é liberada.
-- **Item escalado sem caminho de decisão**: não há comando, com autorização e auditoria, para
-  reenviar ou descartar o item que a restauração escalou.
-- **Recibo do diário**: vale por conta, não por restauração, e é prova em memória; não detecta
-  recibo velho reaproveitado nem exclusão acrescentada depois dele.
+- **Diário corrompido de forma permanente**: a conta fica presa, sem caminho registrado para uma
+  pessoa assumir o risco e liberá-la. Fim do diário apagado no armazenamento não é detectado; a
+  defesa é a retenção imutável (ADR-65).
 - **Adaptadores**: diário real em objetos de outra conta, cofre e worker do despachante no
   `bootstrap/`; publicação do diário pela outbox (ADR-60: a exclusão só é dada como concluída
   depois de publicada) fica com a tarefa de exclusão de conta (issue #134).

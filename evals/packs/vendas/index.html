@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+  <title>Café da Loja Norte · Fizzit</title>
+  <link rel="icon" href="/marca.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/vendas.css">
+  <script defer src="/voz.js"></script>
+  <script defer src="/vendas.js"></script>
+</head>
+<body>
+  <svg class="icones" aria-hidden="true">
+    <symbol id="play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8Z" fill="currentColor"/></symbol>
+    <symbol id="pausa" viewBox="0 0 24 24"><path d="M8 6v12M16 6v12" stroke-width="4"/></symbol>
+    <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></symbol>
+    <symbol id="loja" viewBox="0 0 24 24">
+      <path d="M4 12v9h16v-9M9 21v-6h6v6"/>
+      <path d="M3 9l2-6h14l2 6q-3 6-6 0q-3 6-6 0q-3 6-6 0Z"/>
+    </symbol>
+    <symbol id="mais" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="menos" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="sacola" viewBox="0 0 24 24"><path d="M4 7h16l1 14H3L4 7ZM8 8V6a4 4 0 0 1 8 0v2"/></symbol>
+    <symbol id="fechar" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="reiniciar" viewBox="0 0 24 24"><path d="M3 4v6h6M4 10a8.5 8.5 0 1 1 1 7"/></symbol>
+    <symbol id="CF" viewBox="0 0 64 64">
+      <ellipse cx="32" cy="49" rx="26" ry="6" fill="#a77952" opacity=".28"/>
+      <ellipse cx="32" cy="46" rx="26" ry="6" fill="#f9fcf4" stroke="#976343"/>
+      <path d="M45 27Q65 22 55 36L44 40" fill="none" stroke="#bb9069" stroke-width="5"/>
+      <path d="M12 23Q12 49 29 48Q48 49 48 23Z" fill="#fff9e9" stroke="#966746"/>
+      <path d="M15 28Q18 45 30 44Q40 45 44 35Q42 47 29 47Q16 47 15 28" fill="#e1c4a4"/>
+      <ellipse cx="30" cy="23" rx="18" ry="6" fill="#f9f3db" stroke="#966746"/>
+      <ellipse cx="30" cy="24" rx="15" ry="4.5" fill="#62341e"/>
+      <path d="M17 25Q23 20 36 22" stroke="#d29157" stroke-width="2" fill="none"/>
+      <path d="M26 16Q30 13 25 9M35 15Q31 10 36 6" stroke="#926f55" stroke-width="2" fill="none"/>
+    </symbol>
+    <symbol id="SL" viewBox="0 0 64 64">
+      <ellipse cx="34" cy="54" rx="19" ry="4" fill="#ba822f" opacity=".25"/>
+      <path d="M16 13h31l-4 40q-11 5-22 0Z" fill="#fff6d0" stroke="#bc8733"/>
+      <path d="M19 21h25l-3 30q-10 4-18 0Z" fill="#f49a18"/>
+      <path d="M20 23h24l-2 12-20 9Z" fill="#ffba30"/>
+      <ellipse cx="31.5" cy="21" rx="12.5" ry="3" fill="#ffcf52"/>
+      <path d="M24 17l3 31" stroke="white" stroke-width="2.5" opacity=".78"/>
+      <path d="M34 27l5-20 9-2" fill="none" stroke="#598562" stroke-width="3"/>
+      <circle cx="47" cy="38" r="12" fill="#ffa408" stroke="#f08603" stroke-width="2"/>
+      <path d="M47 27v22M36 38h22M39 30l16 16M39 46l16-16" stroke="#fff4ce" stroke-width="1.6"/>
+      <circle cx="47" cy="38" r="10" stroke="#fff4ce" stroke-width="2" fill="none"/>
+    </symbol>
+    <symbol id="P" viewBox="0 0 64 64">
+      <ellipse cx="32" cy="48" rx="26" ry="7" fill="#a77952" opacity=".25"/>
+      <path d="M9 28 42 18l13 8-1 19-45 3Z" fill="#bf753b"/>
+      <path d="M9 31 54 28v12L9 44Z" fill="#ffe1a9"/>
+      <path d="M9 36 54 33v4L9 40Z" fill="#ae4635"/>
+      <path d="M8 29 41 13Q56 15 56 28L9 32Z" fill="#fff5d9" stroke="#d89760"/>
+      <path d="M17 28Q35 13 49 19L42 25Z" fill="#e47f6b"/>
+      <ellipse cx="37" cy="18" rx="7" ry="6" fill="#c63e33"/>
+      <path d="M37 13q-3-8-11-4 2 6 11 4M38 14q9-2 8-9-9 2-8 9" fill="#57875b"/>
+    </symbol>
+    <symbol id="G" viewBox="0 0 64 64">
+      <ellipse cx="32" cy="48" rx="28" ry="8" fill="#a77952" opacity=".24"/>
+      <path d="M6 26v15c1 18 51 18 52 0V26" fill="#ca8343"/>
+      <path d="M6 31c1 17 51 17 52 0v6C55 53 7 53 6 37Z" fill="#ffdda2"/>
+      <ellipse cx="32" cy="26" rx="26" ry="13" fill="#fff2d3" stroke="#c07b45" stroke-width="2"/>
+      <ellipse cx="32" cy="25" rx="21" ry="9" fill="#bf5540"/>
+      <path d="M17 20l17 13M30 17l16 14M48 20 30 33M34 17 18 31" stroke="#ffd190" stroke-width="3"/>
+    </symbol>
+    <symbol id="PQ" viewBox="0 0 64 64">
+      <ellipse cx="32" cy="48" rx="27" ry="8" fill="#aa7040" opacity=".23"/>
+      <path d="M6 37Q9 23 30 23Q56 22 59 37Q55 53 31 52Q9 52 6 37Z" fill="#fff9e7" stroke="#c49061"/>
+      <g fill="#f5ba5b" stroke="#bf7d35"><circle cx="21" cy="26" r="11"/><circle cx="41" cy="24" r="12"/><circle cx="47" cy="36" r="10"/><circle cx="18" cy="36" r="10"/><circle cx="32" cy="38" r="12"/></g>
+      <path d="M15 24q3-6 9-4M35 22q1-6 9-4M27 36q3-8 10-4M12 36l3-4M46 34l4-2" stroke="#ffe298" stroke-width="4" fill="none"/>
+      <path d="M31 43l3 1M41 25l4-2M19 37l2 2" stroke="#bc7127" stroke-width="3"/>
+    </symbol>
+  </svg>
+  <main>
+    <header>
+      <img src="/marca.svg" alt="" width="40" height="40">
+      <div><h1>Loja Norte</h1><p>Cafeteria · Retirada na loja</p></div>
+      <span class="ambiente">Simulação local</span>
+      <a href="/" aria-label="Novo pedido" title="Recomeçar"><svg><use href="#reiniciar"/></svg><span>Novo pedido</span></a>
+    </header>
+    <div class="layout">
+      <aside id="lateral"><div id="menu" class="opcoes">
+        <div class="linha"><h2>Cardápio</h2><button id="fecharMenu" aria-label="Fechar cardápio"><svg><use href="#fechar"/></svg></button></div>
+        <div id="produtos"></div>
+        <p class="nota">Toque em + para adicionar ou peça por mensagem.</p>
+      </div></aside>
+      <div class="conversa">
+        <div class="barra opcoes">
+          <button id="abrirMenu"><svg><use href="#loja"/></svg>Cardápio</button>
+          <strong>Atendimento</strong>
+          <button id="verPedido"><svg><use href="#sacola"/></svg><span id="saldo">Meu pedido</span></button>
+        </div>
+        <section id="chat" role="log" aria-live="polite" aria-label="Atendimento da loja">
+          <article class="boas">
+            <h2>Oi! O que vai querer hoje?</h2>
+            <p id="ola">Pode mandar um áudio ou escrever. Se mudar de ideia, é só me falar.</p>
+            <div id="amostras" hidden>
+              <div class="som">
+                <button id="ouvir" aria-label="Ouvir exemplo"><svg><use href="#play"/></svg></button>
+                <div id="onda" aria-hidden="true"></div>
+                <select id="tipoExemplo" aria-label="Escolher áudio de exemplo"><option>1. Fazer pedido</option><option>2. Mudar pedido</option></select>
+              </div>
+              <button id="testar" data-conversa>Enviar áudio de exemplo</button>
+            </div>
+          </article>
+        </section>
+        <footer>
+          <div id="status" role="status"><strong id="acaoVoz">Preparando a conversa…</strong> <span id="dica"></span></div>
+          <form id="escrever">
+            <div class="campo">
+              <button type="button" id="arquivo" aria-label="Anexar áudio" title="Anexar áudio">
+                <svg viewBox="0 0 24 24"><path d="M20 12l-8.5 8.5a6 6 0 0 1-8.5-8.5l9-9a4.2 4.2 0 0 1 6 6l-9 9a2.1 2.1 0 0 1-3-3l8-8"/></svg>
+              </button>
+              <input id="anexo" hidden type="file" accept="audio/*,.opus,.ogg">
+              <input type="text" id="frase" placeholder="Escreva seu pedido…" maxlength="360" required autocomplete="off" aria-label="Mensagem">
+              <button id="enviar" type="submit" aria-label="Enviar mensagem">
+                <svg viewBox="0 0 24 24"><path d="M2 3l20 9-20 9 4-9Z M6 12h16"/></svg>
+              </button>
+            </div>
+            <button type="button" id="gravar" aria-label="Gravar áudio"><svg><use href="#mic"/></svg></button>
+          </form>
+          <p class="nota">Teste local · Sem cobrança ou envio à loja</p>
+        </footer>
+      </div>
+    </div>
+  </main>
+  <dialog id="gaveta" aria-label="Cardápio"></dialog>
+</body>
+</html>

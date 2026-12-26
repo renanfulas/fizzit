@@ -19,6 +19,8 @@ from datetime import datetime, timedelta
 from typing import NoReturn, final
 from uuid import UUID
 
+from contracts.conta import id_de_conta_valido
+
 MOTIVO_DA_RESTAURACAO = "restauracao"
 """Motivo (coluna `motivo`) do item que a restauração pôs em resultado desconhecido, e também o
 motivo da trava de efeitos que ela cria. Reservado: só `iniciar_restauracao` o grava, e a trava com
@@ -27,14 +29,11 @@ ele só sai por `concluir_restauracao`."""
 MOTIVO_NAO_EFETIVADO_NA_RESTAURACAO = "restauracao_nao_efetivada"
 """Motivo do item que a leitura do provedor disse não ter saído: escala, nunca reenvia sozinho."""
 
-MOTIVOS_DA_RESTAURACAO = (MOTIVO_DA_RESTAURACAO, MOTIVO_NAO_EFETIVADO_NA_RESTAURACAO)
-
 TIPO_CONTA_INTEIRA = "conta"
 """Tipo da exclusão da conta inteira: só o id da conta, sem referência (ADR-60). A entrada existe no
 modelo, mas `registrar_exclusao` a recusa até a issue #134 (o selo usaria a chave que a exclusão
 apaga)."""
 
-CONTA = re.compile(r"[a-z0-9-]{1,64}")
 TIPO = re.compile(r"[a-z_]{1,64}")
 REFERENCIA = re.compile(r"v[0-9]{1,5}:[0-9a-f]{64}")
 
@@ -77,12 +76,22 @@ class ReconciliacaoPendente(Exception):
 
 
 class ExclusoesNaoReaplicadas(Exception):
-    """Falta o recibo da reaplicação do diário de exclusões desta conta: não libera."""
+    """Falta o recibo da reaplicação do diário de exclusões desta conta e desta restauração: não
+    libera."""
+
+
+class GeracaoEncerrada(Exception):
+    """O diário já está noutra geração: quem publica fala por um banco que ficou para trás.
+
+    A exclusão **não** foi registrada. Quem publica não a dá como concluída: relê a geração no
+    banco vigente (`geracao_do_diario`) e repete, ou alerta, se o banco dele foi substituído.
+    A reaplicação também a levanta, quando a restauração dela já foi superada por outra."""
 
 
 class DiarioIndisponivel(Exception):
     """O armazenamento do diário não respondeu ou respondeu de forma incoerente (posição que
-    some, cabeça atrás do que foi lido): a conta não é liberada automaticamente (ADR-52)."""
+    some, fim que não bate com o que foi lido): a conta não é liberada automaticamente
+    (ADR-52)."""
 
 
 class DiarioIlegivel(Exception):
@@ -124,7 +133,7 @@ class EntradaDeExclusao:
     def __post_init__(self) -> None:
         if not isinstance(self.id, UUID):
             raise ValueError("id precisa ser UUID")
-        if type(self.conta) is not str or not CONTA.fullmatch(self.conta):
+        if type(self.conta) is not str or not id_de_conta_valido(self.conta):
             raise ValueError("conta fora do formato")
         if type(self.tipo) is not str or not TIPO.fullmatch(self.tipo):
             raise ValueError("tipo fora do formato [a-z_]")
@@ -159,24 +168,34 @@ class ExclusoesReaplicadas:
     """Recibo de que o diário da conta foi lido até a cabeça e cada exclusão foi reaplicada.
 
     Só `reaplicar_exclusoes` o cria (o construtor recusa quem não tem o selo do módulo), então
-    `concluir_restauracao` não aceita um recibo montado à mão. Vale para a conta que o gerou.
+    `concluir_restauracao` não aceita um recibo montado à mão. Vale para a conta e para a
+    restauração que o geraram, e sai com o diário já fechado para bancos anteriores a ela.
     """
 
-    __slots__ = ("_ate", "_conta", "_total")
+    __slots__ = ("_ate", "_conta", "_restauracao", "_total")
     _ate: int
     _conta: str
+    _restauracao: UUID
     _total: int
 
-    def __init__(self, conta: str, ate: int, total: int, *, _selo: object = None) -> None:
+    def __init__(
+        self, conta: str, restauracao: UUID, ate: int, total: int, *, _selo: object = None
+    ) -> None:
         if _selo is not _SELO:
             raise TypeError("o recibo sai só de reaplicar_exclusoes")
         object.__setattr__(self, "_conta", conta)
+        object.__setattr__(self, "_restauracao", restauracao)
         object.__setattr__(self, "_ate", ate)
         object.__setattr__(self, "_total", total)
 
     @property
     def conta(self) -> str:
         return self._conta
+
+    @property
+    def restauracao(self) -> UUID:
+        """A restauração em curso quando o diário foi lido (`restauracao_em_curso`)."""
+        return self._restauracao
 
     @property
     def ate(self) -> int:
@@ -200,9 +219,9 @@ class ExclusoesReaplicadas:
         raise TypeError("o recibo não se serializa")
 
 
-def _recibo(conta: str, ate: int, total: int) -> ExclusoesReaplicadas:
+def _recibo(conta: str, restauracao: UUID, ate: int, total: int) -> ExclusoesReaplicadas:
     """Uso interno de `reaplicar_exclusoes`."""
-    return ExclusoesReaplicadas(conta, ate, total, _selo=_SELO)
+    return ExclusoesReaplicadas(conta, restauracao, ate, total, _selo=_SELO)
 
 
 @dataclass(frozen=True)

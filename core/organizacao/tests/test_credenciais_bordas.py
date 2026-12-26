@@ -34,7 +34,7 @@ from core.organizacao.api import (
 
 pytestmark = pytest.mark.banco
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 CANAL = TipoDeCredencial.CANAL
 
 

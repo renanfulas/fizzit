@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import MagicMock
@@ -14,6 +15,7 @@ from sqlalchemy import Engine, text
 from bootstrap.atendimento import servir
 from bootstrap.atendimento.alertas import AlertaExterno, VigiaDasFalhas
 from bootstrap.atendimento.canais import FilaDeAvisos
+from bootstrap.atendimento.ciclo import Limpeza
 from bootstrap.tests.apoio import CONTA_A
 from contracts.canal import CanalRef, ConversaNoCanal
 
@@ -43,6 +45,9 @@ class _Pendurado:
 
     def vigiar(self, conta: str) -> None: ...
 
+    def reter(self, conta: str) -> Limpeza:
+        return Limpeza(cheia=False)
+
 
 def test_leitura_pendurada_nao_segura_a_entrega_dos_alertas(
     monkeypatch: pytest.MonkeyPatch,
@@ -58,6 +63,8 @@ def test_leitura_pendurada_nao_segura_a_entrega_dos_alertas(
         falhas_da_entrega=VigiaDasFalhas(lambda alerta: None),
         diretorio=SimpleNamespace(recarregar=lambda: None),
         rota=SimpleNamespace(contagem={}),
+        sincronia=None,
+        turnos_do_copiloto={},
     )
     parar = threading.Event()
     threads = servir.iniciar_trabalhadores(cast(servir.Montagem, montagem), parar)
@@ -77,15 +84,20 @@ def test_cada_conta_tem_um_so_worker_de_envio(monkeypatch: pytest.MonkeyPatch) -
 
     Olha quem chama `despachar`, não o nome das threads: outra etapa não reprova, outro remetente
     sim."""
-    contas = ["empresa-aaaa", "empresa-bbbb"]
-    montagem = MagicMock(contas=contas)
+    contas = ["conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"]
+    montagem = MagicMock(contas=contas, turnos_do_copiloto={contas[1]: 2})
     montagem.fila.tirar.return_value = []
     montagem.rota.contagem = {}
     envios: list[tuple[str, str]] = []
-    montagem.atendimento.despachar.side_effect = lambda conta: envios.append(
-        (threading.current_thread().name, conta)
-    )
-    monkeypatch.setattr(servir, "_repetir", lambda parar, intervalo, passo: passo())
+    turnos: list[tuple[str, str]] = []
+
+    def anotar(onde: list[tuple[str, str]], conta: str) -> int:
+        onde.append((threading.current_thread().name, conta))
+        return 0
+
+    montagem.atendimento.despachar.side_effect = partial(anotar, envios)
+    montagem.atendimento.responder_turnos.side_effect = partial(anotar, turnos)
+    monkeypatch.setattr(servir, "_repetir", lambda parar, intervalo, passo, chamado: passo())
     monkeypatch.setattr(servir, "saida", MagicMock())
 
     threads = servir.iniciar_trabalhadores(cast(servir.Montagem, montagem), threading.Event())
@@ -93,18 +105,78 @@ def test_cada_conta_tem_um_so_worker_de_envio(monkeypatch: pytest.MonkeyPatch) -
         thread.join(5)
 
     assert sorted(envios) == [(f"worker-{conta}", conta) for conta in contas]
+    # Na conta com copiloto, o worker não faz turno: o envio não espera o modelo (ADR-134).
+    assert sorted(turnos) == [
+        (f"copiloto-1-{contas[1]}", contas[1]),
+        (f"copiloto-2-{contas[1]}", contas[1]),
+        (f"worker-{contas[0]}", contas[0]),
+    ]
 
 
 def test_o_pool_tem_uma_conexao_por_thread(monkeypatch: pytest.MonkeyPatch) -> None:
-    contas = ["empresa-aaaa", "empresa-bbbb", "empresa-cccc"]
-    montagem = MagicMock(contas=contas)
-    monkeypatch.setattr(servir, "_repetir", lambda parar, intervalo, passo: None)
+    contas = ["conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr", "conta-cccccccccccccccc0"]
+    montagem = MagicMock(contas=contas, turnos_do_copiloto={contas[0]: 4, contas[2]: 4})
+    monkeypatch.setattr(servir, "_repetir", lambda *_: None)
 
     threads = servir.iniciar_trabalhadores(cast(servir.Montagem, montagem), threading.Event())
     for thread in threads:
         thread.join(5)
 
-    assert len(threads) == servir._tamanho_do_pool(len(contas))
+    assert len(threads) == servir._tamanho_do_pool(len(contas), turnos_do_copiloto=8)
+
+
+def test_cada_aviso_lido_ja_chama_quem_responde(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Já no primeiro: o lote tem até vinte leituras, e a última não pode segurar a primeira."""
+    monkeypatch.setattr(servir, "saida", MagicMock())
+    montagem, chegou = MagicMock(turnos_do_copiloto={CONTA_A: 1}), threading.Event()
+    montagem.fila.tirar.return_value = ["conversa-1", "conversa-2"]
+    chamado_antes_de: list[bool] = []
+    montagem.atendimento.ler_conversa.side_effect = lambda _: chamado_antes_de.append(
+        chegou.is_set()
+    )
+
+    servir.passo_do_worker(cast(servir.Montagem, montagem), CONTA_A, chegou)
+
+    assert chamado_antes_de == [False, True]
+    montagem.atendimento.responder_turnos.assert_not_called()
+
+
+@pytest.mark.parametrize("fim", ["respondeu", "ninguém", "falhou"])
+def test_quem_responde_acorda_o_envio_e_ja_procura_o_proximo_cliente(
+    fim: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Turno que falha espera a pausa: repetir na hora giraria em falso com o banco fora."""
+    monkeypatch.setattr(servir, "saida", MagicMock())
+    montagem, pronto = MagicMock(), threading.Event()
+    montagem.atendimento.responder_turnos.side_effect = {
+        "respondeu": [1],
+        "ninguém": [0],
+        "falhou": RuntimeError,
+    }[fim]
+
+    volta = servir.passo_do_copiloto(cast(servir.Montagem, montagem), CONTA_A, pronto)
+
+    assert (volta is servir.SEM_ESPERA) is (fim == "respondeu")
+    assert pronto.is_set() is (fim == "respondeu")
+
+
+def test_chamado_feito_durante_o_passo_nao_se_perde() -> None:
+    """Com pausa de uma hora, só o chamado explica a segunda volta."""
+    parar, chamado, voltas = threading.Event(), threading.Event(), []
+
+    def passo() -> None:
+        voltas.append(1)
+        chamado.set()
+        if len(voltas) == 2:
+            parar.set()
+
+    thread = threading.Thread(
+        target=servir._repetir, args=(parar, 3600.0, passo, chamado), daemon=True
+    )
+    thread.start()
+    thread.join(5)
+
+    assert not thread.is_alive() and len(voltas) == 2
 
 
 @pytest.mark.parametrize(("lidas", "espera"), [(3, False), (2, True)], ids=["cheio", "parcial"])
@@ -191,3 +263,60 @@ def test_conexao_do_processo_tem_limite_de_tempo_mesmo_depois_de_volta_ao_pool(
                 assert con.execute(text("SHOW statement_timeout")).scalar_one() == "30s"
     finally:
         motor.dispose()
+
+
+@pytest.mark.parametrize("cheia", [True, False], ids=["cheia", "parcial"])
+def test_limpeza_com_lote_cheio_continua_sem_esperar_uma_hora(
+    cheia: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Também quando outra etapa falha: ela não pode atrasar o que ainda há a apagar."""
+    registradas: list[tuple[str, ...]] = []
+    monkeypatch.setattr(
+        "bootstrap.atendimento.saida.falha", lambda *campos: registradas.append(campos)
+    )
+    montagem = MagicMock()
+    montagem.atendimento.reter.return_value = Limpeza(cheia, (("envelopes", "RuntimeError"),))
+    parar = MagicMock()
+    parar.is_set.side_effect = [False, True]
+
+    ligada = cast(servir.Montagem, montagem)
+
+    servir._repetir(parar, 1.0, lambda: servir.passo_da_retencao(ligada, "c"))
+
+    assert parar.wait.called is not cheia
+    assert registradas == [("retenção (envelopes)", "c", "RuntimeError")]
+
+
+def _sincronia(*contas: str) -> MagicMock:
+    sincronia = MagicMock(contas=frozenset(contas))
+    sincronia.da_conta.side_effect = lambda conta: ["loja-um", "loja-dois"]
+    return sincronia
+
+
+def test_so_a_conta_com_planilha_ganha_a_thread_do_catalogo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    contas = ["conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"]
+    montagem = MagicMock(contas=contas, sincronia=_sincronia(contas[1]), turnos_do_copiloto={})
+    monkeypatch.setattr(servir, "_repetir", lambda *_: None)
+
+    threads = servir.iniciar_trabalhadores(cast(servir.Montagem, montagem), threading.Event())
+    for thread in threads:
+        thread.join(5)
+
+    assert [t.name for t in threads if t.name.startswith("catalogo")] == [f"catalogo-{contas[1]}"]
+    assert len(threads) == servir._tamanho_do_pool(len(contas), 1)
+
+
+def test_loja_que_falha_nao_impede_a_outra_e_conta_como_falha(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conta = "conta-aaaaaaaaaaaaaaaag"
+    sincronia = _sincronia(conta)
+    sincronia.sincronizar.side_effect = [RuntimeError("detalhe-interno"), None]
+    monkeypatch.setattr(servir, "saida", MagicMock())
+
+    servir.passo_do_catalogo(sincronia, conta)
+
+    assert [c.args[0] for c in sincronia.sincronizar.call_args_list] == ["loja-um", "loja-dois"]
+    sincronia.falhas.registrar.assert_called_once_with(conta, False)

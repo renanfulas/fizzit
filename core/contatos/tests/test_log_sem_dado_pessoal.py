@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.banco
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 
 
 def _chaves(cofre: CofreFicticio, *contas: str) -> dict[str, ChaveDaConta]:
@@ -63,7 +63,7 @@ def test_dado_pessoal_nao_aparece_cru_em_log(
             nome=pessoa.nome,
             email=pessoa.email,
             endereco=pessoa.endereco,
-        )
+        ).id
         assert buscar_por_telefone(tx, chaves[A], pessoa.telefone_nacional) == contato
         assert ler_contato(tx, chaves[A], contato) is not None
 

@@ -14,6 +14,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 
 from contracts.conta import ContaDivergente
+from contracts.fakes.conta import id_de_conta_ficticio
 from contracts.pedido import ItemPedido
 from core.base.api import transacao
 from core.recursos import api
@@ -298,7 +299,7 @@ def test_reserva_sem_prazo_util_e_erro_de_uso(engine_app: Engine, prazo: Any) ->
 
 
 def test_vencidas_lista_por_prazo_com_a_situacao_da_cobranca(engine_app: Engine) -> None:
-    conta = "empresa-vencidas"
+    conta = id_de_conta_ficticio(2)
     cena = nova_cena(engine_app, conta)
     cena.quantidade("P", 9)
     pedidos = [

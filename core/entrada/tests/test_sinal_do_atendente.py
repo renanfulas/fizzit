@@ -19,7 +19,9 @@ from core.entrada.dominio.leitura import (
     Desfecho,
     LeituraDaConversa,
     do_cliente,
+    registros_do_atendente,
     sinal_do_atendente,
+    troca_do_atendente,
 )
 from core.entrada.tests.apoio_ingress import CANAL_A, INICIO, Relogio
 from core.entrada.tests.apoio_leitura import (
@@ -31,6 +33,7 @@ from core.entrada.tests.apoio_leitura import (
     Provedor,
     mensagem,
     montar_leitura,
+    sumir_com_encerramentos,
 )
 
 AUTORES = {"c": CLIENTE, "h": HUMANO, "b": BOT}
@@ -93,6 +96,60 @@ def test_toda_conversa_curta_tem_o_dono_certo_seja_quando_for_lida(por_pagina: i
                 assert dono == _dono(historia[: passo + 1]), (historia, momentos, passo)
                 conferidas += 1
     assert conferidas > 4**tamanho
+
+
+def _some(leitor: LeitorFalso, tipo: str) -> None:
+    """O provedor deixa de mostrar o que já houve: os encerramentos (quem resolveu foi removido ou
+    renomeado) ou as mensagens do atendente (apagadas)."""
+    if tipo == ENCERRA:
+        sumir_com_encerramentos(leitor)
+        return
+    ficam = [m for m in leitor.mensagens[CONVERSA] if m.autor is not HUMANO]
+    leitor.mensagens[CONVERSA][:] = ficam
+
+
+@pytest.mark.parametrize("tipo", [ENCERRA, "h"], ids=["encerramentos", "atendente"])
+@pytest.mark.parametrize("por_pagina", [1, 2, 20])
+def test_o_que_o_provedor_deixa_de_mostrar_nao_faz_o_antigo_valer_de_novo(
+    por_pagina: int, tipo: str
+) -> None:
+    """Issue #244. O dono é o da história sem o que sumiu antes de ser lido uma vez: o que já foi
+    lido vale como estava."""
+    tamanho = 4
+    for historia in map("".join, product("cheb", repeat=tamanho)):
+        for momentos in product([True, False], repeat=tamanho - 1):
+            le = (*momentos, True)
+            for some_em in range(1, tamanho):
+                leitor = LeitorFalso(
+                    canal=CANAL_A,
+                    conversas=[],
+                    mensagens={CONVERSA: []},
+                    alheias=[],
+                    por_pagina=por_pagina,
+                )
+                dono, ate, aplicado = "bot", None, None
+                vistas: set[str] = set()
+                for passo, evento in enumerate(historia):
+                    if passo == some_em:
+                        _some(leitor, tipo)
+                    _acontece(leitor, passo, evento)
+                    if not le[passo]:
+                        continue
+                    lida = _ler(leitor, ate, aplicado)
+                    troca = troca_do_atendente(lida, vistas | {aplicado or ""})
+                    if troca is not None:
+                        dono = "bot" if troca.encerrou else "humano"
+                        sinal = sinal_do_atendente(lida)
+                        assert sinal is not None
+                        aplicado = sinal.marca
+                    vistas |= set(registros_do_atendente(lida))
+                    if lida.mensagens:
+                        ate = lida.mensagens[0].id
+                    visto = "".join(
+                        "c" if e == tipo and p < some_em <= passo and not any(le[p:some_em]) else e
+                        for p, e in enumerate(historia[: passo + 1])
+                    )
+                    assert dono == _dono(visto), (historia, momentos, some_em, passo)
 
 
 def test_so_vai_ao_bot_o_que_ninguem_respondeu_nem_encerrou() -> None:

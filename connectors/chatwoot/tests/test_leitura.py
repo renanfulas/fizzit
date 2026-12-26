@@ -20,6 +20,7 @@ from connectors.chatwoot.tests.simulado import (
     FALHAS,
     INICIO,
     OUTRA_CAIXA,
+    RESOLVIDA_POR,
     TELEFONE,
     ChatwootSimulado,
     Falha,
@@ -34,12 +35,13 @@ from contracts.interpretacao import MensagemRecebida
 from contracts.leitura import (
     AutorDaMensagem,
     ConversaLida,
+    Encerramento,
     FalhaDeLeitura,
     MensagemLida,
     PaginaDeConversas,
 )
 
-CANAL = CanalRef(tenant_id="empresa-aaaa", id="canal-0001")
+CANAL = CanalRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id="canal-0001")
 MARCADOR = "fz-" + "a" * 43
 CLIENTE, HUMANO = AutorDaMensagem.CLIENTE, AutorDaMensagem.HUMANO
 BOT, AUTOMATICA = AutorDaMensagem.BOT, AutorDaMensagem.AUTOMATICA
@@ -64,9 +66,32 @@ def chatwoot() -> ChatwootSimulado:
 # Contrato ------------------------------------------------------------------------------------
 
 
+NAO_FOI_PESSOA = {
+    "tempo em dias": "A conversa foi marcada como resolvida pelo sistema por ter 5 dias de "
+    "inatividade",
+    "tempo em inglês": "Conversation was marked resolved by system due to 1 hours of inactivity",
+    "tempo em espanhol": "La conversación fue marcada por el sistema debido a 2 días de "
+    "inactividad",
+    "regra de automação": "Conversa foi marcada como resolvida por Sistema de Automação",
+    "contato": "A conversa foi resolvida por Atendente teste",
+    "o próprio Fizzit": RESOLVIDA_POR.format("Fizzit Teste"),
+    "nome não reconhecido": RESOLVIDA_POR.format("Pessoa Removida"),
+    "robô que contém o nome": RESOLVIDA_POR.format("Atendente Teste Virtual"),
+    "Captain por inatividade": RESOLVIDA_POR.format("Atendente Teste") + " por inatividade",
+    "Captain com motivo": RESOLVIDA_POR.format("Assistente") + " (agradeceu a Atendente Teste)",
+    "Captain por ferramenta": "Conversation was marked resolved by Captain: thanked "
+    "Atendente Teste",
+    "nome depois de outra frase": "Atendente Teste: " + RESOLVIDA_POR.format("Atendente Teste"),
+}
+
+
 def _povoar(chatwoot: ChatwootSimulado) -> CenarioDeLeitura:
     """Vinte e oito conversas e uma com mais de uma página de mensagens."""
     esperadas: list[MensagemLida] = []
+    encerradas: list[tuple[str, int]] = []  # id do registro e mensagens que já existiam
+
+    def encerrar(registro: dict[str, Any]) -> None:
+        encerradas.append((str(registro["id"]), len(esperadas)))
 
     def anotar(m: dict[str, Any], autor: AutorDaMensagem, escrita: float | None = None) -> None:
         recebida = None
@@ -93,6 +118,12 @@ def _povoar(chatwoot: ChatwootSimulado) -> CenarioDeLeitura:
     for n in range(20):
         hora += 10
         anotar(chatwoot.do_cliente(1, hora, content=f"Pergunta {n}"), CLIENTE)
+        if n == 1:  # o que não é pessoa, na parte antiga da conversa
+            for texto in NAO_FOI_PESSOA.values():
+                chatwoot.resolver(1, hora + 1, texto)
+        if n == 3:  # no meio da segunda página
+            encerrar(chatwoot.resolver(1, hora + 1))
+            chatwoot.resolver(1, hora + 2, "Conversa foi reaberta por Atendente Teste", "open")
     anotar(chatwoot.do_cliente(1, hora + 1, content=None), CLIENTE)
     anotar(chatwoot.do_cliente(1, hora + 2, source_id=None), CLIENTE)
     do_bot = {"sender": ATENDENTE, "content_attributes": {CAMPO_DO_MARCADOR: MARCADOR}}
@@ -109,6 +140,7 @@ def _povoar(chatwoot: ChatwootSimulado) -> CenarioDeLeitura:
     anotar(atrasada, HUMANO, hora - 60)
     anotar(chatwoot.do_cliente(1, hora + 8), CLIENTE)
     anotar(chatwoot.escrever(1, hora + 9, message_type=3), AUTOMATICA)
+    encerrar(chatwoot.resolver(1, hora + 10))
 
     for ident in range(2, 30):
         chatwoot.abrir(ident, hora=INICIO - 100 * ident)
@@ -129,6 +161,10 @@ def _povoar(chatwoot: ChatwootSimulado) -> CenarioDeLeitura:
     dentro = [lida(ident) for ident in range(1, 30)]
     return CenarioDeLeitura(
         conversa=ref(1),
+        encerramentos=tuple(
+            Encerramento(id=ident, mais_novas=len(esperadas) - antes)
+            for ident, antes in reversed(encerradas)
+        ),
         mensagens=tuple(esperadas),
         sem_origem=str(atrasada["id"]),
         desde=em(INICIO - 2900),
@@ -785,3 +821,238 @@ def test_nada_pessoal_em_erro_repr_nem_log(
 def test_hora_lida_tem_fuso_utc(chatwoot: ChatwootSimulado) -> None:
     chatwoot.do_cliente(1, INICIO + 1)
     assert _uma(chatwoot).escrita_em.tzinfo is UTC
+
+
+# Encerramentos -------------------------------------------------------------------------------
+
+
+def _encerrados(chatwoot: ChatwootSimulado) -> list[tuple[str, int]]:
+    """Id e lugar de cada encerramento na conversa inteira, contado em mensagens mais novas."""
+    porta = leitor(chatwoot)
+    lugares: dict[str, int] = {}
+    cursor: str | None = None
+    antes = 0
+    for _ in range(20):
+        pagina = porta.ler_mensagens(ref(1), cursor)
+        for e in pagina.encerramentos:
+            assert lugares.setdefault(e.id, antes + e.mais_novas) == antes + e.mais_novas
+        antes += len(pagina.itens)
+        cursor = pagina.proxima
+        if cursor is None:
+            return list(lugares.items())
+    raise AssertionError("a leitura não terminou")
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "Conversa foi marcada como resolvida por Atendente Teste",
+        "Conversation was marked resolved by Atendente Teste",
+        "La conversación fue marcada por Atendente Teste",
+    ],
+    ids=["pt", "en", "es"],
+)
+def test_pessoa_da_conta_encerra_nos_idiomas_conhecidos(
+    chatwoot: ChatwootSimulado, texto: str
+) -> None:
+    chatwoot.do_cliente(1, INICIO + 1)
+    registro = chatwoot.resolver(1, INICIO + 2, texto)
+    assert _encerrados(chatwoot) == [(str(registro["id"]), 0)]
+
+
+def test_idioma_fora_da_lista_nao_encerra(chatwoot: ChatwootSimulado) -> None:
+    chatwoot.resolver(1, INICIO + 1, "La conversation a été résolue par Atendente Teste")
+    assert _encerrados(chatwoot) == []
+
+
+@pytest.mark.parametrize("texto", NAO_FOI_PESSOA.values(), ids=NAO_FOI_PESSOA)
+def test_resolucao_que_nao_e_de_pessoa_nao_encerra(chatwoot: ChatwootSimulado, texto: str) -> None:
+    chatwoot.do_cliente(1, INICIO + 1)
+    chatwoot.resolver(1, INICIO + 2, texto)
+    assert _encerrados(chatwoot) == []
+
+
+@pytest.mark.parametrize(
+    ("nome", "texto"),
+    [
+        ("tividade", NAO_FOI_PESSOA["tempo em dias"]),
+        ("sistema", NAO_FOI_PESSOA["tempo em dias"]),
+        ("system", NAO_FOI_PESSOA["tempo em inglês"]),
+        ("Ana", RESOLVIDA_POR.format("Anabela")),
+        ("Ana", RESOLVIDA_POR.format("Robô Ana")),
+        ("Sistema", NAO_FOI_PESSOA["regra de automação"]),
+        ("Sistema de Automação", NAO_FOI_PESSOA["regra de automação"]),
+        ("Automation System", "Conversation was marked resolved by Automation System"),
+    ],
+)
+def test_nome_que_so_aparece_no_texto_nao_encerra(
+    chatwoot: ChatwootSimulado, nome: str, texto: str
+) -> None:
+    chatwoot.pessoas = [{"id": 5, "name": nome}]
+    chatwoot.resolver(1, INICIO + 1, texto)
+    assert _encerrados(chatwoot) == []
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "A conversa foi resolvida por Atendente teste",
+        "Conversa foi resolvida por Atendente Teste",
+        "Conversation was resolved by Atendente Teste",
+        "Conversación fue resuelta por Atendente Teste",
+    ],
+    ids=["pt_BR", "pt", "en", "es"],
+)
+def test_contato_com_nome_de_pessoa_da_conta_nao_encerra(
+    chatwoot: ChatwootSimulado, texto: str
+) -> None:
+    """A frase de quando o contato resolve é outra, em cada idioma."""
+    chatwoot.conversas[1]["contato"]["name"] = "Atendente Teste"
+    chatwoot.resolver(1, INICIO + 1, texto)
+    assert _encerrados(chatwoot) == []
+    chatwoot.resolver(1, INICIO + 2)  # a pessoa de mesmo nome continua podendo encerrar
+    assert len(_encerrados(chatwoot)) == 1
+
+
+@pytest.mark.parametrize(
+    ("atributo", "outro"),
+    [
+        ("perfil", {"id": 4, "name": "Atendente Teste"}),
+        ("robos", [{"id": 1, "name": "Atendente Teste"}]),
+    ],
+    ids=["usuário do Fizzit", "robô"],
+)
+def test_nome_igual_ao_de_quem_nao_e_pessoa_nao_encerra(
+    chatwoot: ChatwootSimulado, atributo: str, outro: Any
+) -> None:
+    setattr(chatwoot, atributo, outro)
+    chatwoot.resolver(1, INICIO + 1)
+    assert _encerrados(chatwoot) == []
+
+
+def test_robo_sem_nome_nao_trava_a_leitura(chatwoot: ChatwootSimulado) -> None:
+    chatwoot.robos = [{"id": 1, "name": None}]
+    chatwoot.resolver(1, INICIO + 1)
+    assert len(_encerrados(chatwoot)) == 1
+
+
+def test_so_o_registro_de_resolvida_encerra(chatwoot: ChatwootSimulado) -> None:
+    texto = RESOLVIDA_POR.format("Atendente Teste")
+    marca = {"activity": {"type": "conversation_status_changed", "status": "resolved"}}
+    chatwoot.resolver(1, INICIO + 1, texto, "open")
+    chatwoot.resolver(1, INICIO + 2, texto, "snoozed")
+    chatwoot.escrever(1, INICIO + 3, message_type=2, content=texto)  # atividade sem a marca
+    chatwoot.do_cliente(1, INICIO + 4, content=texto, content_attributes=marca)
+    chatwoot.escrever(
+        1, INICIO + 5, sender=ATENDENTE, private=True, content=texto, content_attributes=marca
+    )
+    assert _encerrados(chatwoot) == []
+
+
+@pytest.mark.parametrize("mais_novas", [*range(0, 46, 3), 16, 17, 18, 19, 20, 45])
+def test_encerramento_fica_no_lugar_em_qualquer_pagina(
+    chatwoot: ChatwootSimulado, mais_novas: int
+) -> None:
+    antes = 45 - mais_novas
+    for n in range(antes):
+        chatwoot.do_cliente(1, INICIO + n)
+    registro = chatwoot.resolver(1, INICIO + antes)
+    for n in range(mais_novas):
+        chatwoot.do_cliente(1, INICIO + antes + 1 + n)
+    assert _encerrados(chatwoot) == [(str(registro["id"]), mais_novas)]
+
+
+def test_as_pessoas_so_sao_pedidas_quando_ha_resolucao(chatwoot: ChatwootSimulado) -> None:
+    chatwoot.do_cliente(1, INICIO + 1)
+    leitor(chatwoot).ler_mensagens(ref(1))
+    assert chatwoot.pedidos == ["conversations/1/messages"]
+    chatwoot.resolver(1, INICIO + 2)
+    chatwoot.pedidos.clear()
+    leitor(chatwoot).ler_mensagens(ref(1))
+    assert chatwoot.pedidos == ["conversations/1/messages", "profile", "agents", "agent_bots"]
+
+
+def test_a_consulta_de_pessoas_divide_o_mesmo_prazo(chatwoot: ChatwootSimulado) -> None:
+    chatwoot.resolver(1, INICIO + 1)
+    agora = [0.0]
+
+    def demora() -> None:
+        agora[0] += 10
+
+    chatwoot.ao_pedir = demora
+    with pytest.raises(FalhaDeLeitura) as erro:
+        leitor(chatwoot, cronometro=lambda: agora[0]).ler_mensagens(ref(1))
+    assert erro.value.codigo == "sem-resposta"
+    assert chatwoot.pedidos == ["conversations/1/messages"]
+
+
+@pytest.mark.parametrize("rota", [1, 2, 3], ids=["perfil", "pessoas", "robôs"])
+@pytest.mark.parametrize("falha", [*FALHAS.values(), com_status(401)], ids=[*FALHAS, "401"])
+def test_falha_na_consulta_de_pessoas_e_falha_da_leitura(
+    chatwoot: ChatwootSimulado, falha: Falha, rota: int
+) -> None:
+    chatwoot.do_cliente(1, INICIO + 1)
+    chatwoot.resolver(1, INICIO + 2)
+    chatwoot.falhas = [None] * rota + [falha]
+    with pytest.raises(FalhaDeLeitura) as erro:
+        leitor(chatwoot).ler_mensagens(ref(1))
+    assert erro.value.definitiva is (erro.value.codigo == "http-401")
+    assert erro.value.__cause__ is None and erro.value.__context__ is None
+
+
+@pytest.mark.parametrize(
+    ("atributo", "resposta"),
+    [
+        ("perfil", {}),
+        ("perfil", {"id": 4, "name": None}),
+        ("pessoas", {"payload": [ATENDENTE]}),
+        ("pessoas", ["Atendente Teste"]),
+        ("pessoas", [{"name": "Atendente Teste"}]),
+        ("pessoas", [{"id": 3, "name": ["Atendente Teste"]}]),
+        ("robos", [{"id": 1, "name": 5}]),
+        ("robos", ["Atendente Teste"]),
+    ],
+)
+def test_resposta_de_pessoas_que_nao_se_entende_e_falha(
+    chatwoot: ChatwootSimulado, atributo: str, resposta: Any
+) -> None:
+    setattr(chatwoot, atributo, resposta)
+    chatwoot.resolver(1, INICIO + 1)
+    with pytest.raises(FalhaDeLeitura) as erro:
+        leitor(chatwoot).ler_mensagens(ref(1))
+    assert erro.value.codigo == "resposta-ilegivel"
+
+
+@pytest.mark.parametrize(
+    "campos",
+    [{"sender": ATENDENTE}, {"content_attributes": {"external_echo": True}}],
+    ids=["pelo painel", "pelo celular"],
+)
+def test_mensagem_de_atendente_apagada_continua_no_lugar_e_de_humano(
+    chatwoot: ChatwootSimulado, campos: dict[str, Any]
+) -> None:
+    chatwoot.do_cliente(1, INICIO + 1)
+    enviada = chatwoot.escrever(1, INICIO + 2, **campos)
+    chatwoot.do_cliente(1, INICIO + 3)
+    antes = leitor(chatwoot).ler_mensagens(ref(1)).itens
+    # O Chatwoot troca o texto e todos os atributos de quem apaga.
+    enviada |= {"content": "Esta mensagem foi apagada", "content_attributes": {"deleted": True}}
+    assert leitor(chatwoot).ler_mensagens(ref(1)).itens == antes
+
+
+def test_nome_de_atendente_nao_aparece_em_log_repr_nem_erro(
+    chatwoot: ChatwootSimulado, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    chatwoot.do_cliente(1, INICIO + 1)
+    chatwoot.resolver(1, INICIO + 2)
+    porta = leitor(chatwoot)
+    pagina = porta.ler_mensagens(ref(1))
+    assert pagina.encerramentos
+    vistos = [repr(porta), repr(pagina), str(pagina), repr(pagina.encerramentos[0])]
+    chatwoot.falhas = [None, None, FALHAS["truncada"]]
+    with pytest.raises(FalhaDeLeitura) as erro:
+        porta.ler_mensagens(ref(1))
+    vistos += traceback.format_exception(erro.value)
+    vistos += [registro.getMessage() for registro in caplog.records]
+    assert not [v for v in vistos if "Atendente" in v or "Fizzit Teste" in v]

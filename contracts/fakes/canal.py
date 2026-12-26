@@ -107,7 +107,7 @@ def capacidades_completas() -> CapacidadesDoCanal:
 
 
 def descricao_ficticia(
-    tenant_id: str = "empresa-aaaa",
+    tenant_id: str = "conta-aaaaaaaaaaaaaaaag",
     canal_id: str = "canal-0001",
     capacidades: CapacidadesDoCanal | None = None,
 ) -> DescricaoDoCanal:
@@ -642,9 +642,9 @@ def casos_de_contrato(
     recusa guardada sem tentar: a mesma chave com o mesmo envio é tentada de novo e devolve
     recibo, e só então a chave fica memorizada.
 
-    Não há aqui caso de nova tentativa depois de ``ResultadoDesconhecido``: quem chama só repete
-    depois de provar ``nao_efetivado`` por leitura (``ChannelTransport.enviar``, item c), e isso
-    precisa da segunda porta. O caso fica nos de reconciliação
+    Não há aqui caso de nova tentativa depois de ``ResultadoDesconhecido``: sozinho, quem chama
+    só repete depois de provar ``nao_efetivado`` por leitura (``ChannelTransport.enviar``, item
+    c), e isso precisa da segunda porta. O caso fica nos de reconciliação
     (``CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO`` em ``contracts/fakes/reconciliacao.py``), que lê
     antes de repetir. Chamar ``enviar`` de novo logo depois do desconhecido ensinaria uma
     duplicata num provedor que não deduplica.

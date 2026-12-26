@@ -6,7 +6,9 @@
 -- Chaves e índices começam por tenant_id; RLS forçada com política por conta (ADR-42, ADR-49).
 
 CREATE TABLE core.recursos_item (
-    tenant_id text NOT NULL CHECK (tenant_id ~ '^[a-z0-9-]{1,64}$'),
+    tenant_id text NOT NULL CHECK (tenant_id ~ '^[a-z0-9-]{1,64}$')
+        CONSTRAINT recursos_item_formato_do_id
+        CHECK (tenant_id ~ '^(conta-[0-9a-hjkmnp-tv-z]{17}|quarentena-[a-z0-9-]{1,53})$'),
     local_id uuid NOT NULL,
     item_id text NOT NULL CHECK (item_id ~ '^[A-Za-z0-9._:-]{1,128}$'),
     modo text NOT NULL CHECK (modo IN ('quantidade', 'disponibilidade', 'sem_controle')),
@@ -29,7 +31,9 @@ CREATE TABLE core.recursos_item (
 -- Trilha de cada cadastro e ajuste feito por pessoa ou rotina (ADR-22). As saídas por pedido ficam
 -- nas reservas consumidas, que também avançam a versão: por isso ela pode pular aqui.
 CREATE TABLE core.recursos_ajuste (
-    tenant_id text NOT NULL CHECK (tenant_id ~ '^[a-z0-9-]{1,64}$'),
+    tenant_id text NOT NULL CHECK (tenant_id ~ '^[a-z0-9-]{1,64}$')
+        CONSTRAINT recursos_ajuste_formato_do_id
+        CHECK (tenant_id ~ '^(conta-[0-9a-hjkmnp-tv-z]{17}|quarentena-[a-z0-9-]{1,53})$'),
     local_id uuid NOT NULL,
     item_id text NOT NULL,
     versao bigint NOT NULL CHECK (versao >= 1),
@@ -51,7 +55,9 @@ CREATE TABLE core.recursos_ajuste (
 );
 
 CREATE TABLE core.recursos_reserva (
-    tenant_id text NOT NULL CHECK (tenant_id ~ '^[a-z0-9-]{1,64}$'),
+    tenant_id text NOT NULL CHECK (tenant_id ~ '^[a-z0-9-]{1,64}$')
+        CONSTRAINT recursos_reserva_formato_do_id
+        CHECK (tenant_id ~ '^(conta-[0-9a-hjkmnp-tv-z]{17}|quarentena-[a-z0-9-]{1,53})$'),
     id uuid NOT NULL,
     pedido_id text NOT NULL CHECK (pedido_id ~ '^[A-Za-z0-9._:-]{1,128}$'),
     revisao integer NOT NULL CHECK (revisao >= 1),
@@ -84,7 +90,9 @@ CREATE INDEX recursos_reserva_prazo_idx
     ON core.recursos_reserva (tenant_id, expira_em, id) WHERE estado = 'ativa';
 
 CREATE TABLE core.recursos_reserva_linha (
-    tenant_id text NOT NULL CHECK (tenant_id ~ '^[a-z0-9-]{1,64}$'),
+    tenant_id text NOT NULL CHECK (tenant_id ~ '^[a-z0-9-]{1,64}$')
+        CONSTRAINT recursos_reserva_linha_formato_do_id
+        CHECK (tenant_id ~ '^(conta-[0-9a-hjkmnp-tv-z]{17}|quarentena-[a-z0-9-]{1,53})$'),
     reserva_id uuid NOT NULL,
     item_id text NOT NULL,
     local_id uuid NOT NULL,
