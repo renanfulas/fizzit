@@ -151,6 +151,12 @@ Gate Operação Estável; aprovação técnica não substitui esses critérios c
 | C0.7b | Segunda fatia da C0.7 (onda 3): id de correlação da entrada ao recibo gravado no envelope, na fila e na outbox; tempo-limite em chamada de conector. A C0.7a entregou a observabilidade mínima | `dev-core` | Um trace liga entrada, fila, turno, outbox e envio, sem telefone, nome ou texto do cliente |
 | D3 | Decisões pendentes da onda 3, tomadas pela pessoa que orienta o projeto e registradas pelo integrador: provedor e orçamento do Postgres, bandeiras 7 a 9 e CVV (ADR-95), dono da amostragem na cauda e formato do id de conta, camada do saneamento | integrador | Cada decisão vira ADR ou issue fechado; o cartão publica as ADRs em `decisoes_produzidas` e libera a C0.8 |
 | E3 | Evals e testes de integridade da conversa de teste: duplicidade, concorrência, queda, atraso, cancelamento e resultado desconhecido, depois da C0.9 | `engenheiro-evals` | Zero violações dos seis critérios bloqueadores; falha gera resposta ou alerta recuperável |
+| C0.19 | Contrato de leitura de conversas e conferência antes do envio (ADR-110): id do contato para responder, última mensagem vista, recusa "conversa mudou", capacidade declarada e porta de leitura | `arquiteto-contratos` | Compatível com o v1; os casos reprovam leitor que pula mensagem ou esconde falha |
+| C0.20 | Entrada por leitura (ADR-110): mensagem lida do canal vira envelope, com varredura, marca durável e alerta de varredura parada e de cliente sem resposta | `dev-core` | Aviso perdido, repetido ou fora de ordem dá um envelope por mensagem |
+| C0.21 | Conferência antes do envio e nova resposta quando a conversa mudou (ADR-110) | `dev-core` | Resposta velha é encerrada sem envio; resultado desconhecido nunca vira resposta nova |
+| C0.22 | Trava de log com texto livre e remoção do saneador (ADR-112) | `dev-core` | A trava reprova log com texto livre; suíte verde sem o saneador |
+| C0.23 | Cartão pela forma visual (ADR-111, #116) | `arquiteto-contratos` | CVV e validade colados não vazam; limites aceitos documentados em teste |
+| C0.24 | O atendente assume a conversa ao escrever e a devolve ao encerrar (ADR-115); inclui o encerramento no contrato de leitura | `dev-core` | O bot não fala no meio do atendimento humano; a troca vale na transação que grava as mensagens |
 
 ### Fatias do modelo de dados da F0
 
@@ -175,10 +181,17 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 | X0.3a (#23) | Hardening de privacidade do kit: redigir PAN válido em cassettes; coordenar `sig` com #15 e PR #19 | `testador-contratos` | Ciclo registrar/salvar/abrir/reproduzir não mantém PAN na estrutura nem no arquivo; PR #19 contém a correção de `sig` |
 | X0.3b (#25) | Fechar achados de segurança do cassete HTTP em prioridades P0–P2; testes de aceite primeiro por risco alto | `testador-contratos` | Cartão completo com testes funcionais, PII, armazenamento/replay, codificações, desempenho, erros e falsos positivos; execução só após geração do contexto |
 | X0.3c (#127) | Integrar ao kit o gancho de falha de leitura do `ReconciliadorDeEnvio` v1, como preparação da issue #121 | `testador_contratos` | O caso `falha de leitura vira indeterminado` roda sem rede contra o fake; nenhuma alteração em `contracts/`, `core/` ou `bootstrap/` |
-| X0.3d (#157) | Exercitar no kit o reenvio seguro após timeout e leitura confiável `nao_efetivado` (PR #153 integrado) | `testador_contratos` | O executor exige os ganchos de falha de leitura e timeout, passa contra o fake e reprova quem bloqueia o reenvio seguro; issue #121 continua aberta até os gates do contrato e kit |
+| X0.3d (#157) | Exercitar no kit o reenvio seguro após timeout e leitura confiável `nao_efetivado` (PR #153 integrado) | `testador_contratos` | O executor exige os ganchos de falha de leitura e timeout, passa contra o fake e reprova quem bloqueia o reenvio seguro; os ganchos ficaram obrigatórios depois, na issue #121 |
 | X0.3g (#179) | Redigir credenciais Digest em representações Python de pares de cabeçalho no cassete | `testador-contratos` | Repr de lista/tupla preserva a estrutura via `ast.literal_eval`; credenciais não sobrevivem em texto, JSON salvo ou replay; limites de 200 mil e 400 mil caracteres falham fechado |
 | X0.5 | Levantamento de canais: capacidades, tipos de mídia aceitos, janela de resposta, regras de envio proativo, identidade e exigências de aprovação de WhatsApp, site e Instagram, para validar o C0.2; confirmar se a API do WhatsApp envia para grupos e como templates de serviço são aprovados (ADR-62); verificar se um número em uso no app WhatsApp Business pode seguir no app junto com a API, e o caminho para conectar o número de outra empresa antes e depois de virar Tech Provider (ADR-72) | `dev_conectores` | `docs/spikes/canais.md` entregue antes do merge do C0.2; o que não foi verificado fica marcado; resposta sobre o número da loja piloto antes da C0.15 |
 | X0.4 | Pela ADR-96, implementar `ChannelTransport` v1 sobre Chatwoot, sem espelhamento Meta, `HumanInbox` ou C0.14. Não confundir status do inbox com entrega ao cliente | `dev-conectores` | Testes de contrato sem rede; idempotência por chave; reconciliação comprovada antes de reenvio após resultado desconhecido; status mapeado só com evidência; revisão cruzada Claude aprova |
+| X0.4a (#194) | Tirar o marcador do `source_id`, que impede a entrega ao WhatsApp, e pôr em `content_attributes` | `dev-conectores` | Timeout depois da entrega é achado pelo marcador, com uma entrega só |
+| X0.7 | Chatwoot por aviso e leitura (ADR-110): autenticar o aviso, ler conversas e conferir antes do POST. Feita pela equipe Claude, a pedido da pessoa que orienta o projeto | `dev-conectores` | Passa nos casos do contrato da C0.19, sem rede. A recusa do WhatsApp depois do recibo fica na issue #204 |
+| X0.8 | Remover o cassete HTTP (ADR-112) | `testador-contratos` | Suíte de conectores verde só com resposta sintética |
+| X0.9 | O conector do Chatwoot informa quando uma pessoa resolveu a conversa (ADR-115), sem confundir com a resolução por tempo ou por automação | `dev-conectores` | Encerramento só com o nome de uma pessoa da conta; na dúvida, nenhum |
+
+**X0.8 (2026-12-22):** o cassete HTTP e os testes dele saíram do kit; ficam `verificar_contrato` e
+os casos de contrato. As tarefas X0.3a, X0.3b e X0.3g descrevem o kit como era antes.
 
 #### Estado da onda 1 Codex · 2026-12-08
 
@@ -195,8 +208,8 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
   nos campos de replay; rejeita fixtures contaminadas; e falha fechado nos limites de tamanho e
   profundidade. O PR #105 corrigiu os dois P1 do scanner M7 (#74), e a Codex revalidou X0.3b na `main`; a issue #25 foi fechada. O PR #111 registrou R3 em `estado-tarefas.yaml`. #46, #88 e #94 são gates/follow-ups operacionais da entrada C0.6, separados do aceite do cassete; a migração de `id_evento` da #54 foi concluída.
 - **X0.3d (#157) integrada:** o PR #153 integrou o caso compartilhado de reenvio seguro e o
-  PR #168 integrou a implementação, depois que o PR #155 registrou a X0.3c como concluída. A
-  issue #121 permanece aberta até os gates do contrato e do kit.
+  PR #168 integrou a implementação, depois que o PR #155 registrou a X0.3c como concluída. Os
+  ganchos de falha passaram a ser obrigatórios nos casos de contrato (#121).
 - **X0.4 entregue no PR #146:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; R3 foi concluída pelo PR #111. A ADR-108 do PR #139 fornece `Envio.conversa` e a referência para reconciliação; o PR #145 alinhou o fake comum e a suíte completa do canal passou sem filtros. Permanecem os gates de sandbox P0.2 e o limite do atraso assíncrono do provedor. A documentação pública do Chatwoot não publica um prazo máximo; no código v4.17.1, o POST agenda `SendReplyJob`, e a espera de 2 s para anexos não é um teto. Até medição autorizada na versão implantada, ausência do marcador segue `indeterminado` e não permite reenvio.
 
 #### Passagem Codex para fechar a F0 · 2026-12-11
@@ -221,23 +234,25 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 #### Estado das tarefas Claude · 2026-12-15
 
 Tudo abaixo está integrado na `main` e registrado em [`estado-tarefas.yaml`](estado-tarefas.yaml).
-**Nada está ligado no `bootstrap/`** e a primeira conversa ponta a ponta (C0.9) ainda não existe:
-ela depende da X0.4 (conector do Chatwoot, equipe Codex), da P0.2 e dos gates abaixo.
+**Nada estava ligado no `bootstrap/`** na data deste retrato. A primeira conversa ponta a ponta
+(C0.9) veio depois, com resposta fixa e só em ambiente de desenvolvimento
+([`bootstrap/README.md`](../../bootstrap/README.md)); ensaio com a Meta segue esperando a P0.2.
 
 - **Concluídas:** C0.1a (inventário, `8fe58d7`), C0.1b (PR #18), R1 (`3370775`), R2 (`2d8e208`,
   ADR-87 cumprida), C0.2, C0.10, C0.13, C0.16, C0.17 (PRs #27 e #31), C0.18, C0.4a a C0.4d
   (C0.4d: PRs #62, #66 e #72) e C0.6 (PRs #71, #76, #77, #80, #84, #87 e #93; ADR-100 aceita nos
   PRs #85 e #86). C0.14 dispensada pela ADR-96.
-- **Ressalvas que seguem abertas** sem reabrir as tarefas: #13 (observabilidade), #20 (saneamento),
-  #38 (cifra por conta) e o risco de cartão colado a
-  CVV/validade, fora do aceite da C0.16.
+- **Ressalvas que seguem abertas** sem reabrir as tarefas: a rotação das chaves da cifra por conta
+  (sem data; `core/base/README.md`) e o risco de cartão colado a CVV/validade, fora do aceite da
+  C0.16. As issues #13 (observabilidade) e #38 (cifra por conta) foram fechadas. A #20 era do
+  saneador, removido na C0.22 (ADR-112).
 - **R3 (fecha as ondas 1 e 2) concluída em 2026-12-15:** os dois P1 do scanner foram corrigidos
   no PR #105 (#74), a Codex revalidou a X0.3b em `main@422c648` (PR #100, #25 fechada) e o
   integrador registrou o marco em `estado-tarefas.yaml`. A X0.4 fica liberada; a X0.6 ainda espera
   a P0.2.
 - **X0.3c concluída em 2026-12-18:** PR #128 integrado em `67c907d`; a issue #127 fechou com
   o merge. O caso de falha de leitura resulta em `indeterminado`; reenvio após `nao_efetivado`
-  continua fora do recorte, na issue #121.
+  ficou fora do recorte e entrou depois, pela X0.3d e pela issue #121.
 - **Gates antes de ligar a entrada da C0.6:** #46 (itens 1 a 9 e B5), #64, #69 (A2/A3), #70 (A5/A8 e
   versão de controle), #88 (B5/I1/I3) e #94. Ao ligar, o `bootstrap/` precisa de
   `limites_da_conta` por conta, job de `descartar_vencidas_da_conta`, entrega dos alertas duráveis
@@ -252,14 +267,14 @@ ela depende da X0.4 (conector do Chatwoot, equipe Codex), da P0.2 e dos gates ab
   Provider e do ensaio do eco na X0.6); falta o número de teste e a sandbox da Meta aprovados.
 - **Liberadas no semáforo:** X0.4 (conector do Chatwoot, equipe Codex), C0.7b (correlação de ponta a
   ponta), C0.11 (autorização por crachás) e C0.12 (gerador de dados fictícios). C0.8 está **parcial** (código, testes e runbook do restore
-  entregues; RPO, RTO e ensaio de PITR esperam a instância gerenciada da ADR-101); C0.15 espera P0.2 e a aprovação de Tech Provider; E3 espera C0.9.
+  entregues; RPO, RTO e ensaio de PITR esperam a instância gerenciada da ADR-101); C0.15 espera P0.2 e a aprovação de Tech Provider. A E3 e a C0.24 estão concluídas: os casos de `evals/core/test_integridade_da_conversa.py` passam sem falha conhecida, inclusive a réplica do cliente depois do atendente (#215).
 - **Contrato do #125 (X0.4) decidido na ADR-108:** a reconciliação do Chatwoot lê pela conversa do
   envio (`conversa` opcional em `Envio` e `ConsultaDeReconciliacao`, `ConversaNoCanal`), sem busca
   global; sem a conversa a leitura é `indeterminado`. O PR #139 integrou o contrato em `e345088`;
   a X0.4 segue liberada e a implementação parcial está na branch local da issue #141. O fake comum
   ainda não propaga `Envio.conversa`; a equipe Claude acompanha isso na #144. A outbox tem teste
   PostgreSQL de serialização por destinatário (ADR-79). A prova em sandbox do marcador depende da
-  P0.2. A R5 e a validação N4 continuam na issue #143.
+  P0.2. A R5 e a N4 (issue #143) estão resolvidas na ADR-117.
   O `bootstrap/` (C0.9) fornecerá a conversa do turno ao envio e à consulta.
 - **Pendências de contrato e produto:** finalidade `ID_EVENTO` em `contracts.privacidade`, downloader de
   mídia, aguardando humano (ADR-66) e o aval de quem orienta para 100 ms e 256 KiB do contrato do
@@ -284,16 +299,44 @@ aplicadas ao guia do líder. O planejamento não aprova a F0 nem ativa cartões 
 
 | Referência de preparação | Dono Codex | Dependência específica | Situação desta entrega |
 | --- | --- | --- | --- |
-| X1.1 · sync de planilha | `dev_conectores` | Contrato de catálogo/carga; core publicado para o ensaio integrado | Recorte e prompt preparados; implementação bloqueada pelos gates da fase |
-| X1.2 · restaurante v0 | `dev_packs` | Catálogo, proposta e interface de pack | Recorte e prompt preparados; contratos ainda não publicados |
-| X1.3 · notas privadas | `dev_conectores` | Porta privada e controle humano resolvidos; X0.4 | Recorte e prompt preparados; sem presumir suporte no `ChannelTransport` |
-| X1.4 · medição do copiloto | `dev_aprendizado` | Fatos versionados e unidade de comparação definida | Recorte e prompt preparados; holdout F1 por conversa, distinto do marketing |
-| X1.5 · kit de contrato | `testador_contratos` | Cada contrato específico publicado | Recorte e prompt preparados; dono dos testes combinado antes de delegar |
+| X1.1 · sync de planilha | `dev_conectores` | Contrato de catálogo/carga; core publicado para o ensaio integrado | Contrato em `contracts/catalogo.py` (C1.1), com `casos_da_fonte()`; conector em `connectors/google_sheets/`, à espera de revisão; publicação em `core/catalogo` (C1.5); ligada no `bootstrap/` (ADR-132); falta ler uma planilha de teste de verdade |
+| X1.2 · restaurante v0 | `dev_packs` | Catálogo, proposta e interface de pack | Pack em `packs/restaurante/` e evals com proposta gravada em `evals/packs/restaurante/`, em revisão; o `servir` monta o pack (C1.9); falta o gate com modelo real |
+| X1.3 · notas privadas | `dev_conectores` | Porta privada e controle humano resolvidos; X0.4 | Contrato em `contracts/nota.py` (C1.3, ADR-125), com `casos_de_contrato()`; implementada em `connectors/chatwoot/nota.py`, ligada ao atendimento (C1.9); ensaio com WhatsApp na P0.2 |
+| X1.4 · medição do copiloto | `dev_aprendizado` | Fatos versionados e unidade de comparação definida | Contrato em `contracts/medicao.py` (C1.4), com `casos_de_contrato()`; holdout F1 por conversa, distinto do marketing; construída em `learning/medicao/` (ADR-119), alimentada pela ligação da C1.9 |
+| X1.5 · kit de contrato | `testador_contratos` | Cada contrato específico publicado | Casos de catálogo e nota em `connectors/_testing/`; cada conector roda os mesmos na própria implementação (X1.1, X1.3) |
+
+Do lado do core, a **C1.10** (`dev-core`, cartão em `tarefas/C1.10.yaml`) entrega as duas peças que a
+ligação da C1.9 consome: o grupo sem sugestão, sorteado e gravado por conversa em `core/conversas`
+(ADR-76), e a nota privada como efeito próprio da outbox em `core/envio` (ADR-58, ADR-125). Nada é
+ligado por ela.
+
+A **C1.9** liga o copiloto ao atendimento (`bootstrap/`), provada com modelo falso e Chatwoot
+simulado. O `servir` o liga pelo arquivo de contas; falta o comando que verifica e publica a configuração.
 
 As referências acima ainda não são cartões em `tarefas/`; o integrador registra o plano F1 no
 gerador e publica os cartões depois do gate F0. A situação vigente continua no issue de sincronia
 e no estado canônico, com evidências por equipe. A implementação Claude mantém seus próprios
 cartões e revisões; o plano mostra os pontos de consumo necessários à equipe Codex.
+
+### Planos executáveis da F1 à F3 · 2026-12-24
+
+Pela ADR-119, F1, F2 e F3 podem ser construídas antes dos gates, sem ligar efeito real. As tarefas,
+dependências, aceites e prompts estão em [`plano-f1-corda.md`](plano-f1-corda.md),
+[`plano-f2-corda.md`](plano-f2-corda.md) e [`plano-f3-corda.md`](plano-f3-corda.md), com um cartão
+por tarefa em `tarefas/`. Enquanto a equipe Codex está de férias, a equipe Claude faz as tarefas
+dela, na pasta e no prefixo de branch da dona.
+
+Contratos publicados para a F2 e a F3, sem consumidor ligado:
+
+- C2.1 · pedido: `contracts/pedido.py`, com `casos_de_contrato()` em `contracts/fakes/pedido.py`
+  (libera C2.3, C2.4, C2.6, C2.7, X2.3 e X2.4 para construção).
+- C2.2 · pagamento: `contracts/pagamento.py` e `contracts/provedor.py`, com `casos_de_contrato()` em
+  `contracts/fakes/pagamento.py` (libera C2.5 e X2.1 para construção).
+- C3.1 · entrega: `contracts/entrega.py`, com `casos_de_contrato()` em `contracts/fakes/entrega.py`
+  (libera C3.2 para construção; a X3.2 espera a escolha do provedor).
+- X2.1 · Mercado Pago: conector em `connectors/mercadopago/`, só contra provedor simulado e sem
+  ligação no `bootstrap/`. O que falta conferir em sandbox está em
+  [`../spikes/mercadopago.md`](../spikes/mercadopago.md).
 
 ### Fases seguintes
 

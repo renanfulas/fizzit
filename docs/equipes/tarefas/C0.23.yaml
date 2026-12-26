@@ -1,0 +1,31 @@
+id: C0.23
+titulo: "Cartão pela forma visual: CVV e validade colados e separador repetido (#116)"
+onda: 3
+equipe: claude
+agente: arquiteto-contratos
+modelo: forte
+risco: alto
+depende_de: [C0.17]
+prompt: "`arquiteto-contratos` · ajuste de contrato publicado"
+anexos: ["### Regras comuns da onda 3"]
+pode_editar:
+  - contracts/
+  - tests/test_sem_dados_sensiveis.py
+  - docs/equipes/
+adrs: [ADR-103, ADR-111]
+guia: ["Guardar dado pessoal"]
+aceite:
+  - Cartão 4-4-4-4, 4-6-5 e 4-6-4 com CVV, validade ou os dois colados some inteiro do texto
+  - Separador repetido de até seis caracteres não esconde o cartão
+  - Fuzz diferencial contra a main não perde nenhum cartão que ela achava
+  - Lista de referência independente da implementação cobre todas as bandeiras ativas
+  - Cada limite aceito da ADR-111 tem um teste que o documenta, com o falso positivo medido no changelog
+  - 200 mil caracteres de dígitos, de separadores e misturados terminam no orçamento de tempo
+  - UUID, EAN, CPF, CNPJ, telefone e valores comuns continuam intactos
+comandos:
+  - pytest contracts tests/test_sem_dados_sensiveis.py -q
+  - ruff check . && ruff format --check . && mypy && lint-imports
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+  - Um caso fora dos limites aceitos só fecha com aumento do falso positivo (volta a quem orienta)
+  - O scanner passar a acusar dado legítimo de pasta fora do cartão

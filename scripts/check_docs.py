@@ -43,19 +43,48 @@ DECISOES = RAIZ / "docs" / "decisoes.md"
 ARQUITETURA = RAIZ / "docs" / "arquitetura" / "README.md"
 
 PASTAS_DE_CODIGO = [
-    "contracts", "core", "controle", "bootstrap", "cli", "connectors", "packs", "learning",
+    "contracts",
+    "core",
+    "controle",
+    "bootstrap",
+    "cli",
+    "connectors",
+    "packs",
+    "learning",
 ]
 PASTAS_COM_REGRAS = ["contracts", "core", "controle", "connectors", "packs", "learning"]
-IGNORADAS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".mypy_cache", ".ruff_cache",
-             ".pytest_cache", "build", "dist"}
+IGNORADAS = {
+    ".git",
+    ".venv",
+    "venv",
+    "node_modules",
+    "__pycache__",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".pytest_cache",
+    "build",
+    "dist",
+}
 # Worktrees locais de agentes (cópias de outras branches). Não fazem parte da árvore que o CI
 # verifica e podem citar ADR ou link que só existe na branch delas. A exclusão é pelo caminho
 # desde a raiz, não pelo nome `worktrees`: `.claude/agents/` e `.codex/LIDER.md` seguem verificados.
 WORKTREES_LOCAIS = ((".claude", "worktrees"), (".codex", "worktrees"))
 
 # Caminhos que contam como código numa PR, e caminhos que contam como documentação.
-CODIGO_PR = ("contracts/", "core/", "controle/", "bootstrap/", "cli/", "connectors/", "packs/",
-             "learning/", "migrations/", "scripts/", "pyproject.toml", "equipes.yaml")
+CODIGO_PR = (
+    "contracts/",
+    "core/",
+    "controle/",
+    "bootstrap/",
+    "cli/",
+    "connectors/",
+    "packs/",
+    "learning/",
+    "migrations/",
+    "scripts/",
+    "pyproject.toml",
+    "equipes.yaml",
+)
 DOC_PR_PREFIXOS = ("docs/",)
 DOC_PR_ARQUIVOS = {"README.md", "AGENTS.md", "CLAUDE.md", ".codex/LIDER.md"}
 DOC_PR_NOMES = {"AGENTS.md", "README.md", "CHANGELOG.md"}
@@ -65,6 +94,7 @@ FIM = "<!-- gerado:fim {nome} -->"
 
 
 # ---------- geração dos blocos de docs/MAPA.md ----------
+
 
 def _donos() -> dict[str, str]:
     dados = yaml.safe_load((RAIZ / "equipes.yaml").read_text(encoding="utf-8"))
@@ -78,7 +108,8 @@ def _donos() -> dict[str, str]:
 
 def _arquivos_py(pasta: Path) -> int:
     return sum(
-        1 for p in pasta.rglob("*.py")
+        1
+        for p in pasta.rglob("*.py")
         if p.name != "__init__.py" and not (set(p.relative_to(RAIZ).parts) & IGNORADAS)
     )
 
@@ -87,7 +118,8 @@ def _subpastas(pasta: Path) -> list[str]:
     if not pasta.is_dir():
         return []
     return sorted(
-        p.name for p in pasta.iterdir()
+        p.name
+        for p in pasta.iterdir()
         if p.is_dir() and not p.name.startswith(("_", ".")) and p.name not in IGNORADAS
     )
 
@@ -110,6 +142,7 @@ def bloco_modulos() -> str:
 def bloco_plugins() -> str:
     conectores = _subpastas(RAIZ / "connectors")
     packs = _subpastas(RAIZ / "packs")
+
     def fmt(itens: list[str]) -> str:
         return ", ".join(f"`{i}`" for i in itens) if itens else "nenhum ainda"
 
@@ -118,9 +151,11 @@ def bloco_plugins() -> str:
 
 def bloco_contratos() -> str:
     pasta = RAIZ / "contracts"
-    modulos = sorted(
-        p.stem for p in pasta.glob("*.py") if p.name != "__init__.py"
-    ) if pasta.is_dir() else []
+    modulos = (
+        sorted(p.stem for p in pasta.glob("*.py") if p.name != "__init__.py")
+        if pasta.is_dir()
+        else []
+    )
     if not modulos:
         return (
             "Nenhum contrato publicado ainda. O primeiro é o `ChannelTransport` v1 (tarefa C0.2)."
@@ -129,9 +164,11 @@ def bloco_contratos() -> str:
 
 
 def bloco_migracoes() -> str:
-    arquivos = sorted(
-        p.relative_to(RAIZ).as_posix() for p in (RAIZ / "migrations").rglob("*.sql")
-    ) if (RAIZ / "migrations").is_dir() else []
+    arquivos = (
+        sorted(p.relative_to(RAIZ).as_posix() for p in (RAIZ / "migrations").rglob("*.sql"))
+        if (RAIZ / "migrations").is_dir()
+        else []
+    )
     if not arquivos:
         return "Nenhuma migration ainda."
     return "\n".join(f"- `{a}`" for a in arquivos)
@@ -167,6 +204,7 @@ BLOCOS: dict[str, Callable[[], str]] = {
 
 
 # ---------- geração dos blocos de docs/arquitetura/README.md ----------
+
 
 def _importlinter() -> dict[str, object]:
     config = tomllib.loads((RAIZ / "pyproject.toml").read_text(encoding="utf-8"))
@@ -245,6 +283,7 @@ def arquitetura_esperada() -> str:
 
 
 # ---------- conflito de merge nos blocos gerados ----------
+
 
 def _marcador_gerado(linha: str) -> str | None:
     if linha.startswith("<!-- gerado:inicio "):
@@ -325,6 +364,7 @@ def _tem_conflito(texto: str) -> bool:
 
 # ---------- verificações estáticas ----------
 
+
 def _ignorado(partes: tuple[str, ...]) -> bool:
     """`partes` é o caminho relativo à raiz do repositório, quebrado em componentes."""
     return bool(set(partes) & IGNORADAS) or any(
@@ -386,8 +426,7 @@ def verificar_adrs() -> list[str]:
         for m in re.finditer(r"ADR-(\d+)", texto):
             if int(m.group(1)) not in existentes:
                 erros.append(
-                    f"{arquivo.relative_to(RAIZ).as_posix()}: "
-                    f"cita ADR-{m.group(1)}, que não existe"
+                    f"{arquivo.relative_to(RAIZ).as_posix()}: cita ADR-{m.group(1)}, que não existe"
                 )
     return erros
 
@@ -409,12 +448,16 @@ def verificar_links() -> list[str]:
 
 def verificar_tudo() -> list[str]:
     return (
-        verificar_mapa() + verificar_arquitetura() + verificar_agents() + verificar_adrs()
+        verificar_mapa()
+        + verificar_arquitetura()
+        + verificar_agents()
+        + verificar_adrs()
         + verificar_links()
     )
 
 
 # ---------- regra de PR ----------
+
 
 def _eh_doc(caminho: str) -> bool:
     return (
@@ -435,8 +478,11 @@ def verificar_pr(arquivos: list[str]) -> list[str]:
             "(docs/MAPA.md, AGENTS.md ou README da pasta, CHANGELOG, docs/decisoes.md) "
             "ou use o rótulo 'sem-impacto-em-docs' com justificativa."
         )
-    contratos = [a for a in arquivos if a.startswith("contracts/") and not _eh_doc(a)
-                 and not a.startswith("contracts/tests/")]
+    contratos = [
+        a
+        for a in arquivos
+        if a.startswith("contracts/") and not _eh_doc(a) and not a.startswith("contracts/tests/")
+    ]
     if contratos and "contracts/CHANGELOG.md" not in arquivos:
         erros.append("o PR muda contracts/ e não atualiza contracts/CHANGELOG.md")
     return erros

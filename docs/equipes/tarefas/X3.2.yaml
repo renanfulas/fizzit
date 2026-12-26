@@ -1,0 +1,35 @@
+id: X3.2
+titulo: Conector do provedor de entrega escolhido
+onda: 3
+equipe: codex
+agente: dev_conectores
+modelo: forte
+risco: alto
+depende_de:
+- C3.1
+- X3.1
+prompt: F3 · Dev conectores
+anexos:
+- '### F3 · Regras comuns dos executores'
+pode_editar:
+- connectors/
+- docs/spikes/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-45
+- ADR-50
+aceite:
+- Casos de contrato passam sem rede
+comandos:
+- python -m pytest connectors -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- A escolha do provedor não estiver registrada em docs/decisoes.md
+guia:
+- Chamar um provedor com efeito
+requer_decisoes_de:
+- C1.2
+- C2.1
+- C3.1

@@ -10,8 +10,9 @@ vazar dado de cliente:
   quem a deriva da chave do tenant é ``core/base``.
 * **Cartão** (``achar_cartoes``, ``redigir_cartoes``): número que passa no algoritmo de Luhn e
   tem um comprimento que a bandeira do prefixo emite, pela tabela IIN ``FAIXAS_DE_BANDEIRA``
-  (sempre entre 13 e 19 dígitos), colado ou em grupos. O Fizzit nunca guarda, loga nem manda ao
-  modelo número de cartão; quem recebe texto livre redige antes de gravar.
+  (sempre entre 13 e 19 dígitos), colado, em grupos, colado ao CVV ou à validade (ADR-103) ou na
+  forma do cartão impresso (ADR-111). O Fizzit nunca guarda, loga nem manda ao modelo número de
+  cartão; quem recebe texto livre redige antes de gravar.
 
 Tabela de comprimento por bandeira (IIN)
 ----------------------------------------
@@ -64,25 +65,60 @@ Como o texto livre é lido para achar cartão
   quebra de linha), hífen, traço Unicode ou sinal de menos, ponto, barra, sublinhado, preenchimento
   hangul (U+3164, U+115F) ou braille em branco (U+2800); caracteres de formato e marcas invisíveis
   (largura zero, word joiner, BOM, hífen suave, seletor de variação) não contam e não separam.
-  Vírgula e dois-pontos nunca juntam.
+  Vírgula, dois-pontos e os demais só juntam na forma impressa, abaixo.
 * **Toda** janela de grupos consecutivos com forma de cartão é candidata, inclusive as que se
   sobrepõem. O achado é a **união** das janelas válidas que se tocam: o cartão sai inteiro mesmo
   quando um número vizinho forma outro cartão de bandeira com parte dele (``55xx`` antes dos 12
   primeiros dígitos de um Visa dá um Mastercard de 16). O preço é redigir o vizinho junto; para
   quem grava texto, errar para o lado de esconder é o lado seguro.
+* **Sequência colada** (ADR-103) é a de grupos sem separador visível entre eles (invisível não
+  separa). Com 14 a 23 dígitos, os prefixos de 13 a 19 dígitos dela são testados com o mesmo
+  critério (prefixo da tabela, comprimento da bandeira e Luhn); se um passa, a sequência inteira é
+  achada, e o CVV ou a validade colados saem junto. Só no começo da sequência: dígito colado antes
+  do cartão muda o prefixo.
+* **Forma impressa** (ADR-111) são os grupos 4-4-4-4, 4-6-5 e 4-6-4, com o mesmo separador repetido
+  (qualquer um, até seis caracteres visíveis: vírgula, ``*``, ``<br>``, linha em branco, aspas e
+  vírgula de lista JSON) ou com os separadores comuns do item acima. Luhn e bandeira valem para os
+  dígitos dos grupos. CVV, validade ou os dois podem vir colados e saem junto: até 10 dígitos
+  depois do último grupo; antes do primeiro, 3, 4 ou 6 a 10, ou o ano de ``12/27``. Um ou dois
+  dígitos a mais antes do primeiro grupo não valem: é a forma de celular ao lado de fixo, de campo
+  de boleto e de lista de ids de 6 dígitos.
+* **Campo de cadastro** (ADR-114) fecha a corrida: as janelas de grupos não o atravessam, então
+  celular, CPF e CEP do mesmo cadastro não se juntam num cartão. É a linha que só tem CPF
+  (``NNN.NNN.NNN-NN``), CEP (``NNNNN-NNN``, ``NN.NNN-NNN``), telefone com DDD que existe (hífen ou
+  espaço no meio, parênteses e ``+55`` opcionais) ou celular ``9NNNN-NNNN``. No meio da linha, só
+  CPF e celular com DDD e hífen, com espaço antes e espaço, vírgula ou ponto e vírgula depois: CEP e
+  celular sem DDD têm ali a mesma forma do fim de um Amex com CVV depois de hífen. Dígito que não é
+  ASCII e invisível no meio não formam campo. A forma impressa atravessa o campo, que então sai
+  inteiro.
+* Invisível não separa os grupos de um cartão, mas pode estar entre dois números: a sequência colada
+  e a forma impressa são lidas com e sem ele, e dois cartões que só ele separa saem os dois. Quando
+  um achado corta uma sequência dessas ou um E2E do Pix (abaixo), o que sobra é lido de novo:
+  redigir duas vezes dá o mesmo que redigir uma.
 
 Formatos ambíguos e como ficam
 ------------------------------
 
-* 20 dígitos ou mais sem separador são identificador, não cartão. Cartão colado a outro dígito sem
-  separador (``41111…11112``) vira outro número e não é achado; com separador, é.
-* Vírgula e dois-pontos não juntam grupos: preservam valores (``1.234,50``) e horários.
-* Mais de ``SEPARADORES_POR_INTERVALO`` separadores visíveis seguidos não juntam grupos (colunas,
-  parágrafos e tabelas).
+* 24 dígitos ou mais sem nada entre eles são identificador, não cartão. Cartão seguido de dígitos
+  colados (CVV, validade ou os dois, até 23 dígitos no total) é achado inteiro; com separador antes
+  do CVV, o cartão é achado e o CVV, grupo à parte, em geral fica no texto.
+* Fora da forma impressa, vírgula e dois-pontos não juntam grupos: preservam valores
+  (``1.234,50``) e horários.
+* Fora da forma impressa, mais de ``SEPARADORES_POR_INTERVALO`` separadores visíveis seguidos não
+  juntam grupos (colunas, parágrafos e tabelas).
 * A janela exata da máscara do CNPJ (``NN.NNN.NNN/NNNN-NN``) nunca é cartão, mesmo passando no
   Luhn. Com número vizinho separado por espaço ou ponto, outra janela inclui parte do CNPJ e é
   redigida (``NN.NNN.NNN/NNNN-NN NN``: 5,7% dos CNPJs com vizinho de dois dígitos); os mesmos 14
-  dígitos sem a máscara são tratados como cartão quando o prefixo é de bandeira de 14 dígitos.
+  dígitos sem a máscara são tratados como cartão quando eles, ou os 13 primeiros, têm forma de
+  cartão.
+* O número de um **identificador de transação do Pix** (E2E) completo nunca é sequência colada:
+  ``E`` (``D`` na devolução), 8 dígitos, ``AAAAMMDDHHMM`` de data que existe e 11 alfanuméricos,
+  sem letra nem dígito dos lados. Sem a exceção, de 9% a cerca de metade dos E2E de instituição com
+  prefixo de bandeira saíam como cartão (15% com código sorteado); com ela, 0%, como antes da
+  ADR-103. Qualquer desvio (um caractere a mais ou a menos, invisível no meio) volta à regra comum,
+  então ``E`` colado em cartão com validade continua achado. O preço é o cartão com ``E`` antes e
+  validade depois que complete os 32 caracteres e forme uma data: cerca de 1 em 5 mil dos que têm
+  esse tamanho exato, nenhum dos outros. As demais regras valem também dentro do E2E.
 * EAN brasileiro (começa por 7), CPF (11 dígitos), datas e versões curtas ficam de fora pelo
   tamanho ou pelo prefixo. UUID quase sempre fica de fora pelas letras entre os grupos, mas
   cerca de 0,1% tem dígitos vizinhos que formam candidato e é redigido em parte.
@@ -95,6 +131,51 @@ Formatos ambíguos e como ficam
   ``N.N.NNNNN.NNNNNNNN``, de 15% a 7,4%; lista de ids de 6 dígitos separados por espaço, de 14% a
   9,1%; protocolo de 16 dígitos aleatório, de 5,3% a 4,2%; CNPJ sem máscara, de 5% a 1,8%;
   telefone estrangeiro de 13 dígitos começando por 4 ou 6, 9,6% (sem mudança); UUID, 0,1%.
+* A detecção colada (ADR-103) aumenta o falso positivo de número colado de 14 a 23 dígitos. Medido
+  com amostra sintética (20 mil casos por categoria, semente fixa, antes e depois): protocolo
+  aleatório de 14 dígitos, de 1,8% a 4,3%; de 16, de 3,8% a 10,2%; de 19, de 3,0% a 15,5%; de 20 a
+  23, de 0% a cerca de 16%; id numérico de 15 a 19 dígitos, de 3,3% a 13,2%; id de 18 ou 19
+  começando por 1, de 0% a 10%; CNPJ sem máscara, de 1,8% a 3,9%; EAN-14, de 1,9% a 4,2%; epoch em
+  microssegundos ou nanossegundos, de 0,1% a cerca de 6,7%; linha digitável de boleto, de 18,8% a
+  20,8%; ``wa_id`` brasileiro colado a ramal, de 3,4% a 6,7%; Pix copia e cola com chave aleatória,
+  de 0,04% a 5,5% com valor e a 12% sem valor. Sem mudança: ``wa_id`` (0%), carimbo
+  ``AAAAMMDDHHMMSS`` (0%, prefixo ``20`` fora da tabela), número de 24 dígitos ou mais e tudo o que
+  já vem em grupos curtos (chave da NF-e em grupos, lista de ids, UUID, telefone de 13 dígitos).
+* O campo de cadastro (ADR-114) tira o falso positivo do cadastro com pontuação. Medido com amostra
+  sintética (20 mil casos por formato, antes e depois): celular, CPF e CEP pontuados, número e
+  apartamento em linhas, de 26% a 44% conforme o telefone, a 0%; a mesma lista numa linha só, de 31%
+  a 2,1% (o CEP segue juntando com o número); CEP sem hífen e o resto pontuado, de 22% a 40%, a 2%.
+  **Dígitos sem pontuação** não formam campo, porque celular ou CPF de 11 dígitos e CEP de 8 são
+  também o resto de um cartão cortado em linhas: CPF e CEP assim, de 7,5% a 13%, a 5%; com o celular
+  também, 5% (7,7% em ordem sorteada), sem mudança.
+* A forma impressa (ADR-111) aumenta o falso positivo de números que caem nos mesmos grupos. O
+  principal é a **lista de números de 4 dígitos com o mesmo separador**, que antes só era redigida
+  com separador comum. Medido com amostra sintética
+  (20 mil casos por categoria, semente fixa, ``main`` antes e depois): quatro preços com vírgula, de
+  0% a 4,4% (4,1% se os valores baixos são mais frequentes); o mesmo com ``;``, ``R$`` por linha
+  ou ``SKU`` antes do número, cerca de 4,4%; oito preços com vírgula, de 0% a 20% (com espaço já
+  eram 20%); quatro números seguidos de pedido com vírgula, de 0% a 9%, e oito, de 0% a 37% (com
+  espaço já eram 37%); dois carimbos ``AAAAMMDD HHMMSS`` separados só por espaço, de 0% a 2,5%;
+  IPv6, de 0% a 0,03%. Também sobe quando um número maior ocupa o lugar do primeiro ou do último
+  grupo: agência, conta e CPF sem máscara (4-6-11), de 1,9% a 6,4%; CPF sem máscara seguido de três
+  códigos de 4, de 6,1% a 9,8%, e celular sem máscara, de 10% a 13,5%; CEP sem hífen ou EAN seguido
+  de três códigos de 4 com vírgula, de 0% a 4%. Sem mudança pela forma impressa: três preços,
+  valores com centavos, horários, datas, anos, CEP, CPF, CNPJ, EAN e telefones (sozinhos ou entre
+  si), listas de ids de 5 ou 6 dígitos, boleto, NF-e, UUID e as categorias dos itens anteriores.
+  Número com caractere invisível no meio é lido também trecho a trecho, com a taxa que os trechos
+  teriam separados.
+
+Limites aceitos (ADR-111, pela pessoa que orienta o projeto, 2026-12-22)
+------------------------------------------------------------------------
+
+Continuam passando, não bloqueiam entrega e não viram issue; cada um tem teste que o documenta:
+
+* cartão dividido por palavras (oito dígitos, ``e depois``, os outros oito);
+* dois cartões colados (32 dígitos sem nada entre eles, nem invisível);
+* dígitos colados antes do número inteiro (CVV ou validade e, sem separador, o cartão).
+
+E um falso positivo: lista de quatro preços de 4 dígitos separados por vírgula é redigida às vezes
+(medida acima).
 
 Risco residual medido (não detectado no v1)
 -------------------------------------------
@@ -104,22 +185,46 @@ Risco residual medido (não detectado no v1)
   conhecida e PAN de tamanho fora do padrão passam. Bandeira de primeiro dígito 7 a 9 nunca foi
   detectada. Faixa nova entra na tabela com teste e nota no
   changelog.
-* Cartão colado ao CVV sem separador: os 19 dígitos só são testados inteiros, e o cartão vaza em
-  cerca de 90% dos casos. Colado à validade (20 dígitos), vira identificador e não é achado.
-* Mais de ``SEPARADORES_POR_INTERVALO`` separadores seguidos (``4012 8888 \\r\\n 8888 1881``) e
-  linha em branco entre grupos (``\\r\\n\\r\\n``).
-* HTML entre os grupos (``<br>``), array JSON (``["4111", "1111", …]``) e ``*``, ``+`` ou aspas
-  como separador.
+* Cartão colado a mais dígitos do que cabem em 23: PAN de 16 com validade ``MMAA`` e código de 4
+  dígitos (24) ou com validade ``MMAAAA`` e CVV (25).
+* PAN que não tem forma impressa (13, 17, 18 ou 19 dígitos) em grupos com separador incomum, ou com
+  CVV colado ao último grupo.
+* Cartão fora da forma impressa em que uma parte tem a forma de um campo de cadastro (ADR-114).
+  Passam sempre os cinco últimos dígitos com o CVV depois de hífen, sozinhos na linha
+  (``NNNNN-NNN``: Amex em 10 e 5, Visa em 11 e 5), e a parte com a forma de CPF pontuado. Passam em
+  cerca de 65% das vezes os dois últimos dígitos separados e seguidos, na mesma linha, de celular
+  sem DDD, porque viram o DDD dele (cartão de dois em dois dígitos, Diners em 4-4-4-2). De 150 mil
+  cartões cortados e separados ao acaso, 91 (0,06%).
+* Grupos impressos com separador de mais de seis caracteres (``</td><td>``, JSON com recuo), com
+  separadores incomuns diferentes entre si, com dígito no separador (``%20``, ``&#32;``) ou, colados
+  antes do primeiro grupo, com um dígito, mais de dez, ou dois ou cinco que não sejam o ano de
+  ``12/27``, sem ou com CVV.
+* ``12/27`` colado depois do último grupo: o cartão e o mês saem, mas o que vem depois da barra (ano
+  e, se houver, CVV) fica no texto.
+* Outros agrupamentos (8-8, 4-12, 6-10, 4-4-8, 12-4; Amex em 4-4-4-3, Diners em 4-4-4-2) com CVV
+  ou validade colados ou com vírgula; dígitos um a um ou de dois em dois com vírgula; grupos
+  impressos com um separador incomum, ou de mais de três caracteres, só no meio (linha em branco com
+  espaços entre as metades); mais de 10 dígitos colados depois do último grupo.
 
-Decisões pendentes (da pessoa que orienta o projeto, sem implementação no v1): testar também
-prefixos de 13 a 19 dígitos de grupos colados de 14 a 23 dígitos com prefixo de bandeira (pega
-cartão colado ao CVV ou à validade, ao custo de mais falsos positivos em ids longos); e incluir
-bandeiras de primeiro dígito 7 a 9 (UnionPay e RuPay ``81``-``82``, GPN, Troy ``9792``), que nem a
-versão anterior detectava.
+Decisões resolvidas (pela pessoa que orienta o projeto, 2026-12-15)
+-------------------------------------------------------------------
 
-O custo é linear no tamanho do texto: as expressões não têm retrocesso aninhado e cada início de
-janela olha no máximo 19 dígitos e consulta a tabela IIN por dicionário, com
-prefixos de até 8 dígitos.
+* ADR-102: bandeiras de primeiro dígito 7 a 9 (UnionPay e RuPay ``81``-``82``, GPN, Troy
+  ``9792``) continuam fora de ``FAIXAS_DE_BANDEIRA``; reabre se uma loja atender público
+  estrangeiro ou uma delas passar a circular no Brasil.
+* ADR-103: prefixos de 13 a 19 dígitos de sequências coladas de 14 a 23 dígitos são testados (veja
+  "Sequência colada"), só em texto livre, com o falso positivo medido acima e no changelog. Fica
+  fora deste módulo a mensagem fixa de segurança que o servidor manda quando acha cartão (ADR-24,
+  etapa do core).
+* ADR-111: a forma do cartão impresso (4-4-4-4, 4-6-5 e 4-6-4) é reconhecida com o mesmo separador
+  repetido de até seis caracteres e com CVV ou validade colados (veja "Forma impressa"), com os
+  limites aceitos acima.
+
+O custo é linear no tamanho do texto: as expressões não têm retrocesso aninhado, cada início de
+janela olha no máximo 19 dígitos e consulta a tabela IIN por dicionário, com prefixos de até 8
+dígitos, cada sequência colada de 14 a 23 dígitos testa no máximo sete prefixos, a forma impressa
+testa três formas de no máximo quatro blocos a partir de cada número do texto e o campo de cadastro
+é procurado linha a linha, com expressões de tamanho limitado.
 
 Só biblioteca padrão. O módulo descreve e calcula; quem aplica a regra é quem consome.
 """
@@ -130,6 +235,8 @@ import hashlib
 import hmac
 import re
 import unicodedata
+from collections.abc import Iterable
+from datetime import datetime
 from enum import StrEnum
 from itertools import accumulate
 from typing import Final, NamedTuple
@@ -140,7 +247,9 @@ TAMANHO_MINIMO_DA_CHAVE: Final = 32
 MARCADOR_CARTAO: Final = "<cartao-redigido>"
 
 SEPARADORES_POR_INTERVALO: Final = 3
-"""Máximo de separadores visíveis entre dois grupos de dígitos do mesmo número de cartão."""
+"""Máximo de separadores comuns visíveis entre dois grupos de dígitos do mesmo número de cartão.
+
+Na forma do cartão impresso, o mesmo separador repetido pode ter até seis (ADR-111)."""
 
 _PREFIXO_DA_MENSAGEM: Final = b"fizzit/indice-cego/v1"
 _SEPARADOR: Final = b"\x1f"
@@ -320,6 +429,10 @@ def indices_iguais(esquerda: str, direita: str) -> bool:
 _DIGITOS: Final = re.compile(r"\d+")
 _DIGITOS_DE_CARTAO: Final = range(13, 20)
 _MAXIMO_DE_DIGITOS: Final = _DIGITOS_DE_CARTAO[-1]
+# ADR-103: sequência colada de 14 a 23 dígitos (19 do maior PAN + 4 de CVV ou validade) tem os
+# prefixos de 13 a 19 testados; com 24 ou mais é identificador.
+_COLADA_MINIMA: Final = 14
+_COLADA_MAXIMA: Final = 23
 _MAIOR_PREFIXO: Final = 8  # o prefixo mais longo da tabela IIN (Hiper, 8 dígitos)
 _DOBRO_DE_LUHN: Final = str.maketrans("0123456789", "0246813579")
 # Sinal de menos (U+2212), preenchimentos hangul (U+3164, U+115F) e braille em branco (U+2800)
@@ -329,6 +442,36 @@ _SEPARADORES_VISIVEIS: Final = frozenset("-./_" + "\u2212\u3164\u115f\u2800")
 # keycap) não aparecem como separação e não podem esconder o cartão.
 _CATEGORIAS_INVISIVEIS: Final = frozenset({"Cf", "Mn", "Me"})
 _MASCARA_DO_CNPJ: Final = ((2, 3, 3, 4, 2), (".", ".", "/", "-"))
+# Identificador de transação do Pix (E2E): ``E`` (``D`` na devolução), código da instituição de 8
+# dígitos, ``AAAAMMDDHHMM`` e 11 alfanuméricos. Só vale inteiro, sem letra nem dígito dos lados.
+_E2E_DO_PIX: Final = re.compile(
+    r"(?<![^\W_])[ED][0-9]{8}(20[0-9]{2})([0-9]{2})([0-9]{2})([0-9]{2})([0-9]{2})"
+    r"[0-9A-Za-z]{11}(?![^\W_])"
+)
+# ADR-111: grupos do cartão impresso depois do primeiro, que é sempre de 4: os do meio e o último.
+_FORMAS_IMPRESSAS: Final = (([4, 4], 4), ([6], 5), ([6], 4))
+_SEPARADOR_REPETIDO_MAXIMO: Final = 6
+# Colado aos grupos: CVV (3 ou 4), validade (MMAA ou MMAAAA) ou os dois, até 10 dígitos. Depois do
+# último grupo vale qualquer quantidade, como na sequência colada. Antes do primeiro só valem esses
+# tamanhos: 1 ou 2 dígitos a mais são a forma do celular (9NNNN-NNNN), do boleto e de lista de ids.
+_COLADOS_MAXIMO: Final = 10
+_COLADOS_ANTES: Final = frozenset({0, 3, 4, *range(6, _COLADOS_MAXIMO + 1)})
+_COLADOS_ANTES_COM_MES: Final = frozenset({2, 5})  # o ano de ``12/27``, sem ou com CVV
+_BLOCO_LONGO: Final = _COLADA_MAXIMA + 1  # um a mais que o maior bloco que ainda serve
+# ADR-114: campo de cadastro com pontuação, só com dígito ASCII e DDD que existe.
+_DDD: Final = r"(?:1[1-9]|2[12478]|3[1-578]|4[1-9]|5[1345]|6[1-9]|7[134579]|8[1-9]|9[1-9])"
+_DDI: Final = r"(?:\+?55 ?)?"
+# Linha inteira: telefone com DDD, celular sem DDD e CEP.
+_LINHA_DE_CADASTRO: Final = re.compile(
+    rf"\s*({_DDI}(?:\({_DDD}\) ?|{_DDD}[ -])(?:9 ?)?[0-9]{{4}}[- ][0-9]{{4}}"
+    r"|9[0-9]{4}-[0-9]{4}|[0-9]{5}-[0-9]{3}|[0-9]{2}\.[0-9]{3}-[0-9]{3})\s*"
+)
+# Em qualquer ponto da linha: só CPF e celular com DDD. CEP e celular sem DDD têm a forma do fim de
+# um Amex com CVV depois de hífen (NNNN NNNNNN NNNNN-NNN).
+_CADASTRO_NA_LINHA: Final = re.compile(
+    r"(?<!\S)([0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2}"
+    rf"|{_DDI}(?:\({_DDD}\) ?|{_DDD} )9[0-9]{{4}}-[0-9]{{4}})(?![^\s,;])"
+)
 
 
 class FaixaDeBandeira(NamedTuple):
@@ -553,10 +696,44 @@ def _separadores_visiveis(intervalo: str) -> str | None:
     return "".join(visiveis)
 
 
+def _visiveis(intervalo: str, maximo: int) -> str | None:
+    """Caracteres visíveis do intervalo entre dois números, ou None se passam de ``maximo``."""
+    if intervalo.isascii():  # em ASCII tudo conta como visível
+        return intervalo if len(intervalo) <= maximo else None
+    visiveis = ""
+    for caractere in intervalo:
+        if unicodedata.category(caractere) in _CATEGORIAS_INVISIVEIS:
+            continue
+        if len(visiveis) == maximo:
+            return None
+        visiveis += caractere
+    return visiveis
+
+
 def _como_ascii(digitos: str) -> str:
     if digitos.isascii():
         return digitos
     return "".join(str(unicodedata.decimal(c)) for c in digitos)
+
+
+def _campos_de_cadastro(texto: str) -> set[tuple[int, int]]:
+    """Posições de CPF, telefone e CEP com pontuação (ADR-114), sem sobreposição."""
+    campos: set[tuple[int, int]] = set()
+    comeco = 0
+    for linha in texto.splitlines(keepends=True):
+        inteira = _LINHA_DE_CADASTRO.fullmatch(linha)
+        for campo in [inteira] if inteira else _CADASTRO_NA_LINHA.finditer(linha):
+            campos.add((comeco + campo.start(1), comeco + campo.end(1)))
+        comeco += len(linha)
+    return campos
+
+
+def _encobrir(texto: str, trechos: Iterable[tuple[int, int]]) -> str:
+    """Troca os trechos por letras, que não juntam grupos, sem mudar as posições do resto."""
+    letras = list(texto)
+    for inicio, fim in trechos:
+        letras[inicio:fim] = "x" * (fim - inicio)
+    return "".join(letras)
 
 
 def _corridas(texto: str) -> list[list[_Grupo]]:
@@ -648,25 +825,182 @@ def _janelas_validas(corrida: list[_Grupo]) -> list[AchadoDeCartao]:
     return janelas
 
 
+class _Bloco(NamedTuple):
+    """Unidade da sequência colada (ADR-103) e da forma impressa (ADR-111): um grupo de dígitos, ou
+    vários colados por invisíveis."""
+
+    inicio: int
+    fim: int
+    digitos: str  # ASCII, cortados em ``_BLOCO_LONGO``: com esse tamanho o bloco não serve
+    separador: str | None  # visíveis antes do bloco; None no primeiro ou acima do máximo
+
+
+def _grupos_como_blocos(texto: str) -> list[_Bloco]:
+    """Um bloco por grupo de dígitos; separador vazio se só um invisível o separa do anterior."""
+    blocos: list[_Bloco] = []
+    for achado in _DIGITOS.finditer(texto):
+        inicio, fim = achado.span()
+        digitos = _como_ascii(texto[inicio : min(fim, inicio + _BLOCO_LONGO)])
+        separador = (
+            _visiveis(texto[blocos[-1].fim : inicio], _SEPARADOR_REPETIDO_MAXIMO)
+            if blocos
+            else None
+        )
+        blocos.append(_Bloco(inicio, fim, digitos, separador))
+    return blocos
+
+
+def _juntar_colados(grupos: list[_Bloco]) -> list[_Bloco]:
+    """Junta os grupos que só caracteres invisíveis separam."""
+    blocos: list[_Bloco] = []
+    for grupo in grupos:
+        if grupo.separador == "":
+            anterior = blocos.pop()
+            digitos = (anterior.digitos + grupo.digitos)[:_BLOCO_LONGO]
+            grupo = _Bloco(anterior.inicio, grupo.fim, digitos, anterior.separador)
+        blocos.append(grupo)
+    return blocos
+
+
+def _e_numero_de_e2e(texto: str, inicio: int) -> bool:
+    """O número que começa em ``inicio`` é o de um E2E do Pix completo, com data e hora válidas."""
+    e2e = _E2E_DO_PIX.match(texto, max(inicio - 1, 0))
+    if e2e is None:
+        return False
+    ano, mes, dia, hora, minuto = map(int, e2e.groups())
+    try:
+        datetime(ano, mes, dia, hora, minuto)
+    except ValueError:
+        return False
+    return True
+
+
+def _janelas_coladas(texto: str, blocos: list[_Bloco]) -> list[AchadoDeCartao]:
+    """Sequências coladas de 14 a 23 dígitos cujo prefixo de 13 a 19 tem forma de cartão (ADR-103).
+
+    O achado é a sequência inteira: o CVV ou a validade colados saem junto. O número de um E2E do
+    Pix completo não conta. Custo constante por sequência (no máximo 23 dígitos e sete prefixos).
+    """
+    return [
+        AchadoDeCartao(bloco.inicio, bloco.fim)
+        for bloco in blocos
+        if _COLADA_MINIMA <= len(bloco.digitos) <= _COLADA_MAXIMA
+        and any(parece_numero_de_cartao(bloco.digitos[:p]) for p in _DIGITOS_DE_CARTAO)
+        and not _e_numero_de_e2e(texto, bloco.inicio)
+    ]
+
+
+def _colado_antes_e_de_cartao(blocos: list[_Bloco], i: int, quantos: int) -> bool:
+    """Os ``quantos`` dígitos colados antes do primeiro grupo são CVV, validade ou os dois."""
+    if quantos in _COLADOS_ANTES:
+        return True
+    return (
+        quantos in _COLADOS_ANTES_COM_MES
+        and i > 0
+        and len(blocos[i - 1].digitos) <= 2
+        and blocos[i].separador in ("/", "-", ".")
+    )
+
+
+def _janelas_impressas(blocos: list[_Bloco]) -> list[AchadoDeCartao]:
+    """Grupos do cartão impresso (4-4-4-4, 4-6-5 e 4-6-4) com o que estiver colado neles (ADR-111).
+
+    O PAN são os quatro últimos dígitos do primeiro bloco, os blocos do meio inteiros e os
+    primeiros do último; o achado vai do começo do primeiro bloco ao fim do último, então CVV e
+    validade colados saem junto. Custo constante por bloco: três formas de no máximo quatro blocos.
+    """
+    janelas: list[AchadoDeCartao] = []
+    tamanhos = [len(bloco.digitos) for bloco in blocos]
+    for i, primeiro in enumerate(blocos):
+        if not _colado_antes_e_de_cartao(blocos, i, tamanhos[i] - 4):
+            continue
+        for meio, final in _FORMAS_IMPRESSAS:
+            u = i + len(meio) + 1  # posição do último bloco
+            if u >= len(blocos) or tamanhos[i + 1 : u] != meio:
+                continue
+            colados_depois = tamanhos[u] - final
+            if not 0 <= colados_depois <= _COLADOS_MAXIMO:
+                continue
+            separadores = {bloco.separador for bloco in blocos[i + 1 : u + 1]}
+            comuns = all(
+                s is not None and _separadores_visiveis(s) is not None for s in separadores
+            )
+            if not comuns and (len(separadores) > 1 or None in separadores):
+                continue
+            pan = "".join((primeiro.digitos[-4:], *(b.digitos for b in blocos[i + 1 : u])))
+            if parece_numero_de_cartao(pan + blocos[u].digitos[:final]):
+                janelas.append(AchadoDeCartao(primeiro.inicio, blocos[u].fim))
+    return janelas
+
+
+def _unir(janelas: list[AchadoDeCartao], campos: set[tuple[int, int]]) -> list[AchadoDeCartao]:
+    """União das janelas que se sobrepõem, em ordem.
+
+    O campo de cadastro que uma janela corta sai inteiro: o resto dele já não seria um campo, e
+    redigir de novo o juntaria aos vizinhos.
+    """
+    achados: list[AchadoDeCartao] = []
+    for inicio, fim in sorted([*janelas, *campos]):
+        if achados and inicio < achados[-1].fim:
+            achados[-1] = AchadoDeCartao(achados[-1].inicio, max(fim, achados[-1].fim))
+        else:
+            achados.append(AchadoDeCartao(inicio, fim))
+    return [achado for achado in achados if achado not in campos]  # sem os que nada cortou
+
+
+def _deixa_resto(texto: str, achado: AchadoDeCartao) -> bool:
+    """O achado pode ter cortado um número ou um E2E do Pix, e o que sobrou precisa ser relido.
+
+    Corta um número quando começa ou termina no meio de dígitos colados por invisíveis; pode cortar
+    um E2E quando começa logo depois de uma letra, nos 11 alfanuméricos do fim dele.
+    """
+    if texto[max(achado.inicio - 1, 0) : achado.inicio].isalpha():
+        return True
+    for posicoes in (range(achado.fim, len(texto)), range(achado.inicio - 1, -1, -1)):
+        for posicao in posicoes:
+            if texto[posicao].isdecimal():
+                return True
+            if unicodedata.category(texto[posicao]) not in _CATEGORIAS_INVISIVEIS:
+                break
+    return False
+
+
 def achar_cartoes(texto: str) -> list[AchadoDeCartao]:
     """Trechos com número de cartão em texto livre, sem sobreposição, em ordem.
 
     Reconhece o número colado ou em grupos com os separadores descritos no módulo, mesmo quando um
     número vizinho forma outro candidato Luhn com parte dele: o achado é a união das janelas que se
-    sobrepõem, então nenhum dígito do cartão fica de fora. Sequência de 20 dígitos ou mais sem
-    separador é identificador, não cartão. Função pura, custo linear no tamanho do texto.
+    sobrepõem, então nenhum dígito do cartão fica de fora. Sequência colada de 14 a 23 dígitos é
+    achada inteira quando um prefixo de 13 a 19 dígitos tem forma de cartão (cartão colado ao CVV
+    ou à validade, ADR-103); 24 dígitos ou mais sem separador são identificador, não cartão. Os
+    grupos do cartão impresso (4-4-4-4, 4-6-5, 4-6-4) são achados também com qualquer separador
+    repetido de até seis caracteres e com CVV ou validade colados, que saem junto (ADR-111). CPF,
+    telefone e CEP com pontuação não se juntam aos números vizinhos (ADR-114).
+    Função pura, custo linear no tamanho do texto.
 
     Só para texto livre: nunca aplique a id, telefone, ``wa_id`` ou campo estruturado de payload
-    (cerca de 1 em 10 telefones com DDI 55 tem forma de cartão; veja o docstring do módulo).
+    (cerca de 1 em 10 telefones estrangeiros de 13 dígitos começando por 4 ou 6 tem forma de cartão;
+    o brasileiro, nenhum; veja o docstring do módulo).
     """
-    achados: list[AchadoDeCartao] = []
-    for corrida in _corridas(texto):
-        for janela in sorted(_janelas_validas(corrida)):
-            if achados and janela.inicio < achados[-1].fim:
-                if janela.fim > achados[-1].fim:
-                    achados[-1] = AchadoDeCartao(achados[-1].inicio, janela.fim)
-            else:
-                achados.append(janela)
+    grupos = _grupos_como_blocos(texto)
+    blocos = _juntar_colados(grupos)
+    janelas = _janelas_coladas(texto, blocos) + _janelas_impressas(blocos)
+    if len(blocos) < len(grupos):
+        # Dois números que só um invisível separa: juntos passam do tamanho, um a um não.
+        janelas += _janelas_coladas(texto, grupos) + _janelas_impressas(grupos)
+    campos = _campos_de_cadastro(texto)
+    for corrida in _corridas(_encobrir(texto, campos)):
+        janelas += _janelas_validas(corrida)
+    achados = novos = _unir(janelas, campos)
+    # O resto de um número cortado ficou mais curto e pode ter forma de cartão sozinho, e um E2E
+    # cortado deixa de ser E2E; sem reler com os achados encobertos, eles só sairiam ao redigir de
+    # novo. São no máximo três releituras: a primeira só tira números inteiros, a segunda só o de
+    # E2E que a primeira cortou, e a terceira não acha nada.
+    while any(_deixa_resto(texto, achado) for achado in novos):
+        encoberto = _encobrir(texto, achados)
+        blocos = _juntar_colados(_grupos_como_blocos(encoberto))
+        novos = _janelas_coladas(encoberto, blocos) + _janelas_impressas(blocos)
+        achados = _unir(achados + novos, campos)
     return achados
 
 
@@ -681,7 +1015,7 @@ def redigir_cartoes(texto: str, marcador: str = MARCADOR_CARTAO) -> str:
     Idempotente com o marcador padrão: redigir de novo não muda o texto. Só para campo de
     texto livre (corpo de mensagem, nota, legenda): nunca aplique a id, telefone, ``wa_id`` ou campo
     estruturado de payload do provedor, que perderia o ``from`` de cerca de 1 em 10 clientes com
-    DDI 55, sem alerta.
+    telefone estrangeiro de 13 dígitos começando por 4 ou 6, sem alerta.
     """
     partes: list[str] = []
     cursor = 0

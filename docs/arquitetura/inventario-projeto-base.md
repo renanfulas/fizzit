@@ -78,6 +78,10 @@ segmento ou cliente.
 | Divisão de texto em trechos da ingestão | `conhecimento` | `dividir_em_trechos` e `Trecho` (`dominio/trechos.py`) | `core/conhecimento/tests/test_trechos.py`: casos do projeto base e bordas (vazio, palavra gigante, sobreposição maior que o tamanho, parâmetro inválido) |
 | Saneamento de dado pessoal em texto de conversa | `conversas` | `sanear_texto`, `TextoSaneado`, `TipoDado`, `cpf_valido`, `cnpj_valido`, `cnpj_alfanumerico_valido` (`dominio/saneamento.py`) | `core/conversas/tests/test_saneamento.py`: dados montados em tempo de execução; bordas (CPF sem pontuação só com dígito verificador válido, 11 dígitos de telefone, idempotência, entrada enorme) |
 
+O saneamento de texto livre trazido do projeto base foi removido do core pela ADR-112 (C0.22): texto
+livre não chega a log, trace nem erro, garantido por `tests/test_trava_de_log.py`. O que segue sobre
+ele é o registro do que veio e das revisões que recebeu.
+
 `observabilidade` já mascara atributo de span (`parece_pessoal`), mas não limpa texto livre; por
 isso o saneamento de texto ficou em `conversas`, como o inventário prevê ("pode acompanhar
 `conversas`"), sem duplicar aquele filtro. Do saneamento do projeto base **não** veio a remoção de

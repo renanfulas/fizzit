@@ -1,0 +1,39 @@
+id: C1.2
+titulo: Contratos de proposta, pack, modelo e consultas do agente
+onda: 1
+equipe: claude
+agente: arquiteto-contratos
+modelo: forte
+risco: alto
+depende_de:
+- C1.1
+prompt: F1 · Arquiteto de contratos
+anexos:
+- '### F1 · Regras comuns dos executores'
+pode_editar:
+- contracts/
+- docs/decisoes.md
+- docs/arquitetura/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-04
+- ADR-27
+- ADR-33
+- ADR-86
+- ADR-88
+aceite:
+- A proposta só carrega ids e intenções, nunca preço, prazo nem texto de política
+- Toda consulta recebe o escopo do servidor e nenhuma porta tem efeito
+- O catálogo de tools fica definido e fecha o ponto em aberto do guia
+comandos:
+- python -m pytest contracts -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- A proposta precisar carregar valor monetário ou texto livre ao cliente
+guia:
+- Criar uma tool do agente
+- Atender um segmento novo
+produz_decisoes: true
+decisoes_produzidas: [ADR-121]

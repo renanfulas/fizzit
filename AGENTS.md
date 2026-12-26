@@ -91,21 +91,21 @@ Texto completo na ADR (`docs/decisoes.md`); resumo no `core/AGENTS.md` e no guia
 
 | Assunto | ADRs |
 | --- | --- |
-| Entrada, webhooks, limites antes da conta e quarentena | ADR-02, ADR-55, ADR-57, ADR-71, ADR-97 |
+| Entrada, webhooks, limites antes da conta e quarentena | ADR-02, ADR-55, ADR-57, ADR-71, ADR-97, ADR-110 |
 | Canais, capacidades e identidade por canal | ADR-07 |
 | Números de WhatsApp e canal da equipe | ADR-72, ADR-74, ADR-84, ADR-107 |
 | Comandos do operador com resolução segura de conta | ADR-91 |
 | Entrega de mensagem, templates e ordem por destinatário | ADR-32, ADR-62, ADR-79 |
 | Início do preparo, idempotência e estado atual do pedido | ADR-90 |
-| Handoff, controle no envio e aguardando humano | ADR-54, ADR-58, ADR-66 |
+| Handoff, controle no envio e aguardando humano | ADR-54, ADR-58, ADR-66, ADR-110, ADR-115 |
 | Rascunho, revisão, reserva e preço guardado | ADR-20, ADR-51, ADR-54, ADR-69 |
 | Aceite da loja e Pix no piloto | ADR-62, ADR-67, ADR-73 |
 | Preço decomposto, pagamento e estorno | ADR-09, ADR-10, ADR-25, ADR-63 |
-| Efeitos externos e outbox | ADR-50, ADR-68 |
+| Efeitos e outbox | ADR-50, ADR-68, ADR-130 |
 | Modelo, tools, portas de consulta e modo sem LLM | ADR-04, ADR-27, ADR-34, ADR-86, ADR-88, ADR-89 |
 | Compromissos com o consumidor | ADR-24 |
 | Organização da conta | ADR-19 |
-| Tenancy, chaves, id de conta e armazenamento | ADR-18, ADR-41, ADR-49, ADR-105 |
+| Tenancy, chaves, id de conta, armazenamento | ADR-18, ADR-41, ADR-49, ADR-105, ADR-129 |
 | RLS, camada de dados e cadastros | ADR-42, ADR-43, ADR-44 |
 | Módulos, camadas e transação do core | ADR-78, ADR-80, ADR-82, ADR-88, ADR-89 |
 | Plano de controle e roteamento | ADR-52, ADR-59, ADR-81 |
@@ -123,8 +123,8 @@ Texto completo na ADR (`docs/decisoes.md`); resumo no `core/AGENTS.md` e no guia
 | Testes, CI e verificações adiadas | ADR-29, ADR-83, ADR-87 |
 | Escopo, avanço e congelamento de decisões | ADR-36, ADR-61, ADR-70, ADR-77 |
 | Contexto obrigatório, manifesto de decisões e orçamento | ADR-93 |
-| Índice cego, cartão, WAMID, saneador e PII (LGPD) | ADR-11, ADR-37, ADR-95, ADR-98, ADR-102, ADR-103, ADR-106 |
-| Dono do canal e transporte | ADR-01 (recusada), ADR-96 |
+| Índice cego, cartão, WAMID e saneador | ADR-11, ADR-37, ADR-95, ADR-98, ADR-102, ADR-103, ADR-111, ADR-112, ADR-113, ADR-114 |
+| Canal e transporte | ADR-96, ADR-110 |
 
 ## Repositório aberto
 
@@ -165,9 +165,9 @@ parceiro ou pessoa:
   não substitui autenticação do navegador (ADR-92; guia, regra 13).
 - Webhook é aviso, não verdade: consulte o recurso na API do provedor antes de mudar estado.
 - Nada de segredo no código, no repo do tenant ou em log. Variável nova entra no `.env.example`.
-- Telefone, nome, endereço e dado de saúde nunca crus em log, evento de aprendizado ou trace.
+- Telefone, nome, endereço, saúde e texto livre nunca crus em log, trace, erro ou aprendizado.
 - Número de cartão (Luhn válido e comprimento da bandeira do prefixo pela tabela IIN
-  `FAIXAS_DE_BANDEIRA`, colado ou em grupos com até três separadores, sem vírgula nem dois-pontos)
+  `FAIXAS_DE_BANDEIRA`, colado, em grupos ou na forma impressa com separador repetido, ADR-111)
   nunca é gravado, logado nem enviado ao modelo: campo de texto livre passa por
   `contracts.privacidade.redigir_cartoes` antes de gravar; id, telefone, `wa_id` e campo
   estruturado de payload nunca passam (telefone estrangeiro e id numérico ainda podem ter forma de

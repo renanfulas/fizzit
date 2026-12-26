@@ -31,9 +31,15 @@ MENSAGEM_COM_CARTAO: dict[str, Any] = MENSAGEM | {
     "texto": "meu cartão é 4111 1111 1111 1111",
 }
 
-# Borda: ids numéricos curtos ou longos de conversa e de mídia continuam válidos; só a forma de
-# telefone (``+`` opcional e 10 a 15 dígitos) é recusada na conversa.
-CONVERSAS_VALIDAS: list[str] = ["42", "123456789", "1234567890123456", "conta/7/conversa/42"]
+# Borda: id numérico de até 9 dígitos, id com caminho e UUID são conversas válidas, mesmo o UUID com
+# 10 dígitos seguidos depois de tirar os hífens (ADR-117).
+CONVERSAS_VALIDAS: list[str] = [
+    "42",
+    "123456789",
+    "conta/7/conversa/42",
+    "a0000000-0000-4000-8000-00000000000b",
+    "a000000000004000800000000000000b",
+]
 
 # Borda: evento repetido. A deduplicação pelo id do evento acontece antes do interpretador
 # (ADR-71, ADR-96), então a repetição não é interpretada de novo; se fosse, o resultado seria o
@@ -47,6 +53,9 @@ MENSAGEM_REPETIDA: dict[str, Any] = dict(MENSAGEM)
 # Borda: mensagens recusadas com MensagemInvalida, com só o nome do campo e sem o valor.
 MENSAGENS_INVALIDAS: dict[str, tuple[dict[str, Any], str | None]] = {
     "conversa com forma de telefone": (MENSAGEM | {"conversa": "+5511999990000"}, "conversa"),
+    "conversa com telefone separado": (MENSAGEM | {"conversa": "55-11-99999-0000"}, "conversa"),
+    "conversa com arroba": (MENSAGEM | {"conversa": "cliente@example.com"}, "conversa"),
+    "conversa com id de mensagem": (MENSAGEM | {"conversa": "wamid.ficticio-0001"}, "conversa"),
     "conversa com espaço": (MENSAGEM | {"conversa": "conversa 0001"}, "conversa"),
     "mídia como URL": (MENSAGEM | {"midias": ("https://example.com/anexo-0001",)}, "midias"),
     "mídias como lista": (MENSAGEM | {"midias": ["anexo-0001"]}, "midias"),

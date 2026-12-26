@@ -9,7 +9,8 @@ está aqui. Estes testes simulam o *estado* que um restore deixa, sem prometer P
 - `DiarioEmMemoria`: a porta `DiarioDeExclusoes` fora do banco, só de acréscimo.
 - `LIMITES`: os limites do despacho que a `cena` de `apoio.py` usa.
 
-Dados fictícios: contas `empresa-aaaa` e `empresa-bbbb`, "Cliente Teste" e identificadores opacos.
+Dados fictícios: contas `conta-aaaaaaaaaaaaaaaag` e `conta-bbbbbbbbbbbbbbbbr`, "Cliente Teste" e
+identificadores opacos.
 """
 
 from __future__ import annotations
@@ -21,7 +22,12 @@ from uuid import UUID
 
 from sqlalchemy import Connection, Engine, text
 
-from core.efeitos.api import DiarioIndisponivel, EntradaSelada, LimitesDoDespacho
+from core.efeitos.api import (
+    DiarioIndisponivel,
+    EntradaSelada,
+    GeracaoEncerrada,
+    LimitesDoDespacho,
+)
 from core.efeitos.tests.apoio import EM_VOO, ESPERA, LOTE, PRAZO
 
 FOTO = "teste_restauracao_foto"
@@ -31,6 +37,7 @@ TABELAS_DE_EFEITOS = (
     "core.efeitos_sequencia",
     "core.efeitos_uso",
     "core.efeitos_trava",
+    "core.efeitos_marca",
     "core.efeitos_alerta",
 )
 
@@ -114,6 +121,8 @@ class DiarioEmMemoria:
     def __init__(self) -> None:
         self._trava = threading.Lock()
         self._por_conta: dict[str, list[EntradaSelada]] = {}
+        self._geracao: dict[str, UUID] = {}
+        self._superadas: set[tuple[str, UUID]] = set()
         self.indisponivel = False
         self.acrescentos = 0
 
@@ -121,13 +130,15 @@ class DiarioEmMemoria:
         if self.indisponivel:
             raise DiarioIndisponivel("armazenamento fora do ar")
 
-    def acrescentar(self, conta: str, id: UUID, selado: bytes) -> int:
+    def acrescentar(self, conta: str, id: UUID, selado: bytes, *, geracao: UUID | None) -> int:
         self._conferir()
         with self._trava:
             entradas = self._por_conta.setdefault(conta, [])
             for existente in entradas:
                 if existente.id == id:
                     return existente.posicao  # idempotente: o primeiro conteúdo fica
+            if self._geracao.get(conta) != geracao:
+                raise GeracaoEncerrada("geração antiga")
             posicao = entradas[-1].posicao + 1 if entradas else 1
             entradas.append(EntradaSelada(posicao=posicao, id=id, selado=bytes(selado)))
             self.acrescentos += 1
@@ -139,13 +150,31 @@ class DiarioEmMemoria:
             entradas = list(self._por_conta.get(conta, []))
         return [e for e in entradas if e.posicao > depois_de][:limite]
 
-    def cabeca(self, conta: str) -> int:
+    def geracao(self, conta: str) -> UUID | None:
         self._conferir()
+        with self._trava:
+            return self._geracao.get(conta)
+
+    def fechar(self, conta: str, *, ate: int, anterior: UUID | None, geracao: UUID) -> int:
+        self._conferir()
+        with self._trava:
+            vigente = self._geracao.get(conta)
+            if vigente not in (anterior, geracao) or (conta, geracao) in self._superadas:
+                raise GeracaoEncerrada("geração superada")
+            entradas = self._por_conta.get(conta, [])
+            ultima = entradas[-1].posicao if entradas else 0
+            if ultima == ate and vigente != geracao:
+                if vigente is not None:
+                    self._superadas.add((conta, vigente))
+                self._geracao[conta] = geracao
+            return ultima
+
+    # -- só para as asserções e para forjar um armazenamento adulterado ----------------------
+
+    def cabeca(self, conta: str) -> int:
         with self._trava:
             entradas = self._por_conta.get(conta, [])
             return entradas[-1].posicao if entradas else 0
-
-    # -- só para as asserções e para forjar um armazenamento adulterado ----------------------
 
     def tudo_o_que_ficou_guardado(self) -> list[bytes]:
         """Todo byte que o armazenamento tem, de todas as contas (o que um vazamento mostraria)."""

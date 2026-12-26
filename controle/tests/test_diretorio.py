@@ -53,7 +53,7 @@ from contracts.rotas import (
 
 pytestmark = pytest.mark.banco
 
-A, B = "empresa-aaaa", "empresa-bbbb"
+A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 CELULA = "celula-0001"
 CANAL_A = CanalRef(tenant_id=A, id="canal-0001")
 OUTRO_CANAL_A = CanalRef(tenant_id=A, id="canal-0002")
@@ -126,6 +126,24 @@ def test_celula_unica_com_vinculos_fixos_resolve_a_conta_da_origem_autenticada(
     crua: Any = origem_a.model_dump()
     with pytest.raises(OrigemNaoAutenticada):
         celula.resolver(crua)
+
+
+def test_contas_lista_so_as_da_celula_direto_do_banco(
+    novo_diretorio: AbrirDiretorio, engine_controle: Callable[[], Engine]
+) -> None:
+    from controle.api import Diretorio
+
+    novo_diretorio()  # limpa o banco
+    assert Diretorio(engine_controle(), celula=CELULA).contas() == []
+
+    provisionamento = novo_diretorio()
+    provisionamento.vincular(origem_ficticia("inbox-0001"), CANAL_B)
+    provisionamento.vincular(origem_ficticia("inbox-0002"), CANAL_A)
+    provisionamento.vincular(origem_ficticia("inbox-0003"), CANAL_A)
+
+    # Sem `recarregar()`: a restauração precisa do que está gravado, sem repetir a conta.
+    assert Diretorio(engine_controle(), celula=CELULA).contas() == sorted([A, B])
+    assert Diretorio(engine_controle(), celula="celula-outra").contas() == []
 
 
 def test_reatribuicao_de_vinculo_desabilitada(

@@ -1,0 +1,30 @@
+id: E1.1
+titulo: Evals do copiloto
+onda: 3
+equipe: claude
+agente: engenheiro-evals
+modelo: forte
+risco: alto
+depende_de:
+- C1.7
+prompt: F1 · Dev core e evals
+anexos:
+- '### F1 · Regras comuns dos executores'
+pode_editar:
+- evals/core/
+- docs/MAPA.md
+- docs/equipes/
+adrs:
+- ADR-29
+- ADR-86
+aceite:
+- Preço, prazo ou compromisso inventado reprova a candidata
+- Injeção em texto ou transcrição não muda escopo nem cria ação
+comandos:
+- python -m pytest evals/core -q
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- O caso precisar de modelo real para ser conferido
+requer_decisoes_de:
+- C1.2

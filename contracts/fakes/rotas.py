@@ -157,13 +157,14 @@ def casos_de_contrato() -> list[CasoDeContrato]:
     """Verificações das portas de rotas v1 que valem para qualquer implementação.
 
     Cada ``executar`` recebe uma implementação vazia (sem vínculos) das duas portas e usa contas
-    fictícias ``empresa-aaaa`` e ``empresa-bbbb``. Todo resultado precisa trazer a origem
+    fictícias ``conta-aaaaaaaaaaaaaaaag`` e ``conta-bbbbbbbbbbbbbbbbr``. Todo resultado precisa
+    trazer a origem
     exatamente como foi consultada. Concorrência não entra aqui: o fake a testa nos testes dele, e
     a implementação com banco, nos aceites da C0.4c.
     """
-    canal_a = CanalRef(tenant_id="empresa-aaaa", id="canal-0001")
-    outro_canal_a = CanalRef(tenant_id="empresa-aaaa", id="canal-0002")
-    canal_b = CanalRef(tenant_id="empresa-bbbb", id="canal-0001")
+    canal_a = CanalRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id="canal-0001")
+    outro_canal_a = CanalRef(tenant_id="conta-aaaaaaaaaaaaaaaag", id="canal-0002")
+    canal_b = CanalRef(tenant_id="conta-bbbbbbbbbbbbbbbbr", id="canal-0001")
     origem_a = origem_ficticia("inbox-0001")
     origem_b = origem_ficticia("inbox-0002")
 
@@ -177,7 +178,10 @@ def casos_de_contrato() -> list[CasoDeContrato]:
         _exigir(lida == criada, "resolver devolveu rota diferente da criada")
         _exigir_origem(criada, origem_a)
         _exigir_origem(lida, origem_a)
-        _exigir(lida.tenant_id == "empresa-aaaa" and lida.canal == canal_a, "conta ou canal errado")
+        _exigir(
+            lida.tenant_id == "conta-aaaaaaaaaaaaaaaag" and lida.canal == canal_a,
+            "conta ou canal errado",
+        )
         _exigir(lida.geracao == 1, "vínculo fixo da F0 nasce com geração 1")
 
     def desconhecida(impl: DiretorioComCadastro) -> Any:
@@ -260,10 +264,16 @@ def casos_de_contrato() -> list[CasoDeContrato]:
 
     def verificar_contas(resultado: tuple[Any, Any]) -> None:
         rota_a, rota_b = resultado
-        _exigir(rota_a.origem == origem_a and rota_a.tenant_id == "empresa-aaaa", "conta A errada")
-        _exigir(rota_b.origem == origem_b and rota_b.tenant_id == "empresa-bbbb", "conta B errada")
-        _exigir(rota_a.canal.tenant_id == "empresa-aaaa", "canal de outra conta em A")
-        _exigir(rota_b.canal.tenant_id == "empresa-bbbb", "canal de outra conta em B")
+        _exigir(
+            rota_a.origem == origem_a and rota_a.tenant_id == "conta-aaaaaaaaaaaaaaaag",
+            "conta A errada",
+        )
+        _exigir(
+            rota_b.origem == origem_b and rota_b.tenant_id == "conta-bbbbbbbbbbbbbbbbr",
+            "conta B errada",
+        )
+        _exigir(rota_a.canal.tenant_id == "conta-aaaaaaaaaaaaaaaag", "canal de outra conta em A")
+        _exigir(rota_b.canal.tenant_id == "conta-bbbbbbbbbbbbbbbbr", "canal de outra conta em B")
         _exigir(rota_a.vinculo != rota_b.vinculo, "duas origens com o mesmo vínculo")
 
     def sem_autenticacao(impl: DiretorioComCadastro) -> tuple[Any, Any, Any]:

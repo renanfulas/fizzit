@@ -1,0 +1,32 @@
+id: C0.22
+titulo: "Trava de log com texto livre e remoção do saneador"
+onda: 3
+equipe: claude
+agente: dev-core
+modelo: padrao
+risco: alto
+# Não bloqueia a C0.9.
+depende_de: [C0.4a]
+requer_decisoes_de: [C0.13]
+prompt: "`dev-core` · trava de log e remoção do saneador (C0.22)"
+anexos: ["### Regras comuns da onda 3"]
+pode_editar:
+  - core/base/
+  - core/conversas/
+  - contracts/
+  - tests/
+  - docs/
+adrs: [ADR-85, ADR-95, ADR-112]
+guia: ["Instrumentar código"]
+aceite:
+  - Antes da remoção, a trava passa na main e reprova print, logger e traceback com texto livre em core, bootstrap, controle e connectors
+  - Depois da remoção, a suíte inteira passa, inclusive os testes banco
+  - redigir_cartoes, índice cego, cifra e a lista de atributos de span não mudam
+  - sanear_texto só aparece em decisões e changelog
+comandos:
+  - pytest -q
+  - pytest -m banco -rs
+  - ruff check . && ruff format --check . && mypy && lint-imports
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+  - Aparecer consumidor do saneador em produção

@@ -18,6 +18,7 @@ schema `controle` (`controle/esquema.py`).
 from __future__ import annotations
 
 import re
+import secrets
 import threading
 import uuid
 
@@ -25,6 +26,11 @@ from pydantic import ValidationError
 from sqlalchemy import Engine, RowMapping, text
 
 from contracts.canal import CanalRef
+from contracts.conta import (
+    ALFABETO_DO_ID_DE_CONTA,
+    PREFIXO_DO_ID_DE_CONTA,
+    verificador_do_id_de_conta,
+)
 from contracts.rotas import (
     CanalInvalido,
     ContaDesconhecida,
@@ -36,6 +42,15 @@ from contracts.rotas import (
 from controle.esquema import PREFIXO_RESERVADO
 
 _FORMATO_CELULA = re.compile(r"[A-Za-z0-9._:-]{1,128}")
+
+
+def gerar_id_de_conta() -> str:
+    """Id de conta novo (ADR-105): 80 bits de gerador criptográfico e o verificador.
+
+    Ninguém escolhe o id e ele nunca muda: a chave de dado da conta deriva dele.
+    """
+    corpo = "".join(secrets.choice(ALFABETO_DO_ID_DE_CONTA) for _ in range(16))
+    return PREFIXO_DO_ID_DE_CONTA + corpo + verificador_do_id_de_conta(corpo)
 
 
 class ContaReservada(CanalInvalido):
@@ -71,6 +86,9 @@ _CARREGAR = text(
     "SELECT id, namespace, conexao, tenant_id, canal_id, celula, geracao "
     "FROM controle.vinculo WHERE celula = :celula"
 )
+_CONTAS_DA_CELULA = text(
+    "SELECT tenant_id FROM controle.conta WHERE celula = :celula ORDER BY tenant_id"
+)
 _INSERIR_CELULA = text(
     "INSERT INTO controle.celula (id) VALUES (:celula) ON CONFLICT (id) DO NOTHING"
 )
@@ -78,6 +96,10 @@ _INSERIR_CONTA = text(
     "INSERT INTO controle.conta (tenant_id, celula) VALUES (:conta, :celula) "
     "ON CONFLICT (tenant_id) DO NOTHING"
 )
+_CRIAR_CONTA = text(
+    "INSERT INTO controle.conta (tenant_id, celula, apelido) VALUES (:conta, :celula, :apelido)"
+)
+_APELIDO_DA_CONTA = text("SELECT apelido FROM controle.conta WHERE tenant_id = :conta")
 _CELULA_DA_CONTA = text("SELECT celula FROM controle.conta WHERE tenant_id = :conta")
 _INSERIR_VINCULO = text(
     "INSERT INTO controle.vinculo (id, namespace, conexao, tenant_id, canal_id, celula, geracao) "
@@ -105,8 +127,9 @@ def _rota(linha: RowMapping, origem: OrigemAutenticada) -> RotaResolvida:
 class Diretorio:
     """`DiretorioDeRotas` e `CadastroDeVinculos` v1 de uma célula, sobre o schema `controle`.
 
-    O `engine` é do papel `fizzit_controle`. O `bootstrap/` entrega ao core só uma visão com
-    `resolver`; este objeto, que também cadastra, fica no provisionamento.
+    O `engine` é do papel `fizzit_controle` e esconde os parâmetros no erro
+    (`hide_parameters=True`), porque o apelido vai como parâmetro. O `bootstrap/` entrega ao
+    core só uma visão com `resolver`; este objeto, que também cadastra, fica no provisionamento.
     """
 
     def __init__(self, engine: Engine, *, celula: str) -> None:
@@ -121,6 +144,36 @@ class Diretorio:
     @property
     def celula(self) -> str:
         return self._celula
+
+    def contas(self) -> list[str]:
+        """Todas as contas da célula, lidas do banco: quem a restauração precisa suspender."""
+        with self._engine.connect() as conexao:
+            linhas = conexao.execute(_CONTAS_DA_CELULA, {"celula": self._celula}).scalars().all()
+        return [str(conta) for conta in linhas]
+
+    def criar_conta(self, *, apelido: str | None = None) -> str:
+        """Cadastra uma conta nova na célula e devolve o id gerado (ADR-105).
+
+        `apelido` é o nome legível para quem opera: até 80 caracteres visíveis, fora do id.
+        """
+        if apelido is not None and not (
+            isinstance(apelido, str)
+            and 0 < len(apelido) <= 80
+            and apelido.isprintable()
+            and apelido == apelido.strip()
+        ):
+            raise ValueError("apelido: de 1 a 80 caracteres visíveis, sem espaço nas bordas")
+        parametros = {"conta": gerar_id_de_conta(), "celula": self._celula, "apelido": apelido}
+        with self._engine.begin() as conexao:
+            conexao.execute(_INSERIR_CELULA, parametros)
+            conexao.execute(_CRIAR_CONTA, parametros)
+        return str(parametros["conta"])
+
+    def apelido(self, conta: str) -> str | None:
+        """Apelido da conta, para a tela de quem opera. Não vai a log, trace nem métrica."""
+        with self._engine.connect() as conexao:
+            valor = conexao.execute(_APELIDO_DA_CONTA, {"conta": conta}).scalar_one_or_none()
+        return None if valor is None else str(valor)
 
     def recarregar(self) -> None:
         """Renova em lote a cópia local dos vínculos da célula (uma consulta só)."""

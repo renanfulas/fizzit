@@ -29,6 +29,8 @@ ESPERADO = [
     (Papel.TITULAR, Acao.LER_RELATORIOS, C),
     (Papel.TITULAR, Acao.EXPORTAR, C),
     (Papel.TITULAR, Acao.GERIR_CRACHAS, C),
+    (Papel.TITULAR, Acao.REENVIAR_ENVIO, N),
+    (Papel.TITULAR, Acao.DESCARTAR_ENVIO, N),
     (Papel.GERENTE, Acao.LER_CONVERSAS, C),
     (Papel.GERENTE, Acao.LER_PEDIDOS, C),
     (Papel.GERENTE, Acao.LER_ESTOQUE, C),
@@ -38,6 +40,8 @@ ESPERADO = [
     (Papel.GERENTE, Acao.LER_RELATORIOS, C),
     (Papel.GERENTE, Acao.EXPORTAR, N),
     (Papel.GERENTE, Acao.GERIR_CRACHAS, N),
+    (Papel.GERENTE, Acao.REENVIAR_ENVIO, C),
+    (Papel.GERENTE, Acao.DESCARTAR_ENVIO, C),
     (Papel.ATENDENTE, Acao.LER_CONVERSAS, C),
     (Papel.ATENDENTE, Acao.LER_PEDIDOS, C),
     (Papel.ATENDENTE, Acao.LER_ESTOQUE, A),
@@ -47,6 +51,8 @@ ESPERADO = [
     (Papel.ATENDENTE, Acao.LER_RELATORIOS, N),
     (Papel.ATENDENTE, Acao.EXPORTAR, N),
     (Papel.ATENDENTE, Acao.GERIR_CRACHAS, N),
+    (Papel.ATENDENTE, Acao.REENVIAR_ENVIO, N),
+    (Papel.ATENDENTE, Acao.DESCARTAR_ENVIO, N),
     (Papel.BOT, Acao.LER_CONVERSAS, C),
     (Papel.BOT, Acao.LER_PEDIDOS, S),
     (Papel.BOT, Acao.LER_ESTOQUE, C),
@@ -56,6 +62,8 @@ ESPERADO = [
     (Papel.BOT, Acao.LER_RELATORIOS, N),
     (Papel.BOT, Acao.EXPORTAR, N),
     (Papel.BOT, Acao.GERIR_CRACHAS, N),
+    (Papel.BOT, Acao.REENVIAR_ENVIO, N),
+    (Papel.BOT, Acao.DESCARTAR_ENVIO, N),
 ]
 
 
@@ -75,10 +83,18 @@ def test_so_o_titular_exporta_e_gere_crachas() -> None:
             assert (MATRIZ[papel][acao] is not N) == (papel is Papel.TITULAR)
 
 
+def test_so_o_gerente_decide_o_envio_escalado() -> None:
+    for papel in Papel:
+        for acao in (Acao.REENVIAR_ENVIO, Acao.DESCARTAR_ENVIO):
+            assert (MATRIZ[papel][acao] is not N) == (papel is Papel.GERENTE)
+
+
 def test_auditoria_de_dado_pessoal_financeiro_e_exportacao() -> None:
     assert exige_auditoria(Acao.LER_CONVERSAS, C)
     assert exige_auditoria(Acao.LER_FINANCEIRO, A)
     assert exige_auditoria(Acao.EXPORTAR, C)
+    assert exige_auditoria(Acao.REENVIAR_ENVIO, C)
+    assert exige_auditoria(Acao.DESCARTAR_ENVIO, C)
     assert exige_auditoria(Acao.LER_PEDIDOS, C)
     assert not exige_auditoria(Acao.LER_PEDIDOS, S)
     assert not exige_auditoria(Acao.LER_CATALOGO, C)
@@ -141,6 +157,18 @@ def test_template_da_equipe_so_com_campos_permitidos_passa() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "campo,classe",
+    [("observacao", ClasseDeDado.INTERNA), ("custo", ClasseDeDado.FINANCEIRA_FISCAL)],
+    ids=["texto_livre_como_interna", "financeiro_que_nao_e_o_total"],
+)
+def test_template_da_equipe_com_campo_fora_da_lista_reprova(
+    campo: str, classe: ClasseDeDado
+) -> None:
+    with pytest.raises(TemplateDaEquipeReprovado, match=campo):
+        validar_template_da_equipe({"numero_pedido": ClasseDeDado.INTERNA, campo: classe})
+
+
 def test_template_a_partir_de_modelo_pydantic() -> None:
     from typing import Annotated
 
@@ -150,15 +178,41 @@ def test_template_a_partir_de_modelo_pydantic() -> None:
     from core.autorizacao.api import validar_modelo_da_equipe
 
     class Bom(BaseModel):
-        numero: Annotated[int, classe(ClasseDeDado.INTERNA)]
+        numero_pedido: Annotated[int, classe(ClasseDeDado.INTERNA)]
 
     class Ruim(BaseModel):
-        numero: Annotated[int, classe(ClasseDeDado.INTERNA)]
+        numero_pedido: Annotated[int, classe(ClasseDeDado.INTERNA)]
         endereco: Annotated[str, classe(ClasseDeDado.PESSOAL)]
 
     validar_modelo_da_equipe(Bom)
     with pytest.raises(TemplateDaEquipeReprovado, match="endereco"):
         validar_modelo_da_equipe(Ruim)
+
+
+def test_template_da_equipe_confere_os_campos_de_dentro() -> None:
+    from typing import Annotated
+
+    from pydantic import BaseModel
+
+    from contracts.classificacao import classe
+    from core.autorizacao.api import validar_modelo_da_equipe
+
+    class ItemLimpo(BaseModel):
+        nome: Annotated[str, classe(ClasseDeDado.INTERNA)]
+
+    class ItemComTextoDoCliente(BaseModel):
+        nome: Annotated[str, classe(ClasseDeDado.INTERNA)]
+        observacao: Annotated[str, classe(ClasseDeDado.PESSOAL)]
+
+    class Limpa(BaseModel):
+        itens: Annotated[list[ItemLimpo], classe(ClasseDeDado.INTERNA)]
+
+    class Suja(BaseModel):
+        itens: Annotated[list[ItemComTextoDoCliente] | None, classe(ClasseDeDado.INTERNA)]
+
+    validar_modelo_da_equipe(Limpa)
+    with pytest.raises(TemplateDaEquipeReprovado, match="itens.observacao"):
+        validar_modelo_da_equipe(Suja)
 
 
 def test_relacao_de_outra_pessoa_e_ignorada_e_valida_papel_e_escopo() -> None:
@@ -188,3 +242,20 @@ def test_relacao_normaliza_tipos_e_recusa_titular_e_bot_em_conta() -> None:
         RelacaoDaAgencia(pessoa, Papel.GERENTE, "loja")  # type: ignore[arg-type]
     with pytest.raises(ValueError):
         RelacaoDaAgencia(pessoa, "agencia", loja)  # type: ignore[arg-type]
+
+
+def test_lista_de_acoes_do_banco_acompanha_a_matriz() -> None:
+    import re
+    from pathlib import Path
+
+    from core.autorizacao.dominio.matriz import Acao
+
+    raiz = Path(__file__).resolve().parents[3]
+    # A última migration que define a lista é a que vale no banco.
+    definicoes = [
+        sql.split("CHECK (acao IN (")[1]
+        for sql in (p.read_text("utf-8") for p in sorted((raiz / "migrations/core").glob("*.sql")))
+        if "ADD CONSTRAINT autorizacao_auditoria_acao_conhecida" in sql
+    ]
+    lista = definicoes[-1]
+    assert set(re.findall(r"'([a-z_]+)'", lista)) == {acao.value for acao in Acao}

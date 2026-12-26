@@ -2,15 +2,23 @@
 
 Capacidades transcritas do levantamento X0.5 (``docs/spikes/canais.md``). O que lá está como
 condicional ou não verificado fica ``None`` (vale como sem suporte). Conta fictícia
-``empresa-aaaa``; contatos e ids fictícios.
+``conta-aaaaaaaaaaaaaaaag``; contatos e ids fictícios.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-CANAL: dict[str, Any] = {"tipo": "canal", "tenant_id": "empresa-aaaa", "id": "canal-0001"}
-MARCA: dict[str, Any] = {"tipo": "marca", "tenant_id": "empresa-aaaa", "id": "marca-0001"}
+CANAL: dict[str, Any] = {
+    "tipo": "canal",
+    "tenant_id": "conta-aaaaaaaaaaaaaaaag",
+    "id": "canal-0001",
+}
+MARCA: dict[str, Any] = {
+    "tipo": "marca",
+    "tenant_id": "conta-aaaaaaaaaaaaaaaag",
+    "id": "marca-0001",
+}
 CONTATO: dict[str, Any] = {"canal": CANAL, "id_no_canal": "contato-ficticio-0001"}
 
 # WhatsApp Cloud API: tudo documentado. Janela de 24 h; fora dela e no envio proativo, só template.
@@ -147,9 +155,13 @@ ENVIOS_INVALIDOS: dict[str, dict[str, Any]] = {
     | {"conversa": CONVERSA | {"canal": CANAL | {"id": "canal-0002"}}},
     "conversa com forma de telefone": ENVIO_TEXTO
     | {"conversa": CONVERSA | {"id": "0000000000000"}},
+    "conversa com arroba": ENVIO_TEXTO
+    | {"conversa": CONVERSA | {"id": "contato-ficticio@example.com"}},
+    "conversa com id de mensagem": ENVIO_TEXTO
+    | {"conversa": CONVERSA | {"id": "wamid.ficticio-0001"}},
 }
 DESCRICOES_INVALIDAS: dict[str, dict[str, Any]] = {
-    "dono de outra conta": DESCRICAO | {"dono": MARCA | {"tenant_id": "empresa-bbbb"}},
+    "dono de outra conta": DESCRICAO | {"dono": MARCA | {"tenant_id": "conta-bbbbbbbbbbbbbbbbr"}},
     "botões negativos": DESCRICAO | {"capacidades": CAPACIDADES_WHATSAPP | {"max_botoes": -1}},
     "janela zero": DESCRICAO
     | {"capacidades": CAPACIDADES_WHATSAPP | {"politica": {"janela_segundos": 0}}},

@@ -33,6 +33,10 @@ espelhamento paralelo pela Meta e sem `HumanInbox`; a C0.14 não será executada
 condicionada à reconciliação por leitura antes de qualquer reenvio após timeout e à ausência de retry
 cego. A consulta por `source_id` e a deduplicação por `echo_id` não foram exploradas neste spike.
 
+O ensaio 7d rodou numa inbox de API, sem WhatsApp. Numa inbox de WhatsApp, mensagem de saída criada
+com `source_id` não é entregue ao cliente (#194); por isso o marcador do conector fica em
+`content_attributes` ([README do conector](../../connectors/chatwoot/README.md)).
+
 As perguntas 1–5 e 4b continuam não verificadas sem sandbox da Meta; a pergunta 6a foi parcial e não
 comprova isolamento abrangente. A ADR-96 limita o piloto a uma instalação Chatwoot por empresa e exige
 ensaios antes de produção. O cartão X0.4 e o alinhamento da seção 7 do guia arquitetural já estão em
@@ -48,6 +52,26 @@ configuração local, preparou o banco e subiu Rails e Sidekiq. A interface resp
 `.env` contém apenas valores locais e é ignorado pelo Git. O ambiente foi restaurado ao estado sem
 inbox de teste: a verificação final encontrou uma conta e um usuário locais, zero inboxes e zero
 tokens órfãos. Não há número ou inbox WhatsApp/Meta; esse acesso permanece pendente.
+
+## X1.3 · Nota privada
+
+Leitura do código público da `v4.17.1` e da `v4.20.3`, sem ensaio novo. Fontes e regras no
+[README do conector](../../connectors/chatwoot/README.md).
+
+| Ponto | Situação |
+| --- | --- |
+| Criar com `private: true` devolve `private: true` | Visto na 7b, numa inbox de API da `v4.20.3`; no código, igual nas duas versões |
+| A leitura da conversa traz as notas e o campo `private` | Código das duas versões |
+| Mensagem privada não é entregue ao canal | Código das duas versões. **Não verificado** num WhatsApp de verdade |
+| `content_attributes` com os nossos campos volta igual na criação e na leitura da nota | Código das duas versões. **Não verificado** em ensaio |
+| 422 pode vir depois de a mensagem ser gravada | Código das duas versões. **Não verificado** em ensaio |
+| Por quanto tempo um POST perdido ainda pode criar a nota | **Não verificado**: sem limite documentado, a ausência nunca é conclusiva |
+| O painel mostra o texto da nota sem as barras de proteção | **Não verificado** |
+| Tempo para ler uma conversa longa antes de publicar | **Não verificado** |
+
+Antes de ligar a nota (P0.2): publicar numa conversa de WhatsApp de teste e conferir, no aparelho do
+cliente, que nada chegou; reler a nota pela chave; ver no painel o texto e a ausência de notificação
+de menção.
 
 ## Evidência e fontes
 

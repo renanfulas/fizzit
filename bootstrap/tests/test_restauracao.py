@@ -25,12 +25,14 @@ import pytest
 from sqlalchemy import Connection, Engine, text
 
 from bootstrap import restauracao
+from bootstrap.atendimento.marcas import MarcasEmMemoria
 from core.base.api import conta_da_transacao, transacao
 from core.efeitos import api
 from core.efeitos.api import EntradaDeExclusao, EstadoDaOperacao, RestauracaoConcluida
 from core.efeitos.tests.apoio import (
     EM_VOO,
     ESPERA,
+    PRAZO,
     A,
     B,
     cena,
@@ -49,6 +51,17 @@ from core.efeitos.tests.apoio_restauracao import (
 )
 
 pytestmark = pytest.mark.banco
+
+
+class _Contas:
+    """O diretório restaurado, para os testes: as contas da célula."""
+
+    def __init__(self, *contas: str) -> None:
+        self._contas = list(contas)
+
+    def contas(self) -> list[str]:
+        return self._contas
+
 
 CONTATOS = "teste_restauracao.contato"
 
@@ -142,7 +155,12 @@ def test_restaurar_antes_de_uma_exclusao_a_reaplica_antes_de_liberar(
     # Depois do ponto: a conta exclui o contato e a exclusão vai ao diário externo.
     _excluir_contato(banco, A, apagado)
     api.registrar_exclusao(
-        diario, chaves[A], tipo="contato", identificador="contato-0001", em=c.relogio()
+        diario,
+        chaves[A],
+        tipo="contato",
+        identificador="contato-0001",
+        geracao=None,
+        em=c.relogio(),
     )
     assert _contatos(engine_admin, A) == {mantido}
 
@@ -150,10 +168,10 @@ def test_restaurar_antes_de_uma_exclusao_a_reaplica_antes_de_liberar(
     assert _contatos(engine_admin, A) == {apagado, mantido}, "o restore trouxe o dado de volta"
     assert diario.cabeca(A) == 1, "o diário não é do banco restaurável: a exclusão não se perdeu"
 
-    restauracao.iniciar(banco, [A], relogio=c.relogio, limites=limites())
+    restauracao.iniciar(banco, _Contas(A), relogio=c.relogio, limites=limites())
     # Sem o recibo da reaplicação a conta não é liberada, e o dado apagado segue no banco.
     with pytest.raises(api.ExclusoesNaoReaplicadas):
-        restauracao.liberar(banco, A, recibo=None)  # type: ignore[arg-type]
+        restauracao.liberar(banco, A, recibo=None, marcas=MarcasEmMemoria())  # type: ignore[arg-type]
     assert _travada(banco, A) is True
     assert _contatos(engine_admin, A) == {apagado, mantido}
 
@@ -165,7 +183,19 @@ def test_restaurar_antes_de_uma_exclusao_a_reaplica_antes_de_liberar(
     assert _contatos(engine_admin, A) == {mantido}, "a exclusão foi reaplicada antes de liberar"
     assert (recibo.conta, recibo.ate, recibo.total) == (A, 1, 1)
 
-    concluida = restauracao.liberar(banco, A, recibo=recibo)
+    # Entre a reaplicação e a liberação, o banco antigo ainda tenta publicar outra exclusão: o
+    # diário a recusa, em vez de guardá-la sem que ninguém a reaplique (#137).
+    with pytest.raises(api.GeracaoEncerrada):
+        api.registrar_exclusao(
+            diario,
+            chaves[A],
+            tipo="contato",
+            identificador="contato-0002",
+            geracao=None,
+            em=c.relogio(),
+        )
+
+    concluida = restauracao.liberar(banco, A, recibo=recibo, marcas=MarcasEmMemoria())
     assert concluida == RestauracaoConcluida(conta=A, escaladas=0, exclusoes_reaplicadas=1)
     assert _travada(banco, A) is False
     # O diário não tem dado em claro: nem o identificador nem o e-mail de um cliente.
@@ -180,12 +210,17 @@ def test_a_conta_nao_e_liberada_com_tipo_sem_aplicador_nem_com_diario_fora_do_ar
     c = cena(chaves)
     diario = DiarioEmMemoria()
     api.registrar_exclusao(
-        diario, chaves[A], tipo="contato", identificador="contato-0001", em=c.relogio()
+        diario,
+        chaves[A],
+        tipo="contato",
+        identificador="contato-0001",
+        geracao=None,
+        em=c.relogio(),
     )
     api.registrar_exclusao(
-        diario, chaves[A], tipo="midia", identificador="midia-0001", em=c.relogio()
+        diario, chaves[A], tipo="midia", identificador="midia-0001", geracao=None, em=c.relogio()
     )
-    restauracao.iniciar(banco, [A], relogio=c.relogio, limites=limites())
+    restauracao.iniciar(banco, _Contas(A), relogio=c.relogio, limites=limites())
     contatos = AplicadorDeContatos()
 
     # Ninguém sabe reaplicar `midia`: a entrada não é pulada, a conta fica suspensa.
@@ -219,7 +254,7 @@ def test_a_conta_nao_e_liberada_com_tipo_sem_aplicador_nem_com_diario_fora_do_ar
         aplicadores={"contato": contatos, "midia": AplicadorDeContatos()},
     )
     assert recibo.total == 2
-    assert restauracao.liberar(banco, A, recibo=recibo).conta == A
+    assert restauracao.liberar(banco, A, recibo=recibo, marcas=MarcasEmMemoria()).conta == A
     assert _travada(banco, A) is False
 
 
@@ -244,15 +279,24 @@ def test_ensaio_com_envio_exclusao_e_conta_vizinha(
     )
     _excluir_contato(banco, A, apagado)
     api.registrar_exclusao(
-        diario, chaves[A], tipo="contato", identificador="contato-0001", em=antigo.relogio()
+        diario,
+        chaves[A],
+        tipo="contato",
+        identificador="contato-0001",
+        geracao=None,
+        em=antigo.relogio(),
     )
 
     restaurar(engine_admin, (CONTATOS,))  # o banco volta ao ponto: os dois itens voltam `pendente`
     vizinho = registrar(banco, chaves[B], B, destinatario=uuid4())
     novo = cena(chaves, provedor=antigo.provedor, relogio=antigo.relogio, alertas=antigo.alertas)
 
-    assert restauracao.iniciar(banco, [A], relogio=antigo.relogio, limites=limites()) == {A: 2}
-    assert restauracao.iniciar(banco, [A], relogio=antigo.relogio, limites=limites()) == {A: 0}
+    assert restauracao.iniciar(banco, _Contas(A), relogio=antigo.relogio, limites=limites()) == {
+        A: 2
+    }
+    assert restauracao.iniciar(banco, _Contas(A), relogio=antigo.relogio, limites=limites()) == {
+        A: 2
+    }  # repetir é seguro
     ciclos(novo.despachante, banco, antigo.relogio, A, B, voltas=2)
 
     # O vizinho não foi suspenso e seguiu enviando; o item da restaurada foi fechado pela leitura.
@@ -273,7 +317,7 @@ def test_ensaio_com_envio_exclusao_e_conta_vizinha(
         banco, A, chave=chaves[A], diario=diario, aplicadores={"contato": AplicadorDeContatos()}
     )
     assert _contatos(engine_admin, A) == {mantido}
-    concluida = restauracao.liberar(banco, A, recibo=recibo)
+    concluida = restauracao.liberar(banco, A, recibo=recibo, marcas=MarcasEmMemoria())
     assert (concluida.escaladas, concluida.exclusoes_reaplicadas) == (1, 1)
 
     # Liberada a conta, o que nasce depois sai, uma vez; o escalado e o já enviado não se repetem.
@@ -295,29 +339,35 @@ def test_liberar_exige_conta_em_restauracao_e_nada_a_reconciliar(
     c = cena(chaves)
     diario = DiarioEmMemoria()
     item = registrar(banco, chaves[A], A, destinatario=uuid4())
-    recibo = restauracao.reaplicar_exclusoes(
-        banco, A, chave=chaves[A], diario=diario, aplicadores={}
-    )
 
+    def reaplicar(conta: str) -> api.ExclusoesReaplicadas:
+        return restauracao.reaplicar_exclusoes(
+            banco, conta, chave=chaves[conta], diario=diario, aplicadores={}
+        )
+
+    # Sem restauração em curso, nem o recibo sai.
     with pytest.raises(api.RestauracaoNaoIniciada):
-        restauracao.liberar(banco, A, recibo=recibo)
+        reaplicar(A)
 
-    restauracao.iniciar(banco, [A], relogio=c.relogio, limites=limites())
+    restauracao.iniciar(banco, _Contas(A, B), relogio=c.relogio, limites=limites())
+    recibo = reaplicar(A)
     with pytest.raises(api.ReconciliacaoPendente) as erro:
-        restauracao.liberar(banco, A, recibo=recibo)
+        restauracao.liberar(banco, A, recibo=recibo, marcas=MarcasEmMemoria())
     assert erro.value.pendentes == 1
     assert _travada(banco, A) is True
 
     # O recibo é da conta: o de outra conta não libera esta.
-    outro = restauracao.reaplicar_exclusoes(
-        banco, B, chave=chaves[B], diario=diario, aplicadores={}
-    )
     with pytest.raises(api.ExclusoesNaoReaplicadas):
-        restauracao.liberar(banco, A, recibo=outro)
+        restauracao.liberar(banco, A, recibo=reaplicar(B), marcas=MarcasEmMemoria())
 
     c.provedor.efeitos[f"fz-{item.operacao_id.hex}"].append("externo-0001")
     ciclo(c.despachante, banco, A)
-    assert restauracao.liberar(banco, A, recibo=recibo).escaladas == 0
+    # Repetir o início é seguro, mas o recibo tirado antes dele não vale mais.
+    restauracao.iniciar(banco, _Contas(A, B), relogio=c.relogio, limites=limites())
+    with pytest.raises(api.ExclusoesNaoReaplicadas):
+        restauracao.liberar(banco, A, recibo=recibo, marcas=MarcasEmMemoria())
+    recibo = reaplicar(A)
+    assert restauracao.liberar(banco, A, recibo=recibo, marcas=MarcasEmMemoria()).escaladas == 0
 
 
 def test_iniciar_recusa_conta_com_incidente_e_repetir_depois_de_soltar_e_seguro(
@@ -330,7 +380,7 @@ def test_iniciar_recusa_conta_com_incidente_e_repetir_depois_de_soltar_e_seguro(
         api.travar_efeitos(tx, "incidente")
 
     with pytest.raises(api.TravaDeOutroMotivo) as erro:
-        restauracao.iniciar(banco, [A, B], relogio=c.relogio, limites=limites())
+        restauracao.iniciar(banco, _Contas(A, B), relogio=c.relogio, limites=limites())
 
     # A conta que veio antes ficou suspensa; a do incidente não foi tocada nem herdada.
     assert (erro.value.conta, erro.value.motivo) == (B, "incidente")
@@ -341,5 +391,81 @@ def test_iniciar_recusa_conta_com_incidente_e_repetir_depois_de_soltar_e_seguro(
     # Uma pessoa solta a trava do incidente, de forma explícita; repetir é seguro.
     with transacao(banco, B) as tx:
         api.liberar_efeitos(tx)
-    assert restauracao.iniciar(banco, [A, B], relogio=c.relogio, limites=limites()) == {A: 0, B: 1}
+    assert restauracao.iniciar(banco, _Contas(A, B), relogio=c.relogio, limites=limites()) == {
+        A: 1,
+        B: 1,
+    }
     assert restauracao.situacao(banco, B).em_curso is True
+
+
+def test_segundo_restore_para_dentro_do_primeiro_nao_repete_o_envio(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    """A resposta registrada durante a trava sai na liberação. O segundo restore volta a um ponto em
+    que ela ainda estava `pendente` e a trava já existia (#137; ADR-60; critério 4)."""
+    c = cena(chaves)
+    diario, marcas = DiarioEmMemoria(), MarcasEmMemoria()
+
+    def ritual(despachante: Any) -> None:
+        restauracao.iniciar(banco, _Contas(A), relogio=c.relogio, limites=limites())
+        ciclos(despachante, banco, c.relogio, A, voltas=2)
+        fechar()
+
+    def fechar() -> None:
+        recibo = restauracao.reaplicar_exclusoes(
+            banco, A, chave=chaves[A], diario=diario, aplicadores={}
+        )
+        restauracao.liberar(banco, A, recibo=recibo, marcas=marcas)
+
+    restauracao.iniciar(banco, _Contas(A), relogio=c.relogio, limites=limites())
+    resposta = registrar(banco, chaves[A], A, destinatario=uuid4())
+    fotografar(engine_admin)
+    fechar()
+    ciclos(c.despachante, banco, c.relogio, A, voltas=2)
+    assert c.provedor.executadas() == [resposta.operacao_id]
+
+    c.relogio.avancar(PRAZO + ESPERA)  # os prazos da foto já venceram quando ela volta
+    restaurar(engine_admin)
+    novo = cena(chaves, provedor=c.provedor, relogio=c.relogio, alertas=c.alertas)
+    ritual(novo.despachante)
+    ciclos(novo.despachante, banco, c.relogio, A, voltas=2)
+
+    assert c.provedor.executadas() == [resposta.operacao_id], "o envio se repetiu"
+    assert situacao(banco, A, resposta.operacao_id).estado == EstadoDaOperacao.ACEITA
+
+
+def test_item_ja_marcado_volta_do_segundo_restore_com_prazo_novo(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    """Com o prazo da foto, escalaria sem nenhuma leitura, e uma pessoa reenviaria o que saiu."""
+    c = cena(chaves)
+    item = registrar(banco, chaves[A], A, destinatario=uuid4())
+    fotografar(engine_admin)
+    ciclos(c.despachante, banco, c.relogio, A, voltas=2)
+    restaurar(engine_admin)
+    restauracao.iniciar(banco, _Contas(A), relogio=c.relogio, limites=limites())
+    fotografar(engine_admin)
+    c.relogio.avancar(PRAZO + ESPERA)
+    restaurar(engine_admin)
+
+    novo = cena(chaves, provedor=c.provedor, relogio=c.relogio, alertas=c.alertas)
+    restauracao.iniciar(banco, _Contas(A), relogio=c.relogio, limites=limites())
+    ciclos(novo.despachante, banco, c.relogio, A, voltas=2)
+
+    assert situacao(banco, A, item.operacao_id).estado == EstadoDaOperacao.ACEITA
+    assert c.provedor.executadas() == [item.operacao_id]
+
+
+def test_liberar_leva_a_marca_do_banco_ate_a_de_fora(banco: Engine, chaves: dict[str, Any]) -> None:
+    restauracao.iniciar(banco, _Contas(A), relogio=cena(chaves).relogio, limites=limites())
+    recibo = restauracao.reaplicar_exclusoes(
+        banco, A, chave=chaves[A], diario=DiarioEmMemoria(), aplicadores={}
+    )
+    marcas = MarcasEmMemoria()
+    marcas.avancar(A, 9)
+
+    restauracao.liberar(banco, A, recibo=recibo, marcas=marcas)
+
+    with transacao(banco, A, somente_leitura=True) as tx:
+        assert api.marca_do_banco(tx) == 9
+    assert marcas.ler(A) == 9

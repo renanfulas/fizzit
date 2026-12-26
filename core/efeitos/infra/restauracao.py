@@ -11,26 +11,28 @@ da transação. O `bootstrap/` chama estas funções na ordem do runbook (`deplo
 2. O despachante segue lendo no provedor, com a mesma chave, só leitura (a trava segura todo envio).
    `EFETIVADO` fecha o item como `aceita`; `NAO_EFETIVADO` (depois da carência) e prazo vencido
    **escalam** para uma pessoa decidir; nada volta a `pendente` (ver `despacho.py`).
-3. `reaplicar_exclusoes(...)` (em `diario.py`, fora de transação) devolve o recibo.
+3. `reaplicar_exclusoes(...)` (em `diario.py`, fora de transação) devolve o recibo, preso ao id da
+   restauração em curso (`restauracao_em_curso(tx)`).
 4. `concluir_restauracao(tx, recibo)` solta a trava, se e só se não resta item a reconciliar e há
-   recibo do diário desta conta.
+   recibo do diário desta conta e desta restauração.
 
-O item que a restauração marca é reconhecido pela coluna `motivo`, que o despachante preserva
-enquanto o item segue desconhecido e que nenhum caminho de volta a `pendente` aceita.
+O item que a restauração põe em dúvida fica com `da_restauracao` ligado, e o `CHECK` da tabela não o
+deixa voltar a `pendente` nem a `em_voo`. Só a decisão de uma pessoa sobre o item escalado o desliga
+(`reenviar_escalada`, ADR-131).
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timedelta
 from typing import Protocol
+from uuid import UUID
 
 from sqlalchemy import Connection, text
 
-from core.base.api import conta_da_transacao
+from core.base.api import conta_da_transacao, novo_id
 from core.efeitos.dominio.modelos import LimitesDoDespacho
 from core.efeitos.dominio.restauracao import (
     MOTIVO_DA_RESTAURACAO,
-    MOTIVOS_DA_RESTAURACAO,
     EntradaDeExclusao,
     ExclusoesNaoReaplicadas,
     ExclusoesReaplicadas,
@@ -40,10 +42,12 @@ from core.efeitos.dominio.restauracao import (
     SituacaoDaRestauracao,
     TravaDeOutroMotivo,
 )
+from core.efeitos.infra.repositorio import serializar_restauracao
 from core.observabilidade.api import iniciar_span
 
 _TABELA = "core.efeitos_operacao"
 _TRAVA = "core.efeitos_trava"
+_MARCA = "core.efeitos_marca"
 
 
 class AplicadorDeExclusoes(Protocol):
@@ -69,28 +73,32 @@ def _motivo_da_trava(tx: Connection) -> str | None:
     return None if motivo is None else str(motivo)
 
 
-def _contar(tx: Connection, estados: str, motivos: tuple[str, ...]) -> int:
-    marcadores = ", ".join(f":m{i}" for i in range(len(motivos)))
+def restauracao_em_curso(tx: Connection) -> UUID:
+    """O id da restauração em curso na conta, ou `RestauracaoNaoIniciada`."""
+    atual = tx.execute(
+        text(f"SELECT restauracao_id FROM {_TRAVA} WHERE motivo = :m"),
+        {"m": MOTIVO_DA_RESTAURACAO},
+    ).scalar()
+    if atual is None:
+        raise RestauracaoNaoIniciada("a conta não está em restauração")
+    return UUID(str(atual))
+
+
+def geracao_do_diario(tx: Connection) -> UUID | None:
+    """A geração do diário de exclusões que este banco conhece: o id da última restauração
+    concluída, ou `None` se nunca houve uma. Quem publica no diário a passa a
+    `registrar_exclusao`."""
+    atual = tx.execute(text(f"SELECT geracao_do_diario FROM {_MARCA}")).scalar()
+    return None if atual is None else UUID(str(atual))
+
+
+def _contar(tx: Connection, estado: str) -> int:
     return int(
         tx.execute(
-            text(
-                f"SELECT count(*) FROM {_TABELA} "
-                f"WHERE estado IN ({estados}) AND motivo IN ({marcadores})"
-            ),
-            {f"m{i}": motivo for i, motivo in enumerate(motivos)},
+            text(f"SELECT count(*) FROM {_TABELA} WHERE da_restauracao AND estado = :e"),
+            {"e": estado},
         ).scalar_one()
     )
-
-
-def _a_reconciliar(tx: Connection) -> int:
-    # Desconhecido pela restauração e ainda não lido. `pendente` e `em_voo` não deveriam ter o
-    # motivo da restauração (nenhum caminho os devolve a esses estados); se um dia tiverem, a
-    # conta fica presa em vez de liberar um envio.
-    return _contar(tx, "'pendente', 'em_voo', 'desconhecida'", (MOTIVO_DA_RESTAURACAO,))
-
-
-def _escaladas(tx: Connection) -> int:
-    return _contar(tx, "'escalada'", MOTIVOS_DA_RESTAURACAO)
 
 
 def iniciar_restauracao(tx: Connection, *, agora: datetime, limites: LimitesDoDespacho) -> int:
@@ -99,13 +107,20 @@ def iniciar_restauracao(tx: Connection, *, agora: datetime, limites: LimitesDoDe
     Trava os envios da conta com o motivo reservado e põe em `desconhecida`, com o motivo
     `restauracao`, todo item em `pendente`, `em_voo` ou `desconhecida`: o banco restaurado não sabe
     o que os provedores viram depois do ponto, e reenviar às cegas repetiria o efeito (critério 4).
-    `aceita`, `falhou`, `bloqueada` e `escalada` ficam como estão. Os prazos recomeçam em `agora`:
-    os do banco restaurado são do passado e escalariam o item antes da primeira leitura. A
-    carência da primeira leitura é a maior entre `carencia` e `em_voo`: uma chamada do processo
-    antigo ainda pode chegar ao provedor, e `NAO_EFETIVADO` lido antes dela não vale.
+    `aceita`, `falhou` e `bloqueada` ficam como estão. A `escalada` continua à espera de uma pessoa,
+    mas sem a garantia de que nada saiu: ela pode ter sido reenviada depois do ponto (ADR-131). A
+    data dela também muda, e uma decisão tomada antes do restore não vale mais.
 
-    Idempotente: com a restauração já iniciada, não muda nada e devolve 0 (o que foi marcado fica
-    marcado, e a operação registrada depois, durante a trava, segue `pendente`). Conta que já tem
+    Os prazos recomeçam em `agora`: os do banco restaurado são do passado e escalariam o item antes
+    da primeira leitura. A carência da primeira leitura é a maior entre `carencia` e `em_voo`: uma
+    chamada do processo antigo ainda pode chegar ao provedor, e `NAO_EFETIVADO` lido antes dela não
+    vale.
+
+    Repetir com a restauração já iniciada faz tudo de novo, com id novo: o banco pode ter sido
+    restaurado outra vez, para um ponto em que a trava já existia. O que estava `pendente` ali pode
+    ter saído depois da liberação anterior, os prazos são do passado, e o recibo já emitido deixa de
+    valer. Sem outro restore, o preço é a resposta registrada durante a trava ser lida no provedor
+    e, se não saiu, escalar com alerta em vez de sair sozinha. Conta que já tem
     trava de **outro** motivo (um incidente, por exemplo) levanta `TravaDeOutroMotivo` sem mudar
     nada: a restauração não herda nem substitui a trava; uma pessoa a solta (`liberar_efeitos`) e
     repete o início. Assim `concluir_restauracao` nunca solta, por tabela, o que não é dela.
@@ -119,33 +134,30 @@ def iniciar_restauracao(tx: Connection, *, agora: datetime, limites: LimitesDoDe
         {"fizzit.modulo": "efeitos", "fizzit.etapa": "restore", "fizzit.tenant": conta},
     ) as span:
         # Duas pessoas iniciando ao mesmo tempo: a segunda espera e vê a trava já posta.
-        tx.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
-            {"k": f"fizzit:efeitos:restauracao:{conta}"},
-        )
+        serializar_restauracao(tx)
         atual = _motivo_da_trava(tx)
-        if atual == MOTIVO_DA_RESTAURACAO:
-            span.definir_atributo("fizzit.itens", 0)
-            return 0
-        if atual is not None:
+        if atual not in (None, MOTIVO_DA_RESTAURACAO):
             raise TravaDeOutroMotivo(conta, atual)
-        # Sem sobrescrever: se outra conexão travou a conta entre a leitura e a gravação, a
-        # trava dela vale e a restauração recusa, em vez de trocar o motivo em silêncio.
-        criada = tx.execute(
+        # Só troca a trava da própria restauração: se outra conexão travou a conta entre a leitura
+        # e a gravação, a trava dela vale e a restauração recusa, em vez de mudar o motivo calada.
+        posta = tx.execute(
             text(
-                f"INSERT INTO {_TRAVA} (tenant_id, motivo) VALUES (:c, :m) "
-                "ON CONFLICT (tenant_id) DO NOTHING RETURNING 1"
+                f"INSERT INTO {_TRAVA} AS atual (tenant_id, motivo, restauracao_id) "
+                "VALUES (:c, :m, :r) ON CONFLICT (tenant_id) DO UPDATE "
+                "SET restauracao_id = excluded.restauracao_id WHERE atual.motivo = :m RETURNING 1"
             ),
-            {"c": conta, "m": MOTIVO_DA_RESTAURACAO},
+            {"c": conta, "m": MOTIVO_DA_RESTAURACAO, "r": novo_id()},
         ).first()
-        if criada is None:
+        if posta is None:
             raise TravaDeOutroMotivo(conta, _motivo_da_trava(tx))
         carencia = max(limites.carencia or limites.espera, limites.em_voo)
         marcadas = tx.execute(
             text(
                 f"UPDATE {_TABELA} SET estado = 'desconhecida', motivo = :m, "
+                "da_restauracao = true, "
                 "tentativa_id = NULL, tentativa_modo = NULL, em_voo_ate = NULL, "
                 "proxima_em = :agora, prazo_de_reconciliacao = :prazo, carencia_ate = :carencia, "
+                "sem_vaga_desde = NULL, "
                 "atualizada_em = now() "
                 "WHERE estado IN ('pendente', 'em_voo', 'desconhecida')"
             ),
@@ -156,6 +168,12 @@ def iniciar_restauracao(tx: Connection, *, agora: datetime, limites: LimitesDoDe
                 "carencia": agora + carencia,
             },
         ).rowcount
+        tx.execute(
+            text(
+                f"UPDATE {_TABELA} SET saida_incerta = true, atualizada_em = now() "
+                "WHERE estado = 'escalada'"
+            )
+        )
         span.definir_atributo("fizzit.itens", marcadas)
         return int(marcadas)
 
@@ -164,8 +182,8 @@ def situacao_da_restauracao(tx: Connection) -> SituacaoDaRestauracao:
     """Em que ponto a restauração da conta está (leitura)."""
     return SituacaoDaRestauracao(
         em_curso=_motivo_da_trava(tx) == MOTIVO_DA_RESTAURACAO,
-        a_reconciliar=_a_reconciliar(tx),
-        escaladas=_escaladas(tx),
+        a_reconciliar=_contar(tx, "desconhecida"),
+        escaladas=_contar(tx, "escalada"),
     )
 
 
@@ -173,27 +191,27 @@ def concluir_restauracao(tx: Connection, reaplicadas: ExclusoesReaplicadas) -> R
     """Solta a trava da conta, se a restauração está pronta; senão levanta e nada muda.
 
     Exige, nesta ordem: restauração em curso (`RestauracaoNaoIniciada`), recibo da reaplicação do
-    diário **desta** conta (`ExclusoesNaoReaplicadas`) e nenhum item ainda desconhecido pela
-    restauração (`ReconciliacaoPendente`). Item escalado não bloqueia: ele não é elegível a envio e
-    já gerou alerta; uma pessoa decide, e `RestauracaoConcluida.escaladas` conta quantos são.
+    diário **desta** conta e **desta** restauração (`ExclusoesNaoReaplicadas`) e nenhum item ainda
+    desconhecido pela restauração (`ReconciliacaoPendente`). Item escalado não bloqueia: ele não é
+    elegível a envio e já gerou alerta; uma pessoa decide, e `RestauracaoConcluida.escaladas` conta
+    quantos são. Na mesma transação o banco passa a conhecer a geração do diário que a reaplicação
+    abriu, e volta a poder publicar exclusões.
     """
     conta = conta_da_transacao(tx)
     with iniciar_span(
         "efeitos.restauracao_concluir",
         {"fizzit.modulo": "efeitos", "fizzit.etapa": "restore", "fizzit.tenant": conta},
     ):
-        tx.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
-            {"k": f"fizzit:efeitos:restauracao:{conta}"},
-        )
-        if _motivo_da_trava(tx) != MOTIVO_DA_RESTAURACAO:
-            raise RestauracaoNaoIniciada("a conta não está em restauração")
+        serializar_restauracao(tx)
+        restauracao = restauracao_em_curso(tx)
         if not isinstance(reaplicadas, ExclusoesReaplicadas) or reaplicadas.conta != conta:
             raise ExclusoesNaoReaplicadas("falta o recibo da reaplicação do diário desta conta")
-        pendentes = _a_reconciliar(tx)
+        if reaplicadas.restauracao != restauracao:
+            raise ExclusoesNaoReaplicadas("o recibo é de outra restauração: reaplique o diário")
+        pendentes = _contar(tx, "desconhecida")
         if pendentes:
             raise ReconciliacaoPendente(pendentes)
-        escaladas = _escaladas(tx)
+        escaladas = _contar(tx, "escalada")
         # Só a trava da restauração: `DELETE` condicional, nunca a de outro motivo.
         solta = tx.execute(
             text(f"DELETE FROM {_TRAVA} WHERE tenant_id = :c AND motivo = :m RETURNING 1"),
@@ -201,6 +219,14 @@ def concluir_restauracao(tx: Connection, reaplicadas: ExclusoesReaplicadas) -> R
         ).first()
         if solta is None:
             raise RestauracaoNaoIniciada("a trava da conta não é da restauração")
+        tx.execute(
+            text(
+                f"INSERT INTO {_MARCA} (tenant_id, marca, geracao_do_diario) VALUES (:c, 0, :g) "
+                "ON CONFLICT (tenant_id) DO UPDATE "
+                "SET geracao_do_diario = excluded.geracao_do_diario"
+            ),
+            {"c": conta, "g": restauracao},
+        )
         return RestauracaoConcluida(
             conta=conta, escaladas=escaladas, exclusoes_reaplicadas=reaplicadas.total
         )

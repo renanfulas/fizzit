@@ -1,0 +1,39 @@
+id: X0.7
+titulo: "Chatwoot por aviso e leitura: autentica o aviso, lê conversas e confere antes de enviar"
+onda: 3
+equipe: codex
+agente: dev_conectores
+modelo: forte
+risco: alto
+depende_de: [C0.19, X0.4a]
+prompt: "`dev_conectores` · Chatwoot por aviso e leitura (X0.4a, X0.7)"
+pode_editar:
+  - connectors/chatwoot/
+  - docs/equipes/
+  - docs/MAPA.md
+adrs: [ADR-07, ADR-96, ADR-98, ADR-110]
+guia: ["Integrar um canal novo"]
+aceite:
+  - O aviso sem assinatura válida é recusado antes de ler o corpo; o aviso válido só diz qual conversa ler
+  - O conector passa nos casos de leitura do contrato, sem rede, com páginas de 25 e mais de uma página
+  - Página truncada, acima do limite ou com erro é falha de leitura, nunca lista vazia
+  - Cada mensagem lida traz id, hora em que foi escrita e autor (cliente, humano, bot ou automática)
+  - Mensagem de cliente ou de humano depois da última vista recusa o envio sem nenhum POST
+  - Saudação automática depois da última vista não recusa o envio
+  - A conferência do envio usa a mesma ordem e a mesma classificação de autor da leitura
+  - Mensagem de regra de automação é automática; resposta pelo celular, mesmo sem remetente, é de humano
+  - Testes próprios cobrem conversa inexistente, `definitiva` de cada falha de leitura e falha ao conferir
+  - O construtor fixa `confere_antes_de_enviar`, sem repassar o valor da descrição recebida
+  - Com o id do contato no Chatwoot, a resposta vai para a conversa certa; o telefone não é usado como id do contato
+  - Telefone, texto e WAMID não aparecem em log, trace, repr nem erro
+  - O markdown do Chatwoot não altera a resposta; lista numerada mantém os números e link mantém o texto
+  - O PR abre pedido de contrato para a recusa do WhatsApp depois do recibo (status `failed`) chegar ao core
+comandos:
+  - pytest connectors/chatwoot -q
+  - pytest connectors -q
+  - ruff check . && mypy && lint-imports
+  - python scripts/check_docs.py
+pare_se:
+  - A C0.19 não está em main
+  - O contrato não oferecer um campo necessário (abra pedido de contrato)
+  - Uma regra depender de comportamento do Chatwoot que nem o código público nem o ensaio provam

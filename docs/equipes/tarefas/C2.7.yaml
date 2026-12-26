@@ -1,0 +1,39 @@
+id: C2.7
+titulo: Modo sem LLM por botões e listas
+onda: 3
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+depende_de:
+- C2.4
+- C1.7
+prompt: F2 · Dev core
+anexos:
+- '### F2 · Regras comuns dos executores'
+pode_editar:
+- core/
+- migrations/core/
+- docs/decisoes.md
+- docs/arquitetura/
+- docs/MAPA.md
+- docs/equipes/
+- bootstrap/
+- evals/core/
+adrs:
+- ADR-04
+- ADR-66
+aceite:
+- Com o modelo fora, o pedido se conclui por botões ou vai a uma pessoa com prazo
+comandos:
+- python -m pytest core/conversas evals/core -q
+- python -m pytest -m banco -rs
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- O fluxo por botões precisar de regra diferente da do kernel
+modulos:
+- conversas
+requer_decisoes_de:
+- C1.2
+- C2.1

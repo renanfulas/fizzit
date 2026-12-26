@@ -1,0 +1,44 @@
+id: C3.2
+titulo: Despacho pela outbox e plano B
+onda: 2
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+depende_de:
+- C3.1
+- C2.4
+prompt: F3 · Dev core
+anexos:
+- '### F3 · Regras comuns dos executores'
+pode_editar:
+- core/
+- migrations/core/
+- docs/decisoes.md
+- docs/arquitetura/
+- docs/MAPA.md
+- docs/equipes/
+- evals/core/
+adrs:
+- ADR-50
+- ADR-54
+- ADR-68
+aceite:
+- Timeout não gera segundo despacho
+- Sem entregador no prazo, plano B com alerta
+comandos:
+- python -m pytest core/kernel core/efeitos tests -q
+- python -m pytest -m banco -rs
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- O gatilho ou o prazo precisar de valor padrão no código
+guia:
+- Chamar um provedor com efeito
+modulos:
+- kernel
+- efeitos
+requer_decisoes_de:
+- C1.2
+- C2.1
+- C3.1

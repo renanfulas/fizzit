@@ -31,7 +31,7 @@ class Nivel(IntEnum):
 
 
 class Acao(StrEnum):
-    """Classes de dados da ADR-21 mais as ações não delegáveis do titular."""
+    """Classes de dados da ADR-21, ações não delegáveis do titular e decisões do gerente."""
 
     LER_CONVERSAS = "ler_conversas"
     LER_PEDIDOS = "ler_pedidos"
@@ -42,6 +42,9 @@ class Acao(StrEnum):
     LER_RELATORIOS = "ler_relatorios"
     EXPORTAR = "exportar"
     GERIR_CRACHAS = "gerir_crachas"
+    # Mensagem que o sistema desistiu de enviar sozinho: só o gerente decide (ADR-131).
+    REENVIAR_ENVIO = "reenviar_envio"
+    DESCARTAR_ENVIO = "descartar_envio"
 
 
 _C, _S, _A, _N = Nivel.COMPLETO, Nivel.SEM_PESSOAIS, Nivel.AGREGADO, Nivel.NENHUM
@@ -57,6 +60,8 @@ MATRIZ: dict[Papel, dict[Acao, Nivel]] = {
         Acao.LER_RELATORIOS: _C,
         Acao.EXPORTAR: _C,
         Acao.GERIR_CRACHAS: _C,
+        Acao.REENVIAR_ENVIO: _N,
+        Acao.DESCARTAR_ENVIO: _N,
     },
     Papel.GERENTE: {
         Acao.LER_CONVERSAS: _C,
@@ -68,6 +73,8 @@ MATRIZ: dict[Papel, dict[Acao, Nivel]] = {
         Acao.LER_RELATORIOS: _C,
         Acao.EXPORTAR: _N,
         Acao.GERIR_CRACHAS: _N,
+        Acao.REENVIAR_ENVIO: _C,
+        Acao.DESCARTAR_ENVIO: _C,
     },
     Papel.ATENDENTE: {
         Acao.LER_CONVERSAS: _C,
@@ -79,6 +86,8 @@ MATRIZ: dict[Papel, dict[Acao, Nivel]] = {
         Acao.LER_RELATORIOS: _N,
         Acao.EXPORTAR: _N,
         Acao.GERIR_CRACHAS: _N,
+        Acao.REENVIAR_ENVIO: _N,
+        Acao.DESCARTAR_ENVIO: _N,
     },
     Papel.BOT: {
         Acao.LER_CONVERSAS: _C,
@@ -90,11 +99,22 @@ MATRIZ: dict[Papel, dict[Acao, Nivel]] = {
         Acao.LER_RELATORIOS: _N,
         Acao.EXPORTAR: _N,
         Acao.GERIR_CRACHAS: _N,
+        Acao.REENVIAR_ENVIO: _N,
+        Acao.DESCARTAR_ENVIO: _N,
     },
 }
 
 # Acesso que gera registro de auditoria sem o dado (ADR-21): dado pessoal, financeiro e exportação.
-_SEMPRE_AUDITADAS = frozenset({Acao.LER_CONVERSAS, Acao.LER_FINANCEIRO, Acao.EXPORTAR})
+# A decisão sobre o envio escalado também: a auditoria é o registro dela (ADR-131).
+_SEMPRE_AUDITADAS = frozenset(
+    {
+        Acao.LER_CONVERSAS,
+        Acao.LER_FINANCEIRO,
+        Acao.EXPORTAR,
+        Acao.REENVIAR_ENVIO,
+        Acao.DESCARTAR_ENVIO,
+    }
+)
 
 # Classes que o nível "sem dados pessoais" mascara (ADR-37).
 CLASSES_PESSOAIS = frozenset({ClasseDeDado.PESSOAL, ClasseDeDado.SENSIVEL})
@@ -106,5 +126,6 @@ def nivel_do_papel(papel: Papel, acao: Acao) -> Nivel:
 
 
 def exige_auditoria(acao: Acao, nivel: Nivel) -> bool:
-    """Acesso a dado pessoal, financeiro ou exportação é auditado; pedido só no nível completo."""
+    """Acesso a dado pessoal, financeiro ou exportação e decisão sobre envio escalado são auditados;
+    pedido só no nível completo."""
     return acao in _SEMPRE_AUDITADAS or (acao is Acao.LER_PEDIDOS and nivel is Nivel.COMPLETO)

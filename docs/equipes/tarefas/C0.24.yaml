@@ -1,0 +1,37 @@
+id: C0.24
+titulo: "O atendente assume ao escrever e devolve ao encerrar"
+onda: 3
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+depende_de: [C0.9, C0.21]
+requer_decisoes_de: [C0.13]
+prompt: "`dev-core` · entrada por leitura e conferência (C0.20, C0.21)"
+anexos: ["### Regras comuns da onda 3"]
+pode_editar:
+  - contracts/
+  - core/entrada/
+  - core/conversas/
+  - migrations/core/
+  - bootstrap/
+  - evals/core/
+  - docs/equipes/
+adrs: [ADR-54, ADR-110, ADR-115]
+guia: ["Tratar handoff ou espera por humano"]
+aceite:
+  - Mensagem de humano lida no canal cala o bot na conversa, na transação que grava as mensagens
+  - Cliente que escreve de novo no meio do atendimento humano não recebe nada do bot
+  - Encerramento feito por uma pessoa devolve ao bot só o que o cliente escreve depois dele
+  - Resposta decidida antes da tomada não sai, esteja no turno ou na outbox
+  - Reler a mesma página não desfaz uma troca de controle feita depois por outro caminho
+  - Leitura velha gravada depois da nova não troca quem atende
+  - Cliente que espera além do prazo durante o atendimento humano gera alerta
+comandos:
+  - pytest contracts core/entrada core/conversas bootstrap evals/core -q
+  - pytest -m banco -rs
+  - ruff check . && ruff format --check . && mypy && lint-imports
+  - python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+  - A troca de controle precisar de outra transação que não a da gravação das mensagens
+  - Algum teste banco é pulado

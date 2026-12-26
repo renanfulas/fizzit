@@ -36,144 +36,29 @@ absoluta, não interrompe parser travado nem libera X0.4, R3, o `bootstrap/` ou 
 brechas e a política de medição do monitor estão documentadas em
 `contracts/fakes/interpretacao.py`; o conector real ainda precisa fornecer e passar suas amostras.
 
-## Fixtures HTTP sem rede
+## Casos de catálogo e nota (F1)
 
-CasseteHTTP.registrar(...) captura a resposta recebida em sandbox e sanitiza credenciais, chaves de
-PII e URLs antes de manter os dados. E-mails e telefones são redigidos em qualquer string,
-inclusive nos valores dos campos de replay preservados. Chaves
-compactas, compostas ou plurais de PII (por exemplo `fullname`, `phonenumber`, `emailaddress`,
-`cookies` e `authorizations`) também são redigidas, inclusive em JSON, cabeçalhos e query. As únicas
-exceções de replay são `id`, `from`, `to`, `wa_id`, `idempotency_key`, `customer_id`,
-`recipient_type`, `token_type`, `error.code` inteiro, `template.name` e `language.code`. Assim,
-`profile.name` é redigido mesmo quando `from` é mantido; preservar a chave não preserva e-mail ou
-telefone no valor string. Campos `number` e `identification` falham
-fechado se contiverem PAN. Use valores sintéticos em toda fixture. `abrir(...)` aceita fixtures v1/v2
-limpas e rejeita sem eco qualquer fixture antiga que precise de sanitização. Em campos preservados
-para replay, um WAMID com prefixo e pelo menos 24 caracteres Base64 falha fechado com erro genérico,
-tanto em `registrar(...)` quanto em `abrir(...)`; o valor não é redigido porque isso quebraria a
-correlação do replay. WAMIDs sintéticos curtos, como `wamid.ficticio-0001`, continuam aceitos.
-E-mails URL-encoded são redigidos. IDs opacos que
-parecem UUIDs e segmentos de caminho dinâmicos são redigidos em URLs. O kit preserva slugs públicos conhecidos
-(incluindo os usados nos testes) e versões `v<dígitos>`; slug estático novo precisa entrar na lista
-com teste. Segmentos de ID diferentes no mesmo ponto viram o mesmo marcador e podem fazer fixtures
-distintas compartilharem a mesma URL de replay; use contexto/corpo diferentes quando essa distinção
-for necessária.
-PANs com 13 a 19 dígitos são redigidos em texto livre quando passam pelo checksum Luhn, inclusive
-em strings com espaços repetidos, NBSP, tabulações, quebras de linha, hífen ou ponto e conteúdo em
-que venham precedidos de `PAN`. O kit usa `contracts.privacidade.redigir_cartoes` (ADR-95), que une
-candidatos sobrepostos sem deixar parte do cartão visível. Campos estruturados preservados para
-replay não são varridos por Luhn: identificadores podem passar no checksum e precisam continuar
-válidos para o replay. E-mails e telefones ainda são redigidos nesses valores string. Nunca use
-dados reais nesses campos; identificadores curtos ou formatos desconhecidos em texto livre ainda
-podem exigir anonimização manual.
+- `contracts.fakes.catalogo.casos_da_fonte()`, para quem implementa `FonteDeCatalogo`. A factory
+  devolve um `CenarioDaFonte` com as fontes preparadas no formato do conector
+  (`cenario_da_fonte_falsa` é o modelo).
+- `contracts.fakes.nota.casos_de_contrato(pedido)`, para quem implementa a nota privada. A factory
+  devolve uma `ImplementacaoDeNota`: as duas portas mais os ganchos, armados no cliente falso do
+  conector. Quem não busca por chave passa nos casos respondendo `NaoLocalizado(conclusiva=False)`.
+- `contracts.fakes.catalogo.casos_de_contrato(escopos)` é de consulta e publicação, que o core
+  implementa.
 
-Nomes de chaves de objetos, parâmetros de query e cabeçalhos também passam pela redação textual.
-Se duas chaves resultarem no mesmo marcador, o registro falha fechado para não descartar um valor
-silenciosamente; ao abrir uma fixture, a mensagem não ecoa o conteúdo. Valores de cabeçalho
-`Authorization` são redigidos para qualquer esquema. Representações Python de pares ou coleções com
-`Authorization`/`Proxy-Authorization` também têm o valor inteiro redigido. O kit reconhece o literal
-com `ast.literal_eval`, preserva listas, tuplas, conjuntos e dicionários e não executa código.
-Valores `bytes` continuam bytes; números mantêm o tipo com um valor substituto fixo. Formas como
-`frozenset(...)`, que não são aceitas por `ast.literal_eval`, falham fechado. Reprs aninhados em strings são reprocessados; chaves `Authorization` e `Proxy-Authorization` com escape hexadecimal, Unicode ou continuação de linha em qualquer posição são avaliadas antes da redação. Forma malformada com chave de cabeçalho entre aspas ou valor não suportado falha fechado, inclusive quando aparece ao lado de um par já redigido ou usa uma chave de cabeçalho escapada ou truncada. Escapes hexadecimais e Unicode truncados em qualquer posição da chave também falham fechado. A sondagem combina padding longo com escapes completos, continuações reais LF/CRLF/CR e sequências escapadas `\\n`/`\\r` no rótulo e redige as credenciais mesmo quando a repr fica aberta. Frases de documentação como `Authorization: Digest is described...` e `Proxy-Authorization: Digest is described...` permanecem intactas. A sondagem parte do início da chave para preservar prosa longa que apenas menciona Authorization mais adiante. A sanitização é idempotente, menção comum em prosa permanece intacta e o scanner limita o parse de
-rótulos a uma janela curta para manter custo linear quando há muitas aspas escapadas. Essa regra vale em texto livre e no cassete salvo/reproduzido. URLs com esquemas `nome://` têm userinfo
-removido, incluindo URLs de conexão de banco. O sanitizador processa todos os blocos JSON
-sequenciais encontrados após texto, com até 256 tentativas; entradas que excedem os limites falham
-fechado.
+`tests/test_catalogo_contract.py` e `tests/test_nota_contract.py` rodam os casos no fake e mostram
+implementações quebradas reprovando. Eles não provam RLS, restauração nem a visibilidade real da
+nota no provedor.
 
-O saneador decodifica até três camadas externas de strings JSON antes de procurar um par de
-autorização. Se o conteúdo mudar, recompõe cada camada com as aspas escapadas. Listas e objetos
-JSON continuam em JSON. O excesso de camadas ou de profundidade resulta em redação.
+## Respostas do provedor nos testes
 
-O mesmo limite vale quando uma string JSON aparece dentro de prosa, com texto antes ou depois.
-O conteúdo interno é saneado e recomposto; uma cauda incompleta após uma autorização já redigida
-não restaura a credencial nem no texto, nem no cassete nem no replay. Strings públicas contam entre
-os 256 candidatos; acima desse teto, o valor inteiro é redigido. Prosa pública dentro do limite fica intacta.
-
-Se a leitura de literais parar por abertura incompleta, fechamento incompatível ou excesso de
-candidatos após um par de autorização, o campo inteiro vira `<redigido>`. Isso evita que uma
-cauda malformada faça reaparecer no arquivo ou no replay uma credencial já removida.
-
-O cassete sanitizado tem limite de 1 MB em JSON compacto e 2 MB no arquivo formatado. Os limites
-são aplicados à entrada e ao resultado sanitizado antes de manter a resposta, para que substituições
-de marcadores não causem crescimento sem controle. URLs com mais de 512 segmentos de caminho são
-redigidas por inteiro. Telefones internacionais com `+` e separadores são recortados conforme o
-comprimento reconhecido do DDI para não consumir dígitos vizinhos; o padrão aceita até dez
-caracteres separadores entre dígitos, inclusive um parêntese de fechamento normal, até oito
-excedentes e o espaço seguinte. Parênteses desbalanceados não impedem a redação quando o restante
-corresponde a um número internacional; dígitos excedentes após o comprimento permitido pelo DDI
-permanecem intactos, mesmo quando estão imediatamente adjacentes. Telefone nacional sem DDI e sem
-DDD só é reconhecido no contexto explícito `ligue`. O sufixo volta à varredura de PAN antes de sair,
-portanto um PAN válido nele continua redigido. Letras Unicode e `_` imediatamente após o trecho
-numérico impedem essa classificação.
-salvar(Path(...)) grava um cassete JSON v2; abrir(...) continua aceitando cassetes v1, que recebem
-o contexto legado default. abrir(...) e reproduzir(...) resolvem as chamadas de teste sem rede.
-Cada resposta só pode ser consumida uma vez.
-
-Passe contexto a registrar(...) e reproduzir(...) como um rótulo público e estável, por exemplo
-chatwoot-publico ou mp-sandbox-publico. Esse valor participa do casamento do replay para impedir que
-respostas de cenários/escopos diferentes colidam. Não use token, identificador de tenant, e-mail,
-telefone ou qualquer dado privado nesse rótulo; a API recusa formatos óbvios de PII e termos de
-credenciais, mas a pessoa que escreve o teste ainda precisa escolher um rótulo público.
-
-Quando a gravação e o replay ocorrem na mesma instância de `CasseteHTTP`, uma impressão HMAC com
-chave aleatória da sessão impede que campos redigidos pelo mesmo marcador façam requisições
-diferentes coincidirem. A impressão e a chave ficam apenas em memória e nunca entram no JSON. Uma
-fixture salva e aberta compara a representação já sanitizada; para esse replay persistente, use
-valores sintéticos e campos públicos de controle que distingam as chamadas.
-
-Revise o arquivo gerado antes de adicioná-lo ao repositório. Conteúdo livre também redige atribuições
-como `token=...`, `client_secret=...`, `refresh_token=...`, `pwd=...` e `passwd=...`, valores JSON
-de qualquer tipo sob chaves sensíveis, credenciais Bearer/Basic prováveis e partes multipart cujo `name` identifica
-um segredo. Prefixos conhecidos incluem Stripe, GitHub, Slack, GitLab, AWS (`AKIA` e `ASIA`), Meta
-(`EAA`), Mercado Pago (`APP_USR-` e `TEST-`), Google (`AIza`), Shopify (`shpat_`), npm (`npm_`) e
-PyPI (`pypi-`); JWTs com ou sem assinatura também são redigidos. Números brasileiros compactos
-exigem DDD alocado pela Anatel; o exemplo de teste com DDD 20 é preservado. A lista de códigos em
-uso segue a tabela de [Códigos Nacionais da Anatel](https://www.anatel.gov.br/Portal/verificaDocumentos/documento.asp?documentoPath=318198.pdf&filtro=1&numeroPublicacao=318198&pub=principal#page=5). Chaves OAuth como
-`verificationCode` e `oauthCode` são reconhecidas em camelCase, snake_case e kebab-case; campos de
-negócio como `errorCode` permanecem intactos. A chave genérica `code` só é redigida em query de URL;
-em JSON e texto, códigos de erro permanecem com tipo e valor, enquanto chaves OAuth compostas são
-redigidas. Um Bearer alfabético curto só é redigido quando vem
-após o contexto explícito `Authorization failed:`; expressões como `Basic information` e `bearer
-bond` são preservadas. Números soltos, UUIDs e sequências ambíguas como `1234-5678` ficam intactos;
-telefones com `+` e separadores comuns (7 a 15 dígitos) e números formatados com DDD ou celulares
-brasileiros compactos são redigidos. Um telefone sem `+` em texto livre só pode ser reconhecido se
-vier rotulado explicitamente como telefone; números internacionais compactos sem rótulo são
-ambíguos e ficam intactos. Segredos arbitrários fora desses formatos ainda podem exigir
-anonimização manual; substitua-os por marcadores sintéticos.
-Se um PAN Luhn/IIN começar dentro do prefixo reconhecido de um telefone e avançar sobre os dígitos
-adjacentes, a união completa é redigida; PANs inteiramente adjacentes continuam sob a varredura geral.
-Uma sequência de 20 ou mais dígitos ainda pode ser ambígua: se uma janela PAN válida por IIN,
-comprimento e Luhn começa dentro do telefone e cruza para a continuação, a proteção do cartão
-prevalece e a união é redigida. Sem PAN sobreposto válido, o telefone é redigido e a continuação
-permanece intacta como identificador.
-
-Chaves `pass`, `passphrase`, `pwd`, `passwd`, `cvv`, `cvc` e `security_code` (inclusive `securityCode`)
-redigem seus valores em qualquer estrutura. O kit reconhece e decodifica somente o formato Base64 de
-credenciais Basic quando o conteúdo corresponde a esse padrão; strings Base64 arbitrárias não são
-decodificadas nem inspecionadas e precisam ser substituídas por valores sintéticos antes de gravar.
-
-Chaves compactas de PII também são reconhecidas por fragmento, inclusive nomes juntos ou no plural.
-Somente as exceções de replay listadas acima são preservadas; outros campos estruturados podem ser
-redigidos por nome. Os padrões de e-mail URL-encoded têm limites de comprimento e fronteira de
-início; o JWT só pode começar fora de outro identificador. Em linhas com Digest, atributos de
-credencial como `username`, `nonce` e `response` são redigidos quando têm valor, inclusive após
-pontuação e padding longo; exemplos que apenas explicam `username= is the field name` permanecem
-intactos. Continuações de linha dobrada LF/CRLF/CR pertencem ao mesmo cabeçalho Digest; o próximo
-cabeçalho sem recuo fica separado. Multipart limita a busca do campo `name` ao cabeçalho de 256
-caracteres e nomes a 128.
-Cabeçalhos multipart `form-data` malformados ou grandes demais redigem a
-parte inteira. JSON embutido com mais de 1.000.000 de caracteres, texto com 200.000 caracteres ou
-mais, ou estrutura acima de 64 níveis, vira `<redigido>` sem derrubar o gravador. Valores escalares
-preservados para replay passam pela sanitização textual de credenciais, e-mails e telefones, mas
-PAN não é redigido nem alterado em escalares preservados para replay. Por decisão aceita no issue
-#25, qualquer PAN detectado nesses campos faz a gravação falhar fechado com erro genérico, inclusive
-`from`, `to`, `customer_id`, `template.name` e os demais escalares da allowlist; a mensagem não
-contém o valor. O detector segue `contem_cartao` e os critérios Luhn da ADR-95. Campos limpos,
-telefones e IDs que não são classificados como PAN mantêm o comportamento de replay existente.
-Cabeçalhos são sanitizados sem aplicar a allowlist dos campos do corpo.
-Uma exceção de replay preserva somente
-`str`, `int` (sem `bool`) ou `None`; containers descem pela sanitização e `float`/`bool` em posição
-preservada falham sem eco. `csrftoken` em texto livre também é redigido.
+O kit não grava nem reproduz tráfego HTTP: o cassete saiu pela ADR-112. Teste de conector monta a
+resposta do provedor à mão, sintética e com dado fictício (telefone de faixa reservada,
+`wamid.ficticio-0001`, e-mail em `example.com`), num cliente falso do próprio conector, sem rede.
+Não cole resposta real de sandbox no repositório. Se um ensaio precisar gravar respostas reais
+(X0.6), o gravador novo só guarda valor de um vocabulário conhecido e troca o resto por símbolo, e
+entra por cartão próprio.
 
 ## Suíte reutilizável
 
@@ -190,18 +75,17 @@ testes, usando uma factory da implementação e sem rede.
 O contrato `ReconciliadorDeEnvio` v1 também publica `contracts.fakes.reconciliacao.casos_de_contrato`.
 O consumidor passa `provocar_falha_de_leitura` ao construir os casos e fornece uma callback que
 arma a falha no adaptador sob teste. No fake, use `impl.programar_falha_de_leitura(erro)`; em um
-conector, a callback deve selecionar o cassete de erro de leitura da consulta seguinte. A suíte
+conector, a callback deve armar o cliente falso com o erro de leitura da consulta seguinte. A suíte
 exige que a leitura falha resulte em `indeterminado`, sem propagar exceção. O teste
 `test_channel_contract.py` exercita essa configuração contra `TransporteReconciliavelFalso`, sem
 rede. O conector pode passar os mesmos casos ao `verificar_contrato` com sua própria factory e
-cassete, garantindo o mesmo aceite para fake e implementação.
+cliente falso, garantindo o mesmo aceite para fake e implementação.
 
 Para exercitar o reenvio seguro, também passe `provocar_tempo_esgotado`. A callback arma a
 tentativa de envio seguinte para terminar em `ResultadoDesconhecido`; no fake, use
-`impl.programar_falha(ResultadoDesconhecido(...), saiu_mesmo_assim=False)`. No conector, selecione
-um cassete cuja resposta de timeout representa uma falha antes de o provedor criar a mensagem.
-Arme esse cassete antes da chamada que envia: ele precisa garantir que o timeout do caso não deixou
-mensagem no provedor. O executor então lê a situação; só uma leitura confiável e completa que
+`impl.programar_falha(ResultadoDesconhecido(...), saiu_mesmo_assim=False)`. No conector, arme o
+cliente falso com um timeout que representa falha antes de o provedor criar a mensagem. Arme antes
+da chamada que envia: ele precisa garantir que o timeout do caso não deixou mensagem no provedor. O executor então lê a situação; só uma leitura confiável e completa que
 prove `nao_efetivado` autoriza repetir o mesmo envio com a mesma chave. Timeout ou leitura
 `indeterminado` nunca autorizam retry cego. O mesmo teste exige o caso
 `reenvia depois de leitura não efetivada` e pode rodar contra o fake e a implementação do conector.

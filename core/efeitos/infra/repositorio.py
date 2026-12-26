@@ -66,7 +66,7 @@ def _trava_da_origem(tx: Connection, conta: str, origem: str) -> None:
 _COLUNAS = (
     "id, acao, classe, agregado_tipo, agregado_id, revisao, versao, precondicoes, "
     "versao_controle, destinatario, sequencia, chave_idempotencia, estado, id_externo, motivo, "
-    "prazo_de_reconciliacao, "
+    "prazo_de_reconciliacao, status_de_entrega, codigo_da_falha, "
     # Alertas desta operação gravados e ainda não entregues (issue #63).
     "(SELECT count(*) FROM core.efeitos_alerta a WHERE a.modulo = 'efeitos' "
     "AND a.referencia = efeitos_operacao.id AND a.entregue_em IS NULL) AS alertas_pendentes"
@@ -97,6 +97,8 @@ def situacao_da_linha(linha: Any) -> SituacaoDaOperacao:
         motivo=linha.motivo,
         prazo_de_reconciliacao=linha.prazo_de_reconciliacao,
         alertas_pendentes=int(linha.alertas_pendentes),
+        status_de_entrega=linha.status_de_entrega,
+        codigo_da_falha=linha.codigo_da_falha,
     )
 
 
@@ -127,6 +129,8 @@ def _mesmo_pedido(
     ).all()
     if tuple(Uso(medida=u.medida, quantidade=int(u.quantidade)) for u in usos) != pedido.uso:
         return False
+    if linha.carga_cifrada is None:
+        return True  # apagada pelo prazo (ADR-130): o resto confere, e o efeito não se repete
     gravada = decifrar(chave, bytes(linha.carga_cifrada), associado=associado_da_carga(linha.id))
     return gravada == pedido.carga
 
@@ -234,6 +238,29 @@ def situacao(tx: Connection, operacao_id: UUID) -> SituacaoDaOperacao | None:
     return None if linha is None else situacao_da_linha(linha)
 
 
+def agregados_em_aberto(
+    tx: Connection,
+    *,
+    tipo: str,
+    precondicao: str,
+    agregado_id: UUID | None = None,
+    limite: int = 1000,
+) -> list[UUID]:
+    """Agregados do `tipo` com operação ainda não terminada que registrou `precondicao` verdadeira,
+    na conta da transação. Com `agregado_id`, só ele."""
+    filtro = "" if agregado_id is None else "AND agregado_id = :a "
+    linhas = tx.execute(
+        text(
+            f"SELECT DISTINCT agregado_id FROM {TABELA} WHERE agregado_tipo = :t "
+            "AND estado IN ('pendente', 'em_voo', 'desconhecida') "
+            f"AND precondicoes ->> CAST(:p AS text) = 'true' {filtro}LIMIT :l"
+        ),
+        {"t": tipo, "p": precondicao, "l": limite}
+        | ({} if agregado_id is None else {"a": agregado_id}),
+    ).all()
+    return [linha.agregado_id for linha in linhas]
+
+
 def listar_pendencias(tx: Connection) -> list[SituacaoDaOperacao]:
     """Operações com resultado desconhecido ou escaladas na conta da transação (ADR-68)."""
     linhas = tx.execute(
@@ -267,19 +294,26 @@ def travar_efeitos(tx: Connection, motivo: str) -> None:
     """Trava os envios da conta da transação; idempotente (mantém o primeiro motivo).
 
     O motivo `restauracao` é reservado: a trava dele nasce só em `iniciar_restauracao`, que também
-    marca os itens da outbox, e sai só em `concluir_restauracao`.
+    marca os itens da outbox, e sai só em `concluir_restauracao`. Com a restauração em curso levanta
+    `RestauracaoEmCurso`: a conta tem uma trava só, e o motivo novo sumiria quando a restauração
+    fosse concluída, soltando os efeitos com o problema aberto. Quem chama repete depois.
     """
     if type(motivo) is not str or not CODIGO.fullmatch(motivo):
         raise ValueError("motivo fora do formato [a-z_]")
     if motivo == MOTIVO_DA_RESTAURACAO:
         raise ValueError("motivo reservado à restauração: use iniciar_restauracao")
-    tx.execute(
+    # O `DO UPDATE` sem mudança devolve o motivo vigente e trava a linha até o fim da transação:
+    # ler depois de um `DO NOTHING` deixaria a restauração apagar a trava entre as duas instruções.
+    vigente = tx.execute(
         text(
             "INSERT INTO core.efeitos_trava (tenant_id, motivo) VALUES (:c, :m) "
-            "ON CONFLICT (tenant_id) DO NOTHING"
+            "ON CONFLICT (tenant_id) DO UPDATE SET motivo = efeitos_trava.motivo "
+            "RETURNING motivo"
         ),
         {"c": conta_da_transacao(tx), "m": motivo},
-    )
+    ).scalar_one()
+    if vigente == MOTIVO_DA_RESTAURACAO:
+        raise RestauracaoEmCurso("restauração em curso: trave de novo depois de concluí-la")
 
 
 def liberar_efeitos(tx: Connection) -> None:
@@ -300,8 +334,55 @@ def liberar_efeitos(tx: Connection) -> None:
             raise RestauracaoEmCurso("a trava é de uma restauração: use concluir_restauracao")
 
 
+def serializar_restauracao(tx: Connection) -> None:
+    """Espera quem estiver iniciando ou concluindo a restauração da conta, ou devolvendo à fila uma
+    operação escalada, até o fim da transação."""
+    tx.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+        {"k": f"fizzit:efeitos:restauracao:{conta_da_transacao(tx)}"},
+    )
+
+
 def efeitos_travados(tx: Connection) -> bool:
     return bool(tx.execute(text("SELECT EXISTS (SELECT 1 FROM core.efeitos_trava)")).scalar_one())
+
+
+def marca_do_banco(tx: Connection) -> int:
+    """A marca da conta no banco: 0 se nenhum envio foi admitido (#137, B2)."""
+    return int(
+        tx.execute(text("SELECT coalesce(max(marca), 0) FROM core.efeitos_marca")).scalar_one()
+    )
+
+
+def avancar_marca(tx: Connection) -> int:
+    """Soma um à marca da conta e devolve a nova."""
+    return int(
+        tx.execute(
+            text(
+                "INSERT INTO core.efeitos_marca (tenant_id, marca) VALUES (:c, 1) "
+                "ON CONFLICT (tenant_id) DO UPDATE SET marca = core.efeitos_marca.marca + 1 "
+                "RETURNING marca"
+            ),
+            {"c": conta_da_transacao(tx)},
+        ).scalar_one()
+    )
+
+
+def alinhar_marca(tx: Connection, marca: int) -> int:
+    """Leva a marca da conta pelo menos até `marca` e devolve a que ficou. Só a liberação de uma
+    restauração chama: é ela que declara o banco restaurado como o atual."""
+    if type(marca) is not int or marca < 0:
+        raise ValueError("marca precisa ser um inteiro a partir de 0")
+    return int(
+        tx.execute(
+            text(
+                "INSERT INTO core.efeitos_marca (tenant_id, marca) VALUES (:c, :m) "
+                "ON CONFLICT (tenant_id) DO UPDATE "
+                "SET marca = greatest(core.efeitos_marca.marca, excluded.marca) RETURNING marca"
+            ),
+            {"c": conta_da_transacao(tx), "m": marca},
+        ).scalar_one()
+    )
 
 
 def precondicoes_da_linha(linha: Any) -> Mapping[str, Precondicao]:

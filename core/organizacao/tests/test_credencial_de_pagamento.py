@@ -28,7 +28,7 @@ from core.organizacao.api import (
 
 pytestmark = pytest.mark.banco
 
-A = "empresa-aaaa"
+A = "conta-aaaaaaaaaaaaaaaag"
 PAGAMENTO, CANAL = TipoDeCredencial.PAGAMENTO, TipoDeCredencial.CANAL
 
 

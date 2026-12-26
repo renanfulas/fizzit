@@ -7,12 +7,14 @@ carga, o id externo nem dado do cliente; só o nome do campo ou um código curto
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
 from types import MappingProxyType
 from uuid import UUID
+
+from contracts.canal import CODIGO_CONVERSA_MUDOU
 
 ORIGEM = re.compile(r"[a-z0-9:._-]{1,256}")
 ACAO = re.compile(r"[a-z_]{1,64}")
@@ -25,6 +27,9 @@ MAXIMO_DE_USOS = 16
 MAXIMO_DA_CARGA = 1024 * 1024
 MAXIMO_ID_EXTERNO = 512
 MAXIMO_BIGINT = 2**63 - 1
+
+MOTIVO_CONVERSA_MUDOU = CODIGO_CONVERSA_MUDOU
+"""Motivo da operação encerrada sem envio porque a conversa mudou (ADR-110)."""
 
 AGREGADO_DA_CONVERSA = "conversa"
 """Único tipo de agregado de uma operação conversacional (ADR-54, ADR-58; achado A3 do #69): a
@@ -83,9 +88,15 @@ class Reconciliacao(StrEnum):
 class MotivoDoAlerta(StrEnum):
     PRECONDICAO_INVALIDA = "precondicao_invalida"
     RECUSADO = "recusado"
+    # A conversa do envio é de outro contato ou de outra inbox: erro de montagem com risco de mandar
+    # dado pessoal à pessoa errada, por isso separado de `recusado` (`ChannelTransport.enviar`, 7b).
+    CONVERSA_DE_OUTRO_CONTATO = "conversa_de_outro_contato"
     RESULTADO_DESCONHECIDO = "resultado_desconhecido"
     PRAZO_DE_RECONCILIACAO = "prazo_de_reconciliacao"
     RECUSAS_ESGOTADAS = "recusas_esgotadas"
+    # O envio passou `prazo_sem_vaga` sem conseguir vaga no pool (#158): escala, e a fila do
+    # destinatário segue. Da operação, além do `pool_esgotado` da conta.
+    SEM_VAGA_ESGOTADA = "sem_vaga_esgotada"
     CHAVE_INDISPONIVEL = "chave_indisponivel"  # da conta, sem operação
     CONFERENTE_INDISPONIVEL = "conferente_indisponivel"
     # O transporte devolveu id com WAMID real (issue #67, ADR-98) ou com forma de telefone
@@ -99,6 +110,14 @@ class MotivoDoAlerta(StrEnum):
     # a operação segue como estava e tenta de novo depois da espera. É da conta, sem operação, e
     # respeita a janela de silêncio. Só o fato, sem carga.
     POOL_ESGOTADO = "pool_esgotado"
+    # O provedor aceitou a mensagem e depois a recusou (ADR-116). Nada é reenviado.
+    FALHA_NA_ENTREGA = "falha_na_entrega"
+    # O banco está atrás da marca guardada fora dele, ou a marca de fora sumiu: o banco pode ter
+    # voltado no tempo. Nenhum envio sai até a restauração ser feita (#137, B2). Da conta.
+    MARCA_DIVERGENTE = "marca_do_banco_divergente"
+    # Venceu o prazo sem confirmação e a última leitura do status não disse nada: uma recusa pode
+    # estar escondida.
+    ENTREGA_SEM_LEITURA = "entrega_sem_leitura"
     # Linha gravada com motivo fora deste catálogo (motivo renomeado num deploy, linha antiga):
     # entregue assim, sem derrubar a entrega das outras.
     MOTIVO_DESCONHECIDO = "motivo_desconhecido"
@@ -262,6 +281,9 @@ class SituacaoDaOperacao:
     prazo_de_reconciliacao: datetime | None
     # Alertas gravados para esta operação e ainda não entregues ao coletor.
     alertas_pendentes: int = 0
+    # Último status que o provedor informou depois do aceite, e o código se ele recusou (ADR-116).
+    status_de_entrega: str | None = None
+    codigo_da_falha: str | None = None
 
 
 @dataclass(frozen=True)
@@ -319,6 +341,60 @@ class Conferencia:
     versao_controle: int | None
 
 
+def _intervalos_da_releitura() -> tuple[timedelta, ...]:
+    return tuple(timedelta(seconds=s) for s in (10, 30, 60, 120, 300))
+
+
+@dataclass(frozen=True)
+class LimitesDoAcompanhamento:
+    """Releitura do status de entrega depois de um envio aceito (ADR-116).
+
+    `acoes`: as que são mensagem num canal que sabe ler o status. `intervalos`: a espera antes de
+    cada leitura, a partir do aceite; o último se repete. `prazo`: conta do aceite, com uma leitura
+    no fim dele. `tolerancia`: quanto a vigia espera, depois de ver o acompanhamento vencido, antes
+    de dá-lo por parado (`VencidosDaVigia`).
+    """
+
+    acoes: frozenset[str]
+    intervalos: tuple[timedelta, ...] = field(default_factory=_intervalos_da_releitura)
+    prazo: timedelta = timedelta(minutes=10)
+    tolerancia: timedelta = timedelta(minutes=2)
+
+    def __post_init__(self) -> None:
+        if type(self.acoes) is not frozenset or not self.acoes:
+            raise ValueError("acoes precisa ser conjunto nao vazio")
+        if not all(type(acao) is str and ACAO.fullmatch(acao) for acao in self.acoes):
+            raise ValueError("acao fora do formato [a-z_]")
+        if type(self.intervalos) is not tuple or not self.intervalos:
+            raise ValueError("intervalos precisa ser tupla nao vazia")
+        for valor in (*self.intervalos, self.prazo, self.tolerancia):
+            if not isinstance(valor, timedelta) or valor <= timedelta(0):
+                raise ValueError("intervalos, prazo e tolerancia precisam ser positivos")
+
+
+class VencidosDaVigia:
+    """Guarda desde quando a vigia vê cada acompanhamento vencido e libera os que ela vê há
+    `tolerancia`.
+
+    A espera conta da primeira vez que este processo o viu vencido, não do prazo: o que venceu com o
+    processo ou o banco parados ainda tem a `tolerancia` para a leitura final. O que já tinha sido
+    visto antes de o banco cair não ganha outra: volta que falha ou demora não reinicia a conta. Em
+    memória, por conta.
+    """
+
+    def __init__(self) -> None:
+        self._da_conta: dict[str, dict[UUID, datetime]] = {}
+
+    def liberados(
+        self, conta: str, vencidos: Iterable[UUID], *, agora: datetime, tolerancia: timedelta
+    ) -> list[UUID]:
+        """`vencidos` são todos os da conta agora; quem saiu da lista é esquecido."""
+        antes = self._da_conta.get(conta, {})
+        vistos = {i: antes.get(i, agora) for i in vencidos}
+        self._da_conta[conta] = vistos
+        return [i for i, desde in vistos.items() if agora - desde >= tolerancia]
+
+
 @dataclass(frozen=True)
 class LimitesDoDespacho:
     em_voo: timedelta
@@ -329,6 +405,9 @@ class LimitesDoDespacho:
     # `prazo_de_recusas` desde a primeira (padrão: `prazo_de_reconciliacao`).
     maximo_de_recusas: int = 10
     prazo_de_recusas: timedelta | None = None
+    # Envio sem vaga no pool desde a primeira vez escala depois disto (padrão: `prazo_de_recusas`).
+    # Conta à parte das recusas: pool cheio não soma no `maximo_de_recusas`.
+    prazo_sem_vaga: timedelta | None = None
     # Carência depois de vencer um envio em voo (padrão: `espera`): a primeira leitura só vem
     # depois dela, e `NAO_EFETIVADO` lido antes dela vale como indeterminado.
     carencia: timedelta | None = None
@@ -340,6 +419,8 @@ class LimitesDoDespacho:
     # ou indeterminado (leitura), nunca nova tentativa no turno. Vale no máximo metade de
     # `em_voo`, para a chamada terminar antes do prazo da tentativa.
     tempo_limite: timedelta = timedelta(seconds=20)
+    # Releitura do status depois do aceite (ADR-116). `None`: nenhum canal sabe ler.
+    acompanhamento: LimitesDoAcompanhamento | None = None
 
     def __post_init__(self) -> None:
         if self.silencio_da_conta is not None and (
@@ -349,6 +430,8 @@ class LimitesDoDespacho:
             raise ValueError("silencio_da_conta precisa ser intervalo positivo ou None")
         if self.prazo_de_recusas is None:
             object.__setattr__(self, "prazo_de_recusas", self.prazo_de_reconciliacao)
+        if self.prazo_sem_vaga is None:
+            object.__setattr__(self, "prazo_sem_vaga", self.prazo_de_recusas)
         if self.carencia is None:
             object.__setattr__(self, "carencia", self.espera)
         for nome in (
@@ -356,6 +439,7 @@ class LimitesDoDespacho:
             "espera",
             "prazo_de_reconciliacao",
             "prazo_de_recusas",
+            "prazo_sem_vaga",
             "carencia",
             "tempo_limite",
         ):
@@ -366,6 +450,16 @@ class LimitesDoDespacho:
             valor = getattr(self, nome)
             if type(valor) is not int or valor < 1:
                 raise ValueError(f"{nome} precisa ser inteiro positivo")
+        if self.acompanhamento is not None and self.lote_da_releitura < 1:
+            raise ValueError("tolerancia precisa caber ao menos duas leituras de status")
+
+    @property
+    def lote_da_releitura(self) -> int:
+        """As leituras saem em série: quem vence no meio de um lote espera o lote atual e o dele,
+        e os dois precisam caber na `tolerancia` da vigia."""
+        if self.acompanhamento is None:
+            return self.lote
+        return min(self.lote, self.acompanhamento.tolerancia // (2 * self.tempo_limite))
 
 
 @dataclass(frozen=True)
@@ -382,6 +476,33 @@ class Tentativa:
     prazo: datetime = field(repr=False)
     carga: bytes = field(repr=False)
     # Contexto do trace gravado com a operação; o despachante o retoma (ADR-85).
+    traceparent: str | None = field(default=None, repr=False)
+    # Só no envio: a marca do banco que o worker grava fora dele antes de chamar (#137, B2).
+    marca: int = field(default=0, repr=False)
+
+
+SEM_REGISTRO_DA_MARCA = -1
+"""`marca_externa` de quem não tem o registro de fora: com envio já feito no banco, nada sai."""
+
+REGISTRO_DA_MARCA_ILEGIVEL = -2
+"""`marca_externa` de quem não conseguiu ler nem criar o registro: nada sai, qualquer que seja o
+banco. Quem chama alerta; o kernel não sabe se o banco voltou."""
+
+
+@dataclass(frozen=True)
+class LeituraDeStatus:
+    """Uma releitura reservada. `final`: é a do fim do prazo (ADR-116)."""
+
+    conta: str
+    operacao_id: UUID
+    acao: str
+    classe: ClasseDoEfeito
+    destinatario: UUID | None
+    final: bool
+    chave_idempotencia: str = field(repr=False)
+    id_externo: str | None = field(repr=False)
+    carga: bytes = field(repr=False)
+    reservada_ate: datetime = field(repr=False)
     traceparent: str | None = field(default=None, repr=False)
 
 
@@ -465,9 +586,11 @@ class EntregaDeAlertas:
 
 
 def codigo_seguro(valor: object, padrao: str) -> str:
-    """Código curto `[a-z_]` vindo de fora (conferente, provedor); fora disso, o padrão."""
-    if type(valor) is str and CODIGO.fullmatch(valor):
-        return valor
+    """Código curto `[a-z_]` vindo de fora (conferente, provedor); fora disso, o padrão. O hífen dos
+    códigos de `contracts.canal` (`conversa-inexistente`) vira `_`, para cada recusa chegar com o
+    próprio nome a quem opera."""
+    if type(valor) is str and CODIGO.fullmatch(codigo := valor.replace("-", "_")):
+        return codigo
     return padrao
 
 

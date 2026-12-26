@@ -12,7 +12,16 @@ INALCANCAVEL = "postgresql+psycopg:///x?host=host-inexistente.invalid&port=1"
 
 @pytest.mark.parametrize(
     "conta",
-    ["", "   ", None, "Empresa-aaaa", "empresa xxxx", "empresa_aaaa", "empresa-aaaa\n", "a" * 65],
+    [
+        "",
+        "   ",
+        None,
+        "Empresa-aaaa",
+        "empresa xxxx",
+        "empresa_aaaa",
+        "conta-aaaaaaaaaaaaaaaag\n",
+        "a" * 65,
+    ],
 )
 def test_conta_invalida_levanta_erro_antes_do_banco(conta: str | None) -> None:
     from core.base.api import SemConta, criar_engine, transacao
@@ -24,7 +33,10 @@ def test_conta_invalida_levanta_erro_antes_do_banco(conta: str | None) -> None:
 def test_engine_sem_limpeza_e_recusado() -> None:
     from core.base.api import EngineSemLimpeza, transacao
 
-    with pytest.raises(EngineSemLimpeza), transacao(create_engine(INALCANCAVEL), "empresa-aaaa"):
+    with (
+        pytest.raises(EngineSemLimpeza),
+        transacao(create_engine(INALCANCAVEL), "conta-aaaaaaaaaaaaaaaag"),
+    ):
         pass
 
 
@@ -32,18 +44,18 @@ def test_engine_sem_limpeza_e_recusado() -> None:
 def test_set_local_nao_vaza_entre_transacoes(engine_app: Engine) -> None:
     from core.base.api import transacao
 
-    with transacao(engine_app, "empresa-aaaa") as tx:
+    with transacao(engine_app, "conta-aaaaaaaaaaaaaaaag") as tx:
         assert tx.execute(text("SELECT current_setting('app.tenant_id')")).scalar_one() == (
-            "empresa-aaaa"
+            "conta-aaaaaaaaaaaaaaaag"
         )
     # O pool tem uma só conexão: a próxima transação reaproveita a mesma sessão de banco.
     with engine_app.connect() as cru:
         valor = cru.execute(text("SELECT current_setting('app.tenant_id', true)")).scalar_one()
         assert valor in (None, "")
         cru.rollback()
-    with transacao(engine_app, "empresa-bbbb") as tx:
+    with transacao(engine_app, "conta-bbbbbbbbbbbbbbbbr") as tx:
         assert tx.execute(text("SELECT current_setting('app.tenant_id')")).scalar_one() == (
-            "empresa-bbbb"
+            "conta-bbbbbbbbbbbbbbbbr"
         )
 
 
@@ -55,8 +67,8 @@ def test_set_de_sessao_nao_vaza_para_a_proxima_conexao(engine_app: Engine, falha
 
     processo = None
     try:
-        with transacao(engine_app, "empresa-aaaa") as tx:
-            tx.execute(text("SET app.tenant_id = 'empresa-aaaa'"))
+        with transacao(engine_app, "conta-aaaaaaaaaaaaaaaag") as tx:
+            tx.execute(text("SET app.tenant_id = 'conta-aaaaaaaaaaaaaaaag'"))
             processo = tx.execute(text("SELECT pg_backend_pid()")).scalar_one()
             if falha:
                 raise RuntimeError("falha depois do SET")

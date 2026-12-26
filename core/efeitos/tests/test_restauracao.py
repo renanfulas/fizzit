@@ -23,14 +23,21 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import Engine
+from sqlalchemy.exc import IntegrityError
 
 from core.base.api import transacao
 from core.efeitos import api
-from core.efeitos.api import Desfecho, EstadoDaOperacao, ExclusoesReaplicadas, TipoDeDesfecho
+from core.efeitos.api import (
+    Desfecho,
+    EstadoDaOperacao,
+    ExclusoesReaplicadas,
+    MotivoDoAlerta,
+    TipoDeDesfecho,
+)
 from core.efeitos.tests.apoio import (
     EM_VOO,
     ESPERA,
@@ -43,6 +50,7 @@ from core.efeitos.tests.apoio import (
     ciclos,
     concluir,
     contar,
+    entregar,
     gravar_estado,
     motivos,
     registrar,
@@ -65,8 +73,21 @@ def _iniciar(banco: Engine, conta: str, agora: datetime) -> int:
         return api.iniciar_restauracao(tx, agora=agora, limites=limites())
 
 
-def _recibo(chaves: dict[str, Any], conta: str) -> ExclusoesReaplicadas:
-    return api.reaplicar_exclusoes(DiarioEmMemoria(), chaves[conta], lambda entrada: None)
+def _recibo(
+    banco: Engine, chaves: dict[str, Any], conta: str, restauracao: UUID | None = None
+) -> ExclusoesReaplicadas:
+    """O recibo de um diário vazio, para a restauração em curso na conta (ou a que o teste der)."""
+    if restauracao is None:
+        with transacao(banco, conta, somente_leitura=True) as tx:
+            restauracao = api.restauracao_em_curso(tx)
+    return api.reaplicar_exclusoes(
+        DiarioEmMemoria(), chaves[conta], lambda entrada: None, restauracao=lambda: restauracao
+    )
+
+
+def _em_curso(banco: Engine, conta: str) -> UUID:
+    with transacao(banco, conta, somente_leitura=True) as tx:
+        return api.restauracao_em_curso(tx)
 
 
 def _concluir(banco: Engine, conta: str, recibo: ExclusoesReaplicadas) -> Any:
@@ -249,7 +270,7 @@ def test_leitura_nao_efetivada_escala_e_nunca_reenvia(
         assert api.situacao_da_restauracao(tx) == api.SituacaoDaRestauracao(True, 0, 1)
 
     # Liberada a conta, o item escalado continua sem sair: nenhuma volta o reenvia.
-    resumo = _concluir(banco, A, _recibo(chaves, A))
+    resumo = _concluir(banco, A, _recibo(banco, chaves, A))
     assert (resumo.escaladas, resumo.exclusoes_reaplicadas) == (1, 0)
     assert _travada(banco, A) is False
     c.relogio.avancar(PRAZO)
@@ -281,7 +302,7 @@ def test_leitura_indeterminada_escala_no_prazo_sem_reenviar(
     assert motivos(c.alertas, registro.operacao_id) == ["prazo_de_reconciliacao"]
     assert c.provedor.executadas() == []
     # Escalado, o item deixa de segurar a liberação: uma pessoa decide, e ele não é elegível.
-    resumo = _concluir(banco, A, _recibo(chaves, A))
+    resumo = _concluir(banco, A, _recibo(banco, chaves, A))
     assert resumo.escaladas == 1
     ciclos(c.despachante, banco, c.relogio, A, voltas=3)
     assert c.provedor.executadas() == []
@@ -301,7 +322,7 @@ def test_operacao_nova_durante_a_restauracao_so_sai_depois_da_liberacao(
     assert _estado(banco, A, nova)[0] == EstadoDaOperacao.PENDENTE
     assert antigo.provedor.executadas() == [registro.operacao_id]
 
-    _concluir(banco, A, _recibo(chaves, A))
+    _concluir(banco, A, _recibo(banco, chaves, A))
     ciclos(novo.despachante, banco, antigo.relogio, A, voltas=3)
     assert antigo.provedor.executadas() == [registro.operacao_id, nova.operacao_id]
     assert _estado(banco, A, nova)[0] == EstadoDaOperacao.ACEITA
@@ -323,10 +344,11 @@ def test_a_trava_da_restauracao_so_sai_por_concluir_restauracao(
         api.travar_efeitos(tx, "restauracao")
     assert _travada(banco, B) is False
 
-    # Iniciar de novo não muda nada: o item registrado depois, durante a trava, segue `pendente`.
+    # Iniciar de novo marca também o registrado depois, durante a trava: num segundo restore, ele
+    # pode ter saído depois da liberação anterior.
     nova = registrar(banco, chaves[A], A)
-    assert _iniciar(banco, A, c.relogio()) == 0
-    assert _estado(banco, A, nova)[0] == EstadoDaOperacao.PENDENTE
+    assert _iniciar(banco, A, c.relogio()) == 2
+    assert _estado(banco, A, nova)[0] == EstadoDaOperacao.DESCONHECIDA
 
 
 def _trava_de(engine_admin: Engine, motivo: str) -> int:
@@ -378,7 +400,7 @@ def test_depois_de_soltar_o_incidente_a_restauracao_conclui_sem_deixar_trava(
 
     c.provedor.efeitos[f"fz-{item.operacao_id.hex}"].append("externo-0001")
     ciclos(c.despachante, banco, c.relogio, A, voltas=3)
-    recibo = _recibo(chaves, A)
+    recibo = _recibo(banco, chaves, A)
     assert _concluir(banco, A, recibo).conta == A
 
     # Estado depois de concluir: nenhuma trava, de nenhum motivo, e nada sobrou da restauração.
@@ -405,7 +427,7 @@ def test_concluir_nunca_solta_trava_que_nao_e_da_restauracao(
     with transacao(banco, A) as tx:
         api.travar_efeitos(tx, "incidente")
     with pytest.raises(api.RestauracaoNaoIniciada):
-        _concluir(banco, A, _recibo(chaves, A))
+        _concluir(banco, A, _recibo(banco, chaves, A, uuid4()))
     assert _trava_de(engine_admin, "incidente") == 1
 
 
@@ -431,6 +453,20 @@ def test_liberar_efeitos_nao_apaga_a_trava_de_uma_restauracao_iniciada_no_meio(
     assert _trava_de(engine_admin, "restauracao") == 1
     with transacao(banco, A, somente_leitura=True) as tx:
         assert api.situacao_da_restauracao(tx) == api.SituacaoDaRestauracao(True, 1, 0)
+
+
+def test_travar_por_incidente_durante_a_restauracao_levanta_em_vez_de_engolir(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    c = cena(chaves)
+    with transacao(banco, A) as tx:
+        api.iniciar_restauracao(tx, agora=c.relogio(), limites=limites())
+
+    with pytest.raises(api.RestauracaoEmCurso), transacao(banco, A) as tx:
+        api.travar_efeitos(tx, "incidente")
+
+    assert _trava_de(engine_admin, "restauracao") == 1
+    assert _trava_de(engine_admin, "incidente") == 0
 
 
 def test_iniciar_recusa_se_outra_conexao_travar_a_conta_no_meio(
@@ -462,23 +498,25 @@ def test_conclusao_exige_restauracao_reconciliacao_e_recibo_da_conta(
     c = cena(chaves)
     registro = registrar(banco, chaves[A], A, destinatario=uuid4())
 
-    # Sem restauração em curso não há o que concluir.
+    # Sem restauração em curso não há o que concluir, nem de que tirar recibo.
     with pytest.raises(api.RestauracaoNaoIniciada):
-        _concluir(banco, A, _recibo(chaves, A))
+        _concluir(banco, A, _recibo(banco, chaves, A, uuid4()))
+    with pytest.raises(api.RestauracaoNaoIniciada):
+        _recibo(banco, chaves, A)
 
     _iniciar(banco, A, c.relogio())
 
     # O recibo é da conta: o de outra conta, um objeto qualquer e um recibo montado à mão não valem.
     with pytest.raises(api.ExclusoesNaoReaplicadas):
-        _concluir(banco, A, _recibo(chaves, B))
+        _concluir(banco, A, _recibo(banco, chaves, B, _em_curso(banco, A)))
     with pytest.raises(api.ExclusoesNaoReaplicadas):
         _concluir(banco, A, None)  # type: ignore[arg-type]
     with pytest.raises(TypeError):
-        ExclusoesReaplicadas(A, 0, 0)
+        ExclusoesReaplicadas(A, uuid4(), 0, 0)
 
     # Item ainda desconhecido pela restauração: a conta fica presa.
     with pytest.raises(api.ReconciliacaoPendente) as erro:
-        _concluir(banco, A, _recibo(chaves, A))
+        _concluir(banco, A, _recibo(banco, chaves, A))
     assert erro.value.pendentes == 1
     assert registro.operacao_id.hex not in str(erro.value)
     assert _travada(banco, A) is True
@@ -487,12 +525,83 @@ def test_conclusao_exige_restauracao_reconciliacao_e_recibo_da_conta(
     c.provedor.efeitos[f"fz-{registro.operacao_id.hex}"].append("externo-0001")
     ciclos(c.despachante, banco, c.relogio, A, voltas=3)
     assert _estado(banco, A, registro)[0] == EstadoDaOperacao.ACEITA
-    resumo = _concluir(banco, A, _recibo(chaves, A))
+    resumo = _concluir(banco, A, _recibo(banco, chaves, A))
     assert (resumo.conta, resumo.escaladas, resumo.exclusoes_reaplicadas) == (A, 0, 0)
     assert _travada(banco, A) is False
     with transacao(banco, A, somente_leitura=True) as tx:
         assert api.situacao_da_restauracao(tx) == api.SituacaoDaRestauracao(False, 0, 0)
     assert c.provedor.executadas() == []
+
+
+def test_recibo_de_outra_restauracao_nao_libera_a_conta(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    c = cena(chaves)
+    _iniciar(banco, A, c.relogio())
+    antigo = _recibo(banco, chaves, A)
+    fotografar(engine_admin)  # backup feito com a primeira restauração ainda em curso
+    _concluir(banco, A, antigo)
+
+    # Segunda restauração da mesma conta: o recibo da primeira não vale mais.
+    _iniciar(banco, A, c.relogio())
+    with pytest.raises(api.ExclusoesNaoReaplicadas, match="outra restauração"):
+        _concluir(banco, A, antigo)
+    assert _travada(banco, A) is True
+    _concluir(banco, A, _recibo(banco, chaves, A))
+
+    # Restore para um ponto em que a trava já existia: repetir o início (o runbook manda) troca o
+    # id da restauração, e o recibo tirado antes do restore também não vale.
+    restaurar(engine_admin)
+    assert _em_curso(banco, A) == antigo.restauracao
+    assert _iniciar(banco, A, c.relogio()) == 0
+    with pytest.raises(api.ExclusoesNaoReaplicadas):
+        _concluir(banco, A, antigo)
+    assert _travada(banco, A) is True
+
+
+def test_concluir_ensina_ao_banco_a_geracao_do_diario(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    c = cena(chaves)
+
+    def geracao(conta: str) -> UUID | None:
+        with transacao(banco, conta, somente_leitura=True) as tx:
+            return api.geracao_do_diario(tx)
+
+    with transacao(banco, A) as tx:
+        api.alinhar_marca(tx, 7)
+    assert geracao(A) is None
+    fotografar(engine_admin)
+    _iniciar(banco, A, c.relogio())
+    restauracao = _em_curso(banco, A)
+    assert geracao(A) is None  # até liberar, este banco não publica exclusão
+    _concluir(banco, A, _recibo(banco, chaves, A))
+    assert (geracao(A), geracao(B)) == (restauracao, None)
+    with transacao(banco, A) as tx:
+        assert api.marca_do_banco(tx) == 7  # a marca não muda aqui
+    restaurar(engine_admin)
+    assert geracao(A) is None  # o banco que volta no tempo volta também na geração
+
+
+def test_o_banco_nao_deixa_item_da_restauracao_voltar_a_sair(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    c = cena(chaves)
+    registro = registrar(banco, chaves[A], A, destinatario=uuid4())
+    _iniciar(banco, A, c.relogio())
+
+    volta = (
+        "UPDATE core.efeitos_operacao SET estado = 'pendente', prazo_de_reconciliacao = NULL, "
+        "motivo = NULL WHERE id = :i"
+    )
+    with pytest.raises(IntegrityError, match="efeitos_operacao_da_restauracao_ck"):
+        como_administrador(engine_admin, volta, i=registro.operacao_id)
+
+    # O marcador fica depois de resolvido: a regra não depende do motivo, que muda.
+    c.provedor.efeitos[f"fz-{registro.operacao_id.hex}"].append("externo-0001")
+    ciclos(c.despachante, banco, c.relogio, A, voltas=3)
+    assert _estado(banco, A, registro) == (EstadoDaOperacao.ACEITA, None)
+    assert contar(engine_admin, "SELECT count(*) FROM core.efeitos_operacao WHERE da_restauracao")
 
 
 def test_restaurar_uma_conta_nao_suspende_nem_marca_a_outra(
@@ -519,3 +628,82 @@ def test_data_da_restauracao_precisa_ser_utc(banco: Engine, chaves: dict[str, An
         api.iniciar_restauracao(tx, agora=sem_fuso, limites=limites())
     com_fuso = datetime(2027, 1, 4, 12, 0, tzinfo=UTC)
     assert _iniciar(banco, A, com_fuso) == 0
+
+
+# -- marca do banco (#137, B2) -----------------------------------------------------------------
+
+
+def _volta(c: Any, banco: Engine, marcas: dict[str, int]) -> int:
+    """Uma volta do worker com a marca guardada fora, como o `bootstrap/` faz."""
+    with transacao(banco, A) as tx:
+        tentativas = c.despachante.admitir(tx, marca_externa=marcas.get(A, 0))
+    entregar(c.despachante, banco, A)
+    marcas[A] = max([marcas.get(A, 0), *(t.marca for t in tentativas)])
+    for item in tentativas:
+        concluir(c.despachante, banco, A, item, c.despachante.executar(item))
+    return len(tentativas)
+
+
+def test_banco_que_voltou_no_tempo_nao_envia_sem_ninguem_iniciar_a_restauracao(
+    banco: Engine, engine_admin: Engine, chaves: dict[str, Any]
+) -> None:
+    c = cena(chaves)
+    marcas: dict[str, int] = {}
+    registro = registrar(banco, chaves[A], A)
+    fotografar(engine_admin)
+    assert _volta(c, banco, marcas) == 1
+    assert marcas[A] == 1
+    restaurar(engine_admin)  # o passo da suspensão é pulado
+    assert _estado(banco, A, registro)[0] == EstadoDaOperacao.PENDENTE
+
+    for _ in range(3):
+        assert _volta(c, banco, marcas) == 0
+
+    assert c.provedor.executadas() == [registro.operacao_id]
+    assert _estado(banco, A, registro)[0] == EstadoDaOperacao.PENDENTE
+    assert MotivoDoAlerta.MARCA_DIVERGENTE in [a.motivo for a in c.alertas]
+
+    # O ritual: suspender, ler no provedor, liberar. A liberação alcança a marca de fora.
+    _iniciar(banco, A, c.relogio())
+    assert _volta(c, banco, marcas) == 1  # só a leitura
+    assert _estado(banco, A, registro)[0] == EstadoDaOperacao.ACEITA
+    recibo = _recibo(banco, chaves, A)
+    with transacao(banco, A) as tx:
+        api.concluir_restauracao(tx, recibo)
+        assert api.alinhar_marca(tx, marcas[A]) == 1
+
+    novo = registrar(banco, chaves[A], A)
+    assert _volta(c, banco, marcas) == 1
+    assert c.provedor.executadas() == [registro.operacao_id, novo.operacao_id]
+    assert marcas[A] == 2
+
+
+def test_sem_registro_de_fora_so_envia_quem_nunca_enviou(
+    banco: Engine, chaves: dict[str, Any]
+) -> None:
+    c = cena(chaves)
+    registrar(banco, chaves[A], A)
+
+    def admitidas() -> int:
+        with transacao(banco, A) as tx:
+            feitas = c.despachante.admitir(tx, marca_externa=api.SEM_REGISTRO_DA_MARCA)
+        return len(feitas)
+
+    with transacao(banco, A) as tx:
+        assert api.alinhar_marca(tx, 5) == 5
+        assert api.alinhar_marca(tx, 3) == 5  # nunca diminui
+    assert admitidas() == 0
+    with transacao(banco, A, somente_leitura=True) as tx:
+        assert api.marca_do_banco(tx) == 5
+
+
+def test_registro_ilegivel_nao_envia_nem_de_banco_sem_envio(
+    banco: Engine, chaves: dict[str, Any]
+) -> None:
+    c = cena(chaves)
+    registrar(banco, chaves[A], A)
+
+    with transacao(banco, A) as tx:
+        assert c.despachante.admitir(tx, marca_externa=api.REGISTRO_DA_MARCA_ILEGIVEL) == []
+    with transacao(banco, A, somente_leitura=True) as tx:
+        assert api.marca_do_banco(tx) == 0

@@ -137,12 +137,27 @@ def test_tomada_espera_o_registro_da_resposta(banco: Engine, engine_app: Engine)
 
 
 @pytest.mark.banco
+def test_encerrar_o_atendimento_sempre_muda_a_versao(banco: Engine) -> None:
+    """A resposta de antes do encerramento não sai mais, mesmo com o bot já no controle."""
+    from core.base.api import transacao
+
+    envio = api("core.envio.api")
+    conversa = uuid4()
+    with transacao(banco, A) as tx:
+        for versao in (1, 2):
+            estado = envio.encerrar_atendimento(tx, conversa)
+            assert (estado.controle, estado.versao) == (envio.Controle.BOT, versao)
+        assert envio.assumir(tx, conversa).versao == 3
+        assert envio.encerrar_atendimento(tx, conversa).versao == 4
+
+
+@pytest.mark.banco
 def test_outra_conta_com_o_mesmo_conversa_id_nao_toca_o_controle(banco: Engine) -> None:
     from core.base.api import ChaveDeOutraConta, transacao
 
     envio = api("core.envio.api")
     efeitos = api("core.efeitos.api")
-    b = "empresa-bbbb"
+    b = "conta-bbbbbbbbbbbbbbbbr"
     chaves = chaves_ficticias((A, b))
     conversa = uuid4()
     with transacao(banco, A) as tx:

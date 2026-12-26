@@ -73,6 +73,54 @@ tarefas:
     evidencias:
       - "PR #71 integrado em b970fc7: ingress durável, worker por conversa e controle bot/humano; os 12 testes de aceite do cartão passam contra Postgres real, com aprovação do revisor-seguranca"
       - "PRs #80 (core usa o contrato do interpretador), #84 (gate #78 e #81, parte de código da #67) e #87 (ADR-100: quarentena do corpo recusado na conta, id_externo interna) integrados; nada ligado no bootstrap/: a ligação da rota e dos workers é a C0.9 e depende das pendências da issue #88 (B1 e B4 no mínimo), #46 e #70"
+  C0.19:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #196 integrado em d3b378f: porta LeitorDeConversas, campo contato, Envio.ultima_vista e a conferência antes do envio (ADR-110), com fake e casos de contrato"
+      - "aprovação do revisor-seguranca presa ao commit 723bfda; o plano entrou pelo PR #195 (004b6f9)"
+  C0.20:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #200 integrado em d6d6024: a mensagem lida do canal vira envelope uma vez, com varredura, marca durável e alerta de varredura parada e de cliente sem resposta (ADR-110)"
+      - "duas passadas do revisor-seguranca, aprovação presa ao commit 6eba71d; testes de banco verdes no CI"
+  C0.21:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #201 integrado em 5829b89: resposta que só sai se a conversa não mudou, e nova resposta com limite e alerta quando mudou (ADR-110); nada ligado no bootstrap/"
+      - "duas passadas do revisor-seguranca, aprovação presa ao commit 7afcc06; testes de banco verdes no CI"
+  C0.9:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #212 integrado em 27a1701: bootstrap/atendimento liga o Chatwoot à entrada por leitura e à outbox, com resposta fixa ou aviso de cartão (ADR-103, ADR-110); CI da main verde nesse commit"
+      - "revisor-seguranca aprovou com ressalvas em 55f5dfe; nenhum cliente real é ligado enquanto responder pelo Chatwoot não passar a conversa ao atendente e a recusa do WhatsApp não chegar ao core (#204); o processo só sobe em desenvolvimento"
+  E3:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #216 integrado em 9bc4492: evals/core/test_integridade_da_conversa.py quebra a conversa em cada etapa contra Postgres real; a falha conhecida que restava (#215) saiu com a C0.24, no PR #218"
+      - "nada foi ensaiado contra Chatwoot ou WhatsApp de verdade (#141, P0.2)"
+  C0.24:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PRs #217 (contrato, integrado em ee54272) e #218 (core): quem responde pelo Chatwoot assume a conversa, e o bot se cala até o encerramento (ADR-115); suíte completa verde no CI, 4379 testes com Postgres"
+      - "duas passadas do revisor-seguranca, aprovação do #218 presa ao commit 439b305; pendências na issue #220"
+      - "o conector passou a informar o encerramento na X0.9 (PR #236); a releitura sem o encerramento não devolve mais a conversa ao atendente (#244)"
+  C0.22:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #197 integrado em 238c05e: trava de estrutura contra texto livre em log, trace e erro, e remoção do saneador (ADR-112)"
+  C0.23:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #210 integrado em 607ee6f: cartão achado pela forma impressa e com CVV ou validade colados (ADR-111, ADR-113)"
+      - "duas passadas do revisor-seguranca, aprovação presa ao commit cfe5be5"
   C0.17:
     estado: concluida
     equipe: claude
@@ -115,12 +163,37 @@ tarefas:
     evidencias:
       - "PR #128 integrado em 67c907d (2026-12-18): casos do ReconciliadorDeEnvio v1 exercitados no kit; falha de leitura resulta em indeterminado, sem rede"
       - "CI do PR #128 no head 327104e passou; issue #127 fechada. O reenvio depois de nao_efetivado permanece no escopo da issue #121"
+  X0.3d:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #168 integrado em 0f6f911 (2026-12-22): o kit passa os ganchos de falha de leitura e de tempo esgotado e exercita o reenvio depois de nao_efetivado; contrato publicado pelo PR #153 (3576261)"
+      - "connectors/_testing/tests/test_channel_contract.py: test_casos_de_reconciliacao_exercitam_reenvio_seguro e test_casos_de_reconciliacao_reprovam_transporte_que_bloqueia_reenvio"
+      - "CI do PR #168 no head a2bb986 passou. Tornar os ganchos obrigatórios no contrato fica na issue #121"
+  X0.4:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #146 integrado em 8d4d9e1: ChannelTransport v1 sobre o Chatwoot, com a reconciliação pela conversa do envio (ADR-108); aprovação do revisor-seguranca presa ao commit b32e855, sem mudança posterior em connectors/chatwoot no PR"
+      - "os 12 testes de aceite nomeados no cartão passam na main em 2c03792, sem rede; os ensaios com WhatsApp de teste seguem na issue #141 e na X0.6 (P0.2)"
+  X0.4a:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #198 integrado em 970723b: o marcador saiu do source_id, que impedia a entrega ao WhatsApp, e foi para content_attributes (#194); test_entrega.py simula a regra de entrega do Chatwoot"
+      - "revisão cruzada e do revisor-seguranca, aprovação presa ao commit 2f951dd; a entrega num WhatsApp de verdade ainda não foi confirmada (#141, P0.2)"
   X0.5:
     estado: concluida
     equipe: codex
     evidencias:
       - "docs/equipes/divisao-por-fase.md: estado da onda 1 Codex registra X0.5 como concluído"
       - "docs/spikes/canais.md: matriz cobre WhatsApp, API genérica, site e Instagram; grupos, coexistência e onboarding antes/depois de Tech Provider, com limites não verificados identificados"
+  X0.7:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #206 integrado em 5d5df5e: aviso autenticado, leitura de conversas e conferência antes do POST; os 449 testes de connectors/chatwoot passaram nesse commit"
+      - "revisões cruzada e de segurança no PR #206, aprovação presa ao commit 1132911; nada ensaiado em WhatsApp de verdade (#141, P0.2); a recusa depois do recibo é o pedido de contrato #204"
   C0.1a:
     estado: concluida
     equipe: claude
@@ -174,4 +247,5 @@ tarefas:
     equipe: claude
     evidencias:
       - "PR #131 integrado em cb8a0dc: comando fizzit demo gera conta fictícia determinística e idempotente com RLS ativa"
-      - "aceite reduzido: conversas e o uso do gerador pelos testes do core ficaram fora; acompanhamento na issue #135"
+      - "aceite reduzido: conversas e o uso do gerador pelos testes do core ficaram fora (issue #135)"
+      - "aceite reduzido aceito como final por quem orienta o projeto em 2026-12-23"
