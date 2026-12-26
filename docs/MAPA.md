@@ -45,6 +45,9 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 - Conector de planilha ([`connectors/google_sheets/`](../connectors/google_sheets/README.md), X1.1): lê o
   catálogo de uma loja e entrega a carga inteira ou a recusa inteira. Testado só com respostas
   sintéticas; ligado no `bootstrap/`, ainda sem ter lido planilha de verdade.
+- Conector do Claude ([`connectors/anthropic/`](../connectors/anthropic/README.md)): implementa o
+  provedor de modelo (C1.2). Ensaiado com o modelo real e falas fictícias; não está ligado no
+  `bootstrap/`.
 - Fatos de medição do copiloto, sem dado pessoal (C1.4, ADR-76), e nota privada ao atendente, em
   porta separada do canal (C1.3, ADR-125). A nota já está no conector do Chatwoot, sem ligar
   (X1.3).
@@ -168,7 +171,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 35 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 40 | `AGENTS.md` |
+| `connectors/` | codex | 44 | `AGENTS.md` |
 | `packs/` | codex | 3 | `AGENTS.md` |
 | `learning/` | codex | 5 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
@@ -176,7 +179,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 ## Conectores e packs
 
 <!-- gerado:inicio plugins -->
-- Conectores: `chatwoot`, `google_sheets`, `mercadopago`
+- Conectores: `anthropic`, `chatwoot`, `google_sheets`, `mercadopago`
 - Packs: `restaurante`
 <!-- gerado:fim plugins -->
 
