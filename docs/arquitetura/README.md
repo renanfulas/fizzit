@@ -288,7 +288,7 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Carga de catálogo com linha inválida ou versão esperada antiga | Nada é publicado; a versão anterior segue valendo inteira | ADR-64, ADR-120 |
 | Modelo fora, lento ou sem orçamento | Modo sem LLM por botões e listas | ADR-04 |
 | Rota vencida ou conta desconhecida | Quarentena cifrada com limites e alerta | ADR-57, ADR-59, ADR-71 |
-| Áudio que não baixa, não se transcreve no prazo ou some do canal | ACK não espera; o turno chama o atendente, com alerta, sem repetir | ADR-55, ADR-136 |
+| Áudio sem transcrição no prazo | ACK não espera; o turno chama o atendente, com alerta | ADR-55, ADR-136 |
 | Humano assume com envio em trânsito | Mensagens conversacionais antigas caem; efeitos válidos seguem | ADR-54, ADR-58, ADR-68 |
 | Humano escreve no canal | O bot se cala na conversa; só volta quando uma pessoa encerra o atendimento. Cada mensagem dele e cada encerramento valem uma vez: registro que o provedor deixa de mostrar não faz o anterior valer de novo | ADR-115 |
 | Ninguém assume a conversa | Aguardando humano com prazo e alerta | ADR-66 |
