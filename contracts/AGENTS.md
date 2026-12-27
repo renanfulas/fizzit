@@ -98,11 +98,3 @@ mudanças; não edita.
   conferir não é definitiva. Cada tentativa confere de novo, inclusive de template.
 - Quem declara a capacidade passa os ganchos dos `CASOS_DA_CONFERENCIA`; sem um, o caso reprova.
 - `MensagemRecebida.contato` é o id para responder; a identidade do cliente segue em `remetente`.
-
-## Transcrição de áudio (`contracts.transcricao`, ADR-136)
-
-- O conector do canal implementa `BaixadorDeAudio` e roda `casos_do_baixador`; o do provedor de
-  transcrição implementa `Transcritor` e roda `casos_do_transcritor`. As respostas são sintéticas.
-- O anexo só sai se for da conversa pedida, no canal da instância. `None` é só "não é áudio";
-  falha nunca vira `None`.
-- `Transcricao.texto` sai cru: o core passa `redigir_cartoes` antes de gravar ou mandar ao modelo.
