@@ -1,6 +1,6 @@
 """Áudio do cliente: baixar do canal e transformar em texto. Versão: v1.
 
-Decisões: ADR-138 (provedor, prazo e o que se guarda), ADR-27 (transcrição é fala, não instrução),
+Decisões: ADR-136 (provedor, prazo e o que se guarda), ADR-27 (transcrição é fala, não instrução),
 ADR-88 (portas só de consulta) e ADR-89 (fora de transação).
 
 São duas portas separadas: o conector do canal baixa, o do provedor transcreve, e nenhum conhece o

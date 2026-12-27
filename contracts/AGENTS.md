@@ -99,7 +99,7 @@ mudanças; não edita.
 - Quem declara a capacidade passa os ganchos dos `CASOS_DA_CONFERENCIA`; sem um, o caso reprova.
 - `MensagemRecebida.contato` é o id para responder; a identidade do cliente segue em `remetente`.
 
-## Transcrição de áudio (`contracts.transcricao`, ADR-138)
+## Transcrição de áudio (`contracts.transcricao`, ADR-136)
 
 - O conector do canal implementa `BaixadorDeAudio` e roda `casos_do_baixador`; o do provedor de
   transcrição implementa `Transcritor` e roda `casos_do_transcritor`. As respostas são sintéticas.
