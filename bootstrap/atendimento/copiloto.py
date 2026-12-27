@@ -1,7 +1,8 @@
 """O turno do copiloto em três etapas (C1.7; ADR-82, ADR-88, ADR-89).
 
     atender(conta)   transação curta: reivindica e prepara
-                     sem transação: modelo, tools (uma leitura curta cada) e pack
+                     sem transação: áudio em texto (C1.8), modelo, tools (uma leitura curta cada)
+                     e pack
                      transação curta: revalida e grava
 
 Devolve a sugestão e não a publica: quem registra a nota na outbox é o `Atendimento` (C1.9), na
@@ -11,6 +12,7 @@ configuração.
 
 from __future__ import annotations
 
+import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
@@ -19,7 +21,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import Connection, Engine
 
-from contracts.canal import CanalRef
+from contracts.canal import CanalRef, ConversaNoCanal
 from contracts.catalogo import (
     EscopoDoCatalogo,
     FiltroDeCatalogo,
@@ -31,14 +33,24 @@ from contracts.catalogo import (
 from contracts.informacoes import InformacoesAprovadas
 from contracts.pack import Pack
 from contracts.provedor_de_modelo import ProvedorDeModelo
-from core.agente.api import Agente, LimitesDoAgente, ResultadoDoAgente
+from contracts.transcricao import BaixadorDeAudio, Transcritor
+from core.agente.api import Agente, LimitesDoAgente, ResultadoDoAgente, com_prazo
 from core.base.api import ChaveDaConta, transacao
 from core.catalogo import api as catalogo
 from core.configuracao import api as configuracao
 from core.conversas import api as conversas
+from core.midia import api as midia
 from core.observabilidade.api import retomar_contexto
 
 type AbrirTransacao = Callable[[str], AbstractContextManager[Connection]]
+
+
+@dataclass(frozen=True)
+class TranscricaoDoCanal:
+    """As duas portas do áudio de um canal (ADR-136), já com a credencial e o modelo da conta."""
+
+    baixador: BaixadorDeAudio = field(repr=False)
+    transcritor: Transcritor = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -51,6 +63,8 @@ class LigacaoDoCopiloto:
 
     `modelo_ligado` é consultada no começo de cada turno, por várias threads: os turnos que já
     passaram por ela terminam, e o gasto pode exceder o teto em até um turno por thread a mais.
+
+    Sem `transcricao`, o áudio vai ao atendente, como qualquer anexo.
     """
 
     escopo: EscopoDoCatalogo
@@ -60,6 +74,25 @@ class LigacaoDoCopiloto:
     destino: conversas.ProvedorLigado
     provedor: ProvedorDeModelo = field(repr=False)
     modelo_ligado: Callable[[], bool] = field(default=lambda: True, repr=False)
+    transcricao: TranscricaoDoCanal | None = None
+
+
+@dataclass(frozen=True)
+class Proposto:
+    """A etapa 2 chegou ao modelo. `preparo` já tem as falas dos áudios."""
+
+    preparo: conversas.Preparo
+    resultado: ResultadoDoAgente
+
+
+@dataclass(frozen=True)
+class SemProposta:
+    """A etapa 2 parou no áudio: `SEM_TEXTO` ou `CARTAO`. `detalhe` pode ir a log."""
+
+    preparo: conversas.Preparo
+    motivo: conversas.MotivoDaParada
+    detalhe: str
+    precisa_do_operador: bool = False
 
 
 class _Leitura:
@@ -102,6 +135,7 @@ class InformacoesParaOAgente(_Leitura):
 class _Ligado:
     alvo: conversas.AlvoDoCopiloto
     agente: Agente
+    transcricao: TranscricaoDoCanal | None
     consultas: tuple[CatalogoParaOAgente, InformacoesParaOAgente]
 
 
@@ -115,6 +149,9 @@ class TurnosDoCopiloto:
     seria recusado sempre. A conta é por baixo: `tempo_da_consulta` vale por comando, e cada leitura
     tem cerca de dez; a espera por conexão também fica de fora. Quem garante que turno vencido não
     grava é a etapa 3, e quem alerta é o teto de tentativas.
+
+    `espera_maxima` cobre o áudio e o modelo juntos. `transcricao_maxima` é o teto do áudio, com o
+    download; o modelo fica com o que sobrar.
     """
 
     def __init__(
@@ -128,6 +165,7 @@ class TurnosDoCopiloto:
         limites: LimitesDoAgente | None = None,
         tempo_da_consulta: timedelta = timedelta(seconds=2),
         espera_maxima: timedelta = timedelta(seconds=40),
+        transcricao_maxima: timedelta = timedelta(seconds=20),
         abrir: AbrirTransacao | None = None,
     ) -> None:
         limites = LimitesDoAgente() if limites is None else limites
@@ -137,6 +175,11 @@ class TurnosDoCopiloto:
         pior = espera_maxima + folga + 2 * tempo_da_consulta + do_pack
         if pior >= turnos.limites.reivindicacao:
             raise ValueError("o turno do copiloto não cabe no prazo da reivindicação")
+        self._folga = limites.folga_do_provedor
+        do_audio = transcricao_maxima + timedelta(seconds=self._folga)
+        if do_audio >= espera_maxima and any(li.transcricao for li in ligacoes.values()):
+            raise ValueError("a transcrição não deixa tempo para o modelo")
+        self._transcricao = transcricao_maxima.total_seconds()
         self._turnos = turnos
         self._espera = espera_maxima
         self._abrir: AbrirTransacao = abrir or (lambda conta: transacao(engine, conta))
@@ -158,6 +201,7 @@ class TurnosDoCopiloto:
                     ligacao.destino,
                     ligacao.pack.manifesto,
                     ligacao.fracao_sem_sugestao,
+                    transcreve=ligacao.transcricao is not None,
                 ),
                 agente=Agente(
                     provedor=ligacao.provedor,
@@ -167,6 +211,7 @@ class TurnosDoCopiloto:
                     limites=limites,
                     modelo_ligado=ligacao.modelo_ligado,
                 ),
+                transcricao=ligacao.transcricao,
                 consultas=consultas,
             )
 
@@ -187,18 +232,62 @@ class TurnosDoCopiloto:
         ligado = self._ligados.get(reivindicacao.conversa.canal)
         return self._copiloto.preparar(tx, reivindicacao, None if ligado is None else ligado.alvo)
 
-    def propor(self, preparo: conversas.Preparo) -> ResultadoDoAgente:
-        """Etapa 2, sem transação."""
+    def propor(self, preparo: conversas.Preparo) -> Proposto | SemProposta:
+        """Etapa 2, sem transação. O que o áudio gasta sai da espera pelo modelo."""
+        ate = time.monotonic() + self._espera.total_seconds()
         ligado = self._ligados[preparo.reivindicacao.conversa.canal]
-        return ligado.agente.propor(
-            preparo.regras, preparo.falas, limite_em_segundos=self._espera.total_seconds()
+        if preparo.midias:
+            ouvido = self._ouvir(ligado, preparo)
+            if isinstance(ouvido, SemProposta):
+                return ouvido
+            preparo = ouvido
+        resultado = ligado.agente.propor(
+            preparo.regras, preparo.falas, limite_em_segundos=ate - time.monotonic()
         )
+        return Proposto(preparo, resultado)
+
+    def _ouvir(
+        self, ligado: _Ligado, preparo: conversas.Preparo
+    ) -> conversas.Preparo | SemProposta:
+        """Os áudios em texto, sem guardar arquivo nem texto (ADR-136)."""
+        sem_texto = conversas.MotivoDaParada.SEM_TEXTO
+        portas = ligado.transcricao
+        # Canal com notas paradas ou sem verba: não haveria sugestão, então nada é baixado.
+        if portas is None or not ligado.agente.pode_gastar():
+            return SemProposta(preparo, sem_texto, "modelo_desligado")
+        conversa = preparo.reivindicacao.conversa
+        no_canal = ConversaNoCanal(canal=conversa.canal, id=conversa.conversa)
+        try:
+            ouvido = com_prazo(
+                lambda: midia.transcrever(
+                    portas.baixador,
+                    portas.transcritor,
+                    no_canal,
+                    preparo.midias,
+                    prazo_em_segundos=self._transcricao,
+                ),
+                self._transcricao + self._folga,
+            )
+        except TimeoutError:  # uma porta passou do prazo que recebeu
+            ouvido = midia.SemTexto(midia.MotivoSemTexto.PRAZO_VENCIDO)
+        if isinstance(ouvido, midia.SemTexto):
+            return SemProposta(preparo, sem_texto, str(ouvido), ouvido.precisa_do_operador)
+        completo = conversas.com_transcricao(preparo, ouvido)
+        if completo is None:
+            return SemProposta(preparo, conversas.MotivoDaParada.CARTAO, "cartao_falado")
+        return completo
 
     def aplicar(
         self, tx: Connection, preparo: conversas.Preparo, resultado: ResultadoDoAgente
     ) -> conversas.Aplicada | conversas.Recusada:
         """Etapa 3. Quem publica a sugestão registra a nota nesta mesma transação."""
         return self._copiloto.aplicar(tx, preparo, resultado)
+
+    def encerrar(self, tx: Connection, parou: SemProposta) -> conversas.Parada | conversas.Recusada:
+        """Etapa 3 do turno que parou no áudio. Quem chama avisa o cliente ou o atendente."""
+        return self._copiloto.encerrar(
+            tx, parou.preparo, parou.motivo, precisa_do_operador=parou.precisa_do_operador
+        )
 
     def atender(
         self, conta: str
@@ -212,6 +301,8 @@ class TurnosDoCopiloto:
         if isinstance(preparo, conversas.Parada):
             return preparo
         with retomar_contexto(reivindicacao.traceparent):
-            resultado = self.propor(preparo)
+            feito = self.propor(preparo)
             with self._abrir(conta) as tx:
-                return self.aplicar(tx, preparo, resultado)
+                if isinstance(feito, SemProposta):
+                    return self.encerrar(tx, feito)
+                return self.aplicar(tx, feito.preparo, feito.resultado)

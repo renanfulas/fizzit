@@ -47,9 +47,10 @@ com copiloto **não há resposta automática**:
 | Turno | O que acontece |
 | --- | --- |
 | Sugestão ou pedido de escolha | Nota privada na conversa, para o atendente (ADR-125) |
-| Caso para uma pessoa, falha do modelo, áudio ou imagem | Nota privada que chama o atendente, com o motivo (ADR-133), e alerta |
+| Áudio, em canal com transcrição | Vira texto e segue como mensagem escrita (ADR-136) |
+| Caso para uma pessoa, falha do modelo, imagem, áudio sem transcrição ou que não virou texto | Nota privada que chama o atendente, com o motivo (ADR-133), e alerta |
 | Algo que só o operador resolve (crachá, publicação, deploy) antes do modelo | Alerta; nada sai |
-| Número de cartão | Só o aviso de não enviar e apagar vai ao cliente (ADR-103) |
+| Número de cartão, escrito ou falado | Só o aviso de não enviar e apagar vai ao cliente (ADR-103) |
 | Conversa do grupo sem sugestão, sorteado uma vez por conversa | Sem modelo nem sugestão (ADR-76); só o chamado de áudio ou imagem (ADR-133) |
 | Atendente no controle, antes ou durante o turno | Nada |
 
@@ -57,6 +58,14 @@ com copiloto **não há resposta automática**:
 tools e o pack rodam sem transação, e outra revalida, grava e põe a nota na outbox. Cada consulta do
 agente é uma transação só de leitura, com prazo e com o crachá do bot conferido nela. A espera pelo
 modelo é de dois terços do prazo da reivindicação.
+
+**Áudio (C1.8, ADR-136).** `LigacaoDoCopiloto.transcricao` recebe um `TranscricaoDoCanal(baixador,
+transcritor)`, as portas de `contracts/transcricao.py`. O áudio é baixado e transcrito entre as duas
+transações, com teto de 20 s somando os anexos do turno, e o modelo fica com o resto da espera. Nada é
+baixado com atendente no controle, grupo sem sugestão, configuração divergente, canal com notas
+paradas ou conta sem verba. O arquivo não é guardado. O áudio que não virou texto deixa uma linha no
+log, `áudio sem sugestão: conta=<id> motivo=<motivo:código>`, sem nada da conversa. **Falta** ligar os
+conectores: hoje o arquivo de contas não monta as portas, e o áudio segue indo ao atendente.
 
 **Vários clientes ao mesmo tempo (ADR-134).** Na conta com copiloto, os turnos saem do worker e rodam
 em threads próprias, um por thread: quatro por conta, ou o que

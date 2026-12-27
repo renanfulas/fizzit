@@ -42,6 +42,11 @@ def falha(etapa: str, conta: str, tipo: str) -> None:
     _processo.error("%s da conta %s falhou: %s", etapa, conta, tipo)
 
 
+def sem_transcricao(conta: str, detalhe: str) -> None:
+    """Por que o áudio não virou sugestão: motivo e código fechados, sem nada da conversa."""
+    _processo.info("áudio sem sugestão: conta=%s motivo=%s", conta, detalhe)
+
+
 def conta_nova(conta: str) -> None:
     """O id que o comando `novo-id` gerou, para quem opera copiar na configuração (ADR-105)."""
     _processo.info("id de conta novo: %s", conta)
