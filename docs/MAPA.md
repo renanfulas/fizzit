@@ -51,10 +51,6 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 - Conector do Claude ([`connectors/anthropic/`](../connectors/anthropic/README.md)): implementa o
   provedor de modelo (C1.2). Ensaiado com o modelo real e falas fictícias; o `bootstrap/` o
   monta para o canal com copiloto (C1.9).
-- Áudio do cliente (C1.8, ADR-136): conector de transcrição
-  ([`connectors/openai/`](../connectors/openai/README.md)) e download do anexo no conector do
-  Chatwoot. Testados com respostas sintéticas; o download também no Chatwoot local. Ainda sem
-  transcrição de verdade e sem ligação no `bootstrap/`.
 - Configuração do copiloto versionada, que só vale publicada depois de evals e simulação aprovadas,
   em [`core/configuracao`](../core/configuracao/README.md), e registro de decisão cifrado e com
   retenção, em [`core/kernel`](../core/kernel/README.md) (C1.6). Falta quem rode as verificações.
@@ -71,9 +67,10 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   `copiloto` no arquivo de contas; falta o comando que verifica e publica a configuração.
 - Áudio do cliente em texto (C1.8, ADR-136): [`core/midia`](../core/midia/README.md) e o turno em
   `core/conversas` e `bootstrap/` baixam e transcrevem fora de transação, com prazo, sem guardar o
-  arquivo; falha chama o atendente. Testado só com portas falsas. Faltam os conectores do canal e do
-  provedor, a ligação no arquivo de contas e o ensaio com áudio de verdade: até lá, o áudio vai ao
-  atendente.
+  arquivo; falha chama o atendente. Conectores: transcrição em
+  [`connectors/openai/`](../connectors/openai/README.md) e download do anexo no do Chatwoot (este
+  visto no Chatwoot local). Liga com o bloco `copiloto.transcricao` do arquivo de contas; sem ele, o
+  áudio vai ao atendente. Falta o ensaio com transcrição e WhatsApp de verdade.
 - Medição do copiloto (X1.4): registro dos fatos no schema `learning` e métricas com denominador em
   [`../learning/medicao/`](../learning/medicao/README.md), alimentados pela ligação da C1.9.
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);

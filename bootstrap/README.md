@@ -120,6 +120,25 @@ resposta fixa; tirar o bloco e reiniciar desliga.
 }
 ```
 
+**Áudio do cliente (ADR-136).** Sem o bloco abaixo, dentro de `copiloto`, o áudio vai ao atendente.
+Com ele, o áudio do cliente é baixado da caixa e mandado ao provedor de transcrição, sem guardar o
+arquivo; o texto, já sem número de cartão, segue para o modelo como fala do cliente.
+
+```json
+"transcricao": {
+  "provedor": "openai", "modelo": "gpt-transcribe", "regiao": "global", "retencao_em_dias": 0,
+  "chave_ref": "env:OPENAI_API_KEY", "palavras": ["torta de morango"]
+}
+```
+
+`idioma` é `pt` se não vier; `palavras` são até 100 nomes que o cliente costuma falar. `regiao` e
+`retencao_em_dias` registram o contratado: não há configuração publicada para conferir com eles.
+Cada áudio gera uma linha com tempo e tamanho, sem o texto:
+
+```text
+transcrição: conta=<id> modelo=gpt-transcribe resultado=ok ms=900 bytes=24576 segundos_de_audio=6.0
+```
+
 Fora de `contas`, `"turnos_do_copiloto_por_conta": 4` é opcional.
 
 - `regiao` e `retencao_em_dias` são o contratado com o provedor e precisam ser iguais aos da

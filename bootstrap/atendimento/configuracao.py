@@ -24,11 +24,12 @@ from pydantic import (
 
 from bootstrap.atendimento import saida
 from bootstrap.atendimento.canais import CanalLigado
-from bootstrap.atendimento.copiloto import LigacaoDoCopiloto
+from bootstrap.atendimento.copiloto import LigacaoDoCopiloto, TranscricaoDoCanal
 from connectors.anthropic import ConfiguracaoDoAnthropic, SegredosDoAnthropic, build_anthropic
 from connectors.chatwoot import ConfiguracaoDoChatwoot, SegredosDoChatwoot, build_chatwoot
 from connectors.chatwoot.client import AbrirURL
 from connectors.google_sheets import ConfiguracaoDoGoogleSheets, SegredosDoGoogleSheets
+from connectors.openai import ConfiguracaoDaOpenAI, SegredosDaOpenAI, build_openai
 from contracts.canal import (
     CanalRef,
     CapacidadesDoCanal,
@@ -41,6 +42,7 @@ from contracts.catalogo import EscopoDoCatalogo
 from contracts.conta import IdOpaco, LojaRef, MarcaRef, TenantId
 from contracts.pack import Pack
 from contracts.rotas import OrigemAutenticada
+from contracts.transcricao import BaixadorDeAudio
 from core.conversas.api import ProvedorLigado
 from packs.restaurante import PackRestaurante
 
@@ -58,6 +60,32 @@ class SegredoAusente(Exception):
 
 
 _PACKS: dict[str, type[Pack]] = {"restaurante": PackRestaurante}
+
+
+class TranscricaoDoCopiloto(BaseModel):
+    """O áudio do cliente vira texto para o copiloto (ADR-136). Sem este bloco, vai ao atendente.
+
+    Nada tem valor padrão além do idioma e das palavras: provedor, modelo, região e retenção são
+    o que a conta contratou. `palavras` são nomes que o cliente costuma falar.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+    provedor: Literal["openai"]
+    modelo: Literal["gpt-transcribe"]
+    regiao: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")]
+    retencao_em_dias: Annotated[int, Field(strict=True, ge=0, le=3650)]
+    chave_ref: Referencia
+    idioma: str = "pt"
+    palavras: tuple[str, ...] = ()
+
+    def do_conector(self) -> ConfiguracaoDaOpenAI:
+        return ConfiguracaoDaOpenAI(modelo=self.modelo, idioma=self.idioma, palavras=self.palavras)
+
+    @model_validator(mode="after")
+    def _aceita_pelo_conector(self) -> Self:
+        self.do_conector()  # idioma ou palavra inválidos recusam na carga do arquivo
+        return self
 
 
 class CopilotoDoCanal(BaseModel):
@@ -80,6 +108,7 @@ class CopilotoDoCanal(BaseModel):
     chave_ref: Referencia
     esforco: Literal["low", "medium", "high"]
     fracao_sem_sugestao: Annotated[float, Field(strict=True, ge=0, le=1)]
+    transcricao: TranscricaoDoCopiloto | None = None
 
 
 class ContaNoAtendimento(BaseModel):
@@ -221,9 +250,37 @@ def segredos_da_conta(conta: ContaNoAtendimento, ambiente: Mapping[str, str]) ->
     )
 
 
+def _ligar_transcricao(
+    conta: str,
+    transcricao: TranscricaoDoCopiloto,
+    ambiente: Mapping[str, str],
+    baixador: BaixadorDeAudio,
+) -> TranscricaoDoCanal:
+    return TranscricaoDoCanal(
+        baixador=baixador,
+        transcritor=build_openai(
+            transcricao.do_conector(),
+            SegredosDaOpenAI(
+                chave_da_api=SecretStr(resolver_segredo(transcricao.chave_ref, ambiente))
+            ),
+            medir=partial(saida.chamada_de_transcricao, conta),
+        ),
+    )
+
+
 def ligar_copiloto(
-    conta: str, copiloto: CopilotoDoCanal, ambiente: Mapping[str, str]
+    conta: str,
+    copiloto: CopilotoDoCanal,
+    ambiente: Mapping[str, str],
+    *,
+    baixador: BaixadorDeAudio | None = None,
 ) -> LigacaoDoCopiloto:
+    """`baixador` é o do canal; obrigatório quando o bloco `transcricao` existe."""
+    transcricao = None
+    if copiloto.transcricao is not None:
+        if baixador is None:
+            raise ValueError("canal sem baixador de áudio")
+        transcricao = _ligar_transcricao(conta, copiloto.transcricao, ambiente, baixador)
     return LigacaoDoCopiloto(
         escopo=EscopoDoCatalogo(
             marca=MarcaRef(tenant_id=conta, id=str(copiloto.marca)),
@@ -240,6 +297,7 @@ def ligar_copiloto(
             ),
             medir=partial(saida.chamada_ao_modelo, conta),
         ),
+        transcricao=transcricao,
     )
 
 

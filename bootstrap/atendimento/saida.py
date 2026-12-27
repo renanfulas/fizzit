@@ -19,6 +19,7 @@ from types import TracebackType
 from typing import TextIO
 
 from connectors.anthropic import MedidaDaChamada
+from connectors.openai import MedidaDaTranscricao
 
 _RAIZ_PROPRIA = "fizzit."
 _processo = logging.getLogger("fizzit.atendimento")
@@ -69,6 +70,19 @@ def chamada_ao_modelo(conta: str, medida: MedidaDaChamada) -> None:
             "-" if tokens is None else tokens
             for tokens in (medida.entrada, medida.cache_gravado, medida.cache_lido, medida.saida)
         ),
+    )
+
+
+def chamada_de_transcricao(conta: str, medida: MedidaDaTranscricao) -> None:
+    """Uma linha por áudio mandado ao provedor, para latência e custo. Sem o texto."""
+    _processo.info(
+        "transcrição: conta=%s modelo=%s resultado=%s ms=%d bytes=%d segundos_de_audio=%s",
+        conta,
+        medida.modelo,
+        medida.falha or "ok",
+        medida.segundos * 1000,
+        medida.bytes_do_audio,
+        "-" if medida.segundos_de_audio is None else medida.segundos_de_audio,
     )
 
 
