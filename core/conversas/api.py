@@ -23,7 +23,11 @@ Outros módulos do core importam só daqui, e só se estiverem numa camada acima
   `Parada.observacao` (`ObservacaoDaConversa`) dão o que os fatos de `contracts.medicao` pedem.
   `origem_da_nota(turno_id)` é a origem da nota privada na outbox.
 - Cartão no chat (ADR-103): `aviso_de_cartao(reivindicacao.envelopes)` devolve o texto fixo de
-  segurança, ou `None` se o cliente não mandou cartão.
+  segurança, ou `None` se o cliente não mandou cartão. Aceita também as falas transcritas.
+- Áudio (C1.8; ADR-136): com `AlvoDoCopiloto.transcreve`, o `Preparo` traz em `midias` os anexos que
+  faltam virar texto. Quem roda a etapa 2 os transcreve (`core.midia.api`) e chama
+  `com_transcricao(preparo, transcritas)`; sem texto ou com cartão falado, fecha o turno com
+  `Copiloto.encerrar(tx, preparo, motivo)`.
 """
 
 from __future__ import annotations
@@ -40,6 +44,7 @@ from core.conversas.dominio.copiloto import (
     Preparo,
     ProvedorLigado,
     Recusada,
+    com_transcricao,
 )
 from core.conversas.dominio.turno import (
     MODULO_DO_ALERTA,
@@ -78,6 +83,7 @@ __all__ = [
     "Turnos",
     "aviso_de_cartao",
     "bot_autorizado",
+    "com_transcricao",
     "listar_turnos",
     "origem_da_nota",
     "origem_da_resposta",

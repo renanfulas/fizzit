@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import Engine
 
 from contracts.privacidade import MARCADOR_CARTAO, contem_cartao
+from contracts.provedor_de_modelo import FalaDoCliente
 from core.base.api import transacao
 from core.conversas.api import AVISO_DE_CARTAO, LimitesDoTurno, Turnos, aviso_de_cartao
 from core.conversas.tests.apoio import (
@@ -28,14 +29,14 @@ CARTAO = "4111111111111111"  # número de teste publicado
 DINERS = "36" + "0" * 11 + "8"  # fictício, 14 dígitos
 
 
-def _envelope(texto: str | None) -> Envelope:
+def _envelope(texto: str | None, *midias: str) -> Envelope:
     return Envelope(
         id=uuid4(),
         conversa=RefConversa(canal=CANAL_A, conversa="conversa-0001"),
         remetente="remetente-0001",
         id_mensagem="mensagem-0001",
         texto=texto,
-        midias=(),
+        midias=midias,
         recebido_em=INICIO,
         atrasado=False,
     )
@@ -121,3 +122,23 @@ def test_cartao_com_cvv_colado_entra_redigido_e_o_turno_recebe_o_aviso(
         assert avisos == {"conversa-xxxx": AVISO_DE_CARTAO, "conversa-yyyy": None}
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("mensagens", "faladas", "avisa"),
+    [
+        ([(None, "1-1")], [f"é o {MARCADOR_CARTAO}"], True),
+        ([(CARTAO[:8],), (None, "1-1")], [CARTAO[8:]], True),
+        ([("segue", "1-1", "1-2")], [CARTAO[:8], CARTAO[8:]], True),
+        # Mensagem só de áudio não tem texto: não afasta as partes umas das outras.
+        ([(None, f"{i}-1") for i in range(4)], [CARTAO[i : i + 4] for i in range(0, 16, 4)], True),
+        ([(CARTAO[:8],), (None, "1-1")], ["quero duas tortas"], False),
+        ([(CARTAO[:8],), (None, "1-1"), (CARTAO[8:],)], ["quero duas tortas"], False),
+    ],
+)
+def test_cartao_falado_conta_junto_do_escrito_na_ordem(
+    mensagens: list[Any], faladas: list[str], avisa: bool
+) -> None:
+    transcritas = [FalaDoCliente(texto=texto, transcrita=True) for texto in faladas]
+    aviso = aviso_de_cartao([_envelope(*m) for m in mensagens], transcritas)
+    assert aviso == (AVISO_DE_CARTAO if avisa else None)

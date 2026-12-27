@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
-from itertools import accumulate
+from collections.abc import Iterable, Sequence
+from itertools import accumulate, islice
 from typing import TYPE_CHECKING, Final
 
 from contracts.privacidade import MARCADOR_CARTAO, parece_numero_de_cartao
 
 if TYPE_CHECKING:  # só tipos: o domínio não carrega a api da entrada (que fala com o banco)
+    from contracts.provedor_de_modelo import FalaDoCliente
     from core.entrada.api import Envelope
 
 AVISO_DE_CARTAO: Final = (
@@ -52,14 +53,25 @@ def _dividido(textos: list[str]) -> bool:
     return False
 
 
-def aviso_de_cartao(envelopes: Iterable[Envelope]) -> str | None:
+def aviso_de_cartao(
+    envelopes: Iterable[Envelope], transcritas: Sequence[FalaDoCliente] = ()
+) -> str | None:
     """O aviso, se alguma mensagem do turno trazia número com forma de cartão; senão, `None`.
 
     A entrada troca o número por `MARCADOR_CARTAO` antes de gravar, mensagem a mensagem. O cartão
     dividido em mensagens seguidas passa por ela, e é procurado aqui. Quem digita o marcador recebe
     o aviso, sem outro efeito.
+
+    `transcritas` são as falas dos anexos, uma por anexo, na ordem: o cartão também pode vir falado,
+    ou parte escrito e parte falado.
     """
-    textos = [envelope.texto or "" for envelope in envelopes]
+    por_anexo = iter(transcritas)
+    textos = []
+    for envelope in envelopes:
+        textos.append(envelope.texto or "")
+        textos += [fala.texto for fala in islice(por_anexo, len(envelope.midias))]
+    if transcritas:  # a mensagem só de áudio não tem texto e não pode afastar as partes
+        textos = [texto for texto in textos if texto.strip()]
     if any(MARCADOR_CARTAO in texto for texto in textos) or _dividido(textos):
         return AVISO_DE_CARTAO
     return None

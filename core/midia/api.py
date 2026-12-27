@@ -1,4 +1,165 @@
 """Interface pública do módulo `midia`.
 
 Outros módulos do core importam só daqui, e só se estiverem numa camada acima (ADR-78).
+
+`transcrever` baixa os anexos de um turno e os transforma em fala do cliente, pelas portas de
+`contracts.transcricao` que o `bootstrap/` injeta (C1.8, ADR-136). É chamada sem transação aberta
+(ADR-89), não grava nada, não repete e nunca levanta: ou devolve todas as falas, ou o motivo de não
+haver texto. Quem chama decide para onde o turno vai.
 """
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Final
+
+from pydantic import ValidationError
+
+from contracts.canal import ConversaNoCanal
+from contracts.privacidade import redigir_cartoes
+from contracts.provedor_de_modelo import FalaDoCliente
+from contracts.transcricao import (
+    MAXIMO_DO_AUDIO,
+    ArquivoDeAudio,
+    BaixadorDeAudio,
+    CodigoDaFalhaDeMidia,
+    CodigoDaFalhaDeTranscricao,
+    FalhaDeMidia,
+    FalhaDeTranscricao,
+    Transcritor,
+)
+from core.observabilidade.api import iniciar_span
+
+MAXIMO_POR_TURNO: Final = MAXIMO_DO_AUDIO
+"""Teto da soma dos áudios de um turno, em bytes: ficam todos em memória ao mesmo tempo."""
+
+
+class MotivoSemTexto(StrEnum):
+    NAO_E_AUDIO = "nao_e_audio"  # imagem, vídeo ou documento
+    DOWNLOAD_FALHOU = "download_falhou"
+    TRANSCRICAO_FALHOU = "transcricao_falhou"
+    PRAZO_VENCIDO = "prazo_vencido"
+    AUDIO_LONGO = "audio_longo"  # a soma passa de `MAXIMO_POR_TURNO`
+    TEXTO_LONGO = "texto_longo"  # não cabe numa fala do modelo
+
+
+@dataclass(frozen=True, slots=True)
+class SemTexto:
+    """Por que não há texto. `codigo` é o da porta que falhou; nenhum campo tem conteúdo."""
+
+    motivo: MotivoSemTexto
+    codigo: CodigoDaFalhaDeMidia | CodigoDaFalhaDeTranscricao | None = None
+    precisa_do_operador: bool = False
+
+    def __str__(self) -> str:
+        return self.motivo.value if self.codigo is None else f"{self.motivo}:{self.codigo}"
+
+
+def transcrever(
+    baixador: BaixadorDeAudio,
+    transcritor: Transcritor,
+    conversa: ConversaNoCanal,
+    midias: Sequence[str],
+    *,
+    prazo_em_segundos: float,
+    relogio: Callable[[], float] = time.monotonic,
+) -> tuple[FalaDoCliente, ...] | SemTexto:
+    """Uma fala por anexo de `midias`, na ordem, já sem número de cartão e com `transcrita=True`.
+
+    `prazo_em_segundos` cobre todos os anexos. Baixa todos antes de transcrever o primeiro: se um
+    não é áudio, o turno vai a uma pessoa e nada é cobrado pelo provedor. Um só que falhe deixa o
+    turno sem texto, porque sugerir sem dizer o que faltou enganaria o atendente.
+    """
+    with iniciar_span(
+        "midia.transcricao",
+        {
+            "fizzit.modulo": "midia",
+            "fizzit.etapa": "transcricao",
+            "fizzit.tenant": conversa.canal.tenant_id,
+        },
+    ) as span:
+        ate = relogio() + prazo_em_segundos
+        saida = _ouvir(baixador, transcritor, conversa, midias, lambda: ate - relogio())
+        span.definir_atributo("fizzit.resultado", _resultado(saida))
+        return saida
+
+
+def _ouvir(
+    baixador: BaixadorDeAudio,
+    transcritor: Transcritor,
+    conversa: ConversaNoCanal,
+    midias: Sequence[str],
+    restante: Callable[[], float],
+) -> tuple[FalaDoCliente, ...] | SemTexto:
+    audios: list[ArquivoDeAudio] = []
+    for midia in midias:
+        audio = _baixar(baixador, conversa, midia, restante())
+        if isinstance(audio, SemTexto):
+            return audio
+        audios.append(audio)
+        if sum(len(baixado.conteudo) for baixado in audios) > MAXIMO_POR_TURNO:
+            return SemTexto(MotivoSemTexto.AUDIO_LONGO)
+    falas: list[FalaDoCliente] = []
+    for audio in audios:
+        fala = _transcrever(transcritor, audio, restante())
+        if isinstance(fala, SemTexto):
+            return fala
+        falas.append(fala)
+    return tuple(falas)
+
+
+def _baixar(
+    baixador: BaixadorDeAudio, conversa: ConversaNoCanal, midia: str, prazo: float
+) -> ArquivoDeAudio | SemTexto:
+    if prazo <= 0:
+        return SemTexto(MotivoSemTexto.PRAZO_VENCIDO)
+    try:
+        audio = baixador.baixar(conversa, midia, prazo_em_segundos=prazo)
+        if audio is None:
+            return SemTexto(MotivoSemTexto.NAO_E_AUDIO)
+        if not isinstance(audio, ArquivoDeAudio):
+            raise TypeError
+        return audio
+    except FalhaDeMidia as erro:
+        codigo = erro.codigo
+    except Exception:  # noqa: BLE001 - a porta só pode levantar `FalhaDeMidia`
+        codigo = CodigoDaFalhaDeMidia.INDISPONIVEL
+    do_operador = codigo is CodigoDaFalhaDeMidia.RECUSADA
+    return SemTexto(MotivoSemTexto.DOWNLOAD_FALHOU, codigo, do_operador)
+
+
+def _transcrever(
+    transcritor: Transcritor, audio: ArquivoDeAudio, prazo: float
+) -> FalaDoCliente | SemTexto:
+    if prazo <= 0:
+        return SemTexto(MotivoSemTexto.PRAZO_VENCIDO)
+    try:
+        texto = transcritor.transcrever(audio, prazo_em_segundos=prazo).texto
+        return FalaDoCliente(texto=redigir_cartoes(texto), transcrita=True)
+    except FalhaDeTranscricao as erro:
+        codigo = erro.codigo
+    except ValidationError:  # a transcrição pode ser maior que uma fala
+        return SemTexto(MotivoSemTexto.TEXTO_LONGO)
+    except Exception:  # noqa: BLE001 - a porta só pode levantar `FalhaDeTranscricao`
+        codigo = CodigoDaFalhaDeTranscricao.INDISPONIVEL
+    # Quem sabe o que só o operador resolve é o contrato.
+    do_operador = FalhaDeTranscricao(codigo).precisa_do_operador
+    return SemTexto(MotivoSemTexto.TRANSCRICAO_FALHOU, codigo, do_operador)
+
+
+def _resultado(saida: tuple[FalaDoCliente, ...] | SemTexto) -> str:
+    if not isinstance(saida, SemTexto):
+        return "ok"
+    if saida.motivo is MotivoSemTexto.NAO_E_AUDIO:
+        return "ignorado"
+    esgotou = (
+        saida.motivo is MotivoSemTexto.PRAZO_VENCIDO
+        or saida.codigo is CodigoDaFalhaDeTranscricao.PRAZO_ESGOTADO
+    )
+    return "tempo_esgotado" if esgotou else "erro"
+
+
+__all__ = ["MAXIMO_POR_TURNO", "MotivoSemTexto", "SemTexto", "transcrever"]

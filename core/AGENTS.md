@@ -126,9 +126,9 @@ nunca responde preço nem disponibilidade; o `agente` só lê.
   `Entrada` recebe só a porta de consulta das rotas (objeto que também cadastra vínculos levanta
   `TypeError`). Nada loga: alertas só por `drenar_alertas()`, agregados, sem corpo, credencial nem id
   de evento, e os duráveis da quarentena da conta por `core.efeitos.api.registrar_alerta`.
-- Mídia: envelope e tarefa de captura na mesma transação curta, sem download; captura prioritária
-  com prazo, cotas, idempotência e cifra por conta; o turno espera até o limite e tem alternativa. Comprovante
-  do cliente nunca muda estado de pagamento (ADR-14, ADR-55).
+- Mídia: a entrada não baixa nada. O áudio vira texto redigido na etapa 2 do turno, com prazo, só se o
+  copiloto ia sugerir, sem guardar o arquivo; sem texto, chama o atendente, com alerta. Comprovante do
+  cliente nunca muda estado de pagamento (ADR-14, ADR-55, ADR-136).
 - O core decide pelas capacidades do canal, nunca pelo nome; uma identidade por canal, unidas só
   com verificação (ADR-07).
 
