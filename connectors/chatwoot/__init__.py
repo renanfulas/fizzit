@@ -1,5 +1,6 @@
-"""Conector Chatwoot: aviso autenticado, leitura, envio e reconciliação de uma caixa."""
+"""Conector Chatwoot: aviso, leitura, envio, reconciliação e download de áudio de uma caixa."""
 
+from .audio import BaixadorChatwoot
 from .client import ChatwootClient
 from .leitura import LeitorChatwoot
 from .montagem import (
@@ -16,6 +17,7 @@ __all__ = [
     "MAX_AVISO_BYTES",
     "AvisoRecusado",
     "AvisosDoChatwoot",
+    "BaixadorChatwoot",
     "CanalChatwoot",
     "ChatwootClient",
     "ConfiguracaoDoChatwoot",

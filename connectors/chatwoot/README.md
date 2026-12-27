@@ -8,6 +8,7 @@ Este pacote liga uma caixa (inbox) do Chatwoot ao Fizzit, uma por conta. `build_
 | `leitor` (`leitura.py`) | `LeitorDeConversas` | Lista conversas e lê mensagens; só consulta |
 | `transporte` (`transport.py`) | `ChannelTransport`, `ReconciliadorDeEnvio` e `LeitorDeStatusDeEntrega` | Confere, envia, reconcilia e relê o status de um envio |
 | `notas` (`nota.py`) | `PublicadorDeNota` e `ConsultaDeNota` | Publica nota privada para o atendente e a consulta pela chave. O `bootstrap/` ainda não a liga |
+| `baixador` (`audio.py`) | `BaixadorDeAudio` | Baixa o áudio de uma mensagem da caixa; só consulta (ADR-136) |
 
 `mensagens.py` guarda a ordem e a classificação de autor, usadas pela leitura e pela conferência do envio: as duas não podem discordar.
 
@@ -100,6 +101,17 @@ Não contam os nomes do usuário do Fizzit (`GET /api/v1/profile`), dos robôs (
 - **Hora em que a mensagem foi escrita.** O Chatwoot não guarda a hora do WhatsApp: `escrita_em` é a hora em que ele registrou a mensagem, salvo quando a origem informa `external_created_at`. Se o Chatwoot ficar fora do ar, a mensagem entregue depois parece recente.
 - **Espera sem mensagem.** Toda conversa nova nasce em espera no Chatwoot, mesmo a aberta por campanha. Ela aparece em `listar_em_espera` sem mensagem de cliente.
 - **Empate na ordem.** Conversas com a última atividade no mesmo microssegundo não têm desempate no Chatwoot e podem trocar de página. Se alguém espera nelas, `listar_em_espera` as traz.
+
+## Áudio (ADR-136)
+
+`baixador.baixar(conversa, midia, prazo_em_segundos=)` acha a mensagem de `<mensagem>-<anexo>` na própria conversa (`messages?before=<mensagem+1>`), confere a caixa e a conversa e baixa o arquivo. Anexo que não é áudio devolve `None`; nada é guardado.
+
+- **O endereço é sempre o da instalação.** O Chatwoot escreve o link com o endereço público dele (`FRONTEND_URL`); só o caminho e a consulta são usados, sobre a `base_url` configurada. O token da API não vai nesse pedido: o link já é assinado.
+- **Armazenamento local.** O link redireciona para o disco da própria instalação, e o redirecionamento é seguido até 3 vezes. Com `ACTIVE_STORAGE_SERVICE` em armazenamento externo (S3 e afins), o redirecionamento sai para outro endereço, não é seguido e todo áudio vai para o atendente; use o modo proxy do Active Storage ou o armazenamento local.
+- **O formato sai dos primeiros bytes**, não do nome nem do tipo informados pelo cliente. AMR e AAC puro não são aceitos.
+- A leitura para pouco depois de 10 MiB, sem confiar no tamanho declarado.
+
+Visto no Chatwoot local v4.20.3, caixa do tipo API, com um arquivo sintético: o link, o redirecionamento e o download. Falta ver o áudio de um WhatsApp de verdade (P0.2).
 
 ## Envio
 
@@ -228,7 +240,7 @@ Falta conferir no ensaio: ver [`docs/spikes/chatwoot.md`](../../docs/spikes/chat
 | Circuit breaker por provedor e por conta (regra 2 do [`connectors/AGENTS.md`](../AGENTS.md)) | Equipe Codex, antes de produção |
 | Id de correlação nas chamadas (regra 2) e desligamento por conta sem redeploy (regra 8) | C0.9, que liga o conector no `bootstrap/` |
 | Alerta da recusa depois do 200: o conector já lê o `failed`, mas o core ainda não relê os envios, então hoje a falha continua aparecendo só no painel do Chatwoot | Issue #204 (core), antes do primeiro cliente real |
-| Captura de mídia: o leitor devolve os ids, e ninguém baixa o arquivo ainda (ADR-55) | Tarefa futura, com a porta de captura |
+| Captura de mídia: só o áudio é baixado, na hora de transcrever, e não fica guardado (ADR-136). Imagem e documento seguem sem download | Tarefa futura, com a porta de captura (ADR-55) |
 | Modo sandbox (regra 3) | P0.2 e X0.6 |
 | Conversa que muda de contato entre a conferência e o POST | Limite do Chatwoot. Antes de produção: procedimento que pare os envios da conta durante fusão de contatos ou restore |
 
