@@ -79,13 +79,12 @@ flowchart TB
     web[api-web<br/>webhooks e API]
     turno[worker de turno]
     outbox[dispatcher da outbox]
-    captura[captura de mídia]
     agendador[agendador de tarefas]
     db[(Postgres da célula<br/>dados das contas com RLS,<br/>entrada, filas e outbox)]
   end
   controle[(Plano de controle, código em controle/<br/>contas, células, vínculos de canal)]
   quarentena[(Quarentena de entrada<br/>schema core, pseudo-conta da célula,<br/>chave própria)]
-  objetos[(Armazenamento de objetos<br/>mídia cifrada, diário de exclusões,<br/>arquivo do log)]
+  objetos[(Armazenamento de objetos<br/>diário de exclusões,<br/>arquivo do log)]
   cofre[(Cofre<br/>chaves mestras e credenciais)]
   inbox[Chatwoot<br/>com Postgres e Redis próprios]
   otel[Backend OTLP do operador<br/>traces e métricas técnicos]
@@ -96,13 +95,11 @@ flowchart TB
   web -.->|cópia local das rotas,<br/>renovada em lote| controle
   turno --> db
   outbox --> db
-  captura --> db
-  captura --> objetos
   agendador --> db
   outbox -->|envio, cobrança, despacho,<br/>espelho, eventos| externos[Provedores externos]
-  turno -->|modelo| externos
-  web & turno & outbox & captura --> cofre
-  web & turno & outbox & captura & agendador -->|OpenTelemetry| otel
+  turno -->|áudio, transcrição e modelo| externos
+  web & turno & outbox --> cofre
+  web & turno & outbox & agendador -->|OpenTelemetry| otel
   turno -->|spans do modelo, mascarados| langfuse
   outbox --> inbox
 ```
@@ -110,9 +107,8 @@ flowchart TB
 | Processo | Faz | Escala por | Estado |
 | --- | --- | --- | --- |
 | `api-web` | Recebe webhooks de canal e de provedor, autentica, limita, deduplica, grava e responde depois do commit; serve a API | Réplicas sem estado | Nenhum além do banco |
-| Worker de turno | Reivindica e lê contexto em transação curta; chama o agente fora dela; aplica a proposta em nova transação com revalidação | Réplicas; vários turnos do copiloto por conta ao mesmo tempo, com teto (ADR-134) | Fila no Postgres; nenhum lock ou conexão retidos durante o modelo |
+| Worker de turno | Reivindica e lê contexto em transação curta; fora dela, baixa e transcreve o áudio, com prazo e sem guardar o arquivo (ADR-136), e chama o agente; aplica a proposta em nova transação com revalidação | Réplicas; vários turnos do copiloto por conta ao mesmo tempo, com teto (ADR-134) | Fila no Postgres; nenhum lock ou conexão retidos durante o modelo |
 | Dispatcher da outbox | Admite tentativas, confere precondições e versão de controle, chama o provedor com chave de idempotência, reconcilia; uma tentativa em voo por destinatário (ADR-79) | Réplicas com reivindicação com prazo | Outbox e operações |
-| Captura de mídia | Baixa, cifra por conta e publica a referência, com prazo e alternativa | Réplicas com prioridade | Tarefas de captura |
 | Agendador | Vencimento de reserva e Pix, reconciliação, retenção, renovação das rotas, jornadas, leitura da planilha do catálogo | Uma instância ativa por tarefa | Tarefas agendadas no banco |
 
 - Todos os processos são papéis do mesmo pacote, montados pelo `bootstrap/` e iniciados pela CLI.
@@ -292,7 +288,7 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Carga de catálogo com linha inválida ou versão esperada antiga | Nada é publicado; a versão anterior segue valendo inteira | ADR-64, ADR-120 |
 | Modelo fora, lento ou sem orçamento | Modo sem LLM por botões e listas | ADR-04 |
 | Rota vencida ou conta desconhecida | Quarentena cifrada com limites e alerta | ADR-57, ADR-59, ADR-71 |
-| Mídia indisponível ou expirada | ACK não espera; turno recebe alternativa ou handoff | ADR-55 |
+| Áudio que não baixa, não se transcreve no prazo ou some do canal | ACK não espera; o turno chama o atendente, com alerta, sem repetir | ADR-55, ADR-136 |
 | Humano assume com envio em trânsito | Mensagens conversacionais antigas caem; efeitos válidos seguem | ADR-54, ADR-58, ADR-68 |
 | Humano escreve no canal | O bot se cala na conversa; só volta quando uma pessoa encerra o atendimento. Cada mensagem dele e cada encerramento valem uma vez: registro que o provedor deixa de mostrar não faz o anterior valer de novo | ADR-115 |
 | Ninguém assume a conversa | Aguardando humano com prazo e alerta | ADR-66 |
@@ -351,7 +347,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | 5 | `core/conhecimento/` | Base de conhecimento para dúvidas abertas: políticas e perguntas frequentes. Nunca responde preço nem disponibilidade. |
 | 5 | `core/entrada/` | Webhook e leitura de canal: autenticação, limites, deduplicação, roteamento e quarentena. |
 | 5 | `core/envio/` | Controle bot/humano e sua versão, admissão de envio, status de entrega, templates e canal da equipe. |
-| 6 | `core/midia/` | Captura, cifra por conta e referência de mídia, com prazo e alternativa. |
+| 6 | `core/midia/` | Áudio do cliente em texto, durante o turno, com prazo e alternativa. Não guarda arquivo (ADR-136). |
 | 6 | `core/contatos/` | Contato com uma identidade por canal, consentimento e opt-in de marketing. |
 | 6 | `core/recursos/` | Recursos com dono configurável (estoque, agenda) e reserva atômica ligada à revisão. |
 | 7 | `core/efeitos/` | Outbox, operações externas duráveis, eventos de domínio e registro de uso. |
@@ -391,6 +387,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | Mexer em estoque, agenda ou reserva | `core/recursos/` | ADR-20, ADR-51 |
 | Mexer em cobrança ou estorno | `core/pagamentos/` | ADR-25, ADR-51, ADR-63, ADR-123 |
 | Mandar mensagem à equipe da loja | `core/envio/`, por template e com dado mínimo; comando tem referência assinada e autorização atual, e aviso não libera preparo sozinho | ADR-62, ADR-72, ADR-73, ADR-74, ADR-90, ADR-91, ADR-92 |
+| Mexer no áudio do cliente | `core/midia/`, pelas portas de `contracts/`; ordem das falas em `core/conversas/` | ADR-27, ADR-136 |
 | Tratar handoff ou espera por humano | `core/conversas/`, tomada pela `api` de `core/envio/` | ADR-54, ADR-66, ADR-115 |
 | Receber webhook de um provedor | `core/entrada/` | ADR-02, ADR-55, ADR-71, ADR-110 |
 | Guardar dado pessoal | Classe de dado, cifra por conta, em `core/contatos/` quando for do consumidor; busca por igualdade por índice cego, cartão nunca gravado, WAMID cifrado e nunca cru em log | ADR-11, ADR-37, ADR-95, ADR-98 |
@@ -410,7 +407,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
   (ADR-06).
 - **Por célula:** várias contas dividem um Postgres de célula; crescer é abrir célula nova e
   roteá-la pelo plano de controle, sem mudar o código (ADR-40, ADR-52, ADR-59).
-- **Por processo:** `api-web`, worker de turno, dispatcher e captura escalam com réplicas; o
+- **Por processo:** `api-web`, worker de turno e dispatcher escalam com réplicas; o
   agendador tem uma instância ativa por tarefa.
 - **Dados:** histórico só é particionado com volume medido; busca vetorial exata por conta (ADR-41,
   ADR-49).

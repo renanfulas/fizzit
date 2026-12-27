@@ -21,6 +21,7 @@ pode_editar:
 adrs:
 - ADR-14
 - ADR-55
+- ADR-136
 aceite:
 - Transcrição é redigida antes de persistir ou chegar ao modelo
 - Prazo vencido ou falha tem alternativa e alerta

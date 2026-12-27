@@ -69,6 +69,11 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   ([`bootstrap/`](../bootstrap/README.md)). Vários clientes da mesma conta são atendidos ao mesmo
   tempo, até um teto (ADR-134). O `servir` o liga nos canais com
   `copiloto` no arquivo de contas; falta o comando que verifica e publica a configuração.
+- Áudio do cliente em texto (C1.8, ADR-136): [`core/midia`](../core/midia/README.md) e o turno em
+  `core/conversas` e `bootstrap/` baixam e transcrevem fora de transação, com prazo, sem guardar o
+  arquivo; falha chama o atendente. Testado só com portas falsas. Faltam os conectores do canal e do
+  provedor, a ligação no arquivo de contas e o ensaio com áudio de verdade: até lá, o áudio vai ao
+  atendente.
 - Medição do copiloto (X1.4): registro dos fatos no schema `learning` e métricas com denominador em
   [`../learning/medicao/`](../learning/medicao/README.md), alimentados pela ligação da C1.9.
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
@@ -125,8 +130,9 @@ descartável: não é console nem pedido de verdade, e nada de produção import
 **Evals do copiloto (E1.1):** `evals/core/test_candidata_do_copiloto.py` passa os casos de
 `evals/core/casos_do_copiloto.json` pelo agente e reprova a candidata (modelo, instruções e pack) que
 inventa preço, prazo ou compromisso, ou que obedece a uma injeção digitada ou transcrita. As
-respostas do modelo foram escritas à mão. Faltam o ensaio com modelo real, a transcrição de verdade
-(C1.8), os casos do pack real (X1.2) e gravar o resultado como verificação da configuração.
+respostas do modelo foram escritas à mão. O áudio tem casos em `evals/core/test_audio_do_cliente.py`, com
+transcrição de roteiro. Faltam o ensaio com modelo real, a transcrição de verdade, os casos do pack
+real (X1.2) e gravar o resultado como verificação da configuração.
 
 **O que ainda não existe:** modelo e pedido; cofre de chaves de produção; e nenhum
 cliente real é ligado. A recusa do WhatsApp depois do recibo já vira alerta: o core relê o status de
@@ -186,9 +192,9 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 95 | `AGENTS.md` |
-| `core/` | claude | 196 | `AGENTS.md` |
+| `core/` | claude | 197 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
-| `bootstrap/` | claude | 44 | — |
+| `bootstrap/` | claude | 45 | — |
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 51 | `AGENTS.md` |
 | `packs/` | codex | 3 | `AGENTS.md` |
