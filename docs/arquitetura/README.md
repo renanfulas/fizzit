@@ -347,7 +347,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | 5 | `core/conhecimento/` | Base de conhecimento para dúvidas abertas: políticas e perguntas frequentes. Nunca responde preço nem disponibilidade. |
 | 5 | `core/entrada/` | Webhook e leitura de canal: autenticação, limites, deduplicação, roteamento e quarentena. |
 | 5 | `core/envio/` | Controle bot/humano e sua versão, admissão de envio, status de entrega, templates e canal da equipe. |
-| 6 | `core/midia/` | Áudio do cliente em texto, durante o turno, com prazo e alternativa. Não guarda arquivo (ADR-136). |
+| 6 | `core/midia/` | Áudio do cliente em texto, no turno, com prazo (ADR-136). |
 | 6 | `core/contatos/` | Contato com uma identidade por canal, consentimento e opt-in de marketing. |
 | 6 | `core/recursos/` | Recursos com dono configurável (estoque, agenda) e reserva atômica ligada à revisão. |
 | 7 | `core/efeitos/` | Outbox, operações externas duráveis, eventos de domínio e registro de uso. |
