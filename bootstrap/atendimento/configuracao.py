@@ -80,7 +80,9 @@ class TranscricaoDoCopiloto(BaseModel):
     palavras: tuple[str, ...] = ()
 
     def do_conector(self) -> ConfiguracaoDaOpenAI:
-        return ConfiguracaoDaOpenAI(modelo=self.modelo, idioma=self.idioma, palavras=self.palavras)
+        return ConfiguracaoDaOpenAI(
+            modelo=self.modelo, regiao=self.regiao, idioma=self.idioma, palavras=self.palavras
+        )
 
     @model_validator(mode="after")
     def _aceita_pelo_conector(self) -> Self:
