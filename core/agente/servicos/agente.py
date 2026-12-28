@@ -182,6 +182,10 @@ class Agente:
         except Exception:  # noqa: BLE001 - sem saber se há verba, não gasta
             return False
 
+    def modelo_em_pausa(self) -> bool:
+        """O disjuntor do provedor está aberto: preparar o turno seria trabalho perdido."""
+        return self._disjuntor.em_pausa()
+
     def _completar(
         self, regras: RegrasDoTurno, andamento: _Andamento, esquema: str, restante: float
     ) -> RespostaDoModelo:

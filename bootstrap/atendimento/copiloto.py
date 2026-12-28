@@ -34,7 +34,7 @@ from contracts.informacoes import InformacoesAprovadas
 from contracts.pack import Pack
 from contracts.provedor_de_modelo import ProvedorDeModelo
 from contracts.transcricao import BaixadorDeAudio, Transcritor
-from core.agente.api import Agente, LimitesDoAgente, ResultadoDoAgente, com_prazo
+from core.agente.api import Agente, Disjuntor, LimitesDoAgente, ResultadoDoAgente, com_prazo
 from core.base.api import ChaveDaConta, transacao
 from core.catalogo import api as catalogo
 from core.configuracao import api as configuracao
@@ -136,6 +136,7 @@ class _Ligado:
     alvo: conversas.AlvoDoCopiloto
     agente: Agente
     transcricao: TranscricaoDoCanal | None
+    disjuntor_do_audio: Disjuntor  # o provedor de transcrição travado não ocupa as vagas
     consultas: tuple[CatalogoParaOAgente, InformacoesParaOAgente]
 
 
@@ -212,6 +213,9 @@ class TurnosDoCopiloto:
                     modelo_ligado=ligacao.modelo_ligado,
                 ),
                 transcricao=ligacao.transcricao,
+                disjuntor_do_audio=Disjuntor(
+                    limites.falhas, limites.pausa_em_segundos, time.monotonic
+                ),
                 consultas=consultas,
             )
 
@@ -255,6 +259,10 @@ class TurnosDoCopiloto:
         # Canal com notas paradas ou sem verba: não haveria sugestão, então nada é baixado.
         if portas is None or not ligado.agente.pode_gastar():
             return SemProposta(preparo, sem_texto, "modelo_desligado")
+        if ligado.agente.modelo_em_pausa():
+            return SemProposta(preparo, sem_texto, "modelo_em_pausa")
+        if not ligado.disjuntor_do_audio.permite():
+            return SemProposta(preparo, sem_texto, "transcricao_em_pausa")
         conversa = preparo.reivindicacao.conversa
         no_canal = ConversaNoCanal(canal=conversa.canal, id=conversa.conversa)
         try:
@@ -270,6 +278,10 @@ class TurnosDoCopiloto:
             )
         except TimeoutError:  # uma porta passou do prazo que recebeu
             ouvido = midia.SemTexto(midia.MotivoSemTexto.PRAZO_VENCIDO)
+        if not isinstance(ouvido, midia.SemTexto):
+            ligado.disjuntor_do_audio.registrar(ok=True)
+        elif ouvido.falha_do_provedor:
+            ligado.disjuntor_do_audio.registrar(ok=False)
         if isinstance(ouvido, midia.SemTexto):
             return SemProposta(preparo, sem_texto, str(ouvido), ouvido.precisa_do_operador)
         completo = conversas.com_transcricao(preparo, ouvido)

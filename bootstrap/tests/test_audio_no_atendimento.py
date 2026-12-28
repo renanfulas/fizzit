@@ -390,3 +390,13 @@ def test_transcricao_que_nao_deixa_tempo_para_o_modelo_nao_monta(cena: Callable[
         c.c.ligar(turno=curto)
     c.c.transcricao = None
     c.c.ligar(turno=curto)
+
+
+def test_provedor_de_transcricao_fora_para_de_receber_audio(cena: Callable[..., Cena]) -> None:
+    fora = CodigoDaFalhaDeTranscricao.INDISPONIVEL
+    c = cena(TranscritorFalso(fora, fora, fora))
+    for _ in range(4):
+        c.chegou(AUDIO_FICTICIO)
+    # Três falhas abrem o disjuntor: o quarto áudio não é baixado nem mandado, e o alerta sai.
+    assert len(c.baixador.pedidos) == len(c.transcritor.pedidos) == 3
+    assert c.c.motivos() == ["copiloto_pessoa"] * 4

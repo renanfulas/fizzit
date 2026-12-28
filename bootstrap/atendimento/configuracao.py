@@ -73,7 +73,7 @@ class TranscricaoDoCopiloto(BaseModel):
 
     provedor: Literal["openai"]
     modelo: Literal["gpt-transcribe"]
-    regiao: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")]
+    regiao: Literal["global"]  # o conector fala com um endereço só
     retencao_em_dias: Annotated[int, Field(strict=True, ge=0, le=3650)]
     chave_ref: Referencia
     idioma: str = "pt"

@@ -64,8 +64,9 @@ transcritor)`, as portas de `contracts/transcricao.py`. O áudio é baixado e tr
 transações, com teto de 20 s somando os anexos do turno, e o modelo fica com o resto da espera. Nada é
 baixado com atendente no controle, grupo sem sugestão, configuração divergente, canal com notas
 paradas ou conta sem verba. O arquivo não é guardado. O áudio que não virou texto deixa uma linha no
-log, `áudio sem sugestão: conta=<id> motivo=<motivo:código>`, sem nada da conversa. **Falta** ligar os
-conectores: hoje o arquivo de contas não monta as portas, e o áudio segue indo ao atendente.
+log, `áudio sem sugestão: conta=<id> motivo=<motivo:código>`, sem nada da conversa. Falhas seguidas do
+provedor de transcrição param o download por uma pausa, como no modelo (ADR-06), e com o modelo em
+pausa nada é baixado.
 
 **Vários clientes ao mesmo tempo (ADR-134).** Na conta com copiloto, os turnos saem do worker e rodam
 em threads próprias, um por thread: quatro por conta, ou o que
@@ -131,8 +132,9 @@ arquivo; o texto, já sem número de cartão, segue para o modelo como fala do c
 }
 ```
 
-`idioma` é `pt` se não vier; `palavras` são até 100 nomes que o cliente costuma falar. `regiao` e
-`retencao_em_dias` registram o contratado: não há configuração publicada para conferir com eles.
+`idioma` é `pt` se não vier; `palavras` são até 100 nomes que o cliente costuma falar. `regiao` só
+aceita `global`: o conector fala com um endereço só. `retencao_em_dias` registra o contratado, e não
+há configuração publicada para conferir com ele.
 Cada áudio gera uma linha com tempo e tamanho, sem o texto:
 
 ```text

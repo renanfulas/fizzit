@@ -161,7 +161,7 @@ def test_a_transcricao_usa_o_baixador_do_canal_e_a_chave_dela(
         {"chave_ref": CHAVE},
         {"idioma": "portugues"},
         {"palavras": ["<torta>"]},
-        {"regiao": None},
+        {"regiao": "eu"},  # a voz iria para o endereço global
     ],
 )
 def test_transcricao_errada_e_recusada_na_carga(mudanca: dict[str, Any]) -> None:

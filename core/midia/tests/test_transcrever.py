@@ -19,12 +19,11 @@ from contracts.fakes.transcricao import (
 from contracts.privacidade import MARCADOR_CARTAO
 from contracts.provedor_de_modelo import FalaDoCliente
 from contracts.transcricao import (
-    MAXIMO_DO_AUDIO,
     ArquivoDeAudio,
     CodigoDaFalhaDeMidia,
     CodigoDaFalhaDeTranscricao,
 )
-from core.midia.api import MotivoSemTexto, SemTexto, transcrever
+from core.midia.api import MAXIMO_POR_TURNO, MotivoSemTexto, SemTexto, transcrever
 
 SEGREDO = "fala-secreta-do-cliente"
 
@@ -117,7 +116,7 @@ def test_o_prazo_e_um_so_para_todos_os_anexos() -> None:
 
 
 def test_audios_que_somados_passam_do_teto_nao_sao_transcritos() -> None:
-    metade = ArquivoDeAudio(formato=AUDIO_FICTICIO.formato, conteudo=b"a" * (MAXIMO_DO_AUDIO // 2))
+    metade = ArquivoDeAudio(formato=AUDIO_FICTICIO.formato, conteudo=b"a" * (MAXIMO_POR_TURNO // 2))
     transcritor = TranscritorFalso("um", "dois")
     assert isinstance(ouvir({"1-1": metade, "2-1": metade}, transcritor), tuple)
     transcritor = TranscritorFalso()
@@ -166,3 +165,22 @@ def test_porta_com_defeito_vira_falha_e_nada_aparece_em_log(
     assert str(da_transcricao) == "transcricao_falhou:indisponivel"
     assert SEGREDO not in caplog.text + repr((do_download, da_transcricao))
     assert SEGREDO not in repr(ouvir({"1-1": AUDIO_FICTICIO}, TranscritorFalso(SEGREDO)))
+
+
+@pytest.mark.parametrize(
+    ("dito", "esperado"),
+    [
+        ("4, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1", MARCADOR_CARTAO),
+        ("o cartão é 4111 1111, 1111 1111.", f"o cartão é {MARCADOR_CARTAO}."),
+        (
+            "quero 2, pago no 4,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, ok",
+            f"quero 2, pago no {MARCADOR_CARTAO}, ok",
+        ),
+        ("quero 2, 3 e 4 unidades do item 15", "quero 2, 3 e 4 unidades do item 15"),
+        ("rua 12, número 34, apto 56", "rua 12, número 34, apto 56"),
+    ],
+)
+def test_cartao_ditado_digito_a_digito_sai_redigido(dito: str, esperado: str) -> None:
+    saida = ouvir({"1-1": AUDIO_FICTICIO}, TranscritorFalso(dito))
+    assert not isinstance(saida, SemTexto)
+    assert saida[0].texto == esperado

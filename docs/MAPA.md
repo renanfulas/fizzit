@@ -135,7 +135,7 @@ real (X1.2) e gravar o resultado como verificação da configuração.
 cliente real é ligado. A recusa do WhatsApp depois do recibo já vira alerta: o core relê o status de
 cada resposta enviada (ADR-116, #204), com os dois limites que o ensaio com WhatsApp (P0.2) revê. As ondas 1 e 2
 estão fechadas (R3 concluída em 2026-12-15, depois da correção do scanner no #74 e da revalidação
-Codex da X0.3b); o próximo passo é o ensaio com WhatsApp (P0.2).
+Codex da X0.3b); o próximo passo é o ensaio com WhatsApp (P0.2, [roteiro](equipes/ensaio-audio-e-whatsapp.md)).
 A entrada do Chatwoot é por aviso e leitura (ADR-110), na ordem de
 [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
 O mesmo plano diz o que cada gate técnico (#46, #70 e #88) ainda bloqueia (detalhe na

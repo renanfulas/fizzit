@@ -10,14 +10,15 @@ transação aberta. Não tem tabela, não guarda arquivo nem texto, não repete 
 | Saída | Quando |
 | --- | --- |
 | Uma `FalaDoCliente` por anexo, na ordem, com `transcrita=True` | Todos viraram texto |
-| `SemTexto(motivo, codigo, precisa_do_operador)` | Um anexo não é áudio, uma porta falhou, o prazo venceu, os áudios somam mais de 10 MiB ou um texto não cabe numa fala (10.000 caracteres) |
+| `SemTexto(motivo, codigo, precisa_do_operador)` | Um anexo não é áudio, uma porta falhou, o prazo venceu, os áudios somam mais de 2 MiB (uns 15 minutos de voz do WhatsApp) ou um texto não cabe numa fala (10.000 caracteres) |
 
 - **Tudo ou nada.** Um anexo sem texto deixa o turno sem texto: sugerir sem dizer o que faltou
   enganaria o atendente.
 - **Baixa tudo antes de transcrever.** Imagem no meio dos áudios não paga transcrição. Por isso os
   áudios do turno ficam juntos em memória, com teto.
-- **Cartão.** O texto passa por `redigir_cartoes` antes de sair daqui (ADR-95). O cartão dividido em
-  áudios ou mensagens é achado em `core/conversas`, que vê o turno inteiro.
+- **Cartão.** O texto passa por `redigir_cartoes` antes de sair daqui (ADR-95), e uma segunda busca
+  acha o número ditado dígito a dígito ("4, 1, 1, 1"). O cartão dividido em áudios ou mensagens é
+  achado em `core/conversas`, que vê o turno inteiro.
 - **Prazo.** Cobre todos os anexos. A porta recebe o que resta; quem a abandona se ela passar dele é
   o `bootstrap/`.
 - **`precisa_do_operador`:** credencial ou pedido recusado pelo provedor, ou canal que recusou a

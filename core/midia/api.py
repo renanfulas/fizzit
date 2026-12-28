@@ -10,6 +10,7 @@ haver texto. Quem chama decide para onde o turno vai.
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -19,10 +20,9 @@ from typing import Final
 from pydantic import ValidationError
 
 from contracts.canal import ConversaNoCanal
-from contracts.privacidade import redigir_cartoes
+from contracts.privacidade import MARCADOR_CARTAO, contem_cartao, redigir_cartoes
 from contracts.provedor_de_modelo import FalaDoCliente
 from contracts.transcricao import (
-    MAXIMO_DO_AUDIO,
     ArquivoDeAudio,
     BaixadorDeAudio,
     CodigoDaFalhaDeMidia,
@@ -33,8 +33,11 @@ from contracts.transcricao import (
 )
 from core.observabilidade.api import iniciar_span
 
-MAXIMO_POR_TURNO: Final = MAXIMO_DO_AUDIO
-"""Teto da soma dos áudios de um turno, em bytes: ficam todos em memória ao mesmo tempo."""
+MAXIMO_POR_TURNO: Final = 2 * 1_048_576
+"""Teto da soma dos áudios de um turno, em bytes. São uns 15 minutos de voz do WhatsApp: acima
+disso o cliente pagaria à loja mais transcrição do que um pedido pede, e o prazo não bastaria."""
+
+_NUMEROS_SEGUIDOS: Final = re.compile(r"\d+(?:[\s,.;…\-–]+\d+)+")
 
 
 class MotivoSemTexto(StrEnum):
@@ -46,6 +49,15 @@ class MotivoSemTexto(StrEnum):
     TEXTO_LONGO = "texto_longo"  # não cabe numa fala do modelo
 
 
+_DO_PROVEDOR: Final = frozenset(
+    {
+        CodigoDaFalhaDeTranscricao.INDISPONIVEL,
+        CodigoDaFalhaDeTranscricao.PRAZO_ESGOTADO,
+        CodigoDaFalhaDeTranscricao.CREDENCIAL_RECUSADA,
+    }
+)
+
+
 @dataclass(frozen=True, slots=True)
 class SemTexto:
     """Por que não há texto. `codigo` é o da porta que falhou; nenhum campo tem conteúdo."""
@@ -53,6 +65,12 @@ class SemTexto:
     motivo: MotivoSemTexto
     codigo: CodigoDaFalhaDeMidia | CodigoDaFalhaDeTranscricao | None = None
     precisa_do_operador: bool = False
+
+    @property
+    def falha_do_provedor(self) -> bool:
+        """O provedor de transcrição não respondeu ou não aceita a conta: conta no disjuntor. O
+        prazo vencido também, porque a porta abandonada deixa uma thread presa."""
+        return self.motivo is MotivoSemTexto.PRAZO_VENCIDO or self.codigo in _DO_PROVEDOR
 
     def __str__(self) -> str:
         return self.motivo.value if self.codigo is None else f"{self.motivo}:{self.codigo}"
@@ -138,7 +156,7 @@ def _transcrever(
         return SemTexto(MotivoSemTexto.PRAZO_VENCIDO)
     try:
         texto = transcritor.transcrever(audio, prazo_em_segundos=prazo).texto
-        return FalaDoCliente(texto=redigir_cartoes(texto), transcrita=True)
+        return FalaDoCliente(texto=_redigir_falado(texto), transcrita=True)
     except FalhaDeTranscricao as erro:
         codigo = erro.codigo
     except ValidationError:  # a transcrição pode ser maior que uma fala
@@ -148,6 +166,28 @@ def _transcrever(
     # Quem sabe o que só o operador resolve é o contrato.
     do_operador = FalhaDeTranscricao(codigo).precisa_do_operador
     return SemTexto(MotivoSemTexto.TRANSCRICAO_FALHOU, codigo, do_operador)
+
+
+def _redigir_falado(texto: str) -> str:
+    """Além da redação de texto digitado, acha o cartão ditado dígito a dígito (ADR-95): o provedor
+    o escreve como "4, 1, 1, 1", que em texto digitado é deixado passar."""
+    return _NUMEROS_SEGUIDOS.sub(lambda achado: _redigir_grupos(achado[0]), redigir_cartoes(texto))
+
+
+def _redigir_grupos(trecho: str) -> str:
+    """Troca a primeira sequência de grupos inteiros que forma um cartão, e segue depois dela."""
+    grupos = list(re.finditer(r"\d+", trecho))
+    for posicao, primeiro in enumerate(grupos):
+        numero, fim = "", None
+        for grupo in grupos[posicao:]:
+            numero += grupo[0]
+            if len(numero) > 19:
+                break
+            if len(numero) >= 13 and contem_cartao(numero):
+                fim = grupo.end()
+        if fim is not None:
+            return trecho[: primeiro.start()] + MARCADOR_CARTAO + _redigir_grupos(trecho[fim:])
+    return trecho
 
 
 def _resultado(saida: tuple[FalaDoCliente, ...] | SemTexto) -> str:
