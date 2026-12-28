@@ -70,7 +70,17 @@ class SemTexto:
     def falha_do_provedor(self) -> bool:
         """O provedor de transcrição não respondeu ou não aceita a conta: conta no disjuntor. O
         prazo vencido também, porque a porta abandonada deixa uma thread presa."""
-        return self.motivo is MotivoSemTexto.PRAZO_VENCIDO or self.codigo in _DO_PROVEDOR
+        if self.motivo is MotivoSemTexto.PRAZO_VENCIDO:
+            return True
+        # Pelo motivo primeiro: os códigos do download e da transcrição têm valores iguais.
+        return self.motivo is MotivoSemTexto.TRANSCRICAO_FALHOU and self.codigo in _DO_PROVEDOR
+
+    @property
+    def provedor_respondeu(self) -> bool:
+        """O provedor atendeu, mesmo sem dar texto: zera a contagem do disjuntor."""
+        return self.motivo is MotivoSemTexto.TEXTO_LONGO or (
+            self.motivo is MotivoSemTexto.TRANSCRICAO_FALHOU and self.codigo not in _DO_PROVEDOR
+        )
 
     def __str__(self) -> str:
         return self.motivo.value if self.codigo is None else f"{self.motivo}:{self.codigo}"

@@ -184,3 +184,25 @@ def test_cartao_ditado_digito_a_digito_sai_redigido(dito: str, esperado: str) ->
     saida = ouvir({"1-1": AUDIO_FICTICIO}, TranscritorFalso(dito))
     assert not isinstance(saida, SemTexto)
     assert saida[0].texto == esperado
+
+
+@pytest.mark.parametrize(
+    ("anexo", "resposta", "falha", "respondeu"),
+    [
+        # O download e a transcrição têm códigos de mesmo valor: só o do provedor conta.
+        (CodigoDaFalhaDeMidia.INDISPONIVEL, "nada", False, False),
+        (AUDIO_FICTICIO, CodigoDaFalhaDeTranscricao.INDISPONIVEL, True, False),
+        (AUDIO_FICTICIO, CodigoDaFalhaDeTranscricao.PRAZO_ESGOTADO, True, False),
+        (AUDIO_FICTICIO, CodigoDaFalhaDeTranscricao.SEM_FALA, False, True),
+        (AUDIO_FICTICIO, CodigoDaFalhaDeTranscricao.PEDIDO_RECUSADO, False, True),
+    ],
+)
+def test_o_que_conta_no_disjuntor_do_provedor(
+    anexo: ArquivoDeAudio | CodigoDaFalhaDeMidia,
+    resposta: str | CodigoDaFalhaDeTranscricao,
+    falha: bool,
+    respondeu: bool,
+) -> None:
+    saida = ouvir({"1-1": anexo}, TranscritorFalso(resposta))
+    assert isinstance(saida, SemTexto)
+    assert (saida.falha_do_provedor, saida.provedor_respondeu) == (falha, respondeu)

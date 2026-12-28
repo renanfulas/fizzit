@@ -278,7 +278,7 @@ class TurnosDoCopiloto:
             )
         except TimeoutError:  # uma porta passou do prazo que recebeu
             ouvido = midia.SemTexto(midia.MotivoSemTexto.PRAZO_VENCIDO)
-        if not isinstance(ouvido, midia.SemTexto):
+        if not isinstance(ouvido, midia.SemTexto) or ouvido.provedor_respondeu:
             ligado.disjuntor_do_audio.registrar(ok=True)
         elif ouvido.falha_do_provedor:
             ligado.disjuntor_do_audio.registrar(ok=False)
