@@ -150,6 +150,7 @@ def test_nao_segue_redirecionamento_para_outro_endereco() -> None:
     [
         "https://Chatwoot.Example.com/rails/active_storage/disk/outro/audio.ogg",
         "https://chatwoot.example.com:443/rails/active_storage/disk/outro/audio.ogg",
+        "http://chatwoot.example.com/rails/active_storage/disk/outro/audio.ogg",
     ],
 )
 def test_maiuscula_e_porta_padrao_nao_mudam_o_endereco(destino: str) -> None:

@@ -224,10 +224,11 @@ class BaixadorChatwoot(BaixadorDeAudio):
         return f"{self._origem}/{partes.path.lstrip('/')}{consulta}"
 
 
-def _servidor(endereco: str) -> tuple[str | None, int]:
-    """Nome e porta, sem diferença de maiúscula nem de porta padrão escrita ou omitida."""
+def _servidor(endereco: str) -> tuple[str | None, int | None]:
+    """Nome e porta, sem diferença de maiúscula. 80, 443 e a porta omitida são a mesma: atrás de um
+    proxy a instalação redireciona em `http`, e o esquema dela nunca é usado aqui."""
     partes = urlsplit(endereco)
-    return partes.hostname, partes.port or (443 if partes.scheme == "https" else 80)
+    return partes.hostname, None if partes.port in (80, 443) else partes.port
 
 
 def _audio(conteudo: bytes) -> ArquivoDeAudio | CodigoDaFalhaDeMidia:
