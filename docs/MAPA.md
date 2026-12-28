@@ -190,7 +190,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 44 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 49 | `AGENTS.md` |
+| `connectors/` | codex | 51 | `AGENTS.md` |
 | `packs/` | codex | 3 | `AGENTS.md` |
 | `learning/` | codex | 5 | `AGENTS.md` |
 <!-- gerado:fim modulos -->

@@ -122,6 +122,7 @@ class BaixadorChatwoot(BaixadorDeAudio):
     ) -> None:
         partes = urlsplit(base_url)
         self._origem = f"{partes.scheme}://{partes.netloc}"
+        self._servidor = _servidor(base_url)
         self._client = client
         self._canal = canal
         self._inbox_id = inbox_id
@@ -167,7 +168,8 @@ class BaixadorChatwoot(BaixadorDeAudio):
         self, conversa: str, mensagem: int, anexo: str, prazo: Prazo
     ) -> dict[str, Any] | CodigoDaFalhaDeMidia:
         try:
-            # O Chatwoot devolve as mensagens anteriores ao corte: a pedida é a mais nova delas.
+            # O Chatwoot devolve até 20 mensagens de id menor que o corte, as de data mais recente.
+            # A pedida vem entre elas, salvo histórico importado fora de ordem.
             corpo = self._client.listar_mensagens(
                 conversa, before=mensagem + 1, prazo=prazo.resta()
             )
@@ -196,7 +198,7 @@ class BaixadorChatwoot(BaixadorDeAudio):
         # O Chatwoot escreve o endereço público dele, que o processo pode não alcançar. Só o caminho
         # e a consulta são usados, sempre no endereço configurado.
         endereco = self._no_endereco_configurado(data_url)
-        publico = urlsplit(data_url).netloc
+        publico = _servidor(data_url)
         for _ in range(_REDIRECIONAMENTOS + 1):
             resta = prazo.resta()
             if resta <= 0:
@@ -210,9 +212,8 @@ class BaixadorChatwoot(BaixadorDeAudio):
             if lido.status not in _DE_REDIRECIONAMENTO or not lido.destino:
                 return _do_status(lido.status)
             destino = urljoin(endereco, lido.destino)
-            origem = urlsplit(destino).netloc
             # Armazenamento em outro endereço não é seguido: o processo só fala com a instalação.
-            if origem not in (publico, urlsplit(self._origem).netloc):
+            if _servidor(destino) not in (publico, self._servidor):
                 break
             endereco = self._no_endereco_configurado(destino)
         return CodigoDaFalhaDeMidia.INDISPONIVEL
@@ -221,6 +222,12 @@ class BaixadorChatwoot(BaixadorDeAudio):
         partes = urlsplit(endereco)
         consulta = f"?{partes.query}" if partes.query else ""
         return f"{self._origem}/{partes.path.lstrip('/')}{consulta}"
+
+
+def _servidor(endereco: str) -> tuple[str | None, int]:
+    """Nome e porta, sem diferença de maiúscula nem de porta padrão escrita ou omitida."""
+    partes = urlsplit(endereco)
+    return partes.hostname, partes.port or (443 if partes.scheme == "https" else 80)
 
 
 def _audio(conteudo: bytes) -> ArquivoDeAudio | CodigoDaFalhaDeMidia:

@@ -47,6 +47,19 @@ _Palavra = Annotated[
 ]
 
 
+# Causas de um 429 que esperar não resolve: conta sem crédito ou no teto de gasto.
+_SEM_CREDITO = frozenset(
+    {
+        "insufficient_quota",
+        "credit_balance_exhausted",
+        "organization_spend_limit_exceeded",
+        "project_spend_limit_exceeded",
+        "api_key_spend_limit_exceeded",
+        "organization_usage_limit_exceeded",
+    }
+)
+
+
 def _chave_valida(chave: SecretStr) -> SecretStr:
     valor = chave.get_secret_value()
     # Espaço ou quebra de linha não cabem no cabeçalho.
@@ -58,7 +71,8 @@ def _chave_valida(chave: SecretStr) -> SecretStr:
 class ConfiguracaoDaOpenAI(BaseModel):
     """Configuração da conta, sem segredo.
 
-    ``modelo`` não tem valor padrão: é escolha registrada de quem liga (ADR-136). ``palavras`` são
+    ``modelo`` e ``regiao`` não têm valor padrão: são escolha registrada de quem liga (ADR-136).
+    Só há a região ``global``, porque o conector fala com um endereço só. ``palavras`` são
     nomes que o cliente costuma falar (itens do cardápio): ajudam o reconhecimento, não obrigam o
     texto.
     """
@@ -66,6 +80,7 @@ class ConfiguracaoDaOpenAI(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     modelo: Literal["gpt-transcribe"]
+    regiao: Literal["global"]
     idioma: Annotated[str, Field(pattern=r"^[a-z]{2}$")] = "pt"
     palavras: Annotated[tuple[_Palavra, ...], Field(max_length=100)] = ()
 
@@ -207,8 +222,8 @@ def _codigo_do_status(resposta: Resposta) -> CodigoDaFalhaDeTranscricao:
     if status == 429:
         dados = _json(resposta.corpo)
         erro = dados.get("error") if isinstance(dados, dict) else None
-        # Conta sem crédito vem como 429: esperar não resolve.
-        if isinstance(erro, dict) and erro.get("code") == "insufficient_quota":
+        causas = (erro.get("type"), erro.get("code")) if isinstance(erro, dict) else ()
+        if any(isinstance(causa, str) and causa in _SEM_CREDITO for causa in causas):
             return codigo.CREDENCIAL_RECUSADA
         return codigo.INDISPONIVEL
     if 400 <= status < 500 and status not in (408, 409):

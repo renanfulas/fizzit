@@ -107,7 +107,7 @@ Não contam os nomes do usuário do Fizzit (`GET /api/v1/profile`), dos robôs (
 `baixador.baixar(conversa, midia, prazo_em_segundos=)` acha a mensagem de `<mensagem>-<anexo>` na própria conversa (`messages?before=<mensagem+1>`), confere a caixa e a conversa e baixa o arquivo. Anexo que não é áudio devolve `None`; nada é guardado.
 
 - **O endereço é sempre o da instalação.** O Chatwoot escreve o link com o endereço público dele (`FRONTEND_URL`); só o caminho e a consulta são usados, sobre a `base_url` configurada. O token da API não vai nesse pedido: o link já é assinado.
-- **Armazenamento local.** O link redireciona para o disco da própria instalação, e o redirecionamento é seguido até 3 vezes. Com `ACTIVE_STORAGE_SERVICE` em armazenamento externo (S3 e afins), o redirecionamento sai para outro endereço, não é seguido e todo áudio vai para o atendente; use o modo proxy do Active Storage ou o armazenamento local.
+- **Armazenamento local.** O link redireciona para o disco da própria instalação, e o redirecionamento é seguido até 3 vezes. Com `ACTIVE_STORAGE_SERVICE` em armazenamento externo (S3 e afins), o redirecionamento sai para outro endereço, não é seguido e todo áudio vai para o atendente; só o armazenamento local é suportado.
 - **O formato sai dos primeiros bytes**, não do nome nem do tipo informados pelo cliente. AMR e AAC puro não são aceitos.
 - A leitura para pouco depois de 10 MiB, sem confiar no tamanho declarado.
 

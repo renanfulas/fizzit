@@ -145,6 +145,25 @@ def test_nao_segue_redirecionamento_para_outro_endereco() -> None:
     assert chatwoot.pedidos == [primeiro]
 
 
+@pytest.mark.parametrize(
+    "destino",
+    [
+        "https://Chatwoot.Example.com/rails/active_storage/disk/outro/audio.ogg",
+        "https://chatwoot.example.com:443/rails/active_storage/disk/outro/audio.ogg",
+    ],
+)
+def test_maiuscula_e_porta_padrao_nao_mudam_o_endereco(destino: str) -> None:
+    primeiro = f"{BASE}{urlsplit(ARQUIVO).path}"
+    segundo = f"{BASE}/rails/active_storage/disk/outro/audio.ogg"
+    chatwoot = Chatwoot(
+        arquivos={
+            primeiro: Baixado(302, destino=destino),
+            segundo: Baixado(200, corpo=AUDIO_FICTICIO.conteudo),
+        }
+    )
+    assert _baixar(chatwoot) == AUDIO_FICTICIO
+
+
 def test_redirecionamento_sem_fim_para() -> None:
     primeiro = f"{BASE}{urlsplit(ARQUIVO).path}"
     chatwoot = Chatwoot(arquivos={primeiro: Baixado(302, destino=primeiro)})

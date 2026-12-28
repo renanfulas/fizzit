@@ -52,7 +52,7 @@ def _transcritor(
 ) -> tuple[TranscritorOpenAI, Provedor]:
     provedor = Provedor(resposta)
     transcritor = build_openai(
-        ConfiguracaoDaOpenAI(modelo="gpt-transcribe", **config),
+        ConfiguracaoDaOpenAI(modelo="gpt-transcribe", regiao="global", **config),
         SegredosDaOpenAI(chave_da_api=SecretStr(CHAVE)),
         enviar=provedor,
         medir=None if medidas is None else medidas.append,
@@ -60,6 +60,7 @@ def _transcritor(
     return transcritor, provedor
 
 
+_SEM_CREDITO = Codigo.CREDENCIAL_RECUSADA
 _SUCESSO = _json(200, {"text": TRANSCRICAO_FICTICIA.texto})
 _FALHAS: dict[Codigo, Resposta | Exception] = {
     Codigo.INDISPONIVEL: OSError("sem rede"),
@@ -102,6 +103,20 @@ def test_manda_o_formulario_que_o_provedor_espera() -> None:
     ("resposta", "codigo"),
     [
         (_json(429, {"error": {"code": "insufficient_quota"}}), Codigo.CREDENCIAL_RECUSADA),
+        *(
+            (_json(429, {"error": {"type": "insufficient_quota", "code": causa}}), _SEM_CREDITO)
+            for causa in ("credit_balance_exhausted", "um_codigo_novo")
+        ),
+        *(
+            (_json(429, {"error": {"code": causa}}), _SEM_CREDITO)
+            for causa in (
+                "organization_spend_limit_exceeded",
+                "project_spend_limit_exceeded",
+                "api_key_spend_limit_exceeded",
+                "organization_usage_limit_exceeded",
+            )
+        ),
+        (_json(429, {"error": {"code": "slow_down", "type": ["lista"]}}), Codigo.INDISPONIVEL),
         (_json(429, {"error": {"code": "rate_limit_exceeded"}}), Codigo.INDISPONIVEL),
         (Resposta(429, b"nada"), Codigo.INDISPONIVEL),
         (Resposta(403, b""), Codigo.CREDENCIAL_RECUSADA),
@@ -148,7 +163,7 @@ def test_mede_sem_conteudo_e_defeito_na_medida_nao_custa_o_texto() -> None:
         raise RuntimeError("medidor com defeito")
 
     com_defeito = build_openai(
-        ConfiguracaoDaOpenAI(modelo="gpt-transcribe"),
+        ConfiguracaoDaOpenAI(modelo="gpt-transcribe", regiao="global"),
         SegredosDaOpenAI(chave_da_api=SecretStr(CHAVE)),
         enviar=Provedor(_SUCESSO),
         medir=quebrar,
@@ -160,7 +175,7 @@ def test_configuracao_e_segredo_recusam_sem_repetir_o_valor() -> None:
     with pytest.raises(ValidationError):
         ConfiguracaoDaOpenAI()  # type: ignore[call-arg]
     with pytest.raises(ValidationError):
-        ConfiguracaoDaOpenAI(modelo="gpt-transcribe", palavras=("<torta>",))
+        ConfiguracaoDaOpenAI(modelo="gpt-transcribe", regiao="global", palavras=("<torta>",))
     with pytest.raises(ValidationError) as erro:
         SegredosDaOpenAI(chave_da_api=SecretStr("com espaco-secreto"))
     assert "secreto" not in str(erro.value)
