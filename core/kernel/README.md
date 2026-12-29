@@ -28,15 +28,27 @@ e o `bootstrap/`.
   paga. O kernel não importa `pagamentos`.
 - `autorizar`: o acesso de agora, também na repetição.
 - `gravar_efeitos`: chamada por último, com a situação anterior e a nova. É onde o aceite e a
-  correção do e-mail viram intenção de cobrança, e o cancelamento, pedido de fechamento.
+  correção do e-mail viram intenção de cobrança, e o cancelamento, pedido de fechamento. No aceite e
+  na correção, ela chama `recursos.abrir_cobranca` com `expira_em=depois.prazo` e
+  `agora=depois.atualizado_em`, com id novo. Sem cobrança nova aberta na reserva, o kernel levanta
+  exceção e nada fica gravado.
 
 **Regras de quem chama**
 
 - Confirme a transação também na negativa: ela pode ter gravado alerta. Exceção desfaz tudo.
 - `apagar_email_do_pagador` na transação em que a cobrança nasce.
+- **Ordem das travas:** comando, pedido, versão do catálogo (com `travar=True`), pedidos abertos da
+  loja, reserva, recursos. Quem publica catálogo não trava pedido, reserva nem recurso na mesma
+  transação.
 - `registrar_email_recusado` e `conferir_envio_do_destino` travam só o pedido. Se um comando vier na
-  mesma transação, chame antes `travar_situacao_do_pedido` com a chave dele, para manter a ordem das
-  travas: comando, pedido, pedidos abertos da loja, reserva, recursos.
+  mesma transação, chame antes `travar_situacao_do_pedido` com a chave dele.
+- `conferir_envio_do_destino`: um pedido por transação. Vários, em ordens diferentes, travariam um
+  ao outro.
+- `registrar_email_recusado`: uma vez por tentativa. O kernel não conhece a tentativa; um aviso
+  repetido depois da correção marcaria como recusado o e-mail novo, e quem chama deduplica. Feche
+  também, na reserva, a cobrança recusada.
+- Editar um pedido em `aguardando_aceite` tira da loja a solicitação que ela já viu. `revisar_pedido`
+  não chama `gravar_efeitos`: quem chama avisa a loja, na mesma transação (ADR-73).
 - O cliente do pedido é o id da identidade no canal, o mesmo `destinatario` da outbox.
 
 **O que ele garante**
@@ -51,8 +63,22 @@ e o `bootstrap/`.
 - **Cancelar com cobrança que ainda pode receber** segura a reserva. O módulo de pagamentos a solta,
   com `recursos.liberar`, quando provar que a cobrança fechou.
 
-Alertas (módulo `kernel`): `limite_do_cliente`, `limite_da_loja`, `reserva_em_falta`,
-`pedido_pago_sem_estoque`, `prazo_de_aceite_vencido`, `pedido_pago_cancelado`, `destino_nao_entregue`.
+- **Dinheiro que já entrou.** Cobrança lida como paga ou contestada impede vencer o pedido, e
+  cancelá-lo alerta, mesmo sem o pagamento registrado.
+
+Alertas (módulo `kernel`), uma vez enquanto a situação do pedido não muda:
+
+| Motivo | Quando |
+| --- | --- |
+| `limite_do_cliente`, `limite_da_loja` | Confirmação barrada |
+| `prazo_de_aceite_vencido` | O pedido saiu da espera do aceite depois do prazo, por qualquer caminho |
+| `reserva_em_falta` | Aceite barrado pela contagem |
+| `valor_divergente`, `cobranca_divergente` | Pagamento que não quita o pedido |
+| `pedido_pago_sem_estoque`, `preparo_<motivo da negativa>` | Pedido pago que não pôde entrar em preparo |
+| `pedido_pago_cancelado` | Há dinheiro a devolver |
+| `destino_nao_entregue` | O endereço não chegou, e o pedido já foi confirmado |
+
+Pagamento de pedido já encerrado é negado sem alerta daqui: cabe ao módulo de pagamentos.
 
 ## Registro de decisão (`core.kernel.api`)
 

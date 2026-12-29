@@ -41,6 +41,7 @@ from contracts.pedido import MotivoDaNegativa as Motivo
 from core.base.api import ChaveDaConta, conta_da_transacao, exigir_chave_da_transacao
 from core.efeitos import api as efeitos
 from core.kernel.dominio.pedido import (
+    COM_DINHEIRO,
     CobrancasDoPedido,
     DadosDaVenda,
     conferir_comando,
@@ -52,6 +53,7 @@ from core.kernel.infra.pedido import PedidoGravado
 from core.observabilidade.api import iniciar_span
 from core.recursos import api as recursos
 
+_COBRAM = (Acao.ACEITAR, Acao.CORRIGIR_EMAIL)
 _CONFIRMADOS = ESTADOS_ABERTOS | ESTADOS_COM_PAGAMENTO
 
 type LeituraDaVenda = Callable[
@@ -68,7 +70,10 @@ type AutorizacaoDoPedido = Callable[[Connection, AtorDoComando, LojaRef, Acao | 
 type EfeitosDoPedido = Callable[
     [Connection, ComandoDoPedido, SituacaoDoPedido, SituacaoDoPedido, RevisaoDoPedido], None
 ]
-"""Grava as intenções na outbox, com a situação anterior, a nova e a revisão vigente."""
+"""Grava as intenções na outbox, com a situação anterior, a nova e a revisão vigente.
+
+No aceite e na correção do e-mail, abre a cobrança da reserva, ou o comando inteiro se desfaz.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,6 +173,7 @@ def revisar_pedido(
         atualizado_em=agora,
     )
     repositorio.gravar_situacao(tx, nova, atual, cliente=pedido.cliente)
+    _alertar_aceite_vencido(tx, atual, agora)
     repositorio.gravar_revisao(tx, chave, revisao)
     repositorio.gravar_recibo(tx, pedido.pedido, pedido.chave, comparavel, revisao.revisao)
     return RevisaoCriada(revisao=revisao, atual=nova, repetido=False)
@@ -239,7 +245,8 @@ def _executar(
         return _negar(motivo, atual)
     revisao = _revisao_vigente(tx, chave, atual)
 
-    prazo = _preparar(_Contexto(tx, comando, gravado, revisao, agora, portas))
+    cobrancas = portas.ler_cobrancas(tx, pedido)
+    prazo = _preparar(_Contexto(tx, comando, gravado, revisao, agora, portas, cobrancas))
     if isinstance(prazo, ComandoNegado):
         return prazo
     nova = SituacaoDoPedido(
@@ -271,11 +278,17 @@ def _executar(
         repositorio.apagar_pagador(tx, pedido)
     elif comando.pagador is not None:
         repositorio.gravar_pagador(tx, chave, pedido, comando.pagador)
-    if acao is Acao.EXPIRAR and atual.estado is Estado.AGUARDANDO_ACEITE:
-        alertar_pedido(tx, pedido, "prazo_de_aceite_vencido")
-    if acao is Acao.CANCELAR and atual.estado in ESTADOS_COM_PAGAMENTO:
+    _alertar_aceite_vencido(tx, atual, agora)
+    if acao is Acao.CANCELAR and (
+        atual.estado in ESTADOS_COM_PAGAMENTO or cobrancas.leitura in COM_DINHEIRO
+    ):
         alertar_pedido(tx, pedido, "pedido_pago_cancelado")
-    portas.gravar_efeitos(tx, comando, atual, nova, revisao)
+    if acao in _COBRAM:
+        antes = recursos.ler_reserva(tx, pedido, atual.revisao)
+        portas.gravar_efeitos(tx, comando, atual, nova, revisao)
+        _exigir_cobranca_nova(tx, nova, None if antes is None else antes.cobranca_id)
+    else:
+        portas.gravar_efeitos(tx, comando, atual, nova, revisao)
     return ComandoAplicado(recibo=recibo, atual=nova, repetido=False)
 
 
@@ -289,6 +302,7 @@ class _Contexto:
     revisao: RevisaoDoPedido
     agora: datetime
     portas: PortasDoPedido
+    cobrancas: CobrancasDoPedido
 
     @property
     def atual(self) -> SituacaoDoPedido:
@@ -301,12 +315,16 @@ class _Contexto:
     def negar(self, motivo: Motivo, itens: tuple[str, ...] = ()) -> ComandoNegado:
         return _negar(motivo, self.atual, itens)
 
+    def negar_com_alerta(
+        self, motivo: Motivo, alerta: str, itens: tuple[str, ...] = ()
+    ) -> ComandoNegado:
+        """Para a negativa que uma pessoa precisa ver; repetir o comando não repete o alerta."""
+        alertar_pedido(self.tx, self.atual.pedido, alerta)
+        return self.negar(motivo, itens)
+
     def ler_venda(self) -> DadosDaVenda | None:
         r = self.revisao
         return self.portas.ler_venda(self.tx, r.escopo, self.itens, r.destino, self.agora)
-
-    def ler_cobrancas(self) -> CobrancasDoPedido:
-        return self.portas.ler_cobrancas(self.tx, self.atual.pedido)
 
 
 def _preparar(c: _Contexto) -> datetime | ComandoNegado | None:
@@ -340,8 +358,7 @@ def _confirmar(c: _Contexto) -> datetime | ComandoNegado:
         return c.negar(Motivo.EMAIL_AUSENTE)
     do_cliente, da_loja = repositorio.contar_abertos(tx, atual.loja, c.gravado.cliente)
     if do_cliente >= dados.limite_por_cliente:
-        alertar_pedido(tx, atual.pedido, "limite_do_cliente")
-        return c.negar(Motivo.LIMITE_DO_CLIENTE)
+        return c.negar_com_alerta(Motivo.LIMITE_DO_CLIENTE, "limite_do_cliente")
     if da_loja >= dados.limite_por_loja:
         _alertar_limite_da_loja(tx, atual)
         return c.negar(Motivo.LIMITE_DA_LOJA)
@@ -383,18 +400,17 @@ def _aceitar(c: _Contexto) -> datetime | ComandoNegado:
             or recurso.falta > 0
         )
     if em_falta or isinstance(conferida, recursos.ReservaNegada):
-        alertar_pedido(c.tx, pedido, "reserva_em_falta")
-        return c.negar(Motivo.INDISPONIVEL, em_falta)
+        return c.negar_com_alerta(Motivo.INDISPONIVEL, "reserva_em_falta", em_falta)
     return c.agora + dados.espera_do_pagamento
 
 
 def _registrar_pagamento(c: _Contexto) -> ComandoNegado | None:
     pagamento, atual = c.comando.pagamento, c.atual
     assert pagamento is not None
-    if c.ler_cobrancas().emitidas.get(pagamento.cobranca) != atual.revisao:
-        return c.negar(Motivo.COBRANCA_DIVERGENTE)
+    if c.cobrancas.emitidas.get(pagamento.cobranca) != atual.revisao:
+        return c.negar_com_alerta(Motivo.COBRANCA_DIVERGENTE, "cobranca_divergente")
     if pagamento.valor != c.revisao.preco.total:
-        return c.negar(Motivo.VALOR_DIVERGENTE)
+        return c.negar_com_alerta(Motivo.VALOR_DIVERGENTE, "valor_divergente")
     # Pedido pago e reserva paga mudam juntos; repetir o que a cobrança já registrou não muda nada.
     paga = recursos.encerrar_cobranca(
         c.tx,
@@ -404,27 +420,29 @@ def _registrar_pagamento(c: _Contexto) -> ComandoNegado | None:
         recursos.DesfechoDaCobranca.PAGA,
     )
     if isinstance(paga, recursos.ReservaNegada):
-        return c.negar(Motivo.COBRANCA_DIVERGENTE)
+        return c.negar_com_alerta(Motivo.COBRANCA_DIVERGENTE, "cobranca_divergente")
     return None
 
 
 def _iniciar_preparo(c: _Contexto) -> ComandoNegado | None:
-    impede = impede_o_preparo(c.ler_cobrancas().leitura)
-    if impede is not None:
-        return c.negar(impede)
-    dados = c.ler_venda()
-    if dados is None:
-        return c.negar(Motivo.CONFIGURACAO_AUSENTE)
-    motivo, faltam = _venda_impede(dados, c.revisao.escopo, c.itens, c.revisao.destino)
+    """O pedido está pago: toda negativa daqui alerta, com o motivo."""
+    motivo = impede_o_preparo(c.cobrancas.leitura)
+    faltam: tuple[str, ...] = ()
+    if motivo is None:
+        dados = c.ler_venda()
+        if dados is None:
+            motivo = Motivo.CONFIGURACAO_AUSENTE
+        else:
+            motivo, faltam = _venda_impede(dados, c.revisao.escopo, c.itens, c.revisao.destino)
     if motivo is not None:
-        return c.negar(motivo, faltam)
+        return c.negar_com_alerta(motivo, f"preparo_{motivo.value}", faltam)
     pedido, revisao = c.atual.pedido, c.atual.revisao
     conferida = recursos.conferir_saldo_da_reserva(c.tx, pedido, revisao)
     if isinstance(conferida, recursos.ReservaNegada):
-        alertar_pedido(c.tx, pedido, "pedido_pago_sem_estoque")
-        return c.negar(Motivo.INDISPONIVEL, conferida.itens)
+        return c.negar_com_alerta(Motivo.INDISPONIVEL, "pedido_pago_sem_estoque", conferida.itens)
     if conferida.reserva.cobranca is not recursos.SituacaoDaCobranca.PAGA:
-        return c.negar(Motivo.COBRANCA_DIVERGENTE)
+        motivo = Motivo.COBRANCA_DIVERGENTE
+        return c.negar_com_alerta(motivo, f"preparo_{motivo.value}")
     # Na mesma transação e com as mesmas travas da conferência: o próximo pedido vê o saldo menor.
     consumida = recursos.consumir(c.tx, pedido, revisao, agora=c.agora)
     if isinstance(consumida, recursos.ReservaNegada):
@@ -453,7 +471,9 @@ def _encerrar(c: _Contexto) -> ComandoNegado | None:
 
     Com cobrança aberta, a reserva fica até o módulo de pagamentos provar que ela fechou (ADR-51).
     """
-    acao, atual, cobrancas = c.comando.acao, c.atual, c.ler_cobrancas()
+    acao, atual, cobrancas = c.comando.acao, c.atual, c.cobrancas
+    if acao is Acao.EXPIRAR and cobrancas.leitura in COM_DINHEIRO:
+        return c.negar(Motivo.COBRANCA_ABERTA)
     reserva = recursos.ler_reserva(c.tx, atual.pedido, atual.revisao)
     ativa = reserva is not None and reserva.estado is recursos.EstadoDaReserva.ATIVA
     presa = [recursos.SituacaoDaCobranca.ABERTA]
@@ -475,6 +495,34 @@ def _encerrar(c: _Contexto) -> ComandoNegado | None:
             return c.negar(Motivo.PRAZO_NAO_VENCEU)
         return c.negar(Motivo.COBRANCA_ABERTA)
     return None
+
+
+def _exigir_cobranca_nova(tx: Connection, nova: SituacaoDoPedido, anterior: str | None) -> None:
+    """Pedido que espera pagamento sem cobrança aberta venceria com o Pix ainda por vir."""
+    reserva = recursos.ler_reserva(tx, nova.pedido, nova.revisao)
+    if (
+        reserva is None
+        or reserva.cobranca is not recursos.SituacaoDaCobranca.ABERTA
+        or reserva.cobranca_id == anterior
+    ):
+        raise RuntimeError("gravar_efeitos não abriu a cobrança da reserva")
+
+
+def _alertar_aceite_vencido(
+    tx: Connection, antes: SituacaoDoPedido | None, agora: datetime
+) -> None:
+    """Chame depois de gravar a situação nova, que esvazia os alertas marcados.
+
+    Editado, cancelado ou recusado depois do prazo, o pedido sai da lista de vencidos sem que
+    `EXPIRAR` tenha alertado.
+    """
+    if (
+        antes is not None
+        and antes.estado is Estado.AGUARDANDO_ACEITE
+        and antes.prazo is not None
+        and agora >= antes.prazo
+    ):
+        alertar_pedido(tx, antes.pedido, "prazo_de_aceite_vencido")
 
 
 def _venda_impede(

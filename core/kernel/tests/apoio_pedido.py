@@ -67,6 +67,7 @@ AUTOR = AutorDaPublicacao(tipo="pessoa", id="operador-teste")
 INICIO = datetime(2027, 1, 15, 12, tzinfo=UTC)
 ESTOQUE = 1000
 _ACAO = "enviar_mensagem"
+_INTENCAO = "intencao-"
 _LEITURA = {
     MotivoDaNegativa.COBRANCA_DEVOLVIDA: api.LeituraDaCobrancaPaga.DEVOLVIDA,
     MotivoDaNegativa.COBRANCA_CONTESTADA: api.LeituraDaCobrancaPaga.CONTESTADA,
@@ -138,6 +139,7 @@ class _Estado:
     # Desligada, só o kernel serializa duas confirmações; a trava do catálogo não o ajuda.
     trava_o_catalogo: bool = False
     falhar_efeitos: bool = False
+    abre_cobranca: bool = True
     limites: tuple[int, int, int] = (10, 10, 10)
     vencimento_minimo: timedelta = timedelta(minutes=2)
     esgotados: set[str] = field(default_factory=set)
@@ -218,6 +220,18 @@ class _Estado:
         if self.falhar_efeitos:
             raise RuntimeError("não gravou a intenção")
         self.efeitos.append((comando.acao, depois))
+        cobra = comando.acao in (AcaoDoPedido.ACEITAR, AcaoDoPedido.CORRIGIR_EMAIL)
+        if cobra and self.abre_cobranca:
+            assert depois.prazo is not None
+            aberta = recursos.abrir_cobranca(
+                tx,
+                depois.pedido,
+                depois.revisao,
+                f"{_INTENCAO}{depois.pedido.id}-{depois.versao}",
+                expira_em=depois.prazo,
+                agora=depois.atualizado_em,
+            )
+            assert isinstance(aberta, recursos.ReservaAplicada)
         if comando.acao is AcaoDoPedido.REGISTRAR_PAGAMENTO:
             self.leituras[comando.pedido] = api.LeituraDaCobrancaPaga.PAGA
 
@@ -231,6 +245,21 @@ class _Estado:
         )
 
 
+def _fechar_intencao(tx: Connection, pedido: PedidoRef, revisao: int) -> None:
+    """Pagamentos provou que a intenção vigente não virou cobrança no provedor."""
+    reserva = recursos.ler_reserva(tx, pedido, revisao)
+    if (
+        reserva is not None
+        and reserva.cobranca is recursos.SituacaoDaCobranca.ABERTA
+        and reserva.cobranca_id is not None
+        and reserva.cobranca_id.startswith(_INTENCAO)
+    ):
+        fechada = recursos.encerrar_cobranca(
+            tx, pedido, revisao, reserva.cobranca_id, recursos.DesfechoDaCobranca.FECHADA
+        )
+        assert isinstance(fechada, recursos.ReservaAplicada)
+
+
 class _Comandos:
     def __init__(self, engine: Engine, estado: _Estado) -> None:
         self._engine, self._estado = engine, estado
@@ -241,8 +270,15 @@ class _Comandos:
             return api.revisar_pedido(tx, e.chaves[conta], pedido, agora=e.agora, portas=e.portas)
 
     def executar(self, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
+        if comando.acao is AcaoDoPedido.EXPIRAR and not self._emitida(comando.pedido):
+            # Quem expira consulta o provedor antes (ADR-51).
+            with transacao(self._engine, comando.pedido.tenant_id) as tx:
+                _fechar_intencao(tx, comando.pedido, comando.revisao)
         with transacao(self._engine, comando.pedido.tenant_id) as tx:
             return self.na(tx, comando)
+
+    def _emitida(self, pedido: PedidoRef) -> bool:
+        return any(dono == pedido for dono, _ in self._estado.cobrancas.values())
 
     def na(self, tx: Connection, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
         e = self._estado
@@ -382,9 +418,13 @@ class KernelNoBanco:
         self.estado.exige_email = True
 
     def emitir_cobranca(self, cobranca: str, pedido: PedidoRef, revisao: int) -> None:
-        """O que pagamentos fará na transação em que a cobrança nasce."""
+        """O que pagamentos fará na transação em que a cobrança nasce.
+
+        O id da cobrança é o do contrato, e não o da intenção: uma dá lugar à outra na reserva.
+        """
         self.estado.cobrancas.setdefault((pedido.tenant_id, cobranca), (pedido, revisao))
         with transacao(self.engine, pedido.tenant_id) as tx:
+            _fechar_intencao(tx, pedido, revisao)
             reserva = recursos.ler_reserva(tx, pedido, revisao)
             if reserva is not None and reserva.estado is recursos.EstadoDaReserva.ATIVA:
                 aberta = recursos.abrir_cobranca(
@@ -403,6 +443,7 @@ class KernelNoBanco:
             atual = api.ler_situacao_do_pedido(tx, self.cenario.escopo.loja, pedido)
             assert atual is not None
             assert api.registrar_email_recusado(tx, pedido, atual.revisao)
+            _fechar_intencao(tx, pedido, atual.revisao)
 
     def ler_cobranca(self, pedido: PedidoRef, impede: MotivoDaNegativa | None) -> None:
         self.estado.leituras[pedido] = (

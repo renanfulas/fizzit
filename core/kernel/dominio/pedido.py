@@ -80,6 +80,9 @@ class CobrancasDoPedido:
     leitura: LeituraDaCobrancaPaga
 
 
+COM_DINHEIRO = (LeituraDaCobrancaPaga.PAGA, LeituraDaCobrancaPaga.CONTESTADA)
+"""O dinheiro entrou e não foi devolvido: encerrar o pedido em silêncio o deixaria órfão."""
+
 _IMPEDEM_O_PREPARO = {
     LeituraDaCobrancaPaga.DEVOLVIDA: MotivoDaNegativa.COBRANCA_DEVOLVIDA,
     LeituraDaCobrancaPaga.CONTESTADA: MotivoDaNegativa.COBRANCA_CONTESTADA,

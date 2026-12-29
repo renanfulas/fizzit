@@ -83,6 +83,15 @@ def em_seguida(
         return saida, depois.result(timeout=10)
 
 
+def _ler(motivo: MotivoDaNegativa) -> Callable[[KernelNoBanco], None]:
+    """A última leitura da cobrança do primeiro pedido passa a trazer a ressalva."""
+
+    def ler(kernel: KernelNoBanco) -> None:
+        kernel.ler_cobranca(Roteiro(kernel, kernel.cenario).pedido, motivo)
+
+    return ler
+
+
 # --- Revisão -------------------------------------------------------------------------------------
 
 
@@ -356,6 +365,129 @@ def test_cobranca_que_a_reserva_nao_conhece_nao_quita(kernel: KernelNoBanco) -> 
     assert r.atual().estado is E.ACEITO
 
 
+def _receber_sem_registrar(kernel: KernelNoBanco, leitura: api.LeituraDaCobrancaPaga) -> Roteiro:
+    """Aceito, com a cobrança dada por fechada e uma leitura posterior que achou o dinheiro."""
+    r = Roteiro(kernel, kernel.cenario)
+    r.levar_a(E.ACEITO)
+    r.cobrar()
+    with transacao(kernel.engine, kernel.conta) as tx:
+        recursos.encerrar_cobranca(tx, r.pedido, 1, r.cobranca, recursos.DesfechoDaCobranca.FECHADA)
+    kernel.estado.leituras[r.pedido] = leitura
+    return r
+
+
+COM_DINHEIRO = [api.LeituraDaCobrancaPaga.PAGA, api.LeituraDaCobrancaPaga.CONTESTADA]
+
+
+@pytest.mark.parametrize("leitura", COM_DINHEIRO)
+def test_pagamento_lido_e_nao_registrado_impede_expirar(
+    kernel: KernelNoBanco, leitura: api.LeituraDaCobrancaPaga
+) -> None:
+    r = _receber_sem_registrar(kernel, leitura)
+    r.vencer_prazo()
+    negado(r.fazer(A.EXPIRAR), M.COBRANCA_ABERTA)
+    assert r.atual().estado is E.ACEITO
+    assert kernel.recurso("P").reservado == 2
+
+
+@pytest.mark.parametrize("leitura", COM_DINHEIRO)
+def test_cancelar_aceito_ja_recebido_alerta(
+    kernel: KernelNoBanco, leitura: api.LeituraDaCobrancaPaga
+) -> None:
+    r = _receber_sem_registrar(kernel, leitura)
+    aplicado(r.fazer(A.CANCELAR))
+    assert kernel.alertas() == [("pedido_pago_cancelado", api.referencia_do_pedido(r.pedido))]
+
+
+def test_cancelar_aceito_sem_dinheiro_nao_alerta(kernel: KernelNoBanco) -> None:
+    r = Roteiro(kernel, kernel.cenario)
+    r.levar_a(E.ACEITO)
+    aplicado(r.fazer(A.CANCELAR))
+    assert kernel.alertas() == []
+
+
+@pytest.mark.parametrize("acao", [A.ACEITAR, A.CORRIGIR_EMAIL])
+def test_porta_que_nao_abre_a_cobranca_desfaz_o_comando(
+    kernel: KernelNoBanco, acao: AcaoDoPedido
+) -> None:
+    r = Roteiro(kernel, kernel.cenario)
+    extras: dict[str, Any] = {}
+    if acao is A.ACEITAR:
+        r.levar_a(E.AGUARDANDO_ACEITE)
+    else:
+        r.levar_a(E.ACEITO)
+        kernel.recusar_email(r.pedido)
+        extras = {"ator": kernel.cenario.cliente, **pelo_link()}
+    antes = r.atual()
+    comando = r.comando(acao, **extras)
+    kernel.estado.abre_cobranca = False
+    with pytest.raises(RuntimeError, match="não abriu a cobrança"):
+        kernel.comandos.executar(comando)
+    assert r.atual() == antes and kernel.email_gravado(r.pedido) is None
+    kernel.estado.abre_cobranca = True
+    aplicado(kernel.comandos.executar(comando))
+
+
+def test_correcao_com_a_cobranca_recusada_ainda_aberta_e_desfeita(kernel: KernelNoBanco) -> None:
+    """A reserva está `aberta`, mas pela cobrança velha: a nova não existe."""
+    r = Roteiro(kernel, kernel.cenario)
+    r.levar_a(E.ACEITO)
+    with transacao(kernel.engine, kernel.conta) as tx:
+        assert api.registrar_email_recusado(tx, r.pedido, 1)
+    kernel.estado.abre_cobranca = False
+    with pytest.raises(RuntimeError, match="não abriu a cobrança"):
+        r.fazer(A.CORRIGIR_EMAIL, ator=kernel.cenario.cliente, **pelo_link())
+
+
+def test_cobranca_vale_ate_o_prazo_do_pagamento(kernel: KernelNoBanco) -> None:
+    r = Roteiro(kernel, kernel.cenario)
+    r.levar_a(E.ACEITO)
+    reserva = kernel.reserva(r.pedido)
+    assert reserva is not None
+    assert reserva.cobranca is recursos.SituacaoDaCobranca.ABERTA
+    assert reserva.expira_em == r.atual().prazo
+
+
+@pytest.mark.parametrize("motivo", [M.VALOR_DIVERGENTE, M.COBRANCA_DIVERGENTE])
+def test_pagamento_divergente_alerta_uma_vez(
+    kernel: KernelNoBanco, motivo: MotivoDaNegativa
+) -> None:
+    r = Roteiro(kernel, kernel.cenario)
+    r.levar_a(E.ACEITO)
+    r.cobrar()
+    mudanca: dict[str, Any] = (
+        {"valor": kernel.cenario.taxa}
+        if motivo is M.VALOR_DIVERGENTE
+        else {"cobranca": "cobranca-inexistente"}
+    )
+    for _ in range(2):
+        negado(r.fazer(A.REGISTRAR_PAGAMENTO, pagamento=r.pagamento(**mudanca)), motivo)
+    assert kernel.alertas() == [(motivo.value, api.referencia_do_pedido(r.pedido))]
+
+
+@pytest.mark.parametrize(
+    ("impedir", "motivo"),
+    [
+        (lambda k: setattr(k.estado, "aberta", False), M.INDISPONIVEL),
+        (lambda k: k.esgotar("P"), M.INDISPONIVEL),
+        (lambda k: k.despublicar_configuracao(), M.CONFIGURACAO_AUSENTE),
+        (lambda k: k.estado.taxas.clear(), M.DESTINO_NAO_ATENDIDO),
+        (_ler(M.COBRANCA_DEVOLVIDA), M.COBRANCA_DEVOLVIDA),
+        (_ler(M.COBRANCA_CONTESTADA), M.COBRANCA_CONTESTADA),
+        (_ler(M.COBRANCA_SEM_LEITURA), M.COBRANCA_SEM_LEITURA),
+    ],
+)
+def test_pago_que_nao_pode_ser_preparado_alerta_uma_vez(
+    kernel: KernelNoBanco, impedir: Callable[[KernelNoBanco], None], motivo: MotivoDaNegativa
+) -> None:
+    r = Roteiro(kernel, kernel.cenario)
+    r.levar_a(E.PAGO)
+    impedir(kernel)
+    for _ in range(2):
+        negado(r.fazer(A.INICIAR_PREPARO), motivo)
+    assert kernel.alertas() == [(f"preparo_{motivo.value}", api.referencia_do_pedido(r.pedido))]
+
+
 # --- Recontagem para menos -----------------------------------------------------------------------
 
 
@@ -408,6 +540,35 @@ def test_sem_aceite_expira_sem_cobrar_e_alerta_uma_vez(kernel: KernelNoBanco) ->
     assert reserva.cobranca is recursos.SituacaoDaCobranca.NENHUMA
     assert kernel.recurso("P").reservado == 0
     assert A.ACEITAR not in [acao for acao, _ in kernel.estado.efeitos]
+
+
+@pytest.mark.parametrize("saida", [None, A.CANCELAR, A.RECUSAR])
+def test_toda_saida_vencida_da_espera_do_aceite_alerta(
+    kernel: KernelNoBanco, saida: AcaoDoPedido | None
+) -> None:
+    """`None`: editar. O pedido sai da lista de vencidos e ninguém mais o veria."""
+    r = Roteiro(kernel, kernel.cenario)
+    r.levar_a(E.AGUARDANDO_ACEITE)
+    r.vencer_prazo()
+    if saida is None:
+        editado = kernel.comandos.revisar(r.pedir("rev-2", versao_esperada=r.atual().versao))
+        assert isinstance(editado, RevisaoCriada)
+    else:
+        aplicado(r.fazer(saida))
+    assert kernel.alertas() == [("prazo_de_aceite_vencido", api.referencia_do_pedido(r.pedido))]
+
+
+@pytest.mark.parametrize("saida", [None, A.CANCELAR, A.RECUSAR])
+def test_saida_dentro_do_prazo_nao_alerta(
+    kernel: KernelNoBanco, saida: AcaoDoPedido | None
+) -> None:
+    r = Roteiro(kernel, kernel.cenario)
+    r.levar_a(E.AGUARDANDO_ACEITE)
+    if saida is None:
+        kernel.comandos.revisar(r.pedir("rev-2", versao_esperada=r.atual().versao))
+    else:
+        aplicado(r.fazer(saida))
+    assert kernel.alertas() == []
 
 
 def test_lista_so_quem_venceu_sem_aceite_em_paginas(kernel: KernelNoBanco) -> None:
