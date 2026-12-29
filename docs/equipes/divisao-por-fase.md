@@ -311,7 +311,8 @@ ligação da C1.9 consome: o grupo sem sugestão, sorteado e gravado por convers
 ligado por ela.
 
 A **C1.9** liga o copiloto ao atendimento (`bootstrap/`), provada com modelo falso e Chatwoot
-simulado. O `servir` o liga pelo arquivo de contas; falta o comando que verifica e publica a configuração.
+simulado. O `servir` o liga pelo arquivo de contas, e `publicar-copiloto` verifica e publica a
+configuração: evals com o modelo da candidata e simulação aprovada por uma pessoa (ADR-136).
 
 As referências acima ainda não são cartões em `tarefas/`; o integrador registra o plano F1 no
 gerador e publica os cartões depois do gate F0. A situação vigente continua no issue de sincronia

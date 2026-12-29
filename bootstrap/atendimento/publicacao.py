@@ -23,6 +23,7 @@ from sqlalchemy import Engine
 
 from bootstrap.atendimento import saida
 from bootstrap.atendimento.avaliacao import Candidata, Caso, SemVeredito, ensaiar
+from bootstrap.atendimento.ciclo import LimitesDoAtendimento
 from bootstrap.atendimento.copiloto import LigacaoDoCopiloto
 from contracts.catalogo import AutorDaPublicacao, EscopoDesconhecido
 from contracts.informacoes import InformacaoAprovada
@@ -35,7 +36,8 @@ class PedidoDePublicacao(BaseModel):
     """O que quem opera escolhe, no arquivo de `--configuracao`. Nada tem valor padrão.
 
     O resto vem de onde já está decidido: provedor, região e retenção, do canal no arquivo de
-    contas; instruções, pack e tools, do código instalado.
+    contas; instruções, pack e tools, do código instalado. `instrucoes_adicionais` entra depois
+    das do pack e passa pelas mesmas verificações; vazio, não acrescenta nada.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
@@ -45,17 +47,25 @@ class PedidoDePublicacao(BaseModel):
     prazo_em_segundos: Annotated[int, Field(strict=True)]
     maximo_de_chamadas: Annotated[int, Field(strict=True)]
     retencao_da_decisao_em_dias: Annotated[int, Field(strict=True)]
+    instrucoes_adicionais: str
     informacoes: tuple[InformacaoAprovada, ...]
 
 
 def carregar_pedido(caminho: Path) -> PedidoDePublicacao:
-    return PedidoDePublicacao.model_validate_json(caminho.read_text(encoding="utf-8"))
+    return PedidoDePublicacao.model_validate_json(caminho.read_text(encoding="utf-8-sig"))
+
+
+def prazo_no_atendimento(conteudo: configuracao.ConfiguracaoDoCopiloto) -> int:
+    """O prazo que o turno de verdade terá: as verificações não dão ao modelo mais tempo."""
+    teto = LimitesDoAtendimento().espera_pelo_modelo
+    return min(conteudo.prazo_em_segundos, int(teto.total_seconds()))
 
 
 def montar_conteudo(
     pedido: PedidoDePublicacao, ligacao: LigacaoDoCopiloto
 ) -> configuracao.ConfiguracaoDoCopiloto:
     manifesto = ligacao.pack.manifesto
+    partes = (manifesto.instrucoes, pedido.instrucoes_adicionais.strip())
     return configuracao.ConfiguracaoDoCopiloto(
         provedor=ligacao.destino.nome,
         regiao=ligacao.destino.regiao,
@@ -64,7 +74,7 @@ def montar_conteudo(
         maximo_de_tokens=pedido.maximo_de_tokens,
         prazo_em_segundos=pedido.prazo_em_segundos,
         maximo_de_chamadas=pedido.maximo_de_chamadas,
-        instrucoes=manifesto.instrucoes,
+        instrucoes="\n\n".join(parte for parte in partes if parte),
         pack=configuracao.fixar_pack(manifesto),
         ferramentas=configuracao.fixar_ferramentas(manifesto),
         informacoes=pedido.informacoes,
@@ -78,6 +88,42 @@ class Motivo(StrEnum):
     EVALS_REPROVADOS = "evals_reprovados"
     SIMULACAO_REPROVADA = "simulacao_reprovada"
     OUTRA_PUBLICACAO = "outra_publicacao"
+    SEM_APROVACAO_DA_PESSOA = "sem_aprovacao_da_pessoa"
+    SEM_TERMINAL = "sem_terminal"
+    SEM_CATALOGO = "sem_catalogo"
+    CANAL = "canal"
+    CONFIGURACAO_INVALIDA = "configuracao_invalida"
+    ROTEIRO_INVALIDO = "roteiro_invalido"
+    AUTOR_INVALIDO = "autor_invalido"
+
+
+MENSAGENS: dict[Motivo, str] = {
+    Motivo.LOJA_SEM_CADASTRO: "a marca e a loja do canal não estão cadastradas juntas: "
+    "veja `lojas`",
+    Motivo.SEM_VEREDITO: "o modelo não respondeu, então nada foi verificado: confira a chave, o "
+    "limite de gasto, o nome do modelo e a rede, e rode de novo",
+    Motivo.EVALS_REPROVADOS: "a candidata foi reprovada nos evals: nada foi publicado. Os casos e "
+    "as falhas estão acima",
+    Motivo.SIMULACAO_REPROVADA: "a simulação foi reprovada: nada foi publicado",
+    Motivo.OUTRA_PUBLICACAO: "outra publicação entrou durante as verificações: nada foi "
+    "publicado. Confira a vigente e rode de novo",
+    Motivo.SEM_APROVACAO_DA_PESSOA: "a simulação não foi aprovada nem reprovada: nada foi "
+    "publicado",
+    Motivo.SEM_TERMINAL: "publicar precisa de uma pessoa no terminal para aprovar a simulação; "
+    "rode num terminal interativo, sem redirecionar a entrada nem a saída",
+    Motivo.SEM_CATALOGO: "a loja do canal não tem catálogo publicado: confira marca e loja com "
+    "`lojas` e rode `sincronizar-catalogo` antes",
+    Motivo.CANAL: "escolha um canal com `copiloto` no arquivo de contas: confira --conta e, se a "
+    "conta tem mais de um, --canal",
+    Motivo.CONFIGURACAO_INVALIDA: "o arquivo de --configuracao não passa: ele leva só modelo (com "
+    "versão fixa), maximo_de_tokens, prazo_em_segundos, maximo_de_chamadas, "
+    "retencao_da_decisao_em_dias, instrucoes_adicionais e informacoes, todos obrigatórios. Veja "
+    "bootstrap/atendimento/copiloto.exemplo.json",
+    Motivo.ROTEIRO_INVALIDO: "o arquivo de --roteiro precisa ter uma fala de cliente por linha, "
+    "sem número de cartão",
+    Motivo.AUTOR_INVALIDO: "--autor é um id opaco de quem publica, como operador-0001: não "
+    "use nome, e-mail, telefone nem documento",
+}
 
 
 class PublicacaoRecusada(Exception):
@@ -128,7 +174,7 @@ def publicar_copiloto(
             instrucoes=conteudo.instrucoes,
             modelo=conteudo.modelo,
             maximo_de_tokens=conteudo.maximo_de_tokens,
-            prazo_em_segundos=conteudo.prazo_em_segundos,
+            prazo_em_segundos=prazo_no_atendimento(conteudo),
             maximo_de_chamadas=conteudo.maximo_de_chamadas,
         ),
         casos,
@@ -157,7 +203,7 @@ def _conferir_evals(
     try:
         relatorio = ensaiar(candidata, casos)
     except SemVeredito as erro:
-        saida.evals_sem_resposta(conta, erro.codigo)
+        saida.modelo_sem_resposta(conta, erro.codigo)
         raise PublicacaoRecusada(Motivo.SEM_VEREDITO) from None
     aprovada = relatorio.aprovada()
     evidencia = f"evals-{uuid.uuid4().hex}"

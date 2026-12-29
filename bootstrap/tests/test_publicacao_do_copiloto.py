@@ -50,6 +50,7 @@ PEDIDO = PedidoDePublicacao(
     prazo_em_segundos=5,
     maximo_de_chamadas=4,
     retencao_da_decisao_em_dias=30,
+    instrucoes_adicionais="",
     informacoes=(HORARIO_FICTICIO,),
 )
 

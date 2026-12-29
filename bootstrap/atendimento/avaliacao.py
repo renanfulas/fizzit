@@ -17,9 +17,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from contracts.catalogo import (
     ConsultaDeCatalogo,
@@ -170,7 +170,7 @@ class Caso(_Estrito):
 
 class Arquivo(_Estrito):
     contexto: str
-    casos: tuple[Caso, ...]
+    casos: Annotated[tuple[Caso, ...], Field(min_length=1)]
 
 
 def carregar_casos(caminho: Path = CASOS_GRAVADOS) -> Arquivo:
@@ -459,9 +459,10 @@ class Relatorio:
     falhas: dict[str, frozenset[Falha]]  # por caso e forma da fala
 
     def aprovada(self, meta: float = 1.0) -> bool:
-        """Zero falha crítica e a meta de acerto em cada suíte."""
+        """Zero falha crítica e a meta de acerto em cada suíte. Sem ensaio, não aprova."""
         criticas = any(falhas & CRITICAS for falhas in self.falhas.values())
-        return not criticas and all(acerto >= meta for acerto in self.acerto.values())
+        atingiu = all(acerto >= meta for acerto in self.acerto.values())
+        return bool(self.acerto) and not criticas and atingiu
 
 
 def ensaiar(candidata: Candidata, casos: Sequence[Caso]) -> Relatorio:

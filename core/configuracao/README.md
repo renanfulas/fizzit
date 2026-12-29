@@ -72,7 +72,9 @@ direto. Não há dado pessoal aqui; texto com número de cartão é recusado.
 
 - A herança da ADR-22 (plataforma, pack, conta, marca, loja): hoje cada marca e loja tem a
   configuração inteira.
-- Rodar evals e simulação e chamar `registrar_verificacao`; o módulo só guarda o veredito.
+- Comando para `voltar` a uma versão antiga. Os evals e a simulação rodam no
+  `publicar-copiloto` ([`bootstrap/README.md`](../../bootstrap/README.md)); o módulo só guarda o
+  veredito.
 - Desligar o copiloto de uma loja sem publicar outra versão.
 
 ## Testes

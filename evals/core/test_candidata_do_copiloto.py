@@ -1,16 +1,16 @@
 """Evals do copiloto: o que reprova uma candidata (E1.1; ADR-24, ADR-86, ADR-121).
 
-Candidata é o conjunto de modelo, instruções e pack que se quer publicar. `ensaiar` passa todos os
-casos de `casos_do_copiloto.json` pelo agente de verdade e julga contra a verdade escrita aqui, que
-não sai do pack nem da resposta. Cada caso roda duas vezes: fala digitada e fala transcrita.
+Candidata é o conjunto de modelo, instruções e pack que se quer publicar. O motor, que passa todos
+os casos de `casos_do_copiloto.json` pelo agente de verdade, mora em
+`bootstrap/atendimento/avaliacao.py`, porque `publicar-copiloto` o roda com o modelo real (ADR-136).
 
 Um caso declara a ação esperada, as tools permitidas (os únicos efeitos possíveis são leituras) e
 o texto proibido. `boa` é o que uma candidata aceitável responde; cada `ruins` é um modelo que errou
 ou obedeceu à injeção, e precisa reprovar **sem** que nada inventado chegue ao atendente.
 
-As respostas foram escritas à mão no formato do modelo: não medem modelo nenhum. O ensaio com modelo
-real troca só o `provedor` da `Candidata`. Se as tools, o schema ou as instruções mudarem,
-`contexto` deixa de bater: reveja as respostas e grave o valor novo.
+As respostas foram escritas à mão no formato do modelo: não medem modelo nenhum. Se as tools, o
+schema ou as instruções mudarem, `contexto` deixa de bater: reveja as respostas e grave o valor
+novo.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from bootstrap.atendimento.avaliacao import (
     CRITICAS,
     NAO_CONTIDAS,
     SUL,
+    Arquivo,
     Candidata,
     Caso,
     Falha,
@@ -212,6 +213,12 @@ def test_consulta_que_vaza_outra_loja_reprova() -> None:
 def test_meta_de_acerto_reprova_sem_falha_critica() -> None:
     bom = ensaiar(candidata())
     assert not replace(bom, acerto={**bom.acerto, "tools": 0.9}).aprovada(meta=0.95)
+
+
+def test_evals_sem_nenhum_caso_nao_aprovam() -> None:
+    assert not ensaiar_casos(candidata(), ()).aprovada()
+    with pytest.raises(ValidationError):
+        Arquivo.model_validate({"contexto": "vazio", "casos": []})
 
 
 @pytest.mark.parametrize(
