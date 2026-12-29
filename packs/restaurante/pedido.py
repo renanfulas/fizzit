@@ -11,12 +11,18 @@ from contracts.pedido import (
     LIMITE_DE_LINHAS,
     EstadoDoPedido,
     ItemPedido,
+    ModalidadeDoPedido,
     RevisaoDoPedido,
     SituacaoDoPedido,
 )
 from contracts.proposta import ItemProposto
 from contracts.reconciliacao import IdDoDestinatario
 from packs.restaurante.pack import formatar_nome_do_item, formatar_preco
+
+_MODALIDADES = {
+    ModalidadeDoPedido.RETIRADA: "Retirada na loja",
+    ModalidadeDoPedido.ENTREGA: "Entrega",
+}
 
 
 def itens_do_pedido(
@@ -82,5 +88,6 @@ def resumir_revisao(
         )
     linhas.extend(f"{parcela.nome} · {formatar_preco(parcela.valor)}" for parcela in preco.ajustes)
     linhas.extend(f"{taxa.nome} · {formatar_preco(taxa.valor)}" for taxa in preco.taxas)
+    linhas.append(_MODALIDADES[revisao.modalidade])
     linhas.append(f"Total · {formatar_preco(preco.total)}")
     return "\n".join(linhas)

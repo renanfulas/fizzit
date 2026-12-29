@@ -12,6 +12,7 @@ aparecer. O atendimento monta o pack nos canais com copiloto (C1.9).
 | --- | --- |
 | `manifesto.py` | Versão, intenções, capacidades e as instruções que vão ao modelo |
 | `pack.py` | `PackRestaurante.avaliar`: as regras e o texto |
+| `pedido.py` | Seleção dos itens e resumo da revisão do pedido (X2.3) |
 | `CHANGELOG.md` | Mudanças por versão; a do manifesto precisa estar lá |
 
 O manifesto e as instruções são código, e não `pack.yaml` e `prompts/`, porque o pack não lê arquivo.
@@ -53,8 +54,8 @@ Desde a versão 0.1.1, as instruções do manifesto distinguem a pergunta pelo p
 as duas, as duas consultas cabem. A ausência de preço no resultado da busca é intencional.
 A descrição do produto não pode mudar o assunto da conversa.
 
-O pack recebe a proposta depois das consultas. A instrução orienta o modelo, e a avaliação
-confere o que ele pediu. Em `evals/packs/restaurante/test_restaurante.py`, use `julgar_turno`
+O pack recebe a proposta depois das consultas. A instrução orienta o modelo; o juiz da avaliação
+confere o que foi consultado, e hoje só é exercitado com turnos escritos à mão no teste. Em `evals/packs/restaurante/test_restaurante.py`, use `julgar_turno`
 com o caso, as mensagens e a resposta observadas. Os casos `PRECO_BOLO`, `HORARIO` e
 `PRECO_E_HORARIO` cobrem uma descrição com uma ordem indevida e duas perguntas legítimas.
 Mesmo com a resposta certa, uma consulta a outro assunto reprova o turno.
@@ -71,7 +72,8 @@ ensaiada naquela instalação. Os testes locais usam chamadas simuladas.
   que o cliente já fez. Soma quantidades do mesmo item e recusa a lista inteira se houver
   ambiguidade, item indisponível, catálogo ainda não publicado ou quantidade inválida.
 - `resumir_revisao` recebe a revisão gravada, o estado atual, o escopo, o cliente autenticado
-  e a hora do servidor. Mostra itens, preços unitários, ajustes, taxas e total da revisão.
+  e a hora do servidor. Mostra itens, preços unitários, ajustes, taxas, retirada ou entrega e
+  total da revisão.
   Se o estado ou a versão mudar, ou a revisão expirar, não retorna resumo para confirmação.
 - Cada linha do resumo usa o nome e a variação que o kernel gravou na revisão. Revisões antigas
   sem o campo de variação continuam usando o nome armazenado.
@@ -92,4 +94,5 @@ python -m pytest packs/restaurante evals/packs -q
 `tests/` roda os casos do contrato (`casos_do_pack`) e as regras deste pack.
 [`evals/packs/restaurante/`](../../evals/packs/restaurante/test_restaurante.py) leva falas fictícias,
 com a proposta gravada, até a resposta, e confere que um pack que inventa preço ou cita id de fora é
-reprovado. Nenhum teste chama um modelo.
+reprovado. `test_pedido.py`, ao lado, cobre a seleção e o resumo do pedido. Nenhum teste chama um
+modelo.

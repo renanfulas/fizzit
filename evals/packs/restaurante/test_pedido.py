@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import timedelta
+from typing import Any
 
 import pytest
 
 from contracts.catalogo import ItensConsultados, SemCatalogo
+from contracts.conta import MarcaRef
 from contracts.examples.pedido import REVISAO
 from contracts.fakes.catalogo import AUTOR_FICTICIO, CatalogoFalso, carga_ficticia, item_ficticio
 from contracts.fakes.pedido import Roteiro, cenario_ficticio, pedido_falso
@@ -15,6 +17,7 @@ from contracts.pedido import (
     AcaoDoPedido,
     EstadoDoPedido,
     ItemPedido,
+    ModalidadeDoPedido,
     RevisaoCriada,
     RevisaoDoPedido,
     SituacaoDoPedido,
@@ -85,6 +88,7 @@ def test_resumo_mostra_o_preco_gravado_e_todas_as_parcelas() -> None:
         "1 × Torta grande · R$ 22,00 cada · R$ 22,00\n"
         "Cupom de estreia · -R$ 5,00\n"
         "Entrega no bairro · R$ 6,00\n"
+        "Entrega\n"
         "Total · R$ 48,00"
     )
 
@@ -160,3 +164,87 @@ def test_resumo_nao_aparece_se_a_revisao_nao_pode_ser_confirmada(falha: str) -> 
     elif falha == "versao":
         atual = atual.model_copy(update={"versao": atual.versao + 1})
     assert resumir_revisao(escopo, criada.revisao, atual, cliente=cliente, agora=agora) is None
+
+
+def _vigente(**mudancas: Any) -> dict[str, Any]:
+    """Os argumentos de um resumo que aparece; cada caso estraga um só."""
+    c = cenario_ficticio()
+    fake = pedido_falso(c)
+    criada = fake.comandos.revisar(Roteiro(fake, c).pedir(**mudancas))
+    assert isinstance(criada, RevisaoCriada)
+    return {
+        "escopo": c.escopo,
+        "revisao": criada.revisao,
+        "atual": criada.atual,
+        "cliente": c.cliente.id,
+        "agora": c.inicio,
+    }
+
+
+def _resumir(dados: dict[str, Any]) -> str | None:
+    return resumir_revisao(
+        dados["escopo"],
+        dados["revisao"],
+        dados["atual"],
+        cliente=dados["cliente"],
+        agora=dados["agora"],
+    )
+
+
+@pytest.mark.parametrize(
+    "falha", ["marca", "loja", "pedido", "revisao", "prazo", "antes_de_criar", "sem_fuso"]
+)
+def test_cada_conferencia_do_resumo_recusa_sozinha(falha: str) -> None:
+    dados = _vigente()
+    assert _resumir(dados) is not None
+    escopo, atual, agora = dados["escopo"], dados["atual"], dados["agora"]
+    if falha == "marca":
+        marca = MarcaRef(tenant_id=escopo.marca.tenant_id, id="outra-marca")
+        dados["escopo"] = escopo.model_copy(update={"marca": marca})
+    elif falha == "loja":
+        loja = atual.loja.model_copy(update={"id": "outra-loja"})
+        dados["atual"] = atual.model_copy(update={"loja": loja})
+    elif falha == "pedido":
+        pedido = atual.pedido.model_copy(update={"id": "outro-pedido"})
+        dados["atual"] = atual.model_copy(update={"pedido": pedido})
+    elif falha == "revisao":
+        dados["atual"] = atual.model_copy(update={"revisao": atual.revisao + 1})
+    elif falha == "prazo":
+        prazo = atual.prazo + timedelta(seconds=1)
+        dados["atual"] = atual.model_copy(update={"prazo": prazo})
+    elif falha == "antes_de_criar":
+        dados["agora"] = dados["revisao"].criada_em - timedelta(microseconds=1)
+    else:
+        dados["agora"] = agora.replace(tzinfo=None)
+    assert _resumir(dados) is None
+
+
+@pytest.mark.parametrize(
+    ("modalidade", "linha"),
+    [(ModalidadeDoPedido.RETIRADA, "Retirada na loja"), (ModalidadeDoPedido.ENTREGA, "Entrega")],
+)
+def test_resumo_diz_como_o_pedido_chega(modalidade: ModalidadeDoPedido, linha: str) -> None:
+    retirada = modalidade is ModalidadeDoPedido.RETIRADA
+    dados = _vigente(modalidade=modalidade, **({"destino": None} if retirada else {}))
+    texto = _resumir(dados)
+    assert texto is not None
+    assert texto.splitlines()[-2] == linha
+
+
+def test_selecao_recusa_mais_linhas_do_que_o_pedido_aceita(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A consulta já traz no máximo esse número de itens: a regra vale se os limites mudarem."""
+    c = cenario_ficticio()
+    catalogo = CatalogoFalso((c.escopo,))
+    catalogo.publicacao.publicar(
+        carga_ficticia(
+            c.escopo, item_ficticio("P", "Prato P", 900), item_ficticio("G", "Prato G", 1200)
+        ),
+        esperada=None,
+        autor=AUTOR_FICTICIO,
+    )
+    consultados = catalogo.consulta.obter(c.escopo, ("P", "G"))
+    assert isinstance(consultados, ItensConsultados)
+    propostos = tuple(ItemProposto(candidatos=(i,), quantidade=1) for i in ("P", "G"))
+    assert itens_do_pedido(c.escopo, consultados, propostos) is not None
+    monkeypatch.setattr("packs.restaurante.pedido.LIMITE_DE_LINHAS", 1)
+    assert itens_do_pedido(c.escopo, consultados, propostos) is None
