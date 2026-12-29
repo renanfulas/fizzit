@@ -746,10 +746,14 @@ def test_toda_operacao_usa_o_provedor_e_o_recebedor_gravados(cena: Cena) -> None
 # --- Restauração ---------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("ponto", ["antes_do_aceite", "antes_do_envio"])
-def test_banco_restaurado_nao_cobra_de_novo(cena: Cena, engine_admin: Engine, ponto: str) -> None:
-    """Defeitos 2 e 4: a cobrança existe no provedor, e o banco não sabe."""
-    if ponto == "antes_do_aceite":
+@pytest.mark.parametrize("busca", [True, False])
+@pytest.mark.parametrize("ponto", ["antes_do_aceite", "antes_do_envio", "aceito_depois_de_liberar"])
+def test_banco_restaurado_nao_cobra_de_novo(
+    engine_paralelo: Engine, engine_admin: Engine, ponto: str, busca: bool
+) -> None:
+    """Defeitos 2 e 4: a cobrança existe no provedor, que pode não buscar pela nossa chave."""
+    cena = Cena.nova(engine_paralelo, localiza_cobranca_por_chave=busca)
+    if ponto != "antes_do_envio":
         r = cena.roteiro()
         r.levar_a(E.AGUARDANDO_ACEITE)
         cena.fotografar(engine_admin)
@@ -768,12 +772,16 @@ def test_banco_restaurado_nao_cobra_de_novo(cena: Cena, engine_admin: Engine, po
         cena.ciclos(2)
         assert "cobranca_espera_liberacao" in cena.alertas()
     cena.vigia().conferir_restauracao()
-    assert cena.cobranca(r).id_externo == externo
     for caso in cena.excecoes():
         assert cena.resolver(caso, D.CONFERIDA)
     cena.vigia().conferir_restauracao()
+    for caso in cena.excecoes():
+        assert cena.resolver(caso, D.CONFERIDA)
     assert cena.liberar().total == 0
+    if ponto == "aceito_depois_de_liberar":
+        aplicado(r.fazer(A.ACEITAR))
     cena.ciclos(2)
+    assert cena.cobranca(r).id_externo == externo
     assert cena.falso.cobrancas_criadas() == 1
     assert cena.cobranca(r).situacao == "emitida"
 
@@ -911,6 +919,25 @@ def test_lista_que_nao_veio_inteira_nunca_libera(engine_paralelo: Engine, falha:
 def _travada(cena: Cena) -> bool:
     with cena.abrir() as tx:
         return efeitos.efeitos_travados(tx)
+
+
+def test_restaurado_sem_lista_nem_busca_nunca_emite_o_que_estava_em_duvida(
+    engine_paralelo: Engine,
+) -> None:
+    """A pessoa diz que conferiu, mas ninguém prova que a cobrança não saiu."""
+    cena = Cena.nova(
+        engine_paralelo, localiza_cobranca_por_chave=False, lista_cobrancas_por_periodo=False
+    )
+    r = cena.aceito()
+    cena.iniciar_restauracao(cena.kernel.agora() - timedelta(minutes=5))
+    cena.passar(timedelta(minutes=1))
+    cena.vigia().conferir_restauracao()
+    for caso in cena.excecoes():
+        assert cena.resolver(caso, D.CONFERIDA)
+    assert cena.liberar().total == 0
+    cena.ciclos(3)
+    assert cena.falso.cobrancas_criadas() == 0
+    assert cena.cobranca(r).situacao == "incerta"
 
 
 # --- Conferência diária --------------------------------------------------------------------------

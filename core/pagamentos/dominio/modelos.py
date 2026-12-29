@@ -316,6 +316,7 @@ class Tentativa:
 
     `chaves`: todas as que esta revisão pode já ter usado. `inedita`: nada saiu daqui antes, nem
     este banco foi restaurado; só então se emite num provedor que não busca pela nossa chave.
+    `externo` ao cobrar: a lista mostrou uma cobrança destas chaves que o banco esqueceu.
     """
 
     id: UUID

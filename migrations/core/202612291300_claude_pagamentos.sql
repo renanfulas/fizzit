@@ -28,6 +28,8 @@ CREATE TABLE core.pagamentos_cobranca (
     )),
     -- Texto, inteiro e sem filtro de telefone: id numérico longo é id.
     id_externo text CHECK (length(id_externo) BETWEEN 1 AND 512),
+    -- O id que a lista do provedor mostrou para a nossa chave, antes de qualquer leitura.
+    id_na_lista text CHECK (length(id_na_lista) BETWEEN 1 AND 512),
     -- `contracts.pagamento.Cobranca` cifrada, com o código Pix.
     leitura bytea,
     -- Limites certos da criação no provedor, para cobrar a presença dela na lista do período.
@@ -155,6 +157,8 @@ CREATE TABLE core.pagamentos_excecao (
     provedor text NOT NULL CHECK (provedor ~ '^[a-z0-9_]{1,64}$'),
     recebedor text NOT NULL CHECK (recebedor ~ '^[A-Za-z0-9._:-]{1,128}$'),
     id_externo text CHECK (length(id_externo) BETWEEN 1 AND 512),
+    -- A nossa chave, como o provedor a mostrou: a cobrança que o banco esqueceu nunca sai de novo.
+    chave text CHECK (length(chave) BETWEEN 1 AND 512),
     aberta_em timestamptz NOT NULL,
     -- Nulo: a empresa não publicou o prazo. Nesse caso o atraso alerta na varredura seguinte.
     prazo timestamptz,
@@ -175,6 +179,8 @@ CREATE TABLE core.pagamentos_excecao (
 CREATE UNIQUE INDEX pagamentos_excecao_aberta_uq
     ON core.pagamentos_excecao (tenant_id, motivo, provedor, recebedor, objeto)
     WHERE resolvida_em IS NULL;
+CREATE INDEX pagamentos_excecao_chave_idx
+    ON core.pagamentos_excecao (tenant_id, chave) WHERE chave IS NOT NULL;
 CREATE INDEX pagamentos_excecao_cobranca_idx
     ON core.pagamentos_excecao (tenant_id, cobranca_id) WHERE resolvida_em IS NULL;
 
@@ -229,6 +235,7 @@ COMMENT ON COLUMN core.pagamentos_cobranca.expira_em IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_cobranca.criada_em IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_cobranca.situacao IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_cobranca.id_externo IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_cobranca.id_na_lista IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_cobranca.leitura IS 'classe:financeira_fiscal';
 COMMENT ON COLUMN core.pagamentos_cobranca.enviada_em IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_cobranca.nascida_em IS 'classe:interna';
@@ -288,6 +295,7 @@ COMMENT ON COLUMN core.pagamentos_excecao.cobranca_id IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_excecao.provedor IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_excecao.recebedor IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_excecao.id_externo IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_excecao.chave IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_excecao.aberta_em IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_excecao.prazo IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_excecao.atraso_alertado IS 'classe:interna';

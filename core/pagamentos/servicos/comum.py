@@ -117,6 +117,7 @@ def abrir_excecao(
     politica: PoliticaDePagamento | None,
     cobranca: UUID | None = None,
     externo: str | None = None,
+    chave: str | None = None,
     restauracao: UUID | None = None,
     uma_vez: bool = False,
 ) -> bool:
@@ -140,6 +141,7 @@ def abrir_excecao(
             "provedor": destino.provedor,
             "recebedor": destino.recebedor,
             "id_externo": externo,
+            "chave": chave,
             "aberta_em": agora,
             "prazo": None if politica is None else agora + politica.prazo_da_excecao,
             "restauracao_id": restauracao,

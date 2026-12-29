@@ -191,7 +191,11 @@ class _Comparacao:
             elif linha is None:
                 # Só o provedor conhece: um banco restaurado a perdeu.
                 self.abrir(
-                    _M.COBRANCA_SEM_PAR, item.id_externo, externo=item.id_externo, prende=True
+                    _M.COBRANCA_SEM_PAR,
+                    item.id_externo,
+                    externo=item.id_externo,
+                    chave=item.chave,
+                    prende=True,
                 )
             else:
                 self.estados(item, linha)
@@ -208,6 +212,7 @@ class _Comparacao:
             # Sem id nem chave, os itens iguais do mesmo código são um caso só.
             objeto or f"sem-id:{item.codigo}",
             externo=item.id_externo,
+            chave=item.chave,
             linha=linha,
             prende=True,
         )
@@ -229,6 +234,7 @@ class _Comparacao:
         elif aqui_devolvida and la_paga and not la_devolvida:
             self.da_linha(_M.PAGO_SO_AQUI, linha)
         if linha.id_externo is None:
+            repo.mudar_cobranca(self.tx, self.conta, linha.id, id_na_lista=item.id_externo)
             self.reler.add(linha.id)
 
     def da_linha(self, motivo: MotivoDaExcecao, linha: Any) -> None:
@@ -249,6 +255,7 @@ class _Comparacao:
         objeto: str,
         *,
         externo: str | None = None,
+        chave: str | None = None,
         linha: Any = None,
         prende: bool,
     ) -> None:
@@ -264,6 +271,7 @@ class _Comparacao:
             politica=self.politica,
             cobranca=None if linha is None else linha.id,
             externo=externo,
+            chave=chave,
             restauracao=self.restauracao if prende else None,
             # O que uma pessoa já resolveu não volta a cada dia em que a lista o mostra.
             uma_vez=motivo in _SO_DE_PESSOA,

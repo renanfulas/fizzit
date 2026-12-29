@@ -263,6 +263,23 @@ def excecao_ja_resolvida(
     )
 
 
+def externo_esquecido(
+    tx: Connection, conta: str, destino: tuple[str, str], chaves: Iterable[str]
+) -> str | None:
+    """O id de uma cobrança com uma destas chaves que a lista mostrou e o banco não tinha."""
+    linha = _um(
+        tx,
+        f"SELECT id_externo FROM {_EXCECAO} WHERE tenant_id = :t AND provedor = :p "
+        "AND recebedor = :r AND chave = ANY(CAST(:c AS text[])) AND id_externo IS NOT NULL "
+        "ORDER BY id LIMIT 1",
+        t=conta,
+        p=destino[0],
+        r=destino[1],
+        c=list(chaves),
+    )
+    return None if linha is None else str(linha.id_externo)
+
+
 def prender_a_restauracao(
     tx: Connection, conta: str, motivo: str, destino: tuple[str, str], objeto: str, id_: UUID
 ) -> None:

@@ -336,7 +336,7 @@ def admitir_etapa(
         modo=modo,
         destino=destino_de(conta, linha),
         chave=linha.chave,
-        externo=linha.id_externo,
+        externo=linha.id_externo or linha.id_na_lista,
     )
     mudancas: dict[str, object] = {
         "admissao_id": tentativa.admissao,
@@ -397,16 +397,24 @@ def _montar_cobranca(
     portas: PortasDaCobranca,
 ) -> Tentativa:
     ultima = max(linha.tentativa, politica.limite_de_tentativas)
+    chaves = tuple(chave_da_cobranca(atual.pedido, linha.revisao, n) for n in range(1, ultima + 1))
     return Tentativa(
         id=tentativa.id,
         admissao=tentativa.admissao,
         modo=tentativa.modo,
         destino=tentativa.destino,
         chave=linha.chave,
-        chaves=tuple(
-            chave_da_cobranca(atual.pedido, linha.revisao, n) for n in range(1, ultima + 1)
+        chaves=chaves,
+        inedita=(
+            linha.enviada_em is None and not linha.da_restauracao and _VISTA not in linha.alertas
         ),
-        inedita=linha.enviada_em is None and not linha.da_restauracao,
+        externo=linha.id_na_lista
+        or repo.externo_esquecido(
+            tx,
+            tentativa.destino.empresa.tenant_id,
+            (linha.provedor, linha.recebedor),
+            chaves,
+        ),
         pedido=PedidoDeCobranca(
             chave=linha.chave,
             empresa=tentativa.destino.empresa,
@@ -497,6 +505,10 @@ def _cobrar(t: Tentativa, conexao: Conexao) -> Resultado:
     """Procura todas as chaves da revisão antes de emitir. Chave já usada se lê, não se cria."""
     assert t.pedido is not None
     try:
+        if t.externo is not None:
+            # A lista já a mostrou depois de um restore: lê essa, e nunca emite outra.
+            lida = conexao.consulta.consultar(t.externo)
+            return Resultado(leitura=lida, falha=Falha.SUMIU if lida is None else None)
         if conexao.provedor.descrever().localiza_cobranca_por_chave:
             achadas = []
             for chave in t.chaves:
@@ -1141,7 +1153,8 @@ def travar_cobranca(tx: Connection, id_: UUID, portas: PortasDaCobranca) -> Any:
 def marcar_vista(tx: Connection, linha: Any) -> None:
     """Uma pessoa conferiu a cobrança: ela deixa de prender a restauração.
 
-    Num banco restaurado, o código pode ter sido exibido: sem resposta, ela não encerra sozinha.
+    Num banco restaurado, o código pode ter sido exibido: sem resposta, ela não encerra sozinha. E
+    num provedor que não busca pela chave ela não é emitida, porque ninguém prova que não saiu.
     """
     if linha.da_restauracao:
         repo.marcar_alerta(tx, conta_da_transacao(tx), linha.id, _VISTA)
