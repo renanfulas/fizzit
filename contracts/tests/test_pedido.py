@@ -913,3 +913,19 @@ def test_confirmacoes_simultaneas_nao_passam_do_limite_nem_trocam_o_email() -> N
     assert len(novas) == 1
     assert len(negadas) == 6
     assert {negada.motivo for negada in negadas} == {MotivoDaNegativa.LIMITE_DA_LOJA}
+
+
+def test_fake_so_cobra_o_destino_mostrado_quando_o_teste_pede() -> None:
+    """Quem usa o fake como no v1 confirma entrega sem mostrar o endereço."""
+    c = cenario_ficticio()
+    saidas = []
+    for cobra in (False, True):
+        fake = pedido_falso(c)
+        if cobra:
+            fake.exigir_destino_mostrado()
+        r = Roteiro(fake, c)
+        r.levar_a(EstadoDoPedido.RASCUNHO)
+        saidas.append(fake.comandos.executar(r.comando(AcaoDoPedido.CONFIRMAR)))
+    assert isinstance(saidas[0], ComandoAplicado)
+    assert isinstance(saidas[1], ComandoNegado)
+    assert saidas[1].motivo is MotivoDaNegativa.DESTINO_NAO_MOSTRADO
