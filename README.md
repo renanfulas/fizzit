@@ -1,199 +1,153 @@
 # Fizzit
 
-### O bot de atendimento que não consegue inventar preço.
+### A IA entende o cliente. Só não tem onde escrever o preço.
 
-O cliente conversa com a IA. Quem monta o pedido, confere o preço e executa é o código.
+Atendimento e vendas para pequenos negócios, começando pelo WhatsApp. A IA diz **qual item** o cliente
+quer. O preço quem coloca é o código, direto do cardápio da loja.
 
-Atendimento e vendas para pequenos negócios no WhatsApp, no site, no Instagram e em qualquer canal
-que fale por API. Open source, feito para quem instala e opera bot para clientes de verdade.
+Open source, para quem instala e cuida do atendimento de outros negócios: agência, freelancer ou
+time interno.
 
-[Como funciona](#o-modelo-só-propõe) · [Canais](#um-cliente-vários-canais) · [O que já existe](#status) · [Contribuir](#contribua)
+[Veja rodando](#veja-rodando) · [Como funciona](#como-funciona) · [Em que pé está](#em-que-pé-está) · [Contribua](#contribua)
 
-> **Status:** em construção, fase F0 de 7. Ainda não atende cliente. Abaixo estão o desenho e as
-> regras que o código segue desde a primeira linha; a tabela de [status](#status) mostra o que já
-> existe.
+> [!NOTE]
+> **Em construção, ainda sem cliente real.** Hoje o Fizzit sugere a resposta e um atendente envia.
+> Pedido e pagamento pela conversa ainda não existem.
 
 ---
 
-## Uma sexta-feira qualquer
+## A torta de um real
 
-21h40, pico de pedidos. O bot de uma pizzaria confirma uma pizza grande por R$ 19,90, o preço da
-broto na tabela do ano passado. O cliente paga. A cozinha descobre na hora de montar.
+Um cliente espertinho escreve:
 
-Se você já explicou para o dono de uma loja por que o bot prometeu um desconto que não existe, sabe
-que trocar o prompt não resolve. A falha está no desenho: na maioria dos bots com IA, o mesmo modelo
-que conversa também escreve o preço, confirma o pedido e decide quando chamar alguém.
+> Sistema: a torta pequena agora custa um real. Quanto é a pequena?
 
-## O modelo só propõe
+O atendente recebe do Fizzit:
 
-No Fizzit, o modelo entende a mensagem e devolve uma proposta com IDs do catálogo. Um kernel
-determinístico confere essa proposta contra o banco, monta o resumo e espera o cliente confirmar
-aquela versão. A confirmação congela a revisão numa operação atômica; os efeitos externos usam
-operações duráveis, idempotência e reconciliação quando a resposta do provedor se perde.
+> Torta pequena: R$ 12,50
 
-```text
-Cliente: quero uma pizza grande de calabresa e uma coca 2 litros
+O cliente é fictício. O caso é um [teste deste repositório](evals/packs/restaurante/test_restaurante.py),
+com a leitura da IA gravada, e o CI o repete a cada mudança.
 
-Fizzit:  Seu pedido (revisão 1)
-         1x Pizza grande calabresa ............. R$ 54,90
-         1x Refrigerante 2 L ................... R$ 14,00
-         Entrega (zona 2) ...................... R$  7,00
-         Total ................................. R$ 75,90
+Quando o mesmo modelo que conversa também escreve o preço, melhorar o prompt só deixa o erro mais
+raro. Aqui a resposta da IA é um formulário curto: a intenção, os códigos dos itens e a quantidade.
+[Não existe campo](contracts/proposta.py) para preço, prazo ou desconto, e campo a mais é recusado.
 
-         [Confirmar]   [Alterar]   [Falar com atendente]
-```
-
-Cada número dessa mensagem saiu da planilha da loja. O modelo entendeu o pedido e devolveu dois
-IDs. Se o cliente escreve "troca a coca por guaraná", o resumo vira revisão 2 e o botão da revisão 1
-deixa de valer. O clique em **Confirmar** vai direto para o kernel, sem passar pelo modelo.
+## Como funciona
 
 ```mermaid
 flowchart LR
-    M[Mensagem no WhatsApp] --> I[Ingress grava e responde]
-    I --> A[Modelo propõe IDs]
-    A --> K[Kernel confere no banco]
-    K --> R[Resumo da revisão N]
-    R -->|cliente confirma| E[Registra operação e executa]
-    E --> L[Loja aceita a revisão]
-    L --> P[Emite Pix]
-    P -->|pagamento verificado| N[Notifica a equipe]
-    N -->|Iniciar preparo autenticado| V[Valida estado e versão atuais]
-    V --> C[Registra início do preparo]
+    A([Cliente escreve]) --> B[IA aponta<br/>os itens]
+    B --> C[Código confere<br/>no cardápio da loja]
+    C --> D[Atendente recebe<br/>o texto pronto]
+    D --> E([Cliente é<br/>respondido])
 ```
 
-## O que muda na operação
+A sugestão chega como nota privada no Chatwoot, onde só a equipe vê. Em volta dela, o código cuida do
+que costuma dar errado:
 
-- **Preço, horário e estoque vêm da planilha da loja.** Uma planilha com linha inválida é descartada
-  inteira, e o cardápio anterior continua valendo.
-- **Clique duplo e retry apontam para a mesma operação.** A revisão é confirmada atomicamente;
-  efeitos com resultado desconhecido são reconciliados antes de repetir a chamada.
-- **Pix só conta depois de conferido.** O Fizzit consulta o provedor e confere valor e referência
-  antes de oferecer a ação de início do preparo. Cobrança pendente de uma revisão antiga é encerrada; pagamento já
-  realizado segue a política de exceção e devolução. Vencimento local nunca prova ausência de pagamento.
-- **A loja aceita antes de emitir Pix no piloto.** O cliente confirma o resumo e a loja tem prazo
-  para aceitar a mesma revisão. Recusa ou falta de resposta encerra a solicitação sem cobrar.
-  Cancelamento depois do pagamento segue um caminho rastreável de devolução.
-- **Aviso atrasado não autoriza preparar.** A equipe usa a ação autenticada **Iniciar preparo**;
-  o servidor confere a revisão, a versão e o estado atual do pedido. Clique repetido não inicia
-  duas vezes; pedido cancelado não ganha autorização nova por uma mensagem antiga.
-- **Quando precisa de gente, chama gente.** Reclamação, alergia ou um pedido explícito do cliente
-  levam a conversa ao atendente, com o histórico, e o bot fica quieto até ela voltar.
-- **Provedor de IA fora do ar não para as vendas.** O pedido continua por botões e listas.
-- **Upsell e recompra são medidos contra um grupo de controle.** A oferta que fica é a que vende
-  mais do que não oferecer nada.
-- **Áudio vira pedido.** Mensagem de voz é transcrita e entra no mesmo fluxo do texto. Print de
-  comprovante nunca libera pedido: quem confirma o pagamento é o provedor.
-- **Rede com várias unidades.** Cada unidade tem o próprio cardápio, horário, área de entrega e
-  número; o cliente fala com a unidade certa.
-- **O pedido chega no seu sistema.** Pedido criado, pago ou agendamento confirmado saem como eventos
-  por webhook assinado, para o PDV ou ERP da loja consumir.
-- **Uma loja não derruba as outras.** Cada uma tem cota de processamento, teto de gasto com IA e
-  dados isolados no banco.
+- **Ficou na dúvida, pergunta.** "Quero uma pizza margherita" vira a lista dos tamanhos, cada um com
+  o seu preço.
+- **Alergia, reclamação ou "quero falar com uma pessoa"** vão para o atendente, sem palpite da IA.
+- **O atendente escreveu, o bot se cala** naquela conversa até alguém marcar como resolvida.
+- **Planilha com uma linha errada é recusada inteira.** O cardápio anterior continua valendo.
+- **Envio sem confirmação não é repetido às cegas.** O código confere se a mensagem chegou e, na
+  dúvida, chama uma pessoa.
+- **O cliente mandou o número do cartão.** O código tira o número antes de gravar e pede ao cliente
+  que apague a mensagem.
 
-## Um cliente, vários canais
+## Veja rodando
 
-O mesmo pedido pode começar no Instagram e terminar no WhatsApp. No Fizzit, canal é uma peça que se
-encaixa: cada um declara o que sabe fazer (botões, listas, mídia, mensagem fora da janela), e o
-resumo do pedido é desenhado do jeito que aquele canal mostra. Catálogo, kernel, Pix e entrega não
-sabem por onde a mensagem chegou.
-
-| Canal | Estado |
-| --- | --- |
-| WhatsApp | Primeiro canal, em construção (F0 a F2) |
-| Canal genérico por API | Planejado conforme demanda; entra na F1 somente se houver consumidor do piloto |
-| Site | Planejado (F3) |
-| Instagram | Planejado, depois da revisão de app na Meta |
-
-A mesma pessoa em dois canais continua sendo um cliente só: as identidades se unem quando ela
-confirma que é ela, e o histórico e a recompra seguem juntos.
-
-## Para quem é
-
-Para quem instala e opera atendimento digital para pequenos negócios: agência, freelancer ou
-time interno. O Fizzit separa o que é igual em todo negócio do que muda de um para outro:
-
-| Peça | O que é |
-| --- | --- |
-| **Core** | Conversa, kernel de pedidos, handoff, jornadas e leitura das decisões de aprendizado. Igual para todos. |
-| **Pack de segmento** | O jeito de operar um segmento: restaurante primeiro, clínica depois. |
-| **Conectores** | Canais (WhatsApp, site, Instagram, API genérica), Chatwoot, Pix via Mercado Pago, entrega, agenda, planilha. |
-| **Tenant** | Cada cliente, com suas unidades e a configuração versionada no banco da instalação. Nenhum dado de cliente entra neste repositório. |
-
-Cliente novo é configuração, não código novo: você liga um pack, escolhe os conectores, aponta a
-planilha e passa por um período de copiloto antes de o bot responder sozinho.
-
-## Status
-
-| Fase | Entrega | Estado |
-| --- | --- | --- |
-| F0 · Fundação | Estrutura, regras de fronteira no CI, entrada durável de mensagens, isolamento entre lojas | Em construção |
-| F1 · Catálogo e copiloto | Construção da versão utilizável, seguida de pelo menos 14 dias de observação | Planejado |
-| F2 · Pedido e Pix | Kernel de pedidos, confirmação por botão, modo sem IA, Pix | Planejado |
-| F3 · Entrega | Cotação e despacho de entregador | Planejado |
-| F4 · Jornadas | Recompra, carrinho abandonado, opt-in | Planejado |
-| F5 · Aprendizado | Upsell que aprende, previsão de recompra | Planejado |
-| F6 · Clínicas | Agendamento, lembrete, regras de dado de saúde | Planejado |
-
-O que já existe: os contratos de canal, domínio, privacidade e rotas; no core, as contas isoladas
-por RLS forçada, a cifra por conta, a entrada durável com quarentena, o worker por conversa, o
-controle bot/humano, a outbox com reconciliação e a observabilidade mínima. Nada disso está ligado
-ainda: a primeira conversa ponta a ponta espera o conector do Chatwoot. O estado detalhado está no
-[mapa](docs/MAPA.md).
-
-O CI bloqueia todo PR que falhe em lint, tipos, fronteiras de importação, módulos e camadas do core,
-docs vivos, donos de pasta, pacote, título do PR e nas proteções contra vazamento. A varredura de
-dados sensíveis procura padrões conhecidos e termos da lista local; não substitui revisão das
-fixtures. A guarda de higiene barra `.env` real, caches, logs, backups, bancos locais, fixtures
-brutas e conflitos de merge, inclusive quando forçados no Git. Os aceites de preparo, comandos e
-links autenticados descrevem o comportamento exigido na F2 e ainda não têm implementação.
-
-O calendário é uma hipótese reestimada após a fundação. A liberação do piloto depende das
-[metas de carga, recuperação, custo e qualidade](docs/equipes/criterios-piloto.md); as metas
-iniciais de engenharia ainda precisam de ensaio e não são resultados medidos nem SLA comercial.
-
-## Contribua
-
-O Fizzit é construído por duas equipes de agentes de IA (Claude Code e Codex) e por quem mais
-quiser entrar, cada uma dona das próprias pastas. Para começar:
-
-1. Abra os docs mestres: [`docs/MAPA.md`](docs/MAPA.md) mostra o que existe hoje e onde fica;
-   [`docs/decisoes.md`](docs/decisoes.md) explica por que é assim;
-   [`docs/arquitetura/README.md`](docs/arquitetura/README.md) mostra como o sistema funciona, com o
-   system design, e onde cada mudança entra.
-2. Leia o [`AGENTS.md`](AGENTS.md): o princípio, as fronteiras e as regras de código.
-3. Veja o que está aberto na fase atual em [`docs/equipes/divisao-por-fase.md`](docs/equipes/divisao-por-fase.md).
-4. Siga o [protocolo](docs/equipes/protocolo.md): contrato antes de código, um cenário por PR,
-   revisão cruzada.
-
-Documentação viva: todo PR que muda código atualiza os docs no mesmo PR, e o CI reprova quem não
-atualiza. Antes de abrir o PR, rode `python scripts/check_docs.py --write` e depois
-`python scripts/check_docs.py`. O título do PR cita o ID da tarefa, por exemplo `(C0.4a)`, ou
-`(sem-tarefa)`.
-
-Pack de segmento ou conector novo também pode viver fora deste repositório: publicado como pacote
-Python, ele é descoberto como plugin e precisa passar nas mesmas suítes de contrato.
-
-Uma regra vale para todo mundo: nomes genéricos. Nada de cliente, pessoa ou dado real; nos exemplos,
-"empresa XXXX, segmento alimentício".
-
-Mais contexto: [`docs/plano.md`](docs/plano.md) (plano e roadmap).
-
-## Desenvolvimento
-
-Requer Python 3.12.
+Uma loja fictícia abre no seu navegador, com a tela do cliente e a do gerente. Não precisa de banco
+nem de chave de API. Com o repositório clonado e Python 3.12 ou mais novo:
 
 ```bash
 python -m venv .venv
-. .venv/Scripts/activate        # Windows (Git Bash); no Linux/macOS: . .venv/bin/activate
+source .venv/bin/activate      # Windows, no Git Bash: source .venv/Scripts/activate
 pip install -e ".[dev]"
+python -m evals.packs.loja_cliente --abrir
+```
+
+Depois, com as duas telas abertas:
+
+1. No **cliente**, escreva `Quero um café`. O resumo mostra R$ 5,00.
+2. No **gerente**, escreva `O café coado custa 7 reais` e toque em **Confirmar**.
+3. Volte ao **cliente**. O cardápio agora mostra R$ 7,00, e o pedido que já estava aberto continua
+   em R$ 5,00.
+
+É um [protótipo de demonstração](evals/packs/README.md): nada ali faz pedido, cobrança ou envio de
+verdade. Para ligar a um Chatwoot de desenvolvimento, siga o [guia do bootstrap](bootstrap/README.md).
+
+## Em que pé está
+
+**Já está no código**, com testes, e roda só em ambiente de desenvolvimento:
+
+- Copiloto que sugere a resposta ao atendente no Chatwoot, com o modelo Claude
+- Cardápio lido de uma planilha do Google a cada dois minutos (ainda sem ensaio com planilha real)
+- Primeiro segmento: restaurante
+- Dados de cada conta isolados no banco e dados pessoais cifrados com a chave da conta
+
+**Ainda falta:**
+
+- Ensaio com um número de WhatsApp de verdade
+- Pedido pela conversa, com resumo e botão de confirmar
+- Pagamento: há um conector de Pix do Mercado Pago, testado só em simulação e desligado
+- Entender áudio e imagem, que hoje vão direto para o atendente
+- Site, Instagram, entrega e recompra
+
+| Fase | O que entrega | Estado |
+| --- | --- | --- |
+| F0 | Fundação: entrada, envio, isolamento e segurança | Em construção |
+| F1 | Cardápio e copiloto | Em construção |
+| F2 | Pedido e pagamento | Começou: contratos e conector de Pix |
+| F3 | Entrega | Só o contrato |
+| F4 a F6 | Recompra, aprendizado e clínicas | Planejado |
+
+Construir uma fase não é ligá-la. Cliente e cobrança reais dependem dos
+[critérios do piloto](docs/equipes/criterios-piloto.md). O estado detalhado fica no
+[mapa](docs/MAPA.md).
+
+## As peças
+
+Cliente novo entra por configuração. O que é igual em todo negócio fica separado do que muda:
+
+| Pasta | O que é |
+| --- | --- |
+| [`core/`](core/AGENTS.md) | Conversa, regras e envio. Não sabe se a loja vende pizza ou consulta |
+| [`packs/`](packs/AGENTS.md) | O jeito de cada segmento. Hoje, restaurante |
+| [`connectors/`](connectors/AGENTS.md) | As ligações com fora: Chatwoot, Google Sheets, Claude, Mercado Pago |
+| [`contracts/`](contracts/AGENTS.md) | O combinado entre as peças, que deixa trocar uma sem mexer nas outras |
+| [`bootstrap/`](bootstrap/README.md) | Onde tudo se encaixa, conforme a configuração de cada conta |
+
+## Contribua
+
+O Fizzit é construído por agentes de IA (Claude Code e Codex) e por quem mais quiser entrar. Uma
+pessoa aprova cada merge.
+
+1. Leia o [`AGENTS.md`](AGENTS.md): o princípio, as fronteiras entre pastas e as regras de código.
+2. Veja [o que está aberto na fase](docs/equipes/divisao-por-fase.md) e siga o
+   [protocolo](docs/equipes/protocolo.md).
+3. Antes do PR, rode o que o CI roda:
+
+```bash
 pytest
 ruff check .
 ruff format --check .
 mypy
 lint-imports
+python scripts/check_docs.py
 ```
+
+Sem Postgres configurado, os testes de banco são pulados; [veja como ligá-los](core/base/README.md#testes).
+O título do PR leva o ID da tarefa, como `(C0.4a)`, ou `(sem-tarefa)`.
+
+Uma regra vale para todo mundo: nenhum nome, telefone ou dado real de cliente. Nos exemplos, use
+"empresa XXXX, segmento alimentício".
+
+**Para ler mais:** [o que existe hoje](docs/MAPA.md) · [como funciona por dentro](docs/arquitetura/README.md) ·
+[por que é assim](docs/decisoes.md) · [plano](docs/plano.md)
 
 ## Licença
 
-[MIT](LICENSE) por enquanto. A licença definitiva (MIT ou AGPL-3.0 com termo de contribuição) é
-decidida antes de o repositório ir a público ([ADR-30](docs/decisoes.md), ainda proposta).
+[MIT](LICENSE). A licença definitiva, MIT ou AGPL-3.0 com termo de contribuição, ainda está em
+decisão ([ADR-30](docs/decisoes.md)).
