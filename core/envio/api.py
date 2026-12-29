@@ -22,6 +22,7 @@ Toda função recebe a transação da etapa e nunca a confirma
 from __future__ import annotations
 
 from core.envio.dominio.carga import CargaInvalida, carga_do_envio, montar_envio, montar_nota
+from core.envio.dominio.comando_da_equipe import ReferenciasDaEquipe
 from core.envio.dominio.controle import (
     ACAO_NOTA,
     ACAO_RESPOSTA,
@@ -64,6 +65,7 @@ __all__ = [
     "MotivoDaRecusa",
     "NotaARegistrar",
     "PedidoDeResposta",
+    "ReferenciasDaEquipe",
     "RespostaRecusada",
     "RespostaRegistrada",
     "assumir",
