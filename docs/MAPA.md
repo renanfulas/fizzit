@@ -81,6 +81,9 @@ elas vale o que está abaixo. O quadro das fases está em
   conferência com o provedor e estorno estão em
   [`core/pagamentos`](../core/pagamentos/README.md) (C2.5). Ninguém os chama ainda: falta a ligação no
   `bootstrap/` (C2.8).
+- Conector do Mercado Pago ([`connectors/mercadopago/`](../connectors/mercadopago/README.md), X2.1):
+  cobrança Pix, consulta e aviso pelas portas de pagamento. Nada foi conferido em sandbox, e o
+  `bootstrap/` não o liga.
 - Contrato da F3: entrega, neutro, com cotação, despacho, consulta e aviso (C3.1, ADR-124). O
   provedor não foi escolhido, e nada o implementa ainda.
 - Decisão da F2: o cliente confirma e paga por um link com a página da loja, primeiro com Pix (ADR-136).
