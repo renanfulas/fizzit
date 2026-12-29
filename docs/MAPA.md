@@ -200,7 +200,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 91 | `AGENTS.md` |
-| `core/` | claude | 201 | `AGENTS.md` |
+| `core/` | claude | 203 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 44 | — |
 | `cli/` | claude | 1 | — |
