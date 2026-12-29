@@ -284,6 +284,7 @@ def _calcular(
         LinhaDePreco(
             item=i.item,
             nome=por_id[i.item].nome,
+            variacao=por_id[i.item].variacao,
             quantidade=i.quantidade,
             unitario=por_id[i.item].preco,
             origem=OrigemDoValor(tipo=TipoDeOrigem.CATALOGO, id=i.item, versao="1"),
