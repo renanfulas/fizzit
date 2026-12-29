@@ -110,7 +110,6 @@ def test_codigo_de_producao_nao_tem_como_consultar_nada() -> None:
         "packs",
         "pydantic",
         "types",
-        "typing",
     }
     importados = set()
     for arquivo in PASTA.glob("*.py"):

@@ -26,17 +26,19 @@ O manifesto do copiloto continua no payload v1. As funções auxiliares de pedid
 críticas ao cliente. Os nomes efetivamente aprovados pelo provedor são configuração da instalação.
 O conector do canal decide como representar os campos e enviar cada template.
 
-Os templates da equipe declaram somente número do pedido, loja, itens aprovados da revisão e total.
-O campo semântico `itens_aprovados` deve ser preenchido pela integração com dados estruturados do
-pedido e observações de preparo aprovadas, nunca com texto livre do cliente ou do modelo. Este
-módulo declara o contrato de conteúdo; o renderizador futuro valida os valores. Os botões declaram
-ações de pedido por tipo. O kernel deve anexar referências autenticadas e conferir estado, revisão e
-autorização ao consumir cada botão; a presença do template não autoriza uma ação. Dados pessoais
-para entrega ou contato vão pelo acesso autenticado de detalhe da ADR-92.
+Os templates da equipe declaram número do pedido, loja, itens e total. O campo `itens` vem da revisão
+estruturada; não recebe texto livre do cliente ou do modelo. Cada campo declara sua classe de dado.
+Este módulo declara o contrato de conteúdo; o renderizador futuro valida e formata os valores. Os
+botões declaram ações de pedido por tipo. O kernel deve anexar referências autenticadas e conferir
+estado, revisão e autorização ao consumir cada botão; a presença do template não autoriza uma ação.
+Dados pessoais para entrega ou contato vão pelo acesso autenticado de detalhe da ADR-92.
 
-Os templates do cliente cobrem o resumo, o Pix, a confirmação do pagamento, a demora no aceite e a
-recusa e expiração sem cobrança. O resumo declara o campo de itens aprovados da revisão; nenhum
-template declara endereço, telefone, documento ou texto livre do cliente.
+Os templates do cliente cobrem o resumo da revisão (itens, modalidade, ajustes, taxas e total), o
+Pix, a confirmação do pagamento, a demora no aceite, a recusa, a expiração antes do aceite, a
+expiração sem pagamento e o cancelamento após pagamento. A mensagem de expiração sem aceite só
+afirma que não houve cobrança nesse fluxo; a de expiração sem pagamento pede para não usar o Pix e
+orienta quem já pagou a falar com a equipe. O aviso de cancelamento pago não promete estorno nem
+valor de compensação. Nenhum template declara endereço, telefone, documento ou texto livre do cliente.
 
 ## O que ele responde
 

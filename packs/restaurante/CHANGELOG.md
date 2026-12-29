@@ -1,15 +1,5 @@
 # Mudanças do pack restaurante
 
-## 0.2.0 (2026-12-29)
-
-- Define templates de serviço da equipe e do cliente, com campos e ações semânticos que o servidor
-  pode mapear para nomes aprovados no canal configurado.
-- Inclui avisos ao cliente para atraso, recusa e expiração sem cobrança, conforme ADR-62, ADR-67 e
-  ADR-73.
-- Os campos declarados para a equipe são número do pedido, loja, itens aprovados e total. A
-  integração deve montar os itens de forma estruturada; referências autenticadas dos botões são
-  responsabilidade do kernel.
-
 ## Em desenvolvimento
 
 - Adiciona a seleção de itens para revisão e o resumo comercial do pedido (X2.3).
@@ -17,6 +7,17 @@
   no kernel. O resumo diz se o pedido é para retirada ou entrega.
 - Exibe a variação gravada na revisão comercial e recusa a seleção quando a loja ainda
   não publicou o catálogo.
+
+## 0.2.0 (2026-12-29)
+
+- Define templates de serviço da equipe e do cliente, com campos e ações semânticos que o servidor
+  pode mapear para nomes aprovados no canal configurado.
+- Inclui resumo com itens, modalidade, ajustes, taxas e revisão; aviso de Pix; mensagens de atraso,
+  recusa, expiração antes do aceite, expiração sem pagamento e cancelamento após pagamento, conforme
+  ADR-62, ADR-67 e ADR-73.
+- Os campos declarados para a equipe são número do pedido, loja, itens e total. A
+  integração deve montar os itens de forma estruturada; referências autenticadas dos botões são
+  responsabilidade do kernel.
 
 ## 0.1.1 (2026-12-26)
 
