@@ -100,7 +100,17 @@ def test_instrucoes_do_pack_identificam_as_consultas_do_contrato() -> None:
 
 def test_codigo_de_producao_nao_tem_como_consultar_nada() -> None:
     """Sem módulo de IO, relógio ou sorteio: só contratos, o próprio pack e tipos."""
-    permitidos = {"__future__", "collections", "contracts", "datetime", "packs", "pydantic"}
+    permitidos = {
+        "__future__",
+        "collections",
+        "contracts",
+        "dataclasses",
+        "datetime",
+        "enum",
+        "packs",
+        "pydantic",
+        "types",
+    }
     importados = set()
     for arquivo in PASTA.glob("*.py"):
         for no in ast.walk(ast.parse(arquivo.read_text(encoding="utf-8"))):
