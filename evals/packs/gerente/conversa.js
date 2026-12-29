@@ -83,6 +83,7 @@ async function enviar(entrada, legenda = entrada.texto) {
     if (entrada.opcao && !dados.opcoes) {
       const atual = await (await fetch("/conversa/atual")).json();
       if (atual.menu) responder(atual.menu);
+      await carregarPausas();
     }
   } catch {
     pendente.remove();
@@ -109,6 +110,7 @@ async function iniciar() {
   campo("pedidos-loja").hidden = !estado.pedidos;
   configurarVoz(estado, texto => enviar({origem:"audio", texto}), erro);
   if (estado.menu) responder(estado.menu);
+  await carregarPausas();
   campo("escrever").onsubmit = e => {
     e.preventDefault();
     const texto = campo("frase").value.trim();
