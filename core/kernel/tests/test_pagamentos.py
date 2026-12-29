@@ -938,6 +938,15 @@ def test_restaurado_sem_lista_nem_busca_nunca_emite_o_que_estava_em_duvida(
     cena.ciclos(3)
     assert cena.falso.cobrancas_criadas() == 0
     assert cena.cobranca(r).situacao == "incerta"
+    cena.passar(DEPOIS_DO_PRAZO + POLITICA.prazo_sem_solucao)
+    cena.ciclos(2)
+    assert r.atual().estado is E.ACEITO, "ninguém provou que o cliente não pode pagar"
+    [caso] = cena.excecoes()
+    assert caso.motivo.value == "leitura_sem_solucao"
+    assert cena.resolver(caso, D.NAO_EXISTE)
+    cena.ciclos(2)
+    assert r.atual().estado is E.EXPIRADO
+    assert cena.kernel.recurso("P").reservado == 0
 
 
 # --- Conferência diária --------------------------------------------------------------------------

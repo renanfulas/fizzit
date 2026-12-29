@@ -100,7 +100,8 @@ Quem monta (C2.8) chama também:
 
 O id que a lista mostrou para uma chave nossa fica guardado: se a loja aceitar de novo, o módulo lê
 essa cobrança em vez de emitir. Em provedor que não busca pela chave, a cobrança que ficou em dúvida
-não é emitida nem depois de a pessoa conferir; o pedido vence, e o cliente refaz.
+não é emitida nem depois de a pessoa conferir. No prazo ela alerta (`leitura_sem_solucao`), e o pedido
+só vence quando alguém responde `nao_existe`.
 
 Pular os passos não faz sair cobrança: sem a conferência concluída da última restauração, este módulo
 só lê, com o alerta `cobranca_espera_liberacao`.
