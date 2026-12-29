@@ -5,7 +5,7 @@ e a exceção que ninguém captura. De tudo isso sai só de onde veio e o tipo d
 mensagem, que pode trazer o que o cliente escreveu, o corpo de um pedido ou um cabeçalho.
 
 As linhas do próprio Fizzit são montadas aqui, com ids e vocabulário fechado. A única exceção são
-as linhas `simulacao_*` (ADR-136): a fala que quem opera escreveu no roteiro e a resposta que ele
+as linhas `simulacao_*` (ADR-138): a fala que quem opera escreveu no roteiro e a resposta que ele
 precisa ler para aprovar. Saem só com uma pessoa no terminal, e nunca levam mensagem de cliente.
 """
 

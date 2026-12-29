@@ -125,7 +125,7 @@ Fora de `contas`, `"turnos_do_copiloto_por_conta": 4` é opcional.
 limite é o do painel do provedor. O teto será conferido no começo de cada turno: com quatro
 threads, até três turnos podem passar dele.
 
-### Publicar a configuração do copiloto (ADR-22, ADR-64, ADR-136)
+### Publicar a configuração do copiloto (ADR-22, ADR-64, ADR-138)
 
 Depois do bloco `copiloto` no arquivo de contas e do catálogo publicado, num terminal interativo:
 

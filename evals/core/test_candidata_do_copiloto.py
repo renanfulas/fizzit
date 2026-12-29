@@ -2,7 +2,7 @@
 
 Candidata é o conjunto de modelo, instruções e pack que se quer publicar. O motor, que passa todos
 os casos de `casos_do_copiloto.json` pelo agente de verdade, mora em
-`bootstrap/atendimento/avaliacao.py`, porque `publicar-copiloto` o roda com o modelo real (ADR-136).
+`bootstrap/atendimento/avaliacao.py`, porque `publicar-copiloto` o roda com o modelo real (ADR-138).
 
 Um caso declara a ação esperada, as tools permitidas (os únicos efeitos possíveis são leituras) e
 o texto proibido. `boa` é o que uma candidata aceitável responde; cada `ruins` é um modelo que errou

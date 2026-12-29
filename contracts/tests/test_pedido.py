@@ -29,6 +29,7 @@ from contracts.pedido import (
     ComandosDoPedido,
     ConsultaDePedido,
     EstadoDoPedido,
+    LinhaDePreco,
     MotivoDaNegativa,
     PedidoDeRevisao,
     PedidoRef,
@@ -51,7 +52,14 @@ def _reprova(nome: str, impl: object) -> None:
         caso.verificar(caso.executar(impl))
 
 
+def test_revisao_v1_sem_variacao_continua_legivel() -> None:
+    # A revisão antiga já persistida não traz o campo acrescentado à linha.
+    exemplo = RevisaoDoPedido.model_validate(exemplos.REVISAO)
+    assert all(linha.variacao is None for linha in exemplo.preco.linhas)
+
+
 def test_exemplos_validos() -> None:
+    assert LinhaDePreco.model_validate(exemplos.LINHA_COM_VARIACAO).variacao == "Pequena"
     preco = PrecoDecomposto.model_validate(exemplos.PRECO)
     assert PrecoDecomposto.compor(preco.linhas, preco.ajustes, preco.taxas) == preco
     RevisaoDoPedido.model_validate(exemplos.REVISAO)
