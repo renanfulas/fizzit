@@ -93,3 +93,14 @@ notas seguintes da mesma conversa esperam por ela.
 | `core.envio_controle` | `tenant_id`, `conversa_id`, `controle`, `versao`, `atualizado_em` | Chave `(tenant_id, conversa_id)`; `controle` em `bot`/`humano` |
 
 RLS forçada pela política de `core/base` e classe `interna` em cada coluna.
+
+## Referência assinada de comando da equipe (ADR-91)
+
+`ReferenciasDaEquipe` (`dominio/comando_da_equipe.py`) emite uma referência versionada com conta,
+loja, pedido, revisão, ação, versão, destinatário e validade, assinada com um segredo dado pela
+instalação. A resolução exige origem e identidade autenticadas e a ação esperada. Quem chama só
+depois abre a sessão da conta, e quem aplicar o comando confere crachá e escopo atuais: a referência
+sozinha não autoriza nada.
+
+Ainda não há quem chame. Antes de um canal real: o corpo da referência é assinado, mas **legível**
+(ids internos em base64), e a ADR-91 pede referência opaca; e o formato não é de botão de provedor.
