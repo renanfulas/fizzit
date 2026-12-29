@@ -206,7 +206,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 91 | `AGENTS.md` |
-| `core/` | claude | 203 | `AGENTS.md` |
+| `core/` | claude | 204 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 50 | — |
 | `cli/` | claude | 1 | — |
@@ -302,6 +302,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612252300_claude_catalogo_resumo.sql`
 - `migrations/core/202612252350_claude_conversas_grupo.sql`
 - `migrations/core/202612260100_claude_recursos.sql`
+- `migrations/core/202612260400_claude_entrada_escolha.sql`
 - `migrations/learning/202612241400_codex_learning_medicao.sql`
 - `migrations/learning/202612242310_codex_learning_formato_do_id.sql`
 - `migrations/learning/202612251600_codex_learning_versoes_dos_fatos.sql`
