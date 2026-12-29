@@ -71,7 +71,7 @@ class Vigia:
 
         A falha de um item alerta e não segura os outros. Só sai exceção se nem o alerta grava.
         """
-        falha: Exception | None = None
+        incompleta = False
         varreduras = (
             ("cobranca", repo.listar_acompanhadas, self.etapa),
             ("estorno", repo.listar_estornos_abertos, self.etapa_do_estorno),
@@ -88,11 +88,11 @@ class Vigia:
                         self._alertar_falha(nome, id_)
             except Exception as erro:  # noqa: BLE001 - uma varredura não derruba a outra
                 self.ao_falhar(nome, type(erro).__name__)
-                falha = erro
+                incompleta = True
         with self.abrir() as tx:
             excecoes.alertar_excecoes_vencidas(tx, agora=self.relogio(), limite=self.pagina)
-        if falha is not None:
-            raise falha
+        if incompleta:
+            raise VarreduraIncompleta("uma varredura não terminou")
 
     def etapa(self, id_: UUID) -> None:
         """Admite, chama o provedor fora de transação e conclui. Vale também logo após o aceite,
@@ -203,6 +203,10 @@ class Vigia:
                     referencia=id_,
                     enquanto_pendente=True,
                 )
+
+
+class VarreduraIncompleta(Exception):
+    """Uma varredura parou no meio. A causa foi só como tipo para `ao_falhar`."""
 
 
 class ProvedorForaDoAr(Exception):
