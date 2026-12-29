@@ -111,6 +111,7 @@ class _Estado:
     aplicados: dict[tuple[str, str], tuple[Any, Any]] = field(default_factory=dict)
     trava: threading.Lock = field(default_factory=threading.Lock)
     exige_email: bool = False
+    exige_destino: bool = False
     envios: set[tuple[PedidoRef, int, EnvioDoDestino]] = field(default_factory=set)
     emails: dict[PedidoRef, str] = field(default_factory=dict)
     recusados: set[PedidoRef] = field(default_factory=set)
@@ -324,6 +325,7 @@ class _ComandosFalsos:
             ),
             (
                 confirma
+                and e.exige_destino
                 and revisao.destino is not None
                 and (comando.pedido, comando.revisao, EnvioDoDestino.EFETIVADO) not in e.envios,
                 _M.DESTINO_NAO_MOSTRADO,
@@ -451,6 +453,9 @@ class PedidoFalso:
     def exigir_email(self) -> None:
         self._estado.exige_email = True
 
+    def exigir_destino_mostrado(self) -> None:
+        self._estado.exige_destino = True
+
     def recusar_email(self, pedido: PedidoRef) -> None:
         self._estado.recusados.add(pedido)
 
@@ -505,6 +510,10 @@ class ImplementacaoDoLink(ImplementacaoDePedido, Protocol):
     Quem confere o destino oferece ``mostrar_destino`` também em ``casos_de_contrato``: o
     ``Roteiro`` o chama antes de confirmar. Lá o e-mail não é exigido, e os limites publicados não
     atrapalham (dez ou mais).
+
+    A entrega só se confirma depois de o destino ser mostrado. O ``PedidoFalso`` cobra isso só
+    depois de ``exigir_destino_mostrado()``, para não mudar quem o usa como no v1; os casos do
+    destino chamam o gancho se ele existe. Implementação real cobra sempre.
 
     ``comandos`` aceita chamadas de várias threads, cada uma na própria transação. Em
     ``casos_do_link``, ``emitir_cobranca`` é o nascimento da cobrança: o e-mail sai ali.
@@ -1154,6 +1163,13 @@ def casos_de_contrato(cenario: CenarioDePedido | None = None) -> list[CasoDeCont
     ]
 
 
+def _cobrar_destino(impl: ImplementacaoDoLink) -> None:
+    """Liga a exigência do destino mostrado em quem, como o fake, a traz desligada."""
+    exigir = getattr(impl, "exigir_destino_mostrado", None)
+    if exigir is not None:
+        exigir()
+
+
 def casos_do_link(cenario: CenarioDePedido | None = None) -> list[CasoDeContrato]:
     """Verificações do que o link de pagamento acrescenta ao pedido v1 (ADR-136).
 
@@ -1286,6 +1302,7 @@ def casos_do_link(cenario: CenarioDePedido | None = None) -> list[CasoDeContrato
         _exigir(restos == [(primeiro, None)] * 4, "o e-mail ficou depois de a confirmação cair")
 
     def destino(impl: ImplementacaoDoLink) -> Any:
+        _cobrar_destino(impl)
         r = Roteiro(impl, c)
         r.levar_a(_E.RASCUNHO)
         antes = r.comando(_A.CONFIRMAR, **do_link(primeiro))
@@ -1314,6 +1331,7 @@ def casos_do_link(cenario: CenarioDePedido | None = None) -> list[CasoDeContrato
             _exigir(isinstance(feito, ComandoAplicado), f"destino mostrado e negou: {feito!r}")
 
     def envio_do_destino(impl: ImplementacaoDoLink) -> Any:
+        _cobrar_destino(impl)
         saidas = []
         sem_efeito = [envio for envio in EnvioDoDestino if envio is not EnvioDoDestino.EFETIVADO]
         for numero, envio in enumerate(sem_efeito, 1):
