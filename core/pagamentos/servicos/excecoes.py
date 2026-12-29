@@ -85,7 +85,9 @@ def resolver_excecao(
     if motivo is MotivoDaExcecao.PROVEDOR_SEM_LISTA and linha.restauracao_id is not None:
         for lista in repo.conferencias_por_ler(tx, conta, linha.restauracao_id):
             if (lista.provedor, lista.recebedor) == (linha.provedor, linha.recebedor):
-                repo.concluir_conferencia(tx, conta, lista.id, ate=lista.ate, agora=agora)
+                repo.concluir_conferencia(
+                    tx, conta, lista.id, ate=lista.ate, agora=agora, provada=False
+                )
     repo.resolver_excecao(tx, conta, id_, por=pessoa, decisao=decisao.value, agora=agora)
     return True
 

@@ -157,8 +157,8 @@ CREATE TABLE core.pagamentos_excecao (
     provedor text NOT NULL CHECK (provedor ~ '^[a-z0-9_]{1,64}$'),
     recebedor text NOT NULL CHECK (recebedor ~ '^[A-Za-z0-9._:-]{1,128}$'),
     id_externo text CHECK (length(id_externo) BETWEEN 1 AND 512),
-    -- A nossa chave, como o provedor a mostrou: a cobrança que o banco esqueceu nunca sai de novo.
-    chave text CHECK (length(chave) BETWEEN 1 AND 512),
+    -- O fato que a pessoa vê ao resolver. Outro fato reabre o caso.
+    visto text CHECK (length(visto) BETWEEN 1 AND 128),
     aberta_em timestamptz NOT NULL,
     -- Nulo: a empresa não publicou o prazo. Nesse caso o atraso alerta na varredura seguinte.
     prazo timestamptz,
@@ -179,10 +179,36 @@ CREATE TABLE core.pagamentos_excecao (
 CREATE UNIQUE INDEX pagamentos_excecao_aberta_uq
     ON core.pagamentos_excecao (tenant_id, motivo, provedor, recebedor, objeto)
     WHERE resolvida_em IS NULL;
-CREATE INDEX pagamentos_excecao_chave_idx
-    ON core.pagamentos_excecao (tenant_id, chave) WHERE chave IS NOT NULL;
 CREATE INDEX pagamentos_excecao_cobranca_idx
     ON core.pagamentos_excecao (tenant_id, cobranca_id) WHERE resolvida_em IS NULL;
+
+-- Cobrança que só o provedor conhece. Segue sendo lida, mesmo depois de uma pessoa resolver o caso.
+CREATE TABLE core.pagamentos_esquecida (
+    tenant_id text NOT NULL
+        CHECK (tenant_id ~ '^(conta-[0-9a-hjkmnp-tv-z]{17}|quarentena-[a-z0-9-]{1,53})$'),
+    provedor text NOT NULL CHECK (provedor ~ '^[a-z0-9_]{1,64}$'),
+    recebedor text NOT NULL CHECK (recebedor ~ '^[A-Za-z0-9._:-]{1,128}$'),
+    empresa_id uuid NOT NULL,
+    id uuid NOT NULL,
+    id_externo text NOT NULL CHECK (length(id_externo) BETWEEN 1 AND 512),
+    -- Como o provedor a mostrou: a nossa chave nunca é usada de novo sem ler esta cobrança.
+    chave text CHECK (length(chave) BETWEEN 1 AND 512),
+    motivo text NOT NULL CHECK (motivo ~ '^[a-z_]{1,64}$'),
+    -- Pode receber, guarda dinheiro ou não se sabe ler: impede outra cobrança do mesmo pedido.
+    vale boolean NOT NULL,
+    vista_em timestamptz NOT NULL,
+    expira_em timestamptz,
+    acompanhar boolean NOT NULL DEFAULT true,
+    proxima_em timestamptz NOT NULL,
+    sem_leitura_desde timestamptz,
+    PRIMARY KEY (tenant_id, id),
+    UNIQUE (tenant_id, provedor, recebedor, id_externo),
+    FOREIGN KEY (tenant_id, empresa_id) REFERENCES core.organizacao_empresa (tenant_id, id)
+);
+CREATE INDEX pagamentos_esquecida_chave_idx
+    ON core.pagamentos_esquecida (tenant_id, chave) WHERE chave IS NOT NULL;
+CREATE INDEX pagamentos_esquecida_acompanhar_idx
+    ON core.pagamentos_esquecida (tenant_id, id) WHERE acompanhar;
 
 -- Cada período lido, ou por ler, na lista do provedor.
 CREATE TABLE core.pagamentos_conferencia (
@@ -197,6 +223,8 @@ CREATE TABLE core.pagamentos_conferencia (
     desde timestamptz NOT NULL,
     ate timestamptz NOT NULL,
     concluida_em timestamptz,
+    -- A lista veio inteira, e todo item trouxe id e chave.
+    provada boolean NOT NULL DEFAULT false,
     PRIMARY KEY (tenant_id, id),
     FOREIGN KEY (tenant_id, empresa_id) REFERENCES core.organizacao_empresa (tenant_id, id),
     CHECK (ate > desde)
@@ -295,7 +323,7 @@ COMMENT ON COLUMN core.pagamentos_excecao.cobranca_id IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_excecao.provedor IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_excecao.recebedor IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_excecao.id_externo IS 'classe:interna';
-COMMENT ON COLUMN core.pagamentos_excecao.chave IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_excecao.visto IS 'classe:financeira_fiscal';
 COMMENT ON COLUMN core.pagamentos_excecao.aberta_em IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_excecao.prazo IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_excecao.atraso_alertado IS 'classe:interna';
@@ -319,6 +347,7 @@ COMMENT ON COLUMN core.pagamentos_conferencia.restauracao_id IS 'classe:interna'
 COMMENT ON COLUMN core.pagamentos_conferencia.desde IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_conferencia.ate IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_conferencia.concluida_em IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_conferencia.provada IS 'classe:interna';
 ALTER TABLE core.pagamentos_conferencia ENABLE ROW LEVEL SECURITY;
 ALTER TABLE core.pagamentos_conferencia FORCE ROW LEVEL SECURITY;
 CREATE POLICY pagamentos_conferencia_conta ON core.pagamentos_conferencia
@@ -333,5 +362,25 @@ COMMENT ON COLUMN core.pagamentos_restauracao.concluida_em IS 'classe:interna';
 ALTER TABLE core.pagamentos_restauracao ENABLE ROW LEVEL SECURITY;
 ALTER TABLE core.pagamentos_restauracao FORCE ROW LEVEL SECURITY;
 CREATE POLICY pagamentos_restauracao_conta ON core.pagamentos_restauracao
+    USING (tenant_id = core.base_conta_atual())
+    WITH CHECK (tenant_id = core.base_conta_atual());
+
+COMMENT ON COLUMN core.pagamentos_esquecida.tenant_id IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_esquecida.provedor IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_esquecida.recebedor IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_esquecida.empresa_id IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_esquecida.id IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_esquecida.id_externo IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_esquecida.chave IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_esquecida.motivo IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_esquecida.vale IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_esquecida.vista_em IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_esquecida.expira_em IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_esquecida.acompanhar IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_esquecida.proxima_em IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_esquecida.sem_leitura_desde IS 'classe:interna';
+ALTER TABLE core.pagamentos_esquecida ENABLE ROW LEVEL SECURITY;
+ALTER TABLE core.pagamentos_esquecida FORCE ROW LEVEL SECURITY;
+CREATE POLICY pagamentos_esquecida_conta ON core.pagamentos_esquecida
     USING (tenant_id = core.base_conta_atual())
     WITH CHECK (tenant_id = core.base_conta_atual());

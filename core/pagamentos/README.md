@@ -10,7 +10,8 @@ o `bootstrap/` liga as portas dos dois.
 ## Regras
 
 - **O estado daqui não prova nada sobre o provedor.** Antes de emitir, busca no provedor todas as
-  chaves que a revisão pode ter usado. Achou uma, lê; não cria outra.
+  chaves que o pedido pode ter usado. A desta revisão se adota. A de revisão anterior se fecha, com a
+  consulta como prova; se ela ainda vale, nada sai (`cobranca_de_outra_revisao`).
 - A chave nasce só de conta, pedido, revisão e tentativa. Mudar essa conta faz um banco restaurado
   cobrar de novo; um teste a fixa.
 - Provedor e recebedor ficam gravados na cobrança e no estorno, e o banco recusa mudá-los. Toda
@@ -71,6 +72,7 @@ Cada exceção alerta com o próprio motivo (`MotivoDaExcecao`) e de novo, uma v
 | `estorno_automatico`, `estorno_nao_executado`, `devolucao_parada` | Dinheiro voltando, ou parado |
 | `cobranca_espera_liberacao`, `devolucao_espera_liberacao` | Conta travada ou restaurada sem conferência |
 | `conferencia_sem_lista`, `conferencia_atrasada` | A conferência diária não fechou |
+| `cobranca_de_outra_revisao`, `cobranca_em_outro_recebedor` | Uma cobrança antiga do pedido ainda vale, e a nova não saiu |
 | `politica_ausente`, `etapa_falhou` | Configuração retirada; defeito numa etapa |
 
 Disputa em andamento: a pessoa **assume** a exceção em vez de resolver. Resolvida antes da hora, ela
@@ -80,7 +82,7 @@ reabre na leitura seguinte.
 
 `Vigia` faz uma etapa de cada cobrança e devolução em andamento. Um item que falha alerta e não segura
 os outros, e nenhuma falha derruba `rodar`. `em_voo` precisa ser maior que o tempo-limite somado das
-chamadas de uma etapa: até uma busca por tentativa, mais a emissão.
+chamadas de uma etapa: até uma busca por tentativa de cada revisão do pedido, mais a emissão.
 
 Quem monta (C2.8) chama também:
 
@@ -98,10 +100,15 @@ Quem monta (C2.8) chama também:
 3. Uma pessoa resolve cada exceção com `resolver_excecao`.
 4. `concluir_restauracao(tx, agora=)`, antes da de `core.efeitos`, na mesma transação.
 
-O id que a lista mostrou para uma chave nossa fica guardado: se a loja aceitar de novo, o módulo lê
-essa cobrança em vez de emitir. Em provedor que não busca pela chave, a cobrança que ficou em dúvida
-não é emitida nem depois de a pessoa conferir. No prazo ela alerta (`leitura_sem_solucao`), e o pedido
-só vence quando alguém responde `nao_existe`.
+O que só o provedor conhece fica em `pagamentos_esquecida` e segue sendo lido depois de a pessoa
+resolver. Resolver cala só o fato visto: pagamento, devolução, disputa ou falta de leitura novos
+reabrem o caso com alerta. Se a loja aceitar o pedido de novo, o módulo lê essa cobrança em vez de
+emitir.
+
+Provedor que não busca pela chave, com lista que não veio ou com item sem id ou chave: pedido criado
+antes da liberação não cobra. A cobrança alerta no prazo (`leitura_sem_solucao`), e o pedido só vence
+quando alguém responde `nao_existe`. Em provedor que não busca estorno, a devolução de pedido
+anterior à liberação vai a uma pessoa, tenha a lista vindo ou não.
 
 Pular os passos não faz sair cobrança: sem a conferência concluída da última restauração, este módulo
 só lê, com o alerta `cobranca_espera_liberacao`.

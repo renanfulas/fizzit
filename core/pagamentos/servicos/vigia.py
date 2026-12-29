@@ -20,7 +20,7 @@ from core.base.api import ChaveDaConta, conta_da_transacao
 from core.efeitos.api import registrar_alerta
 from core.pagamentos.dominio.modelos import Conexao, DestinoDaCobranca
 from core.pagamentos.infra import repositorio as repo
-from core.pagamentos.servicos import cobranca, conferencia, estorno, excecoes
+from core.pagamentos.servicos import cobranca, conferencia, esquecidas, estorno, excecoes
 from core.pagamentos.servicos.comum import MODULO, PortasDaCobranca, alertar
 
 
@@ -75,6 +75,7 @@ class Vigia:
         varreduras = (
             ("cobranca", repo.listar_acompanhadas, self.etapa),
             ("estorno", repo.listar_estornos_abertos, self.etapa_do_estorno),
+            ("esquecida", repo.listar_esquecidas, self.etapa_da_esquecida),
         )
         for nome, listar, etapa in varreduras:
             try:
@@ -132,6 +133,21 @@ class Vigia:
         with self.abrir() as tx:
             estorno.concluir_estorno(
                 tx, self.chave, tentativa, resultado, portas=self.portas, agora=self.relogio()
+            )
+
+    def etapa_da_esquecida(self, id_: UUID) -> None:
+        """Relê uma cobrança que só o provedor conhece. Não tem efeito."""
+        ler_politica = self.portas.ler_politica
+        with self.abrir() as tx:
+            leitura = esquecidas.preparar_leitura(
+                tx, id_, ler_politica=ler_politica, agora=self.relogio()
+            )
+        if leitura is None:
+            return
+        lida = esquecidas.ler(leitura, self._conectar(leitura.destino))
+        with self.abrir() as tx:
+            esquecidas.concluir_leitura(
+                tx, leitura, lida, ler_politica=ler_politica, agora=self.relogio()
             )
 
     def reler_pedido(self, pedido: str) -> None:

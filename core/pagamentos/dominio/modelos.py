@@ -17,6 +17,7 @@ from contracts.dinheiro import Money
 from contracts.pagamento import (
     CapacidadesDePagamento,
     Cobranca,
+    CobrancaIlegivel,
     ConsultaDePagamento,
     EstadoDaCobranca,
     Estorno,
@@ -308,6 +309,7 @@ class Falha(StrEnum):
     CONTESTADA = "contestada"
     SUMIU = "sumiu"
     CONFLITO = "conflito"
+    OUTRA_REVISAO = "outra_revisao"  # a de uma revisão antiga ainda vale; nada saiu
 
 
 @dataclass(frozen=True, slots=True)
@@ -316,7 +318,9 @@ class Tentativa:
 
     `chaves`: todas as que esta revisão pode já ter usado. `inedita`: nada saiu daqui antes, nem
     este banco foi restaurado; só então se emite num provedor que não busca pela nossa chave.
-    `externo` ao cobrar: a lista mostrou uma cobrança destas chaves que o banco esqueceu.
+    `primeira`: esta é a primeira admissão de envio que o banco conhece. `esquecidas` e
+    `chaves_antigas`: o que se lê antes de emitir, por id e por chave; as de outra revisão são
+    fechadas, e nunca adotadas.
     """
 
     id: UUID
@@ -327,6 +331,10 @@ class Tentativa:
     chaves: tuple[str, ...] = ()
     inedita: bool = False
     externo: str | None = None
+    primeira: bool = False
+    esquecidas: tuple[str, ...] = ()
+    esquecidas_antigas: tuple[str, ...] = ()
+    chaves_antigas: tuple[str, ...] = ()
     pedido: PedidoDeCobranca | None = field(default=None, repr=False)
 
 
@@ -337,6 +345,7 @@ class Resultado:
     codigo: str | None = None
     enviada: bool = False
     cancela: bool = True
+    outra: Cobranca | None = field(default=None, repr=False)
 
 
 class ModoDoEstorno(StrEnum):
@@ -346,7 +355,10 @@ class ModoDoEstorno(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class TentativaDeEstorno:
-    """`outra_externo`: a cobrança que quitou o pedido, relida antes de devolver a duplicada."""
+    """`outra_externo`: a cobrança que quitou o pedido, relida antes de devolver a duplicada.
+
+    `em_duvida`: o pedido é anterior a uma restauração, que pode ter esquecido outro envio.
+    """
 
     id: UUID
     admissao: UUID
@@ -354,6 +366,7 @@ class TentativaDeEstorno:
     destino: DestinoDaCobranca
     inedita: bool
     pedido: PedidoDeEstorno = field(repr=False)
+    em_duvida: bool = False
     outra_externo: str | None = None
     outro_destino: DestinoDaCobranca | None = None
 
@@ -391,6 +404,24 @@ def chave_do_estorno(cobranca: str, motivo: MotivoDoEstorno) -> str:
 
 def _derivar(*partes: str) -> str:
     return str(uuid5(NAMESPACE_OID, "\x1f".join(("pagamentos", *partes))))
+
+
+def ainda_vale(lida: Cobranca) -> bool:
+    """Pode receber, ou guarda dinheiro do cliente. Só as outras não impedem cobrar de novo."""
+    if lida.estado is EstadoDaCobranca.ABERTA:
+        return True
+    pago = 0 if lida.valor_pago is None else lida.valor_pago.centavos
+    devolvido = 0 if lida.valor_estornado is None else lida.valor_estornado.centavos
+    return pago > devolvido
+
+
+def fato_da_cobranca(item: Cobranca | CobrancaIlegivel) -> str:
+    """O que uma pessoa viu ao resolver. Só dinheiro novo, ou outro erro, é fato novo."""
+    if isinstance(item, CobrancaIlegivel):
+        return item.codigo
+    pago = 0 if item.valor_pago is None else item.valor_pago.centavos
+    devolvido = 0 if item.valor_estornado is None else item.valor_estornado.centavos
+    return f"pago:{pago}:devolvido:{devolvido}"
 
 
 def conferir_espera_do_pagamento(

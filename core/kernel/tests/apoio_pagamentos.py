@@ -175,7 +175,12 @@ class Cena:
                 tx, chave, comando, agora=agora, portas=self.estado.portas
             )
 
+        def ler_inicio(tx: Connection, loja: LojaRef, pedido: PedidoRef) -> datetime | None:
+            primeira = api.ler_revisao_do_pedido(tx, chave, loja, pedido, 1)
+            return None if primeira is None else primeira.criada_em
+
         return pagamentos.PortasDaCobranca(
+            ler_inicio=ler_inicio,
             travar_pedido=travar,
             executar_comando=executar,
             ler_email=lambda tx, pedido: api.ler_email_do_pagador(tx, chave, pedido),

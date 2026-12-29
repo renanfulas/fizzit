@@ -17,6 +17,7 @@ from core.pagamentos.dominio.modelos import DestinoDaCobranca, MotivoDaExcecao
 _COBRANCA = "core.pagamentos_cobranca"
 _ESTORNO = "core.pagamentos_estorno"
 _EXCECAO = "core.pagamentos_excecao"
+_ESQUECIDA = "core.pagamentos_esquecida"
 _CONFERENCIA = "core.pagamentos_conferencia"
 _RESTAURACAO = "core.pagamentos_restauracao"
 
@@ -245,39 +246,44 @@ def inserir_excecao(tx: Connection, valores: dict[str, object]) -> bool:
     )
 
 
-def excecao_ja_resolvida(
-    tx: Connection, conta: str, motivo: str, destino: tuple[str, str], objeto: str
+def fato_ja_resolvido(
+    tx: Connection, conta: str, motivo: str, destino: tuple[str, str], objeto: str, fato: str
 ) -> bool:
+    """Uma pessoa já resolveu este caso vendo exatamente isto."""
     return (
         _um(
             tx,
             f"SELECT 1 FROM {_EXCECAO} WHERE tenant_id = :t AND motivo = :m AND provedor = :p "
-            "AND recebedor = :r AND objeto = :o AND resolvida_em IS NOT NULL LIMIT 1",
+            "AND recebedor = :r AND objeto = :o AND visto = :v AND resolvida_em IS NOT NULL "
+            "LIMIT 1",
             t=conta,
             m=motivo,
             p=destino[0],
             r=destino[1],
             o=objeto,
+            v=fato,
         )
         is not None
     )
 
 
-def externo_esquecido(
-    tx: Connection, conta: str, destino: tuple[str, str], chaves: Iterable[str]
-) -> str | None:
-    """O id de uma cobrança com uma destas chaves que a lista mostrou e o banco não tinha."""
+def mudar_fato(
+    tx: Connection, conta: str, motivo: str, destino: tuple[str, str], objeto: str, fato: str
+) -> UUID | None:
+    """O id da exceção aberta, se o fato dela mudou agora."""
     linha = _um(
         tx,
-        f"SELECT id_externo FROM {_EXCECAO} WHERE tenant_id = :t AND provedor = :p "
-        "AND recebedor = :r AND chave = ANY(CAST(:c AS text[])) AND id_externo IS NOT NULL "
-        "ORDER BY id LIMIT 1",
+        f"UPDATE {_EXCECAO} SET visto = :v WHERE tenant_id = :t AND motivo = :m "
+        "AND provedor = :p AND recebedor = :r AND objeto = :o AND resolvida_em IS NULL "
+        "AND visto IS DISTINCT FROM :v RETURNING id",
         t=conta,
+        m=motivo,
         p=destino[0],
         r=destino[1],
-        c=list(chaves),
+        o=objeto,
+        v=fato,
     )
-    return None if linha is None else str(linha.id_externo)
+    return None if linha is None else linha.id
 
 
 def prender_a_restauracao(
@@ -392,6 +398,78 @@ def vencer_excecoes(tx: Connection, conta: str, agora: datetime, limite: int) ->
     return [linha.id for linha in linhas]
 
 
+# --- Cobrança que só o provedor conhece ----------------------------------------------------------
+
+
+def guardar_esquecida(tx: Connection, valores: dict[str, object]) -> None:
+    """A que já era conhecida volta a ser lida agora."""
+    _inserir(
+        tx,
+        _ESQUECIDA,
+        valores,
+        "ON CONFLICT (tenant_id, provedor, recebedor, id_externo) DO UPDATE "
+        "SET chave = coalesce(excluded.chave, pagamentos_esquecida.chave), vale = excluded.vale, "
+        "acompanhar = true, proxima_em = least(pagamentos_esquecida.proxima_em, "
+        "excluded.proxima_em)",
+    )
+
+
+def ler_esquecida(tx: Connection, conta: str, id_: UUID) -> Row[Any] | None:
+    return _um(
+        tx,
+        f"SELECT * FROM {_ESQUECIDA} WHERE tenant_id = :t AND id = :i FOR UPDATE",
+        t=conta,
+        i=id_,
+    )
+
+
+def mudar_esquecida(tx: Connection, conta: str, id_: UUID, **valores: object) -> None:
+    _mudar(tx, _ESQUECIDA, conta, id_, valores)
+
+
+def listar_esquecidas(
+    tx: Connection, conta: str, limite: int, apos: UUID | None
+) -> Sequence[Row[Any]]:
+    return _varios(
+        tx,
+        f"SELECT id FROM {_ESQUECIDA} WHERE tenant_id = :t AND acompanhar "
+        "AND (CAST(:a AS uuid) IS NULL OR id > :a) ORDER BY id LIMIT :l",
+        t=conta,
+        a=apos,
+        l=limite,
+    )
+
+
+def esquecidas_com_chave(tx: Connection, conta: str, chaves: Iterable[str]) -> Sequence[Row[Any]]:
+    """Em qualquer provedor e recebedor: a empresa pode ter trocado depois."""
+    return _varios(
+        tx,
+        f"SELECT * FROM {_ESQUECIDA} WHERE tenant_id = :t "
+        "AND chave = ANY(CAST(:c AS text[])) ORDER BY id",
+        t=conta,
+        c=list(chaves),
+    )
+
+
+def reler_esquecida(
+    tx: Connection, conta: str, destino: tuple[str, str], externo: str, agora: datetime
+) -> bool:
+    return (
+        _um(
+            tx,
+            f"UPDATE {_ESQUECIDA} SET acompanhar = true, proxima_em = least(proxima_em, :a) "
+            "WHERE tenant_id = :t AND provedor = :p AND recebedor = :r AND id_externo = :e "
+            "RETURNING 1",
+            t=conta,
+            p=destino[0],
+            r=destino[1],
+            e=externo,
+            a=agora,
+        )
+        is not None
+    )
+
+
 # --- Conferência e restauração -------------------------------------------------------------------
 
 
@@ -430,9 +508,15 @@ def ler_conferencia(tx: Connection, conta: str, id_: UUID) -> Row[Any] | None:
 
 
 def concluir_conferencia(
-    tx: Connection, conta: str, id_: UUID, *, ate: datetime, agora: datetime
+    tx: Connection, conta: str, id_: UUID, *, ate: datetime, agora: datetime, provada: bool
 ) -> None:
-    _mudar(tx, _CONFERENCIA, conta, id_, {"ate": ate, "concluida_em": agora})
+    _mudar(
+        tx,
+        _CONFERENCIA,
+        conta,
+        id_,
+        {"ate": ate, "concluida_em": agora, "provada": provada},
+    )
 
 
 def conferido_ate(tx: Connection, conta: str, provedor: str, recebedor: str) -> datetime | None:
@@ -506,6 +590,41 @@ def restauracao_concluida(tx: Connection, conta: str, id_: UUID) -> bool:
             "AND concluida_em IS NOT NULL",
             t=conta,
             i=id_,
+        )
+        is not None
+    )
+
+
+def restaurada_desde(tx: Connection, conta: str, inicio: datetime) -> bool:
+    """Alguma restauração desta conta foi liberada depois de `inicio`, ou ainda está em curso."""
+    return (
+        _um(
+            tx,
+            f"SELECT 1 FROM {_RESTAURACAO} WHERE tenant_id = :t "
+            "AND (concluida_em IS NULL OR concluida_em >= :d) LIMIT 1",
+            t=conta,
+            d=inicio,
+        )
+        is not None
+    )
+
+
+def restaurada_sem_prova_desde(
+    tx: Connection, conta: str, destino: tuple[str, str], inicio: datetime
+) -> bool:
+    """Como `restaurada_desde`, e a lista deste destino não provou o que existe lá."""
+    return (
+        _um(
+            tx,
+            f"SELECT 1 FROM {_RESTAURACAO} r WHERE r.tenant_id = :t "
+            "AND (r.concluida_em IS NULL OR r.concluida_em >= :d) AND NOT EXISTS ("
+            f"SELECT 1 FROM {_CONFERENCIA} c WHERE c.tenant_id = :t "
+            "AND c.restauracao_id = r.restauracao_id AND c.provedor = :p AND c.recebedor = :r "
+            "AND c.provada) LIMIT 1",
+            t=conta,
+            d=inicio,
+            p=destino[0],
+            r=destino[1],
         )
         is not None
     )

@@ -34,6 +34,7 @@ from core.pagamentos.dominio.modelos import (
     Situacao,
 )
 from core.pagamentos.infra import repositorio as repo
+from core.pagamentos.servicos import esquecidas
 from core.pagamentos.servicos.comum import (
     MODULO,
     LerPolitica,
@@ -46,11 +47,6 @@ from core.pagamentos.servicos.comum import (
 
 _E = EstadoDaCobranca
 _M = MotivoDaExcecao
-_SO_DE_PESSOA = (
-    _M.COBRANCA_SEM_PAR,
-    _M.COBRANCA_ILEGIVEL,
-    _M.COBRANCA_DUPLICADA_NO_PROVEDOR,
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,13 +134,23 @@ def concluir_conferencia(
     )
     if lida.itens is None:
         if lida.sem_suporte:
-            c.abrir(_M.PROVEDOR_SEM_LISTA, destino.provedor, prende=True)
+            abrir_excecao(
+                tx,
+                destino,
+                _M.PROVEDOR_SEM_LISTA,
+                destino.provedor,
+                agora=agora,
+                politica=c.politica,
+                restauracao=linha.restauracao_id,
+            )
         else:
             _alertar_destino(tx, destino, "conferencia_sem_lista")
         return None
     c.comparar(lida.itens, conferencia.periodo)
     repo.reler_ja(tx, conta, sorted(c.reler), agora)
-    repo.concluir_conferencia(tx, conta, linha.id, ate=conferencia.periodo.ate, agora=agora)
+    repo.concluir_conferencia(
+        tx, conta, linha.id, ate=conferencia.periodo.ate, agora=agora, provada=c.provada
+    )
     return c.diferencas
 
 
@@ -162,6 +168,8 @@ class _Comparacao:
         self.agora, self.restauracao = agora, restauracao
         self.lugar = (destino.provedor, destino.recebedor)
         self.diferencas = 0
+        # Todo item trouxe id e chave: o que não está na lista não existe.
+        self.provada = True
         self.reler: set[UUID] = set()
 
     def comparar(
@@ -179,24 +187,12 @@ class _Comparacao:
                 self.ilegivel(item, linha)
                 continue
             repetida = chaves.setdefault(item.chave, item.id_externo) != item.id_externo
-            outra = linha is not None and linha.id_externo not in (None, item.id_externo)
-            if repetida or outra:
-                self.abrir(
-                    _M.COBRANCA_DUPLICADA_NO_PROVEDOR,
-                    item.chave,
-                    externo=item.id_externo,
-                    linha=linha,
-                    prende=True,
-                )
+            nossa = linha is not None and linha.id_externo == item.id_externo
+            if not nossa and (repetida or (linha is not None and linha.id_externo is not None)):
+                self.esquecida(_M.COBRANCA_DUPLICADA_NO_PROVEDOR, item, linha)
             elif linha is None:
                 # Só o provedor conhece: um banco restaurado a perdeu.
-                self.abrir(
-                    _M.COBRANCA_SEM_PAR,
-                    item.id_externo,
-                    externo=item.id_externo,
-                    chave=item.chave,
-                    prende=True,
-                )
+                self.esquecida(_M.COBRANCA_SEM_PAR, item, None)
             else:
                 self.estados(item, linha)
         for linha in repo.nascidas_no_periodo(
@@ -206,15 +202,27 @@ class _Comparacao:
                 self.da_linha(_M.COBRANCA_SEM_PAR, linha)
 
     def ilegivel(self, item: CobrancaIlegivel, linha: Any) -> None:
-        objeto = item.id_externo or item.chave
-        self.abrir(
-            _M.COBRANCA_ILEGIVEL,
-            # Sem id nem chave, os itens iguais do mesmo código são um caso só.
-            objeto or f"sem-id:{item.codigo}",
-            externo=item.id_externo,
-            chave=item.chave,
-            linha=linha,
-            prende=True,
+        if item.id_externo is None or item.chave is None:
+            self.provada = False
+        if linha is not None and linha.id_externo is None and item.id_externo is not None:
+            repo.mudar_cobranca(self.tx, self.conta, linha.id, id_na_lista=item.id_externo)
+        self.esquecida(_M.COBRANCA_ILEGIVEL, item, linha)
+
+    def esquecida(
+        self, motivo: MotivoDaExcecao, item: Cobranca | CobrancaIlegivel, linha: Any
+    ) -> None:
+        self.diferencas += 1
+        if linha is not None:
+            self.reler.add(linha.id)
+        esquecidas.registrar(
+            self.tx,
+            self.destino,
+            motivo,
+            item,
+            politica=self.politica,
+            agora=self.agora,
+            cobranca=None if linha is None else linha.id,
+            restauracao=self.restauracao,
         )
 
     def estados(self, item: Cobranca, linha: Any) -> None:
@@ -246,35 +254,7 @@ class _Comparacao:
             motivo,
             agora=self.agora,
             politica=self.politica,
-            restauracao=self.restauracao if motivo in _SO_DE_PESSOA else None,
-        )
-
-    def abrir(
-        self,
-        motivo: MotivoDaExcecao,
-        objeto: str,
-        *,
-        externo: str | None = None,
-        chave: str | None = None,
-        linha: Any = None,
-        prende: bool,
-    ) -> None:
-        self.diferencas += 1
-        if linha is not None:
-            self.reler.add(linha.id)
-        abrir_excecao(
-            self.tx,
-            self.destino,
-            motivo,
-            objeto,
-            agora=self.agora,
-            politica=self.politica,
-            cobranca=None if linha is None else linha.id,
-            externo=externo,
-            chave=chave,
-            restauracao=self.restauracao if prende else None,
-            # O que uma pessoa já resolveu não volta a cada dia em que a lista o mostra.
-            uma_vez=motivo in _SO_DE_PESSOA,
+            restauracao=self.restauracao if motivo is _M.COBRANCA_SEM_PAR else None,
         )
 
 

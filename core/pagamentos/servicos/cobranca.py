@@ -79,11 +79,12 @@ from core.pagamentos.dominio.modelos import (
     ResumoDasCobrancas,
     Situacao,
     Tentativa,
+    ainda_vale,
     chave_da_cobranca,
     leitura_da_paga,
 )
 from core.pagamentos.infra import repositorio as repo
-from core.pagamentos.servicos import estorno
+from core.pagamentos.servicos import esquecidas, estorno
 from core.pagamentos.servicos.comum import (
     LerDestino,
     LerPolitica,
@@ -94,6 +95,7 @@ from core.pagamentos.servicos.comum import (
     efeitos_liberados,
     empresa_de,
     excecao_da_cobranca,
+    inicio_do_pedido,
     restauracao_atual,
     utc,
 )
@@ -292,7 +294,7 @@ def registrar_aviso(
         tx, conta, (provedor, recebedor), externo=aviso.cobranca, chave=None
     )
     if linha is None:
-        return False
+        return repo.reler_esquecida(tx, conta, (provedor, recebedor), aviso.cobranca, utc(agora))
     repo.reler_ja(tx, conta, [linha.id], utc(agora))
     return True
 
@@ -371,6 +373,15 @@ def _escolher(
         if not _reserva_alinhada(tx, linha, atual):
             alertar(tx, linha.id, "reserva_divergente")
             return None
+        conta, lugar = linha.tenant_id, (linha.provedor, linha.recebedor)
+        desta, antigas = _chaves(linha, atual, politica)
+        if any(
+            x.vale and (x.provedor, x.recebedor) != lugar
+            for x in repo.esquecidas_com_chave(tx, conta, (*desta, *antigas))
+        ):
+            # A empresa trocou de recebedor, e o antigo ainda pode receber por este pedido.
+            alertar(tx, linha.id, "cobranca_em_outro_recebedor")
+            return Modo.BUSCAR
         return Modo.COBRAR
     if linha.id_externo is None:
         # O estado daqui nunca prova que nada saiu: um banco restaurado esquece o envio.
@@ -396,25 +407,29 @@ def _montar_cobranca(
     politica: PoliticaDePagamento,
     portas: PortasDaCobranca,
 ) -> Tentativa:
-    ultima = max(linha.tentativa, politica.limite_de_tentativas)
-    chaves = tuple(chave_da_cobranca(atual.pedido, linha.revisao, n) for n in range(1, ultima + 1))
+    desta, antigas = _chaves(linha, atual, politica)
+    lugar = (linha.provedor, linha.recebedor)
+    guardadas = [
+        x
+        for x in repo.esquecidas_com_chave(tx, linha.tenant_id, (*desta, *antigas))
+        if (x.provedor, x.recebedor) == lugar
+    ]
+    vistas = [linha.id_na_lista] if linha.id_na_lista else []
+    vistas += [x.id_externo for x in guardadas if x.chave in desta]
     return Tentativa(
         id=tentativa.id,
         admissao=tentativa.admissao,
         modo=tentativa.modo,
         destino=tentativa.destino,
         chave=linha.chave,
-        chaves=chaves,
-        inedita=(
-            linha.enviada_em is None and not linha.da_restauracao and _VISTA not in linha.alertas
-        ),
-        externo=linha.id_na_lista
-        or repo.externo_esquecido(
-            tx,
-            tentativa.destino.empresa.tenant_id,
-            (linha.provedor, linha.recebedor),
-            chaves,
-        ),
+        chaves=desta,
+        primeira=linha.enviada_em is None,
+        inedita=linha.enviada_em is None
+        and not linha.da_restauracao
+        and not _em_duvida(tx, linha, atual, portas),
+        esquecidas=tuple(dict.fromkeys(vistas)),
+        esquecidas_antigas=tuple(x.id_externo for x in guardadas if x.chave in antigas),
+        chaves_antigas=antigas,
         pedido=PedidoDeCobranca(
             chave=linha.chave,
             empresa=tentativa.destino.empresa,
@@ -424,6 +439,31 @@ def _montar_cobranca(
             expira_em=linha.expira_em,
             pagador=portas.ler_email(tx, atual.pedido),
         ),
+    )
+
+
+def _chaves(
+    linha: Any, atual: SituacaoDoPedido, politica: PoliticaDePagamento
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """As que esta revisão e as anteriores podem já ter usado."""
+    ultima = max(linha.tentativa, politica.limite_de_tentativas)
+
+    def da_revisao(revisao: int) -> tuple[str, ...]:
+        return tuple(chave_da_cobranca(atual.pedido, revisao, n) for n in range(1, ultima + 1))
+
+    antigas = tuple(x for n in range(1, linha.revisao) for x in da_revisao(n))
+    return da_revisao(linha.revisao), antigas
+
+
+def _em_duvida(
+    tx: Connection, linha: Any, atual: SituacaoDoPedido, portas: PortasDaCobranca
+) -> bool:
+    """O banco restaurado pode ter esquecido um envio deste pedido, e a lista não o desmentiu."""
+    return _VISTA in linha.alertas or repo.restaurada_sem_prova_desde(
+        tx,
+        linha.tenant_id,
+        (linha.provedor, linha.recebedor),
+        inicio_do_pedido(tx, portas, linha.loja_id, atual.pedido),
     )
 
 
@@ -502,25 +542,31 @@ def _executar(t: Tentativa, conexao: Conexao) -> Resultado:
 
 
 def _cobrar(t: Tentativa, conexao: Conexao) -> Resultado:
-    """Procura todas as chaves da revisão antes de emitir. Chave já usada se lê, não se cria."""
+    """Lê tudo o que o pedido já pode ter no provedor antes de emitir.
+
+    A desta revisão se adota. A de outra se fecha, com a consulta como prova; se ainda vale, nada
+    sai, porque o cliente pagaria duas vezes.
+    """
     assert t.pedido is not None
+    antiga: Cobranca | None = None
     try:
-        if t.externo is not None:
-            # A lista já a mostrou depois de um restore: lê essa, e nunca emite outra.
-            lida = conexao.consulta.consultar(t.externo)
-            return Resultado(leitura=lida, falha=Falha.SUMIU if lida is None else None)
-        if conexao.provedor.descrever().localiza_cobranca_por_chave:
-            achadas = []
-            for chave in t.chaves:
-                achada = conexao.consulta.consultar_por_chave(chave)
-                if isinstance(achada, Cobranca):
-                    achadas.append(achada)
-                elif not achada.conclusiva:
-                    return Resultado(falha=Falha.NAO_ENVIADA)
-            if achadas:
-                unica = len(achadas) == 1
-                return Resultado(leitura=achadas[0]) if unica else Resultado(falha=Falha.CONFLITO)
-        elif not t.inedita:
+        busca = conexao.provedor.descrever().localiza_cobranca_por_chave
+        achadas, falha = _procurar(conexao, t.esquecidas, t.chaves if busca else ())
+        if falha is not None:
+            return Resultado(falha=falha)
+        antigas, falha = _procurar(conexao, t.esquecidas_antigas, t.chaves_antigas if busca else ())
+        if falha is not None and not achadas:
+            return Resultado(falha=Falha.NAO_ENVIADA)
+        restam = [_encerrar_antiga(x, conexao) for x in antigas if ainda_vale(x)]
+        antiga = next((x for x in restam if ainda_vale(x)), None)
+        if achadas:
+            vivas = [x for x in achadas if ainda_vale(x)]
+            if len(vivas) > 1:
+                return Resultado(falha=Falha.CONFLITO, outra=antiga)
+            return Resultado(leitura=(vivas or achadas)[0], outra=antiga)
+        if antiga is not None:
+            return Resultado(falha=Falha.OUTRA_REVISAO, outra=antiga)
+        if not busca and not t.inedita:
             return Resultado(falha=Falha.INCERTA)
     except ConsultaIndisponivel as erro:
         falha = _da_consulta(erro)
@@ -538,6 +584,42 @@ def _cobrar(t: Tentativa, conexao: Conexao) -> Resultado:
         return Resultado(falha=Falha.CONFLITO)
     except Exception:  # noqa: BLE001 - pode ter saído
         return Resultado(falha=Falha.INCERTA)
+
+
+def _procurar(
+    conexao: Conexao, ids: tuple[str, ...], chaves: tuple[str, ...]
+) -> tuple[list[Cobranca], Falha | None]:
+    achadas: dict[str, Cobranca] = {}
+    for id_ in ids:
+        lida = conexao.consulta.consultar(id_)
+        if lida is None:
+            return [], Falha.SUMIU
+        achadas[lida.id_externo] = lida
+    for chave in chaves:
+        achada = conexao.consulta.consultar_por_chave(chave)
+        if isinstance(achada, Cobranca):
+            achadas[achada.id_externo] = achada
+        elif not achada.conclusiva:
+            return [], Falha.NAO_ENVIADA
+    return list(achadas.values()), None
+
+
+def _encerrar_antiga(antiga: Cobranca, conexao: Conexao) -> Cobranca:
+    """Pede o fechamento e devolve a leitura seguinte, que é a prova."""
+    if antiga.estado is not EstadoDaCobranca.ABERTA:
+        return antiga
+    try:
+        if conexao.provedor.descrever().cancela:
+            conexao.provedor.cancelar(
+                PedidoDeCancelamento(
+                    chave=f"cancelar-{antiga.chave}",
+                    empresa=antiga.empresa,
+                    cobranca=antiga.id_externo,
+                )
+            )
+    except Exception:  # noqa: BLE001 - recusa e tempo esgotado se resolvem na consulta
+        pass
+    return conexao.consulta.consultar(antiga.id_externo) or antiga
 
 
 def _cancelar(t: Tentativa, conexao: Conexao) -> bool:
@@ -590,6 +672,8 @@ def concluir_etapa(
     if not resultado.cancela:
         repo.mudar_cobranca(tx, conta, linha.id, cancelamentos=linha.cancelamentos - 1)
         alertar(tx, linha.id, "cancelamento_sem_suporte")
+    if resultado.outra is not None:
+        c.de_outra_revisao(resultado.outra)
     if resultado.leitura is not None:
         c.com_leitura(tentativa, resultado, resultado.leitura)
     else:
@@ -635,6 +719,36 @@ class _Etapa:
     def alertar(self, motivo: str) -> bool:
         return alertar(self.tx, self.linha.id, motivo)
 
+    def de_outra_revisao(self, outra: Cobranca) -> None:
+        """Ela ainda vale: o cliente pode pagar, ou já pagou, o que o pedido não cobra mais."""
+        destino = destino_de(self.conta, self.linha)
+        self.alertar("cobranca_de_outra_revisao")
+        nossa = repo.achar_no_provedor(
+            self.tx,
+            self.conta,
+            (destino.provedor, destino.recebedor),
+            externo=outra.id_externo,
+            chave=outra.chave,
+        )
+        if nossa is not None:
+            repo.mudar_cobranca(
+                self.tx,
+                self.conta,
+                nossa.id,
+                id_na_lista=nossa.id_na_lista or outra.id_externo,
+                acompanhar=True,
+                proxima_em=self.agora,
+            )
+            return
+        esquecidas.registrar(
+            self.tx,
+            destino,
+            MotivoDaExcecao.COBRANCA_SEM_PAR,
+            outra,
+            politica=self.politica,
+            agora=self.agora,
+        )
+
     # --- Com leitura -----------------------------------------------------------------------------
 
     def com_leitura(self, tentativa: Tentativa, resultado: Resultado, lida: Cobranca) -> None:
@@ -644,7 +758,7 @@ class _Etapa:
         if (
             not de_outra
             and tentativa.modo is Modo.COBRAR
-            and tentativa.inedita
+            and tentativa.primeira
             and not resultado.enviada
         ):
             # Já existia: nasceu antes desta admissão, e não se sabe quando.
@@ -804,7 +918,7 @@ class _Etapa:
     def vencer(self) -> None:
         if not self.comandar(AcaoDoPedido.EXPIRAR):
             self.alertar("vencimento_negado")
-        elif self.linha.id_externo is None and self.linha.situacao != Situacao.RECUSADA:
+        elif self.linha.id_externo is None:
             # A loja aceitou, e o cliente nunca teve como pagar.
             self.alertar("pedido_expirou_sem_cobranca")
             avisar(self.tx, self.portas, self.linha, AssuntoDoAviso.ENCERRADO_SEM_COBRANCA)
@@ -965,9 +1079,9 @@ class _Etapa:
                 situacao=Situacao.RECUSADA.value, fechada_em=self.agora, sem_solucao_desde=None
             )
             self.recusar(codigo)
-        elif falha in (f.NAO_ENVIADA, f.RECUSA_PASSAGEIRA):
+        elif falha in (f.NAO_ENVIADA, f.RECUSA_PASSAGEIRA, f.OUTRA_REVISAO):
             # Provado que esta admissão não criou nada: a intenção volta como estava.
-            enviada = None if tentativa.inedita else linha.enviada_em
+            enviada = None if tentativa.primeira else linha.enviada_em
             self.mudar(situacao=Situacao.PENDENTE.value, enviada_em=enviada)
             self.sem_solucao()
         elif falha is f.CONTESTADA:
@@ -1019,10 +1133,10 @@ class _Etapa:
             linha.situacao in PODEM_RECEBER
             and not linha.contestada
             and not linha.da_restauracao
-            and _VISTA not in linha.alertas
             and self.politica is not None
             and self.agora >= linha.expira_em + self.politica.prazo_sem_solucao
             and efeitos_liberados(self.tx)
+            and not _em_duvida(self.tx, linha, self.atual, self.portas)
         )
 
     # --- Próxima leitura -------------------------------------------------------------------------

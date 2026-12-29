@@ -64,6 +64,7 @@ from core.pagamentos.servicos.comum import (
     efeitos_liberados,
     empresa_de,
     excecao_da_cobranca,
+    inicio_do_pedido,
     restauracao_atual,
     utc,
 )
@@ -192,6 +193,10 @@ def admitir_estorno(
         modo=modo,
         destino=destino_de(conta, linha),
         inedita=linha.enviada_em is None and not linha.da_restauracao,
+        em_duvida=linha.enviada_em is None
+        and repo.restaurada_desde(
+            tx, conta, inicio_do_pedido(tx, portas, cobranca.loja_id, atual.pedido)
+        ),
         pedido=pedido,
         outra_externo=None if outra is None else outra.id_externo,
         outro_destino=None if outra is None else destino_de(conta, outra),
@@ -256,11 +261,14 @@ def executar_estorno(
                 return ResultadoDoEstorno(leitura=achado)
             if not achado.conclusiva:
                 return ResultadoDoEstorno(falha=f.NAO_ENVIADO)
-        elif not t.inedita:
+        elif not t.inedita and not t.em_duvida:
             return ResultadoDoEstorno(falha=f.INCERTO)
         lida = conexao.consulta.consultar(t.pedido.cobranca)
         if lida is not None and lida.estado is EstadoDaCobranca.ESTORNADA:
             return ResultadoDoEstorno(falha=f.JA_DEVOLVIDA)
+        if t.em_duvida and not capacidades.localiza_estorno_por_chave:
+            # Outro pedido de devolução pode estar em andamento, e o provedor não o mostra.
+            return ResultadoDoEstorno(falha=f.RECUSADO)
         if not _paga(lida, t.pedido):
             return ResultadoDoEstorno(falha=f.RECUSADO)
         if t.outra_externo is not None:

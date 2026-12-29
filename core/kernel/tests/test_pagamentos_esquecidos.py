@@ -1,0 +1,378 @@
+"""O que o provedor tem e o banco restaurado esqueceu: nada fica mudo, e nada sai duas vezes."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from sqlalchemy import Engine
+
+from contracts.fakes.pagamento import PagamentoFalso
+from contracts.pagador import Pagador
+from contracts.pagamento import AvisoDePagamento, EstadoDaCobranca, EstadoDoEstorno, Estorno
+from contracts.pedido import AcaoDoPedido, EstadoDoPedido, OrigemDoComando
+from core.kernel.tests.apoio_pagamentos import EMAIL, POLITICA, Cena, aplicado
+from core.pagamentos import api as pagamentos
+
+pytestmark = pytest.mark.banco
+
+E, A = EstadoDoPedido, AcaoDoPedido
+D = pagamentos.DecisaoDaPessoa
+
+
+def _conferir(cena: Cena) -> int | None:
+    agora = cena.kernel.agora()
+    return cena.vigia().conferir(
+        cena.destino, desde=agora - timedelta(days=1), ate=agora + timedelta(minutes=1)
+    )
+
+
+def _resolver_tudo(cena: Cena) -> None:
+    for caso in cena.excecoes():
+        assert cena.resolver(caso, D.CONFERIDA)
+
+
+def _restaurar_e_liberar(cena: Cena, admin: Engine) -> None:
+    """O ritual inteiro, com uma pessoa que só responde que conferiu."""
+    desde = cena.kernel.agora() - timedelta(days=1)
+    cena.passar(timedelta(minutes=1))
+    cena.restaurar(admin)
+    cena.iniciar_restauracao(desde)
+    for _ in range(2):
+        cena.vigia().conferir_restauracao()
+        _resolver_tudo(cena)
+    assert cena.liberar().total == 0
+
+
+def _aguardando(cena: Cena) -> Any:
+    r = cena.roteiro()
+    cena.kernel.comandos.revisar(r.pedir())
+    aplicado(r.fazer(A.CONFIRMAR, origem=OrigemDoComando.LINK, pagador=Pagador(email=EMAIL)))
+    return r
+
+
+def _editar_e_aceitar(cena: Cena, r: Any) -> None:
+    cena.kernel.comandos.revisar(r.pedir("rev-nova", versao_esperada=r.atual().versao))
+    aplicado(r.fazer(A.CONFIRMAR, origem=OrigemDoComando.LINK, pagador=Pagador(email=EMAIL)))
+    aplicado(r.fazer(A.ACEITAR))
+    assert r.atual().revisao == 2
+
+
+def _abertas(cena: Cena) -> list[str]:
+    return [
+        id_
+        for id_, x in cena.falso._estado.cobrancas.items()
+        if x.estado is EstadoDaCobranca.ABERTA
+    ]
+
+
+def _duplicar(cena: Cena, r: Any) -> str:
+    guardadas = cena.falso._estado.cobrancas
+    guardadas["prov-9001"] = guardadas[cena.cobranca(r).id_externo].model_copy(
+        update={
+            "id_externo": "prov-9001",
+            "estado": EstadoDaCobranca.ABERTA,
+            "valor_pago": None,
+        }
+    )
+    cena.falso._estado.criadas["prov-9001"] = cena.kernel.agora()
+    return "prov-9001"
+
+
+# --- B1: o que uma pessoa resolveu e depois mudou ------------------------------------------------
+
+
+@pytest.mark.parametrize("como", ["conferencia", "aviso", "so_a_varredura"])
+@pytest.mark.parametrize("motivo", ["cobranca_sem_par", "cobranca_duplicada_no_provedor"])
+def test_pagamento_depois_de_resolvida_reabre_com_alerta(
+    cena: Cena, engine_admin: Engine, motivo: str, como: str
+) -> None:
+    if motivo == "cobranca_sem_par":
+        cena.fotografar(engine_admin)
+        externo = cena.cobranca(cena.emitido()).id_externo
+        _restaurar_e_liberar(cena, engine_admin)
+    else:
+        externo = _duplicar(cena, cena.pago())
+        _conferir(cena)
+        assert cena.motivos() == [motivo]
+        _resolver_tudo(cena)
+    _conferir(cena)
+    cena.passar(POLITICA.intervalo_de_releitura)
+    cena.ciclos(2)
+    assert cena.motivos() == [], "o mesmo fato não volta"
+    antes = cena.alertas().count(motivo)
+    cena.falso.pagar(externo)
+    if como == "conferencia":
+        assert _conferir(cena)
+    elif como == "aviso":
+        with cena.abrir() as tx:
+            assert pagamentos.registrar_aviso(
+                tx,
+                cena.destino.provedor,
+                cena.destino.recebedor,
+                AvisoDePagamento(cobranca=externo),
+                agora=cena.kernel.agora(),
+            )
+        cena.ciclos()
+    else:
+        # Dias depois, a cobrança já não está no período que a conferência diária lê.
+        cena.passar(POLITICA.janela_do_pagamento_tardio)
+        cena.ciclos()
+    assert cena.motivos() == [motivo]
+    assert cena.alertas().count(motivo) == antes + 1
+    _conferir(cena)
+    cena.passar(POLITICA.intervalo_de_releitura)
+    cena.ciclos(2)
+    assert cena.alertas().count(motivo) == antes + 1, "um alerta por fato"
+    _resolver_tudo(cena)
+    guardadas = cena.falso._estado.cobrancas
+    guardadas[externo] = guardadas[externo].model_copy(
+        update={
+            "estado": EstadoDaCobranca.ESTORNADA,
+            "valor_estornado": guardadas[externo].valor_pago,
+        }
+    )
+    cena.passar(POLITICA.intervalo_de_releitura)
+    cena.ciclos()
+    assert cena.motivos() == [motivo], "devolução nova também é fato novo"
+
+
+def test_dinheiro_novo_com_a_excecao_ainda_aberta_alerta_de_novo(cena: Cena) -> None:
+    externo = _duplicar(cena, cena.pago())
+    _conferir(cena)
+    cena.falso.pagar(externo)
+    _conferir(cena)
+    motivo = "cobranca_duplicada_no_provedor"
+    assert cena.motivos() == [motivo] and cena.alertas().count(motivo) == 2
+
+
+def test_esquecida_que_ninguem_consegue_ler_reabre_no_prazo(
+    cena: Cena, engine_admin: Engine
+) -> None:
+    cena.fotografar(engine_admin)
+    cena.emitido()
+    _restaurar_e_liberar(cena, engine_admin)
+    cena.falso.derrubar_consulta()
+    cena.passar(POLITICA.intervalo_de_releitura)
+    cena.ciclos()
+    assert cena.motivos() == []
+    cena.passar(POLITICA.prazo_sem_solucao + POLITICA.intervalo_de_releitura)
+    cena.ciclos()
+    assert cena.motivos() == ["cobranca_sem_par"]
+
+
+def test_esquecida_encerrada_sai_da_leitura_depois_da_janela(
+    cena: Cena, engine_admin: Engine
+) -> None:
+    cena.fotografar(engine_admin)
+    externo = cena.cobranca(cena.emitido()).id_externo
+    _restaurar_e_liberar(cena, engine_admin)
+    cena.falso.vencer(externo)
+    cena.passar(POLITICA.janela_do_pagamento_tardio + timedelta(hours=1))
+    cena.ciclos()
+    lidas: list[str] = []
+    cena.falso.consulta.consultar = lambda id_: lidas.append(id_)  # type: ignore[method-assign, assignment]
+    cena.passar(POLITICA.intervalo_de_releitura)
+    cena.ciclos()
+    assert lidas == [] and cena.motivos() == []
+
+
+# --- B2: a cobrança de outra revisão -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("busca", [True, False])
+def test_editado_depois_do_restore_fecha_a_antiga_antes_de_cobrar(
+    engine_paralelo: Engine, engine_admin: Engine, busca: bool
+) -> None:
+    cena = Cena.nova(engine_paralelo, localiza_cobranca_por_chave=busca)
+    r = _aguardando(cena)
+    cena.fotografar(engine_admin)
+    aplicado(r.fazer(A.ACEITAR))
+    cena.ciclos()
+    antiga = cena.cobranca(r).id_externo
+    _restaurar_e_liberar(cena, engine_admin)
+    _editar_e_aceitar(cena, r)
+    cena.ciclos(2)
+    assert cena.falso._estado.cobrancas[antiga].estado is EstadoDaCobranca.CANCELADA
+    assert _abertas(cena) == [cena.cobranca(r).id_externo]
+    cena.falso.pagar(cena.cobranca(r).id_externo)
+    cena.ciclos()
+    assert r.atual().estado is E.PAGO
+
+
+@pytest.mark.parametrize("busca", [True, False])
+@pytest.mark.parametrize("caso", ["paga", "nao_fecha"])
+def test_antiga_que_nao_fecha_impede_a_nova_e_alerta(
+    engine_paralelo: Engine,
+    engine_admin: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    caso: str,
+    busca: bool,
+) -> None:
+    cena = Cena.nova(engine_paralelo, localiza_cobranca_por_chave=busca)
+    r = _aguardando(cena)
+    cena.fotografar(engine_admin)
+    aplicado(r.fazer(A.ACEITAR))
+    cena.ciclos()
+    antiga = cena.cobranca(r).id_externo
+    _restaurar_e_liberar(cena, engine_admin)
+    if caso == "paga":
+        cena.falso.pagar(antiga)
+    else:
+
+        def nao_fecha(_pedido: Any) -> Any:
+            raise TimeoutError
+
+        monkeypatch.setattr(cena.falso.provedor, "cancelar", nao_fecha)
+    _editar_e_aceitar(cena, r)
+    cena.ciclos(3)
+    assert cena.falso.cobrancas_criadas() == 1
+    assert "cobranca_de_outra_revisao" in cena.alertas()
+    assert ("cobranca_sem_par" in cena.motivos()) == (caso == "paga")
+    cena.passar(timedelta(minutes=16))
+    cena.ciclos(3)
+    assert r.atual().estado is not E.PAGO
+    assert cena.falso.cobrancas_criadas() == 1
+
+
+def test_antiga_em_outro_recebedor_impede_a_nova_ate_fechar(
+    cena: Cena, engine_admin: Engine
+) -> None:
+    r = _aguardando(cena)
+    cena.fotografar(engine_admin)
+    aplicado(r.fazer(A.ACEITAR))
+    cena.ciclos()
+    antiga = cena.cobranca(r).id_externo
+    _restaurar_e_liberar(cena, engine_admin)
+    novo = pagamentos.DestinoDaCobranca("outro_falso", "recebedor-0002", cena.destino.empresa)
+    outro = PagamentoFalso(cena.destino.empresa, agora=cena.kernel.agora())
+    cena.ligar(novo, outro)
+    cena.estado.destino = novo
+    aplicado(r.fazer(A.ACEITAR))
+    cena.ciclos(2)
+    assert outro.cobrancas_criadas() == 0
+    assert "cobranca_em_outro_recebedor" in cena.alertas()
+    cena.falso.vencer(antiga)
+    with cena.abrir() as tx:
+        pagamentos.registrar_aviso(
+            tx,
+            cena.destino.provedor,
+            cena.destino.recebedor,
+            AvisoDePagamento(cobranca=antiga),
+            agora=cena.kernel.agora(),
+        )
+    cena.ciclos(2)
+    assert outro.cobrancas_criadas() == 1
+
+
+# --- B3: sem busca, e a lista não provou ---------------------------------------------------------
+
+
+def _contar_envios(cena: Cena, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    envios: list[str] = []
+    original = cena.falso.provedor.cobrar
+
+    def cobrar(pedido: Any) -> Any:
+        envios.append(pedido.chave)
+        return original(pedido)
+
+    monkeypatch.setattr(cena.falso.provedor, "cobrar", cobrar)
+    return envios
+
+
+@pytest.mark.parametrize("revisao", ["mesma", "outra"])
+@pytest.mark.parametrize("lista", ["sem_lista", "ilegivel_sem_chave"])
+def test_sem_busca_e_sem_prova_da_lista_nao_emite_o_pedido_antigo(
+    engine_paralelo: Engine,
+    engine_admin: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    lista: str,
+    revisao: str,
+) -> None:
+    cena = Cena.nova(
+        engine_paralelo,
+        localiza_cobranca_por_chave=False,
+        lista_cobrancas_por_periodo=lista != "sem_lista",
+    )
+    envios = _contar_envios(cena, monkeypatch)
+    r = _aguardando(cena)
+    cena.fotografar(engine_admin)
+    aplicado(r.fazer(A.ACEITAR))
+    cena.ciclos()
+    assert len(envios) == 1
+    if lista == "ilegivel_sem_chave":
+        original = cena.falso.listagem.listar
+        cena.falso.tornar_ilegivel(cena.cobranca(r).id_externo)
+        monkeypatch.setattr(
+            cena.falso.listagem,
+            "listar",
+            lambda periodo: tuple(
+                x.model_copy(update={"chave": None, "id_externo": None}) for x in original(periodo)
+            ),
+        )
+    _restaurar_e_liberar(cena, engine_admin)
+    cena.passar(timedelta(minutes=1))
+    if revisao == "mesma":
+        aplicado(r.fazer(A.ACEITAR))
+    else:
+        _editar_e_aceitar(cena, r)
+    cena.ciclos(3)
+    assert len(envios) == 1
+    cena.passar(timedelta(minutes=16) + POLITICA.prazo_sem_solucao)
+    cena.ciclos(2)
+    assert len(envios) == 1
+    assert r.atual().estado is E.ACEITO, "o cliente pode ter visto o código antigo"
+    assert "leitura_sem_solucao" in cena.motivos()
+    # O pedido que nasce depois da liberação não tem passado, e cobra normalmente.
+    cena.emitido(2)
+    assert len(envios) == 2
+
+
+# --- N1 e N2 -------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("busca", [True, False])
+def test_estorno_recriado_depois_do_restore_nao_sai_de_novo(
+    engine_paralelo: Engine, engine_admin: Engine, monkeypatch: pytest.MonkeyPatch, busca: bool
+) -> None:
+    cena = Cena.nova(engine_paralelo, localiza_estorno_por_chave=busca)
+    r = cena.expirado()
+    cena.fotografar(engine_admin)
+    envios: list[str] = []
+
+    def so_pedido(pedido: Any) -> Estorno:
+        envios.append(pedido.chave)
+        feito = Estorno(
+            chave=pedido.chave,
+            empresa=pedido.empresa,
+            cobranca=pedido.cobranca,
+            id_externo=f"est-{len(envios)}",
+            estado=EstadoDoEstorno.SOLICITADO,
+            valor=pedido.valor,
+            lido_em=cena.kernel.agora(),
+        )
+        cena.falso._estado.estornos[pedido.chave] = feito
+        return feito
+
+    monkeypatch.setattr(cena.falso.provedor, "estornar", so_pedido)
+    cena.falso.pagar(cena.cobranca(r).id_externo)
+    cena.passar(POLITICA.intervalo_de_releitura)
+    cena.ciclos(2)
+    assert len(envios) == 1
+    _restaurar_e_liberar(cena, engine_admin)
+    cena.ciclos(3)
+    assert len(envios) == 1
+    [recriado] = cena.estornos()
+    assert recriado.situacao == ("solicitada" if busca else "com_pessoa")
+    assert ("devolucao" in cena.motivos()) == (not busca)
+
+
+def test_recusa_definitiva_avisa_o_cliente_quando_o_pedido_encerra(cena: Cena) -> None:
+    r = cena.aceito()
+    cena.falso.recusar()
+    cena.ciclos(2)
+    cena.passar(timedelta(minutes=16))
+    cena.ciclos(2)
+    assert r.atual().estado is E.EXPIRADO
+    assert ("cliente", "encerrado_sem_cobranca") in cena.assuntos()

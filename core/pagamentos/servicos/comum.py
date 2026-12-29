@@ -47,6 +47,7 @@ class PortasDaCobranca:
     - `executar_comando`: o kernel, com o relógio da etapa. Só recebe `registrar_pagamento` e
       `expirar`, da rotina.
     - `ler_email`, `apagar_email` e `recusar_email`: o e-mail do pagador, guardado pelo kernel.
+    - `ler_inicio`: quando a primeira revisão do pedido foi criada. `None` conta como antigo.
     - `avisar`: põe na outbox o aviso ao cliente ou ao titular; repetir a chave não manda de novo.
     """
 
@@ -57,6 +58,7 @@ class PortasDaCobranca:
     ler_email: Callable[[Connection, PedidoRef], Pagador | None]
     apagar_email: Callable[[Connection, PedidoRef], None]
     recusar_email: Callable[[Connection, PedidoRef, int], bool]
+    ler_inicio: Callable[[Connection, LojaRef, PedidoRef], datetime | None]
     ler_politica: LerPolitica
     avisar: Callable[[Connection, AvisoDaCobranca], None]
 
@@ -117,18 +119,22 @@ def abrir_excecao(
     politica: PoliticaDePagamento | None,
     cobranca: UUID | None = None,
     externo: str | None = None,
-    chave: str | None = None,
     restauracao: UUID | None = None,
-    uma_vez: bool = False,
+    fato: str | None = None,
 ) -> bool:
     """Põe o caso na mão de uma pessoa e alerta, na mesma transação.
 
-    `False`: já está aberto ou, com `uma_vez`, uma pessoa já o resolveu.
+    `False`: já está aberto e nada mudou. Com `fato`, o caso que uma pessoa resolveu só volta se o
+    fato for outro, e o que está aberto alerta de novo quando o fato muda.
     """
     conta = conta_da_transacao(tx)
     lugar = (destino.provedor, destino.recebedor)
-    if uma_vez and repo.excecao_ja_resolvida(tx, conta, motivo.value, lugar, objeto):
-        return False
+    if fato is not None:
+        mudou = repo.mudar_fato(tx, conta, motivo.value, lugar, objeto, fato)
+        if mudou is not None:
+            efeitos.registrar_alerta(tx, modulo=MODULO, motivo=motivo.value, referencia=mudou)
+        elif repo.fato_ja_resolvido(tx, conta, motivo.value, lugar, objeto, fato):
+            return False
     id_ = novo_id()
     nova = repo.inserir_excecao(
         tx,
@@ -141,7 +147,7 @@ def abrir_excecao(
             "provedor": destino.provedor,
             "recebedor": destino.recebedor,
             "id_externo": externo,
-            "chave": chave,
+            "visto": fato,
             "aberta_em": agora,
             "prazo": None if politica is None else agora + politica.prazo_da_excecao,
             "restauracao_id": restauracao,
@@ -193,3 +199,11 @@ def avisar(
             chave=f"pagamentos:{assunto.value}:{publico.value}:{linha.id}",
         ),
     )
+
+
+def inicio_do_pedido(
+    tx: Connection, portas: PortasDaCobranca, loja: UUID, pedido: PedidoRef
+) -> datetime:
+    """Desde quando o provedor pode ter algo dele, para comparar com as restaurações."""
+    lido = portas.ler_inicio(tx, LojaRef(tenant_id=pedido.tenant_id, id=str(loja)), pedido)
+    return datetime.min.replace(tzinfo=UTC) if lido is None else utc(lido)
