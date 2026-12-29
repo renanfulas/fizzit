@@ -72,6 +72,7 @@ __all__ = [
     "SemControle",
     "SituacaoDaCobranca",
     "abrir_cobranca",
+    "conferir_saldo_da_reserva",
     "consumir",
     "encerrar_cobranca",
     "gravar_recurso",
@@ -298,6 +299,44 @@ def consumir(
     return _mudar(tx, pedido, revisao, conferir_consumo, baixar)
 
 
+def conferir_saldo_da_reserva(
+    tx: Connection, pedido: PedidoRef, revisao: int
+) -> ReservaAplicada | ReservaNegada:
+    """Confere o saldo físico nos locais da reserva ativa e segura as travas até o fim da tx.
+
+    A quantidade já reservada para este pedido não precisa caber no saldo livre para venda.
+    """
+    conta = _conta(tx, pedido.tenant_id)
+    reserva = repositorio.travar_da_revisao(tx, conta, pedido.id, revisao)
+    if reserva is None:
+        return ReservaNegada(MotivoDaRecusa.SEM_RESERVA)
+    if reserva.estado is not EstadoDaReserva.ATIVA:
+        return ReservaNegada(MotivoDaRecusa.ENCERRADA)
+    linhas = reserva.linhas
+    recursos = repositorio.travar_recursos(
+        tx, conta, tuple({linha.local for linha in linhas}), tuple(linha.item for linha in linhas)
+    )
+    por_local = {(recurso.local, recurso.item): recurso.controle for recurso in recursos}
+    faltam = tuple(
+        linha.item
+        for linha in linhas
+        if not _cobre_reserva(por_local.get((linha.local, linha.item)), linha.quantidade)
+    )
+    if faltam:
+        return ReservaNegada(MotivoDaRecusa.INDISPONIVEL, faltam)
+    return ReservaAplicada(reserva, repetida=False)
+
+
+def _cobre_reserva(controle: Controle | None, quantidade: int) -> bool:
+    match controle:
+        case PorQuantidade(saldo=saldo):
+            return saldo >= quantidade
+        case PorDisponibilidade(esgotado=esgotado):
+            return not esgotado
+        case _:
+            return isinstance(controle, SemControle)
+
+
 def vencidas(
     tx: Connection, *, agora: datetime, limite: int, apos: Reserva | None = None
 ) -> list[Reserva]:
@@ -333,7 +372,7 @@ def _mudar(
     if resposta is REPETIDA:
         return ReservaAplicada(reserva, repetida=True)
     aplicar(conta, reserva)
-    depois = repositorio.ler_da_revisao(tx, conta, pedido.id, revisao)
+    depois = repositorio.ler_por_id(tx, conta, reserva.id)
     return ReservaAplicada(_exigir(depois), repetida=False)
 
 

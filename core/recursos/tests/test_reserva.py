@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 from contracts.conta import ContaDivergente
 from contracts.fakes.conta import id_de_conta_ficticio
-from contracts.pedido import ItemPedido
+from contracts.pedido import ItemPedido, PedidoRef
 from core.base.api import transacao
 from core.recursos import api
 from core.recursos.api import DesfechoDaCobranca, MotivoDaLiberacao, MotivoDaRecusa
@@ -593,6 +593,53 @@ def test_contagem_menor_que_o_reservado_e_aceita_e_nao_vende_mais(engine_app: En
     _negada(cena.reservar(cena.pedido(), um()), M.INDISPONIVEL, "P")
     assert isinstance(cena.consumir(pedido), api.ReservaAplicada)
     assert cena.recurso("P").controle == api.PorQuantidade(saldo=0, seguranca=0)
+
+
+def test_consumo_devolve_a_reserva_que_mudou_mesmo_com_relogio_recuado(engine_app: Engine) -> None:
+    cena = nova_cena(engine_app)
+    cena.quantidade("P", 4)
+    pedido = cena.reservado(um())
+    antiga = cena.ler(pedido)
+    assert isinstance(cena.liberar(pedido, api.MotivoDaLiberacao.REVISAO), api.ReservaAplicada)
+    nova = cena.reservar(pedido, um(), agora=AGORA - timedelta(seconds=1))
+    assert isinstance(nova, api.ReservaAplicada) and nova.reserva.id != antiga.id
+    consumida = cena.consumir(pedido)
+    assert isinstance(consumida, api.ReservaAplicada)
+    assert consumida.reserva.id == cena.ler(pedido).id == nova.reserva.id
+    assert consumida.reserva.estado is api.EstadoDaReserva.CONSUMIDA
+
+
+def _conferir(cena: Cena, pedido: PedidoRef) -> api.ReservaAplicada | api.ReservaNegada:
+    with transacao(cena.engine, cena.conta) as tx:
+        return api.conferir_saldo_da_reserva(tx, pedido, 1)
+
+
+def test_saldo_da_reserva_conta_o_que_o_proprio_pedido_segura(engine_app: Engine) -> None:
+    cena = nova_cena(engine_app)
+    cena.quantidade("P", 4)
+    pedido = cena.reservado(um(quantidade=4))
+    conferida = _conferir(cena, pedido)
+    assert isinstance(conferida, api.ReservaAplicada) and not conferida.repetida
+    cena.quantidade("P", 3)
+    assert _conferir(cena, pedido) == api.ReservaNegada(api.MotivoDaRecusa.INDISPONIVEL, ("P",))
+
+
+def test_saldo_da_reserva_recusa_item_esgotado_depois_de_reservado(engine_app: Engine) -> None:
+    cena = nova_cena(engine_app)
+    cena.controlar("P", api.PorDisponibilidade(esgotado=False))
+    pedido = cena.reservado(um())
+    assert isinstance(_conferir(cena, pedido), api.ReservaAplicada)
+    cena.controlar("P", api.PorDisponibilidade(esgotado=True))
+    assert _conferir(cena, pedido) == api.ReservaNegada(api.MotivoDaRecusa.INDISPONIVEL, ("P",))
+
+
+def test_saldo_da_reserva_exige_reserva_ativa(engine_app: Engine) -> None:
+    cena = nova_cena(engine_app)
+    cena.quantidade("P", 4)
+    assert _conferir(cena, cena.pedido()) == api.ReservaNegada(api.MotivoDaRecusa.SEM_RESERVA)
+    pedido = cena.reservado(um())
+    assert isinstance(cena.liberar(pedido), api.ReservaAplicada)
+    assert _conferir(cena, pedido) == api.ReservaNegada(api.MotivoDaRecusa.ENCERRADA)
 
 
 def test_item_sai_inteiro_do_primeiro_local_que_cobre(engine_app: Engine) -> None:

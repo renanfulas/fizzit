@@ -17,6 +17,7 @@ quem conduz a cobrança registra aqui a abertura e o desfecho dela.
 | `encerrar_cobranca(tx, pedido, revisao, cobranca, desfecho)` | Depois de consultar o provedor: `fechada` ou `paga` |
 | `liberar(tx, pedido, revisao, motivo, *, agora)` | Vencimento, recusa, cancelamento ou revisão nova |
 | `consumir(tx, pedido, revisao, *, agora)` | Início do preparo: baixa o saldo |
+| `conferir_saldo_da_reserva(tx, pedido, revisao)` | Trava a reserva ativa e seus recursos para conferir saldo físico antes de aceitar ou iniciar preparo |
 | `vencidas(tx, *, agora, limite, apos=None)` | Tarefa de vencimento: o que passou do prazo, com a situação da cobrança |
 | `ler_reserva(tx, pedido, revisao)` | A reserva ativa da revisão ou a última encerrada |
 
@@ -54,6 +55,9 @@ quem conduz a cobrança registra aqui a abertura e o desfecho dela.
 - **Contagem.** `esperada` é a versão vista antes de contar; uma saída no meio, em qualquer modo, a invalida. Contagem
   menor que o reservado é aceita, para não seguir vendendo o que não existe, e aparece em `falta`:
   quem chama avisa a equipe.
+- Antes de aceitar ou iniciar o preparo, quem conduz o pedido confere o saldo físico nos mesmos
+  locais da reserva (`conferir_saldo_da_reserva`). Unidades já reservadas para o pedido
+  não disputam o saldo livre para venda. Uma contagem insuficiente ou esgotamento impede começar.
 
 ## Tabelas (`migrations/core/202612260100_claude_recursos.sql`)
 

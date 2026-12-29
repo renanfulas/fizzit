@@ -198,6 +198,11 @@ def ler_vigente(tx: Connection, conta: str, pedido: str, *, travar: bool = False
     return achadas[0] if achadas else None
 
 
+def ler_por_id(tx: Connection, conta: str, ident: uuid.UUID) -> Reserva | None:
+    achadas = _ler(tx, conta, "id = :id", {"id": ident})
+    return achadas[0] if achadas else None
+
+
 def travar_da_revisao(tx: Connection, conta: str, pedido: str, revisao: int) -> Reserva | None:
     """`ler_da_revisao`, com a linha travada até o fim da transação.
 
@@ -218,7 +223,8 @@ def ler_da_revisao(
     achadas = _ler(
         tx,
         conta,
-        "pedido_id = :p AND revisao = :r ORDER BY (estado = 'ativa') DESC, criada_em DESC, id DESC "
+        "pedido_id = :p AND revisao = :r ORDER BY (estado <> 'liberada') DESC, "
+        "criada_em DESC, id DESC "
         "LIMIT 1" + (" FOR UPDATE" if travar else ""),
         {"p": pedido, "r": revisao},
     )
