@@ -70,7 +70,8 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
   pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). O estoque por
   local e a reserva ligada à revisão estão em [`core/recursos`](../core/recursos/README.md) (C2.3),
-  sem quem os chame: faltam o pedido no kernel (C2.4) e a cobrança (C2.5).
+  e o pedido, da revisão ao preparo, em [`core/kernel`](../core/kernel/README.md) (C2.4). Ninguém os
+  chama ainda: faltam a cobrança (C2.5) e a ligação no `bootstrap/`.
 - Contrato da F3: entrega, neutro, com cotação, despacho, consulta e aviso (C3.1, ADR-124). O
   provedor não foi escolhido, e nada o implementa ainda.
 - Decisão da F2: o cliente confirma e paga por um link com a página da loja, primeiro com Pix (ADR-136).
@@ -187,7 +188,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 92 | `AGENTS.md` |
-| `core/` | claude | 204 | `AGENTS.md` |
+| `core/` | claude | 214 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 44 | — |
 | `cli/` | claude | 1 | — |
@@ -285,6 +286,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612252350_claude_conversas_grupo.sql`
 - `migrations/core/202612260100_claude_recursos.sql`
 - `migrations/core/202612260400_claude_entrada_escolha.sql`
+- `migrations/core/202612291200_claude_kernel_pedido.sql`
 - `migrations/learning/202612241400_codex_learning_medicao.sql`
 - `migrations/learning/202612242310_codex_learning_formato_do_id.sql`
 - `migrations/learning/202612251600_codex_learning_versoes_dos_fatos.sql`

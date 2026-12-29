@@ -263,7 +263,8 @@ encaminhado, a página não mostra nome, telefone nem endereço, e abri-la não 
 cartão vem depois do Pix, sempre na página do provedor (ADR-136). O padrão é o Mercado Pago, e a
 empresa pode escolher outro por configuração (ADR-137). A página da loja roda em processo separado do
 atendimento, e as defesas obrigatórias estão em
-[`plano-f2-corda.md`](../equipes/plano-f2-corda.md). Nada disso está construído.
+[`plano-f2-corda.md`](../equipes/plano-f2-corda.md). Do fluxo só existem o pedido e a reserva, em
+`core/kernel` e `core/recursos`, sem ligação; faltam a cobrança, o link e a página.
 
 O aviso de pagamento, mesmo recebido uma vez só, pode estar atrasado. A equipe inicia o preparo
 somente após a ação no servidor: ela exige identidade/crachá válidos, revisão e versão de estado
@@ -297,6 +298,8 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Timeout depois de chamar o provedor | Resultado desconhecido; consulta antes de repetir; alerta se não der | ADR-50 |
 | Envio que o sistema desistiu de tentar | Escalado com alerta; só o gerente reenvia ou descarta, com auditoria | ADR-131 |
 | Canal recusa depois do recibo (Chatwoot `failed`) | O core relê o status de cada envio; falha ou leitura que não fecha no prazo alerta, sem reenvio. | ADR-116 |
+| Endereço do pedido não chega depois da confirmação | O pedido segue confirmado; alerta `destino_nao_entregue` para a loja conferir | ADR-136 |
+| Contagem de estoque menor que o já reservado | O aceite é negado, com alerta, até a equipe recusar algum pedido; no preparo, o primeiro leva | ADR-69 |
 | Carga de catálogo com linha inválida ou versão esperada antiga | Nada é publicado; a versão anterior segue valendo inteira | ADR-64, ADR-120 |
 | Modelo fora, lento ou sem orçamento | Modo sem LLM por botões e listas | ADR-04 |
 | Rota vencida ou conta desconhecida | Quarentena cifrada com limites e alerta | ADR-57, ADR-59, ADR-71 |

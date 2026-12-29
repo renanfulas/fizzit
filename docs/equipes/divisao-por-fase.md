@@ -346,6 +346,10 @@ Core da F2 construído, sem ligar:
 - C2.3 · reserva: `core/recursos`, com saldo por local, reserva ligada à revisão e trava por cobrança
   aberta. O kernel (C2.4) chama `reservar`, `liberar` e `consumir`; a cobrança (C2.5) chama
   `abrir_cobranca` e `encerrar_cobranca`. Agenda e estoque de sistema externo ficaram de fora.
+- C2.4 · pedido: `core/kernel`, com revisão, confirmação com limites, aceite, preparo, cancelamento e
+  vencimento, e e-mail do pagador cifrado. A cobrança entra por porta: a C2.5 liga
+  `ler_cobrancas` e `gravar_efeitos` ([`core/kernel/README.md`](../../core/kernel/README.md)).
+  Falta publicar por loja os prazos e limites que a porta `ler_venda` exige.
 
 ### Fases seguintes
 
