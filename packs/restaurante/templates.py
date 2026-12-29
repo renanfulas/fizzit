@@ -30,13 +30,16 @@ class TipoDeTemplateDeServico(StrEnum):
     PIX_DO_CLIENTE = "pix_do_cliente"
     CONFIRMACAO_DO_CLIENTE = "confirmacao_do_cliente"
     AVISO_ATRASO_DO_CLIENTE = "aviso_atraso_do_cliente"
-    OFERTA_EXPIRADA_DO_CLIENTE = "oferta_expirada_do_cliente"
+    PEDIDO_EXPIRADO_DO_CLIENTE = "pedido_expirado_do_cliente"
+    PEDIDO_RECUSADO_DO_CLIENTE = "pedido_recusado_do_cliente"
 
 
 class CampoDoTemplate(StrEnum):
+    """Campos do servidor; ``ITENS_APROVADOS`` vem da revisão, não de texto livre do cliente."""
+
     NUMERO_PEDIDO = "numero_pedido"
     LOJA = "loja"
-    ITENS = "itens"
+    ITENS_APROVADOS = "itens_aprovados"
     TOTAL = "total"
     CODIGO_PIX = "codigo_pix"
 
@@ -57,13 +60,13 @@ _DEFINICOES = (
         tipo=TipoDeTemplateDeServico.NOVO_PEDIDO,
         audiencia=AudienciaDoTemplate.EQUIPE,
         texto=(
-            "Novo pedido {{numero_pedido}} para {{loja}}. Itens: {{itens}}. "
+            "Novo pedido {{numero_pedido}} para {{loja}}. Itens: {{itens_aprovados}}. "
             "Total: {{total}}. Aguarda aceite."
         ),
         campos=(
             CampoDoTemplate.NUMERO_PEDIDO,
             CampoDoTemplate.LOJA,
-            CampoDoTemplate.ITENS,
+            CampoDoTemplate.ITENS_APROVADOS,
             CampoDoTemplate.TOTAL,
         ),
         botoes=(AcaoDoPedido.ACEITAR, AcaoDoPedido.RECUSAR),
@@ -89,7 +92,9 @@ _DEFINICOES = (
     DefinicaoDeTemplateDeServico(
         tipo=TipoDeTemplateDeServico.PEDIDO_ENCERRADO,
         audiencia=AudienciaDoTemplate.EQUIPE,
-        texto="Pedido {{numero_pedido}} de {{loja}} encerrado. Não inicie o preparo.",
+        texto=(
+            "Solicitação {{numero_pedido}} de {{loja}} expirada ou cancelada. Não inicie o preparo."
+        ),
         campos=(CampoDoTemplate.NUMERO_PEDIDO, CampoDoTemplate.LOJA),
     ),
     DefinicaoDeTemplateDeServico(
@@ -113,11 +118,13 @@ _DEFINICOES = (
     DefinicaoDeTemplateDeServico(
         tipo=TipoDeTemplateDeServico.RESUMO_DO_CLIENTE,
         audiencia=AudienciaDoTemplate.CLIENTE,
-        texto=("Confira o pedido {{numero_pedido}} de {{loja}}: {{itens}}. Total: {{total}}."),
+        texto=(
+            "Confira o pedido {{numero_pedido}} de {{loja}}: {{itens_aprovados}}. Total: {{total}}."
+        ),
         campos=(
             CampoDoTemplate.NUMERO_PEDIDO,
             CampoDoTemplate.LOJA,
-            CampoDoTemplate.ITENS,
+            CampoDoTemplate.ITENS_APROVADOS,
             CampoDoTemplate.TOTAL,
         ),
         botoes=(AcaoDoPedido.CONFIRMAR, AcaoDoPedido.CANCELAR),
@@ -151,11 +158,20 @@ _DEFINICOES = (
         campos=(CampoDoTemplate.NUMERO_PEDIDO,),
     ),
     DefinicaoDeTemplateDeServico(
-        tipo=TipoDeTemplateDeServico.OFERTA_EXPIRADA_DO_CLIENTE,
+        tipo=TipoDeTemplateDeServico.PEDIDO_EXPIRADO_DO_CLIENTE,
         audiencia=AudienciaDoTemplate.CLIENTE,
         texto=(
-            "A oferta do pedido {{numero_pedido}} expirou. A reserva foi liberada "
-            "e o preparo não foi iniciado."
+            "O prazo do pedido {{numero_pedido}} expirou. A reserva foi liberada "
+            "e nenhuma cobrança foi feita."
+        ),
+        campos=(CampoDoTemplate.NUMERO_PEDIDO,),
+    ),
+    DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.PEDIDO_RECUSADO_DO_CLIENTE,
+        audiencia=AudienciaDoTemplate.CLIENTE,
+        texto=(
+            "A loja não aceitou o pedido {{numero_pedido}}. A reserva foi liberada "
+            "e nenhuma cobrança foi feita."
         ),
         campos=(CampoDoTemplate.NUMERO_PEDIDO,),
     ),

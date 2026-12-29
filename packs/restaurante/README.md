@@ -26,14 +26,16 @@ O manifesto do copiloto continua no payload v1. As funções auxiliares de pedid
 críticas ao cliente. Os nomes efetivamente aprovados pelo provedor são configuração da instalação.
 O conector do canal decide como representar os campos e enviar cada template.
 
-Os templates da equipe só recebem número do pedido, loja, itens e total. Os botões declaram ações
-de pedido por tipo. O kernel deve anexar referências autenticadas e conferir estado, revisão e
-autorização ao consumir cada botão; a presença do template não autoriza uma ação. Dados pessoais
-para entrega ou contato vão pelo acesso autenticado de detalhe da ADR-92.
+Os templates da equipe só recebem número do pedido, loja, itens aprovados da revisão e total. O
+campo `itens_aprovados` inclui somente dados estruturados do pedido e observações de preparo
+aprovadas; nunca texto livre do cliente ou do modelo. Os botões declaram ações de pedido por tipo.
+O kernel deve anexar referências autenticadas e conferir estado, revisão e autorização ao consumir
+cada botão; a presença do template não autoriza uma ação. Dados pessoais para entrega ou contato
+vão pelo acesso autenticado de detalhe da ADR-92.
 
 Os templates do cliente cobrem o resumo, o Pix, a confirmação do pagamento, a demora no aceite e a
-expiração da oferta. Usam valores estruturados do pedido e da cobrança. Nenhum template inclui
-endereço, telefone, documento ou texto livre do cliente.
+recusa e expiração sem cobrança. O resumo usa somente itens aprovados da revisão; nenhum template
+inclui endereço, telefone, documento ou texto livre do cliente.
 
 ## O que ele responde
 

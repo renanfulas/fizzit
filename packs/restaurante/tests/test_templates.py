@@ -37,7 +37,8 @@ def test_catalogo_declara_templates_de_servico_das_duas_audiencias() -> None:
         TipoDeTemplateDeServico.PIX_DO_CLIENTE,
         TipoDeTemplateDeServico.CONFIRMACAO_DO_CLIENTE,
         TipoDeTemplateDeServico.AVISO_ATRASO_DO_CLIENTE,
-        TipoDeTemplateDeServico.OFERTA_EXPIRADA_DO_CLIENTE,
+        TipoDeTemplateDeServico.PEDIDO_EXPIRADO_DO_CLIENTE,
+        TipoDeTemplateDeServico.PEDIDO_RECUSADO_DO_CLIENTE,
     }
 
 
@@ -45,7 +46,7 @@ def test_campos_dos_templates_da_equipe_nao_admitem_dado_pessoal_ou_texto_livre(
     permitidos = {
         CampoDoTemplate.NUMERO_PEDIDO,
         CampoDoTemplate.LOJA,
-        CampoDoTemplate.ITENS,
+        CampoDoTemplate.ITENS_APROVADOS,
         CampoDoTemplate.TOTAL,
     }
     proibidos = {"telefone", "endereco", "documento", "texto_livre", "cliente", "destino"}
@@ -75,6 +76,19 @@ def test_aceite_e_preparo_aparecem_so_nos_templates_correspondentes() -> None:
     )
 
 
+def test_resumo_do_cliente_confirma_ou_cancela_a_revisao_exibida() -> None:
+    spec = obter_template_de_servico(TipoDeTemplateDeServico.RESUMO_DO_CLIENTE)
+
+    assert spec.audiencia is AudienciaDoTemplate.CLIENTE
+    assert spec.campos == (
+        CampoDoTemplate.NUMERO_PEDIDO,
+        CampoDoTemplate.LOJA,
+        CampoDoTemplate.ITENS_APROVADOS,
+        CampoDoTemplate.TOTAL,
+    )
+    assert spec.botoes == (AcaoDoPedido.CONFIRMAR, AcaoDoPedido.CANCELAR)
+
+
 def test_pix_e_cliente_recebem_somente_valores_do_pedido_e_do_pagamento() -> None:
     spec = obter_template_de_servico(TipoDeTemplateDeServico.PIX_DO_CLIENTE)
 
@@ -88,9 +102,10 @@ def test_pix_e_cliente_recebem_somente_valores_do_pedido_e_do_pagamento() -> Non
     assert "endereço" not in spec.texto.casefold()
 
 
-def test_cliente_recebe_aviso_de_atraso_e_fim_da_oferta() -> None:
+def test_cliente_recebe_aviso_de_atraso_rejeicao_e_expiracao_sem_cobranca() -> None:
     atraso = obter_template_de_servico(TipoDeTemplateDeServico.AVISO_ATRASO_DO_CLIENTE)
-    expirada = obter_template_de_servico(TipoDeTemplateDeServico.OFERTA_EXPIRADA_DO_CLIENTE)
+    expirada = obter_template_de_servico(TipoDeTemplateDeServico.PEDIDO_EXPIRADO_DO_CLIENTE)
+    recusada = obter_template_de_servico(TipoDeTemplateDeServico.PEDIDO_RECUSADO_DO_CLIENTE)
 
     assert atraso.audiencia is AudienciaDoTemplate.CLIENTE
     assert atraso.campos == (CampoDoTemplate.NUMERO_PEDIDO,)
@@ -98,14 +113,18 @@ def test_cliente_recebe_aviso_de_atraso_e_fim_da_oferta() -> None:
     assert expirada.audiencia is AudienciaDoTemplate.CLIENTE
     assert expirada.campos == (CampoDoTemplate.NUMERO_PEDIDO,)
     assert "a reserva foi liberada" in expirada.texto.casefold()
-    assert "o preparo não foi iniciado" in expirada.texto.casefold()
+    assert "nenhuma cobrança foi feita" in expirada.texto.casefold()
+    assert recusada.audiencia is AudienciaDoTemplate.CLIENTE
+    assert recusada.campos == (CampoDoTemplate.NUMERO_PEDIDO,)
+    assert "a loja não aceitou" in recusada.texto.casefold()
+    assert "nenhuma cobrança foi feita" in recusada.texto.casefold()
 
 
 def test_templates_do_cliente_nao_declaram_dados_pessoais() -> None:
     permitidos = {
         CampoDoTemplate.NUMERO_PEDIDO,
         CampoDoTemplate.LOJA,
-        CampoDoTemplate.ITENS,
+        CampoDoTemplate.ITENS_APROVADOS,
         CampoDoTemplate.TOTAL,
         CampoDoTemplate.CODIGO_PIX,
     }

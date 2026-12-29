@@ -4,7 +4,8 @@
 
 - Define templates de serviço da equipe e do cliente, com campos e ações semânticos que o servidor
   pode mapear para nomes aprovados no canal configurado.
-- Inclui avisos ao cliente para atraso no aceite e expiração da oferta, conforme ADR-62 e ADR-73.
+- Inclui avisos ao cliente para atraso, recusa e expiração sem cobrança, conforme ADR-62, ADR-67 e
+  ADR-73.
 - O conteúdo destinado à equipe aceita somente número do pedido, loja, itens e total. Referências
   autenticadas dos botões são responsabilidade do kernel.
 
