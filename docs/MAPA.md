@@ -75,8 +75,9 @@ elas vale o que está abaixo. O quadro das fases está em
 - Medição do copiloto (X1.4): registro dos fatos no schema `learning` e métricas com denominador em
   [`../learning/medicao/`](../learning/medicao/README.md), alimentados pela ligação da C1.9.
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
-  pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). No core, nenhuma implementação
-  ainda (C2.3 em diante).
+  pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). O estoque por
+  local e a reserva ligada à revisão estão em [`core/recursos`](../core/recursos/README.md) (C2.3),
+  sem quem os chame: faltam o pedido no kernel (C2.4) e a cobrança (C2.5).
 - Conector do Mercado Pago ([`connectors/mercadopago/`](../connectors/mercadopago/README.md), X2.1):
   cobrança Pix, consulta e aviso pelas portas de pagamento. Nada foi conferido em sandbox, e o
   `bootstrap/` não o liga.
@@ -127,6 +128,9 @@ falha conhecida.
 proposta em texto para o atendente, com preço e disponibilidade do catálogo e o texto aprovado pela
 loja; ambiguidade vira pergunta e o que falta vai a uma pessoa. Os evals em `evals/packs/restaurante/`
 usam proposta gravada. O `servir` o monta para o canal com copiloto (C1.9), e ele não cria pedido.
+A seleção dos itens e o resumo da revisão do pedido (X2.3) estão prontos no pack, sem quem os chame.
+O catálogo de templates de serviço da equipe e do cliente (X2.4) também está no pack, com campos
+semânticos e ações declaradas. O envio e os nomes aprovados no provedor ainda não estão ligados.
 
 **Ensaio local com telas** (ADR-135): loja do cliente, gerente, estoque, campanha e relatório em
 [`../evals/packs/`](../evals/packs/README.md), para demonstração com dados fictícios. É protótipo
@@ -198,12 +202,12 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 91 | `AGENTS.md` |
-| `core/` | claude | 197 | `AGENTS.md` |
+| `core/` | claude | 204 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 44 | — |
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 44 | `AGENTS.md` |
-| `packs/` | codex | 3 | `AGENTS.md` |
+| `packs/` | codex | 6 | `AGENTS.md` |
 | `learning/` | codex | 5 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
 
@@ -293,6 +297,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612252210_claude_efeitos_saida_incerta.sql`
 - `migrations/core/202612252300_claude_catalogo_resumo.sql`
 - `migrations/core/202612252350_claude_conversas_grupo.sql`
+- `migrations/core/202612260100_claude_recursos.sql`
 - `migrations/core/202612260400_claude_entrada_escolha.sql`
 - `migrations/learning/202612241400_codex_learning_medicao.sql`
 - `migrations/learning/202612242310_codex_learning_formato_do_id.sql`
