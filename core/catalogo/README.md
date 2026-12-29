@@ -21,6 +21,8 @@ a primeira pode ser publicada. Quantidade e reserva são de `recursos` (ADR-20).
 - Toda função recebe a transação do ponto de entrada e nunca confirma nem desfaz (ADR-82). O
   adaptador que cumpre a porta fica no `bootstrap/`, abre uma transação curta por chamada e, na
   consulta, usa `somente_leitura=True`. Ele ainda não existe; `tests/apoio.py` mostra a forma.
+- Na transação de venda, `obter(..., travar=True)` protege a leitura contra troca concorrente de
+  versão até o fim da transação. A consulta do agente segue sem essa trava.
 - Transação de uma conta com escopo de outra levanta `ContaDivergente`.
 - Autorizar quem publica é de quem chama, antes. `AutorDaPublicacao` só entra na trilha.
 - Marca e loja são os UUIDs do cadastro, na forma canônica. Outra forma do mesmo id é
