@@ -821,6 +821,15 @@ class _Etapa:
                 PagamentoConferido(cobranca=linha.chave, valor=valor),
             ):
                 self.reler()
+                repo.resolver_da_cobranca(
+                    self.tx,
+                    self.conta,
+                    linha.id,
+                    (MotivoDaExcecao.PAGAMENTO_SEM_REGISTRO,),
+                    por=_ROTINA.id,
+                    decisao="registrado",
+                    agora=self.agora,
+                )
             else:
                 self.excecao(MotivoDaExcecao.PAGAMENTO_SEM_REGISTRO)
         elif not self.estornar():

@@ -21,10 +21,12 @@ from contracts.pagamento import (
 )
 from contracts.pedido import (
     AcaoDoPedido,
+    AtorDoComando,
     ComandoNegado,
     EstadoDoPedido,
     MotivoDaNegativa,
     OrigemDoComando,
+    TipoDeAtor,
 )
 from core.base.api import transacao
 from core.efeitos import api as efeitos
@@ -36,6 +38,10 @@ pytestmark = pytest.mark.banco
 E, A, M = EstadoDoPedido, AcaoDoPedido, MotivoDaNegativa
 DEPOIS_DO_PRAZO = timedelta(minutes=16)
 D = pagamentos.DecisaoDaPessoa
+
+
+def pagamentos_rotina() -> AtorDoComando:
+    return AtorDoComando(tipo=TipoDeAtor.ROTINA, id="rotina-pagamentos")
 
 
 def negado(saida: object, motivo: MotivoDaNegativa) -> None:
@@ -422,6 +428,46 @@ def test_cobranca_vencida_que_ninguem_fecha_alerta_no_prazo(cena: Cena) -> None:
     cena.passar(POLITICA.prazo_da_excecao)
     cena.ciclos()
     assert "excecao_atrasada" in cena.alertas()
+
+
+def test_pessoa_diz_que_a_cobranca_nao_existe_e_o_pedido_vence_sem_outra(
+    engine_paralelo: Engine,
+) -> None:
+    """Restaurado, num provedor que não busca pela chave: só uma pessoa resolve."""
+    cena = Cena.nova(engine_paralelo, localiza_cobranca_por_chave=False)
+    r = cena.aceito()
+    cena.iniciar_restauracao(cena.kernel.agora() - timedelta(minutes=5))
+    cena.passar(timedelta(minutes=1))
+    cena.vigia().conferir_restauracao()
+    [caso] = cena.excecoes()
+    assert caso.motivo.value == "cobranca_sem_par"
+    assert cena.liberar().total == 2, "a leitura sem solução e a decisão da pessoa"
+    assert cena.resolver(caso, D.NAO_EXISTE)
+    assert not cena.resolver(caso, D.NAO_EXISTE), "resolve-se uma vez"
+    assert cena.liberar().total == 0
+    cena.ciclos(2)
+    cena.passar(DEPOIS_DO_PRAZO)
+    cena.ciclos(2)
+    assert r.atual().estado is E.EXPIRADO
+    assert cena.falso.cobrancas_criadas() == 0
+    assert cena.kernel.recurso("P").reservado == 0
+    assert "pedido_expirou_sem_cobranca" in cena.alertas()
+
+
+def test_pagamento_que_o_kernel_nega_alerta_e_se_resolve_ao_registrar(
+    cena: Cena,
+) -> None:
+    r = cena.emitido()
+    cena.falso.pagar(cena.cobranca(r).id_externo)
+    cena.kernel.revogar(pagamentos_rotina())
+    cena.ciclos()
+    assert r.atual().estado is E.ACEITO
+    assert cena.motivos() == ["pagamento_sem_registro"]
+    cena.estado.revogados.clear()
+    cena.passar(DEPOIS_DO_PRAZO)
+    cena.ciclos()
+    assert r.atual().estado is E.PAGO, "pago não vence, mesmo com o prazo do pedido passado"
+    assert cena.motivos() == []
 
 
 # --- Depois de paga ------------------------------------------------------------------------------
