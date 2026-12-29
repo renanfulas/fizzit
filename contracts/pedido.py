@@ -91,12 +91,17 @@ class OrigemDoValor(ModeloImutavel):
 
 
 class LinhaDePreco(ModeloImutavel):
-    """Um item do pedido, com o preço cheio do catálogo. Versão: v1."""
+    """Um item do pedido, com o preço cheio do catálogo. Versão: v1.
+
+    A variação, quando existe, vem junto do nome e do preço da mesma versão comercial.
+    Revisões anteriores ao campo continuam legíveis com `variacao=None`.
+    """
 
     model_config = _SEM_ENTRADA_NO_ERRO
 
     item: Annotated[IdOpaco, classe(ClasseDeDado.INTERNA)]
     nome: Annotated[NomeDeCatalogo, classe(ClasseDeDado.PUBLICA)]
+    variacao: Annotated[NomeDeCatalogo | None, classe(ClasseDeDado.PUBLICA)] = None
     quantidade: Annotated[Quantidade, classe(ClasseDeDado.INTERNA)]
     unitario: Annotated[PrecoDeCatalogo, classe(ClasseDeDado.FINANCEIRA_FISCAL)]
     origem: Annotated[OrigemDoValor, classe(ClasseDeDado.INTERNA)]

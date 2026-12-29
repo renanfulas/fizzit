@@ -1,4 +1,4 @@
-"""Monta o transcritor de uma conta com a configuração e a chave dela (ADR-136)."""
+"""Monta o transcritor de uma conta com a configuração e a chave dela (ADR-138)."""
 
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ def _chave_valida(chave: SecretStr) -> SecretStr:
 class ConfiguracaoDaOpenAI(BaseModel):
     """Configuração da conta, sem segredo.
 
-    ``modelo`` e ``regiao`` não têm valor padrão: são escolha registrada de quem liga (ADR-136).
+    ``modelo`` e ``regiao`` não têm valor padrão: são escolha registrada de quem liga (ADR-138).
     Só há a região ``global``, porque o conector fala com um endereço só. ``palavras`` são
     nomes que o cliente costuma falar (itens do cardápio): ajudam o reconhecimento, não obrigam o
     texto.

@@ -99,13 +99,8 @@ def _linha(item: ItemDeCatalogo, quantidade: int | None = None) -> str:
 
     Não soma total: total é do pedido, com preço decomposto (ADR-09).
     """
-    nome = item.nome
-    # Por palavra no fim do nome, nunca por trecho: "P", "M" e "G" estão dentro de quase todo nome.
-    if item.variacao and not f" {chave_de_texto(nome)}".endswith(
-        f" {chave_de_texto(item.variacao)}"
-    ):
-        nome = f"{nome} ({item.variacao})"
-    texto = f"{nome}: {_preco(item.preco)}"
+    nome = formatar_nome_do_item(item.nome, item.variacao)
+    texto = f"{nome}: {formatar_preco(item.preco)}"
     if quantidade is not None and quantidade > 1:
         texto = f"{quantidade} x {texto} cada"
     if item.disponibilidade is Disponibilidade.ESGOTADO:
@@ -113,6 +108,15 @@ def _linha(item: ItemDeCatalogo, quantidade: int | None = None) -> str:
     return texto
 
 
-def _preco(preco: Money) -> str:
-    inteiro = f"{preco.centavos // 100:,}".replace(",", ".")
-    return f"{_SIMBOLO[preco.moeda]} {inteiro},{preco.centavos % 100:02}"
+def formatar_nome_do_item(nome: str, variacao: str | None) -> str:
+    """Mostra a variação quando o fim do nome ainda não a identifica."""
+    if variacao and not f" {chave_de_texto(nome)}".endswith(f" {chave_de_texto(variacao)}"):
+        return f"{nome} ({variacao})"
+    return nome
+
+
+def formatar_preco(preco: Money) -> str:
+    sinal = "-" if preco.centavos < 0 else ""
+    reais, centavos = divmod(abs(preco.centavos), 100)
+    inteiro = f"{reais:,}".replace(",", ".")
+    return f"{sinal}{_SIMBOLO[preco.moeda]} {inteiro},{centavos:02}"

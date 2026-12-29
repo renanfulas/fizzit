@@ -15,6 +15,7 @@ from contracts.fakes.canal import CasoDeContrato
 from contracts.fakes.catalogo import escopo_ficticio, item_ficticio
 from contracts.fakes.informacoes import HORARIO_FICTICIO
 from contracts.fakes.pack import casos_do_pack, entrada_ficticia
+from contracts.ferramentas import NomeDaFerramenta
 from contracts.informacoes import InformacaoAprovada
 from contracts.pack import (
     CapacidadeDoPack,
@@ -91,9 +92,25 @@ def test_manifesto_nao_traz_preco_prazo_nem_horario() -> None:
     assert not [t for t in textos if re.search(r"\d|R\$", t)]
 
 
+def test_instrucoes_do_pack_identificam_as_consultas_do_contrato() -> None:
+    instrucoes = PackRestaurante().manifesto.instrucoes
+    assert NomeDaFerramenta.BUSCAR_ITENS in instrucoes
+    assert NomeDaFerramenta.LISTAR_INFORMACOES in instrucoes
+
+
 def test_codigo_de_producao_nao_tem_como_consultar_nada() -> None:
     """Sem módulo de IO, relógio ou sorteio: só contratos, o próprio pack e tipos."""
-    permitidos = {"__future__", "collections", "contracts", "packs"}
+    permitidos = {
+        "__future__",
+        "collections",
+        "contracts",
+        "dataclasses",
+        "datetime",
+        "enum",
+        "packs",
+        "pydantic",
+        "types",
+    }
     importados = set()
     for arquivo in PASTA.glob("*.py"):
         for no in ast.walk(ast.parse(arquivo.read_text(encoding="utf-8"))):
@@ -103,6 +120,8 @@ def test_codigo_de_producao_nao_tem_como_consultar_nada() -> None:
                 importados.add((no.module or "packs").split(".")[0])
             elif isinstance(no, ast.Name):
                 assert no.id not in {"open", "eval", "exec", "__import__"}
+            elif isinstance(no, ast.Attribute):
+                assert no.attr not in {"now", "utcnow", "today"}
     assert importados <= permitidos
 
 

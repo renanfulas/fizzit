@@ -224,6 +224,12 @@ tarefas:
       - "PR #105 integrado em 349d492: os dois P1 do scanner (#74) corrigidos, com regressões e aprovação do revisor-seguranca presa ao commit c2c15da; issue #74 fechada"
       - "PR #100 (Codex, head 94d20c2): X0.3b revalidada em main@422c648 (scanner 120 passed, cassete 27 passed, suíte 2794 passed, 242 skipped); issue #25 fechada em 2026-12-15"
       - "conferência do integrador em main@422c648: tests/test_sem_dados_sensiveis.py, test_cassette.py e test_channel_contract.py → 149 passed"
+  X1.2:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #243 integrado em main em 2026-12-24: pack restaurante v0 e evals atendem os critérios de ambiguidade, item fora da loja e fonte de preço/prazo/política"
+      - "CI do head f7cb15e passou em check, qualidade e aprovação presa ao commit"
   D3:
     estado: concluida
     equipe: claude
@@ -249,3 +255,9 @@ tarefas:
       - "PR #131 integrado em cb8a0dc: comando fizzit demo gera conta fictícia determinística e idempotente com RLS ativa"
       - "aceite reduzido: conversas e o uso do gerador pelos testes do core ficaram fora (issue #135)"
       - "aceite reduzido aceito como final por quem orienta o projeto em 2026-12-23"
+  C2.1:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #246 integrado: contrato de pedido, revisão, aceite e preparo"
+      - "PR #276 integrado: alerta de leitura de cobrança que volta atrás e cobrança alheia reprovada"
