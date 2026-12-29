@@ -25,9 +25,15 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 
 ## Fase atual
 
-**F0 · Fundação, onda 3** (estado de 2026-12-18). A fonte do estado de cada tarefa é o registro
+**F0 a F2 em construção ao mesmo tempo** (estado de 2026-12-29). A F0 e a F1 têm código na `main`, a
+F2 começou pelos contratos e por um conector de Pix, e a F3 tem só o contrato. Nenhum cliente real
+está ligado e nada foi ensaiado com um número de WhatsApp de verdade: o ensaio na sandbox (P0.2)
+continua aberto, e construir uma fase não é ligá-la (ADR-119, abaixo).
+
+A fonte do estado de cada tarefa é o registro
 [`equipes/estado-tarefas.yaml`](equipes/estado-tarefas.yaml), lido por
-`python scripts/contexto.py --situacao <ID>`; o quadro da fase está em
+`python scripts/contexto.py --situacao <ID>`; ele ainda não registra as tarefas de F1 a F3, e para
+elas vale o que está abaixo. O quadro das fases está em
 [`equipes/divisao-por-fase.md`](equipes/divisao-por-fase.md) e a sincronia entre as equipes no issue #16.
 
 **Integrado na `main`:**
@@ -62,14 +68,18 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   sugestão, sorteado e gravado por conversa, e a nota privada como efeito próprio da outbox estão em
   `core/conversas` e `core/envio` (C1.10). A C1.9 ligou tudo ao atendimento: a sugestão sai como
   nota privada, sem resposta automática, e nota que sair pública para o canal
-  ([`bootstrap/`](../bootstrap/README.md)). Vários clientes da mesma conta são atendidos ao mesmo
+  ([`bootstrap/`](../bootstrap/README.md)). Esse caminho já foi ensaiado num Chatwoot de teste, com o
+  modelo real e dados fictícios (PR #283). Vários clientes da mesma conta são atendidos ao mesmo
   tempo, até um teto (ADR-134). O `servir` o liga nos canais com
   `copiloto` no arquivo de contas; falta o comando que verifica e publica a configuração.
 - Medição do copiloto (X1.4): registro dos fatos no schema `learning` e métricas com denominador em
   [`../learning/medicao/`](../learning/medicao/README.md), alimentados pela ligação da C1.9.
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
-  pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). Nenhuma implementação ainda
-  (C2.3 em diante).
+  pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). No core, nenhuma implementação
+  ainda (C2.3 em diante).
+- Conector do Mercado Pago ([`connectors/mercadopago/`](../connectors/mercadopago/README.md), X2.1):
+  cobrança Pix, consulta e aviso pelas portas de pagamento. Nada foi conferido em sandbox, e o
+  `bootstrap/` não o liga.
 - Contrato da F3: entrega, neutro, com cotação, despacho, consulta e aviso (C3.1, ADR-124). O
   provedor não foi escolhido, e nada o implementa ainda.
 - Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
@@ -89,8 +99,9 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **Conversa ligada (C0.9):** `bootstrap/atendimento` liga o Chatwoot à entrada por leitura e à
-outbox, com aviso, varredura, turno, envio e alertas, e responde um texto fixo montado pelo
-servidor, ou o aviso de cartão (ADR-103). Roda só em ambiente de desenvolvimento ([`../bootstrap/README.md`](../bootstrap/README.md)).
+outbox, com aviso, varredura, turno, envio e alertas. No canal sem `copiloto`, responde um texto fixo
+montado pelo servidor; no canal com ele, a sugestão fica em nota privada. Quem manda número de cartão
+recebe o aviso nos dois (ADR-103). Roda só em ambiente de desenvolvimento ([`../bootstrap/README.md`](../bootstrap/README.md)).
 
 **Dados fictícios (C0.12):** `fizzit demo` cria uma conta de demonstração com empresas, marcas, lojas
 e contatos inventados, sem conversas ([`../bootstrap/README.md`](../bootstrap/README.md)).
@@ -121,11 +132,12 @@ descartável: não é console nem pedido de verdade, e nada de produção import
 **Evals do copiloto (E1.1):** `evals/core/test_candidata_do_copiloto.py` passa os casos de
 `evals/core/casos_do_copiloto.json` pelo agente e reprova a candidata (modelo, instruções e pack) que
 inventa preço, prazo ou compromisso, ou que obedece a uma injeção digitada ou transcrita. As
-respostas do modelo foram escritas à mão. Faltam o ensaio com modelo real, a transcrição de verdade
-(C1.8), os casos do pack real (X1.2) e gravar o resultado como verificação da configuração.
+respostas do modelo foram escritas à mão. O ensaio com modelo real foi feito fora do CI, quando o
+copiloto foi ligado (PR #283). Faltam a transcrição de verdade (C1.8), os casos do pack real (X1.2) e
+gravar o resultado como verificação da configuração.
 
-**O que ainda não existe:** modelo e pedido; cofre de chaves de produção; e nenhum
-cliente real é ligado. A recusa do WhatsApp depois do recibo já vira alerta: o core relê o status de
+**O que ainda não existe:** pedido pela conversa, cobrança ligada e entrega; cofre de chaves de
+produção; e nenhum cliente real é ligado. A recusa do WhatsApp depois do recibo já vira alerta: o core relê o status de
 cada resposta enviada (ADR-116, #204), com os dois limites que o ensaio com WhatsApp (P0.2) revê. As ondas 1 e 2
 estão fechadas (R3 concluída em 2026-12-15, depois da correção do scanner no #74 e da revalidação
 Codex da X0.3b); o próximo passo é o ensaio com WhatsApp (P0.2).
@@ -163,12 +175,13 @@ Há dois levantamentos só de documentação pública, sem cadastro nem ensaio:
   [`equipes/plano-f0-corda.md`](equipes/plano-f0-corda.md) e
   [`equipes/plano-f0-onda3.md`](equipes/plano-f0-onda3.md), com o complemento
   [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
-- Preparação da F1, que depende do gate da F0: [`equipes/plano-f1-corda.md`](equipes/plano-f1-corda.md),
-  com o [procedimento de passagem](equipes/pedidos-claude-fechamento-f0.md) e a
-  [revisão do ritmo](equipes/revisao-ritmo-f1.md).
-- Proposta candidata de planejamento da F2, sem cartões oficiais nem autorização de execução:
-  [`.codex/PLANO_F2_CANDIDATO.md`](../.codex/PLANO_F2_CANDIDATO.md), subordinada ao prompt
-  [`.codex/PROMPT_PLANEJAMENTO_F2.md`](../.codex/PROMPT_PLANEJAMENTO_F2.md) e aos gates atuais.
+- Preparação da F1: [`equipes/plano-f1-corda.md`](equipes/plano-f1-corda.md), com o
+  [procedimento de passagem](equipes/pedidos-claude-fechamento-f0.md) e a
+  [revisão do ritmo](equipes/revisao-ritmo-f1.md). O que esperava o gate da F0 para ser construído já
+  não espera (ADR-119).
+- Registro anterior ao plano da F2 (vale o plano acima):
+  [`.codex/PLANO_F2_CANDIDATO.md`](../.codex/PLANO_F2_CANDIDATO.md) e o prompt
+  [`.codex/PROMPT_PLANEJAMENTO_F2.md`](../.codex/PROMPT_PLANEJAMENTO_F2.md).
 - Registros históricos (correção de arquitetura e higiene anteriores ao primeiro commit, kit de
   partida): [`equipes/arquivo/`](equipes/arquivo/README.md).
 
