@@ -114,6 +114,8 @@ proposta em texto para o atendente, com preço e disponibilidade do catálogo e 
 loja; ambiguidade vira pergunta e o que falta vai a uma pessoa. Os evals em `evals/packs/restaurante/`
 usam proposta gravada. O `servir` o monta para o canal com copiloto (C1.9), e ele não cria pedido.
 A seleção dos itens e o resumo da revisão do pedido (X2.3) estão prontos no pack, sem quem os chame.
+O catálogo de templates de serviço da equipe e do cliente (X2.4) também está no pack, com campos
+semânticos e ações declaradas. O envio e os nomes aprovados no provedor ainda não estão ligados.
 
 **Ensaio local com telas** (ADR-135): loja do cliente, gerente, estoque, campanha e relatório em
 [`../evals/packs/`](../evals/packs/README.md), para demonstração com dados fictícios. É protótipo
@@ -188,7 +190,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `bootstrap/` | claude | 44 | — |
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 44 | `AGENTS.md` |
-| `packs/` | codex | 4 | `AGENTS.md` |
+| `packs/` | codex | 6 | `AGENTS.md` |
 | `learning/` | codex | 5 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
 

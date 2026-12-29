@@ -13,11 +13,27 @@ aparecer. O atendimento monta o pack nos canais com copiloto (C1.9).
 | `manifesto.py` | Versão, intenções, capacidades e as instruções que vão ao modelo |
 | `pack.py` | `PackRestaurante.avaliar`: as regras e o texto |
 | `pedido.py` | Seleção dos itens e resumo da revisão do pedido (X2.3) |
+| `templates.py` | Conteúdo e campos dos templates de serviço (X2.4), sem nomes de provedor |
 | `CHANGELOG.md` | Mudanças por versão; a do manifesto precisa estar lá |
 
 O manifesto e as instruções são código, e não `pack.yaml` e `prompts/`, porque o pack não lê arquivo.
 O manifesto do copiloto continua no payload v1. As funções auxiliares de pedido estão em
 `pedido.py` e usam os tipos publicados em `contracts/pedido.py`.
+
+## Templates de serviço (X2.4)
+
+`templates.py` declara identificadores semânticos e texto fixo para avisos à equipe e mensagens
+críticas ao cliente. Os nomes efetivamente aprovados pelo provedor são configuração da instalação.
+O conector do canal decide como representar os campos e enviar cada template.
+
+Os templates da equipe só recebem número do pedido, loja, itens e total. Os botões declaram ações
+de pedido por tipo. O kernel deve anexar referências autenticadas e conferir estado, revisão e
+autorização ao consumir cada botão; a presença do template não autoriza uma ação. Dados pessoais
+para entrega ou contato vão pelo acesso autenticado de detalhe da ADR-92.
+
+Os templates do cliente cobrem o resumo, o Pix, a confirmação do pagamento, a demora no aceite e a
+expiração da oferta. Usam valores estruturados do pedido e da cobrança. Nenhum template inclui
+endereço, telefone, documento ou texto livre do cliente.
 
 ## O que ele responde
 
