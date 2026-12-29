@@ -12,6 +12,7 @@ from evals.packs.reposicao.agenda import Evento, Lembrete, Loja, calcular_agenda
 
 from .fala import Item, interpretar
 from .indicadores import Cenario, Dados, projetar, semana_exemplo
+from .pausa import APLICATIVOS, Aplicativo, Pausas
 
 type Passo = Literal["comprou", "voltou", "adiou_compra", "adiou_entrega", "encerrou"]
 type Papel = Literal["gerente", "equipe"]
@@ -44,8 +45,11 @@ class Ensaio:
     loja = "norte"
     fuso = "America/Sao_Paulo"
 
-    def __init__(self, papel: Papel = "gerente") -> None:
+    def __init__(
+        self, papel: Papel = "gerente", apps: tuple[Aplicativo, ...] = APLICATIVOS
+    ) -> None:
         self.papel = papel
+        self.pausas = Pausas(apps)
         self.versao = 1
         self.agora = datetime(2026, 12, 18, 17, tzinfo=UTC)
         self.itens: tuple[Item, ...] = (
@@ -193,6 +197,7 @@ class Ensaio:
                 if self.comprado or not isinstance(quantidade, int) or quantidade <= 0:
                     raise ValueError("Confira a sugestão de compra.")
                 self.comprado = quantidade
+            self.pausas.registrar(self.itens, p.alteracoes)
             self.itens = tuple(itens.values())
             self.eventos += p.fatos
             self.versao += 1
