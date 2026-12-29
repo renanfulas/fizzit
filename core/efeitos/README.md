@@ -296,9 +296,14 @@ antes de qualquer worker, o `bootstrap/` (`bootstrap/restauracao.py`) chama, por
    `escaladas`.
 4. `concluir_restauracao(tx, recibo)`: solta a trava se, e só se, a conta está em restauração
    (`RestauracaoNaoIniciada`), há o recibo do diário **desta** conta e **desta** restauração
-   (`ExclusoesNaoReaplicadas`) e nada resta a reconciliar (`ReconciliacaoPendente`). Item `escalada`
+   (`ExclusoesNaoReaplicadas`) e nada resta a reconciliar, aqui ou em outro módulo
+   (`ReconciliacaoPendente`). Item `escalada`
    não bloqueia: não é elegível a envio e já gerou alerta. O `DELETE` da trava é condicional (`motivo = 'restauracao'`): nunca solta
    uma trava de outro motivo, e depois de concluir não sobra trava nenhuma.
+
+Módulo de camada acima com o que resolver antes da liberação chama `prender_restauracao(tx, modulo)`
+na transação do passo 1 e `soltar_restauracao(tx, modulo)` quando terminar. É o caso de
+[`core/pagamentos`](../pagamentos/README.md), que relê cada cobrança no provedor.
 
 **Diário de exclusões** (`infra/diario.py`, ADR-60): fora do banco restaurável, só de acréscimo,
 pseudonimizado e cifrado. A porta `DiarioDeExclusoes` tem só `acrescentar` (idempotente por id, nunca
