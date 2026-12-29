@@ -116,6 +116,20 @@ Antes do primeiro Pix real, registrar evidência sandbox dos seguintes casos:
 - Pagamento ocorre no limite ou é descoberto após cancelamento/liberação: não libera preparo de
   pedido encerrado; gera exceção e devolução com teto, ator e prazo conforme política publicada.
 - Crash antes/depois de chamada externa, resposta perdida, webhook repetido e evento fora de ordem.
+- Aviso de pagamento que nunca chega: a consulta agendada acha o pagamento e o pedido segue.
+- Pago e ninguém inicia, pagamento em disputa e devolução recusada depois de aceita: cada um alerta uma
+  pessoa no prazo, e o cliente sabe o que está acontecendo.
+- Ataque à página de pagamento (ADR-136), por quem não a construiu: adivinhar, alterar, encaminhar e
+  reusar o link; trocar valor ou loja no envio; código malicioso no nome do item; abrir a página dentro
+  de outro site; rajada de visitas com o atendimento no ar; muitos pedidos confirmados sem pagar;
+  comprovante falso na conversa; processo da página invadido; banco restaurado com cobrança já
+  emitida. Nenhum muda preço, cobra duas vezes, revela dado, libera preparo ou derruba o
+  atendimento.
+- Credencial real do provedor só no cofre de produção, que ainda não existe, com troca e revogação
+  ensaiadas. O nome de quem recebe, visto no banco do pagador, é o da empresa da loja. Durante o piloto a
+  conta recebedora não muda; só se troca a credencial da mesma conta.
+- Risco aceito: página invadida pode mostrar o Pix de outra pessoa. A defesa é o nome de quem recebe,
+  dito também na conversa.
 - Handoff com envio em trânsito preserva efeitos transacionais válidos e bloqueia novas mensagens
   conversacionais do bot; falta de atendente tem espera, prazo e alerta.
 - Restore anterior a envio, pagamento ou exclusão inicia suspenso e reconcilia antes de liberar.
