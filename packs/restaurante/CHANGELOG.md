@@ -6,8 +6,9 @@
   pode mapear para nomes aprovados no canal configurado.
 - Inclui avisos ao cliente para atraso, recusa e expiração sem cobrança, conforme ADR-62, ADR-67 e
   ADR-73.
-- O conteúdo destinado à equipe aceita somente número do pedido, loja, itens e total. Referências
-  autenticadas dos botões são responsabilidade do kernel.
+- Os campos declarados para a equipe são número do pedido, loja, itens aprovados e total. A
+  integração deve montar os itens de forma estruturada; referências autenticadas dos botões são
+  responsabilidade do kernel.
 
 ## Em desenvolvimento
 

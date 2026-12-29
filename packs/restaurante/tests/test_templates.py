@@ -42,7 +42,7 @@ def test_catalogo_declara_templates_de_servico_das_duas_audiencias() -> None:
     }
 
 
-def test_campos_dos_templates_da_equipe_nao_admitem_dado_pessoal_ou_texto_livre() -> None:
+def test_templates_da_equipe_nao_declaram_campo_pessoal_ou_texto_livre() -> None:
     permitidos = {
         CampoDoTemplate.NUMERO_PEDIDO,
         CampoDoTemplate.LOJA,
