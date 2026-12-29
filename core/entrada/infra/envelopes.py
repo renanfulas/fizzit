@@ -4,8 +4,9 @@
 Tabelas em `migrations/core/202612101200_claude_entrada_envelope.sql`,
 `202612101400_claude_entrada_id_evento_cifrado.sql`,
 `202612101410_claude_entrada_envelope_ilegivel.sql` e
-`202612221000_claude_entrada_leitura.sql` (contato). Nenhum parâmetro leva remetente, id da
-mensagem, id do evento ou texto em claro: só o cifrado e o índice cego. O `tenant_id` gravado é
+`202612221000_claude_entrada_leitura.sql` (contato) e
+`202612260400_claude_entrada_escolha.sql` (opção). Nenhum parâmetro leva remetente, id da
+mensagem, id do evento, opção ou texto em claro. O `tenant_id` gravado é
 sempre a conta da transação (lida por quem chama com `conta_da_transacao`).
 
 Fila: pendente é `consumido_em IS NULL AND ilegivel_em IS NULL`.
@@ -25,7 +26,7 @@ from sqlalchemy.types import Text
 
 _COLUNAS = (
     "id, canal_id, conversa, remetente_cifrado, id_mensagem_cifrado, texto_cifrado, midias, "
-    "recebido_em, atrasado, traceparent, contato_cifrado"
+    "recebido_em, atrasado, traceparent, contato_cifrado, opcao_id_cifrado"
 )
 _PENDENTE = "consumido_em IS NULL AND ilegivel_em IS NULL"
 
@@ -51,6 +52,7 @@ class EnvelopeCifrado:
     traceparent: str | None = None
     contato: bytes | None = None
     dispensado: bool = False
+    opcao_id: bytes | None = None
 
     def __repr__(self) -> str:
         return "EnvelopeCifrado(<oculto>)"
@@ -63,8 +65,8 @@ def inserir(tx: Connection, conta: str, linha: EnvelopeCifrado) -> bool:
             "INSERT INTO core.entrada_envelope (tenant_id, id, namespace, id_evento_cifrado, "
             "id_evento_indice, canal_id, conversa, remetente_cifrado, id_mensagem_cifrado, "
             "texto_cifrado, midias, recebido_em, atrasado, traceparent, contato_cifrado, "
-            "consumido_em) "
-            "VALUES (:t, :i, :n, :e, :ix, :c, :v, :r, :m, :x, :md, :rc, :a, :tp, :ct, "
+            "opcao_id_cifrado, consumido_em) "
+            "VALUES (:t, :i, :n, :e, :ix, :c, :v, :r, :m, :x, :md, :rc, :a, :tp, :ct, :op, "
             "CASE WHEN CAST(:d AS boolean) THEN clock_timestamp() END) "
             "ON CONFLICT (tenant_id, namespace, id_evento_indice) DO NOTHING RETURNING id"
         ).bindparams(bindparam("md", type_=ARRAY(Text))),
@@ -84,6 +86,7 @@ def inserir(tx: Connection, conta: str, linha: EnvelopeCifrado) -> bool:
             "a": linha.atrasado,
             "tp": linha.traceparent,
             "ct": linha.contato,
+            "op": linha.opcao_id,
             "d": linha.dispensado,
         },
     ).scalar_one_or_none()

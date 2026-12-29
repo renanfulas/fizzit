@@ -23,6 +23,12 @@ MENSAGEM: dict[str, Any] = {
 # depois do commit (ADR-55).
 MENSAGEM_SO_MIDIA: dict[str, Any] = MENSAGEM | {"texto": None, "midias": ("anexo-0001",)}
 
+# Seleção estruturada, devolvida pelo canal autenticado.
+MENSAGEM_SO_OPCAO: dict[str, Any] = MENSAGEM | {
+    "texto": None,
+    "opcao_id": "confirmar:pedido-0001:2",
+}
+
 # Borda: o remetente tem forma de cartão e o texto traz um número de cartão de teste. O
 # interpretador devolve os dois como vieram; nenhum campo estruturado passa por redigir_cartoes
 # (ADR-95), e o texto só é redigido por quem grava (o envelope do core).
@@ -67,6 +73,11 @@ MENSAGENS_INVALIDAS: dict[str, tuple[dict[str, Any], str | None]] = {
     "remetente como número": (MENSAGEM | {"remetente": 5511999990000}, "remetente"),
     "texto com surrogate isolado": (MENSAGEM | {"texto": "oi \ud83d"}, "texto"),
     "texto em bytes": (MENSAGEM | {"texto": b"oi"}, "texto"),
+    "escolha com texto": (MENSAGEM_SO_OPCAO | {"texto": "Texto digitado"}, "opcao_id"),
+    "escolha com mídia": (MENSAGEM_SO_OPCAO | {"midias": ("anexo-0001",)}, "opcao_id"),
+    "escolha como número": (MENSAGEM_SO_OPCAO | {"opcao_id": 42}, "opcao_id"),
+    "escolha com espaço": (MENSAGEM_SO_OPCAO | {"opcao_id": "escolha de teste"}, "opcao_id"),
+    "escolha longa": (MENSAGEM_SO_OPCAO | {"opcao_id": "x" * 129}, "opcao_id"),
     "id da mensagem com espaço": (MENSAGEM | {"id_mensagem": "wamid. ficticio"}, "id_mensagem"),
     "sem conversa": ({k: v for k, v in MENSAGEM.items() if k != "conversa"}, "conversa"),
     "campo extra de cliente": (MENSAGEM | {"nome_do_contato": "Cliente Teste"}, None),
