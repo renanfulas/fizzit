@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from evals.packs.gerente.inferencia import Gerar
 from evals.packs.gerente.loja import Ensaio
+from evals.packs.gerente.pausa import APLICATIVOS, Aplicativo
 from evals.packs.gerente.servidor import PainelPedidos, Transcrever
 from evals.packs.gerente.servidor import criar_servidor as montar_gerente
 from evals.packs.vendas.atendimento import CARDAPIO, Produto
@@ -51,8 +52,9 @@ def servir(
     transcrever: Transcrever | None = None,
     exemplos_gerente: tuple[Path, ...] = (),
     exemplos_cliente: tuple[Path, ...] = (),
+    apps: tuple[Aplicativo, ...] = APLICATIVOS,
 ) -> Iterator[Enderecos]:
-    loja = Ensaio()
+    loja = Ensaio(apps=apps)
     # A descrição longa do cardápio só vale enquanto a unidade de venda não muda.
     unidades = {item.id: item.unidade for item in loja.itens}
     loja.itens = tuple(
