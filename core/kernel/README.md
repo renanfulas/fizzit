@@ -5,7 +5,7 @@ Camada 3 do core (ADR-78): o pedido, da revisão ao preparo, e o registro de dec
 
 ## Pedido (`core.kernel.api`)
 
-Implementa `contracts/pedido.py` (C2.4). Nada o liga ainda: faltam a cobrança (C2.5), o link (C2.10)
+Implementa `contracts/pedido.py` (C2.4). Nada o liga ainda: faltam o link (C2.10)
 e o `bootstrap/`.
 
 | Função | O que faz |
