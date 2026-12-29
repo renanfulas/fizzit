@@ -67,6 +67,43 @@ def chamada_ao_modelo(conta: str, medida: MedidaDaChamada) -> None:
     )
 
 
+def evals_iniciados(conta: str, modelo: str, ensaios: int) -> None:
+    _processo.info(
+        "evals da conta %s: %s ensaios com o modelo %s, gastando na chave da conta",
+        conta,
+        ensaios,
+        modelo,
+    )
+
+
+def evals_sem_resposta(conta: str, codigo: str) -> None:
+    _processo.error("evals da conta %s: o modelo não respondeu (%s)", conta, codigo)
+
+
+def evals_concluidos(
+    conta: str,
+    evidencia: str,
+    aprovados: bool,
+    acerto: Mapping[str, float],
+    falhas: Mapping[str, Iterable[str]],
+    entrada: int,
+    saida: int,
+) -> None:
+    """Caso e tipo de falha, em vocabulário fechado. Nunca a fala nem a resposta."""
+    _processo.info(
+        "evals da conta %s: %s, evidencia=%s entrada=%s saida=%s acerto %s",
+        conta,
+        "aprovados" if aprovados else "reprovados",
+        evidencia,
+        entrada,
+        saida,
+        " ".join(f"{suite}={taxa:.0%}" for suite, taxa in sorted(acerto.items())),
+    )
+    for caso, achadas in sorted(falhas.items()):
+        if achadas:
+            _processo.error("  caso=%s falhas=%s", caso, ",".join(sorted(achadas)))
+
+
 def loja_cadastrada(conta: str, marca: uuid.UUID, loja: uuid.UUID) -> None:
     """Os ids que quem opera copia para o catálogo na configuração."""
     _processo.info("conta %s: marca=%s loja=%s", conta, marca, loja)

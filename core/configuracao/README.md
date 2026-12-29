@@ -24,6 +24,7 @@ ADR-64). Regras gerais em [`core/AGENTS.md`](../AGENTS.md). Dado operacional (pr
 | `publicar(tx, escopo, candidata, *, esperada, autor)` | Faz a candidata valer |
 | `voltar(tx, escopo, *, para, esperada, autor)` | Volta ao conteúdo da versão `para` |
 | `obter(tx, escopo, versao=None)` | A versão pedida, ou a vigente |
+| `versao_vigente(tx, escopo)` | Só o número da vigente, mesmo que o validador atual a recuse |
 | `listar_informacoes(tx, escopo)` | Textos aprovados, para o adaptador de `ConsultaDeInformacoes` |
 | `fixar_pack(manifesto)`, `conferir_pack(configuracao, manifesto)` | Prende a configuração ao pack |
 | `fixar_ferramentas(manifesto)`, `conferir_ferramentas(configuracao, manifesto)` | Prende a configuração às tools e ao schema da proposta |
