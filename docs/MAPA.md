@@ -79,6 +79,9 @@ elas vale o que está abaixo. O quadro das fases está em
   local e a reserva ligada à revisão estão em [`core/recursos`](../core/recursos/README.md) (C2.3),
   e o pedido, da revisão ao preparo, em [`core/kernel`](../core/kernel/README.md) (C2.4). Ninguém os
   chama ainda: faltam a cobrança (C2.5) e a ligação no `bootstrap/`.
+- Conector do Mercado Pago ([`connectors/mercadopago/`](../connectors/mercadopago/README.md), X2.1):
+  cobrança Pix, consulta e aviso pelas portas de pagamento. Nada foi conferido em sandbox, e o
+  `bootstrap/` não o liga.
 - Contrato da F3: entrega, neutro, com cotação, despacho, consulta e aviso (C3.1, ADR-124). O
   provedor não foi escolhido, e nada o implementa ainda.
 - Decisão da F2: o cliente confirma e paga por um link com a página da loja, primeiro com Pix (ADR-136).
