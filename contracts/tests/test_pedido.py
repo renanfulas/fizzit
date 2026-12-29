@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
@@ -13,16 +15,20 @@ from contracts.dinheiro import Money
 from contracts.examples import pedido as exemplos
 from contracts.fakes.canal import CasoDeContrato
 from contracts.fakes.pedido import (
+    ImplementacaoDePedido,
     PedidoFalso,
     Roteiro,
     casos_de_contrato,
+    casos_do_link,
     cenario_ficticio,
     pedido_falso,
 )
+from contracts.pagador import Pagador
 from contracts.pedido import (
     ESTADOS_COM_PRAZO,
     TRANSICOES,
     AcaoDoPedido,
+    ChaveDeComandoReutilizada,
     ComandoAplicado,
     ComandoDoPedido,
     ComandoNegado,
@@ -31,6 +37,7 @@ from contracts.pedido import (
     EstadoDoPedido,
     LinhaDePreco,
     MotivoDaNegativa,
+    OrigemDoComando,
     PedidoDeRevisao,
     PedidoRef,
     PrecoDecomposto,
@@ -39,7 +46,9 @@ from contracts.pedido import (
     SituacaoDoPedido,
 )
 
-CASOS = casos_de_contrato()
+CASOS_V1 = casos_de_contrato()
+CASOS_DO_LINK = casos_do_link()
+CASOS = [*CASOS_V1, *CASOS_DO_LINK]
 
 
 def _caso(nome: str) -> CasoDeContrato:
@@ -65,6 +74,8 @@ def test_exemplos_validos() -> None:
     RevisaoDoPedido.model_validate(exemplos.REVISAO)
     ComandoDoPedido.model_validate(exemplos.INICIAR_PREPARO)
     repeticao = ComandoAplicado.model_validate(exemplos.REPETICAO)
+    assert repeticao.recibo.origem is None
+    assert ComandoDoPedido.model_validate(exemplos.CORRIGIR_EMAIL).pagador is not None
     assert repeticao.recibo.para is EstadoDoPedido.EM_PREPARO
     assert repeticao.atual.estado is EstadoDoPedido.CANCELADO
 
@@ -383,7 +394,7 @@ def test_casos_reprovam_regra_errada_de_cobranca(
     nova: Callable[[], object], reprovados: set[str]
 ) -> None:
     falharam = set()
-    for caso in CASOS:
+    for caso in CASOS_V1:
         try:
             caso.verificar(caso.executar(nova()))
         except AssertionError:
@@ -394,3 +405,302 @@ def test_casos_reprovam_regra_errada_de_cobranca(
 def test_fake_exige_os_prazos() -> None:
     with pytest.raises(TypeError):
         PedidoFalso()  # type: ignore[call-arg]
+
+
+# Link de pagamento (ADR-136).
+
+
+@pytest.mark.parametrize(
+    ("mudanca", "campo"),
+    [
+        ({"pagador": {"email": "cliente@example.com "}}, ("pagador", "email")),
+        ({"pagador": "cliente@example.com"}, ("pagador",)),
+        ({"origem": "conversa"}, ()),
+        ({"revisao": 0}, ("revisao",)),
+        ({"chave": None}, ("chave",)),
+    ],
+)
+def test_erro_do_comando_nao_guarda_o_email(
+    mudanca: dict[str, Any], campo: tuple[str, ...]
+) -> None:
+    dados = {**exemplos.CONFIRMAR_PELO_LINK, **mudanca}
+    caminhos: list[Callable[[], Any]] = [
+        lambda: ComandoDoPedido.model_validate(dados),
+        lambda: ComandoDoPedido(**dados),
+        lambda: ComandoDoPedido.model_validate_json(json.dumps(dados)),
+        lambda: ComandoDoPedido.model_validate_json(json.dumps(dados)[:-1]),
+    ]
+    for validar in caminhos:
+        with pytest.raises(ValidationError) as pego:
+            validar()
+        erro = pego.value
+        assert "example.com" not in f"{erro!r}{erro}{erro.errors()}{erro.json()}"
+        assert erro.__cause__ is None
+        assert erro.__context__ is None
+    with pytest.raises(ValidationError) as pego:
+        caminhos[0]()
+    assert campo in [linha["loc"] for linha in pego.value.errors()]
+
+
+def test_email_nao_aparece_no_comando_nem_no_que_se_guarda_para_comparar() -> None:
+    comando = ComandoDoPedido.model_validate(exemplos.CONFIRMAR_PELO_LINK)
+    assert "example.com" not in f"{comando!r}{comando}{comando.para_comparar()}"
+
+
+def test_o_que_conta_como_o_mesmo_comando() -> None:
+    comando = ComandoDoPedido.model_validate(exemplos.CONFIRMAR_PELO_LINK)
+    outro = ComandoDoPedido.model_validate(exemplos.CONFIRMAR_DE_NOVO)
+    assert outro != comando
+    assert outro.para_comparar() == comando.para_comparar()
+    da_conversa = {"origem": OrigemDoComando.CONVERSA, "pagador": None}
+    assert comando.model_copy(update=da_conversa).para_comparar() == comando.para_comparar()
+    for mudanca in ({"revisao": 3}, {"versao_esperada": 3}):
+        assert comando.model_copy(update=mudanca).para_comparar() != comando.para_comparar()
+    # Fora da confirmação, a validade segue fazendo parte do comando, como antes.
+    preparo = ComandoDoPedido.model_validate(exemplos.INICIAR_PREPARO)
+    tarde = {**exemplos.INICIAR_PREPARO, "valida_ate": "2027-01-15T19:00:00Z"}
+    assert ComandoDoPedido.model_validate(tarde).para_comparar() != preparo.para_comparar()
+
+
+@pytest.mark.parametrize("caso", CASOS_V1, ids=lambda c: c.nome)
+def test_implementacao_do_v1_anterior_continua_passando(caso: CasoDeContrato) -> None:
+    """Só os ganchos de antes do link, sem conferir destino nem saber de origem e pagador."""
+
+    class SoV1:
+        def __init__(self) -> None:
+            self._falso = pedido_falso()
+            self.comandos = self
+
+        def __getattr__(self, nome: str) -> Any:
+            if nome not in dir(ImplementacaoDePedido):
+                raise AttributeError(nome)
+            return getattr(self._falso, nome)
+
+        def revisar(self, pedido: PedidoDeRevisao) -> RevisaoCriada | ComandoNegado:
+            return self._falso.comandos.revisar(pedido)
+
+        def executar(self, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
+            assert comando.origem is None
+            assert comando.pagador is None
+            self._falso.mostrar_destino(comando.pedido, comando.revisao)
+            return self._falso.comandos.executar(comando)
+
+    caso.verificar(caso.executar(SoV1()))
+
+
+def test_cenario_sem_variacao_nao_serve() -> None:
+    cenario = cenario_ficticio()
+    simples = cenario.itens[1]
+    with pytest.raises(ValueError, match="variação"):
+        casos_de_contrato(dataclasses.replace(cenario, itens=(simples, simples)))
+
+
+@pytest.mark.parametrize("campo", ["nome", "variacao", "unitario"])
+def test_casos_reprovam_linha_que_nao_copia_o_catalogo(campo: str) -> None:
+    trocas = {"nome": "Outro nome", "variacao": None, "unitario": None}
+
+    def estragar(revisao: RevisaoDoPedido) -> RevisaoDoPedido:
+        linhas = list(revisao.preco.linhas)
+        if campo == "unitario":
+            # Troca os preços entre si, com as quantidades que mantêm o total.
+            a, b = linhas[0], linhas[1]
+            total = a.total.somar(b.total)
+            um = a.unitario.model_copy(update={"centavos": 1})
+            resto = total.model_copy(update={"centavos": total.centavos - a.quantidade})
+            linhas = [
+                a.model_copy(update={"unitario": um}),
+                b.model_copy(update={"unitario": resto, "quantidade": 1}),
+            ]
+        else:
+            linhas[0] = linhas[0].model_copy(update={campo: trocas[campo]})
+        preco = PrecoDecomposto.compor(tuple(linhas), taxas=revisao.preco.taxas)
+        return revisao.model_copy(update={"preco": preco})
+
+    class Estraga(_Embrulho):
+        def __init__(self) -> None:
+            super().__init__()
+            consulta = self._falso.consulta
+
+            class Consulta:
+                situacao = staticmethod(consulta.situacao)
+
+                def revisao(self, loja: Any, pedido: Any, numero: int | None = None) -> Any:
+                    lida = consulta.revisao(loja, pedido, numero)
+                    return estragar(lida) if lida else None
+
+            self.consulta = Consulta()
+
+        def revisar(self, pedido: PedidoDeRevisao) -> RevisaoCriada | ComandoNegado:
+            saida = super().revisar(pedido)
+            if isinstance(saida, RevisaoCriada):
+                return saida.model_copy(update={"revisao": estragar(saida.revisao)})
+            return saida
+
+    _reprova("revisão com preço do catálogo e taxa", Estraga())
+
+
+class _ComparaTudo(_Embrulho):
+    """A regra de antes: outro e-mail na mesma chave seria outro comando."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._vistos: dict[str, ComandoDoPedido] = {}
+
+    def executar(self, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
+        if self._vistos.get(comando.chave, comando) != comando:
+            raise ChaveDeComandoReutilizada("chave já usada com outro comando")
+        saida = super().executar(comando)
+        if isinstance(saida, ComandoAplicado):
+            self._vistos[comando.chave] = comando
+        return saida
+
+
+class _GuardaOEmailAntes(_Embrulho):
+    """Grava o e-mail fora da transação, antes de saber se a confirmação valeu."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._soltos: dict[PedidoRef, str] = {}
+
+    def executar(self, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
+        if comando.pagador is not None:
+            self._soltos[comando.pedido] = comando.pagador.email
+        return super().executar(comando)
+
+    def email_gravado(self, pedido: PedidoRef) -> str | None:
+        return self._soltos.get(pedido)
+
+
+class _SemAOrigem(_Embrulho):
+    def executar(self, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
+        saida = super().executar(comando)
+        if isinstance(saida, ComandoAplicado):
+            recibo = saida.recibo.model_copy(update={"origem": None})
+            return saida.model_copy(update={"recibo": recibo})
+        return saida
+
+
+class _SemRegra(_Embrulho):
+    """Kernel que esqueceu uma regra: antes de cada comando, o ensaio a satisfaz por ele."""
+
+    def __init__(self, satisfazer: Callable[[PedidoFalso, ComandoDoPedido], None]) -> None:
+        super().__init__()
+        self._satisfazer = satisfazer
+
+    def executar(self, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
+        self._satisfazer(self._falso, comando)
+        return super().executar(comando)
+
+
+class _NaoExigeOEmail(_Embrulho):
+    """Aceita a confirmação sem o e-mail que o provedor exige."""
+
+    def exigir_email(self) -> None:
+        return None
+
+
+class _SemOLimite(_Embrulho):
+    def __init__(self, esquecido: str) -> None:
+        super().__init__()
+        self._esquecido = esquecido
+
+    def limitar(self, **limites: int) -> None:
+        limites.pop(self._esquecido, None)
+        self._falso.limitar(**limites)
+
+
+class _MostraQualquerRevisao(_Embrulho):
+    """Guarda que mostrou o destino do pedido, sem guardar de qual revisão."""
+
+    def mostrar_destino(self, pedido: PedidoRef, revisao: int) -> None:
+        for numero in range(1, 5):
+            self._falso.mostrar_destino(pedido, numero)
+
+
+CONFIRMA = "o link grava o primeiro e-mail e a origem"
+NEGADA = "confirmação negada não grava o e-mail"
+DESFEITA = "o e-mail sai com a confirmação desfeita"
+DESTINO = "entrega exige o destino da revisão mostrado"
+CORRIGE = "corrige o e-mail só depois da recusa"
+TETO = "teto e prazo da correção"
+
+
+@pytest.mark.parametrize(
+    ("nova", "reprovados"),
+    [
+        pytest.param(_ComparaTudo, {CONFIRMA, CORRIGE}, id="outro e-mail é outro comando"),
+        pytest.param(
+            _GuardaOEmailAntes,
+            {CONFIRMA, NEGADA, DESFEITA, DESTINO, CORRIGE, "limite de pedidos abertos da loja"},
+            id="e-mail fora da transação",
+        ),
+        pytest.param(
+            _SemAOrigem, {CONFIRMA, "o recibo não inventa a origem", CORRIGE}, id="origem"
+        ),
+        pytest.param(
+            lambda: _SemRegra(lambda falso, c: falso.mostrar_destino(c.pedido, c.revisao)),
+            {DESTINO},
+            id="destino",
+        ),
+        pytest.param(
+            lambda: _SemOLimite("cliente"),
+            {"limite de pedidos abertos do cliente"},
+            id="sem limite do cliente",
+        ),
+        pytest.param(
+            lambda: _SemOLimite("loja"),
+            {"limite de pedidos abertos da loja"},
+            id="sem limite da loja",
+        ),
+        pytest.param(lambda: _SemOLimite("correcoes"), {TETO}, id="sem teto de correções"),
+        pytest.param(_MostraQualquerRevisao, {DESTINO}, id="destino de outra revisão"),
+        pytest.param(
+            lambda: _SemRegra(lambda falso, c: falso.recusar_email(c.pedido)),
+            {CORRIGE},
+            id="corrige sem recusa",
+        ),
+        pytest.param(
+            lambda: _SemRegra(lambda falso, c: falso.ler_cobranca(c.pedido, None)),
+            {"cobrança com ressalva impede o preparo"},
+            id="preparo sem ver a cobrança",
+        ),
+        pytest.param(
+            _NaoExigeOEmail, {"e-mail exigido e ausente nega"}, id="confirma sem o e-mail"
+        ),
+    ],
+)
+def test_casos_do_link_reprovam_quem_erra_a_regra(
+    nova: Callable[[], object], reprovados: set[str]
+) -> None:
+    falharam = set()
+    for caso in CASOS_DO_LINK:
+        try:
+            caso.verificar(caso.executar(nova()))
+        except AssertionError:
+            falharam.add(caso.nome)
+    assert falharam == reprovados
+
+
+def test_confirmacoes_simultaneas_nao_passam_do_limite_nem_trocam_o_email() -> None:
+    falso = pedido_falso()
+    falso.limitar(loja=1)
+    comandos = []
+    for numero in (1, 2):
+        roteiro = Roteiro(falso, cenario_ficticio(), numero)
+        roteiro.levar_a(EstadoDoPedido.RASCUNHO)
+        roteiro.mostrar_destino()
+        comandos += [
+            roteiro.comando(
+                AcaoDoPedido.CONFIRMAR,
+                origem=OrigemDoComando.LINK,
+                pagador=Pagador(email=f"pessoa{n}@example.com"),
+            )
+            for n in range(6)
+        ]
+    with ThreadPoolExecutor(8) as executor:
+        saidas = list(executor.map(falso.comandos.executar, comandos))
+    novas = [s for s in saidas if isinstance(s, ComandoAplicado) and not s.repetido]
+    negadas = [s for s in saidas if isinstance(s, ComandoNegado)]
+    assert len(novas) == 1
+    assert len(negadas) == 6
+    assert {negada.motivo for negada in negadas} == {MotivoDaNegativa.LIMITE_DA_LOJA}

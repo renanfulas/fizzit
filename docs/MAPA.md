@@ -74,7 +74,8 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   provedor não foi escolhido, e nada o implementa ainda.
 - Decisão da F2: o cliente confirma e paga por um link com a página da loja, primeiro com Pix (ADR-136).
   O provedor padrão é o Mercado Pago; cada empresa pode trocar por configuração (ADR-137).
-  São as tarefas C2.9 (contrato), C2.10 (link), C2.11 (página pública) e X2.5 (conector), ainda sem código.
+  O contrato já descreve o que o link pede (C2.9). Faltam o link (C2.10), a página pública (C2.11) e o
+  conector (X2.5), ainda sem código.
 - Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
@@ -184,7 +185,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 91 | `AGENTS.md` |
+| `contracts/` | claude | 92 | `AGENTS.md` |
 | `core/` | claude | 196 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 44 | — |
@@ -222,6 +223,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `contracts/modelo.py`
 - `contracts/nota.py`
 - `contracts/pack.py`
+- `contracts/pagador.py`
 - `contracts/pagamento.py`
 - `contracts/pedido.py`
 - `contracts/privacidade.py`
