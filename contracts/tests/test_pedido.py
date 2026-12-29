@@ -4,17 +4,23 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from functools import partial
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
+from contracts.conta import LojaRef
 from contracts.dinheiro import Money
 from contracts.examples import pedido as exemplos
 from contracts.fakes.canal import CasoDeContrato
 from contracts.fakes.pedido import (
+    IMPEDEM_O_PREPARO,
+    EnvioDoDestino,
     ImplementacaoDePedido,
     PedidoFalso,
     Roteiro,
@@ -25,6 +31,7 @@ from contracts.fakes.pedido import (
 )
 from contracts.pagador import Pagador
 from contracts.pedido import (
+    ACOES_COM_ORIGEM,
     ESTADOS_COM_PRAZO,
     TRANSICOES,
     AcaoDoPedido,
@@ -447,6 +454,35 @@ def test_email_nao_aparece_no_comando_nem_no_que_se_guarda_para_comparar() -> No
     assert "example.com" not in f"{comando!r}{comando}{comando.para_comparar()}"
 
 
+def test_acoes_antigas_se_comparam_pelo_json_do_v1() -> None:
+    # Congelado: é o que um kernel do v1 guardou. Mudar aqui faria a repetição antiga virar erro.
+    v1 = {
+        "acao": "iniciar_preparo",
+        "chave": "toque-0001",
+        "pedido": {
+            "tenant_id": "conta-aaaaaaaaaaaaaaaag",
+            "id": "pedido-0001",
+            "tipo": "pedido",
+        },
+        "loja": {"tenant_id": "conta-aaaaaaaaaaaaaaaag", "id": "loja-norte", "tipo": "loja"},
+        "revisao": 2,
+        "versao_esperada": 5,
+        "valida_ate": "2027-01-15T18:00:00Z",
+        "ator": {"tipo": "equipe", "id": "pessoa-0001"},
+        "pagamento": None,
+    }
+    preparo = ComandoDoPedido.model_validate(exemplos.INICIAR_PREPARO)
+    assert preparo.para_comparar() == v1
+    pagamento = {"cobranca": "cobranca-0001", "valor": {"centavos": 4800, "moeda": "BRL"}}
+    rotina = {"tipo": "rotina", "id": "rotina-pagamento"}
+    registro = v1 | {"acao": "registrar_pagamento", "ator": rotina, "pagamento": pagamento}
+    assert ComandoDoPedido.model_validate(registro).para_comparar() == registro
+    for acao in set(AcaoDoPedido) - ACOES_COM_ORIGEM - {AcaoDoPedido.REGISTRAR_PAGAMENTO}:
+        ator = rotina if acao is AcaoDoPedido.EXPIRAR else v1["ator"]
+        dados = v1 | {"acao": acao.value, "ator": ator}
+        assert ComandoDoPedido.model_validate(dados).para_comparar() == dados
+
+
 def test_o_que_conta_como_o_mesmo_comando() -> None:
     comando = ComandoDoPedido.model_validate(exemplos.CONFIRMAR_PELO_LINK)
     outro = ComandoDoPedido.model_validate(exemplos.CONFIRMAR_DE_NOVO)
@@ -612,9 +648,128 @@ class _SemOLimite(_Embrulho):
 class _MostraQualquerRevisao(_Embrulho):
     """Guarda que mostrou o destino do pedido, sem guardar de qual revisão."""
 
-    def mostrar_destino(self, pedido: PedidoRef, revisao: int) -> None:
+    def mostrar_destino(
+        self, pedido: PedidoRef, revisao: int, envio: EnvioDoDestino = EnvioDoDestino.EFETIVADO
+    ) -> None:
         for numero in range(1, 5):
-            self._falso.mostrar_destino(pedido, numero)
+            self._falso.mostrar_destino(pedido, numero, envio)
+
+
+class _DaPorMostrado(_Embrulho):
+    """Toma este fim do envio por destino mostrado."""
+
+    def __init__(self, tomado: EnvioDoDestino) -> None:
+        super().__init__()
+        self._tomado = tomado
+
+    def mostrar_destino(
+        self, pedido: PedidoRef, revisao: int, envio: EnvioDoDestino = EnvioDoDestino.EFETIVADO
+    ) -> None:
+        certo = EnvioDoDestino.EFETIVADO if envio is self._tomado else envio
+        self._falso.mostrar_destino(pedido, revisao, certo)
+
+
+class _CorrigeSemConferir(_Embrulho):
+    """Kernel que não confere um dado da correção: negada por ele, o ensaio o acerta."""
+
+    def __init__(self, esquecido: str, motivo: MotivoDaNegativa) -> None:
+        super().__init__()
+        self._esquecido = esquecido
+        self._motivo = motivo
+
+    def executar(self, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
+        saida = super().executar(comando)
+        atual = self._falso.consulta.situacao(comando.loja, comando.pedido)
+        negada = isinstance(saida, ComandoNegado) and saida.motivo is self._motivo
+        if comando.acao is AcaoDoPedido.CORRIGIR_EMAIL and negada and atual is not None:
+            certo: dict[str, object] = {
+                "ator": cenario_ficticio().cliente,
+                "valida_ate": self._falso.agora() + timedelta(days=1),
+                "versao_esperada": atual.versao,
+            }
+            certa = comando.model_copy(update={self._esquecido: certo[self._esquecido]})
+            return super().executar(certa)
+        return saida
+
+
+class _CorrigeSemConfiguracao(_Embrulho):
+    def executar(self, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
+        if comando.acao is AcaoDoPedido.CORRIGIR_EMAIL:
+            self._falso._estado.configurada = True
+        return super().executar(comando)
+
+
+class _EmailFicaDepoisDeCobrar(_Embrulho):
+    def emitir_cobranca(self, cobranca: str, pedido: PedidoRef, revisao: int) -> None:
+        email = self._falso.email_gravado(pedido)
+        self._falso.emitir_cobranca(cobranca, pedido, revisao)
+        if email is not None:
+            self._falso._estado.emails[pedido] = email
+
+
+class _RepeticaoRegrava(_Embrulho):
+    """Só regrava o que falta: a troca do primeiro e-mail já é outro erro."""
+
+    def executar(self, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
+        saida = super().executar(comando)
+        if isinstance(saida, ComandoAplicado) and saida.repetido and comando.pagador is not None:
+            self._falso._estado.emails.setdefault(comando.pedido, comando.pagador.email)
+        return saida
+
+
+class _ContaErrado(_Embrulho):
+    """Conta os pedidos abertos com outra regra."""
+
+    def __init__(self, *, todas_as_lojas: bool, estados: set[EstadoDoPedido]) -> None:
+        super().__init__()
+        estado = self._falso._estado
+
+        def abertos(loja: LojaRef) -> list[str]:
+            return [
+                r.revisoes[0].cliente
+                for r in estado.pedidos.values()
+                if (todas_as_lojas or r.atual.loja == loja) and r.atual.estado in estados
+            ]
+
+        setattr(estado, "abertos", abertos)  # noqa: B010
+
+
+class _ContaAntesDeConfirmar(_Embrulho):
+    """Conta numa transação e confirma em outra: as simultâneas veem a mesma vaga."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._limites = {"loja": 10, "cliente": 10}
+
+    def limitar(self, **limites: int) -> None:
+        self._limites = {"loja": 10, "cliente": 10} | limites
+        self._falso.limitar(correcoes=limites.get("correcoes", 10))
+
+    def executar(self, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
+        estado, m = self._falso._estado, MotivoDaNegativa
+        registro = estado.pedidos.get(comando.pedido)
+        rascunho = registro is not None and registro.atual.estado is EstadoDoPedido.RASCUNHO
+        if comando.acao is AcaoDoPedido.CONFIRMAR and registro is not None and rascunho:
+            abertos = estado.abertos(comando.loja)
+            time.sleep(0.1)
+            if abertos.count(registro.revisoes[0].cliente) >= self._limites["cliente"]:
+                return ComandoNegado(motivo=m.LIMITE_DO_CLIENTE, atual=registro.atual)
+            if len(abertos) >= self._limites["loja"]:
+                return ComandoNegado(motivo=m.LIMITE_DA_LOJA, atual=registro.atual)
+        return super().executar(comando)
+
+
+class _RessalvaTravaOCancelamento(_Embrulho):
+    def __init__(self, motivo: MotivoDaNegativa) -> None:
+        super().__init__()
+        self._motivo = motivo
+
+    def executar(self, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
+        leitura = self._falso._estado.leituras.get(comando.pedido)
+        if comando.acao is AcaoDoPedido.CANCELAR and leitura is self._motivo:
+            atual = self._falso.consulta.situacao(comando.loja, comando.pedido)
+            return ComandoNegado(motivo=leitura, atual=atual)
+        return super().executar(comando)
 
 
 CONFIRMA = "o link grava o primeiro e-mail e a origem"
@@ -623,6 +778,14 @@ DESFEITA = "o e-mail sai com a confirmação desfeita"
 DESTINO = "entrega exige o destino da revisão mostrado"
 CORRIGE = "corrige o e-mail só depois da recusa"
 TETO = "teto e prazo da correção"
+ENVIO = "só o envio efetivado mostra o destino"
+NASCE = "o e-mail sai quando a cobrança nasce"
+DO_CLIENTE = "limite de pedidos abertos do cliente"
+DA_LOJA = "limite de pedidos abertos da loja"
+SIMULTANEAS = "confirmações simultâneas respeitam o limite"
+CONFERE = "a correção confere cliente, validade, versão e configuração"
+CANCELA = "a equipe cancela cobrança com ressalva"
+AGUARDANDO, ACEITO = EstadoDoPedido.AGUARDANDO_ACEITE, EstadoDoPedido.ACEITO
 
 
 @pytest.mark.parametrize(
@@ -631,7 +794,18 @@ TETO = "teto e prazo da correção"
         pytest.param(_ComparaTudo, {CONFIRMA, CORRIGE}, id="outro e-mail é outro comando"),
         pytest.param(
             _GuardaOEmailAntes,
-            {CONFIRMA, NEGADA, DESFEITA, DESTINO, CORRIGE, "limite de pedidos abertos da loja"},
+            {
+                CONFIRMA,
+                NEGADA,
+                DESFEITA,
+                DESTINO,
+                CORRIGE,
+                DA_LOJA,
+                ENVIO,
+                NASCE,
+                SIMULTANEAS,
+                CONFERE,
+            },
             id="e-mail fora da transação",
         ),
         pytest.param(
@@ -639,17 +813,17 @@ TETO = "teto e prazo da correção"
         ),
         pytest.param(
             lambda: _SemRegra(lambda falso, c: falso.mostrar_destino(c.pedido, c.revisao)),
-            {DESTINO},
+            {DESTINO, ENVIO},
             id="destino",
         ),
         pytest.param(
             lambda: _SemOLimite("cliente"),
-            {"limite de pedidos abertos do cliente"},
+            {DO_CLIENTE, SIMULTANEAS},
             id="sem limite do cliente",
         ),
         pytest.param(
             lambda: _SemOLimite("loja"),
-            {"limite de pedidos abertos da loja"},
+            {DA_LOJA, SIMULTANEAS},
             id="sem limite da loja",
         ),
         pytest.param(lambda: _SemOLimite("correcoes"), {TETO}, id="sem teto de correções"),
@@ -666,6 +840,41 @@ TETO = "teto e prazo da correção"
         ),
         pytest.param(
             _NaoExigeOEmail, {"e-mail exigido e ausente nega"}, id="confirma sem o e-mail"
+        ),
+        *(
+            pytest.param(partial(_DaPorMostrado, envio), {ENVIO}, id=f"destino {envio.value}")
+            for envio in EnvioDoDestino
+            if envio is not EnvioDoDestino.EFETIVADO
+        ),
+        *(
+            pytest.param(
+                partial(_CorrigeSemConferir, campo, motivo), {CONFERE}, id=f"corrige sem {campo}"
+            )
+            for campo, motivo in (
+                ("ator", MotivoDaNegativa.NAO_ENCONTRADO),
+                ("valida_ate", MotivoDaNegativa.COMANDO_VENCIDO),
+                ("versao_esperada", MotivoDaNegativa.VERSAO_OBSOLETA),
+            )
+        ),
+        pytest.param(_CorrigeSemConfiguracao, {CONFERE}, id="corrige sem configuração"),
+        pytest.param(_EmailFicaDepoisDeCobrar, {NASCE}, id="e-mail fica depois de cobrar"),
+        pytest.param(_RepeticaoRegrava, {NASCE}, id="repetição regrava o e-mail"),
+        pytest.param(
+            lambda: _ContaErrado(todas_as_lojas=True, estados={AGUARDANDO, ACEITO}),
+            {DO_CLIENTE, DA_LOJA},
+            id="limite soma as lojas",
+        ),
+        pytest.param(
+            lambda: _ContaErrado(todas_as_lojas=False, estados={AGUARDANDO}),
+            {DO_CLIENTE, DA_LOJA},
+            id="aceito fora do limite",
+        ),
+        pytest.param(_ContaAntesDeConfirmar, {SIMULTANEAS}, id="conta antes de confirmar"),
+        *(
+            pytest.param(
+                partial(_RessalvaTravaOCancelamento, motivo), {CANCELA}, id=f"trava {motivo.value}"
+            )
+            for motivo in IMPEDEM_O_PREPARO
         ),
     ],
 )

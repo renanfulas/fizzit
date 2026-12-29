@@ -549,5 +549,31 @@ def test_casos_reprovam_lista_errada(
     _reprova(caso, impl)
 
 
+@pytest.mark.parametrize(
+    "caso", ["item ilegível vem marcado", "cobrança contestada tem código próprio"]
+)
+@pytest.mark.parametrize("codigo", [None, "fora_do_ar"], ids=["conclusiva", "outro código"])
+def test_casos_reprovam_chave_ilegivel_que_parece_ausente_ou_passageira(
+    caso: str, codigo: str | None
+) -> None:
+    class PorChave:
+        def __init__(self, falso: PagamentoFalso) -> None:
+            self.consultar = falso.consulta.consultar
+            self._falso = falso
+
+        def consultar_por_chave(self, chave: str) -> Cobranca | NaoLocalizado:
+            try:
+                return self._falso.consulta.consultar_por_chave(chave)
+            except ConsultaIndisponivel:
+                pass
+            if codigo is None:
+                return NaoLocalizado(conclusiva=True)
+            raise ConsultaIndisponivel(codigo)
+
+    impl = _Embrulho()
+    impl.consulta = PorChave(impl._falso)
+    _reprova(caso, impl)
+
+
 def test_casos_da_lista_reprovam_quem_nao_a_declara() -> None:
     _reprova("lista incompleta é erro", PagamentoFalso(lista_cobrancas_por_periodo=False))

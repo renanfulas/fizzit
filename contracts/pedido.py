@@ -333,6 +333,10 @@ class OrigemDoComando(StrEnum):
     - ``conversa``: botão na própria conversa.
     - ``link``: página de pagamento. Prova só que alguém tinha o link, que pode ser encaminhado:
       ``ator`` é o cliente do pedido, e não se sabe se foi ele quem tocou (ADR-136).
+
+    É constante do ponto de entrada no servidor: quem executa o que a página gravou manda sempre
+    ``link``, e o botão da conversa, ``conversa``. Nunca é lida do formulário nem do pedido de
+    confirmação que a página grava: quem os forja escolheria o que o recibo diz.
     """
 
     CONVERSA = "conversa"
@@ -526,10 +530,12 @@ class ComandoDoPedido(SemEntradaNoErro, ModeloImutavel):
         É o que se guarda junto da chave: chave igual com resultado igual aqui é repetição. O
         pagador nunca entra. Em ``ACOES_COM_ORIGEM``, a origem e a validade também não: dois
         toques, duas pessoas, ou a conversa e o link são a mesma confirmação, e vale a primeira.
+        Nas outras ações é o JSON do comando como era antes de ``origem`` e ``pagador`` existirem:
+        o que já foi guardado continua comparável.
         """
-        fora = {"pagador"}
+        fora = {"pagador", "origem"}
         if self.acao in ACOES_COM_ORIGEM:
-            fora |= {"origem", "valida_ate"}
+            fora.add("valida_ate")
         return self.model_dump(mode="json", exclude=fora)
 
 
@@ -666,7 +672,9 @@ class MotivoDaNegativa(StrEnum):
     - ``configuracao_ausente``: a loja não publicou prazo, taxa ou limite que a ação exige.
     - ``destino_nao_atendido``: a loja não entrega nesse destino.
     - ``destino_nao_mostrado``: pedido de entrega cujo endereço, nesta revisão, a conversa ainda não
-      mostrou ao cliente. Mostrar o de outra revisão não conta.
+      mostrou ao cliente. Só conta o envio efetivado no canal, com o endereço desta revisão, na
+      conversa deste cliente. Enfileirado, recusado ou de resultado desconhecido não conta, nem o de
+      outra revisão ou de outra conversa.
     - ``email_ausente``: o provedor exige o e-mail do pagador, e a confirmação veio sem ele.
     - ``limite_do_cliente`` e ``limite_da_loja``: já há nesta loja, do cliente ou de todos, o máximo
       publicado de pedidos em ``ESTADOS_ABERTOS``.
@@ -781,7 +789,7 @@ class ComandosDoPedido(Protocol):
            este pedido e esta revisão.
         9. O e-mail do pagador é gravado cifrado na transação da confirmação, ou nada é gravado.
            Sai quando a cobrança nasce, quando o pedido encerra ou quando uma revisão nova desfaz a
-           confirmação (ADR-136). Só vai ao provedor.
+           confirmação (ADR-136), e repetir o comando não o traz de volta. Só vai ao provedor.
         10. ``corrigir_email`` só vale depois de o provedor recusar o e-mail vigente
             (``EMAIL_DO_PAGADOR_INVALIDO``). Troca o e-mail e pede a cobrança, com chave nova, na
             mesma transação. O prazo do pedido não muda. A chave do comando nasce da tentativa

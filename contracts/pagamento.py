@@ -74,7 +74,8 @@ COBRANCA_CONTESTADA = "cobranca_contestada"
 """Código da leitura de cobrança em disputa. Versão: v1.
 
 Vai em ``ConsultaIndisponivel`` e em ``CobrancaIlegivel``. O v1 não tem estado para a disputa: ela
-impede iniciar o preparo e vai a uma pessoa.
+impede iniciar o preparo e vai a uma pessoa. Quem consome separa este código da falha passageira de
+leitura: com ele, repetir a consulta não resolve, e o alerta a uma pessoa sai logo.
 """
 
 LISTA_INCOMPLETA = "lista_incompleta"
@@ -491,6 +492,9 @@ class ConsultaDePagamento(Protocol):
         """A cobrança criada com esta chave: o caminho depois de ``OperacaoDesconhecida``.
 
         Mais de uma com a mesma chave é ``ConsultaIndisponivel`` com o código ``chave_duplicada``.
+        Cobrança achada que não se traduz, inclusive em disputa, levanta ``ConsultaIndisponivel``
+        com o mesmo código de ``consultar``: ela existe, e ``NaoLocalizado`` conclusivo deixaria
+        cobrar de novo.
         """
         ...
 

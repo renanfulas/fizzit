@@ -801,17 +801,23 @@ def casos_do_link(pedido: PedidoDeCobranca | None = None) -> list[CasoDeContrato
             _exigir(isinstance(falha, ConsultaIndisponivel), f"faltou e virou lista: {falha!r}")
             _exigir(_sem_cadeia(falha), "erro com a cadeia original")
 
+    def ler_dos_dois_jeitos(impl: ImplementacaoDoLink, cobranca: Cobranca) -> Any:
+        return (
+            impl.provedor.descrever().localiza_cobranca_por_chave,
+            _tentar(lambda: impl.consulta.consultar(cobranca.id_externo)),
+            _tentar(lambda: impl.consulta.consultar_por_chave(cobranca.chave)),
+        )
+
     def ilegivel(impl: ImplementacaoDoLink) -> Any:
         estranha, boa = impl.provedor.cobrar(p), impl.provedor.cobrar(segundo)
         impl.tornar_ilegivel(estranha.id_externo)
-        return estranha, boa, listar(impl)
+        return (estranha, boa, listar(impl)), ler_dos_dois_jeitos(impl, estranha)
 
     def contestada(impl: ImplementacaoDoLink) -> Any:
         disputa, boa = impl.provedor.cobrar(p), impl.provedor.cobrar(segundo)
         impl.pagar(disputa.id_externo)
         impl.contestar(disputa.id_externo)
-        lida = _tentar(lambda: impl.consulta.consultar(disputa.id_externo))
-        return (disputa, boa, listar(impl)), lida
+        return (disputa, boa, listar(impl)), ler_dos_dois_jeitos(impl, disputa)
 
     def conferir_marca(saida: Any) -> str:
         marcada, boa, itens = saida
@@ -824,13 +830,21 @@ def casos_do_link(pedido: PedidoDeCobranca | None = None) -> list[CasoDeContrato
         return marcas[0].codigo
 
     def verificar_ilegivel(saida: Any) -> None:
-        conferir_marca(saida)
+        listada, (localiza, por_id, por_chave) = saida
+        codigo = conferir_marca(listada)
+        lidas = [por_id]
+        if localiza or not isinstance(por_chave, NaoLocalizado):
+            lidas.append(por_chave)
+        else:
+            _exigir(not por_chave.conclusiva, "afirmou sem poder localizar")
+        for lida in lidas:
+            _exigir(isinstance(lida, ConsultaIndisponivel), f"ilegível virou resposta: {lida!r}")
+            _exigir(lida.codigo == codigo, "a consulta e a lista dizem códigos diferentes")
+            _exigir(_sem_cadeia(lida), "erro com a cadeia original")
 
     def verificar_contestada(saida: Any) -> None:
-        listada, lida = saida
-        _exigir(isinstance(lida, ConsultaIndisponivel), f"disputa virou estado: {lida!r}")
-        _exigir(lida.codigo == COBRANCA_CONTESTADA, "a consulta não diz que é disputa")
-        _exigir(conferir_marca(listada) == COBRANCA_CONTESTADA, "a lista não diz disputa")
+        verificar_ilegivel(saida)
+        _exigir(conferir_marca(saida[0]) == COBRANCA_CONTESTADA, "não diz que é disputa")
 
     return [
         CasoDeContrato("e-mail recusado é a recusa neutra", email, verificar_email),
