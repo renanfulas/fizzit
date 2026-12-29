@@ -68,6 +68,7 @@ def test_classes_de_dado_dos_campos() -> None:
         "id_mensagem": ClasseDeDado.PESSOAL,
         "texto": ClasseDeDado.PESSOAL,
         "midias": ClasseDeDado.INTERNA,
+        "opcao_id": ClasseDeDado.PESSOAL,
     }
     assert tuple(MensagemRecebida.model_fields) == CAMPOS_DA_MENSAGEM
     for nome, classe in esperadas.items():
@@ -78,7 +79,13 @@ def test_classes_de_dado_dos_campos() -> None:
 
 
 @pytest.mark.parametrize(
-    "dados", [exemplos.MENSAGEM, exemplos.MENSAGEM_SO_MIDIA, exemplos.MENSAGEM_COM_CARTAO]
+    "dados",
+    [
+        exemplos.MENSAGEM,
+        exemplos.MENSAGEM_SO_MIDIA,
+        exemplos.MENSAGEM_COM_CARTAO,
+        exemplos.MENSAGEM_SO_OPCAO,
+    ],
 )
 def test_exemplos_validos(dados: dict[str, Any]) -> None:
     mensagem = MensagemRecebida.model_validate(dados)
@@ -96,6 +103,18 @@ def test_campos_estruturados_nao_sao_redigidos() -> None:
     mensagem = MensagemRecebida.model_validate(exemplos.MENSAGEM_COM_CARTAO)
     assert mensagem.remetente == exemplos.MENSAGEM_COM_CARTAO["remetente"]
     assert mensagem.texto == exemplos.MENSAGEM_COM_CARTAO["texto"]
+
+
+def test_opcao_legada_ausente_e_texto_identico_continua_texto() -> None:
+    escolha = MensagemRecebida.model_validate(exemplos.MENSAGEM_SO_OPCAO)
+    digitada = MensagemRecebida.model_validate(exemplos.MENSAGEM | {"texto": escolha.opcao_id})
+    assert escolha.opcao_id is not None
+    assert escolha.texto is None
+    assert escolha.opcao_id not in repr(escolha)
+    assert digitada.texto == escolha.opcao_id
+    assert digitada.opcao_id is None
+    assert "opcao_id" not in digitada.model_dump()
+    assert "opcao_id" not in digitada.model_dump_json()
 
 
 @pytest.mark.parametrize("conversa", exemplos.CONVERSAS_VALIDAS)
