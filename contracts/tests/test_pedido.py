@@ -131,9 +131,16 @@ def test_transicoes_nao_reabrem_nem_ficam_sem_saida() -> None:
     assert origens >= ESTADOS_COM_PRAZO
 
 
+def _falso_do_link() -> PedidoFalso:
+    """O fake como quem testa o link o monta: cobrando o destino mostrado."""
+    fake = pedido_falso()
+    fake.exigir_destino_mostrado()
+    return fake
+
+
 @pytest.mark.parametrize("caso", CASOS, ids=lambda c: c.nome)
 def test_fake_cumpre_o_contrato(caso: CasoDeContrato) -> None:
-    caso.verificar(caso.executar(pedido_falso()))
+    caso.verificar(caso.executar(_falso_do_link()))
 
 
 def test_portas_separadas() -> None:
@@ -179,7 +186,7 @@ class _Embrulho:
     """``PedidoFalso`` com ``executar`` trocado."""
 
     def __init__(self) -> None:
-        self._falso = pedido_falso()
+        self._falso = _falso_do_link()
         self.comandos = self
 
     def __getattr__(self, nome: str) -> Any:
@@ -929,3 +936,14 @@ def test_fake_so_cobra_o_destino_mostrado_quando_o_teste_pede() -> None:
     assert isinstance(saidas[0], ComandoAplicado)
     assert isinstance(saidas[1], ComandoNegado)
     assert saidas[1].motivo is MotivoDaNegativa.DESTINO_NAO_MOSTRADO
+
+
+def test_casos_do_link_reprovam_a_regra_do_destino_desligada() -> None:
+    """Ter o gancho que liga a regra não basta: o kit não o chama."""
+    falharam = set()
+    for caso in CASOS_DO_LINK:
+        try:
+            caso.verificar(caso.executar(pedido_falso()))
+        except AssertionError:
+            falharam.add(caso.nome)
+    assert falharam == {DESTINO, ENVIO}

@@ -511,9 +511,10 @@ class ImplementacaoDoLink(ImplementacaoDePedido, Protocol):
     ``Roteiro`` o chama antes de confirmar. Lá o e-mail não é exigido, e os limites publicados não
     atrapalham (dez ou mais).
 
-    A entrega só se confirma depois de o destino ser mostrado. O ``PedidoFalso`` cobra isso só
-    depois de ``exigir_destino_mostrado()``, para não mudar quem o usa como no v1; os casos do
-    destino chamam o gancho se ele existe. Implementação real cobra sempre.
+    A entrega só se confirma depois de o destino ser mostrado, e os casos do destino reprovam
+    quem não cobra isso por conta própria. O ``PedidoFalso`` cobra só depois de
+    ``exigir_destino_mostrado()``, para não mudar quem o usa como no v1: quem testa o fluxo do
+    link com ele chama antes.
 
     ``comandos`` aceita chamadas de várias threads, cada uma na própria transação. Em
     ``casos_do_link``, ``emitir_cobranca`` é o nascimento da cobrança: o e-mail sai ali.
@@ -1163,13 +1164,6 @@ def casos_de_contrato(cenario: CenarioDePedido | None = None) -> list[CasoDeCont
     ]
 
 
-def _cobrar_destino(impl: ImplementacaoDoLink) -> None:
-    """Liga a exigência do destino mostrado em quem, como o fake, a traz desligada."""
-    exigir = getattr(impl, "exigir_destino_mostrado", None)
-    if exigir is not None:
-        exigir()
-
-
 def casos_do_link(cenario: CenarioDePedido | None = None) -> list[CasoDeContrato]:
     """Verificações do que o link de pagamento acrescenta ao pedido v1 (ADR-136).
 
@@ -1302,7 +1296,6 @@ def casos_do_link(cenario: CenarioDePedido | None = None) -> list[CasoDeContrato
         _exigir(restos == [(primeiro, None)] * 4, "o e-mail ficou depois de a confirmação cair")
 
     def destino(impl: ImplementacaoDoLink) -> Any:
-        _cobrar_destino(impl)
         r = Roteiro(impl, c)
         r.levar_a(_E.RASCUNHO)
         antes = r.comando(_A.CONFIRMAR, **do_link(primeiro))
@@ -1331,7 +1324,6 @@ def casos_do_link(cenario: CenarioDePedido | None = None) -> list[CasoDeContrato
             _exigir(isinstance(feito, ComandoAplicado), f"destino mostrado e negou: {feito!r}")
 
     def envio_do_destino(impl: ImplementacaoDoLink) -> Any:
-        _cobrar_destino(impl)
         saidas = []
         sem_efeito = [envio for envio in EnvioDoDestino if envio is not EnvioDoDestino.EFETIVADO]
         for numero, envio in enumerate(sem_efeito, 1):
