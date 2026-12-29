@@ -22,6 +22,8 @@ def _linha(item: str, nome: str, quantidade: int, centavos: int) -> dict[str, An
     }
 
 
+LINHA_COM_VARIACAO = _linha("P", "Torta", 2, 1250) | {"variacao": "Pequena"}
+
 # Duas tortas pequenas e uma grande, com cupom e entrega: 2500 + 2200 - 500 + 600.
 PRECO: dict[str, Any] = {
     "linhas": [_linha("P", "Torta pequena", 2, 1250), _linha("G", "Torta grande", 1, 2200)],
