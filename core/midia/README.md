@@ -1,6 +1,6 @@
 # core/midia
 
-Camada 6 do core (ADR-78): o áudio do cliente em texto (C1.8, ADR-136). Regras gerais em
+Camada 6 do core (ADR-78): o áudio do cliente em texto (C1.8, ADR-138). Regras gerais em
 [`core/AGENTS.md`](../AGENTS.md).
 
 `transcrever(baixador, transcritor, conversa, midias, prazo_em_segundos=...)` usa as duas portas de

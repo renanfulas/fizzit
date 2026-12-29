@@ -65,17 +65,19 @@ conta (ADR-100), `taxa_namespace`, `taxa_conta` e `backlog_namespace` 429, `back
 1. `ContaDaTransacaoDivergente` se a transação não é da conta da rota (nem do canal da rota);
    `exigir_chave_da_transacao` antes de tocar nas tabelas (`ChaveDeOutraConta`).
 2. O `InterpretadorDeEvento` do contrato `contracts.interpretacao` (v1; porta do conector) lê
-   `MensagemRecebida(conversa, remetente, id_mensagem, texto, midias)` do corpo autenticado;
+   `MensagemRecebida` do corpo autenticado. Quando houver uma seleção de botão ou lista, o
+   interpretador traz o identificador em `opcao_id`, em envelope sem texto ou mídia.
    `None` (status, por exemplo) não cria envelope, mas a deduplicação vale. O core não confia que
    o conector usou `blindar`: as `Envelopes` chamam `blindar(interpretador.interpretar)`. Qualquer
    exceção do interpretador e objeto fora do contrato viram `MensagemInvalida` do contrato,
    levantada fora do `except` (sem `__cause__` nem `__context__` com o corpo; A4); `MemoryError`
    sobe como um novo, sem argumentos nem cadeia. A chamada é medida (`cronometro`, padrão
    `time.perf_counter`) e `entregar` devolve a duração. Ver "Mensagem venenosa" abaixo.
-3. `texto` passa por `redigir_cartoes`; `conversa`, `remetente`, `id_mensagem` e `midias`
-   **nunca** passam e voltam como chegaram (ADR-95).
-4. Grava `core.entrada_envelope` pendente, com remetente, id da mensagem, id do evento e texto só
-   cifrados com a chave da conta (dado associado: tabela, linha e campo), o índice cego do id do
+3. `texto` passa por `redigir_cartoes`. Os campos estruturados, incluindo `opcao_id`,
+   voltam como chegaram (ADR-95). Texto digitado que repete o identificador de um botão continua
+   sendo texto.
+4. Grava `core.entrada_envelope` pendente, com remetente, id da mensagem, id do evento, opção e
+   texto cifrados com a chave da conta e associados a tabela, linha e campo, o índice cego do id do
    evento na versão de escrita, e uma linha em `core.entrada_captura` por mídia, na mesma
    transação, sem download (ADR-55).
 
@@ -517,7 +519,7 @@ o reprocesso pelo operador com o protocolo do #78 (`quarentena_id`, intacto).
 | `core.entrada_evento` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `resumo` (`pessoal`), `recebido_em`, `admitido_em` | Único por `(tenant_id, namespace, id_evento_indice)`; conta real, nunca `quarentena-`; também guarda os registros do atendente já vistos (`atendente:<canal>`) |
 | `core.entrada_quarentena` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `conteudo_cifrado` (`pessoal`), `resumo` (`pessoal`), `recebido_em`, `expira_em`, `motivo` (`interna`) | `quarentena-*` só com `motivo` `sem_rota`, conta real só com `interpretacao` (`202612111010_claude_entrada_quarentena_da_conta.sql`, ADR-100); único por `(tenant_id, namespace, id_evento_indice)` |
 | `core.entrada_quarentena_descarte` | `tenant_id`, `id`, `namespace`, `conexao`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `recebido_em`, `descartado_em`, `motivo` (`interna`) | Sem conteúdo; a mesma amarração conta e motivo; único por `(tenant_id, namespace, id_evento_indice, recebido_em)` |
-| `core.entrada_envelope` | `tenant_id`, `id`, `namespace`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `canal_id`, `conversa`, `remetente_cifrado` (`pessoal`), `id_mensagem_cifrado` (`pessoal`), `texto_cifrado` (`pessoal`), `midias`, `recebido_em`, `atrasado`, `admitido_em`, `consumido_em`, `ilegivel_em`, `contato_cifrado` (`pessoal`) | C0.6 (`202612101200_claude_entrada_envelope.sql`, `202612101410_claude_entrada_envelope_ilegivel.sql`) e C0.20 (contato); único por `(tenant_id, namespace, id_evento_indice)` |
+| `core.entrada_envelope` | `tenant_id`, `id`, `namespace`, `id_evento_cifrado` e `id_evento_indice` (`pessoal`), `canal_id`, `conversa`, `remetente_cifrado` (`pessoal`), `id_mensagem_cifrado` (`pessoal`), `texto_cifrado` (`pessoal`), `midias`, `recebido_em`, `atrasado`, `admitido_em`, `consumido_em`, `ilegivel_em`, `contato_cifrado` (`pessoal`), `opcao_id_cifrado` (`pessoal`) | C0.6 (`202612101200_claude_entrada_envelope.sql`, `202612101410_claude_entrada_envelope_ilegivel.sql`) C0.20 (contato) e C2.7 (opção); único por `(tenant_id, namespace, id_evento_indice)` |
 | `core.entrada_captura` | `tenant_id`, `id`, `envelope_id`, `posicao`, `midia`, `estado`, `criada_em` | C0.6; uma por mídia do envelope, `estado` só `pendente` até o downloader (ADR-55) |
 | `core.entrada_varredura` | `tenant_id`, `id`, `canal_id`, `partida`, `marca`, `rodada`, `completa_em`, `parada_alertada_em`, `relogio_alertado_em` | C0.20 (`202612221000_claude_entrada_leitura.sql`) e `202612242300_claude_entrada_relogio_por_canal.sql`; uma por canal |
 | `core.entrada_leitura` | `tenant_id`, `id`, `canal_id`, `conversa`, `devida_em`, `tentada_em`, `falhas`, `espera_alertada`, `colisao_em`, `nao_vista_desde`, `ultima_vista_cifrada` e `sinal_do_atendente_cifrado` (`pessoal`) | C0.20 e C0.24 (`202612232200_claude_entrada_atendente.sql`); uma por conversa lida, devida ou em espera |
@@ -588,7 +590,7 @@ A lista inteira segue valendo para canal que só manda webhook.
   em `contracts.interpretacao` v1 e já usado pelo core) implementado pelo conector e aprovado no
   kit `verificar_interpretador`; `tamanho_maximo` da rota em até `TAMANHO_DE_REFERENCIA`;
   as linhas de `core.entrada_captura` seguem `pendente`: na F1a quem baixa o áudio é o turno
-  (ADR-136), e nada as consome.
+  (ADR-138), e nada as consome.
 - Pendência M2 / A1 e A4 do #69: feitas no core (ver "Mensagem venenosa e interpretador
   lento"); o destino da mensagem venenosa é a ADR-100 (item na quarentena da conta, com alerta
   durável). Falta ligar os alertas agregados ao destino durável (#63) e rodar o kit de pureza e

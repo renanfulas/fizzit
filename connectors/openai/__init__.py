@@ -1,4 +1,4 @@
-"""Conector da OpenAI: transcrição de áudio (ADR-136). Sem efeito no Fizzit, com custo."""
+"""Conector da OpenAI: transcrição de áudio (ADR-138). Sem efeito no Fizzit, com custo."""
 
 from .montagem import (
     ConfiguracaoDaOpenAI,

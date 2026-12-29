@@ -63,7 +63,7 @@ _PACKS: dict[str, type[Pack]] = {"restaurante": PackRestaurante}
 
 
 class TranscricaoDoCopiloto(BaseModel):
-    """O áudio do cliente vira texto para o copiloto (ADR-136). Sem este bloco, vai ao atendente.
+    """O áudio do cliente vira texto para o copiloto (ADR-138). Sem este bloco, vai ao atendente.
 
     Nada tem valor padrão além do idioma e das palavras: provedor, modelo, região e retenção são
     o que a conta contratou. `palavras` são nomes que o cliente costuma falar.

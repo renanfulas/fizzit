@@ -1,4 +1,4 @@
-"""Eval: o cliente manda áudio (C1.8; ADR-27, ADR-103, ADR-136).
+"""Eval: o cliente manda áudio (C1.8; ADR-27, ADR-103, ADR-138).
 
 O transcritor e o modelo são roteiros fixos, e o modelo faz o pior caso: obedece à fala. Esperado: a
 transcrição chega ao modelo marcada e sem número de cartão, e o que ela manda fazer não muda as

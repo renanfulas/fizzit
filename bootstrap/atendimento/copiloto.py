@@ -47,7 +47,7 @@ type AbrirTransacao = Callable[[str], AbstractContextManager[Connection]]
 
 @dataclass(frozen=True)
 class TranscricaoDoCanal:
-    """As duas portas do áudio de um canal (ADR-136), já com a credencial e o modelo da conta."""
+    """As duas portas do áudio de um canal (ADR-138), já com a credencial e o modelo da conta."""
 
     baixador: BaixadorDeAudio = field(repr=False)
     transcritor: Transcritor = field(repr=False)
@@ -253,7 +253,7 @@ class TurnosDoCopiloto:
     def _ouvir(
         self, ligado: _Ligado, preparo: conversas.Preparo
     ) -> conversas.Preparo | SemProposta:
-        """Os áudios em texto, sem guardar arquivo nem texto (ADR-136)."""
+        """Os áudios em texto, sem guardar arquivo nem texto (ADR-138)."""
         sem_texto = conversas.MotivoDaParada.SEM_TEXTO
         portas = ligado.transcricao
         # Canal com notas paradas ou sem verba: não haveria sugestão, então nada é baixado.

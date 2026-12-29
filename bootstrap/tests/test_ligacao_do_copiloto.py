@@ -96,7 +96,7 @@ def test_configuracao_errada_e_recusada_sem_mostrar_o_valor(mudanca: dict[str, A
 
 
 def test_nenhum_campo_tem_valor_padrao() -> None:
-    # A exceção é o bloco inteiro: sem ele, o áudio vai ao atendente (ADR-136).
+    # A exceção é o bloco inteiro: sem ele, o áudio vai ao atendente (ADR-138).
     opcionais = {n for n, c in CopilotoDoCanal.model_fields.items() if not c.is_required()}
     assert opcionais == {"transcricao"}
 

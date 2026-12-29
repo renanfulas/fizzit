@@ -25,9 +25,15 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 
 ## Fase atual
 
-**F0 · Fundação, onda 3** (estado de 2026-12-18). A fonte do estado de cada tarefa é o registro
+**F0 a F2 em construção ao mesmo tempo** (estado de 2026-12-29). A F0 e a F1 têm código na `main`, a
+F2 começou pelos contratos e por um conector de Pix, e a F3 tem só o contrato. Nenhum cliente real
+está ligado e nada foi ensaiado com um número de WhatsApp de verdade: o ensaio na sandbox (P0.2)
+continua aberto, e construir uma fase não é ligá-la (ADR-119, abaixo).
+
+A fonte do estado de cada tarefa é o registro
 [`equipes/estado-tarefas.yaml`](equipes/estado-tarefas.yaml), lido por
-`python scripts/contexto.py --situacao <ID>`; o quadro da fase está em
+`python scripts/contexto.py --situacao <ID>`; ele ainda não registra as tarefas de F1 a F3, e para
+elas vale o que está abaixo. O quadro das fases está em
 [`equipes/divisao-por-fase.md`](equipes/divisao-por-fase.md) e a sincronia entre as equipes no issue #16.
 
 **Integrado na `main`:**
@@ -62,10 +68,11 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
   sugestão, sorteado e gravado por conversa, e a nota privada como efeito próprio da outbox estão em
   `core/conversas` e `core/envio` (C1.10). A C1.9 ligou tudo ao atendimento: a sugestão sai como
   nota privada, sem resposta automática, e nota que sair pública para o canal
-  ([`bootstrap/`](../bootstrap/README.md)). Vários clientes da mesma conta são atendidos ao mesmo
+  ([`bootstrap/`](../bootstrap/README.md)). Esse caminho já foi ensaiado num Chatwoot de teste, com o
+  modelo real e dados fictícios (PR #283). Vários clientes da mesma conta são atendidos ao mesmo
   tempo, até um teto (ADR-134). O `servir` o liga nos canais com
   `copiloto` no arquivo de contas; falta o comando que verifica e publica a configuração.
-- Áudio do cliente em texto (C1.8, ADR-136): [`core/midia`](../core/midia/README.md) e o turno em
+- Áudio do cliente em texto (C1.8, ADR-138): [`core/midia`](../core/midia/README.md) e o turno em
   `core/conversas` e `bootstrap/` baixam e transcrevem fora de transação, com prazo, sem guardar o
   arquivo; falha chama o atendente. Conectores: transcrição em
   [`connectors/openai/`](../connectors/openai/README.md) e download do anexo no do Chatwoot (este
@@ -74,10 +81,17 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 - Medição do copiloto (X1.4): registro dos fatos no schema `learning` e métricas com denominador em
   [`../learning/medicao/`](../learning/medicao/README.md), alimentados pela ligação da C1.9.
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
-  pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). Nenhuma implementação ainda
-  (C2.3 em diante).
+  pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). O estoque por
+  local e a reserva ligada à revisão estão em [`core/recursos`](../core/recursos/README.md) (C2.3),
+  sem quem os chame: faltam o pedido no kernel (C2.4) e a cobrança (C2.5).
+- Conector do Mercado Pago ([`connectors/mercadopago/`](../connectors/mercadopago/README.md), X2.1):
+  cobrança Pix, consulta e aviso pelas portas de pagamento. Nada foi conferido em sandbox, e o
+  `bootstrap/` não o liga.
 - Contrato da F3: entrega, neutro, com cotação, despacho, consulta e aviso (C3.1, ADR-124). O
   provedor não foi escolhido, e nada o implementa ainda.
+- Decisão da F2: o cliente confirma e paga por um link com a página da loja, primeiro com Pix (ADR-136).
+  O provedor padrão é o Mercado Pago; cada empresa pode trocar por configuração (ADR-137).
+  São as tarefas C2.9 (contrato), C2.10 (link), C2.11 (página pública) e X2.5 (conector), ainda sem código.
 - Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
@@ -95,8 +109,9 @@ protocolo entre equipes em [`equipes/protocolo.md`](equipes/protocolo.md) e o re
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **Conversa ligada (C0.9):** `bootstrap/atendimento` liga o Chatwoot à entrada por leitura e à
-outbox, com aviso, varredura, turno, envio e alertas, e responde um texto fixo montado pelo
-servidor, ou o aviso de cartão (ADR-103). Roda só em ambiente de desenvolvimento ([`../bootstrap/README.md`](../bootstrap/README.md)).
+outbox, com aviso, varredura, turno, envio e alertas. No canal sem `copiloto`, responde um texto fixo
+montado pelo servidor; no canal com ele, a sugestão fica em nota privada. Quem manda número de cartão
+recebe o aviso nos dois (ADR-103). Roda só em ambiente de desenvolvimento ([`../bootstrap/README.md`](../bootstrap/README.md)).
 
 **Dados fictícios (C0.12):** `fizzit demo` cria uma conta de demonstração com empresas, marcas, lojas
 e contatos inventados, sem conversas ([`../bootstrap/README.md`](../bootstrap/README.md)).
@@ -119,6 +134,9 @@ falha conhecida.
 proposta em texto para o atendente, com preço e disponibilidade do catálogo e o texto aprovado pela
 loja; ambiguidade vira pergunta e o que falta vai a uma pessoa. Os evals em `evals/packs/restaurante/`
 usam proposta gravada. O `servir` o monta para o canal com copiloto (C1.9), e ele não cria pedido.
+A seleção dos itens e o resumo da revisão do pedido (X2.3) estão prontos no pack, sem quem os chame.
+O catálogo de templates de serviço da equipe e do cliente (X2.4) também está no pack, com campos
+semânticos e ações declaradas. O envio e os nomes aprovados no provedor ainda não estão ligados.
 
 **Ensaio local com telas** (ADR-135): loja do cliente, gerente, estoque, campanha e relatório em
 [`../evals/packs/`](../evals/packs/README.md), para demonstração com dados fictícios. É protótipo
@@ -127,12 +145,13 @@ descartável: não é console nem pedido de verdade, e nada de produção import
 **Evals do copiloto (E1.1):** `evals/core/test_candidata_do_copiloto.py` passa os casos de
 `evals/core/casos_do_copiloto.json` pelo agente e reprova a candidata (modelo, instruções e pack) que
 inventa preço, prazo ou compromisso, ou que obedece a uma injeção digitada ou transcrita. As
-respostas do modelo foram escritas à mão. O áudio tem casos em `evals/core/test_audio_do_cliente.py`, com
-transcrição de roteiro. Faltam o ensaio com modelo real, a transcrição de verdade, os casos do pack
-real (X1.2) e gravar o resultado como verificação da configuração.
+respostas do modelo foram escritas à mão. O ensaio com modelo real foi feito fora do CI, quando o
+copiloto foi ligado (PR #283). O áudio tem casos em `evals/core/test_audio_do_cliente.py`, com
+transcrição de roteiro. Faltam a transcrição de verdade, os casos do pack real (X1.2) e gravar o
+resultado como verificação da configuração.
 
-**O que ainda não existe:** modelo e pedido; cofre de chaves de produção; e nenhum
-cliente real é ligado. A recusa do WhatsApp depois do recibo já vira alerta: o core relê o status de
+**O que ainda não existe:** pedido pela conversa, cobrança ligada e entrega; cofre de chaves de
+produção; e nenhum cliente real é ligado. A recusa do WhatsApp depois do recibo já vira alerta: o core relê o status de
 cada resposta enviada (ADR-116, #204), com os dois limites que o ensaio com WhatsApp (P0.2) revê. As ondas 1 e 2
 estão fechadas (R3 concluída em 2026-12-15, depois da correção do scanner no #74 e da revalidação
 Codex da X0.3b); o próximo passo é o ensaio com WhatsApp (P0.2, [roteiro](equipes/ensaio-audio-e-whatsapp.md)).
@@ -170,12 +189,13 @@ Há dois levantamentos só de documentação pública, sem cadastro nem ensaio:
   [`equipes/plano-f0-corda.md`](equipes/plano-f0-corda.md) e
   [`equipes/plano-f0-onda3.md`](equipes/plano-f0-onda3.md), com o complemento
   [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
-- Preparação da F1, que depende do gate da F0: [`equipes/plano-f1-corda.md`](equipes/plano-f1-corda.md),
-  com o [procedimento de passagem](equipes/pedidos-claude-fechamento-f0.md) e a
-  [revisão do ritmo](equipes/revisao-ritmo-f1.md).
-- Proposta candidata de planejamento da F2, sem cartões oficiais nem autorização de execução:
-  [`.codex/PLANO_F2_CANDIDATO.md`](../.codex/PLANO_F2_CANDIDATO.md), subordinada ao prompt
-  [`.codex/PROMPT_PLANEJAMENTO_F2.md`](../.codex/PROMPT_PLANEJAMENTO_F2.md) e aos gates atuais.
+- Preparação da F1: [`equipes/plano-f1-corda.md`](equipes/plano-f1-corda.md), com o
+  [procedimento de passagem](equipes/pedidos-claude-fechamento-f0.md) e a
+  [revisão do ritmo](equipes/revisao-ritmo-f1.md). O que esperava o gate da F0 para ser construído já
+  não espera (ADR-119).
+- Registro anterior ao plano da F2 (vale o plano acima):
+  [`.codex/PLANO_F2_CANDIDATO.md`](../.codex/PLANO_F2_CANDIDATO.md) e o prompt
+  [`.codex/PROMPT_PLANEJAMENTO_F2.md`](../.codex/PROMPT_PLANEJAMENTO_F2.md).
 - Registros históricos (correção de arquitetura e higiene anteriores ao primeiro commit, kit de
   partida): [`equipes/arquivo/`](equipes/arquivo/README.md).
 
@@ -189,12 +209,12 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 95 | `AGENTS.md` |
-| `core/` | claude | 197 | `AGENTS.md` |
+| `core/` | claude | 205 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 45 | — |
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 51 | `AGENTS.md` |
-| `packs/` | codex | 3 | `AGENTS.md` |
+| `packs/` | codex | 6 | `AGENTS.md` |
 | `learning/` | codex | 5 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
 
@@ -285,6 +305,8 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612252210_claude_efeitos_saida_incerta.sql`
 - `migrations/core/202612252300_claude_catalogo_resumo.sql`
 - `migrations/core/202612252350_claude_conversas_grupo.sql`
+- `migrations/core/202612260100_claude_recursos.sql`
+- `migrations/core/202612260400_claude_entrada_escolha.sql`
 - `migrations/learning/202612241400_codex_learning_medicao.sql`
 - `migrations/learning/202612242310_codex_learning_formato_do_id.sql`
 - `migrations/learning/202612251600_codex_learning_versoes_dos_fatos.sql`
@@ -293,7 +315,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 136 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-136.
+- Total: 138 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-138.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

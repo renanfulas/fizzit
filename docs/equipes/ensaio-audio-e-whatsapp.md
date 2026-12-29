@@ -1,6 +1,6 @@
 # Ensaio do áudio e do WhatsApp
 
-Roteiro para validar o que hoje só passou em teste sintético: a transcrição de áudio (C1.8, ADR-136)
+Roteiro para validar o que hoje só passou em teste sintético: a transcrição de áudio (C1.8, ADR-138)
 e o atendimento por um número de WhatsApp (P0.2). Só com dados fictícios e telefones da equipe;
 nenhum cliente real. Anote cada item como **sim**, **não** ou **não verificado**, com a evidência.
 

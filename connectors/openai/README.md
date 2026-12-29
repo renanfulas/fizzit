@@ -1,6 +1,6 @@
 # Conector da OpenAI: transcrição
 
-Implementa `contracts.transcricao.Transcritor` sobre `POST /v1/audio/transcriptions`. Decisão: ADR-136.
+Implementa `contracts.transcricao.Transcritor` sobre `POST /v1/audio/transcriptions`. Decisão: ADR-138.
 
 | Item | Comportamento |
 | --- | --- |
@@ -26,7 +26,7 @@ Implementa `contracts.transcricao.Transcritor` sobre `POST /v1/audio/transcripti
 ## O que sai daqui
 
 O áudio vai ao provedor como o cliente gravou, sem redação: um cartão falado sai junto (risco aceito
-na ADR-136). O texto volta cru; quem chama redige antes de gravar ou mandar ao modelo.
+na ADR-138). O texto volta cru; quem chama redige antes de gravar ou mandar ao modelo.
 
 Os testes usam respostas sintéticas e um servidor local (ADR-112). Ainda não houve chamada de
 verdade: o ensaio precisa confirmar o português, os formatos do WhatsApp, o tempo de resposta, o

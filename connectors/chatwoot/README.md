@@ -8,7 +8,7 @@ Este pacote liga uma caixa (inbox) do Chatwoot ao Fizzit, uma por conta. `build_
 | `leitor` (`leitura.py`) | `LeitorDeConversas` | Lista conversas e lê mensagens; só consulta |
 | `transporte` (`transport.py`) | `ChannelTransport`, `ReconciliadorDeEnvio` e `LeitorDeStatusDeEntrega` | Confere, envia, reconcilia e relê o status de um envio |
 | `notas` (`nota.py`) | `PublicadorDeNota` e `ConsultaDeNota` | Publica nota privada para o atendente e a consulta pela chave. O `bootstrap/` ainda não a liga |
-| `baixador` (`audio.py`) | `BaixadorDeAudio` | Baixa o áudio de uma mensagem da caixa; só consulta (ADR-136) |
+| `baixador` (`audio.py`) | `BaixadorDeAudio` | Baixa o áudio de uma mensagem da caixa; só consulta (ADR-138) |
 
 `mensagens.py` guarda a ordem e a classificação de autor, usadas pela leitura e pela conferência do envio: as duas não podem discordar.
 
@@ -102,7 +102,7 @@ Não contam os nomes do usuário do Fizzit (`GET /api/v1/profile`), dos robôs (
 - **Espera sem mensagem.** Toda conversa nova nasce em espera no Chatwoot, mesmo a aberta por campanha. Ela aparece em `listar_em_espera` sem mensagem de cliente.
 - **Empate na ordem.** Conversas com a última atividade no mesmo microssegundo não têm desempate no Chatwoot e podem trocar de página. Se alguém espera nelas, `listar_em_espera` as traz.
 
-## Áudio (ADR-136)
+## Áudio (ADR-138)
 
 `baixador.baixar(conversa, midia, prazo_em_segundos=)` acha a mensagem de `<mensagem>-<anexo>` na própria conversa (`messages?before=<mensagem+1>`), confere a caixa e a conversa e baixa o arquivo. Anexo que não é áudio devolve `None`; nada é guardado.
 
@@ -240,7 +240,7 @@ Falta conferir no ensaio: ver [`docs/spikes/chatwoot.md`](../../docs/spikes/chat
 | Circuit breaker por provedor e por conta (regra 2 do [`connectors/AGENTS.md`](../AGENTS.md)) | Equipe Codex, antes de produção |
 | Id de correlação nas chamadas (regra 2) e desligamento por conta sem redeploy (regra 8) | C0.9, que liga o conector no `bootstrap/` |
 | Alerta da recusa depois do 200: o conector já lê o `failed`, mas o core ainda não relê os envios, então hoje a falha continua aparecendo só no painel do Chatwoot | Issue #204 (core), antes do primeiro cliente real |
-| Captura de mídia: só o áudio é baixado, na hora de transcrever, e não fica guardado (ADR-136). Imagem e documento seguem sem download | Tarefa futura, com a porta de captura (ADR-55) |
+| Captura de mídia: só o áudio é baixado, na hora de transcrever, e não fica guardado (ADR-138). Imagem e documento seguem sem download | Tarefa futura, com a porta de captura (ADR-55) |
 | Modo sandbox (regra 3) | P0.2 e X0.6 |
 | Conversa que muda de contato entre a conferência e o POST | Limite do Chatwoot. Antes de produção: procedimento que pare os envios da conta durante fusão de contatos ou restore |
 

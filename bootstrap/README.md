@@ -47,7 +47,7 @@ com copiloto **não há resposta automática**:
 | Turno | O que acontece |
 | --- | --- |
 | Sugestão ou pedido de escolha | Nota privada na conversa, para o atendente (ADR-125) |
-| Áudio, em canal com transcrição | Vira texto e segue como mensagem escrita (ADR-136) |
+| Áudio, em canal com transcrição | Vira texto e segue como mensagem escrita (ADR-138) |
 | Caso para uma pessoa, falha do modelo, imagem, áudio sem transcrição ou que não virou texto | Nota privada que chama o atendente, com o motivo (ADR-133), e alerta |
 | Algo que só o operador resolve (crachá, publicação, deploy) antes do modelo | Alerta; nada sai |
 | Número de cartão, escrito ou falado | Só o aviso de não enviar e apagar vai ao cliente (ADR-103) |
@@ -59,7 +59,7 @@ tools e o pack rodam sem transação, e outra revalida, grava e põe a nota na o
 agente é uma transação só de leitura, com prazo e com o crachá do bot conferido nela. A espera pelo
 modelo é de dois terços do prazo da reivindicação.
 
-**Áudio (C1.8, ADR-136).** `LigacaoDoCopiloto.transcricao` recebe um `TranscricaoDoCanal(baixador,
+**Áudio (C1.8, ADR-138).** `LigacaoDoCopiloto.transcricao` recebe um `TranscricaoDoCanal(baixador,
 transcritor)`, as portas de `contracts/transcricao.py`. O áudio é baixado e transcrito entre as duas
 transações, com teto de 20 s somando os anexos do turno, e o modelo fica com o resto da espera. Nada é
 baixado com atendente no controle, grupo sem sugestão, configuração divergente, canal com notas
@@ -121,7 +121,7 @@ resposta fixa; tirar o bloco e reiniciar desliga.
 }
 ```
 
-**Áudio do cliente (ADR-136).** Sem o bloco abaixo, dentro de `copiloto`, o áudio vai ao atendente.
+**Áudio do cliente (ADR-138).** Sem o bloco abaixo, dentro de `copiloto`, o áudio vai ao atendente.
 Com ele, o áudio do cliente é baixado da caixa e mandado ao provedor de transcrição, sem guardar o
 arquivo; o texto, já sem número de cartão, segue para o modelo como fala do cliente.
 

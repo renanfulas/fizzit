@@ -57,7 +57,7 @@ transação. O pipeline está em `bootstrap/atendimento/copiloto.py`.
 - Nada é enviado: quem publica a sugestão registra a nota na transação do `aplicar`, com
   `core.envio.api.registrar_nota` e a origem `origem_da_nota(turno_id)` (C1.10; ligação na C1.9).
 
-### Áudio (C1.8; ADR-136)
+### Áudio (C1.8; ADR-138)
 
 `AlvoDoCopiloto.transcreve` diz se o canal tem transcrição; vem do servidor. Sem ela, mensagem com
 anexo para em `SEM_TEXTO` antes do modelo.

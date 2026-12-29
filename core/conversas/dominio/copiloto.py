@@ -39,7 +39,7 @@ class AlvoDoCopiloto:
     `fracao_sem_sugestao`, de 0 a 1, é a parte das conversas que fica sem sugestão para comparação
     (ADR-76). É escolha do negócio: sem valor padrão (ADR-119). Mudá-la só vale para conversa ainda
     sem grupo.
-    `transcreve` diz que o canal tem transcrição de áudio ligada (ADR-136). Sem ela, mensagem com
+    `transcreve` diz que o canal tem transcrição de áudio ligada (ADR-138). Sem ela, mensagem com
     anexo vai a uma pessoa antes do modelo.
     """
 

@@ -128,7 +128,7 @@ nunca responde preço nem disponibilidade; o `agente` só lê.
   de evento, e os duráveis da quarentena da conta por `core.efeitos.api.registrar_alerta`.
 - Mídia: a entrada não baixa nada. O áudio vira texto redigido durante o turno, com prazo, só se o
   copiloto ia sugerir, sem guardar arquivo; sem texto, chama o atendente e alerta. Comprovante do
-  cliente não muda pagamento (ADR-14, ADR-55, ADR-136).
+  cliente não muda pagamento (ADR-14, ADR-55, ADR-138).
 - O core decide pelas capacidades do canal, nunca pelo nome; uma identidade por canal, unidas só
   com verificação (ADR-07).
 

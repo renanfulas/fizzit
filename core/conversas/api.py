@@ -24,7 +24,7 @@ Outros módulos do core importam só daqui, e só se estiverem numa camada acima
   `origem_da_nota(turno_id)` é a origem da nota privada na outbox.
 - Cartão no chat (ADR-103): `aviso_de_cartao(reivindicacao.envelopes)` devolve o texto fixo de
   segurança, ou `None` se o cliente não mandou cartão. Aceita também as falas transcritas.
-- Áudio (C1.8; ADR-136): com `AlvoDoCopiloto.transcreve`, o `Preparo` traz em `midias` os anexos que
+- Áudio (C1.8; ADR-138): com `AlvoDoCopiloto.transcreve`, o `Preparo` traz em `midias` os anexos que
   faltam virar texto. Quem roda a etapa 2 os transcreve (`core.midia.api`) e chama
   `com_transcricao(preparo, transcritas)`; sem texto ou com cartão falado, fecha o turno com
   `Copiloto.encerrar(tx, preparo, motivo)`.

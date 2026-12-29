@@ -279,7 +279,7 @@ class Copiloto:
         *,
         precisa_do_operador: bool = False,
     ) -> Parada | Recusada:
-        """A etapa 3 do turno que parou antes do modelo por causa do áudio (ADR-136): fecha com
+        """A etapa 3 do turno que parou antes do modelo por causa do áudio (ADR-138): fecha com
         alerta, sem registro de decisão. Só o controle é conferido de novo, porque nada do que foi
         lido na etapa 1 é usado. Quem chama avisa o cliente ou o atendente nesta transação."""
         turno_id = self._fechar(

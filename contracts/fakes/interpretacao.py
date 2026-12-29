@@ -80,6 +80,7 @@ def corpo_ficticio(
     texto: str | None = "Cliente Teste quer um pedido",
     midias: Sequence[str] = (),
     contato: str | None = None,
+    opcao_id: str | None = None,
 ) -> bytes:
     """Corpo JSON do formato fictício que ``InterpretadorFalso`` lê; ``contato`` só se dado.
 
@@ -96,6 +97,8 @@ def corpo_ficticio(
         )
         if contato is not None:
             dados["contato"] = contato
+        if opcao_id is not None:
+            dados["opcao_id"] = opcao_id
     else:
         dados.update(conversa=conversa, id_mensagem=id_mensagem, status="entregue")
     return json.dumps(dados, ensure_ascii=False).encode("utf-8")
@@ -137,6 +140,7 @@ class InterpretadorFalso:
             texto=dados["texto"],
             midias=tuple(midias),
             contato=dados.get("contato"),
+            opcao_id=dados.get("opcao_id"),
         )
 
 
@@ -370,6 +374,10 @@ def amostras_ficticias(marcador: str = MARCADOR_PADRAO) -> AmostrasDoProvedor:
         (
             corpo_ficticio(texto=None, midias=("midia-0002",)),
             esperada(texto=None, midias=("midia-0002",)),
+        ),
+        (
+            corpo_ficticio(texto=None, opcao_id="confirmar:pedido-teste:2"),
+            esperada(texto=None, opcao_id="confirmar:pedido-teste:2"),
         ),
         (
             corpo_ficticio(remetente=cartao_de_teste, texto=f"meu cartão {cartao_de_teste}"),
@@ -642,6 +650,7 @@ def casos_de_contrato(
                 esperada.id_mensagem,
                 esperada.texto,
                 esperada.contato,
+                esperada.opcao_id,
             ):
                 if valor is not None and len(valor) > 3:
                     proibidos.add(valor)

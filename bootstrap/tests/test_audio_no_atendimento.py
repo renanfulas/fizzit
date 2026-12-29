@@ -1,4 +1,4 @@
-"""Aceites da C1.8 no atendimento: áudio do cliente em texto (ADR-136).
+"""Aceites da C1.8 no atendimento: áudio do cliente em texto (ADR-138).
 
 O serviço, o banco e o canal são os da C1.9; as duas portas do áudio são as falsas.
 """

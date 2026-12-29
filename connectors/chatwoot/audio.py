@@ -1,4 +1,4 @@
-"""``BaixadorDeAudio`` de uma caixa do Chatwoot: só consulta (ADR-88, ADR-136).
+"""``BaixadorDeAudio`` de uma caixa do Chatwoot: só consulta (ADR-88, ADR-138).
 
 O id da mídia é ``<mensagem>-<anexo>``, como o ``LeitorChatwoot`` o escreve. O arquivo é pedido ao
 mesmo endereço da instalação, sem o token da API: o link do anexo já é assinado.

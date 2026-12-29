@@ -1,4 +1,4 @@
-"""Áudio em texto pelas portas falsas (C1.8, ADR-136): redação, prazo, alternativa e silêncio."""
+"""Áudio em texto pelas portas falsas (C1.8, ADR-138): redação, prazo, alternativa e silêncio."""
 
 from __future__ import annotations
 

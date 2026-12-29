@@ -3,7 +3,7 @@
 Outros módulos do core importam só daqui, e só se estiverem numa camada acima (ADR-78).
 
 `transcrever` baixa os anexos de um turno e os transforma em fala do cliente, pelas portas de
-`contracts.transcricao` que o `bootstrap/` injeta (C1.8, ADR-136). É chamada sem transação aberta
+`contracts.transcricao` que o `bootstrap/` injeta (C1.8, ADR-138). É chamada sem transação aberta
 (ADR-89), não grava nada, não repete e nunca levanta: ou devolve todas as falas, ou o motivo de não
 haver texto. Quem chama decide para onde o turno vai.
 """

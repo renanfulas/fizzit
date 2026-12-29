@@ -38,13 +38,13 @@ Regras do v1:
   cliente. O core guarda os dois em claro para agrupar o turno e capturar a mídia depois do
   commit. O modelo recusa telefone (com ou sem separador), ``@`` e ``wamid.`` na conversa
   (``IdDaConversa``, ADR-117) e ``://`` na mídia, mas a garantia é do conector, não da barreira.
-- **Campos estruturados intactos.** ``conversa``, ``remetente``, ``id_mensagem``, ``midias`` e
-  ``contato`` saem exatamente como o provedor os deu: nunca passam por ``redigir_cartoes``
-  (ADR-95; redigir o remetente perderia o cliente sem alerta). ``texto`` sai como o cliente
-  escreveu: quem grava (o envelope do core) redige.
+- **Campos estruturados intactos.** ``conversa``, ``remetente``, ``id_mensagem``, ``midias``,
+  ``contato`` e ``opcao_id`` saem exatamente como o provedor os deu, sem passar por
+  ``redigir_cartoes`` (ADR-95). O interpretador repassa o ``texto`` como o cliente escreveu.
+  A redação ocorre ao gravar o envelope.
 - **Log.** ``repr`` e ``str`` de ``MensagemRecebida`` não mostram nenhum campo, e
-  ``MensagemInvalida`` não repete o valor recebido. Mesmo assim, quem consome não loga o corpo,
-  o remetente, o texto nem o id da mensagem (ADR-85, ADR-98). Do erro, quem consome loga, alerta
+  ``MensagemInvalida`` não repete o valor recebido. Quem consome mantém corpo, remetente, texto,
+  id da mensagem e id da opção fora do log (ADR-85, ADR-98). Do erro, quem consome loga, alerta
   ou grava só o nome do tipo e o ``campo`` revalidado contra a lista fechada
   (``resumo_para_log``), nunca ``str(erro)``, ``repr(erro)``, ``args`` nem o traceback: uma
   implementação fora do contrato pode ter levantado uma subclasse ou outra exceção com o corpo.
@@ -69,7 +69,7 @@ from pydantic import (
 
 from contracts.canal import IdDaConversa as IdDaConversa  # reexporta: nasceu aqui (ADR-108)
 from contracts.classificacao import ClasseDeDado, classe
-from contracts.conta import IdExterno
+from contracts.conta import IdExterno, IdOpaco
 from contracts.modelo import ModeloImutavel
 from contracts.rotas import OrigemAutenticada
 
@@ -92,6 +92,7 @@ CAMPOS_DA_MENSAGEM: Final = (
     "texto",
     "midias",
     "contato",
+    "opcao_id",
 )
 """Campos de ``MensagemRecebida``, na ordem do construtor. Versão: v1."""
 
@@ -216,7 +217,7 @@ class MensagemRecebida(ModeloImutavel):
       guarda cifrado.
     - ``id_mensagem``: id da mensagem no canal de origem (WAMID, que embute o telefone, ADR-98).
       Dado pessoal; nunca em log nem trace; fixture usa ``wamid.`` mais menos de 24 caracteres.
-    - ``texto``: texto livre do cliente, como ele escreveu, ou ``None`` (só mídia). Quem grava
+    - ``texto``: texto livre do cliente, como ele escreveu, ou ``None``. Quem grava
       redige com ``redigir_cartoes``.
     - ``midias``: ids opacos das mídias a capturar depois do commit (ADR-55), até 32, nunca URL
       (``://`` é recusado): a URL do provedor expira e pode carregar credencial.
@@ -225,6 +226,10 @@ class MensagemRecebida(ModeloImutavel):
       telefone). Dado pessoal. Não substitui ``remetente``, que continua sendo a identidade do
       cliente. ``None``: o conector não informa id próprio para responder, e ``model_dump`` sai
       sem o campo, igual ao de antes. Opcional, compatível com o v1 (ADR-110).
+    - ``opcao_id``: id devolvido intacto no campo de seleção de botão ou lista do evento
+      autenticado. A escolha vem sozinha, com ``texto=None`` e ``midias=()``, e é cifrada no
+      envelope. Texto igual a um id de opção continua sendo texto. Campo opcional, omitido
+      na serialização quando ausente, compatível com o v1.
 
     Garantias: imutável, sem campos extras, tipos estritos (``5511`` não vira texto; ``midias``
     é ``tuple``: lista é recusada no construtor, em ``model_validate`` e em dados vindos de
@@ -248,6 +253,15 @@ class MensagemRecebida(ModeloImutavel):
     contato: Annotated[
         IdExterno | None, Field(exclude_if=_ausente), classe(ClasseDeDado.PESSOAL)
     ] = None
+    opcao_id: Annotated[
+        IdOpaco | None, Field(exclude_if=_ausente), classe(ClasseDeDado.PESSOAL)
+    ] = None
+
+    @model_validator(mode="after")
+    def _opcao_sozinha(self) -> Self:
+        if self.opcao_id is not None and (self.texto is not None or self.midias):
+            raise MensagemInvalida("opcao_id")
+        return self
 
     @model_validator(mode="wrap")
     @classmethod
