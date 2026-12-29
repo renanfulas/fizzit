@@ -241,6 +241,13 @@ def gravar_envelope(
                 )
             ),
             dispensado=dispensado,
+            opcao_id=(
+                None
+                if mensagem.opcao_id is None
+                else cifrar(
+                    chave, mensagem.opcao_id.encode(), associado=_associado(ident, "opcao_id")
+                )
+            ),
         )
         if not repositorio.inserir(tx, conta, linha) or dispensado:
             return  # o evento já tinha envelope, ou não vai a turno: nenhuma captura
@@ -256,6 +263,7 @@ def _envelope(chave: ChaveDaConta, conta: str, linha: Any) -> Envelope:
     ident = uuid.UUID(str(linha["id"]))
     texto_cifrado = linha["texto_cifrado"]
     contato_cifrado = linha["contato_cifrado"]
+    opcao_id_cifrado = linha["opcao_id_cifrado"]
     return Envelope(
         id=ident,
         conversa=RefConversa(
@@ -284,6 +292,13 @@ def _envelope(chave: ChaveDaConta, conta: str, linha: Any) -> Envelope:
             if contato_cifrado is None
             else decifrar(
                 chave, bytes(contato_cifrado), associado=_associado(ident, "contato")
+            ).decode()
+        ),
+        opcao_id=(
+            None
+            if opcao_id_cifrado is None
+            else decifrar(
+                chave, bytes(opcao_id_cifrado), associado=_associado(ident, "opcao_id")
             ).decode()
         ),
     )
