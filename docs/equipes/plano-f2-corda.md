@@ -86,7 +86,7 @@ C2.9 acrescenta o que o link pede e o contrato ainda não tem.
 | X2.1 | Codex · conectores | C2.2 | Conector Mercado Pago | Casos de contrato sem rede; webhook só indica o recurso a consultar |
 | X2.2 | Codex · conectores | C1.0 | Levantamento de geocoding | Sim, não ou não verificado por pergunta, sem endereço real |
 | X2.3 | Codex · packs | C2.1, X1.2 | Ações de pedido do restaurante | Regras puras; resumo sai da revisão, nunca do modelo |
-| X2.4 | Codex · packs | C2.6, X1.2 | Templates de serviço | Nenhum template da equipe leva dado pessoal |
+| X2.4 | Codex · packs | C2.1, X1.2 | Templates de serviço | Nenhum template da equipe leva dado pessoal |
 | E2.1 | Claude · evals | C2.5, C2.6, C2.11 | Evals do fluxo pago | Zero violação dos seis critérios |
 | C2.9 | Claude · arquiteto | C2.1 | Ajustes de contrato para o link | E-mail na transação da confirmação; origem "pelo link" no recibo; negativa por limite e por endereço não mostrado; recusa neutra e correção de e-mail; leitura das cobranças por período |
 | C2.10 | Claude · dev-core | C2.4, C2.5, C2.9 | Link de pagamento e execução da confirmação | Dois toques, duas pessoas ou banco restaurado: uma cobrança; pedido forjado ou vencido não executa; link nunca chega ao modelo |
