@@ -28,6 +28,7 @@ from bootstrap.atendimento.publicacao import (
 from bootstrap.atendimento.simulacao import carregar_roteiro
 from bootstrap.tests import test_copiloto as aceite
 from bootstrap.tests.apoio import Instalacao
+from bootstrap.tests.gravacao import Gravacao
 from contracts.fakes.provedor_de_modelo import PROPOSTA_FICTICIA, ProvedorFalso
 from contracts.provedor_de_modelo import (
     CodigoDaFalhaDoModelo,
@@ -39,7 +40,6 @@ from contracts.provedor_de_modelo import (
 from core.base.api import transacao
 from core.configuracao import api as configuracao
 from core.conversas.tests.apoio import A, linhas
-from evals.core.test_candidata_do_copiloto import Gravacao
 
 EXEMPLOS = Path(__file__).parents[1] / "atendimento"
 FALA = "Quanto custa a torta grande?"

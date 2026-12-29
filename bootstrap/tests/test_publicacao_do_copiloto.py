@@ -21,6 +21,7 @@ from bootstrap.atendimento.publicacao import (
     publicar_copiloto,
 )
 from bootstrap.tests import test_copiloto as aceite
+from bootstrap.tests.gravacao import Gravacao
 from contracts.catalogo import EscopoDoCatalogo
 from contracts.fakes.catalogo import AUTOR_FICTICIO, escopo_ficticio
 from contracts.fakes.informacoes import HORARIO_FICTICIO
@@ -37,7 +38,6 @@ from core.base.api import transacao
 from core.configuracao import api as configuracao
 from core.conversas.api import ProvedorLigado
 from core.conversas.tests.apoio import A, linhas
-from evals.core.test_candidata_do_copiloto import Gravacao
 
 pytestmark = pytest.mark.banco
 
