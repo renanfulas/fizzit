@@ -1,0 +1,49 @@
+id: C2.12
+titulo: Pausa por limite de estoque com aviso à equipe
+onda: 4
+equipe: claude
+agente: dev-core
+modelo: forte
+risco: alto
+depende_de:
+- C2.3
+- C2.6
+prompt: F2 · Dev core
+anexos:
+- '### F2 · Regras comuns dos executores'
+pode_editar:
+- core/
+- migrations/core/
+- docs/decisoes.md
+- docs/arquitetura/
+- docs/MAPA.md
+- docs/equipes/
+- evals/core/
+adrs:
+- ADR-138
+- ADR-91
+aceite:
+- Ao chegar no limite, o item não é vendido nem oferecido ao cliente como disponível
+- A equipe recebe um aviso por chegada ao limite, e o processo repetido não manda outro
+- Sem resposta, o item segue pausado
+- '"Acabou" zera o saldo; "Ainda tem" só volta a vender com contagem acima do limite'
+- Resposta sobre contagem que mudou no meio não sobrescreve o saldo novo
+- Toque de quem não tem acesso atual à loja é negado
+comandos:
+- python -m pytest core/recursos core/envio tests -q
+- python -m pytest -m banco -rs
+- ruff check . && ruff format --check . && mypy && lint-imports
+- python scripts/check_docs.py --write && python scripts/check_docs.py
+pare_se:
+- A referência do comando ou a oferta do item pedirem mudança em contrato ainda não publicada
+- O template do aviso não existir no pack
+- O limite precisar de valor padrão no código
+guia:
+- Mexer em estoque, agenda ou reserva
+- Mandar mensagem à equipe da loja
+modulos:
+- recursos
+- envio
+requer_decisoes_de:
+- C1.2
+- C2.1

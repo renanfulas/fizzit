@@ -351,6 +351,13 @@ Core da F2 construído, sem ligar:
   `ler_cobrancas` e `gravar_efeitos` ([`core/kernel/README.md`](../../core/kernel/README.md)).
   Falta publicar por loja os prazos e limites que a porta `ler_venda` exige.
 
+Registrado para construir (ADR-138, venda por fora do Fizzit):
+
+- C2.12 · pausa por limite de estoque, com aviso e os botões "Acabou" e "Ainda tem". Precisa antes,
+  por contrato, da referência assinada de comando sobre estoque, e do pack, o template do aviso
+  (equipe Codex).
+- Ainda sem cartão: marcar item acabado ao recusar pedido e pedir a contagem na abertura da loja.
+
 ### Fases seguintes
 
 O integrador detalha cada fase no mesmo formato (tarefas numeradas, subagente, aceite e prompts
