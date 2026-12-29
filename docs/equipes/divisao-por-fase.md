@@ -337,6 +337,8 @@ Contratos publicados para a F2 e a F3, sem consumidor ligado:
 - X2.1 · Mercado Pago: conector em `connectors/mercadopago/`, só contra provedor simulado e sem
   ligação no `bootstrap/`. O que falta conferir em sandbox está em
   [`../spikes/mercadopago.md`](../spikes/mercadopago.md).
+- X2.3 · ações de pedido do restaurante: seleção e resumo em `packs/restaurante/pedido.py`, sem
+  consumidor ligado. A pausa de item depende de o servidor tirar o item da consulta (ADR-132).
 
 Core da F2 construído, sem ligar:
 
