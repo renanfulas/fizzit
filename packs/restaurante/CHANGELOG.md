@@ -8,6 +8,14 @@
 - Exibe a variação gravada na revisão comercial e recusa a seleção quando a loja ainda
   não publicou o catálogo.
 
+## 0.2.1 (2026-12-30)
+
+- Completa os templates de serviço: os avisos da equipe identificam a revisão, e o lembrete mostra
+  itens e total antes do aceite.
+- Avisa o cliente quando a loja cancela antes do pagamento e quando um estorno automático é
+  confirmado pelo provedor.
+- Mantém texto fixo depois do código Pix, para a variável não terminar o corpo do template.
+
 ## 0.2.0 (2026-12-29)
 
 - Define templates de serviço da equipe e do cliente, com campos e ações semânticos que o servidor

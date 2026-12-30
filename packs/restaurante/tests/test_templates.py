@@ -42,7 +42,9 @@ def test_catalogo_declara_templates_de_servico_das_duas_audiencias() -> None:
         TipoDeTemplateDeServico.PEDIDO_EXPIRADO_SEM_ACEITE_DO_CLIENTE,
         TipoDeTemplateDeServico.PEDIDO_EXPIRADO_SEM_PAGAMENTO_DO_CLIENTE,
         TipoDeTemplateDeServico.PEDIDO_RECUSADO_DO_CLIENTE,
+        TipoDeTemplateDeServico.PEDIDO_CANCELADO_ANTES_DO_PAGAMENTO_DO_CLIENTE,
         TipoDeTemplateDeServico.PEDIDO_CANCELADO_APOS_PAGAMENTO_DO_CLIENTE,
+        TipoDeTemplateDeServico.ESTORNO_AUTOMATICO_CONFIRMADO_DO_CLIENTE,
     }
 
 
@@ -50,6 +52,7 @@ def test_templates_da_equipe_nao_declaram_campo_pessoal_ou_texto_livre() -> None
     permitidos = {
         "numero_pedido",
         "loja",
+        "revisao",
         "itens",
         "total",
     }
@@ -62,6 +65,8 @@ def test_templates_da_equipe_nao_declaram_campo_pessoal_ou_texto_livre() -> None
         if spec.audiencia is AudienciaDoTemplate.EQUIPE:
             assert {campo.value for campo in spec.campos} <= permitidos
             assert not (set(placeholders) & proibidos)
+            assert CampoDoTemplate.NUMERO_PEDIDO in spec.campos
+            assert CampoDoTemplate.REVISAO in spec.campos
             assert all(isinstance(acao, AcaoDoPedido) for acao in spec.botoes)
 
 
@@ -117,7 +122,8 @@ def test_pix_e_cliente_recebem_somente_valores_do_pedido_e_do_pagamento() -> Non
         CampoDoTemplate.TOTAL,
         CampoDoTemplate.CODIGO_PIX,
     )
-    assert spec.texto.endswith("{{codigo_pix}}")
+    assert not spec.texto.rstrip().endswith("}}")
+    assert "copie o código acima no aplicativo do seu banco" in spec.texto.casefold()
     assert "telefone" not in spec.texto.casefold()
     assert "endereço" not in spec.texto.casefold()
 
@@ -131,8 +137,14 @@ def test_cliente_recebe_aviso_de_atraso_rejeicao_e_fins_de_pedido() -> None:
         TipoDeTemplateDeServico.PEDIDO_EXPIRADO_SEM_PAGAMENTO_DO_CLIENTE
     )
     recusada = obter_template_de_servico(TipoDeTemplateDeServico.PEDIDO_RECUSADO_DO_CLIENTE)
+    cancelada_antes_do_pagamento = obter_template_de_servico(
+        TipoDeTemplateDeServico.PEDIDO_CANCELADO_ANTES_DO_PAGAMENTO_DO_CLIENTE
+    )
     cancelada_apos_pagamento = obter_template_de_servico(
         TipoDeTemplateDeServico.PEDIDO_CANCELADO_APOS_PAGAMENTO_DO_CLIENTE
+    )
+    estorno_automatico = obter_template_de_servico(
+        TipoDeTemplateDeServico.ESTORNO_AUTOMATICO_CONFIRMADO_DO_CLIENTE
     )
 
     assert atraso.audiencia is AudienciaDoTemplate.CLIENTE
@@ -151,12 +163,25 @@ def test_cliente_recebe_aviso_de_atraso_rejeicao_e_fins_de_pedido() -> None:
     assert recusada.campos == (CampoDoTemplate.NUMERO_PEDIDO,)
     assert "a loja não aceitou" in recusada.texto.casefold()
     assert "nenhuma cobrança foi feita" in recusada.texto.casefold()
+    assert cancelada_antes_do_pagamento.audiencia is AudienciaDoTemplate.CLIENTE
+    assert "não use o código pix enviado" in cancelada_antes_do_pagamento.texto.casefold()
+    assert "se já pagou" in cancelada_antes_do_pagamento.texto.casefold()
+    assert "nenhuma cobrança foi feita" not in cancelada_antes_do_pagamento.texto.casefold()
+    assert "a reserva foi liberada" not in cancelada_antes_do_pagamento.texto.casefold()
     assert cancelada_apos_pagamento.audiencia is AudienciaDoTemplate.CLIENTE
     assert "cancelado após o pagamento" in cancelada_apos_pagamento.texto.casefold()
     assert "compensação" in cancelada_apos_pagamento.texto.casefold()
+    assert estorno_automatico.audiencia is AudienciaDoTemplate.CLIENTE
+    assert estorno_automatico.campos == (
+        CampoDoTemplate.VALOR_ESTORNADO,
+        CampoDoTemplate.NUMERO_PEDIDO,
+    )
+    assert "estorno" in estorno_automatico.texto.casefold()
+    assert "confirmado pelo provedor de pagamento" in estorno_automatico.texto.casefold()
 
 
 def test_aceite_pendente_e_cancelamento_durante_preparo_sao_explicitos() -> None:
+    novo_pedido = obter_template_de_servico(TipoDeTemplateDeServico.NOVO_PEDIDO)
     aceito = obter_template_de_servico(TipoDeTemplateDeServico.PEDIDO_ACEITO)
     encerrado = obter_template_de_servico(TipoDeTemplateDeServico.PEDIDO_ENCERRADO)
     atrasado = obter_template_de_servico(TipoDeTemplateDeServico.PEDIDO_ATRASADO)
@@ -164,6 +189,20 @@ def test_aceite_pendente_e_cancelamento_durante_preparo_sao_explicitos() -> None
     assert "aguardando pagamento, não prepare" in aceito.texto.casefold()
     assert "se já começou, interrompa" in encerrado.texto.casefold()
     assert "no fizzit" not in atrasado.texto.casefold()
+    assert atrasado.campos == (
+        CampoDoTemplate.NUMERO_PEDIDO,
+        CampoDoTemplate.LOJA,
+        CampoDoTemplate.REVISAO,
+        CampoDoTemplate.ITENS,
+        CampoDoTemplate.TOTAL,
+    )
+    assert novo_pedido.campos == (
+        CampoDoTemplate.NUMERO_PEDIDO,
+        CampoDoTemplate.LOJA,
+        CampoDoTemplate.REVISAO,
+        CampoDoTemplate.ITENS,
+        CampoDoTemplate.TOTAL,
+    )
     assert atrasado.botoes == (AcaoDoPedido.ACEITAR, AcaoDoPedido.RECUSAR)
 
 
@@ -177,6 +216,7 @@ def test_templates_do_cliente_nao_declaram_dados_pessoais() -> None:
         CampoDoTemplate.AJUSTES,
         CampoDoTemplate.TAXAS,
         CampoDoTemplate.TOTAL,
+        CampoDoTemplate.VALOR_ESTORNADO,
         CampoDoTemplate.CODIGO_PIX,
     }
 

@@ -26,7 +26,8 @@ O manifesto do copiloto continua no payload v1. As funções auxiliares de pedid
 críticas ao cliente. Os nomes efetivamente aprovados pelo provedor são configuração da instalação.
 O conector do canal decide como representar os campos e enviar cada template.
 
-Os templates da equipe declaram número do pedido, loja, itens e total. O campo `itens` vem da revisão
+Os templates da equipe identificam o pedido e a revisão exibida; os avisos de pedido novo e atraso
+também levam loja, itens e total antes dos botões de aceite. O campo `itens` vem da revisão
 estruturada; não recebe texto livre do cliente ou do modelo. Cada campo declara sua classe de dado.
 Este módulo declara o contrato de conteúdo; o renderizador futuro valida e formata os valores. Os
 botões declaram ações de pedido por tipo. O kernel deve anexar referências autenticadas e conferir
@@ -35,10 +36,15 @@ Dados pessoais para entrega ou contato vão pelo acesso autenticado de detalhe d
 
 Os templates do cliente cobrem o resumo da revisão (itens, modalidade, ajustes, taxas e total), o
 Pix, a confirmação do pagamento, a demora no aceite, a recusa, a expiração antes do aceite, a
-expiração sem pagamento e o cancelamento após pagamento. A mensagem de expiração sem aceite só
-afirma que não houve cobrança nesse fluxo; a de expiração sem pagamento pede para não usar o Pix e
-orienta quem já pagou a falar com a equipe. O aviso de cancelamento pago não promete estorno nem
-valor de compensação. Nenhum template declara endereço, telefone, documento ou texto livre do cliente.
+expiração sem pagamento e os cancelamentos antes e depois do pagamento. O de cancelamento antes do
+pagamento manda não usar o Pix e orienta quem já pagou a falar com a loja. O de cancelamento pago
+não promete estorno nem valor de compensação. O aviso de estorno automático é para o titular da
+cobrança e só corresponde a um estorno confirmado pelo provedor, em um dos casos permitidos pela
+ADR-63 e dentro do teto configurado; o valor vem desse resultado.
+
+O texto do Pix termina com uma instrução fixa após o código, conforme a regra de variáveis da
+[documentação de erros da WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes/).
+Nenhum template declara endereço, telefone, documento ou texto livre do cliente.
 
 ## O que ele responde
 
