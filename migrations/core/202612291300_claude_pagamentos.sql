@@ -250,7 +250,14 @@ CREATE TABLE core.pagamentos_restauracao (
     concluida_em timestamptz,
     -- Começou outra antes de esta acabar, e a outra herdou o período e os destinos dela.
     substituida_por uuid,
+    -- Uma pessoa conferiu que os destinos da restauração são todos os do período. Sem isso,
+    -- nenhuma cobrança nova sai: o banco restaurado não sabe o recebedor que esqueceu.
+    recebedores_confirmados_em timestamptz,
+    recebedores_confirmados_por text
+        CHECK (recebedores_confirmados_por ~ '^[A-Za-z0-9._:-]{1,128}$'),
     PRIMARY KEY (tenant_id, restauracao_id),
+    CONSTRAINT pagamentos_restauracao_recebedores
+        CHECK ((recebedores_confirmados_em IS NULL) = (recebedores_confirmados_por IS NULL)),
     FOREIGN KEY (tenant_id, substituida_por)
         REFERENCES core.pagamentos_restauracao (tenant_id, restauracao_id),
     CONSTRAINT pagamentos_restauracao_um_fim
@@ -371,6 +378,8 @@ COMMENT ON COLUMN core.pagamentos_restauracao.desde IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_restauracao.iniciada_em IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_restauracao.concluida_em IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_restauracao.substituida_por IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_restauracao.recebedores_confirmados_em IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_restauracao.recebedores_confirmados_por IS 'classe:interna';
 ALTER TABLE core.pagamentos_restauracao ENABLE ROW LEVEL SECURITY;
 ALTER TABLE core.pagamentos_restauracao FORCE ROW LEVEL SECURITY;
 CREATE POLICY pagamentos_restauracao_conta ON core.pagamentos_restauracao

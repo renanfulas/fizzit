@@ -376,6 +376,10 @@ def _escolher(
         if politica is None or not efeitos_liberados(tx):
             alertar(tx, linha.id, "cobranca_espera_liberacao")
             return Modo.BUSCAR
+        if repo.recebedores_por_confirmar(tx, linha.tenant_id):
+            # O banco restaurado pode ter esquecido um recebedor onde o pedido já tem cobrança.
+            alertar(tx, linha.id, "recebedores_sem_confirmacao")
+            return Modo.BUSCAR
         if not _reserva_alinhada(tx, linha, atual):
             alertar(tx, linha.id, "reserva_divergente")
             return None

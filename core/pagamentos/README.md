@@ -74,6 +74,7 @@ Cada exceção alerta com o próprio motivo (`MotivoDaExcecao`) e de novo, uma v
 | `cobranca_fechada_antes_do_prazo`, `vencimento_negado` | O pedido ficou sem cobrança, ou o kernel recusou vencer |
 | `estorno_automatico`, `estorno_nao_executado`, `devolucao_parada` | Dinheiro voltando, ou parado |
 | `cobranca_espera_liberacao`, `devolucao_espera_liberacao` | Conta travada ou restaurada sem conferência |
+| `recebedores_sem_confirmacao` | Depois de um restore, ninguém confirmou a lista de recebedores: a cobrança não sai |
 | `conferencia_sem_lista`, `conferencia_atrasada` | A conferência diária não fechou |
 | `cobranca_de_outra_revisao`, `cobranca_em_outro_recebedor` | Uma cobrança antiga do pedido ainda vale, e a nova não saiu |
 | `outro_recebedor_sem_prova` | Pedido anterior à liberação, e a lista de outro recebedor da restauração não provou o que há lá: a cobrança não sai |
@@ -107,6 +108,11 @@ a página do link em dia com a cobrança (ADR-136). E chama também:
    cobrança. A que só existe de um lado vira `cobranca_sem_par`.
 3. Uma pessoa resolve cada exceção com `resolver_excecao`, que recebe de volta o `visto` listado.
 4. `concluir_restauracao(tx, agora=)`, antes da de `core.efeitos`, na mesma transação.
+5. Uma pessoa confere a lista de `recebedores_a_confirmar` e responde com `confirmar_recebedores`.
+
+O passo 5 não prende a conta: o resto volta a funcionar, mas **nenhuma cobrança nova sai** sem ele
+(`recebedores_sem_confirmacao`). Pode vir antes do passo 4. Se falta um recebedor na lista, não
+confirme: inicie outra restauração com todos, informando o mesmo ponto.
 
 Iniciar de novo antes de concluir substitui a restauração anterior. A nova herda os destinos,
 o ponto mais antigo (mesmo de um início sem destino) e os casos sem resolver, então a dúvida só acaba
@@ -128,7 +134,7 @@ provada, pedido anterior à liberação não cobra no destino atual, mesmo que e
 (`outro_recebedor_sem_prova`). No prazo ele vence com `pedido_expirou_sem_cobranca`, ou fica com uma
 pessoa se o provedor atual não busca pela chave.
 Passe em `destinos` todo recebedor que a empresa usou desde o ponto restaurado: o que ficar de fora
-não é conferido.
+não é conferido, e a confirmação do passo 5 é a trava contra isso.
 
 Pular os passos não faz sair cobrança: sem a conferência concluída da última restauração, este módulo
 só lê, com o alerta `cobranca_espera_liberacao`.
