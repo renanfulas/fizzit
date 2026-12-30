@@ -190,8 +190,20 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 | X0.8 | Remover o cassete HTTP (ADR-112) | `testador-contratos` | Suíte de conectores verde só com resposta sintética |
 | X0.9 | O conector do Chatwoot informa quando uma pessoa resolveu a conversa (ADR-115), sem confundir com a resolução por tempo ou por automação | `dev-conectores` | Encerramento só com o nome de uma pessoa da conta; na dúvida, nenhum |
 
+**X0.5 · complemento para a F2 em 2026-12-30.** O [levantamento de canais](../spikes/canais.md)
+separa os limites de respostas rápidas do WhatsApp por formato. A mensagem interativa livre
+aceita até três e o template de serviço aceita até dez. O conector do Chatwoot no Fizzit ainda
+não declara suporte a esses botões.
+Antes de habilitar os botões, o ensaio deve conferir o identificador de cada opção na ida e
+na volta, com rótulos diferentes dos identificadores (P0.2).
+
 **X0.8 (2026-12-22):** o cassete HTTP e os testes dele saíram do kit; ficam `verificar_contrato` e
-os casos de contrato. As tarefas X0.3a, X0.3b e X0.3g descrevem o kit como era antes.
+os casos de contrato. As tarefas X0.3a, X0.3b e X0.3g descrevem o kit como era antes. O PR #205
+integrou a remoção. A seção 7 do guia ainda aponta a X0.8 como bloqueada apesar da ADR-112.
+O registro fica pendente até a equipe Claude conciliar o guia.
+
+**X0.9** entrou no PR #236. A resolução por uma pessoa da conta é reconhecida nos idiomas
+previstos no cartão. O ensaio da X0.6 com WhatsApp ainda depende da P0.2 (#118).
 
 #### Estado da onda 1 Codex · 2026-12-08
 
@@ -291,19 +303,19 @@ aceites.
 
 ## F1 a F6
 
-### Preparação Codex da F1 · 2026-12-11
+### Entregas Codex da F1 · 2026-12-30
 
-O [plano F1](plano-f1-corda.md) detalha os recortes de futuros cartões, dependências, prompts e
-aceites. A [revisão do ritmo](revisao-ritmo-f1.md) registra o histórico consultado e as melhorias
-aplicadas ao guia do líder. O planejamento não aprova a F0 nem ativa cartões F1 no gerador.
+Os cartões do [plano F1](plano-f1-corda.md) entraram pelo PR #235. O
+[registro de tarefas](estado-tarefas.yaml) reúne as evidências da construção. A observação da
+F1b exige versão utilizável, amostra representativa e ao menos 14 dias (ADR-70 e ADR-76).
 
-| Referência de preparação | Dono Codex | Dependência específica | Situação desta entrega |
+| Cartão | Dono Codex | Dependência específica | Entrega e próximo passo |
 | --- | --- | --- | --- |
-| X1.1 · sync de planilha | `dev_conectores` | Contrato de catálogo/carga; core publicado para o ensaio integrado | Contrato em `contracts/catalogo.py` (C1.1), com `casos_da_fonte()`; conector em `connectors/google_sheets/`, à espera de revisão; publicação em `core/catalogo` (C1.5); ligada no `bootstrap/` (ADR-132); falta ler uma planilha de teste de verdade |
+| X1.1 · sync de planilha | `dev_conectores` | C1.1 e C1.5 para publicar | O PR #242 integrou o conector e o #281 ligou a publicação em desenvolvimento (ADR-132). Falta ler uma planilha de teste real. |
 | X1.2 · restaurante v0 | `dev_packs` | Catálogo, proposta e interface de pack | PR #243 integrado: pack e evals cobrem a ambiguidade, item fora da loja e resposta sem inventar preço/prazo/política; o `servir` monta o pack (C1.9); gate com modelo real segue como pendência do ensaio/piloto |
-| X1.3 · notas privadas | `dev_conectores` | Porta privada e controle humano resolvidos; X0.4 | Contrato em `contracts/nota.py` (C1.3, ADR-125), com `casos_de_contrato()`; implementada em `connectors/chatwoot/nota.py`, ligada ao atendimento (C1.9); ensaio com WhatsApp na P0.2 |
-| X1.4 · medição do copiloto | `dev_aprendizado` | Fatos versionados e unidade de comparação definida | Contrato em `contracts/medicao.py` (C1.4), com `casos_de_contrato()`; holdout F1 por conversa, distinto do marketing; construída em `learning/medicao/` (ADR-119), alimentada pela ligação da C1.9 |
-| X1.5 · kit de contrato | `testador_contratos` | Cada contrato específico publicado | Casos de catálogo e nota em `connectors/_testing/`; cada conector roda os mesmos na própria implementação (X1.1, X1.3) |
+| X1.3 · notas privadas | `dev_conectores` | C1.3 e X0.4 | O PR #251 integrou a nota no Chatwoot e o #283 ligou o atendimento. Falta conferir a privacidade no WhatsApp de teste (P0.2). |
+| X1.4 · medição do copiloto | `dev_aprendizado` | C1.4 | O PR #253 integrou os fatos e as métricas por grupo de conversas. Falta o dado de revisão de catálogo e política para medir `aproveitamento_correto` (#308). |
+| X1.5 · kit de contrato | `testador_contratos` | C1.1 e C1.3 | O PR #253 integrou os casos de catálogo e nota em `connectors/_testing/`. Os casos passam nos fakes e reprovam implementações defeituosas. |
 
 Do lado do core, a **C1.10** (`dev-core`, cartão em `tarefas/C1.10.yaml`) entrega as duas peças que a
 ligação da C1.9 consome: o grupo sem sugestão, sorteado e gravado por conversa em `core/conversas`
@@ -314,10 +326,10 @@ A **C1.9** liga o copiloto ao atendimento (`bootstrap/`), provada com modelo fal
 simulado. O `servir` o liga pelo arquivo de contas, e `publicar-copiloto` verifica e publica a
 configuração: evals com o modelo da candidata e simulação aprovada por uma pessoa (ADR-139).
 
-As referências acima ainda não são cartões em `tarefas/`; o integrador registra o plano F1 no
-gerador e publica os cartões depois do gate F0. A situação vigente continua no issue de sincronia
-e no estado canônico, com evidências por equipe. A implementação Claude mantém seus próprios
-cartões e revisões; o plano mostra os pontos de consumo necessários à equipe Codex.
+Em `2ee38992`, o semáforo ainda aponta dependências da equipe Claude sem registro para entregas
+já integradas. A equipe Claude mantém os estados da C1.0 (#235), C1.1 (#238), C1.3 e C1.4 (#249),
+C2.2 (#247) e C3.1 (#248). Para iniciar trabalho novo, confira `python scripts/contexto.py --situacao <ID>`,
+gere o pacote completo e confirme as decisões que o cartão exige.
 
 ### Planos executáveis da F1 à F3 · 2026-12-24
 
@@ -338,10 +350,13 @@ Contratos publicados para a F2 e a F3, sem consumidor ligado:
   são `casos_do_link()`, nos dois fakes (libera C2.4 e X2.5 para construção).
 - C3.1 · entrega: `contracts/entrega.py`, com `casos_de_contrato()` em `contracts/fakes/entrega.py`
   (libera C3.2 para construção; a X3.2 espera a escolha do provedor).
-- X2.1 · Mercado Pago: conector em `connectors/mercadopago/`, só contra provedor simulado e sem
+- X2.1 · Mercado Pago (PRs #255 e #273) em `connectors/mercadopago/`, só contra provedor simulado e sem
   ligação no `bootstrap/`. O que falta conferir em sandbox está em
   [`../spikes/mercadopago.md`](../spikes/mercadopago.md).
-- X2.3 · ações de pedido do restaurante: seleção e resumo em `packs/restaurante/pedido.py`, sem
+- X2.2 e X3.1 · levantamentos de [geocoding](../spikes/geocoding.md) e
+  [entrega](../spikes/entrega.md) no PR #237. A zona de entrega ainda precisa de definição.
+  A X3.2 exige a escolha do provedor em ADR e o registro da C3.1.
+- X2.3 · seleção e resumo do pedido do restaurante (PR #296) em `packs/restaurante/pedido.py`, sem
   consumidor ligado. A pausa de item depende de o servidor tirar o item da consulta (ADR-132).
 
 Core da F2 construído, sem ligar:
@@ -358,13 +373,19 @@ Core da F2 construído, sem ligar:
   ([`core/pagamentos/README.md`](../../core/pagamentos/README.md)). Falta a ligação (C2.8) e publicar
   por empresa os prazos, limites e o teto de `PoliticaDePagamento`.
 
-Trabalho Codex da F2 construído, sem ligar ao canal:
+Entregas e pré-requisitos da equipe Codex na F2, sem ativação real:
 
 - X2.4 · templates de serviço: PR #300 integrado em `6fd9a1b`; o pack declara mensagens semânticas
   para o cliente e a equipe, sem nomes de provedor. O suporte a botões no contrato e a comparação
   com o validador do core seguem pendentes com a equipe Claude.
 - X2.5 · Mercado Pago: aguarda a publicação do contrato C2.9 e o aviso da equipe Claude antes de
-  começar os ajustes do conector.
+  ajustar o conector. O #299 cumpriu o primeiro requisito em `1cdf396e`. Faltam o registro
+  da C2.9 em [`estado-tarefas.yaml`](estado-tarefas.yaml) e o aviso na sincronia (#313, #16).
+
+**Conteúdo da X2.4 (#305, PR #307)** — O lembrete de aceite inclui itens e total. O aviso de
+cancelamento antes do pagamento orienta quem recebeu o código Pix a descartá-lo. O aviso de
+estorno confirmado pelo provedor é para o cliente que pagou. Falta o aviso separado ao titular
+da conta (ADR-63).
 
 ### Fases seguintes
 
