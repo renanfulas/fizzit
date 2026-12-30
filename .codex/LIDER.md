@@ -98,8 +98,9 @@ de verificação e avance apenas na preparação que não dependa dele.
   e [F3](../docs/equipes/plano-f3-corda.md) já têm cartões. Use o plano da fase e a
   [revisão do ritmo](../docs/equipes/revisao-ritmo-f1.md). A [proposta inicial da F2](PLANO_F2_CANDIDATO.md)
   e o [prompt de planejamento](PROMPT_PLANEJAMENTO_F2.md) ficam como histórico.
-- Confira `python scripts/contexto.py --situacao <ID>` na base atualizada. Se um contrato já entrou
-  na `main` e falta o registro, leve o PR, o commit e a saída do comando à equipe dona na sincronia.
+- Confira `python scripts/contexto.py --situacao <ID>` na base atualizada. Se a situação for
+  `BLOQUEADA`, não execute a tarefa. Código na `main` sem registro da dependência não libera
+  o cartão. Leve o PR, o commit e a saída do comando à equipe dona na sincronia.
   Ao registrar uma entrega, repita a consulta para o cartão consumidor e confira o que ainda o bloqueia.
 - A ADR-119 permite construir da F1 à F3 em desenvolvimento assim que as dependências do cartão
   estiverem satisfeitas. Os gates continuam valendo para ativação real. Reserve um agente para revisão
