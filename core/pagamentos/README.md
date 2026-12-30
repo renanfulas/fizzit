@@ -107,8 +107,9 @@ Quem monta (C2.8) chama também:
 3. Uma pessoa resolve cada exceção com `resolver_excecao`, que recebe de volta o `visto` listado.
 4. `concluir_restauracao(tx, agora=)`, antes da de `core.efeitos`, na mesma transação.
 
-Iniciar de novo antes de concluir substitui a restauração anterior. A nova herda os destinos e o
-ponto mais antigo, então a dúvida só acaba quando ela for concluída.
+Iniciar de novo antes de concluir substitui a restauração anterior. A nova herda os destinos,
+o ponto mais antigo (mesmo de um início sem destino) e os casos sem resolver, então a dúvida só acaba
+quando ela for concluída. Lista da anterior que ainda estava em voo não grava nada.
 
 O que só o provedor conhece fica em `pagamentos_esquecida` e segue sendo lido depois de a pessoa
 resolver. Resolver cala só o fato visto: pagamento, devolução, disputa ou falta de leitura novos

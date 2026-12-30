@@ -582,11 +582,14 @@ def iniciar_restauracao(
 
 
 def restauracoes_em_aberto(tx: Connection, conta: str) -> Sequence[Row[Any]]:
-    """Cada destino das que não acabaram, com o `desde` delas. Trava as restaurações."""
+    """O `desde` de cada uma que não acabou, com os destinos dela. Trava as restaurações.
+
+    A que não tem destino nenhum também vem, com o destino nulo: o período dela vale igual.
+    """
     return _varios(
         tx,
         f"SELECT r.desde, c.provedor, c.recebedor, c.empresa_id FROM {_RESTAURACAO} r "
-        f"JOIN {_CONFERENCIA} c ON c.tenant_id = r.tenant_id "
+        f"LEFT JOIN {_CONFERENCIA} c ON c.tenant_id = r.tenant_id "
         "AND c.restauracao_id = r.restauracao_id WHERE r.tenant_id = :t "
         "AND r.concluida_em IS NULL AND r.substituida_por IS NULL "
         "ORDER BY c.provedor, c.recebedor, c.id FOR UPDATE OF r",
@@ -595,7 +598,19 @@ def restauracoes_em_aberto(tx: Connection, conta: str) -> Sequence[Row[Any]]:
 
 
 def substituir_restauracoes(tx: Connection, conta: str, nova: UUID) -> None:
-    """As que não acabaram param de contar: a dúvida delas passou inteira para `nova`."""
+    """As que não acabaram param de contar: a dúvida delas passou inteira para `nova`.
+
+    Os casos que ninguém resolveu vão junto, porque a lista nova pode não mostrar o item de novo.
+    """
+    tx.execute(
+        text(
+            f"UPDATE {_EXCECAO} SET restauracao_id = :n WHERE tenant_id = :t "
+            "AND resolvida_em IS NULL AND restauracao_id IN ("
+            f"SELECT restauracao_id FROM {_RESTAURACAO} WHERE tenant_id = :t "
+            "AND restauracao_id <> :n AND concluida_em IS NULL AND substituida_por IS NULL)"
+        ),
+        {"t": conta, "n": nova},
+    )
     tx.execute(
         text(
             f"UPDATE {_RESTAURACAO} SET substituida_por = :n WHERE tenant_id = :t "

@@ -13,6 +13,7 @@ from contracts.pagador import Pagador
 from contracts.pagamento import AvisoDePagamento, EstadoDaCobranca, EstadoDoEstorno, Estorno
 from contracts.pedido import AcaoDoPedido, EstadoDoPedido, OrigemDoComando
 from contracts.provedor import NaoLocalizado
+from core.efeitos import api as efeitos
 from core.kernel.tests.apoio_pagamentos import EMAIL, POLITICA, Cena, aplicado
 from core.pagamentos import api as pagamentos
 
@@ -750,3 +751,106 @@ def test_restauracao_reiniciada_herda_a_duvida_da_primeira(
     assert ("outro_recebedor_sem_prova" in cena.alertas()) == (not provada)
     cena.emitido(2)
     assert outro.cobrancas_criadas() == 1 + int(provada), "o pedido novo não tem passado"
+
+
+def _perder_a_cobranca(cena: Cena, admin: Engine) -> Any:
+    """O provedor tem a cobrança do pedido, e o banco voltou a antes dela."""
+    r = _aguardando(cena)
+    cena.fotografar(admin)
+    aplicado(r.fazer(A.ACEITAR))
+    cena.ciclos()
+    assert cena.falso.cobrancas_criadas() == 1
+    cena.passar(timedelta(minutes=5))
+    cena.restaurar(admin)
+    return r
+
+
+@pytest.mark.parametrize("inicios", ["sem_destino_e_certo", "tres", "so_sem_destino"])
+def test_inicio_sem_destino_nao_perde_o_periodo(
+    engine_paralelo: Engine, engine_admin: Engine, inicios: str
+) -> None:
+    cena = Cena.nova(engine_paralelo, localiza_cobranca_por_chave=False)
+    r = _perder_a_cobranca(cena, engine_admin)
+    [antiga] = _abertas(cena)
+    cena.iniciar_restauracao(cena.kernel.agora() - timedelta(days=1), [])
+    if inicios == "tres":
+        cena.passar(timedelta(minutes=1))
+        cena.iniciar_restauracao(cena.kernel.agora() - timedelta(minutes=1), [])
+    if inicios != "so_sem_destino":
+        cena.passar(timedelta(minutes=1))
+        cena.iniciar_restauracao(cena.kernel.agora() - timedelta(minutes=1), [cena.destino])
+    for _ in range(2):
+        cena.vigia().conferir_restauracao()
+        _resolver_tudo(cena)
+    assert cena.liberar().total == 0
+    _editar_e_aceitar(cena, r)
+    cena.ciclos(3)
+    [aberta] = _abertas(cena)
+    # Lida na lista, a antiga se fecha e a nova sai. Sem lista nenhuma, nada mais sai.
+    assert (aberta == antiga) == (inicios == "so_sem_destino")
+    cena.passar(POLITICA.prazo_sem_solucao)
+    cena.ciclos()
+    assert ("leitura_sem_solucao" in cena.motivos()) == (inicios == "so_sem_destino")
+
+
+def test_lista_da_restauracao_substituida_nao_solta_a_nova(
+    cena: Cena, engine_admin: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _perder_a_cobranca(cena, engine_admin)
+    original = cena.falso.listagem.listar
+    cruzou: list[str] = []
+
+    def listar(periodo: Any) -> Any:
+        lista = original(periodo)
+        if not cruzou:
+            cruzou.append("sim")
+            cena.passar(timedelta(minutes=1))
+            cena.iniciar_restauracao(cena.kernel.agora() - timedelta(days=1))
+            assert cena.vigia().conferir_restauracao().excecoes == 1
+        return lista
+
+    monkeypatch.setattr(cena.falso.listagem, "listar", listar)
+    cena.iniciar_restauracao(cena.kernel.agora() - timedelta(days=1))
+    cena.vigia().conferir_restauracao()
+    assert cruzou and cena.motivos() == ["cobranca_sem_par"]
+    assert cena.liberar().total == 1, "ninguém resolveu o caso"
+    _resolver_tudo(cena)
+    assert cena.liberar().total == 0
+
+
+def test_caso_aberto_na_substituida_prende_a_nova(
+    cena: Cena, engine_admin: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _perder_a_cobranca(cena, engine_admin)
+    cena.iniciar_restauracao(cena.kernel.agora() - timedelta(days=1))
+    assert cena.vigia().conferir_restauracao().excecoes == 1
+    cena.passar(timedelta(minutes=1))
+    cena.iniciar_restauracao(cena.kernel.agora() - timedelta(days=1))
+    # A segunda lista vem sem a cobrança que a primeira mostrou.
+    monkeypatch.setattr(cena.falso.listagem, "listar", lambda _periodo: ())
+    cena.vigia().conferir_restauracao()
+    assert cena.liberar().total == 1, "ninguém resolveu o caso"
+    _resolver_tudo(cena)
+    assert cena.liberar().total == 0
+
+
+def test_concluir_antes_da_hora_nao_solta_nem_fecha_a_substituida(cena: Cena) -> None:
+    desde = cena.kernel.agora() - timedelta(days=1)
+    cena.iniciar_restauracao(desde)
+    with cena.abrir() as tx:
+        # Só a conta recomeçou: a parte de pagamentos ainda é a da primeira.
+        efeitos.iniciar_restauracao(
+            tx, agora=cena.kernel.agora(), limites=cena.kernel.despachante._limites
+        )
+    cena.vigia().conferir_restauracao()
+    assert cena.liberar().total == 1
+    cena.passar(timedelta(minutes=1))
+    cena.iniciar_restauracao(desde)
+    assert cena.liberar().total == 1, "falta a lista da nova"
+    cena.vigia().conferir_restauracao()
+    assert cena.liberar().total == 0
+    linhas = cena._linhas("restauracao", "true ORDER BY iniciada_em", "")
+    assert [x.concluida_em is not None for x in linhas] == [False, True]
+    assert linhas[0].substituida_por == linhas[1].restauracao_id
+    cena.passar(timedelta(minutes=1))
+    cena.emitido()

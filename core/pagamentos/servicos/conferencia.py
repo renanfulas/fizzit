@@ -123,11 +123,19 @@ def concluir_conferencia(
     ler_politica: LerPolitica,
     agora: datetime,
 ) -> int | None:
-    """Compara os dois lados e devolve quantas diferenças achou; `None` se a lista não veio."""
+    """Compara os dois lados e devolve quantas diferenças achou; `None` se a lista não veio.
+
+    Também `None`, sem gravar nada, se a restauração desta lista já foi substituída por outra.
+    """
     conta, agora = conta_da_transacao(tx), utc(agora)
     linha = repo.ler_conferencia(tx, conta, conferencia.id)
     if linha is None or linha.concluida_em is not None:
         return None
+    if linha.restauracao_id is not None:
+        # Travada: quem começa outra espera esta gravar, e aí herda também os casos que ela abriu.
+        dona = repo.restauracao(tx, conta, linha.restauracao_id)
+        if dona is None or dona.substituida_por is not None:
+            return None
     destino = destino_de(conta, linha)
     c = _Comparacao(
         tx, conta, destino, ler_politica(tx, destino.empresa), agora, linha.restauracao_id
@@ -307,8 +315,8 @@ def iniciar_restauracao(
     `concluir_restauracao`. `desde`: o ponto a que o banco voltou, com folga. `destinos`: os
     publicados hoje; os que o banco conhece entram sozinhos. Devolve as listas a ler.
 
-    Iniciada de novo antes de acabar, a nova toma o lugar da anterior e herda os destinos e o ponto
-    mais antigo: nada que a primeira ia conferir fica sem conferir.
+    Iniciada de novo antes de acabar, a nova toma o lugar da anterior e herda os destinos, o ponto
+    mais antigo e os casos sem resolver: nada que a primeira ia conferir fica sem conferir.
     """
     conta, agora, desde = conta_da_transacao(tx), utc(agora), utc(desde)
     if desde >= agora:
@@ -321,7 +329,7 @@ def iniciar_restauracao(
     repo.iniciar_restauracao(tx, conta, restauracao, desde, agora)
     repo.substituir_restauracoes(tx, conta, restauracao)
     abertas = []
-    deles = (destino_de(conta, x) for x in herdadas)
+    deles = (destino_de(conta, x) for x in herdadas if x.provedor is not None)
     for destino in dict.fromkeys((*destinos, *destinos_com_cobranca(tx), *deles)):
         if destino.empresa.tenant_id != conta:
             raise ValueError("destino de outra conta")
