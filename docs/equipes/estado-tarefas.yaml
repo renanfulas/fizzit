@@ -282,7 +282,8 @@ tarefas:
     equipe: codex
     evidencias:
       - "PR #300 integrado em 6fd9a1b: templates de serviço do cliente e da equipe no pack restaurante, com campos e ações semânticos"
-      - "CI do head 937af70 passou; suporte a botões no contrato e ligação ao validador do core seguem pendentes com a equipe Claude"
+      - "O CI passou no commit 937af70 do pack. O PR #307 complementa os avisos e o PR #310 trata dos botões no contrato e do teste com o validador do core (#305)."
+      - "Na simulação com 4af95fba do pack e 6066e0d7 do contrato, os seis avisos da equipe passaram em tests/test_templates_da_equipe.py. O envio depende da C2.8 e de um canal com suporte verificado."
   X3.1:
     estado: concluida
     equipe: codex
