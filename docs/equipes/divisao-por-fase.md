@@ -190,6 +190,13 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 | X0.8 | Remover o cassete HTTP (ADR-112) | `testador-contratos` | Suíte de conectores verde só com resposta sintética |
 | X0.9 | O conector do Chatwoot informa quando uma pessoa resolveu a conversa (ADR-115), sem confundir com a resolução por tempo ou por automação | `dev-conectores` | Encerramento só com o nome de uma pessoa da conta; na dúvida, nenhum |
 
+**X0.5 · complemento para a F2 em 2026-12-30.** O [levantamento de canais](../spikes/canais.md)
+separa os limites de respostas rápidas do WhatsApp por formato. A mensagem interativa livre
+aceita até três e o template de serviço aceita até dez. O conector do Chatwoot no Fizzit ainda
+não declara suporte a esses botões.
+Antes de habilitar os botões, o ensaio deve conferir o identificador de cada opção na ida e
+na volta, com rótulos diferentes dos identificadores (P0.2).
+
 **X0.8 (2026-12-22):** o cassete HTTP e os testes dele saíram do kit; ficam `verificar_contrato` e
 os casos de contrato. As tarefas X0.3a, X0.3b e X0.3g descrevem o kit como era antes.
 
