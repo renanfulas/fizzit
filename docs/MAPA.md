@@ -146,11 +146,10 @@ pack, com campos semânticos e ações declaradas. O contrato `Template` já lev
 `tests/test_templates_da_equipe.py` passa os templates de equipe do pack pelo validador do core. O
 envio, os nomes aprovados no provedor e um canal que declare botões de template ainda não existem.
 
-No PR #307, o lembrete de aceite mostra itens e total. Os templates do cliente incluem uma
-instrução depois do código Pix e avisos de cancelamento antes do pagamento e de estorno
-confirmado pelo provedor. Há um template separado para avisar o titular da conta sobre o estorno
-automático confirmado, com o valor e o número do pedido (ADR-63). A montagem e o envio continuam
-desligados até a integração prevista na C2.8.
+O lembrete de aceite mostra itens e total. O template do Pix explica como copiar o código.
+Há dois avisos de estorno para o cliente. Na cobrança duplicada, o pedido continua pago.
+No pagamento tardio sem recurso, o pedido continua encerrado. O aviso ao titular (ADR-63)
+é separado. A montagem e o envio dependem da C2.8.
 
 **Ensaio local com telas** (ADR-135): loja do cliente, gerente, estoque, campanha e relatório em
 [`../evals/packs/`](../evals/packs/README.md), para demonstração com dados fictícios. É protótipo
