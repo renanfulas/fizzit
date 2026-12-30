@@ -87,9 +87,10 @@ Não contam os nomes do usuário do Fizzit (`GET /api/v1/profile`), dos robôs (
 ### Leitura de escolhas
 
 `LeitorChatwoot` mantém como texto o que o cliente digita, mesmo que coincida com o rótulo
-ou o ID de uma opção. Nos [testes sintéticos](tests/test_leitura.py), `opcao_id` permanece
-`None`. Com `content=None` e o atributo desconhecido `content_attributes.opcao_id` inventado
-para o teste, a mensagem chega com `texto=None` e `opcao_id=None`.
+ou o ID de uma opção. Os [testes sintéticos](tests/test_leitura.py) simulam `opcao_id`,
+`submitted_values` ou `button` em `content_attributes` e também `button` na raiz da mensagem.
+Em cada caso, o leitor mantém “Confirmar” em `texto` quando esse rótulo vem em `content`
+e devolve `texto=None` quando `content=None`. Em todos os casos, `opcao_id` permanece `None`.
 
 O formato e o retorno de um clique real seguem [não verificados](../../docs/spikes/canais.md#botões-do-whatsapp-em-mensagens-individuais).
 A leitura de escolhas continua desligada. Antes de preencher `opcao_id`, é preciso definir
