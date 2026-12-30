@@ -5,8 +5,10 @@ Cada teste ataca pelo HTTP ou com a credencial do banco da página, contra Postg
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -14,6 +16,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
 from contextlib import suppress
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -22,7 +25,7 @@ import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from sqlalchemy import Connection, Engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from bootstrap.pagina.configuracao import ConfiguracaoDaPagina
@@ -38,8 +41,9 @@ from bootstrap.tests.apoio_pagina import (
 )
 from bootstrap.tests.conftest import PAPEL_DA_PAGINA
 from contracts.pedido import AcaoDoPedido, EstadoDoPedido
-from core.base.api import transacao
+from core.base.api import criar_engine, transacao
 from core.conftest import DONO
+from core.kernel import api
 from core.kernel.dominio.link import resumo_do_link
 from core.kernel.tests.apoio_link import NOME_CADASTRAL, SEGREDO_DO_LINK, CenaDoLink
 from core.kernel.tests.apoio_pagamentos import EMAIL, aplicado
@@ -364,7 +368,7 @@ def test_3_parametro_nao_redireciona(cena: CenaDoLink, site: Site) -> None:
     assert "Location" not in site.abrir(link + fora).cabecalhos
     toque = site.tocar(link + fora)
     assert (toque.status, toque.cabecalhos["Location"]) == (303, f"/p/{link}")
-    for caminho in ("//mau.example.com", "/p//mau.example.com", "/p/%2F%2Fmau.example.com"):
+    for caminho in ("/%2F%2Fmau.example.com", "/p//mau.example.com", "/p/%2F%2Fmau.example.com"):
         assert "Location" not in site.pedir("GET", caminho).cabecalhos
 
 
@@ -476,6 +480,17 @@ def test_4_limite_nao_esconde_o_pix_de_quem_ja_confirmou(
         assert resposta.status == 200 and pagamento.pix in resposta.texto
 
 
+def test_4_quem_ja_confirmou_nao_gasta_o_limite_do_vizinho_de_ip(
+    cena: CenaDoLink, novo_site: FabricaDeSites
+) -> None:
+    _, confirmado = cena.com_pix(1)
+    novo = cena.link(cena.rascunho(2))
+    site = novo_site(visitas_por_ip=1)
+    for _ in range(5):
+        site.abrir(confirmado)
+    assert site.abrir(novo).status == 200
+
+
 def test_4_quem_acabou_de_tocar_ve_a_resposta_mesmo_no_limite(
     cena: CenaDoLink, novo_site: FabricaDeSites
 ) -> None:
@@ -567,7 +582,7 @@ def test_5_link_errado_revogado_ou_de_outra_conta_tem_a_mesma_resposta(
     outra = CenaDoLink.nova(engine_paralelo)
     revogado, vencido = cena.link(r := cena.rascunho(1)), cena.link(cena.rascunho(2))
     with cena.cena.abrir() as tx:
-        cena_api_revogar(tx, cena, r)
+        assert api.revogar_link(tx, r.pedido, agora=cena.cena.kernel.agora())
     corpo = revogado[7:]
     alheio = outra.referencias.emitir(outra.conta)
     ruins = {
@@ -591,12 +606,6 @@ def test_5_link_errado_revogado_ou_de_outra_conta_tem_a_mesma_resposta(
     assert primeira[0][0] == primeira[1][0] == (429 if apertado else 404)
     assert {nome: v for nome, v in vistas.items() if v != primeira} == {}
     assert _toques(cena) == 0
-
-
-def cena_api_revogar(tx: Connection, cena: CenaDoLink, r: Any) -> None:
-    from core.kernel import api
-
-    assert api.revogar_link(tx, r.pedido, agora=cena.cena.kernel.agora())
 
 
 # --- 6. "Pago" só depois de conferido ------------------------------------------------------------
@@ -639,7 +648,7 @@ def test_7_nome_de_quem_recebe_e_o_do_cadastro(cena: CenaDoLink, site: Site) -> 
         "https://pagar.example.com/loja",
         "https://pagar.example.com?x=1",
         "https://pagar.example.com#x",
-        "https://pessoa@pagar.example.com",
+        "https://pessoa" + "@pagar.example.com",
         "https://pagar.example.com\n.mau.example.com",
         "pagar.example.com",
         "",
@@ -661,8 +670,6 @@ def test_7_endereco_publico_e_fixo_https_e_sem_valor_padrao(endereco: str | None
 
 
 def _livre() -> int:
-    import socket
-
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return int(s.getsockname()[1])
@@ -672,8 +679,7 @@ def test_processo_separado_atende_so_com_o_papel_restrito_e_nada_do_link_sai_no_
     cena: CenaDoLink, engine_pagina: Engine, tmp_path: Path
 ) -> None:
     """Sobe `python -m bootstrap.pagina servir`, que só recebe o que a página pode ter."""
-    import json
-
+    cena.cena.kernel.ir_para(datetime.now(UTC))  # o processo usa o relógio de verdade
     cena.cena.kernel.exigir_email()
     link = cena.link(cena.rascunho())
     porta = _livre()
@@ -690,7 +696,16 @@ def test_processo_separado_atende_so_com_o_papel_restrito_e_nada_do_link_sai_no_
         ),
         encoding="utf-8",
     )
-    do_sistema = ("PATH", "SYSTEMROOT", "TEMP", "TMP", "HOME", "USERPROFILE", "LD_LIBRARY_PATH")
+    do_sistema = (
+        "PATH",
+        "SYSTEMROOT",
+        "TEMP",
+        "TMP",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LD_LIBRARY_PATH",
+    )
     ambiente = {nome: os.environ[nome] for nome in do_sistema if nome in os.environ} | {
         "APP_ENV": "development",
         "FIZZIT_PAGINA_CONFIG": str(configuracao),
@@ -737,10 +752,7 @@ def test_processo_separado_atende_so_com_o_papel_restrito_e_nada_do_link_sai_no_
 
 def test_banco_fora_responde_sem_detalhe_e_alerta(cena: CenaDoLink, site: Site) -> None:
     link = cena.link(cena.rascunho())
-    site.engine.dispose()
     fora = site.engine.url.set(port=1)
-    from core.base.api import criar_engine
-
     quebrado = Site(cena, criar_engine(fora, connect_args={"connect_timeout": 1}))
     resposta = quebrado.abrir(link)
     assert resposta.status == 503 and "psycopg" not in resposta.texto

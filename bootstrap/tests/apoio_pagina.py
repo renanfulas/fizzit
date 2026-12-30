@@ -1,8 +1,8 @@
 """A página pública de pagamento atacada pelo HTTP (C2.11).
 
-O link, o pedido e a cobrança são os de verdade, de `CenaDoLink`. A página roda com o próprio engine,
-do papel restrito no Postgres, atrás de um proxy confiável simulado que diz o IP e o protocolo de
-quem visita. Endereços da faixa reservada para documentação.
+O link, o pedido e a cobrança são os de verdade, de `CenaDoLink`. A página roda com o próprio
+engine, do papel restrito no Postgres, atrás de um proxy confiável simulado que diz o IP e o
+protocolo de quem visita. Endereços da faixa reservada para documentação.
 """
 
 from __future__ import annotations
