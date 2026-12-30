@@ -140,7 +140,10 @@ class CodigoDaFalhaDeTranscricao(StrEnum):
     - ``indisponivel``: rede, erro do provedor ou limite de ritmo.
     - ``prazo_esgotado``: não respondeu em ``prazo_em_segundos``.
     - ``credencial_recusada``: chave inválida, sem acesso ou conta sem crédito.
-    - ``pedido_recusado``: o provedor não aceita o pedido (modelo inexistente, arquivo inválido).
+    - ``arquivo_invalido``: o provedor aponta o próprio arquivo como causa (corrompido, ilegível).
+      Só com a causa identificada na resposta, nunca deduzida do status HTTP.
+    - ``pedido_recusado``: qualquer outra recusa do pedido, como modelo inexistente. Recusa ambígua,
+      que não diz se a causa é o arquivo ou a configuração, também é esta.
     - ``resposta_ilegivel``: resposta fora do formato ou acima de ``MAXIMO_DA_TRANSCRICAO``.
     - ``sem_fala``: o provedor respondeu com texto vazio ou só com espaços.
     """
@@ -148,6 +151,7 @@ class CodigoDaFalhaDeTranscricao(StrEnum):
     INDISPONIVEL = "indisponivel"
     PRAZO_ESGOTADO = "prazo_esgotado"
     CREDENCIAL_RECUSADA = "credencial_recusada"
+    ARQUIVO_INVALIDO = "arquivo_invalido"
     PEDIDO_RECUSADO = "pedido_recusado"
     RESPOSTA_ILEGIVEL = "resposta_ilegivel"
     SEM_FALA = "sem_fala"
@@ -162,7 +166,10 @@ class FalhaDeTranscricao(Exception):
 
     @property
     def precisa_do_operador(self) -> bool:
-        """Esperar não resolve: credencial ou pedido errado."""
+        """A causa é, ou pode ser, a configuração: credencial ou pedido recusado.
+
+        ``arquivo_invalido`` não precisa: o defeito é do anexo do cliente, e o atendente resolve.
+        """
         return self.codigo in (
             CodigoDaFalhaDeTranscricao.CREDENCIAL_RECUSADA,
             CodigoDaFalhaDeTranscricao.PEDIDO_RECUSADO,

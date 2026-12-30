@@ -66,13 +66,15 @@ _FALHAS: dict[Codigo, Resposta | Exception] = {
     Codigo.INDISPONIVEL: OSError("sem rede"),
     Codigo.PRAZO_ESGOTADO: TimeoutError(),
     Codigo.CREDENCIAL_RECUSADA: Resposta(401, b""),
-    Codigo.PEDIDO_RECUSADO: Resposta(400, b""),
+    Codigo.PEDIDO_RECUSADO: _json(404, {"error": {"code": "model_not_found"}}),
+    Codigo.ARQUIVO_INVALIDO: _json(400, {"error": {"param": "file", "code": "invalid_value"}}),
     Codigo.RESPOSTA_ILEGIVEL: Resposta(200, b"<html>"),
     Codigo.SEM_FALA: _json(200, {"text": "  "}),
 }
 CENARIO = CenarioDoTranscritor(
     com_fala=_transcritor(_SUCESSO)[0],
     falhas={codigo: _transcritor(resposta)[0] for codigo, resposta in _FALHAS.items()},
+    recusa_ambigua=_transcritor(Resposta(400, b""))[0],
 )
 
 
@@ -121,6 +123,16 @@ def test_manda_o_formulario_que_o_provedor_espera() -> None:
         (Resposta(429, b"nada"), Codigo.INDISPONIVEL),
         (Resposta(403, b""), Codigo.CREDENCIAL_RECUSADA),
         (Resposta(404, b""), Codigo.PEDIDO_RECUSADO),
+        *(
+            (_json(status, {"error": erro}), Codigo.PEDIDO_RECUSADO)
+            for status, erro in (
+                (400, {"param": "file", "code": "unsupported_format"}),
+                (400, {"param": "file"}),
+                (400, {"param": "language", "code": "invalid_value"}),
+                (400, "texto no lugar do objeto"),
+                (415, {"param": "file", "code": "invalid_value"}),
+            )
+        ),
         (Resposta(408, b""), Codigo.INDISPONIVEL),
         (Resposta(500, b""), Codigo.INDISPONIVEL),
         (Resposta(302, b""), Codigo.INDISPONIVEL),

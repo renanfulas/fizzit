@@ -59,6 +59,11 @@ _SEM_CREDITO = frozenset(
     }
 )
 
+# `error.param` e `error.code` do áudio que o provedor não consegue ler. A documentação não os
+# descreve; vêm de relatos no fórum do provedor (consulta em 2026-12-30), a confirmar no ensaio:
+# https://community.openai.com/t/gpt-4o-transcribe-returns-audio-file-might-be-corrupted-or-unsupported/1148381
+_ARQUIVO_RECUSADO = ("file", "invalid_value")
+
 
 def _chave_valida(chave: SecretStr) -> SecretStr:
     valor = chave.get_secret_value()
@@ -215,18 +220,28 @@ def _json(corpo: bytes) -> object:
     return None
 
 
+def _erro(resposta: Resposta) -> Mapping[object, object]:
+    """O objeto `error` do corpo, ou vazio se não houver um que se entenda."""
+    dados = _json(resposta.corpo)
+    erro = dados.get("error") if isinstance(dados, dict) else None
+    return erro if isinstance(erro, dict) else {}
+
+
 def _codigo_do_status(resposta: Resposta) -> CodigoDaFalhaDeTranscricao:
     status, codigo = resposta.status, CodigoDaFalhaDeTranscricao
     if status in (401, 402, 403):
         return codigo.CREDENCIAL_RECUSADA
     if status == 429:
-        dados = _json(resposta.corpo)
-        erro = dados.get("error") if isinstance(dados, dict) else None
-        causas = (erro.get("type"), erro.get("code")) if isinstance(erro, dict) else ()
+        erro = _erro(resposta)
+        causas = (erro.get("type"), erro.get("code"))
         if any(isinstance(causa, str) and causa in _SEM_CREDITO for causa in causas):
             return codigo.CREDENCIAL_RECUSADA
         return codigo.INDISPONIVEL
     if 400 <= status < 500 and status not in (408, 409):
+        # Só a causa nomeada no corpo culpa o arquivo; a recusa ambígua alerta o operador.
+        erro = _erro(resposta)
+        if status == 400 and (erro.get("param"), erro.get("code")) == _ARQUIVO_RECUSADO:
+            return codigo.ARQUIVO_INVALIDO
         return codigo.PEDIDO_RECUSADO
     return codigo.INDISPONIVEL
 
