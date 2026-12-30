@@ -57,6 +57,10 @@ elas vale o que está abaixo. O quadro das fases está em
 - Conector do Claude ([`connectors/anthropic/`](../connectors/anthropic/README.md)): implementa o
   provedor de modelo (C1.2). Ensaiado com o modelo real e falas fictícias; o `bootstrap/` o
   monta para o canal com copiloto (C1.9).
+- Áudio do cliente (C1.8, ADR-138): conector de transcrição
+  ([`connectors/openai/`](../connectors/openai/README.md)) e download do anexo no conector do
+  Chatwoot. Testados com respostas sintéticas; o download também no Chatwoot local. Ainda sem
+  transcrição de verdade e sem ligação no `bootstrap/`.
 - Configuração do copiloto versionada, que só vale publicada depois de evals e simulação aprovadas,
   em [`core/configuracao`](../core/configuracao/README.md), e registro de decisão cifrado e com
   retenção, em [`core/kernel`](../core/kernel/README.md) (C1.6). Falta quem rode as verificações.
@@ -207,7 +211,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 44 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 44 | `AGENTS.md` |
+| `connectors/` | codex | 51 | `AGENTS.md` |
 | `packs/` | codex | 6 | `AGENTS.md` |
 | `learning/` | codex | 5 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
@@ -215,7 +219,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 ## Conectores e packs
 
 <!-- gerado:inicio plugins -->
-- Conectores: `anthropic`, `chatwoot`, `google_sheets`, `mercadopago`
+- Conectores: `anthropic`, `chatwoot`, `google_sheets`, `mercadopago`, `openai`
 - Packs: `restaurante`
 <!-- gerado:fim plugins -->
 
