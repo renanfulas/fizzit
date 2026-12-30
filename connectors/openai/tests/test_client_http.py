@@ -10,9 +10,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 import pytest
+from pydantic import SecretStr
 
-from connectors.openai import client
+from connectors.openai import ConfiguracaoDaOpenAI, SegredosDaOpenAI, build_openai, client
 from connectors.openai.client import MAX_RESPOSTA_BYTES, Pedido, enviar_http
+from contracts.fakes.transcricao import AUDIO_FICTICIO
+from contracts.transcricao import CodigoDaFalhaDeTranscricao, FalhaDeTranscricao
 
 PEDIDO = Pedido(
     campos=(("model", "gpt-transcribe"), ("languages[]", "pt"), ("keywords[]", "torta")),
@@ -93,6 +96,18 @@ def test_le_so_o_que_precisa(
 ) -> None:
     preparar(servidor)
     assert conferir(enviar_http("chave-ficticia", PEDIDO, 5.0))
+
+
+def test_audio_recusado_chega_ao_codigo_pelo_envio_real(servidor: Servidor) -> None:
+    servidor.status = 400
+    servidor.corpo = b'{"error": {"param": "file", "code": "invalid_value"}}'
+    transcritor = build_openai(
+        ConfiguracaoDaOpenAI(modelo="gpt-transcribe", regiao="global"),
+        SegredosDaOpenAI(chave_da_api=SecretStr("chave-ficticia")),
+    )
+    with pytest.raises(FalhaDeTranscricao) as erro:
+        transcritor.transcrever(AUDIO_FICTICIO, prazo_em_segundos=5.0)
+    assert erro.value.codigo is CodigoDaFalhaDeTranscricao.ARQUIVO_INVALIDO
 
 
 def test_redirecionamento_nao_e_seguido(servidor: Servidor) -> None:

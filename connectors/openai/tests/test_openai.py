@@ -138,6 +138,7 @@ def test_manda_o_formulario_que_o_provedor_espera() -> None:
         (Resposta(302, b""), Codigo.INDISPONIVEL),
         (_json(200, {"texto": "campo errado"}), Codigo.RESPOSTA_ILEGIVEL),
         (_json(200, ["lista"]), Codigo.RESPOSTA_ILEGIVEL),
+        (_json(200, {"usage": {"seconds": 10**400}}), Codigo.RESPOSTA_ILEGIVEL),
         (_json(200, {"text": "a" * 20_001}), Codigo.RESPOSTA_ILEGIVEL),
         (Resposta(200, b"[" * 100_000), Codigo.RESPOSTA_ILEGIVEL),
         (Resposta(200, b" " * (MAX_RESPOSTA_BYTES + 1)), Codigo.RESPOSTA_ILEGIVEL),
