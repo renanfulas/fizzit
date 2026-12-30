@@ -411,10 +411,10 @@ class MidiaAnexa(_Conteudo):
 class BotaoDeTemplate(SemEntradaNoErro):
     """O que um botão de resposta do template devolve quando o contato toca. Versão: v1.
 
-    ``id`` é opaco para o conector (por exemplo ``aceitar:<pedido>:<revisão>``), vai no envio como
-    o valor de retorno do botão e volta intacto em ``MensagemRecebida.opcao_id``. Não aparece no
-    ``repr``: pode ser a referência de um comando da equipe. Sem rótulo: ele é fixo no template
-    aprovado no provedor.
+    ``id`` é opaco para o conector, vai no envio como o valor de retorno do botão e volta intacto
+    em ``MensagemRecebida.opcao_id``. Ele não autoriza nada: no canal da equipe é a referência
+    assinada do comando (ADR-91), conferida com a identidade, o crachá e o escopo atuais. Por isso
+    não aparece no ``repr``. Sem rótulo: ele é fixo no template aprovado no provedor.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
@@ -434,8 +434,10 @@ class Template(_Conteudo):
     outbox e a impressão do envio ficam iguais às de antes. Mais botões que o canal declara é
     ``ConteudoNaoSuportado``.
 
-    O contrato não confere o template aprovado: template inexistente ou não aprovado, ou com
-    outra quantidade de parâmetros ou de botões, volta como ``RecusadoPeloProvedor`` definitivo.
+    O contrato não confere o template aprovado: template inexistente ou não aprovado volta como
+    ``RecusadoPeloProvedor`` definitivo. Nem o contrato nem, necessariamente, o provedor detectam
+    botão a menos ou fora de ordem: quem monta confere a quantidade e a ordem contra a definição
+    do template antes de registrar o envio.
     """
 
     tipo: Annotated[Literal["template"], classe(ClasseDeDado.PUBLICA)] = "template"

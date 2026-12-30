@@ -235,10 +235,23 @@ class TransporteComImpressaoSemBotoes(TransporteFalso):
         return super()._impressao(_sem_os_botoes(envio))
 
 
+@dataclass
+class TransporteComImpressaoSemOrdem(TransporteFalso):
+    """Implementação quebrada: a ordem dos botões não entra na impressão do envio."""
+
+    def _impressao(self, envio: Envio) -> str:
+        conteudo = envio.conteudo
+        if isinstance(conteudo, Template):
+            botoes = tuple(sorted(conteudo.botoes, key=lambda b: b.id))
+            conteudo = conteudo.model_copy(update={"botoes": botoes})
+        return super()._impressao(envio.model_copy(update={"conteudo": conteudo}))
+
+
 @pytest.mark.parametrize(
     ("quebrado", "caso"),
     [
         (TransporteQueDescartaBotoes, CASO_BOTOES_ACIMA),
+        (TransporteComImpressaoSemOrdem, CASO_BOTOES_NA_CHAVE),
         (TransporteComImpressaoSemBotoes, CASO_BOTOES_NA_CHAVE),
         (TransporteQueIgnoraJanela, "texto fora da janela"),
         (TransporteSemIdempotencia, "repetição devolve o mesmo recibo"),
@@ -297,7 +310,10 @@ def test_template_com_botoes_chega_com_os_ids_na_ordem() -> None:
     fake.enviar(Envio.model_validate(exemplos.ENVIO_TEMPLATE_COM_BOTOES))
     conteudo = fake.enviadas[0].envio.conteudo
     assert isinstance(conteudo, Template)
-    assert [b.id for b in conteudo.botoes] == ["aceitar:pedido-0001:1", "recusar:pedido-0001:1"]
+    assert [b.id for b in conteudo.botoes] == [
+        "ref-ficticia-aceitar-0001",
+        "ref-ficticia-recusar-0001",
+    ]
 
 
 def test_repeticao_devolve_status_mais_recente() -> None:

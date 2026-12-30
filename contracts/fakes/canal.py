@@ -23,6 +23,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
 from contracts.canal import (
@@ -851,21 +852,24 @@ def casos_de_contrato(
             return None
         ids = [f"botao-{n}" for n in range(min(capacidades.max_botoes_de_template, 2))]
         um = envio(impl, template_com_botoes(*ids), "caso-botoes-2")
-        outro = envio(impl, template_com_botoes(*ids[:-1], "botao-outro"), "caso-botoes-2")
-        # O mesmo instante nos dois: com relógio real, só o id do botão pode diferir.
-        outro = outro.model_copy(update={"ultima_entrada_em": um.ultima_entrada_em})
+        diferentes = [template_com_botoes(*ids[:-1], "botao-outro")]
+        if len(ids) > 1:  # a ordem liga cada id ao rótulo: invertida, é outro envio
+            diferentes.append(template_com_botoes(*reversed(ids)))
+        # O mesmo instante em todos: com relógio real, só os botões podem diferir.
+        outros = [um.model_copy(update={"conteudo": conteudo}) for conteudo in diferentes]
         return (
             _tentar(lambda: impl.enviar(um)),
             _tentar(lambda: impl.enviar(um)),
-            _tentar(lambda: impl.enviar(outro)),
+            *(_tentar(partial(impl.enviar, e)) for e in outros),
         )
 
     def verificar_botoes_na_chave(resultado: tuple[Any, ...] | None) -> None:
         if resultado is None:
             return
-        primeiro, repetido, outro = resultado
+        primeiro, repetido, *outros = resultado
         verificar_repeticao((primeiro, repetido))
-        verificar_chave((primeiro, outro))
+        for outro in outros:
+            verificar_chave((primeiro, outro))
 
     def texto_fora_da_janela(impl: ChannelTransport) -> tuple[ModoDeEnvio, Any]:
         politica = impl.descrever().capacidades.politica

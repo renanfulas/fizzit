@@ -118,7 +118,8 @@ ENVIO_TEMPLATE_FORA_DA_JANELA: dict[str, Any] = {
 }
 
 # Caminho feliz: aviso à equipe por template com dois botões de resposta, na ordem do template
-# aprovado. O rótulo é do template; o id volta em MensagemRecebida.opcao_id quando alguém toca.
+# aprovado. O rótulo é do template; o id é uma referência opaca (no canal da equipe, a assinada da
+# ADR-91) e volta em MensagemRecebida.opcao_id quando alguém toca.
 # Canal sem ``max_botoes_de_template`` declarado recusa com ConteudoNaoSuportado.
 ENVIO_TEMPLATE_COM_BOTOES: dict[str, Any] = {
     "destinatario": CONTATO,
@@ -127,7 +128,7 @@ ENVIO_TEMPLATE_COM_BOTOES: dict[str, Any] = {
         "nome": "novo_pedido",
         "idioma": "pt_BR",
         "parametros": ["0001"],
-        "botoes": [{"id": "aceitar:pedido-0001:1"}, {"id": "recusar:pedido-0001:1"}],
+        "botoes": [{"id": "ref-ficticia-aceitar-0001"}, {"id": "ref-ficticia-recusar-0001"}],
     },
     "chave_idempotencia": "outbox-0006",
     "ultima_entrada_em": "2027-01-02T09:00:00+00:00",
@@ -182,12 +183,12 @@ ENVIOS_INVALIDOS: dict[str, dict[str, Any]] = {
         }
     },
     "botões de template com id repetido": _template_com_botoes(
-        {"id": "aceitar:pedido-0001:1"}, {"id": "aceitar:pedido-0001:1"}
+        {"id": "ref-ficticia-0001"}, {"id": "ref-ficticia-0001"}
     ),
-    "botão de template com espaço no id": _template_com_botoes({"id": "aceitar pedido-0001"}),
+    "botão de template com espaço no id": _template_com_botoes({"id": "ref ficticia 0001"}),
     "botão de template com id acima de 128": _template_com_botoes({"id": "a" * 129}),
     "botão de template com rótulo": _template_com_botoes(
-        {"id": "aceitar:pedido-0001:1", "rotulo": "Aceitar"}
+        {"id": "ref-ficticia-0001", "rotulo": "Aceitar"}
     ),
     "conteúdo desconhecido": ENVIO_TEXTO | {"conteudo": {"tipo": "carrossel", "corpo": "x"}},
     "sem chave": {k: v for k, v in ENVIO_TEXTO.items() if k != "chave_idempotencia"},

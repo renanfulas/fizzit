@@ -347,8 +347,8 @@ def test_limite_de_botoes_sem_templates_nao_libera_template() -> None:
 
 def test_id_do_botao_de_template_fora_do_repr_e_imutavel() -> None:
     envio = Envio.model_validate(exemplos.ENVIO_TEMPLATE_COM_BOTOES)
-    assert "aceitar:pedido-0001:1" not in repr(envio) + str(envio)
-    botao, campo = BotaoDeTemplate(id="aceitar:pedido-0001:1"), "id"
+    assert "ref-ficticia" not in repr(envio) + str(envio)
+    botao, campo = BotaoDeTemplate(id="ref-ficticia-0001"), "id"
     with pytest.raises(ValidationError):
         setattr(botao, campo, "outro")
 

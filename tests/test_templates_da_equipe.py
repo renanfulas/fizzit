@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import pytest
 
-from contracts.classificacao import ClasseDeDado
+from contracts.canal import Template
+from contracts.classificacao import ClasseDeDado, classe_do_campo
 from core.autorizacao.api import validar_template_da_equipe
 from packs.restaurante.templates import (
     TEMPLATES_DE_SERVICO,
@@ -30,7 +31,9 @@ def test_o_pack_tem_template_de_equipe_para_conferir() -> None:
 def test_template_de_equipe_do_pack_passa_no_validador_do_core(
     definicao: DefinicaoDeTemplateDeServico,
 ) -> None:
-    campos = {campo.value: campo.classe_de_dado for campo in definicao.campos}
+    campos: dict[str, ClasseDeDado | None] = {
+        campo.value: campo.classe_de_dado for campo in definicao.campos
+    }
     if definicao.botoes:
-        campos["botoes"] = ClasseDeDado.INTERNA
+        campos["botoes"] = classe_do_campo(Template, "botoes")
     validar_template_da_equipe(campos)
