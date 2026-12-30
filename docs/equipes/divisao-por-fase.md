@@ -353,6 +353,14 @@ Core da F2 construído, sem ligar:
   `ler_cobrancas` e `gravar_efeitos` ([`core/kernel/README.md`](../../core/kernel/README.md)).
   Falta publicar por loja os prazos e limites que a porta `ler_venda` exige.
 
+Trabalho Codex da F2 construído, sem ligar ao canal:
+
+- X2.4 · templates de serviço: PR #300 integrado em `6fd9a1b`; o pack declara mensagens semânticas
+  para o cliente e a equipe, sem nomes de provedor. O suporte a botões no contrato e a comparação
+  com o validador do core seguem pendentes com a equipe Claude.
+- X2.5 · Mercado Pago: aguarda a publicação do contrato C2.9 e o aviso da equipe Claude antes de
+  começar os ajustes do conector.
+
 ### Fases seguintes
 
 O integrador detalha cada fase no mesmo formato (tarefas numeradas, subagente, aceite e prompts
