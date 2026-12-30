@@ -552,44 +552,33 @@ Regras:
 Formato de saída: teste do kit, instruções de consumo e bloco de passagem; sem rede e sem dados privados.
 ```
 ### `testador_contratos` · X0.3d · Reenvio seguro no kit
-### `testador_contratos` · X0.3g · Credenciais Digest em repr no cassete
 
 ```text
 Papel: agente testador de contratos da equipe Codex.
 
-Missão: integrar ao executor do kit `connectors/_testing` os ganchos publicados de timeout e falha de leitura, exigindo o caso de reenvio depois de leitura confiável `nao_efetivado` contra `TransporteReconciliavelFalso`, sem rede.
+Missão: exercitar o reenvio seguro com os casos publicados de `ReconciliadorDeEnvio` v1 em
+`connectors/_testing/`, sem rede. Use `TransporteReconciliavelFalso` e uma instância nova por caso.
 
-Regras:
-- Use somente contratos e fakes publicados; não edite `contracts/`, `core/` ou `bootstrap/`.
-- Exija os casos de falha de leitura e de reenvio seguro. Timeout e leitura não comprovada nunca autorizam retry cego.
-- Prove pelo mesmo executor que uma implementação que bloqueia o reenvio após `nao_efetivado` falha.
-- Documente como armar o cassete de timeout antes de o provedor criar a mensagem.
-- O cassete de X0.4 permanece no escopo do conector Chatwoot.
+- Passe `provocar_falha_de_leitura` e `provocar_tempo_esgotado` ao construir os casos.
+- Simule no cliente falso um timeout antes de o provedor criar a mensagem. O timeout sozinho
+  não autoriza reenvio. Se a leitura falhar, o resultado deve ser `indeterminado`.
+- Só uma leitura confiável e completa que comprove `nao_efetivado` permite repetir o mesmo
+  envio com a mesma chave. Prove que o executor reprova quem impede esse reenvio.
+- Documente no README como preparar os dois casos com respostas sintéticas (ADR-112).
+- Use somente contratos e fakes publicados. Não edite `contracts/`, `core/` ou `bootstrap/`.
 
-Formato de saída: regressões do kit, instruções de consumo e bloco de passagem; sem rede e sem dados privados.
-Missão: fechar a #179 em `connectors/_testing/`, redigindo credenciais Digest quando cabeçalhos
-aparecem como repr Python em texto livre ou no cassete persistido.
+Entregue os testes do kit, as instruções de consumo e o bloco de passagem sem dados privados.
+```
 
-Regras:
-- Leia por inteiro o pacote de `python scripts/contexto.py X0.3g`; use ADR-106 e vetores sintéticos.
-- Reconheça literais apenas com `ast.literal_eval`; nunca use `eval` nem execute conteúdo.
-- Preserve listas, tuplas, conjuntos e pares; preserve bytes e outros tipos escalares ao redigir.
-- Redija todo valor de `Authorization` e `Proxy-Authorization`, inclusive em repr aninhado
-  em string e em nomes Authorization/Proxy-Authorization com escape hexadecimal ou Unicode em qualquer posição.
-- Cubra aspas escapadas, formas malformadas com chave de cabeçalho truncada/escapada ou adjacentes a repr seguro, idempotência, contexto em
-  texto livre, JSON salvo e replay sem rede; exercite aspas escapadas em 100 mil caracteres abaixo do teto;
-  menção comum em prosa continua intacta.
-- Use marcadores únicos quando conjuntos tiverem valores redigidos que colidiriam; forma não suportada
-  falha fechada. Entradas a partir de 200 mil caracteres devem ser redigidas sem exceção.
-- Não edite `core/`, `contracts/` ou `bootstrap/`.
+### `testador_contratos` · X0.3g · Credenciais Digest em repr no cassete
 
-Aceite: os vetores da #179 passam; repr válido continua sendo aceito por `ast.literal_eval` com a
-estrutura/tipos preservados; nenhum valor sintético de usuário, nonce ou resposta aparece no cassete
-salvo; 200 mil e 400 mil caracteres ficam abaixo de três segundos. Rode scanner, suíte do kit, Ruff,
-mypy estrito, lint-imports e verificações de docs.
+```text
+Histórico da X0.3g. O PR #180 tratou a #179 no antigo cassete HTTP. O PR #205 removeu o
+cassete e seus testes conforme a ADR-112, que substituiu a ADR-106. A #185 foi encerrada
+com a remoção. Os critérios do cartão descrevem a implementação anterior.
 
-Formato de saída: teste sem rede, README, cartão atualizado, docs regenerados e passagem com head,
-checks e gates; sem merge.
+Não recrie o cassete nem reabra a correção. Para os testes atuais do kit, consulte
+`connectors/_testing/README.md` e use respostas sintéticas escritas à mão, sem rede.
 ```
 
 ### `dev_conectores` · X0.4 (Chatwoot como transporte)
