@@ -43,7 +43,7 @@ transação. O pipeline está em `bootstrap/atendimento/copiloto.py`.
   provedor ligado (nome, região e retenção, ADR-34), pack e tools, e monta as falas. Configuração que
   o validador atual não aceita para com `configuracao_recusada`. Se o modelo não pode ser chamado, conclui o turno e devolve
   `Parada`. Só o controle humano para sem alerta. Cartão, mesmo dividido em mensagens, e mídia vão a
-  uma pessoa. Erro na própria preparação também fecha o turno, com `copiloto_parado`: se subisse,
+  uma pessoa (o áudio, só em canal sem transcrição; abaixo). Erro na própria preparação também fecha o turno, com `copiloto_parado`: se subisse,
   desfaria a contagem da tentativa e a conversa voltaria para sempre.
 - **`aplicar(tx, preparo, resultado)`** confere de novo reivindicação, controle, crachá, versão da
   configuração, e relê os itens e as informações usados na resposta. Se algo mudou, devolve
@@ -56,6 +56,25 @@ transação. O pipeline está em `bootstrap/atendimento/copiloto.py`.
 - **Contexto:** só as mensagens do turno. O que veio antes na conversa ainda não vai ao modelo.
 - Nada é enviado: quem publica a sugestão registra a nota na transação do `aplicar`, com
   `core.envio.api.registrar_nota` e a origem `origem_da_nota(turno_id)` (C1.10; ligação na C1.9).
+
+### Áudio (C1.8; ADR-138)
+
+`AlvoDoCopiloto.transcreve` diz se o canal tem transcrição; vem do servidor. Sem ela, mensagem com
+anexo para em `SEM_TEXTO` antes do modelo.
+
+- **Antes de baixar:** `preparar` faz todas as conferências e o sorteio do grupo, e só então devolve
+  o `Preparo` com os anexos em `midias`. Parada nenhuma baixa nada. No grupo sem sugestão, o turno com
+  anexo para em `SEM_TEXTO`, para o atendente ser chamado igual nos dois grupos (ADR-133).
+- **Etapa 2:** quem roda o turno transcreve com [`core/midia`](../midia/README.md) e chama
+  `com_transcricao(preparo, transcritas)`. As falas seguem a ordem das mensagens; o texto da mesma
+  mensagem vem antes do áudio, como fala separada. `None` quer dizer cartão, inteiro ou dividido entre
+  áudios e textos.
+- **Sem texto ou com cartão falado:** `encerrar(tx, preparo, motivo, precisa_do_operador=...)` no
+  lugar de `aplicar`. Confere de novo reivindicação e controle, conclui o turno com alerta
+  (`copiloto_pessoa`, ou `copiloto_parado` se só o operador resolve) e não grava registro de decisão.
+- **O que fica gravado:** só o registro de decisão do turno que foi ao modelo, cifrado, com a
+  transcrição já redigida. Turno refeito (`Recusada`) baixa e transcreve de novo.
+- **Medição:** com o grupo já sorteado, a `Parada` traz `observacao`, e o turno conta nos dois grupos.
 
 ### Grupo sem sugestão (C1.10; ADR-76)
 
@@ -100,9 +119,15 @@ mensagem que o turno viu.
 
 A entrada troca o número do cartão por `MARCADOR_CARTAO` antes de gravar. Na etapa 2,
 `aviso_de_cartao(reivindicacao.envelopes)` procura o marcador, e também o cartão dividido em
-mensagens seguidas, e devolve o texto fixo `AVISO_DE_CARTAO`, ou `None`. O cartão dividido fica
+mensagens seguidas (com as falas transcritas, se passadas), e devolve o texto fixo `AVISO_DE_CARTAO`, ou `None`. O cartão dividido fica
 gravado em pedaços. Por isso, na F1, turno com aviso não vai ao modelo, e o histórico enviado passa
 pela mesma conferência, com as mensagens na ordem e sem nome de autor no texto.
+
+Em turno com fala transcrita há uma segunda procura, porque a pontuação do ditado é o provedor
+quem escolhe: do fim de um texto ao começo dos seguintes, quantos forem, qualquer corte e qualquer
+agrupamento valem enquanto não houver letra no meio. Palavra na ponta de uma parte ("…, aí",
+"continuando, …") e letra entre os algarismos ("1 e 1") passam sem aviso. O erro dessa procura é o
+do lado seguro: números ditados em áudios seguidos, como telefone e CEP, às vezes geram o aviso.
 
 O cartão dividido só é achado em até quatro mensagens seguidas e cortado entre os grupos impressos
 (4-4-4-4, 4-6-5 e 4-6-4). **Passam sem aviso**, e a F1 não pode contar com ele nesses casos:

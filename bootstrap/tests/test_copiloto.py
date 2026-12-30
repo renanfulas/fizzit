@@ -127,7 +127,7 @@ class Cenario:
         carga = carga_ficticia(
             self.escopo, item_ficticio(), item_ficticio("G", "Torta grande", centavos)
         )
-        with transacao(self.engine, A) as tx:
+        with transacao(self.engine, self.escopo.tenant_id) as tx:
             catalogo.publicar(tx, carga, esperada=esperada, autor=AUTOR_FICTICIO)
 
     def publicar_configuracao(self, esperada: int | None, **mudancas: Any) -> None:
@@ -147,7 +147,7 @@ class Cenario:
             "retencao_da_decisao_em_dias": 30,
         }
         conteudo = configuracao.ConfiguracaoDoCopiloto(**{**campos, **mudancas})
-        with transacao(self.engine, A) as tx:
+        with transacao(self.engine, self.escopo.tenant_id) as tx:
             candidata = configuracao.registrar_candidata(
                 tx, self.escopo, conteudo, autor=AUTOR_FICTICIO
             )

@@ -92,7 +92,8 @@ verdade. Para ligar a um Chatwoot de desenvolvimento, siga o [guia do bootstrap]
 - Ensaio com um número de WhatsApp de verdade
 - Pedido pela conversa, com resumo e botão de confirmar
 - Pagamento: há um conector de Pix do Mercado Pago, testado só em simulação e desligado
-- Entender áudio e imagem, que hoje vão direto para o atendente
+- Ensaiar a transcrição de áudio de verdade (pronta, desligada por padrão) e entender imagem, que vai
+  direto para o atendente
 - Site, Instagram, entrega e recompra
 
 | Fase | O que entrega | Estado |

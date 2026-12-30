@@ -3,7 +3,8 @@
 `preparar` e `aplicar` recebem, cada uma, a sua transação curta. Entre as duas roda o agente, sem
 transação. `aplicar` confere de novo tudo o que `preparar` e o agente leram; se algo mudou, desfaz o
 que fez, solta a conversa e devolve `Recusada`: o próximo turno recomeça com o dado novo, até o teto
-de tentativas de `Turnos`.
+de tentativas de `Turnos`. Áudio que não virou texto, ou que trazia cartão, fecha por `encerrar`, no
+lugar de `aplicar` (C1.8).
 
 O copiloto nunca responde ao cliente. Turno sem sugestão sai com alerta durável, menos quando já há
 uma pessoa no controle ou quando a conversa é do grupo sem sugestão (ADR-76), sorteado aqui.
@@ -40,6 +41,7 @@ from core.conversas.dominio.copiloto import (
     Preparo,
     ProvedorLigado,
     Recusada,
+    tem_texto,
 )
 from core.conversas.dominio.turno import MODULO_DO_ALERTA, Reivindicacao
 from core.conversas.infra import repositorio
@@ -163,14 +165,17 @@ class Copiloto:
         # Dividido em mensagens, o cartão passa pela redação de cada uma e se juntaria no modelo.
         if aviso_de_cartao(reivindicacao.envelopes) is not None:
             return self._parar(tx, reivindicacao, MotivoDaParada.CARTAO)
-        falas = _falas(reivindicacao.envelopes)
+        falas = _falas(reivindicacao.envelopes, transcreve=alvo.transcreve)
         if falas is None:
             return self._parar(tx, reivindicacao, MotivoDaParada.SEM_TEXTO)
+        midias = tuple(m for envelope in reivindicacao.envelopes for m in envelope.midias)
         conteudo = publicada.conteudo
         # Por último: o que para um grupo para o outro, e nada depois daqui desfaz o sorteio.
         observacao = self._observar(tx, reivindicacao, alvo, publicada)
         if observacao.grupo is GrupoDaConversa.SEM_SUGESTAO:
-            return self._parar(tx, reivindicacao, MotivoDaParada.GRUPO_SEM_SUGESTAO, observacao)
+            # O chamado do áudio e da imagem é igual nos dois grupos (ADR-133); aqui, sem baixar.
+            motivo = MotivoDaParada.SEM_TEXTO if midias else MotivoDaParada.GRUPO_SEM_SUGESTAO
+            return self._parar(tx, reivindicacao, motivo, observacao)
         return Preparo(
             reivindicacao=reivindicacao,
             alvo=alvo,
@@ -186,6 +191,7 @@ class Copiloto:
                 maximo_de_chamadas=conteudo.maximo_de_chamadas,
             ),
             falas=falas,
+            midias=midias,
         )
 
     def _observar(
@@ -236,13 +242,7 @@ class Copiloto:
         if registrado is None:
             return Parada(motivo, None, observacao)
         if motivo not in _SEM_ALERTA:
-            _alertar(
-                tx,
-                reivindicacao,
-                MotivoDoAlertaDoCopiloto.PARADO
-                if motivo in _DO_OPERADOR
-                else MotivoDoAlertaDoCopiloto.PESSOA,
-            )
+            _alertar(tx, reivindicacao, _alerta_da_parada(motivo in _DO_OPERADOR))
         return Parada(motivo, registrado.turno_id, observacao)
 
     # -- etapa 3 ------------------------------------------------------------------------------
@@ -256,36 +256,72 @@ class Copiloto:
         vai a uma pessoa. Não registra saída nenhuma: quem chama registra a nota nesta mesma
         transação (`core.envio.api.registrar_nota`).
         """
-        reivindicacao = preparo.reivindicacao
-        recusa: MotivoDaRecusa | None = None
-        try:
-            with ponto_de_salvamento(tx):
-                registrado = self._turnos.concluir(tx, reivindicacao)
-                if registrado is None:
-                    return Recusada(MotivoDaRecusa.REIVINDICACAO_PERDIDA)
-                recusa = self._revalidar(tx, preparo, resultado)
-                if recusa is not None:
-                    raise _Desfazer
-                self._gravar(tx, preparo, resultado, registrado.turno_id)
-        except _Desfazer:
-            assert recusa is not None
-            self._turnos.soltar(tx, reivindicacao)
-            return Recusada(recusa)
+        turno_id = self._fechar(
+            tx,
+            preparo,
+            lambda: self._revalidar(tx, preparo, resultado),
+            lambda turno_id: self._gravar(tx, preparo, resultado, turno_id),
+        )
+        if isinstance(turno_id, Recusada):
+            return turno_id
         return Aplicada(
-            turno_id=registrado.turno_id,
+            turno_id=turno_id,
             saida=resultado.saida,
             motivo=resultado.motivo,
             resposta=resultado.resposta,
         )
+
+    def encerrar(
+        self,
+        tx: Connection,
+        preparo: Preparo,
+        motivo: MotivoDaParada,
+        *,
+        precisa_do_operador: bool = False,
+    ) -> Parada | Recusada:
+        """A etapa 3 do turno que parou antes do modelo por causa do áudio (ADR-138): fecha com
+        alerta, sem registro de decisão. Só o controle é conferido de novo, porque nada do que foi
+        lido na etapa 1 é usado. Quem chama avisa o cliente ou o atendente nesta transação."""
+        turno_id = self._fechar(
+            tx,
+            preparo,
+            lambda: None if _no_controle(tx, preparo) else MotivoDaRecusa.CONTROLE_MUDOU,
+            lambda _: _alertar(tx, preparo.reivindicacao, _alerta_da_parada(precisa_do_operador)),
+        )
+        if isinstance(turno_id, Recusada):
+            return turno_id
+        return Parada(motivo, turno_id, preparo.observacao)
+
+    def _fechar(
+        self,
+        tx: Connection,
+        preparo: Preparo,
+        revalidar: Callable[[], MotivoDaRecusa | None],
+        gravar: Callable[[uuid.UUID], None],
+    ) -> uuid.UUID | Recusada:
+        """Conclui o turno e grava, se tudo ainda vale; senão, nada fica e a conversa é solta."""
+        recusa: MotivoDaRecusa | None = None
+        try:
+            with ponto_de_salvamento(tx):
+                registrado = self._turnos.concluir(tx, preparo.reivindicacao)
+                if registrado is None:
+                    return Recusada(MotivoDaRecusa.REIVINDICACAO_PERDIDA)
+                recusa = revalidar()
+                if recusa is not None:
+                    raise _Desfazer
+                gravar(registrado.turno_id)
+        except _Desfazer:
+            assert recusa is not None
+            self._turnos.soltar(tx, preparo.reivindicacao)
+            return Recusada(recusa)
+        return registrado.turno_id
 
     def _revalidar(
         self, tx: Connection, preparo: Preparo, resultado: ResultadoDoAgente
     ) -> MotivoDaRecusa | None:
         """O que mudou desde a etapa 1 e as consultas do agente; `None` se tudo ainda vale."""
         escopo = preparo.alvo.escopo
-        if not envio.bot_no_controle(
-            tx, preparo.reivindicacao.conversa_id, preparo.versao_do_controle
-        ):
+        if not _no_controle(tx, preparo):
             return MotivoDaRecusa.CONTROLE_MUDOU
         if not bot_autorizado(tx, preparo.alvo.bot_id, escopo):
             return MotivoDaRecusa.SEM_AUTORIZACAO
@@ -333,6 +369,17 @@ class Copiloto:
             _alertar(tx, reivindicacao, _alerta_do(resultado))
 
 
+def _no_controle(tx: Connection, preparo: Preparo) -> bool:
+    conversa_id = preparo.reivindicacao.conversa_id
+    return envio.bot_no_controle(tx, conversa_id, preparo.versao_do_controle)
+
+
+def _alerta_da_parada(precisa_do_operador: bool) -> MotivoDoAlertaDoCopiloto:
+    if precisa_do_operador:
+        return MotivoDoAlertaDoCopiloto.PARADO
+    return MotivoDoAlertaDoCopiloto.PESSOA
+
+
 def _alerta_do(resultado: ResultadoDoAgente) -> MotivoDoAlertaDoCopiloto:
     if resultado.saida is Saida.PESSOA:
         return MotivoDoAlertaDoCopiloto.PESSOA
@@ -349,12 +396,14 @@ def _alertar(
     )
 
 
-def _falas(envelopes: tuple[Envelope, ...]) -> tuple[FalaDoCliente, ...] | None:
-    """Uma fala por mensagem; `None` se alguma não é só texto. Responder ao resto sem dizer que
-    faltou um áudio enganaria o atendente."""
-    if any(e.midias or not (e.texto or "").strip() for e in envelopes):
+def _falas(
+    envelopes: tuple[Envelope, ...], *, transcreve: bool
+) -> tuple[FalaDoCliente, ...] | None:
+    """Uma fala por mensagem escrita; `None` se alguma não vai virar texto. Responder ao resto sem
+    dizer que faltou um áudio enganaria o atendente. Com `transcreve`, o anexo ainda pode virar."""
+    if any(not (transcreve if e.midias else tem_texto(e)) for e in envelopes):
         return None
     try:
-        return tuple(FalaDoCliente(texto=e.texto or "") for e in envelopes)
+        return tuple(FalaDoCliente(texto=e.texto or "") for e in envelopes if tem_texto(e))
     except ValidationError:
         return None

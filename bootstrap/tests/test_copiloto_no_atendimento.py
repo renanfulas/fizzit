@@ -16,7 +16,7 @@ import pytest
 
 from bootstrap.atendimento import chamado
 from bootstrap.atendimento.ciclo import Atendimento, LimitesDoAtendimento
-from bootstrap.atendimento.copiloto import LigacaoDoCopiloto
+from bootstrap.atendimento.copiloto import LigacaoDoCopiloto, TranscricaoDoCanal
 from bootstrap.atendimento.notas import NotasParadasEmArquivo, NotasParadasEmMemoria
 from bootstrap.tests import apoio
 from bootstrap.tests.test_copiloto import Cenario as Publicacao
@@ -81,6 +81,8 @@ class Copiloto:
     provedor: ProvedorFalso
     fatos: Fatos = field(default_factory=Fatos)
     paradas: NotasParadasEmMemoria = field(default_factory=NotasParadasEmMemoria)
+    transcricao: TranscricaoDoCanal | None = None
+    outras: dict[CanalRef, LigacaoDoCopiloto] = field(default_factory=dict)
 
     def ligar(
         self, fracao: float = 0.0, *, modelo_ligado: Any = lambda: True, **limites: Any
@@ -102,7 +104,9 @@ class Copiloto:
                     destino=conversas.ProvedorLigado("fake", "sao-paulo", 0),
                     provedor=self.provedor,
                     modelo_ligado=modelo_ligado,
-                )
+                    transcricao=self.transcricao,
+                ),
+                **self.outras,
             },
             notas_paradas=self.paradas,
             medicao=self.fatos,
@@ -122,9 +126,10 @@ class Copiloto:
         return [motivo for _, motivo in self.servico.motivos()]
 
 
-def _montar(servico: apoio.Cenario, provedor: ProvedorFalso) -> Copiloto:
+def montar_copiloto(servico: apoio.Cenario, provedor: ProvedorFalso, conta: str = A) -> Copiloto:
+    """Loja, crachá do bot, catálogo e configuração publicados na conta."""
     titular, bot = uuid.uuid4(), uuid.uuid4()
-    with transacao(servico.engine, A) as tx:
+    with transacao(servico.engine, conta) as tx:
         marca = organizacao.criar_marca(tx, "Marca")
         empresa = organizacao.criar_empresa(tx, "Empresa XXXX")
         loja = organizacao.criar_loja(tx, empresa, "Loja", "America/Sao_Paulo")
@@ -138,7 +143,7 @@ def _montar(servico: apoio.Cenario, provedor: ProvedorFalso) -> Copiloto:
         servico.admin,
         servico.chaves,
         Relogio(),
-        escopo_ficticio(A, str(loja), str(marca)),
+        escopo_ficticio(conta, str(loja), str(marca)),
         titular,
         bot,
         cracha,
@@ -151,7 +156,7 @@ def _montar(servico: apoio.Cenario, provedor: ProvedorFalso) -> Copiloto:
 @pytest.fixture
 def montar(cenario: apoio.Fabrica) -> Any:
     def com(provedor: ProvedorFalso, **ligacao: Any) -> Copiloto:
-        copiloto = _montar(cenario(), provedor)
+        copiloto = montar_copiloto(cenario(), provedor)
         copiloto.ligar(**ligacao)
         return copiloto
 

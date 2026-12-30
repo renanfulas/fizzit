@@ -22,7 +22,7 @@ from bootstrap.atendimento.alertas import VigiaDasFalhas
 from bootstrap.atendimento.canais import FilaDeAvisos
 from bootstrap.atendimento.configuracao import ConfiguracaoDoAtendimento
 from bootstrap.tests import apoio
-from bootstrap.tests.test_copiloto_no_atendimento import CANAL, Copiloto, _montar
+from bootstrap.tests.test_copiloto_no_atendimento import CANAL, Copiloto, montar_copiloto
 from contracts.canal import ConversaNoCanal
 from contracts.fakes.provedor_de_modelo import PROPOSTA_FICTICIA, USO_FICTICIO, ProvedorFalso
 from contracts.medicao import FatoDeMedicao, ResultadoDoRegistro
@@ -86,7 +86,7 @@ def ligar(
     monkeypatch.setattr(servir, "INTERVALO_DO_WORKER", PAUSA)
 
     def com(provedor: ProvedorFalso, *, turnos: int = TETO, **ligacao: Any) -> Copiloto:
-        c = _montar(cenario(), provedor)
+        c = montar_copiloto(cenario(), provedor)
         motor = servir._motor_do_processo(
             c.servico.engine.url.render_as_string(hide_password=False),
             pool_size=servir._tamanho_do_pool(1, turnos_do_copiloto=turnos),

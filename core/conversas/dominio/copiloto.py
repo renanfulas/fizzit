@@ -3,16 +3,23 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
+from itertools import islice
+from typing import TYPE_CHECKING
 
 from contracts.catalogo import EscopoDoCatalogo
 from contracts.medicao import GrupoDaConversa, VersoesDoCopiloto
 from contracts.pack import ManifestoDoPack, RespostaDoPack
 from contracts.provedor_de_modelo import FalaDoCliente
 from core.agente.api import MotivoSemSugestao, RegrasDoTurno, Saida
+from core.conversas.dominio.aviso_de_cartao import aviso_de_cartao
 from core.conversas.dominio.turno import Reivindicacao
+
+if TYPE_CHECKING:  # só tipos: o domínio não carrega a api da entrada (que fala com o banco)
+    from core.entrada.api import Envelope
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +39,8 @@ class AlvoDoCopiloto:
     `fracao_sem_sugestao`, de 0 a 1, é a parte das conversas que fica sem sugestão para comparação
     (ADR-76). É escolha do negócio: sem valor padrão (ADR-119). Mudá-la só vale para conversa ainda
     sem grupo.
+    `transcreve` diz que o canal tem transcrição de áudio ligada (ADR-138). Sem ela, mensagem com
+    anexo vai a uma pessoa antes do modelo.
     """
 
     escopo: EscopoDoCatalogo
@@ -39,6 +48,7 @@ class AlvoDoCopiloto:
     provedor: ProvedorLigado
     manifesto: ManifestoDoPack = field(repr=False)
     fracao_sem_sugestao: float
+    transcreve: bool = False
 
     def __post_init__(self) -> None:
         fracao = self.fracao_sem_sugestao
@@ -63,7 +73,10 @@ class ObservacaoDaConversa:
 @dataclass(frozen=True, slots=True)
 class Preparo:
     """A etapa 1 pronta. `versao_do_controle` e `configuracao_versao` são conferidas de novo na
-    etapa 3. Só existe para conversa do grupo com sugestão."""
+    etapa 3. Só existe para conversa do grupo com sugestão.
+
+    `midias` são os anexos que ainda precisam virar texto. Enquanto houver algum, `falas` só tem o
+    que foi escrito e não pode ir ao modelo: `com_transcricao` devolve o preparo completo."""
 
     reivindicacao: Reivindicacao
     alvo: AlvoDoCopiloto
@@ -72,6 +85,29 @@ class Preparo:
     observacao: ObservacaoDaConversa
     regras: RegrasDoTurno
     falas: tuple[FalaDoCliente, ...] = field(repr=False)
+    midias: tuple[str, ...] = ()
+
+
+def com_transcricao(preparo: Preparo, transcritas: Sequence[FalaDoCliente]) -> Preparo | None:
+    """O preparo com as falas dos anexos, uma por anexo de `midias`, na ordem das mensagens. O texto
+    da mesma mensagem vem antes, como fala separada. `None` se o cliente falou número de cartão:
+    nada disso pode ir ao modelo (ADR-103)."""
+    if len(transcritas) != len(preparo.midias):
+        raise ValueError("uma fala por anexo")
+    envelopes = preparo.reivindicacao.envelopes
+    if aviso_de_cartao(envelopes, transcritas) is not None:
+        return None
+    escritas, faladas = iter(preparo.falas), iter(transcritas)
+    falas: list[FalaDoCliente] = []
+    for envelope in envelopes:
+        if tem_texto(envelope):
+            falas.append(next(escritas))
+        falas += islice(faladas, len(envelope.midias))
+    return replace(preparo, falas=tuple(falas), midias=())
+
+
+def tem_texto(envelope: Envelope) -> bool:
+    return bool((envelope.texto or "").strip())
 
 
 class MotivoDaParada(StrEnum):
@@ -83,8 +119,8 @@ class MotivoDaParada(StrEnum):
     SEM_CONFIGURACAO = "sem_configuracao"
     CONFIGURACAO_RECUSADA = "configuracao_recusada"  # a publicada não passa no validador atual
     VERSAO_DIVERGENTE = "versao_divergente"  # pack, tools ou provedor ligado não é o publicado
-    CARTAO = "cartao"  # número de cartão, inteiro ou dividido em mensagens
-    SEM_TEXTO = "sem_texto"  # mídia, mensagem vazia ou longa demais
+    CARTAO = "cartao"  # número de cartão, inteiro ou dividido em mensagens, escrito ou falado
+    SEM_TEXTO = "sem_texto"  # mídia que não virou texto, mensagem vazia ou longa demais
     PREPARO_FALHOU = "preparo_falhou"  # defeito antes do modelo
 
 
@@ -108,7 +144,8 @@ class MotivoDoAlertaDoCopiloto(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Parada:
-    """O turno foi concluído sem modelo. `observacao` só vem com `GRUPO_SEM_SUGESTAO`."""
+    """O turno foi concluído sem modelo. `observacao` vem se o grupo da conversa já foi sorteado:
+    com `GRUPO_SEM_SUGESTAO` e, em canal que transcreve, também com `SEM_TEXTO` e `CARTAO`."""
 
     motivo: MotivoDaParada
     turno_id: uuid.UUID | None

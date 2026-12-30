@@ -125,7 +125,7 @@ VALORES_PERMITIDOS: Mapping[str, frozenset[str]] = {
     "fizzit.etapa": frozenset({
         "entrada", "quarentena", "claim", "contexto", "modelo", "tool", "proposta", "aplicacao",
         "confirmacao", "fechamento", "aceite", "pagamento", "preparo", "envio", "outbox",
-        "handoff", "reconciliacao", "restore", "exclusao",
+        "handoff", "reconciliacao", "restore", "exclusao", "transcricao",
     }),
     "fizzit.resultado": frozenset({
         "ok", "erro", "recusado", "repetido", "ignorado", "expirado", "cancelado", "handoff",
