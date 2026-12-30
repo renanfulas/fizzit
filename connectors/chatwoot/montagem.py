@@ -9,6 +9,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretBytes, 
 
 from contracts.canal import DescricaoDoCanal
 
+from .audio import BaixadorChatwoot, Buscar, buscar_http
 from .client import AbrirURL, ChatwootClient, conferir_endereco
 from .leitura import LeitorChatwoot
 from .nota import NotasDoChatwoot
@@ -54,6 +55,7 @@ class CanalChatwoot:
     leitor: LeitorChatwoot
     avisos: AvisosDoChatwoot
     notas: NotasDoChatwoot
+    baixador: BaixadorChatwoot
 
 
 def build_chatwoot(
@@ -62,8 +64,9 @@ def build_chatwoot(
     segredos: SegredosDoChatwoot,
     *,
     abrir: AbrirURL | None = None,
+    buscar: Buscar = buscar_http,
 ) -> CanalChatwoot:
-    """``abrir`` troca o HTTP nos testes; sem ele, a rede de verdade."""
+    """``abrir`` troca o HTTP da API nos testes, e ``buscar`` o do arquivo de áudio."""
     client = ChatwootClient(
         configuracao.base_url,
         configuracao.account_id,
@@ -100,5 +103,12 @@ def build_chatwoot(
             chave_marcador=segredos.chave_marcador.get_secret_value(),
             tempo_limite=configuracao.tempo_limite_do_envio,
             tempo_limite_da_leitura=configuracao.tempo_limite_da_leitura,
+        ),
+        baixador=BaixadorChatwoot(
+            client,
+            descricao.canal,
+            base_url=configuracao.base_url,
+            inbox_id=configuracao.inbox_id,
+            buscar=buscar,
         ),
     )
