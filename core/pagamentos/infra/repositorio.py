@@ -409,8 +409,8 @@ def guardar_esquecida(tx: Connection, valores: dict[str, object]) -> None:
         valores,
         "ON CONFLICT (tenant_id, provedor, recebedor, id_externo) DO UPDATE "
         "SET chave = coalesce(excluded.chave, pagamentos_esquecida.chave), vale = excluded.vale, "
-        "acompanhar = true, proxima_em = least(pagamentos_esquecida.proxima_em, "
-        "excluded.proxima_em)",
+        "acompanhar = true, versao = pagamentos_esquecida.versao + 1, "
+        "proxima_em = least(pagamentos_esquecida.proxima_em, excluded.proxima_em)",
     )
 
 
@@ -457,7 +457,8 @@ def reler_esquecida(
     return (
         _um(
             tx,
-            f"UPDATE {_ESQUECIDA} SET acompanhar = true, proxima_em = least(proxima_em, :a) "
+            f"UPDATE {_ESQUECIDA} SET acompanhar = true, versao = versao + 1, "
+            "proxima_em = least(proxima_em, :a) "
             "WHERE tenant_id = :t AND provedor = :p AND recebedor = :r AND id_externo = :e "
             "RETURNING 1",
             t=conta,

@@ -36,11 +36,12 @@ _SUMIU = "sumiu"
 
 @dataclass(frozen=True, slots=True)
 class LeituraDeEsquecida:
-    """`externo`: o que ler. A leitura não tem efeito e não precisa de admissão."""
+    """`externo`: o que ler. A leitura não tem efeito; `versao` diz se ela ficou velha."""
 
     id: UUID
     destino: DestinoDaCobranca
     externo: str
+    versao: int
 
 
 def registrar(
@@ -98,17 +99,18 @@ def preparar_leitura(
     linha = repo.ler_esquecida(tx, conta, id_)
     if linha is None or not linha.acompanhar or linha.proxima_em > agora:
         return None
+    versao = linha.versao + 1
     nossa = repo.achar_no_provedor(
         tx, conta, (linha.provedor, linha.recebedor), externo=linha.id_externo, chave=None
     )
     if nossa is not None:
-        repo.mudar_esquecida(tx, conta, id_, acompanhar=False, vale=False)
+        repo.mudar_esquecida(tx, conta, id_, versao=versao, acompanhar=False, vale=False)
         return None
     destino = destino_de(conta, linha)
     politica = ler_politica(tx, destino.empresa)
-    if politica is not None:
-        repo.mudar_esquecida(tx, conta, id_, proxima_em=agora + politica.intervalo_de_releitura)
-    return LeituraDeEsquecida(id_, destino, linha.id_externo)
+    proxima = linha.proxima_em if politica is None else agora + politica.intervalo_de_releitura
+    repo.mudar_esquecida(tx, conta, id_, versao=versao, proxima_em=proxima)
+    return LeituraDeEsquecida(id_, destino, linha.id_externo, versao)
 
 
 def ler(leitura: LeituraDeEsquecida, conexao: Conexao) -> Cobranca | str:
@@ -131,9 +133,14 @@ def concluir_leitura(
     ler_politica: LerPolitica,
     agora: datetime,
 ) -> None:
+    """Grava só se nada mudou desde `preparar_leitura`.
+
+    Um aviso, a conferência ou outra leitura no meio podem saber de dinheiro que esta não viu. Quem
+    mudou a linha já deixou a próxima leitura marcada.
+    """
     conta, agora = conta_da_transacao(tx), utc(agora)
     linha = repo.ler_esquecida(tx, conta, leitura.id)
-    if linha is None:
+    if linha is None or linha.versao != leitura.versao:
         return
     politica = ler_politica(tx, leitura.destino.empresa)
     mudancas: dict[str, object] = {}

@@ -427,3 +427,53 @@ def test_resolver_recusa_o_fato_que_a_pessoa_nao_viu(cena: Cena) -> None:
     assert "pago:" not in repr(atual)
     assert cena.resolver(atual, D.CONFERIDA)
     assert cena.excecoes() == []
+
+
+# --- P3: a leitura velha -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("como", ["aviso", "conferencia"])
+def test_leitura_iniciada_antes_do_pagamento_nao_encerra_o_acompanhamento(
+    cena: Cena, engine_admin: Engine, monkeypatch: pytest.MonkeyPatch, como: str
+) -> None:
+    cena.fotografar(engine_admin)
+    externo = cena.cobranca(cena.emitido()).id_externo
+    _restaurar_e_liberar(cena, engine_admin)
+    cena.falso.vencer(externo)
+    cena.passar(POLITICA.janela_do_pagamento_tardio + timedelta(hours=1))
+    original = cena.falso.consulta.consultar
+    cruzou: list[str] = []
+
+    def consultar(id_: str) -> Any:
+        lida = original(id_)
+        if id_ == externo and not cruzou:
+            cruzou.append(id_)
+            cena.falso.pagar(externo)
+            if como == "conferencia":
+                agora = cena.kernel.agora()
+                cena.vigia().conferir(
+                    cena.destino, desde=agora - timedelta(days=5), ate=agora + timedelta(minutes=1)
+                )
+                _resolver_tudo(cena)
+            else:
+                with cena.abrir() as tx:
+                    assert pagamentos.registrar_aviso(
+                        tx,
+                        cena.destino.provedor,
+                        cena.destino.recebedor,
+                        AvisoDePagamento(cobranca=externo),
+                        agora=agora_do_aviso,
+                    )
+        return lida
+
+    agora_do_aviso = cena.kernel.agora()
+    monkeypatch.setattr(cena.falso.consulta, "consultar", consultar)
+    antes = cena.alertas().count("cobranca_sem_par")
+    cena.ciclos()
+    assert cruzou == [externo]
+    [guardada] = cena._linhas("esquecida", "id_externo = :p", externo)
+    assert guardada.acompanhar and guardada.vale
+    cena.ciclos()
+    if como == "aviso":
+        assert cena.motivos() == ["cobranca_sem_par"]
+        assert cena.alertas().count("cobranca_sem_par") == antes + 1

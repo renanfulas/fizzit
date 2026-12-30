@@ -201,6 +201,8 @@ CREATE TABLE core.pagamentos_esquecida (
     acompanhar boolean NOT NULL DEFAULT true,
     proxima_em timestamptz NOT NULL,
     sem_leitura_desde timestamptz,
+    -- Sobe a cada leitura iniciada, aviso ou nova vista: a leitura que ficou velha não grava nada.
+    versao bigint NOT NULL DEFAULT 0,
     PRIMARY KEY (tenant_id, id),
     UNIQUE (tenant_id, provedor, recebedor, id_externo),
     FOREIGN KEY (tenant_id, empresa_id) REFERENCES core.organizacao_empresa (tenant_id, id)
@@ -379,6 +381,7 @@ COMMENT ON COLUMN core.pagamentos_esquecida.expira_em IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_esquecida.acompanhar IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_esquecida.proxima_em IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_esquecida.sem_leitura_desde IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_esquecida.versao IS 'classe:interna';
 ALTER TABLE core.pagamentos_esquecida ENABLE ROW LEVEL SECURITY;
 ALTER TABLE core.pagamentos_esquecida FORCE ROW LEVEL SECURITY;
 CREATE POLICY pagamentos_esquecida_conta ON core.pagamentos_esquecida

@@ -106,7 +106,8 @@ Quem monta (C2.8) chama também:
 
 O que só o provedor conhece fica em `pagamentos_esquecida` e segue sendo lido depois de a pessoa
 resolver. Resolver cala só o fato visto: pagamento, devolução, disputa ou falta de leitura novos
-reabrem o caso com alerta. Se a loja aceitar o pedido de novo, o módulo lê essa cobrança em vez de
+reabrem o caso com alerta. Leitura cruzada por um aviso ou por outra leitura não grava nada; a
+seguinte já está marcada. Se a loja aceitar o pedido de novo, o módulo lê essa cobrança em vez de
 emitir.
 
 Provedor que não busca pela chave, com lista que não veio ou com item sem id ou chave: pedido criado
