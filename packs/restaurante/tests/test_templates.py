@@ -16,7 +16,7 @@ from packs.restaurante.templates import (
 )
 
 
-def test_catalogo_declara_templates_de_servico_das_duas_audiencias() -> None:
+def test_catalogo_declara_templates_de_servico_das_tres_audiencias() -> None:
     assert set(TEMPLATES_DE_SERVICO) == set(TipoDeTemplateDeServico)
     assert {
         spec.tipo
@@ -46,6 +46,11 @@ def test_catalogo_declara_templates_de_servico_das_duas_audiencias() -> None:
         TipoDeTemplateDeServico.PEDIDO_CANCELADO_APOS_PAGAMENTO_DO_CLIENTE,
         TipoDeTemplateDeServico.ESTORNO_AUTOMATICO_CONFIRMADO_DO_CLIENTE,
     }
+    assert {
+        spec.tipo
+        for spec in TEMPLATES_DE_SERVICO.values()
+        if spec.audiencia is AudienciaDoTemplate.TITULAR_DA_CONTA
+    } == {TipoDeTemplateDeServico.ESTORNO_AUTOMATICO_CONFIRMADO_DO_TITULAR}
 
 
 def test_templates_da_equipe_nao_declaram_campo_pessoal_ou_texto_livre() -> None:
@@ -177,6 +182,21 @@ def test_cliente_recebe_aviso_de_atraso_rejeicao_e_fins_de_pedido() -> None:
     )
     assert "estorno" in estorno_automatico.texto.casefold()
     assert "confirmado pelo provedor de pagamento" in estorno_automatico.texto.casefold()
+
+
+def test_titular_recebe_aviso_separado_do_estorno_confirmado() -> None:
+    spec = obter_template_de_servico(
+        TipoDeTemplateDeServico.ESTORNO_AUTOMATICO_CONFIRMADO_DO_TITULAR
+    )
+
+    assert spec.audiencia is AudienciaDoTemplate.TITULAR_DA_CONTA
+    assert spec.campos == (CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO)
+    assert "estorno automático" in spec.texto.casefold()
+    assert "confirmado pelo provedor de pagamento" in spec.texto.casefold()
+    assert tuple(re.findall(r"\{\{([a-z_]+)\}\}", spec.texto)) == (
+        "valor_estornado",
+        "numero_pedido",
+    )
 
 
 def test_aceite_pendente_e_cancelamento_durante_preparo_sao_explicitos() -> None:

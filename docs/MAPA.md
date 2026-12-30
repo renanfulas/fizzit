@@ -141,14 +141,16 @@ proposta em texto para o atendente, com preço e disponibilidade do catálogo e 
 loja; ambiguidade vira pergunta e o que falta vai a uma pessoa. Os evals em `evals/packs/restaurante/`
 usam proposta gravada. O `servir` o monta para o canal com copiloto (C1.9), e ele não cria pedido.
 A seleção dos itens e o resumo da revisão do pedido (X2.3) estão prontos no pack, sem quem os chame.
-O catálogo de templates de serviço da equipe e do cliente (X2.4, PR #300 integrado) também está no
+O catálogo de templates de serviço da equipe, do cliente e do titular da conta (X2.4, PR #300 integrado) também está no
 pack, com campos semânticos e ações declaradas. O contrato `Template` já leva os botões, e
 `tests/test_templates_da_equipe.py` passa os templates de equipe do pack pelo validador do core. O
 envio, os nomes aprovados no provedor e um canal que declare botões de template ainda não existem.
 
 No PR #307, o lembrete de aceite mostra itens e total. Os templates do cliente incluem uma
 instrução depois do código Pix e avisos de cancelamento antes do pagamento e de estorno
-confirmado pelo provedor. O aviso ao titular da conta (ADR-63) continua pendente.
+confirmado pelo provedor. Há um template separado para avisar o titular da conta sobre o estorno
+automático confirmado, com o valor e o número do pedido (ADR-63). A montagem e o envio continuam
+desligados até a integração prevista na C2.8.
 
 **Ensaio local com telas** (ADR-135): loja do cliente, gerente, estoque, campanha e relatório em
 [`../evals/packs/`](../evals/packs/README.md), para demonstração com dados fictícios. É protótipo

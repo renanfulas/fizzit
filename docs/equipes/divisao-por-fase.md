@@ -379,7 +379,7 @@ Registrado para construir (ADR-141, venda por fora do Fizzit):
 Entregas e pré-requisitos da equipe Codex na F2, sem ativação real:
 
 - X2.4 · templates de serviço: PR #300 integrado em `6fd9a1b`; o pack declara mensagens semânticas
-  para o cliente e a equipe, sem nomes de provedor. O `Template` do contrato leva os botões, e
+  para equipe, cliente e titular da conta, sem nomes de provedor. O `Template` do contrato leva os botões, e
   `tests/test_templates_da_equipe.py` passa os templates de equipe pelo validador do core (ADR-74).
   O envio entra na C2.8.
 - X2.5 · Mercado Pago: aguarda a publicação do contrato C2.9 e o aviso da equipe Claude antes de
@@ -388,8 +388,9 @@ Entregas e pré-requisitos da equipe Codex na F2, sem ativação real:
 
 **Conteúdo da X2.4 (#305, PR #307)** — O lembrete de aceite inclui itens e total. O aviso de
 cancelamento antes do pagamento orienta quem recebeu o código Pix a descartá-lo. O aviso de
-estorno confirmado pelo provedor é para o cliente que pagou. Falta o aviso separado ao titular
-da conta (ADR-63).
+estorno confirmado pelo provedor é para o cliente que pagou; há um template separado para o titular
+da conta, conforme a ADR-63. Ambos usam o valor confirmado e o número do pedido. A montagem e o
+envio continuam desligados até a integração prevista na C2.8.
 
 ### Fases seguintes
 
