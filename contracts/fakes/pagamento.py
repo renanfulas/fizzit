@@ -230,8 +230,10 @@ class _ConsultaFalsa:
         if not e.localiza_cobranca:
             return NaoLocalizado(conclusiva=False)
         e.ler()
-        achada = next((c for c in e.cobrancas.values() if c.chave == chave), None)
-        return e.traduzir(achada) or NaoLocalizado(conclusiva=True)
+        achadas = [c for c in e.cobrancas.values() if c.chave == chave]
+        if len(achadas) > 1:
+            raise ConsultaIndisponivel("chave_duplicada")
+        return e.traduzir(next(iter(achadas), None)) or NaoLocalizado(conclusiva=True)
 
     def consultar_estorno(self, cobranca: str, chave: str) -> Estorno | NaoLocalizado:
         e = self._estado
@@ -334,6 +336,13 @@ class PagamentoFalso:
     def cortar_lista(self) -> None:
         self._estado.lista_cortada = True
 
+    def duplicar(self, cobranca: str) -> str:
+        e = self._estado
+        novo = f"prov-{len(e.cobrancas) + 1:04}"
+        e.cobrancas[novo] = e.cobrancas[cobranca].model_copy(update={"id_externo": novo})
+        e.criadas[novo] = e.criadas[cobranca]
+        return novo
+
     def vender_por_fora(self) -> None:
         # A venda sem chave nossa nunca chega às portas: só se conta.
         self._estado.por_fora += 1
@@ -434,6 +443,9 @@ class ImplementacaoDoLink(ImplementacaoDePagamento, Protocol):
 
     def cortar_lista(self) -> None:
         """Daqui em diante a lista do provedor vem incompleta, e ele mostra que falta parte."""
+
+    def duplicar(self, cobranca: str) -> str:
+        """O provedor passa a ter outra cobrança com a mesma chave, e devolve o id dela."""
 
     def vender_por_fora(self) -> None:
         """A empresa faz uma venda sem chave nossa na mesma conta do provedor."""
@@ -788,6 +800,26 @@ def casos_do_link(pedido: PedidoDeCobranca | None = None) -> list[CasoDeContrato
         _exigir(estados[paga] is _E.PAGA, "a lista não mostra o pagamento")
         _exigir(antes == (), "cobrança de fora do período")
 
+    def duplicada(impl: ImplementacaoDoLink) -> Any:
+        primeira = impl.provedor.cobrar(p)
+        ids = {primeira.id_externo, impl.duplicar(primeira.id_externo)}
+        localiza = impl.provedor.descrever().localiza_cobranca_por_chave
+        por_chave = _tentar(lambda: impl.consulta.consultar_por_chave(primeira.chave))
+        return ids, listar(impl), localiza, por_chave
+
+    def verificar_duplicada(saida: Any) -> None:
+        ids, itens, localiza, por_chave = saida
+        _exigir(isinstance(itens, tuple), f"a lista falhou: {itens!r}")
+        _exigir(sorted(i.id_externo for i in itens) == sorted(ids), "perdeu a duplicata")
+        if localiza:
+            _exigir(
+                isinstance(por_chave, ConsultaIndisponivel)
+                and por_chave.codigo == "chave_duplicada",
+                f"duas com a mesma chave viraram resposta: {por_chave!r}",
+            )
+        else:
+            _exigir(por_chave == NaoLocalizado(conclusiva=False), "afirmou sem poder localizar")
+
     def incompleta(impl: ImplementacaoDoLink) -> Any:
         impl.provedor.cobrar(p)
         impl.provedor.cobrar(segundo)
@@ -800,6 +832,7 @@ def casos_do_link(pedido: PedidoDeCobranca | None = None) -> list[CasoDeContrato
         for falha in saida:
             _exigir(isinstance(falha, ConsultaIndisponivel), f"faltou e virou lista: {falha!r}")
             _exigir(_sem_cadeia(falha), "erro com a cadeia original")
+        _exigir(saida[0].codigo == LISTA_INCOMPLETA, "lista cortada sem o código próprio")
 
     def ler_dos_dois_jeitos(impl: ImplementacaoDoLink, cobranca: Cobranca) -> Any:
         return (
@@ -849,6 +882,7 @@ def casos_do_link(pedido: PedidoDeCobranca | None = None) -> list[CasoDeContrato
     return [
         CasoDeContrato("e-mail recusado é a recusa neutra", email, verificar_email),
         CasoDeContrato("lista as nossas cobranças do período", lista, verificar_lista),
+        CasoDeContrato("lista as duas da mesma chave", duplicada, verificar_duplicada),
         CasoDeContrato("lista incompleta é erro", incompleta, verificar_incompleta),
         CasoDeContrato("item ilegível vem marcado", ilegivel, verificar_ilegivel),
         CasoDeContrato("cobrança contestada tem código próprio", contestada, verificar_contestada),

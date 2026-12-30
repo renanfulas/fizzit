@@ -24,6 +24,7 @@ ADR-64). Regras gerais em [`core/AGENTS.md`](../AGENTS.md). Dado operacional (pr
 | `publicar(tx, escopo, candidata, *, esperada, autor)` | Faz a candidata valer |
 | `voltar(tx, escopo, *, para, esperada, autor)` | Volta ao conteúdo da versão `para` |
 | `obter(tx, escopo, versao=None)` | A versão pedida, ou a vigente |
+| `versao_vigente(tx, escopo)` | Só o número da vigente, mesmo que o validador atual a recuse |
 | `listar_informacoes(tx, escopo)` | Textos aprovados, para o adaptador de `ConsultaDeInformacoes` |
 | `fixar_pack(manifesto)`, `conferir_pack(configuracao, manifesto)` | Prende a configuração ao pack |
 | `fixar_ferramentas(manifesto)`, `conferir_ferramentas(configuracao, manifesto)` | Prende a configuração às tools e ao schema da proposta |
@@ -71,7 +72,9 @@ direto. Não há dado pessoal aqui; texto com número de cartão é recusado.
 
 - A herança da ADR-22 (plataforma, pack, conta, marca, loja): hoje cada marca e loja tem a
   configuração inteira.
-- Rodar evals e simulação e chamar `registrar_verificacao`; o módulo só guarda o veredito.
+- Comando para `voltar` a uma versão antiga. Os evals e a simulação rodam no
+  `publicar-copiloto` ([`bootstrap/README.md`](../../bootstrap/README.md)); o módulo só guarda o
+  veredito.
 - Desligar o copiloto de uma loja sem publicar outra versão.
 
 ## Testes

@@ -104,6 +104,12 @@ class LimitesDoAtendimento:
             # `despachar` devolve à fila o que não tem tempo para uma chamada inteira.
             raise ValueError("em_voo curto demais: nenhum envio teria tempo para sair")
 
+    @property
+    def espera_pelo_modelo(self) -> timedelta:
+        """O teto do turno do copiloto, seja qual for o prazo publicado: o modelo precisa
+        responder antes de a reivindicação vencer."""
+        return self.turno.reivindicacao * 2 / 3
+
 
 class Atendimento:
     def __init__(
@@ -195,8 +201,7 @@ class Atendimento:
             chaves=self._chaves,
             relogio=self._relogio,
             ligacoes={ref: com_notas(ref, ligacao) for ref, ligacao in ligacoes.items()},
-            # O modelo precisa responder antes de a reivindicação vencer.
-            espera_maxima=self._limites.turno.reivindicacao * 2 / 3,
+            espera_maxima=self._limites.espera_pelo_modelo,
             abrir=self._com_alertas,
         )
 

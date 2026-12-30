@@ -3,6 +3,9 @@
 Camada 3 do core (ADR-78): o pedido, da revisão ao preparo, e o registro de decisão do copiloto
 (ADR-34). Regras gerais em [`core/AGENTS.md`](../AGENTS.md).
 
+As regras de venda decididas por quem orienta o projeto estão na ADR-140: falha do endereço depois da
+confirmação, estoque abaixo do reservado e pedido pago que não pode ir ao preparo, entre outras.
+
 ## Pedido (`core.kernel.api`)
 
 Implementa `contracts/pedido.py` (C2.4). Nada o liga ainda: faltam o link (C2.10)
