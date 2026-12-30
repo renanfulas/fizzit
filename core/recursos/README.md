@@ -58,6 +58,7 @@ quem conduz a cobrança registra aqui a abertura e o desfecho dela.
 - Antes de aceitar ou iniciar o preparo, quem conduz o pedido confere o saldo físico nos mesmos
   locais da reserva (`conferir_saldo_da_reserva`). Unidades já reservadas para o pedido
   não disputam o saldo livre para venda. Uma contagem insuficiente ou esgotamento impede começar.
+  A conferência olha um pedido só; o kernel nega o aceite também quando `falta` é maior que zero.
 
 ## Tabelas (`migrations/core/202612260100_claude_recursos.sql`)
 

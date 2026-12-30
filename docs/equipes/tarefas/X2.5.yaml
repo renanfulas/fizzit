@@ -21,6 +21,7 @@ adrs:
 - ADR-45
 - ADR-123
 - ADR-136
+- ADR-140
 aceite:
 - Os casos novos do contrato passam sem rede
 - E-mail inválido vira a recusa neutra; nenhuma outra recusa vira

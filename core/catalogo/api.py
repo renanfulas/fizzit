@@ -159,16 +159,17 @@ def voltar(
 
 
 def obter(
-    tx: Connection, escopo: EscopoDoCatalogo, ids: Sequence[str]
+    tx: Connection, escopo: EscopoDoCatalogo, ids: Sequence[str], *, travar: bool = False
 ) -> ItensConsultados | SemCatalogo:
     """Itens pelos ids, na ordem pedida e sem repetição, da versão vigente.
 
     `ValueError` para id fora do formato, lista vazia ou mais de `LIMITE_DE_IDS` distintos; a
-    mensagem não repete o id, que pode ter vindo do modelo.
+    mensagem não repete o id, que pode ter vindo do modelo. A transação de venda pode segurar
+    a versão com `travar=True`; consultas de tool continuam em leitura, sem trava.
     """
     pedidos = _ids_validos(ids)
     interno = _escopo(tx, escopo)
-    versao = None if interno is None else repositorio.ler_vigente(tx, interno)
+    versao = None if interno is None else repositorio.ler_vigente(tx, interno, travar=travar)
     if interno is None or versao is None:
         return SemCatalogo(escopo=escopo)
     achados = repositorio.ler_itens(tx, interno, versao, pedidos)

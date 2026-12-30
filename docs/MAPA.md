@@ -32,8 +32,8 @@ continua aberto, e construir uma fase não é ligá-la (ADR-119, abaixo).
 
 A fonte do estado de cada tarefa é o registro
 [`equipes/estado-tarefas.yaml`](equipes/estado-tarefas.yaml), lido por
-`python scripts/contexto.py --situacao <ID>`; ele ainda não registra as tarefas de F1 a F3, e para
-elas vale o que está abaixo. O quadro das fases está em
+`python scripts/contexto.py --situacao <ID>`. O comando verifica as dependências para executar o
+cartão. O registro traz as evidências das entregas já concluídas por cada equipe. O quadro está em
 [`equipes/divisao-por-fase.md`](equipes/divisao-por-fase.md) e a sincronia entre as equipes no issue #16.
 
 **Integrado na `main`:**
@@ -87,7 +87,8 @@ elas vale o que está abaixo. O quadro das fases está em
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
   pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). O estoque por
   local e a reserva ligada à revisão estão em [`core/recursos`](../core/recursos/README.md) (C2.3),
-  sem quem os chame: faltam o pedido no kernel (C2.4) e a cobrança (C2.5).
+  e o pedido, da revisão ao preparo, em [`core/kernel`](../core/kernel/README.md) (C2.4). Ninguém os
+  chama ainda: faltam a cobrança (C2.5) e a ligação no `bootstrap/`.
 - Conector do Mercado Pago ([`connectors/mercadopago/`](../connectors/mercadopago/README.md), X2.1):
   cobrança Pix, consulta e aviso pelas portas de pagamento. Nada foi conferido em sandbox, e o
   `bootstrap/` não o liga.
@@ -141,8 +142,9 @@ loja; ambiguidade vira pergunta e o que falta vai a uma pessoa. Os evals em `eva
 usam proposta gravada. O `servir` o monta para o canal com copiloto (C1.9), e ele não cria pedido.
 A seleção dos itens e o resumo da revisão do pedido (X2.3) estão prontos no pack, sem quem os chame.
 O catálogo de templates de serviço da equipe e do cliente (X2.4, PR #300 integrado) também está no
-pack, com campos semânticos e ações declaradas. O envio e os nomes aprovados no provedor ainda não
-estão ligados.
+pack, com campos semânticos e ações declaradas. O contrato `Template` já leva os botões, e
+`tests/test_templates_da_equipe.py` passa os templates de equipe do pack pelo validador do core. O
+envio, os nomes aprovados no provedor e um canal que declare botões de template ainda não existem.
 
 No PR #307, o lembrete de aceite mostra itens e total. Os templates do cliente incluem uma
 instrução depois do código Pix e avisos de cancelamento antes do pagamento e de estorno
@@ -184,7 +186,10 @@ da ADR-101.
 equipe Claude cobrindo a Codex. Há planos, prompts e cartões (`python scripts/contexto.py --listar`)
 para [F1](equipes/plano-f1-corda.md), [F2](equipes/plano-f2-corda.md) e
 [F3](equipes/plano-f3-corda.md). Construir não é ligar: cliente, modelo, cobrança e despacho reais
-continuam dependendo dos gates, e nenhuma dessas tarefas está registrada como concluída.
+continuam dependendo dos gates. A equipe Codex registrou as entregas técnicas X1.1 a X1.5,
+X2.1 a X2.4 e X3.1. O contrato da C2.9 entrou na `main` pelo #299. A X2.5 aguarda o registro
+da C2.9 e o aviso da equipe Claude (#313). A X3.2 depende da escolha do provedor em uma ADR
+e do registro da C3.1.
 Há dois levantamentos só de documentação pública, sem cadastro nem ensaio:
 [entrega com Uber Direct e iFood](spikes/entrega.md) (X3.1) e [geocoding](spikes/geocoding.md)
 (X2.2). O provedor de entrega e a forma de definir a zona são perguntas em aberto para quem orienta.
@@ -220,7 +225,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 96 | `AGENTS.md` |
-| `core/` | claude | 205 | `AGENTS.md` |
+| `core/` | claude | 215 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 51 | — |
 | `cli/` | claude | 1 | — |
@@ -319,6 +324,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612252350_claude_conversas_grupo.sql`
 - `migrations/core/202612260100_claude_recursos.sql`
 - `migrations/core/202612260400_claude_entrada_escolha.sql`
+- `migrations/core/202612291200_claude_kernel_pedido.sql`
 - `migrations/learning/202612241400_codex_learning_medicao.sql`
 - `migrations/learning/202612242310_codex_learning_formato_do_id.sql`
 - `migrations/learning/202612251600_codex_learning_versoes_dos_fatos.sql`
@@ -327,7 +333,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 139 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-139.
+- Total: 141 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-141.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

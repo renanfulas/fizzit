@@ -227,9 +227,10 @@ class MensagemRecebida(ModeloImutavel):
       cliente. ``None``: o conector não informa id próprio para responder, e ``model_dump`` sai
       sem o campo, igual ao de antes. Opcional, compatível com o v1 (ADR-110).
     - ``opcao_id``: id devolvido intacto no campo de seleção de botão ou lista do evento
-      autenticado. A escolha vem sozinha, com ``texto=None`` e ``midias=()``, e é cifrada no
-      envelope. Texto igual a um id de opção continua sendo texto. Campo opcional, omitido
-      na serialização quando ausente, compatível com o v1.
+      autenticado, inclusive o do botão de um template (``BotaoDeTemplate.id``). A
+      escolha vem sozinha, com ``texto=None`` e ``midias=()``, e é cifrada no envelope. Texto
+      igual a um id de opção continua sendo texto. Campo opcional, omitido na serialização quando
+      ausente, compatível com o v1.
 
     Garantias: imutável, sem campos extras, tipos estritos (``5511`` não vira texto; ``midias``
     é ``tuple``: lista é recusada no construtor, em ``model_validate`` e em dados vindos de
