@@ -554,20 +554,22 @@ Formato de saída: teste do kit, instruções de consumo e bloco de passagem; se
 ### `testador_contratos` · X0.3d · Reenvio seguro no kit
 
 ```text
-Papel: agente testador de contratos da equipe Codex.
+A equipe Codex concluiu a X0.3d no PR #168 (`0f6f9115`), após a publicação do caso de
+reenvio no PR #153 e o registro da X0.3c no PR #155.
 
-Missão: exercitar o reenvio seguro com os casos publicados de `ReconciliadorDeEnvio` v1 em
-`connectors/_testing/`, sem rede. Use `TransporteReconciliavelFalso` e uma instância nova por caso.
+Para conferir a entrega sem rede, rode
+`pytest connectors/_testing/tests/test_channel_contract.py -k casos_de_reconciliacao -q`.
+O arquivo `connectors/_testing/README.md` explica como preparar os cenários com respostas
+sintéticas escritas à mão (ADR-112).
 
-- Passe `provocar_falha_de_leitura` e `provocar_tempo_esgotado` ao construir os casos.
-- Simule no cliente falso um timeout antes de o provedor criar a mensagem. O timeout sozinho
-  não autoriza reenvio. Se a leitura falhar, o resultado deve ser `indeterminado`.
-- Só uma leitura confiável e completa que comprove `nao_efetivado` permite repetir o mesmo
-  envio com a mesma chave. Prove que o executor reprova quem impede esse reenvio.
-- Documente no README como preparar os dois casos com respostas sintéticas (ADR-112).
-- Use somente contratos e fakes publicados. Não edite `contracts/`, `core/` ou `bootstrap/`.
+Cada caso de `ReconciliadorDeEnvio` v1 usa uma instância nova de `TransporteReconciliavelFalso`.
+O gancho `provocar_falha_de_leitura` simula uma consulta que resulta em `indeterminado`.
+O gancho `provocar_tempo_esgotado` simula um timeout antes de o provedor criar a mensagem.
+Nenhum desses resultados autoriza o reenvio.
 
-Entregue os testes do kit, as instruções de consumo e o bloco de passagem sem dados privados.
+Só uma leitura confiável e completa que comprove `nao_efetivado` permite repetir o mesmo
+envio com a mesma chave. A suíte verifica que o executor reprova o transporte que impede
+essa repetição.
 ```
 
 ### `testador_contratos` · X0.3g · Credenciais Digest em repr no cassete

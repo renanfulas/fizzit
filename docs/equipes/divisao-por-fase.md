@@ -182,7 +182,7 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 | X0.3b (#25) | Fechar achados de segurança do cassete HTTP em prioridades P0–P2; testes de aceite primeiro por risco alto | `testador-contratos` | Cartão completo com testes funcionais, PII, armazenamento/replay, codificações, desempenho, erros e falsos positivos; execução só após geração do contexto |
 | X0.3c (#127) | Integrar ao kit o gancho de falha de leitura do `ReconciliadorDeEnvio` v1, como preparação da issue #121 | `testador_contratos` | O caso `falha de leitura vira indeterminado` roda sem rede contra o fake; nenhuma alteração em `contracts/`, `core/` ou `bootstrap/` |
 | X0.3d (#157) | Exercitar no kit o reenvio seguro após timeout e leitura confiável `nao_efetivado` (PR #153 integrado) | `testador_contratos` | O executor exige os ganchos de falha de leitura e timeout, passa contra o fake e reprova quem bloqueia o reenvio seguro; os ganchos ficaram obrigatórios depois, na issue #121 |
-| X0.3g (#179) | Histórico da redação de credenciais Digest no cassete HTTP | `testador_contratos` | O PR #180 tratou a #179. O PR #205 removeu o cassete pela ADR-112 e a #185 foi encerrada. O reenvio seguro pertence à X0.3d. |
+| X0.3g (#179) | Histórico da redação de credenciais Digest no cassete HTTP | `testador_contratos` | Dispensada pela ADR-112. O PR #180 tratou a #179. O PR #205 removeu o cassete e a #185 foi encerrada. O reenvio seguro pertence à X0.3d. |
 | X0.5 | Levantamento de canais: capacidades, tipos de mídia aceitos, janela de resposta, regras de envio proativo, identidade e exigências de aprovação de WhatsApp, site e Instagram, para validar o C0.2; confirmar se a API do WhatsApp envia para grupos e como templates de serviço são aprovados (ADR-62); verificar se um número em uso no app WhatsApp Business pode seguir no app junto com a API, e o caminho para conectar o número de outra empresa antes e depois de virar Tech Provider (ADR-72) | `dev_conectores` | `docs/spikes/canais.md` entregue antes do merge do C0.2; o que não foi verificado fica marcado; resposta sobre o número da loja piloto antes da C0.15 |
 | X0.4 | Pela ADR-96, implementar `ChannelTransport` v1 sobre Chatwoot, sem espelhamento Meta, `HumanInbox` ou C0.14. Não confundir status do inbox com entrega ao cliente | `dev-conectores` | Testes de contrato sem rede; idempotência por chave; reconciliação comprovada antes de reenvio após resultado desconhecido; status mapeado só com evidência; revisão cruzada Claude aprova |
 | X0.4a (#194) | Tirar o marcador do `source_id`, que impede a entrega ao WhatsApp, e pôr em `content_attributes` | `dev-conectores` | Timeout depois da entrega é achado pelo marcador, com uma entrega só |
@@ -203,6 +203,13 @@ O teste de `opcao_id` virá quando o conector preencher esse campo.
 os casos de contrato. As tarefas X0.3a, X0.3b e X0.3g descrevem o kit como era antes. O PR #205
 integrou a remoção. A seção 7 do guia ainda aponta a X0.8 como bloqueada apesar da ADR-112.
 O registro fica pendente até a equipe Claude conciliar o guia.
+
+**X0.7 · leitura de opções na F2 (#298, #305).** Os testes do leitor do Chatwoot verificam que
+digitar o rótulo ou o ID de um botão preserva o texto. Mensagens sintéticas com `opcao_id`,
+`submitted_values` ou `button.payload` também não geram uma escolha, mesmo quando trazem o
+rótulo junto (#334). Antes de preencher `MensagemRecebida.opcao_id`, falta verificar o retorno
+na sandbox, definir no contrato o tratamento de opções externas ao Fizzit (#333) e garantir
+que o consumidor trate o toque ou gere alerta.
 
 **X0.9** entrou no PR #236. A resolução por uma pessoa da conta é reconhecida nos idiomas
 previstos no cartão. O ensaio da X0.6 com WhatsApp ainda depende da P0.2 (#118).
@@ -360,6 +367,11 @@ Contratos publicados para a F2 e a F3, sem consumidor ligado:
   A X3.2 exige a escolha do provedor em ADR e o registro da C3.1.
 - X2.3 · seleção e resumo do pedido do restaurante (PR #296) em `packs/restaurante/pedido.py`, sem
   consumidor ligado. A pausa de item depende de o servidor tirar o item da consulta (ADR-132).
+  O [ensaio do pack](../../evals/packs/restaurante/test_pedido.py) troca o destino sem mudar a
+  taxa e simula o resultado do envio. O kernel nega a confirmação sem envio efetivado para a
+  revisão vigente (ADR-136 e ADR-140). A C2.8 ainda precisa testar se a mensagem na conversa do
+  cliente contém o endereço da nova revisão, mesmo com a mesma taxa, e gerar alerta se o resumo
+  necessário faltar ou exceder o limite do canal (#305).
 
 Core da F2 construído, sem ligar:
 

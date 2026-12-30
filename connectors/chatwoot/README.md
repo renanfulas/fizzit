@@ -84,6 +84,19 @@ Não contam os nomes do usuário do Fizzit (`GET /api/v1/profile`), dos robôs (
 - Texto escrito pelo Chatwoot no lugar do cliente (mensagem não suportada, apagada, formulário, ligação) vem como `None`.
 - `midias` traz `<mensagem>-<anexo>` só para imagem, áudio, vídeo e arquivo. Localização e contato não viram mídia; a mensagem aparece mesmo assim.
 
+### Leitura de escolhas
+
+`LeitorChatwoot` mantém como texto o que o cliente digita, mesmo que coincida com o rótulo
+ou o ID de uma opção. Os [testes sintéticos](tests/test_leitura.py) simulam `opcao_id`,
+`submitted_values` ou `button` em `content_attributes` e também `button` na raiz da mensagem.
+Em cada caso, o leitor mantém “Confirmar” em `texto` quando esse rótulo vem em `content`
+e devolve `texto=None` quando `content=None`. Em todos os casos, `opcao_id` permanece `None`.
+
+O formato e o retorno de um clique real seguem [não verificados](../../docs/spikes/canais.md#botões-do-whatsapp-em-mensagens-individuais).
+A leitura de escolhas continua desligada. Antes de preencher `opcao_id`, é preciso definir
+no contrato como tratar opções que o Fizzit não emitiu (#333) e garantir que o core processe
+a escolha ou gere um alerta, mesmo sem copiloto (#305).
+
 ### Falhas
 
 | Resposta | Código | Definitiva |

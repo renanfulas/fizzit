@@ -169,7 +169,13 @@ tarefas:
     evidencias:
       - "PR #168 integrado em 0f6f911 (2026-12-22): o kit passa os ganchos de falha de leitura e de tempo esgotado e exercita o reenvio depois de nao_efetivado; contrato publicado pelo PR #153 (3576261)"
       - "connectors/_testing/tests/test_channel_contract.py: test_casos_de_reconciliacao_exercitam_reenvio_seguro e test_casos_de_reconciliacao_reprovam_transporte_que_bloqueia_reenvio"
-      - "CI do PR #168 no head a2bb986 passou. Tornar os ganchos obrigatórios no contrato fica na issue #121"
+      - "CI do PR #168 no head a2bb986 passou. A #121 foi encerrada com os casos obrigatórios de reconciliação e reenvio."
+  X0.3g:
+    estado: dispensada
+    equipe: codex
+    evidencias:
+      - "O PR #180 integrou a correção da #179 em 1f6a4e36. A ADR-112 substituiu a ADR-106 e retirou o cassete HTTP do escopo."
+      - "O PR #205 removeu o cassete e seus testes em 3891f9e6. A #185 foi encerrada pela remoção. Os critérios da X0.3g são históricos."
   X0.4:
     estado: concluida
     equipe: codex
@@ -283,6 +289,7 @@ tarefas:
     evidencias:
       - "PR #300 integrado em 6fd9a1b: templates de serviço do cliente e da equipe no pack restaurante, com campos e ações semânticos"
       - "PR #307 integrado em 6231d2e6: complementa os avisos da equipe e do cliente. A revisão registrou pendências de conteúdo e de integração na #305."
+      - "PR #324 integrado em a3bc7df9: avisos de solicitação de devolução para cliente e titular, orientação de ajuda nos dois avisos de estorno ao cliente; CI verde"
       - "Os seis avisos da equipe passaram em tests/test_templates_da_equipe.py com o pack 4af95fba e o contrato 4a98e84e do PR #310, integrado em 35de62e8. O envio depende da C2.8 e de um canal com suporte verificado."
   X3.1:
     estado: concluida
