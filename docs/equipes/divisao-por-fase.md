@@ -204,6 +204,12 @@ os casos de contrato. As tarefas X0.3a, X0.3b e X0.3g descrevem o kit como era a
 integrou a remoção. A seção 7 do guia ainda aponta a X0.8 como bloqueada apesar da ADR-112.
 O registro fica pendente até a equipe Claude conciliar o guia.
 
+**X0.7 · leitura de opções na F2 (#298, #305).** Os testes do leitor do Chatwoot verificam que
+digitar o rótulo ou o ID de um botão preserva o texto. Um atributo sintético de mesmo nome que
+`opcao_id` também não gera uma escolha. Antes de preencher esse campo, falta verificar o retorno
+na sandbox, definir no contrato o tratamento de opções externas ao Fizzit e garantir que o
+consumidor trate o toque ou gere alerta.
+
 **X0.9** entrou no PR #236. A resolução por uma pessoa da conta é reconhecida nos idiomas
 previstos no cartão. O ensaio da X0.6 com WhatsApp ainda depende da P0.2 (#118).
 
