@@ -18,6 +18,7 @@ prompt: F2 · Evals e integrador
 anexos:
 - '### F2 · Regras comuns dos executores'
 - '### Cobrança: o que não pode ficar no meio'
+- '### Avisos de estorno: o que a montagem resolve antes de enviar'
 pode_editar:
 - bootstrap/
 - evals/core/
@@ -36,6 +37,7 @@ aceite:
 - Depois de um restore, só pessoa autenticada e autorizada confirma os recebedores
 - Pedido fictício vai de ponta a ponta com efeitos reais desligados
 - Aviso de pagamento sem assinatura válida é recusado, e o repetido não gera rajada de consultas, mas "paga" depois de "criada" é lida
+- Confirmação de estorno sem o estorno efetivado da operação não é enviada e gera alerta, e o bloqueio não descarta a confirmação válida posterior
 comandos:
 - python -m pytest bootstrap evals/core -q
 - python -m pytest -m banco -rs
