@@ -451,6 +451,28 @@ def test_revogacao_no_meio_do_atendimento_espera_e_nao_desfaz_a_confirmacao(
     assert cena.ver(link) is None and cena.linhas("pagina") == []
 
 
+def test_atendimento_espera_a_revogacao_que_ja_comecou(cena: CenaDoLink) -> None:
+    r = cena.rascunho()
+    cena.tocar(cena.link(r))
+    [id_] = cena.esperando()
+    engine, comecou = cena.cena.kernel.engine, threading.Event()
+
+    def atender() -> api.Atendimento:
+        with transacao(engine, cena.conta) as tx:
+            comecou.set()
+            return cena.atender_na(tx, id_)
+
+    with ThreadPoolExecutor(1) as pool:
+        with transacao(engine, cena.conta) as tx:
+            assert api.revogar_link(tx, r.pedido, agora=cena.cena.kernel.agora())
+            depois = pool.submit(atender)
+            assert comecou.wait(timeout=10)
+            with pytest.raises(TimeoutError):
+                depois.result(timeout=0.5)
+        assert depois.result(timeout=10) == api.Atendimento(R.NEGADO, "link_invalido")
+    assert r.atual().estado is E.RASCUNHO
+
+
 def test_link_revogado_na_fila_nao_sai_pelo_canal(cena: CenaDoLink) -> None:
     r = cena.rascunho()
     enviado = cena.enviar(r)
@@ -794,6 +816,38 @@ def test_pedido_cancelado_nunca_aparece_com_pix(cena: CenaDoLink) -> None:
     cena.cena.ciclos()
     pagina = cena.pagina(link)
     assert pagina.pagamento is None or pagina.pagamento.pix is None
+
+
+def test_pix_some_no_cancelamento_mesmo_que_a_cobranca_ainda_diga_aberta(
+    cena: CenaDoLink, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r, link = cena.com_pix()
+    aberto = cena.pagina(link).pagamento
+    assert aberto is not None and aberto.pix
+    monkeypatch.setattr(type(cena.cena.estado), "ler_pagamento", lambda *_: aberto)
+    aplicado(r.fazer(A.CANCELAR))
+    pagamento = cena.pagina(link).pagamento
+    assert pagamento == api.PagamentoNaPagina(estado=api.EstadoDoPagamentoNaPagina.ENCERRADO)
+
+
+def test_pix_some_no_instante_em_que_vence_sem_esperar_a_varredura(cena: CenaDoLink) -> None:
+    _, link = cena.com_pix()
+    aberto = cena.pagina(link).pagamento
+    assert aberto is not None and aberto.expira_em is not None
+    cena.cena.passar(aberto.expira_em - cena.cena.kernel.agora())
+    pagamento = cena.pagina(link).pagamento
+    assert pagamento == api.PagamentoNaPagina(estado=api.EstadoDoPagamentoNaPagina.ENCERRADO)
+
+
+def test_pedido_com_a_hora_no_futuro_nao_espera_para_sempre(cena: CenaDoLink) -> None:
+    r = cena.rascunho()
+    link = cena.link(r)
+    cena.cena.passar(timedelta(hours=1))
+    with cena.cena.abrir() as tx:
+        _forjar(tx, cena, link, revisao=1, versao=1)
+    cena.cena.passar(-timedelta(hours=1))
+    assert [x.resposta for x in cena.atender()] == [R.VENCIDO]
+    assert r.atual().estado is E.RASCUNHO
 
 
 def test_resposta_grava_uma_vez_so(cena: CenaDoLink) -> None:
