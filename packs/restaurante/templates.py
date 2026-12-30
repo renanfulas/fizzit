@@ -39,6 +39,8 @@ class TipoDeTemplateDeServico(StrEnum):
         "pedido_cancelado_antes_do_pagamento_do_cliente"
     )
     PEDIDO_CANCELADO_APOS_PAGAMENTO_DO_CLIENTE = "pedido_cancelado_apos_pagamento_do_cliente"
+    DEVOLUCAO_PEDIDA_DO_CLIENTE = "devolucao_pedida_do_cliente"
+    DEVOLUCAO_PEDIDA_DO_TITULAR = "devolucao_pedida_do_titular"
     ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE = (
         "estorno_pagamento_tardio_sem_recurso_do_cliente"
     )
@@ -91,6 +93,10 @@ class DefinicaoDeTemplateDeServico:
     campos: tuple[CampoDoTemplate, ...]
     botoes: tuple[AcaoDoPedido, ...] = ()
 
+
+_DEVOLUCAO_PEDIDA = (
+    "A solicitação de devolução do pagamento do pedido {{numero_pedido}} foi registrada."
+)
 
 _DEFINICOES = (
     DefinicaoDeTemplateDeServico(
@@ -253,11 +259,24 @@ _DEFINICOES = (
         campos=(CampoDoTemplate.NUMERO_PEDIDO,),
     ),
     DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_DO_CLIENTE,
+        audiencia=AudienciaDoTemplate.CLIENTE,
+        texto=_DEVOLUCAO_PEDIDA,
+        campos=(CampoDoTemplate.NUMERO_PEDIDO,),
+    ),
+    DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_DO_TITULAR,
+        audiencia=AudienciaDoTemplate.TITULAR_DA_CONTA,
+        texto=_DEVOLUCAO_PEDIDA,
+        campos=(CampoDoTemplate.NUMERO_PEDIDO,),
+    ),
+    DefinicaoDeTemplateDeServico(
         tipo=TipoDeTemplateDeServico.ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE,
         audiencia=AudienciaDoTemplate.CLIENTE,
         texto=(
             "O provedor de pagamento confirmou o estorno de {{valor_estornado}} "
-            "pelo pagamento tardio. O pedido {{numero_pedido}} continua encerrado."
+            "pelo pagamento tardio. O pedido {{numero_pedido}} continua encerrado. "
+            "Se precisar de ajuda, fale com a loja por este atendimento."
         ),
         campos=(CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO),
     ),
@@ -266,7 +285,8 @@ _DEFINICOES = (
         audiencia=AudienciaDoTemplate.CLIENTE,
         texto=(
             "O provedor de pagamento confirmou o estorno de {{valor_estornado}} "
-            "pela cobrança duplicada. O pedido {{numero_pedido}} continua pago."
+            "pela cobrança duplicada. O pedido {{numero_pedido}} continua pago. "
+            "Se precisar de ajuda, fale com a loja por este atendimento."
         ),
         campos=(CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO),
     ),

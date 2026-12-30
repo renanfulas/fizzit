@@ -44,6 +44,7 @@ def test_catalogo_declara_templates_de_servico_das_tres_audiencias() -> None:
         TipoDeTemplateDeServico.PEDIDO_RECUSADO_DO_CLIENTE,
         TipoDeTemplateDeServico.PEDIDO_CANCELADO_ANTES_DO_PAGAMENTO_DO_CLIENTE,
         TipoDeTemplateDeServico.PEDIDO_CANCELADO_APOS_PAGAMENTO_DO_CLIENTE,
+        TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_DO_CLIENTE,
         TipoDeTemplateDeServico.ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE,
         TipoDeTemplateDeServico.ESTORNO_COBRANCA_DUPLICADA_DO_CLIENTE,
     }
@@ -51,7 +52,10 @@ def test_catalogo_declara_templates_de_servico_das_tres_audiencias() -> None:
         spec.tipo
         for spec in TEMPLATES_DE_SERVICO.values()
         if spec.audiencia is AudienciaDoTemplate.TITULAR_DA_CONTA
-    } == {TipoDeTemplateDeServico.ESTORNO_AUTOMATICO_CONFIRMADO_DO_TITULAR}
+    } == {
+        TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_DO_TITULAR,
+        TipoDeTemplateDeServico.ESTORNO_AUTOMATICO_CONFIRMADO_DO_TITULAR,
+    }
 
 
 def test_templates_da_equipe_nao_declaram_campo_pessoal_ou_texto_livre() -> None:
@@ -179,6 +183,20 @@ def test_cliente_recebe_aviso_de_atraso_rejeicao_e_fins_de_pedido() -> None:
     assert "compensação" in cancelada_apos_pagamento.texto.casefold()
 
 
+def test_devolucao_pedida_informa_apenas_o_registro_ao_cliente_e_ao_titular() -> None:
+    cliente = obter_template_de_servico(TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_DO_CLIENTE)
+    titular = obter_template_de_servico(TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_DO_TITULAR)
+
+    assert cliente.audiencia is AudienciaDoTemplate.CLIENTE
+    assert titular.audiencia is AudienciaDoTemplate.TITULAR_DA_CONTA
+    for aviso in (cliente, titular):
+        assert aviso.campos == (CampoDoTemplate.NUMERO_PEDIDO,)
+        assert aviso.botoes == ()
+        assert aviso.texto == (
+            "A solicitação de devolução do pagamento do pedido {{numero_pedido}} foi registrada."
+        )
+
+
 def test_estorno_confirmado_distingue_pedido_encerrado_de_pedido_pago() -> None:
     tardio = obter_template_de_servico(
         TipoDeTemplateDeServico.ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE
@@ -191,6 +209,7 @@ def test_estorno_confirmado_distingue_pedido_encerrado_de_pedido_pago() -> None:
         assert aviso.campos == (CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO)
         assert aviso.botoes == ()
         assert "O provedor de pagamento confirmou o estorno de {{valor_estornado}}" in aviso.texto
+        assert "Se precisar de ajuda, fale com a loja por este atendimento." in aviso.texto
 
     assert "pagamento tardio" in tardio.texto
     assert "O pedido {{numero_pedido}} continua encerrado." in tardio.texto
@@ -207,6 +226,7 @@ def test_titular_recebe_aviso_separado_do_estorno_confirmado() -> None:
     assert spec.campos == (CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO)
     assert "estorno automático" in spec.texto.casefold()
     assert "confirmado pelo provedor de pagamento" in spec.texto.casefold()
+    assert "fale com a loja" not in spec.texto.casefold()
     assert tuple(re.findall(r"\{\{([a-z_]+)\}\}", spec.texto)) == (
         "valor_estornado",
         "numero_pedido",
