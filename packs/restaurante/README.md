@@ -152,11 +152,13 @@ ensaiada naquela instalação. Os testes locais usam chamadas simuladas.
   preços unitários, ajustes, taxas, retirada ou entrega e total. Se o estado ou a versão mudar
   ou a revisão expirar, a função retorna `None`. Se faltar o resumo necessário ou ele exceder
   o limite do canal, a integração (C2.8) deve gerar um alerta, sem truncar o resumo.
-- Na entrega, `destino` é um ID opaco que fica fora do resumo. A C2.8 deve obter o endereço
-  da revisão vigente e verificar o envio efetivado na conversa do cliente, mesmo que a taxa
-  não tenha mudado. Até lá, o kernel deve negar a confirmação com
-  `MotivoDaNegativa.DESTINO_NAO_MOSTRADO`. A página pública deve avisar se o destino mudou,
-  sem exibir o endereço (ADR-136).
+- Na entrega, `destino` é um ID opaco que fica fora do resumo. Ao registrar o envio do
+  endereço, o kernel confere se o destinatário é o cliente do pedido e vincula o envio à revisão.
+  Sem envio efetivado para a revisão vigente (aceito pelo canal e sem falha de entrega conhecida),
+  o kernel nega a confirmação com `MotivoDaNegativa.DESTINO_NAO_MOSTRADO`, mesmo que a taxa
+  não tenha mudado (ADR-140). O fake só simula o resultado. A C2.8 ainda precisa provar que a
+  mensagem enviada na conversa desse cliente contém o endereço dessa revisão. A página pública
+  deve avisar se o destino mudou, sem exibir o endereço (ADR-136).
 - Cada linha do resumo usa o nome e a variação que o kernel gravou na revisão. Revisões antigas
   sem o campo de variação continuam usando o nome armazenado.
 - O kernel ainda precisa montar a referência do botão e fazer a confirmação com revalidação
