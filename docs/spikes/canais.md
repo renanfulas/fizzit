@@ -39,13 +39,12 @@ do provedor.
 
 ### Aprovação de templates de serviço no WhatsApp
 
-Para uma mensagem transacional de serviço, o caminho documentado é criar o template no WhatsApp
-Manager/Business Manager ou pela aresta `/{whatsapp_business_account_id}/message_templates`, declarar
-a categoria `UTILITY` e enviar componentes com exemplos de variáveis. A API devolve um status de
-revisão (`PENDING`, `APPROVED`, `REJECTED`, entre outros); só tratar como utilizável para envio
-proativo depois de consultar o estado aprovado na conta dona. A Meta pode reclassificar ou rejeitar
-um template mal categorizado; a categoria e a aprovação de um template concreto da loja piloto
-continuam não verificadas sem conta/sandbox. Fontes: [criação e status de Message Templates](https://developers.facebook.com/docs/graph-api/reference/whats-app-business-account/message_templates/) e [templates interativos](https://developers.facebook.com/docs/whatsapp/api/messages/message-templates/interactive-message-templates/).
+Para criar um [template de serviço](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/utility-templates/utility-templates),
+usar o WhatsApp Manager ou `/{whatsapp_business_account_id}/message_templates`. Declarar a
+categoria `UTILITY` e enviar os componentes com exemplos de variáveis. Consultar o
+[estado do template](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/overview#template-status)
+na conta dona antes de enviar. Só `APPROVED` permite o envio. A Meta pode reclassificar ou
+rejeitar o template. A categoria e a aprovação na conta do piloto continuam sem verificação.
 
 ### Botões do WhatsApp em mensagens individuais
 
@@ -62,13 +61,23 @@ a [Meta](https://developers.facebook.com/documentation/business-messaging/whatsa
 o WhatsApp Desktop pede para abrir a mensagem no celular se o template tiver quatro ou mais
 botões ou combinar resposta rápida com outro tipo de botão.
 
-**Chatwoot no Fizzit — sem suporte declarado.** O [conector](../../connectors/chatwoot/transport.py)
-declara `templates=False` e `max_botoes=0`. A ida e volta do identificador pelo Chatwoot
-continua **não verificada**. O [exemplo de webhook da Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/button)
-usa o rótulo em `button.payload` e `button.text`. Antes de declarar suporte, ensaiar com
-identificadores fictícios distintos dos rótulos e conferir se cada toque em “Aceitar” ou “Recusar”
-devolve o identificador correto, intacto em `opcao_id`. O servidor confere a referência assinada e
-a autorização atual antes de executar a ação (ADR-91).
+**Payload por resposta rápida.** O exemplo de criação de template de serviço acima define o
+rótulo do botão. No envio de [carrosséis de marketing](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/marketing-templates/media-card-carousel-templates),
+a Cloud API permite definir um `payload` opcional por botão. O componente `type=button` usa
+`sub_type=quick_reply` e `index` para indicar o botão. O valor enviado em `parameters[].payload`
+com `parameters[].type=payload` volta em `messages[].button.payload` segundo a Meta.
+O [SDK oficial arquivado](https://whatsapp.github.io/WhatsApp-Nodejs-SDK/api-reference/types/button_parameter_object/)
+descreve esse valor como definido pelo desenvolvedor, separado do texto visível. O
+[exemplo de webhook da Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/button)
+repete o rótulo em `button.payload` e `button.text`, por isso não demonstra a preservação de um ID distinto.
+
+**Template de serviço (`UTILITY`) via Chatwoot — ida e volta do ID não verificada.** O
+[conector](../../connectors/chatwoot/transport.py) declara `templates=False` e `max_botoes=0`.
+Antes de declarar suporte, enviar em sandbox um template aprovado com IDs opacos fictícios,
+por exemplo `q7mx` para “Aceitar” e `v2pk` para “Recusar”. Após cada toque, reler a conversa
+pela API do Chatwoot (ADR-110) e conferir se o ID correspondente chega intacto a `opcao_id`.
+O rótulo não identifica o pedido nem a revisão e nunca deve servir de ID. O servidor confere
+a referência assinada e a autorização atual antes de executar a ação (ADR-91).
 
 ## Decisões de integração para esta fase
 
