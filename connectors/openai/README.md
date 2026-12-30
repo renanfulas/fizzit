@@ -18,7 +18,8 @@ Implementa `contracts.transcricao.Transcritor` sobre `POST /v1/audio/transcripti
 | --- | --- |
 | 401, 402, 403, ou 429 de conta sem crédito ou no teto de gasto (`insufficient_quota` em `type`, ou um `code` de saldo ou teto) | `credencial_recusada` |
 | Outro 429, 408, 409 ou 5xx, rede | `indisponivel` |
-| Outro 4xx | `pedido_recusado` |
+| 400 com `error.param` `file` e `error.code` `invalid_value` | `arquivo_invalido`, sem alerta ao operador |
+| Outro 4xx, inclusive sem causa no corpo | `pedido_recusado` |
 | Sem resposta no prazo | `prazo_esgotado` |
 | Texto vazio | `sem_fala` |
 | Corpo que não se entende ou texto longo demais | `resposta_ilegivel` |
