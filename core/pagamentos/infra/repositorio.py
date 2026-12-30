@@ -581,6 +581,30 @@ def iniciar_restauracao(
     )
 
 
+def restauracoes_em_aberto(tx: Connection, conta: str) -> Sequence[Row[Any]]:
+    """Cada destino das que não acabaram, com o `desde` delas. Trava as restaurações."""
+    return _varios(
+        tx,
+        f"SELECT r.desde, c.provedor, c.recebedor, c.empresa_id FROM {_RESTAURACAO} r "
+        f"JOIN {_CONFERENCIA} c ON c.tenant_id = r.tenant_id "
+        "AND c.restauracao_id = r.restauracao_id WHERE r.tenant_id = :t "
+        "AND r.concluida_em IS NULL AND r.substituida_por IS NULL "
+        "ORDER BY c.provedor, c.recebedor, c.id FOR UPDATE OF r",
+        t=conta,
+    )
+
+
+def substituir_restauracoes(tx: Connection, conta: str, nova: UUID) -> None:
+    """As que não acabaram param de contar: a dúvida delas passou inteira para `nova`."""
+    tx.execute(
+        text(
+            f"UPDATE {_RESTAURACAO} SET substituida_por = :n WHERE tenant_id = :t "
+            "AND restauracao_id <> :n AND concluida_em IS NULL AND substituida_por IS NULL"
+        ),
+        {"t": conta, "n": nova},
+    )
+
+
 def restauracao(tx: Connection, conta: str, id_: UUID) -> Row[Any] | None:
     return _um(
         tx,
@@ -609,6 +633,7 @@ def restaurada_desde(tx: Connection, conta: str, inicio: datetime) -> bool:
         _um(
             tx,
             f"SELECT 1 FROM {_RESTAURACAO} WHERE tenant_id = :t "
+            "AND substituida_por IS NULL "
             "AND (concluida_em IS NULL OR concluida_em >= :d) LIMIT 1",
             t=conta,
             d=inicio,
@@ -625,6 +650,7 @@ def restaurada_sem_prova_desde(
         _um(
             tx,
             f"SELECT 1 FROM {_RESTAURACAO} r WHERE r.tenant_id = :t "
+            "AND r.substituida_por IS NULL "
             "AND (r.concluida_em IS NULL OR r.concluida_em >= :d) AND NOT EXISTS ("
             f"SELECT 1 FROM {_CONFERENCIA} c WHERE c.tenant_id = :t "
             "AND c.restauracao_id = r.restauracao_id AND c.provedor = :p AND c.recebedor = :r "
@@ -647,7 +673,8 @@ def outro_destino_sem_prova_desde(
             tx,
             f"SELECT 1 FROM {_RESTAURACAO} r JOIN {_CONFERENCIA} c "
             "ON c.tenant_id = r.tenant_id AND c.restauracao_id = r.restauracao_id "
-            "WHERE r.tenant_id = :t AND (r.concluida_em IS NULL OR r.concluida_em >= :d) "
+            "WHERE r.tenant_id = :t AND r.substituida_por IS NULL "
+            "AND (r.concluida_em IS NULL OR r.concluida_em >= :d) "
             "AND (c.provedor, c.recebedor) <> (:p, :r) AND NOT c.provada LIMIT 1",
             t=conta,
             d=inicio,

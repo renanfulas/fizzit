@@ -248,7 +248,13 @@ CREATE TABLE core.pagamentos_restauracao (
     desde timestamptz NOT NULL,
     iniciada_em timestamptz NOT NULL,
     concluida_em timestamptz,
-    PRIMARY KEY (tenant_id, restauracao_id)
+    -- Começou outra antes de esta acabar, e a outra herdou o período e os destinos dela.
+    substituida_por uuid,
+    PRIMARY KEY (tenant_id, restauracao_id),
+    FOREIGN KEY (tenant_id, substituida_por)
+        REFERENCES core.pagamentos_restauracao (tenant_id, restauracao_id),
+    CONSTRAINT pagamentos_restauracao_um_fim
+        CHECK (concluida_em IS NULL OR substituida_por IS NULL)
 );
 
 COMMENT ON COLUMN core.pagamentos_cobranca.tenant_id IS 'classe:interna';
@@ -364,6 +370,7 @@ COMMENT ON COLUMN core.pagamentos_restauracao.restauracao_id IS 'classe:interna'
 COMMENT ON COLUMN core.pagamentos_restauracao.desde IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_restauracao.iniciada_em IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_restauracao.concluida_em IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_restauracao.substituida_por IS 'classe:interna';
 ALTER TABLE core.pagamentos_restauracao ENABLE ROW LEVEL SECURITY;
 ALTER TABLE core.pagamentos_restauracao FORCE ROW LEVEL SECURITY;
 CREATE POLICY pagamentos_restauracao_conta ON core.pagamentos_restauracao

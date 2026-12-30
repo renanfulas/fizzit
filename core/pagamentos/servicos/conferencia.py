@@ -306,6 +306,9 @@ def iniciar_restauracao(
     Toda cobrança e devolução em andamento fica em dúvida e a conta não é liberada até
     `concluir_restauracao`. `desde`: o ponto a que o banco voltou, com folga. `destinos`: os
     publicados hoje; os que o banco conhece entram sozinhos. Devolve as listas a ler.
+
+    Iniciada de novo antes de acabar, a nova toma o lugar da anterior e herda os destinos e o ponto
+    mais antigo: nada que a primeira ia conferir fica sem conferir.
     """
     conta, agora, desde = conta_da_transacao(tx), utc(agora), utc(desde)
     if desde >= agora:
@@ -313,9 +316,13 @@ def iniciar_restauracao(
     restauracao = restauracao_atual(tx)
     if restauracao is None:
         raise ValueError("a conta não está em restauração")
+    herdadas = repo.restauracoes_em_aberto(tx, conta)
+    desde = min((desde, *(utc(x.desde) for x in herdadas)))
     repo.iniciar_restauracao(tx, conta, restauracao, desde, agora)
+    repo.substituir_restauracoes(tx, conta, restauracao)
     abertas = []
-    for destino in dict.fromkeys((*destinos, *destinos_com_cobranca(tx))):
+    deles = (destino_de(conta, x) for x in herdadas)
+    for destino in dict.fromkeys((*destinos, *destinos_com_cobranca(tx), *deles)):
         if destino.empresa.tenant_id != conta:
             raise ValueError("destino de outra conta")
         id_ = novo_id()

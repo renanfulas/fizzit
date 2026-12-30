@@ -342,17 +342,20 @@ class Cena:
             finally:
                 con.execute(text("SET session_replication_role = origin"))
 
-    def iniciar_restauracao(self, desde: datetime) -> None:
+    def iniciar_restauracao(
+        self, desde: datetime, destinos: Sequence[pagamentos.DestinoDaCobranca] | None = None
+    ) -> None:
+        """Sem `destinos`, todos os que têm conexão."""
+        ligados = [
+            pagamentos.DestinoDaCobranca(*lugar, self.destino.empresa) for lugar in self.conexoes
+        ]
         with self.abrir() as tx:
             efeitos.iniciar_restauracao(
                 tx, agora=self.kernel.agora(), limites=self.kernel.despachante._limites
             )
             pagamentos.iniciar_restauracao(
                 tx,
-                [
-                    pagamentos.DestinoDaCobranca(*lugar, self.destino.empresa)
-                    for lugar in self.conexoes
-                ],
+                ligados if destinos is None else destinos,
                 desde=desde,
                 agora=self.kernel.agora(),
             )

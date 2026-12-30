@@ -674,3 +674,79 @@ def test_lista_velha_nao_diz_que_a_esquecida_paga_deixou_de_valer(
     cena.ciclos()
     [caso] = cena.excecoes()
     assert caso.visto is not None and not caso.visto.startswith("pago:0:")
+
+
+# --- Restauração iniciada de novo antes de acabar ------------------------------------------------
+
+
+def _outro_recebedor(cena: Cena, **provedor: Any) -> tuple[Any, PagamentoFalso]:
+    novo = pagamentos.DestinoDaCobranca("outro_falso", "recebedor-0002", cena.destino.empresa)
+    falso = PagamentoFalso(cena.destino.empresa, agora=cena.kernel.agora(), **provedor)
+    cena.ligar(novo, falso)
+    return novo, falso
+
+
+@pytest.mark.parametrize("destinos", [1, 2])
+@pytest.mark.parametrize("busca", [True, False])
+def test_restauracao_reiniciada_nao_prende_o_pedido_novo(
+    engine_paralelo: Engine, busca: bool, destinos: int
+) -> None:
+    cena = Cena.nova(
+        engine_paralelo, localiza_cobranca_por_chave=busca, localiza_estorno_por_chave=False
+    )
+    if destinos == 2:
+        _outro_recebedor(cena)
+    for _ in range(2):
+        cena.passar(timedelta(minutes=1))
+        cena.iniciar_restauracao(cena.kernel.agora() - timedelta(days=1))
+    cena.vigia().conferir_restauracao()
+    assert cena.liberar().total == 0
+    cena.passar(timedelta(days=1))
+    r = cena.expirado()
+    assert cena.falso.cobrancas_criadas() == 1
+    cena.falso.pagar(cena.cobranca(r).id_externo)
+    cena.passar(POLITICA.intervalo_de_releitura)
+    cena.ciclos(2)
+    assert [x.situacao for x in cena.estornos()] != ["com_pessoa"], "a dúvida acabou na liberação"
+
+
+@pytest.mark.parametrize("provada", [True, False])
+def test_restauracao_reiniciada_herda_a_duvida_da_primeira(
+    engine_paralelo: Engine, engine_admin: Engine, provada: bool
+) -> None:
+    cena = Cena.nova(engine_paralelo, lista_cobrancas_por_periodo=provada)
+    r = _aguardando(cena)
+    cena.fotografar(engine_admin)
+    if not provada:
+        aplicado(r.fazer(A.ACEITAR))
+        cena.ciclos()
+        assert cena.falso.cobrancas_criadas() == 1
+    cena.passar(timedelta(minutes=1))
+    cena.restaurar(engine_admin)
+    desde = cena.kernel.agora() - timedelta(days=1)
+    cena.iniciar_restauracao(desde, [cena.destino])
+    # Quem repete o início só conhece o recebedor novo, e um ponto mais recente.
+    cena.passar(timedelta(minutes=1))
+    novo, outro = _outro_recebedor(cena)
+    cena.estado.destino = novo
+    cena.iniciar_restauracao(cena.kernel.agora() - timedelta(minutes=1), [novo])
+    for _ in range(2):
+        cena.vigia().conferir_restauracao()
+        _resolver_tudo(cena)
+    assert cena.liberar().total == 0
+    [concluida] = cena._linhas("restauracao", "concluida_em IS NOT NULL", "")
+    lidas = cena._linhas(
+        "conferencia", "restauracao_id = CAST(:p AS uuid)", str(concluida.restauracao_id)
+    )
+    assert {(x.provedor, x.desde) for x in lidas} == {
+        (cena.destino.provedor, desde),
+        (novo.provedor, desde),
+    }
+    cena.passar(timedelta(minutes=1))
+    outro._estado.agora = cena.kernel.agora()
+    aplicado(r.fazer(A.ACEITAR))
+    cena.ciclos(2)
+    assert outro.cobrancas_criadas() == int(provada)
+    assert ("outro_recebedor_sem_prova" in cena.alertas()) == (not provada)
+    cena.emitido(2)
+    assert outro.cobrancas_criadas() == 1 + int(provada), "o pedido novo não tem passado"
