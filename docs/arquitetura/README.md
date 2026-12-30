@@ -402,7 +402,7 @@ Regras de importação aplicadas pelo `lint-imports` no CI:
 | Atender um segmento novo | `packs/<nome>/`, declarando capacidades | ADR-03, ADR-17, ADR-121, `packs/AGENTS.md` |
 | Mudar uma regra de venda | `core/kernel/` (`dominio/`), com teste e caso de eval | ADR-54, ADR-67, ADR-69, ADR-122 |
 | Chamar um provedor com efeito | Operação em `core/efeitos/` e chamada no conector; um só `Despachante` por processo | ADR-50, ADR-68, ADR-123; entrega: ADR-124 |
-| Mexer em estoque, agenda ou reserva | `core/recursos/` | ADR-20, ADR-51 |
+| Mexer em estoque, agenda ou reserva | `core/recursos/` | ADR-20, ADR-51, ADR-141 |
 | Mexer em cobrança ou estorno | `core/pagamentos/` | ADR-25, ADR-51, ADR-63, ADR-123 |
 | Mexer na página de pagamento da loja | Processo próprio no `bootstrap/`, sem a chave da conta e sem gravar na outbox: deixa um pedido de confirmação, que o atendimento executa pela `api` de `core/kernel/`; sem dado pessoal na tela e sem número de cartão | ADR-67, ADR-92, ADR-95, ADR-136 |
 | Mandar mensagem à equipe da loja | `core/envio/`, por template e com dado mínimo; comando tem referência assinada e autorização atual, e aviso não libera preparo sozinho | ADR-62, ADR-72, ADR-73, ADR-74, ADR-90, ADR-91, ADR-92 |
