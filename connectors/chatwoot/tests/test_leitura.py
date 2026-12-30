@@ -496,15 +496,28 @@ def test_texto_digitado_igual_ao_rotulo_ou_id_da_opcao_continua_texto(
     assert recebida.opcao_id is None
 
 
-def test_atributo_desconhecido_com_nome_do_campo_interno_nao_vira_escolha(
-    chatwoot: ChatwootSimulado,
+@pytest.mark.parametrize("texto", [None, "Confirmar"], ids=["sem-texto", "com-rotulo"])
+@pytest.mark.parametrize(
+    "campos",
+    [
+        {"content_attributes": {"opcao_id": "confirmar:pedido-0001:2"}},
+        {
+            "content_attributes": {
+                "submitted_values": [{"title": "Confirmar", "value": "confirmar:pedido-0001:2"}]
+            }
+        },
+        {"content_attributes": {"button": {"text": "Confirmar", "payload": "q7mx"}}},
+        {"button": {"text": "Confirmar", "payload": "q7mx"}},
+    ],
+    ids=["opcao-id", "submitted-values", "button-nos-atributos", "button-na-mensagem"],
+)
+def test_campos_sem_suporte_na_leitura_nao_viram_escolha(
+    chatwoot: ChatwootSimulado, campos: dict[str, Any], texto: str | None
 ) -> None:
-    # Atributo sintético, sem presumir o formato de um toque real no Chatwoot.
-    chatwoot.do_cliente(
-        1, INICIO + 1, content=None, content_attributes={"opcao_id": "confirmar:pedido-0001:2"}
-    )
+    # Variações sintéticas da mensagem relida, sem presumir o formato de um toque real.
+    chatwoot.do_cliente(1, INICIO + 1, content=texto, **campos)
     recebida = _recebida(chatwoot)
-    assert recebida.texto is None
+    assert recebida.texto == texto
     assert recebida.opcao_id is None
 
 
