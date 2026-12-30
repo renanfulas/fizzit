@@ -311,7 +311,8 @@ ligação da C1.9 consome: o grupo sem sugestão, sorteado e gravado por convers
 ligado por ela.
 
 A **C1.9** liga o copiloto ao atendimento (`bootstrap/`), provada com modelo falso e Chatwoot
-simulado. O `servir` o liga pelo arquivo de contas; falta o comando que verifica e publica a configuração.
+simulado. O `servir` o liga pelo arquivo de contas, e `publicar-copiloto` verifica e publica a
+configuração: evals com o modelo da candidata e simulação aprovada por uma pessoa (ADR-139).
 
 As referências acima ainda não são cartões em `tarefas/`; o integrador registra o plano F1 no
 gerador e publica os cartões depois do gate F0. A situação vigente continua no issue de sincronia
@@ -345,6 +346,14 @@ Core da F2 construído, sem ligar:
 - C2.3 · reserva: `core/recursos`, com saldo por local, reserva ligada à revisão e trava por cobrança
   aberta. O kernel (C2.4) chama `reservar`, `liberar` e `consumir`; a cobrança (C2.5) chama
   `abrir_cobranca` e `encerrar_cobranca`. Agenda e estoque de sistema externo ficaram de fora.
+
+Trabalho Codex da F2 construído, sem ligar ao canal:
+
+- X2.4 · templates de serviço: PR #300 integrado em `6fd9a1b`; o pack declara mensagens semânticas
+  para o cliente e a equipe, sem nomes de provedor. O suporte a botões no contrato e a comparação
+  com o validador do core seguem pendentes com a equipe Claude.
+- X2.5 · Mercado Pago: aguarda a publicação do contrato C2.9 e o aviso da equipe Claude antes de
+  começar os ajustes do conector.
 
 ### Fases seguintes
 

@@ -147,12 +147,47 @@ Fora de `contas`, `"turnos_do_copiloto_por_conta": 4` é opcional.
   configuração publicada; senão o turno para antes de a fala do cliente sair (ADR-34).
 - Modelo, instruções e informações da loja não ficam aqui: só valem publicados (ADR-64). Sem catálogo
   ou configuração publicados, ou sem crachá do bot na loja, nada é sugerido e sai alerta.
+  Publica-se com o `publicar-copiloto`, abaixo.
 - `preparar` cria o schema da medição e a pasta `<FIZZIT_COFRE_DEV>.notas-paradas`. Rode-o antes de
   ligar: sem a pasta, `servir` não sobe com copiloto.
 
-**Falta:** o comando que cria o crachá do bot, roda as verificações e publica a configuração, e o
-teto de gasto por conta (ADR-04). Até lá, o limite é o do painel do provedor. O teto será conferido
-no começo de cada turno: com quatro threads, até três turnos podem passar dele.
+**Falta:** o comando que cria o crachá do bot e o teto de gasto por conta (ADR-04). Até lá, o
+limite é o do painel do provedor. O teto será conferido no começo de cada turno: com quatro
+threads, até três turnos podem passar dele.
+
+### Publicar a configuração do copiloto (ADR-22, ADR-64, ADR-139)
+
+Depois do bloco `copiloto` no arquivo de contas e do catálogo publicado, num terminal interativo:
+
+```sh
+python -m bootstrap.atendimento publicar-copiloto --conta <id> \
+  --configuracao copiloto.json --roteiro roteiro.txt --autor <id de quem aprova>
+```
+
+| Arquivo | O que leva |
+| --- | --- |
+| `--configuracao` | Modelo com versão fixa, teto de tokens, prazo, chamadas de tool, retenção do registro de decisão, `instrucoes_adicionais` (depois das do pack; pode ser vazio) e os textos aprovados da loja. Todos obrigatórios. Modelo: [`copiloto.exemplo.json`](atendimento/copiloto.exemplo.json) |
+| `--roteiro` | Uma fala de cliente por linha, inventada por quem opera, cada uma respondida em separado. Modelo: [`roteiro.exemplo.txt`](atendimento/roteiro.exemplo.txt) |
+
+Provedor, região e retenção no provedor vêm do bloco `copiloto`. Com mais de um canal com copiloto na
+conta, diga `--canal`. O comando, nesta ordem:
+
+1. Confere, sem gastar: terminal, arquivos, canal e catálogo da loja.
+2. Roda os casos de `evals/core/casos_do_copiloto.json`, digitados e transcritos, com o modelo da
+   candidata (22 ensaios, um ou mais chamadas cada, **pagas na chave da conta**). Só aprova sem
+   falha crítica e com 100% de acerto.
+3. Responde o roteiro com o cardápio publicado e os textos da candidata, mostra as respostas e
+   espera `aprovo` ou `reprovo`. O que foi digitado antes da pergunta é descartado.
+4. Publica. Se o bot não tem crachá na loja, publica e avisa: nada será sugerido até ter.
+
+Qualquer recusa diz o motivo, e a versão anterior segue valendo. Reprovação fica gravada na
+candidata; rodar de novo registra outra. O `servir` no ar passa a usar a versão nova no turno
+seguinte.
+
+Nas verificações o modelo tem, no máximo, o tempo do atendimento (40 s), mesmo com prazo maior no
+arquivo. O `--autor` é declarado por quem roda o comando e não é conferido com identidade nem
+crachá: quem tem o shell já tem a credencial do banco. A trilha não se apaga, então use um id
+opaco; sequência de 8 dígitos ou mais, fora um UUID, é recusada.
 
 ### Atendente humano (C0.24; ADR-115)
 

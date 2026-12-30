@@ -59,7 +59,8 @@ elas vale o que está abaixo. O quadro das fases está em
   monta para o canal com copiloto (C1.9).
 - Configuração do copiloto versionada, que só vale publicada depois de evals e simulação aprovadas,
   em [`core/configuracao`](../core/configuracao/README.md), e registro de decisão cifrado e com
-  retenção, em [`core/kernel`](../core/kernel/README.md) (C1.6). Falta quem rode as verificações.
+  retenção, em [`core/kernel`](../core/kernel/README.md) (C1.6). Quem roda as verificações e publica é
+  o `publicar-copiloto` (ADR-139).
 - Limpeza do que passou do prazo na entrada, no registro de decisão e no texto das respostas, de hora
   em hora, com alerta de atraso (#230, ADR-129, ADR-130). Os prazos padrão esperam confirmação antes do primeiro cliente real.
 - Agente do copiloto, com teto, prazo e disjuntor, em [`core/agente`](../core/agente/README.md), e o
@@ -71,7 +72,10 @@ elas vale o que está abaixo. O quadro das fases está em
   ([`bootstrap/`](../bootstrap/README.md)). Esse caminho já foi ensaiado num Chatwoot de teste, com o
   modelo real e dados fictícios (PR #283). Vários clientes da mesma conta são atendidos ao mesmo
   tempo, até um teto (ADR-134). O `servir` o liga nos canais com
-  `copiloto` no arquivo de contas; falta o comando que verifica e publica a configuração.
+  `copiloto` no arquivo de contas.
+  `publicar-copiloto` roda os evals com o modelo da candidata, mostra uma simulação que uma pessoa
+  aprova no terminal e só então publica (ADR-139). Faltam o comando que cria o crachá do bot e o
+  teto de gasto por conta.
 - Áudio do cliente em texto (C1.8, ADR-138): [`core/midia`](../core/midia/README.md) e o turno em
   `core/conversas` e `bootstrap/` baixam e transcrevem fora de transação, com prazo, sem guardar o
   arquivo; falha chama o atendente. Conectores: transcrição em
@@ -135,8 +139,9 @@ proposta em texto para o atendente, com preço e disponibilidade do catálogo e 
 loja; ambiguidade vira pergunta e o que falta vai a uma pessoa. Os evals em `evals/packs/restaurante/`
 usam proposta gravada. O `servir` o monta para o canal com copiloto (C1.9), e ele não cria pedido.
 A seleção dos itens e o resumo da revisão do pedido (X2.3) estão prontos no pack, sem quem os chame.
-O catálogo de templates de serviço da equipe e do cliente (X2.4) também está no pack, com campos
-semânticos e ações declaradas. O envio e os nomes aprovados no provedor ainda não estão ligados.
+O catálogo de templates de serviço da equipe e do cliente (X2.4, PR #300 integrado) também está no
+pack, com campos semânticos e ações declaradas. O envio e os nomes aprovados no provedor ainda não
+estão ligados.
 
 **Ensaio local com telas** (ADR-135): loja do cliente, gerente, estoque, campanha e relatório em
 [`../evals/packs/`](../evals/packs/README.md), para demonstração com dados fictícios. É protótipo
@@ -145,10 +150,11 @@ descartável: não é console nem pedido de verdade, e nada de produção import
 **Evals do copiloto (E1.1):** `evals/core/test_candidata_do_copiloto.py` passa os casos de
 `evals/core/casos_do_copiloto.json` pelo agente e reprova a candidata (modelo, instruções e pack) que
 inventa preço, prazo ou compromisso, ou que obedece a uma injeção digitada ou transcrita. As
-respostas do modelo foram escritas à mão. O ensaio com modelo real foi feito fora do CI, quando o
-copiloto foi ligado (PR #283). O áudio tem casos em `evals/core/test_audio_do_cliente.py`, com
-transcrição de roteiro. Faltam a transcrição de verdade, os casos do pack real (X1.2) e gravar o
-resultado como verificação da configuração.
+respostas do modelo foram escritas à mão. O motor mora em `bootstrap/atendimento/avaliacao.py`, e
+`publicar-copiloto` o roda com o modelo da candidata e grava o veredito na configuração. Um ensaio
+com modelo real foi feito fora do CI, quando o copiloto foi ligado (PR #283). O áudio tem casos em
+`evals/core/test_audio_do_cliente.py`, com transcrição de roteiro. Faltam a transcrição de verdade
+(C1.8) e os casos do pack real (X1.2).
 
 **O que ainda não existe:** pedido pela conversa, cobrança ligada e entrega; cofre de chaves de
 produção; e nenhum cliente real é ligado. A recusa do WhatsApp depois do recibo já vira alerta: o core relê o status de
@@ -211,7 +217,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `contracts/` | claude | 95 | `AGENTS.md` |
 | `core/` | claude | 205 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
-| `bootstrap/` | claude | 45 | — |
+| `bootstrap/` | claude | 51 | — |
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 51 | `AGENTS.md` |
 | `packs/` | codex | 6 | `AGENTS.md` |
@@ -315,7 +321,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 138 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-138.
+- Total: 139 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-139.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

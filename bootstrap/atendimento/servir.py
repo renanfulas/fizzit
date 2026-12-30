@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import secrets
 import threading
+import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -32,6 +34,7 @@ from bootstrap.atendimento.alertas import (
     VigiaDasFalhas,
     coletor_do_destino,
 )
+from bootstrap.atendimento.avaliacao import Caso, carregar_casos
 from bootstrap.atendimento.canais import CanalLigado, FilaDeAvisos
 from bootstrap.atendimento.catalogos import (
     LojaJaCadastrada,
@@ -59,12 +62,26 @@ from bootstrap.atendimento.preparo import (
     preparar_medicao,
     recusar_papel_sem_rls,
 )
+from bootstrap.atendimento.publicacao import (
+    Motivo,
+    PublicacaoRecusada,
+    carregar_pedido,
+    montar_conteudo,
+    publicar_copiloto,
+)
 from bootstrap.atendimento.rota import RotaDoAviso, criar_app
+from bootstrap.atendimento.simulacao import (
+    carregar_roteiro,
+    perguntar_no_terminal,
+    simulacao_no_terminal,
+    tem_catalogo,
+)
 from bootstrap.catalogo import sincronizar_catalogo
 from bootstrap.demonstracao import CofreEmArquivo
 from bootstrap.observabilidade import configurar_observabilidade
 from contracts.canal import CanalRef
-from contracts.catalogo import EscopoDesconhecido, FonteIndisponivel
+from contracts.catalogo import AutorDaPublicacao, EscopoDesconhecido, FonteIndisponivel
+from contracts.provedor_de_modelo import ProvedorDeModelo
 from controle.api import Diretorio, aplicar_esquema
 from core.base.api import (
     ChaveDaConta,
@@ -72,7 +89,9 @@ from core.base.api import (
     chave_da_conta,
     criar_chave_da_conta,
     criar_engine,
+    transacao,
 )
+from core.conversas import api as conversas
 from learning.medicao.registro import RegistroDeFatosPostgres
 
 INTERVALO_DO_WORKER = 1.0
@@ -537,6 +556,87 @@ def sincronizar_agora(
     finally:
         engine.dispose()
     return tudo_certo
+
+
+def _ha_pessoa_no_terminal() -> bool:
+    """Entrada para responder e erro (onde o log sai) para ler, os dois num terminal."""
+    return os.isatty(0) and os.isatty(2)
+
+
+def _autor_da_publicacao(autor: str) -> AutorDaPublicacao:
+    """A trilha da publicação não se apaga: fora um UUID, sequência longa de dígitos (telefone,
+    documento, cartão) não entra. Nome não há como reconhecer."""
+    quem = AutorDaPublicacao(tipo="pessoa", id=autor)
+    try:
+        e_uuid = str(uuid.UUID(autor)) == autor.lower()
+    except ValueError:
+        e_uuid = False
+    if not e_uuid and re.search(r"\d{8}", re.sub(r"[._:-]", "", autor)):
+        raise ValueError("autor com sequência longa de dígitos")
+    return quem
+
+
+def publicar_configuracao_do_copiloto(
+    ambiente: Mapping[str, str],
+    *,
+    conta: str,
+    canal: str | None,
+    arquivo: Path,
+    roteiro: Path,
+    autor: str,
+    ha_pessoa: Callable[[], bool] = _ha_pessoa_no_terminal,
+    perguntar: Callable[[], str] = perguntar_no_terminal,
+    provedor_dos_evals: Callable[[Caso], ProvedorDeModelo] | None = None,
+) -> None:
+    """Verifica a candidata e a publica para a loja do canal (bootstrap/README.md).
+
+    Levanta `PublicacaoRecusada`; tudo o que dá para conferir de graça é conferido antes de chamar
+    o modelo. Os três últimos parâmetros são trocados só pelos testes.
+    """
+    if not ha_pessoa():
+        raise PublicacaoRecusada(Motivo.SEM_TERMINAL)
+    try:
+        quem = _autor_da_publicacao(autor)
+    except ValueError:
+        raise PublicacaoRecusada(Motivo.AUTOR_INVALIDO) from None
+    canais = [
+        (c, c.copiloto)
+        for c in _configuracao(ambiente).contas
+        if c.conta == conta and c.copiloto is not None and canal in (None, c.canal)
+    ]
+    if len(canais) != 1:
+        raise PublicacaoRecusada(Motivo.CANAL)
+    ligacao = ligar_copiloto(conta, canais[0][1], ambiente)
+    try:
+        conteudo = montar_conteudo(carregar_pedido(arquivo), ligacao)
+    except (OSError, ValueError):
+        raise PublicacaoRecusada(Motivo.CONFIGURACAO_INVALIDA) from None
+    try:
+        falas = carregar_roteiro(roteiro)
+    except (OSError, ValueError):
+        raise PublicacaoRecusada(Motivo.ROTEIRO_INVALIDO) from None
+    engine = _engine_dos_comandos(ambiente)
+    try:
+        if not tem_catalogo(engine, ligacao.escopo):
+            raise PublicacaoRecusada(Motivo.SEM_CATALOGO)
+        publicada = publicar_copiloto(
+            engine,
+            ligacao,
+            conteudo,
+            autor=quem,
+            casos=carregar_casos().casos,
+            simular=simulacao_no_terminal(engine, ligacao, falas, perguntar),
+            provedor_dos_evals=provedor_dos_evals,
+        )
+        loja = ligacao.escopo.loja.id
+        saida.copiloto_publicado(
+            conta, ligacao.escopo.marca.id, loja, publicada.versao, publicada.identificador
+        )
+        with transacao(engine, conta, somente_leitura=True) as tx:
+            if not conversas.bot_autorizado(tx, ligacao.bot_id, ligacao.escopo):
+                saida.copiloto_sem_cracha(conta, loja)
+    finally:
+        engine.dispose()
 
 
 def servir(ambiente: Mapping[str, str]) -> None:
