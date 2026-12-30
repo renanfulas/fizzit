@@ -64,7 +64,29 @@ ESTORNO_AUTOMATICO: dict[str, Any] = {
     },
 }
 
+# A lista do dia traz esta marca no lugar da cobrança em disputa, sem perder as outras.
+PERIODO: dict[str, Any] = {"desde": "2027-01-15T03:00:00Z", "ate": "2027-01-16T03:00:00Z"}
+CONTESTADA_NA_LISTA: dict[str, Any] = {
+    "id_externo": "prov-0002",
+    "chave": "cobranca-0002",
+    "codigo": "cobranca_contestada",
+}
+# Nem o id se lê: ainda assim o item aparece.
+ILEGIVEL_NA_LISTA: dict[str, Any] = {
+    "id_externo": None,
+    "chave": None,
+    "codigo": "resposta_ilegivel",
+}
+
 # Recusados com ValidationError.
+PERIODOS_INVALIDOS: dict[str, dict[str, Any]] = {
+    "vazio": {**PERIODO, "ate": PERIODO["desde"]},
+    "ao contrário": {"desde": PERIODO["ate"], "ate": PERIODO["desde"]},
+    "sem fuso": {**PERIODO, "desde": "2027-01-15T03:00:00"},
+}
+MARCAS_INVALIDAS: dict[str, dict[str, Any]] = {
+    "texto do provedor": {**CONTESTADA_NA_LISTA, "codigo": "Payment in mediation"},
+}
 COBRANCAS_INVALIDAS: dict[str, dict[str, Any]] = {
     "paga sem o valor pago": {**ABERTA, "estado": "paga"},
     "aberta com valor pago": {**ABERTA, "valor_pago": _brl(4800)},

@@ -79,6 +79,33 @@ INICIAR_PREPARO: dict[str, Any] = {
     "ator": {"tipo": "equipe", "id": "pessoa-0001"},
 }
 
+# O cliente toca "Confirmar e pagar" na página do link. A chave nasce do pedido e da revisão.
+CONFIRMAR_PELO_LINK: dict[str, Any] = {
+    "acao": "confirmar",
+    "chave": "confirma-pedido-0001-2",
+    "pedido": PEDIDO,
+    "loja": LOJA,
+    "revisao": 2,
+    "versao_esperada": 2,
+    "valida_ate": "2027-01-15T12:30:00Z",
+    "ator": {"tipo": "cliente", "id": "contato-0001"},
+    "origem": "link",
+    "pagador": {"email": "cliente@example.com"},
+}
+# Outra pessoa com o mesmo link digita outro e-mail: é repetição, e vale o primeiro.
+CONFIRMAR_DE_NOVO: dict[str, Any] = {
+    **CONFIRMAR_PELO_LINK,
+    "pagador": {"email": "outro@example.com"},
+}
+# O provedor recusou o e-mail. A chave nasce da tentativa de cobrança recusada.
+CORRIGIR_EMAIL: dict[str, Any] = {
+    **CONFIRMAR_PELO_LINK,
+    "acao": "corrigir_email",
+    "chave": "corrige-pedido-0001-2-1",
+    "versao_esperada": 4,
+    "pagador": {"email": "certo@example.com"},
+}
+
 # O mesmo toque chega de novo depois de o pedido ser cancelado: o recibo é história e o estado
 # atual diz para não preparar.
 REPETICAO: dict[str, Any] = {
@@ -175,6 +202,11 @@ COMANDOS_INVALIDOS: dict[str, dict[str, Any]] = {
         **INICIAR_PREPARO,
         "loja": {**LOJA, "tenant_id": "conta-bbbbbbbbbbbbbbbbr"},
     },
+    "pagador fora do link": {**CONFIRMAR_PELO_LINK, "origem": "conversa"},
+    "pagador sem origem": {k: v for k, v in CONFIRMAR_PELO_LINK.items() if k != "origem"},
+    "correção sem pagador": {k: v for k, v in CORRIGIR_EMAIL.items() if k != "pagador"},
+    "equipe corrige o e-mail": {**CORRIGIR_EMAIL, "ator": {"tipo": "equipe", "id": "pessoa-0001"}},
+    "origem em ação da equipe": {**INICIAR_PREPARO, "origem": "link"},
     "validade sem fuso": {**INICIAR_PREPARO, "valida_ate": "2027-01-15T18:00:00"},
     "ator com forma de telefone": {
         **INICIAR_PREPARO,
