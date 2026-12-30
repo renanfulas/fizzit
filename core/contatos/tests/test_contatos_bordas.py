@@ -109,12 +109,14 @@ def test_numero_de_cartao_nao_e_gravado_em_nome_nem_endereco(
 ) -> None:
     pessoa = nova_pessoa()
     cartao = "4" + "1" * 15  # número de teste público, montado para não virar literal
+    # Nome fixo: se terminar em dígitos, a redação os leva junto com o cartão.
+    nome = "Cliente Teste"
     with transacao(engine_app, A) as tx:
         contato = registrar_contato(
             tx,
             chaves[A],
             telefone=pessoa.telefone,
-            nome=f"{pessoa.nome} {cartao}",
+            nome=f"{nome} {cartao}",
             endereco=f"{pessoa.endereco}, cartão {cartao}",
         ).id
     with transacao(engine_app, A) as tx:
@@ -122,4 +124,4 @@ def test_numero_de_cartao_nao_e_gravado_em_nome_nem_endereco(
 
     assert dados is not None and dados.nome is not None and dados.endereco is not None
     assert cartao not in dados.nome and cartao not in dados.endereco
-    assert dados.nome.startswith(pessoa.nome) and dados.endereco.startswith(pessoa.endereco)
+    assert dados.nome.startswith(nome) and dados.endereco.startswith(pessoa.endereco)
