@@ -380,11 +380,19 @@ Core da F2 construído, sem ligar:
   se eles param. Para publicar faltam o endereço (ponto em aberto do guia), o proxy com HTTPS, o
   pagamento de teste que confere quem recebe e o ensaio de ataque por quem não a construiu.
 
+Registrado para construir (ADR-141, venda por fora do Fizzit):
+
+- C2.12 · pausa por limite de estoque, com aviso e os botões "Acabou" e "Ainda tem". Precisa antes,
+  por contrato, da referência assinada de comando sobre estoque, e do pack, o template do aviso
+  (equipe Codex).
+- Ainda sem cartão: marcar item acabado ao recusar pedido e pedir a contagem na abertura da loja.
+
 Entregas e pré-requisitos da equipe Codex na F2, sem ativação real:
 
 - X2.4 · templates de serviço: PR #300 integrado em `6fd9a1b`; o pack declara mensagens semânticas
-  para o cliente e a equipe, sem nomes de provedor. O suporte a botões no contrato e a comparação
-  com o validador do core seguem pendentes com a equipe Claude.
+  para o cliente e a equipe, sem nomes de provedor. O `Template` do contrato leva os botões, e
+  `tests/test_templates_da_equipe.py` passa os templates de equipe pelo validador do core (ADR-74).
+  O envio entra na C2.8.
 - X2.5 · Mercado Pago: aguarda a publicação do contrato C2.9 e o aviso da equipe Claude antes de
   ajustar o conector. O #299 cumpriu o primeiro requisito em `1cdf396e`. Faltam o registro
   da C2.9 em [`estado-tarefas.yaml`](estado-tarefas.yaml) e o aviso na sincronia (#313, #16).

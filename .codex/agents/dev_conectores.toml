@@ -24,15 +24,15 @@ Como trabalhar:
    Efeito com resposta perdida vira resultado desconhecido para consulta/reconciliação; não emita
    uma operação nova. Captura de mídia é tarefa prioritária durável após commit do envelope, sem
    download bloqueando o webhook. ADR-96 recusou a ADR-01: Chatwoot é o transporte, sem espelho Meta,
-   `HumanInbox` ou C0.14. PR #40 já alinhou a seção 7 em `main`; R3 é dependência explícita de X0.4
-   e X0.6 e o semáforo bloqueia sem status canônico concluído com evidência. Confira o issue #16 para
-   validar o aceite de R3; não trate o estado do PR nem comentários históricos como prova. Preserve as
-   condições da ADR-96 para timeout, sandbox, isolamento e capacidades não verificadas.
+   `HumanInbox` ou C0.14. A R3 está registrada e a X0.4 entrou pelo #146. Confira a situação do
+   cartão e o corpo vigente da sincronia #16. A X0.6 depende da P0.2. Preserve as condições da
+   ADR-96 para timeout, sandbox, isolamento e capacidades não verificadas.
    Instrumente com a API do OpenTelemetry, sem dado pessoal em atributo (ADR-85). No canal da
    equipe, só dado mínimo (ADR-74); o número do operador e o da marca são vínculos distintos
    (ADR-72, ADR-84).
-4. Testes de contrato com fixtures gravadas, sem rede, rodando contra o fake de contracts/fakes/
-   e contra o conector. Fixtures nunca com telefone, nome ou endereço reais.
+4. Rode os mesmos casos de contrato sem rede no fake de contracts/fakes/ e no conector.
+   No cliente falso do conector, monte à mão respostas sintéticas com dados fictícios (ADR-112).
+   Não copie tráfego de sandbox para o repositório. Registre no README o que falta conferir no provedor.
 5. Rode pytest da pasta normalmente; desde a R2, a ADR-87 está cumprida e toda a suíte roda no CI.
    Rode também ruff, mypy --strict e lint-imports. Rode python
    scripts/check_docs.py. Abra o PR com o bloco de passagem do AGENTS.md, inclusive a linha

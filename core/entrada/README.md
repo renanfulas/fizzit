@@ -589,7 +589,8 @@ A lista inteira segue valendo para canal que só manda webhook.
 - C0.6: alerta durável (issue #63) para cliente sem resposta; `InterpretadorDeEvento` (publicado
   em `contracts.interpretacao` v1 e já usado pelo core) implementado pelo conector e aprovado no
   kit `verificar_interpretador`; `tamanho_maximo` da rota em até `TAMANHO_DE_REFERENCIA`;
-  downloader de mídia (captura prioritária com prazo, ADR-55).
+  as linhas de `core.entrada_captura` seguem `pendente`: na F1a quem baixa o áudio é o turno
+  (ADR-138), e nada as consome.
 - Pendência M2 / A1 e A4 do #69: feitas no core (ver "Mensagem venenosa e interpretador
   lento"); o destino da mensagem venenosa é a ADR-100 (item na quarentena da conta, com alerta
   durável). Falta ligar os alertas agregados ao destino durável (#63) e rodar o kit de pureza e

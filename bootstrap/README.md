@@ -121,9 +121,10 @@ com copiloto **não há resposta automática**:
 | Turno | O que acontece |
 | --- | --- |
 | Sugestão ou pedido de escolha | Nota privada na conversa, para o atendente (ADR-125) |
-| Caso para uma pessoa, falha do modelo, áudio ou imagem | Nota privada que chama o atendente, com o motivo (ADR-133), e alerta |
+| Áudio, em canal com transcrição | Vira texto e segue como mensagem escrita (ADR-138) |
+| Caso para uma pessoa, falha do modelo, imagem, áudio sem transcrição ou que não virou texto | Nota privada que chama o atendente, com o motivo (ADR-133), e alerta |
 | Algo que só o operador resolve (crachá, publicação, deploy) antes do modelo | Alerta; nada sai |
-| Número de cartão | Só o aviso de não enviar e apagar vai ao cliente (ADR-103) |
+| Número de cartão, escrito ou falado | Só o aviso de não enviar e apagar vai ao cliente (ADR-103) |
 | Conversa do grupo sem sugestão, sorteado uma vez por conversa | Sem modelo nem sugestão (ADR-76); só o chamado de áudio ou imagem (ADR-133) |
 | Atendente no controle, antes ou durante o turno | Nada |
 
@@ -131,6 +132,15 @@ com copiloto **não há resposta automática**:
 tools e o pack rodam sem transação, e outra revalida, grava e põe a nota na outbox. Cada consulta do
 agente é uma transação só de leitura, com prazo e com o crachá do bot conferido nela. A espera pelo
 modelo é de dois terços do prazo da reivindicação.
+
+**Áudio (C1.8, ADR-138).** `LigacaoDoCopiloto.transcricao` recebe um `TranscricaoDoCanal(baixador,
+transcritor)`, as portas de `contracts/transcricao.py`. O áudio é baixado e transcrito entre as duas
+transações, com teto de 20 s somando os anexos do turno, e o modelo fica com o resto da espera. Nada é
+baixado com atendente no controle, grupo sem sugestão, configuração divergente, canal com notas
+paradas ou conta sem verba. O arquivo não é guardado. O áudio que não virou texto deixa uma linha no
+log, `áudio sem sugestão: conta=<id> motivo=<motivo:código>`, sem nada da conversa. Falhas seguidas do
+provedor de transcrição param o download por uma pausa, como no modelo (ADR-06), e com o modelo em
+pausa nada é baixado.
 
 **Vários clientes ao mesmo tempo (ADR-134).** Na conta com copiloto, os turnos saem do worker e rodam
 em threads próprias, um por thread: quatro por conta, ou o que
@@ -183,6 +193,26 @@ resposta fixa; tirar o bloco e reiniciar desliga.
   "pack": "restaurante", "provedor": "anthropic", "regiao": "global", "retencao_em_dias": 30,
   "chave_ref": "env:ANTHROPIC_API_KEY", "esforco": "low", "fracao_sem_sugestao": 0
 }
+```
+
+**Áudio do cliente (ADR-138).** Sem o bloco abaixo, dentro de `copiloto`, o áudio vai ao atendente.
+Com ele, o áudio do cliente é baixado da caixa e mandado ao provedor de transcrição, sem guardar o
+arquivo; o texto, já sem número de cartão, segue para o modelo como fala do cliente.
+
+```json
+"transcricao": {
+  "provedor": "openai", "modelo": "gpt-transcribe", "regiao": "global", "retencao_em_dias": 0,
+  "chave_ref": "env:OPENAI_API_KEY", "palavras": ["torta de morango"]
+}
+```
+
+`idioma` é `pt` se não vier; `palavras` são até 100 nomes que o cliente costuma falar. `regiao` só
+aceita `global`: o conector fala com um endereço só. `retencao_em_dias` registra o contratado, e não
+há configuração publicada para conferir com ele.
+Cada áudio gera uma linha com tempo e tamanho, sem o texto:
+
+```text
+transcrição: conta=<id> modelo=gpt-transcribe resultado=ok ms=900 bytes=24576 segundos_de_audio=6.0
 ```
 
 Fora de `contas`, `"turnos_do_copiloto_por_conta": 4` é opcional.

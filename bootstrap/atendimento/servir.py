@@ -257,8 +257,10 @@ def montar(ambiente: Mapping[str, str]) -> Montagem:
     }
     canais = [ligar_canal(c, segredos_da_conta(c, ambiente)) for c in configuracao.contas]
     copiloto = {
-        CanalRef(tenant_id=c.conta, id=c.canal): ligar_copiloto(c.conta, c.copiloto, ambiente)
-        for c in configuracao.contas
+        CanalRef(tenant_id=c.conta, id=c.canal): ligar_copiloto(
+            c.conta, c.copiloto, ambiente, baixador=ligado.chatwoot.baixador
+        )
+        for c, ligado in zip(configuracao.contas, canais, strict=True)
         if c.copiloto is not None
     }
     notas_paradas = NotasParadasEmArquivo(_pasta_das_notas_paradas(ambiente)) if copiloto else None

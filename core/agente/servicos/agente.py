@@ -156,7 +156,7 @@ class Agente:
     # -- modelo e tools -----------------------------------------------------------------------
 
     def _conversar(self, regras: RegrasDoTurno, andamento: _Andamento, ate: float) -> Proposta:
-        if not self._pode_gastar():
+        if not self.pode_gastar():
             raise andamento.parar(MotivoSemSugestao.MODELO_DESLIGADO)
         esquema = esquema_da_proposta(i.nome for i in self._pack.manifesto.intencoes)
         chamadas = 0
@@ -175,11 +175,16 @@ class Agente:
                     raise andamento.falhar(CodigoDaFalhaDoModelo.TEMPO_ESGOTADO)
                 andamento.mensagens.append(self._ferramentas.executar(regras.escopo, chamada))
 
-    def _pode_gastar(self) -> bool:
+    def pode_gastar(self) -> bool:
+        """A conta pode gastar com o modelo agora? Na dúvida, não."""
         try:
             return self._modelo_ligado() is True
         except Exception:  # noqa: BLE001 - sem saber se há verba, não gasta
             return False
+
+    def modelo_em_pausa(self) -> bool:
+        """O disjuntor do provedor está aberto: preparar o turno seria trabalho perdido."""
+        return self._disjuntor.em_pausa()
 
     def _completar(
         self, regras: RegrasDoTurno, andamento: _Andamento, esquema: str, restante: float

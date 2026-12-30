@@ -897,12 +897,36 @@ def test_restaurado_so_cobra_depois_de_uma_pessoa_confirmar_os_recebedores(
         lista = pagamentos.recebedores_a_confirmar(tx)
         assert lista is not None
         assert not pagamentos.confirmar_recebedores(
-            tx, (), pessoa="pessoa-0001", agora=cena.kernel.agora()
+            tx, replace(lista, destinos=()), pessoa="pessoa-0001", agora=cena.kernel.agora()
         ), "a lista confirmada tem de ser a que a pessoa viu"
     assert cena.confirmar_recebedores()
     cena.ciclos(2)
     assert cena.falso.cobrancas_criadas() == 1
     assert not cena.confirmar_recebedores(), "nada mais a confirmar"
+
+
+def test_tela_antiga_nao_confirma_outra_restauracao_e_o_ponto_antigo_se_herda(
+    cena: Cena,
+) -> None:
+    primeiro = cena.kernel.agora() - timedelta(hours=3)
+    cena.iniciar_restauracao(primeiro)
+    cena.passar(timedelta(minutes=1))
+    cena.vigia().conferir_restauracao()
+    assert cena.liberar(confirma=False).total == 0
+    with cena.abrir() as tx:
+        antiga = pagamentos.recebedores_a_confirmar(tx)
+    assert antiga is not None
+    cena.iniciar_restauracao(cena.kernel.agora() - timedelta(minutes=1))
+    with cena.abrir() as tx:
+        nova = pagamentos.recebedores_a_confirmar(tx)
+        assert nova is not None and nova.desde == primeiro
+        assert not pagamentos.confirmar_recebedores(
+            tx, antiga, pessoa="pessoa-0001", agora=cena.kernel.agora()
+        )
+    cena.passar(timedelta(minutes=1))
+    cena.vigia().conferir_restauracao()
+    assert cena.liberar().total == 0
+    assert not cena.confirmar_recebedores(), "as duas ficaram confirmadas"
 
 
 def test_efeitos_recusa_liberar_com_pagamentos_pendente(cena: Cena) -> None:

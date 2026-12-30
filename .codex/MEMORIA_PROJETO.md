@@ -1,11 +1,12 @@
 # Memória do projeto Fizzit
 
-Resumo persistente para orientar sessões futuras do Codex. Revisado em 2026-12-09; conferir a fase e os contratos antes de iniciar uma nova tarefa.
+Resumo para orientar sessões futuras do Codex. Fases e testes de contrato revisados em 2026-12-30.
+Confira a base, os contratos e as dependências antes de iniciar uma tarefa.
 
 ## Produto e arquitetura
 
 - Fizzit é um núcleo multicanal de atendimento e vendas, WhatsApp primeiro, operado para vários negócios e segmentos.
-- O [plano do gerente da loja por conversa](../docs/spikes/plano-gerente.md) registra os cinco pilares e a prioridade indicada pelos empresários ouvidos na pesquisa de mercado. Eles consideram crucial um atendimento de vendas que saia do roteiro fixo e relatam abertura à instalação. Medir o esforço real no piloto. O ensaio que liga voz, revisão de cardápio e reposição com dados fictícios está só em branch, fora da `main`. A proposta preserva o escopo da F0 e os critérios do piloto.
+- O [plano do gerente da loja por conversa](../docs/spikes/plano-gerente.md) registra os cinco pilares e a prioridade indicada pelos empresários ouvidos na pesquisa de mercado. Eles consideram crucial um atendimento de vendas que saia do roteiro fixo e relatam abertura à instalação. Medir o esforço real no piloto. O [ensaio local com telas](../evals/packs/README.md) usa dados fictícios e serve apenas para demonstração (ADR-135).
 - Arquitetura: monólito modular com banco da aplicação e RLS por conta, plano de controle em banco próprio; empresas, marcas, lojas e locais de estoque ficam dentro da conta. Agência é uma relação com vigência, sem coluna nos dados. Plugins hospedados são de lista fechada; terceiros usam HTTP/webhook ou instalação própria.
 - Princípio central: o modelo interpreta e propõe; o kernel decide e executa; o registro de decisão mantém o histórico. O modelo não define preço, disponibilidade, horário ou política e não executa ações com efeito.
 - Mensagens entram de forma durável e são processadas por worker. A confirmação de ação aponta para a revisão vigente do rascunho. Fluxos de venda também devem funcionar sem LLM.
@@ -19,31 +20,29 @@ Resumo persistente para orientar sessões futuras do Codex. Revisado em 2026-12-
 - Conectores importam apenas `contracts/`; packs importam apenas `contracts/`; aprendizado importa apenas `contracts/`. Packs e conectores não se conhecem.
 - Usar nomenclatura genérica e dados fictícios/anonimizados. Não gravar identificadores ou dados de clientes, credenciais, caminhos pessoais nem dados pessoais em fixtures, logs ou eventos.
 
-## Fase documentada e entregas Codex
+## Fases e dependências
 
-O plano e `docs/equipes/divisao-por-fase.md` colocam o projeto na F0 (Fundação). As tarefas Codex previstas são:
+Consulte o [mapa](../docs/MAPA.md) e o [quadro das equipes](../docs/equipes/divisao-por-fase.md)
+para localizar as entregas. A F1, a F2 e a F3 têm planos e cartões. A ADR-119 permite construir
+em desenvolvimento antes dos gates. Para ativação real, valem os
+[critérios do piloto](../docs/equipes/criterios-piloto.md).
 
-| Tarefa | Escopo | Dependência/aceite |
-| --- | --- | --- |
-| X0.1 | Spike do Chatwoot em `docs/spikes/chatwoot.md` | Evidências para as perguntas do spike; a decisão de canal foi tomada pela pessoa que orienta e publicada na ADR-96, não pelo spike |
-| X0.2 | Ambiente de desenvolvimento Chatwoot em `deploy/chatwoot/` | Sobe do zero com um comando documentado |
-| X0.3 | Kit de testes de contrato e replay de fixtures sem rede | Usado pelos conectores e executável no CI sem rede |
-| X0.5 | Levantamento de capacidades e regras dos canais | Entregue antes do merge de `ChannelTransport v1` |
-| X0.4 | `ChannelTransport` v1 sobre Chatwoot (ADR-96); sem espelho, `HumanInbox` ou C0.14 | PR #40 alinhou a seção 7; o cartão depende de R3 e o semáforo bloqueia até o integrador registrar conclusão com evidência. Depois, respeitar reconciliação e operação da ADR-96 |
-| X0.6 | Ensaios das capacidades Chatwoot/Meta exigidas pela ADR-96 | Pacote bloqueado até P0.2 publicar as decisões de sandbox e número piloto; não verificado não equivale a aprovado |
-
-O gate de saída da F0 é isolamento e restauração testados, mais uma conversa ponta a ponta. Pré-requisitos do plano (ambiente de teste Chatwoot/Meta e piloto) aparecem pendentes na documentação; verificar o estado atual antes de depender deles. F1+ ainda serão detalhadas pelo integrador.
+Confira o contrato publicado na `main`, o [registro das tarefas](../docs/equipes/estado-tarefas.yaml)
+e a sincronia da equipe. Rode `python scripts/contexto.py --situacao <ID>`. A geração de um pacote
+completo pode ter sucesso com uma dependência ainda sem registro. Cada equipe registra suas próprias
+entregas com evidência. A R3 foi concluída e o transporte X0.4 entrou pelo #146. Os ensaios da
+X0.6 dependem da P0.2.
 
 ## Multiagente e fluxo de trabalho
 
 - O guia `.codex/LIDER.md` define a sessão principal como líder Codex e lista agentes em `.codex/agents/`.
 - `dev_conectores`: spikes e conectores; normalmente uma instância por conector.
-- `testador_contratos`: fixtures anonimizadas, replay sem rede, testes reutilizáveis e casos de borda.
+- `testador_contratos` mantém o [kit de contrato](../connectors/_testing/README.md) sem rede e os casos de borda.
 - `dev_packs`: schemas, ações, políticas, catálogo-modelo, jornadas, prompts e evals dos packs.
 - `dev_aprendizado`: eventos, atribuição de experimentos, bandit, recompra, relatório e medição do copiloto.
 - `revisor_cruzado`: revisão somente leitura dos PRs Claude que mudam contratos/core do ponto de vista dos consumidores Codex.
-- Delegar em paralelo quando as pastas não se sobrepõem e os contratos necessários já estiverem publicados. Nesta F0, a divisão indicada é `dev_conectores` para X0.1, X0.2, X0.4, X0.5 e X0.6; `testador_contratos` para X0.3. PR #40 alinhou a seção 7 em `main`; X0.4/X0.6 só começam depois de R3 ser registrada concluída com evidência no estado canônico e no issue #16.
-- Antes de qualquer mudança: ler `AGENTS.md`, instruções da pasta, `equipes.yaml`, fase/protocolo e contrato da tarefa. Conferir issue de sincronia e não assumir que tarefas planejadas já foram abertas ou concluídas.
+- Delegue em paralelo quando as pastas forem distintas e as dependências estiverem satisfeitas.
+- Para tarefa com cartão, rode `python scripts/contexto.py <ID>` e leia o pacote completo antes de executar. Sem cartão, siga a leitura por tarefa do `AGENTS.md`.
 - Branches `codex/<fase>-<tarefa>`. Agentes não fazem merge nem push para `main`; revisão cruzada e aprovação humana são gates. Cada tarefa deve terminar com o bloco de passagem de trabalho do `AGENTS.md`.
 
 ## Regras técnicas de entrega
@@ -51,7 +50,9 @@ O gate de saída da F0 é isolamento e restauração testados, mais uma conversa
 - Python 3.12, Pydantic nas fronteiras, `ruff`, `mypy --strict` nas pastas novas e lint de importação.
 - Dinheiro é inteiro em centavos com moeda; timestamps de banco em UTC; exposição no fuso do tenant.
 - Chamadas externas com efeito exigem idempotência; timeout e circuit breaker; retries só via outbox. Webhook é aviso, consultar o recurso do provedor antes de mudar estado.
-- Conectores exigem sandbox e testes com fixtures sem rede; credenciais vêm do cofre por tenant.
+- Nos testes de conectores, escreva respostas sintéticas à mão e use um cliente falso sem rede
+  (ADR-112). Os ensaios de sandbox são separados. As credenciais vêm do cofre no escopo da
+  empresa, marca ou loja que as detém (ADR-45).
 - Packs usam regras puras; renderização usa dados de catálogo/rascunho, nunca texto do modelo para preço ou política. Uma versão de pack por deploy.
 - Eventos de aprendizado são deduplicáveis e sem PII; atribuição determinística, holdout em jornadas e jobs fora do turno. Eventos de uso para cobrança pertencem ao core.
 - Migrations Codex só em `migrations/packs/` e `migrations/learning/`; tabelas têm `tenant_id`, RLS forçada e política adequada.

@@ -22,6 +22,9 @@ Regras do v1:
 - A conferência antes do envio (``Envio.ultima_vista``, ADR-110) é opcional e só vale no canal que a
   declara (``CapacidadesDoCanal.confere_antes_de_enviar``); nos outros o envio é recusado, nunca
   feito sem conferir. Campos novos opcionais, compatíveis com o v1.
+- Os botões de resposta de um template (``Template.botoes``, ADR-62) são opcionais e só valem no
+  canal que declara quantos aceita (``CapacidadesDoCanal.max_botoes_de_template``); nos outros o
+  envio é recusado, nunca feito sem os botões. Campos novos opcionais, compatíveis com o v1.
 - Recebimento de mensagens e de avisos de status (webhook) não faz parte deste contrato; a leitura
   de conversas é a porta ``LeitorDeConversas`` (``contracts/leitura.py``). O recibo
   só sabe avançar o status de forma monotônica quando o core aplica um aviso já conferido. A
@@ -36,7 +39,15 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Annotated, Literal, Protocol, Self, runtime_checkable
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import IdExterno, IdOpaco, LojaRef, MarcaRef, _Referencia
@@ -405,18 +416,72 @@ class MidiaAnexa(_Conteudo):
     legenda: Annotated[TextoDaMensagem | None, classe(ClasseDeDado.PESSOAL)] = None
 
 
-class Template(_Conteudo):
+class BotaoDeTemplate(SemEntradaNoErro, ModeloImutavel):
+    """O que um botão de resposta do template devolve quando o contato toca. Versão: v1.
+
+    ``id`` é opaco para o conector, vai no envio como o valor de retorno do botão e volta intacto
+    em ``MensagemRecebida.opcao_id``. Ele não autoriza nada: no canal da equipe é a referência
+    assinada do comando (ADR-91), conferida com a identidade, o crachá e o escopo atuais. Por isso
+    não aparece no ``repr``. Sem rótulo: ele é fixo no template aprovado no provedor.
+
+    Cópia, construção e instância recebida pronta são validadas de novo (``ModeloImutavel``,
+    ADR-117): id fora do formato não chega a um envio registrado que a tentativa não lê.
+    """
+
+    model_config = ConfigDict(
+        frozen=True, extra="forbid", hide_input_in_errors=True, revalidate_instances="always"
+    )
+
+    id: Annotated[IdOpaco, Field(repr=False), classe(ClasseDeDado.INTERNA)]
+
+
+def _sem_botoes(valor: object) -> bool:
+    return not valor
+
+
+class Template(_Conteudo, ModeloImutavel):
     """Mensagem por template aprovado no provedor, com parâmetros posicionais. Versão: v1.
 
-    O contrato não confere a aprovação: template inexistente ou não aprovado volta como
-    ``RecusadoPeloProvedor`` definitivo. Botões de template ficam para a fase dos templates
-    (ADR-62).
+    ``botoes`` tem um item por botão de resposta do template aprovado, na mesma ordem, com ids
+    únicos. Opcional e compatível com o v1 (ADR-62): vazio, sai da serialização, e a carga da
+    outbox e a impressão do envio ficam iguais às de antes. Mais botões que o canal declara é
+    ``ConteudoNaoSuportado``.
+
+    O contrato não confere o template aprovado: template inexistente ou não aprovado volta como
+    ``RecusadoPeloProvedor`` definitivo. Nem o contrato nem, necessariamente, o provedor detectam
+    botão a menos ou fora de ordem: quem monta confere a quantidade e a ordem contra a definição
+    do template antes de registrar o envio.
+
+    ``parametros`` e ``botoes`` se ligam ao template pela posição: só ``list`` ou ``tuple``.
+    Conjunto ou outro iterável é recusado, porque a ordem dele pode mudar entre processos. Cópia,
+    construção e instância recebida pronta são validadas de novo (ADR-117).
     """
+
+    model_config = ConfigDict(
+        frozen=True, extra="forbid", hide_input_in_errors=True, revalidate_instances="always"
+    )
 
     tipo: Annotated[Literal["template"], classe(ClasseDeDado.PUBLICA)] = "template"
     nome: Annotated[NomeDeTemplate, classe(ClasseDeDado.INTERNA)]
     idioma: Annotated[str, Field(pattern=r"^[a-z]{2,3}(_[A-Z]{2})?$"), classe(ClasseDeDado.PUBLICA)]
     parametros: Annotated[tuple[TextoDaMensagem, ...], classe(ClasseDeDado.PESSOAL)] = ()
+    botoes: Annotated[
+        tuple[BotaoDeTemplate, ...], Field(exclude_if=_sem_botoes), classe(ClasseDeDado.INTERNA)
+    ] = ()
+
+    @field_validator("parametros", "botoes", mode="before")
+    @classmethod
+    def _com_ordem(cls, valor: object) -> object:
+        if not isinstance(valor, (list, tuple)):
+            raise ValueError("a ordem importa: use lista ou tupla")
+        return valor
+
+    @model_validator(mode="after")
+    def _ids_unicos(self) -> Self:
+        ids = [botao.id for botao in self.botoes]
+        if len(ids) != len(set(ids)):
+            raise ValueError("ids de botão repetidos")
+        return self
 
 
 Conteudo = Annotated[Texto | Escolha | MidiaAnexa | Template, Field(discriminator="tipo")]
@@ -492,6 +557,9 @@ class CapacidadesDoCanal(BaseModel):
     - ``max_opcoes_lista``: opções desenhadas como lista.
     - ``tipos_de_midia``: tipos que o canal anexa.
     - ``templates``: envia template aprovado no provedor.
+    - ``max_botoes_de_template``: botões de resposta que um ``Template`` pode levar, cada um com o
+      seu ``id``. Não é ``max_botoes``, que é da ``Escolha``. Sem ela, template com botões é
+      recusado; só vale com ``templates``.
     - ``status_informados``: status que o canal informa depois de ``enviada``, por aviso ou pela
       porta ``LeitorDeStatusDeEntrega``.
     - ``identidade``: tipo de identificador do contato.
@@ -512,6 +580,7 @@ class CapacidadesDoCanal(BaseModel):
         None
     )
     confere_antes_de_enviar: Annotated[bool | None, classe(ClasseDeDado.INTERNA)] = None
+    max_botoes_de_template: Annotated[Limite | None, classe(ClasseDeDado.INTERNA)] = None
 
     @property
     def max_opcoes(self) -> int:
@@ -531,8 +600,14 @@ class CapacidadesDoCanal(BaseModel):
             self.tipos_de_midia or frozenset()
         ):
             raise ConteudoNaoSuportado(f"mídia {conteudo.midia.tipo_de_midia.value} não suportada")
-        if isinstance(conteudo, Template) and not self.templates:
-            raise ConteudoNaoSuportado("canal sem template declarado")
+        if isinstance(conteudo, Template):
+            if not self.templates:
+                raise ConteudoNaoSuportado("canal sem template declarado")
+            limite = self.max_botoes_de_template or 0
+            if len(conteudo.botoes) > limite:
+                raise ConteudoNaoSuportado(
+                    f"template com {len(conteudo.botoes)} botões; o canal aceita {limite}"
+                )
 
     def conferir_envio(self, envio: Envio, agora: datetime) -> None:
         """Confere conteúdo, suporte a ``ultima_vista`` e política, nesta ordem, sem efeito.
@@ -685,7 +760,9 @@ class ChannelTransport(Protocol):
            o mesmo recibo (com o status mais recente conhecido), sem enviar de novo. Chave usada
            com envio diferente: ``ChaveDeIdempotenciaReutilizada``, e nada sai.
         3. Conteúdo fora das capacidades: ``ConteudoNaoSuportado``. Política de envio que não
-           admite o conteúdo agora: ``ForaDaJanela``. Nos dois casos nada sai.
+           admite o conteúdo agora: ``ForaDaJanela``. Nos dois casos nada sai. Os botões do
+           template saem todos, na ordem e com o ``id`` intacto, ou nada sai: nunca se envia o
+           template descartando botões.
         4. ``RecusadoPeloProvedor`` só quando a resposta prova que o pedido não foi aceito: 4xx
            que o provedor documenta como pedido não processado (validação, autenticação,
            autorização, recurso inexistente) e 429 ou 503 que o provedor documenta como não
