@@ -142,6 +142,10 @@ O catálogo de templates de serviço da equipe e do cliente (X2.4, PR #300 integ
 pack, com campos semânticos e ações declaradas. O envio e os nomes aprovados no provedor ainda não
 estão ligados.
 
+No PR #307, o lembrete de aceite mostra itens e total. Os templates do cliente incluem uma
+instrução depois do código Pix e avisos de cancelamento antes do pagamento e de estorno
+confirmado pelo provedor. O aviso ao titular da conta (ADR-63) continua pendente.
+
 **Ensaio local com telas** (ADR-135): loja do cliente, gerente, estoque, campanha e relatório em
 [`../evals/packs/`](../evals/packs/README.md), para demonstração com dados fictícios. É protótipo
 descartável: não é console nem pedido de verdade, e nada de produção importa dele.
