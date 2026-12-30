@@ -1,4 +1,4 @@
 """Módulo `midia` do core (ADR-78).
 
-Captura, cifra por conta e referência de mídia, com prazo e alternativa.
+Áudio do cliente em texto, no turno, com prazo (ADR-138).
 """

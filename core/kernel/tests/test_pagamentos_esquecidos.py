@@ -268,6 +268,33 @@ def test_antiga_em_outro_recebedor_impede_a_nova_ate_fechar(
     assert outro.cobrancas_criadas() == 1
 
 
+def test_recebedor_esquecido_na_restauracao_nao_cobra_no_novo_sem_confirmacao(
+    cena: Cena, engine_admin: Engine
+) -> None:
+    """N7: o Pix de A segue aberto, o banco não o conhece e só B foi informado."""
+    r = _aguardando(cena)
+    cena.fotografar(engine_admin)
+    aplicado(r.fazer(A.ACEITAR))
+    cena.ciclos()
+    assert cena.falso.cobrancas_criadas() == 1
+    desde = cena.kernel.agora() - timedelta(days=1)
+    cena.passar(timedelta(minutes=1))
+    cena.restaurar(engine_admin)
+    novo = pagamentos.DestinoDaCobranca("outro_falso", "recebedor-0002", cena.destino.empresa)
+    outro = PagamentoFalso(cena.destino.empresa, agora=cena.kernel.agora())
+    cena.ligar(novo, outro)
+    cena.estado.destino = novo
+    cena.iniciar_restauracao(desde, [novo])
+    for _ in range(2):
+        cena.vigia().conferir_restauracao()
+        _resolver_tudo(cena)
+    assert cena.liberar(confirma=False).total == 0
+    aplicado(r.fazer(A.ACEITAR))
+    cena.ciclos(3)
+    assert outro.cobrancas_criadas() == 0, "o cliente ainda pode pagar o Pix de A"
+    assert "recebedores_sem_confirmacao" in cena.alertas()
+
+
 # --- B3: sem busca, e a lista não provou ---------------------------------------------------------
 
 

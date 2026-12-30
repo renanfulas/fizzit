@@ -582,7 +582,9 @@ def iniciar_restauracao(
 
 
 def restauracoes_em_aberto(tx: Connection, conta: str) -> Sequence[Row[Any]]:
-    """O `desde` de cada uma que não acabou, com os destinos dela. Trava as restaurações.
+    """O `desde` das que não acabaram ou não têm os recebedores confirmados, com os destinos.
+
+    Trava as restaurações.
 
     A que não tem destino nenhum também vem, com o destino nulo: o período dela vale igual.
     """
@@ -591,7 +593,8 @@ def restauracoes_em_aberto(tx: Connection, conta: str) -> Sequence[Row[Any]]:
         f"SELECT r.desde, c.provedor, c.recebedor, c.empresa_id FROM {_RESTAURACAO} r "
         f"LEFT JOIN {_CONFERENCIA} c ON c.tenant_id = r.tenant_id "
         "AND c.restauracao_id = r.restauracao_id WHERE r.tenant_id = :t "
-        "AND r.concluida_em IS NULL AND r.substituida_por IS NULL "
+        "AND (r.concluida_em IS NULL OR r.recebedores_confirmados_em IS NULL) "
+        "AND r.substituida_por IS NULL "
         "ORDER BY c.provedor, c.recebedor, c.id FOR UPDATE OF r",
         t=conta,
     )
@@ -717,8 +720,8 @@ def destinos_por_confirmar(tx: Connection, conta: str) -> Sequence[Row[Any]]:
     """Como `restauracoes_em_aberto`, das que esperam a confirmação, mesmo já concluídas."""
     return _varios(
         tx,
-        f"SELECT r.desde, c.provedor, c.recebedor, c.empresa_id FROM {_RESTAURACAO} r "
-        f"LEFT JOIN {_CONFERENCIA} c ON c.tenant_id = r.tenant_id "
+        "SELECT r.restauracao_id, r.desde, c.provedor, c.recebedor, c.empresa_id "
+        f"FROM {_RESTAURACAO} r LEFT JOIN {_CONFERENCIA} c ON c.tenant_id = r.tenant_id "
         "AND c.restauracao_id = r.restauracao_id WHERE r.tenant_id = :t "
         "AND r.substituida_por IS NULL AND r.recebedores_confirmados_em IS NULL "
         "ORDER BY c.provedor, c.recebedor, c.id FOR UPDATE OF r",
@@ -726,15 +729,19 @@ def destinos_por_confirmar(tx: Connection, conta: str) -> Sequence[Row[Any]]:
     )
 
 
-def confirmar_recebedores(tx: Connection, conta: str, pessoa: str, agora: datetime) -> None:
-    tx.execute(
-        text(
-            f"UPDATE {_RESTAURACAO} SET recebedores_confirmados_em = :a, "
-            "recebedores_confirmados_por = :p WHERE tenant_id = :t "
-            "AND substituida_por IS NULL AND recebedores_confirmados_em IS NULL"
-        ),
-        {"t": conta, "a": agora, "p": pessoa},
-    )
+def confirmar_recebedores(
+    tx: Connection, conta: str, ids: Iterable[UUID], pessoa: str, agora: datetime
+) -> None:
+    """Só as que a pessoa viu: uma iniciada depois continua por confirmar."""
+    for id_ in ids:
+        tx.execute(
+            text(
+                f"UPDATE {_RESTAURACAO} SET recebedores_confirmados_em = :a, "
+                "recebedores_confirmados_por = :p WHERE tenant_id = :t AND restauracao_id = :i "
+                "AND substituida_por IS NULL AND recebedores_confirmados_em IS NULL"
+            ),
+            {"t": conta, "i": id_, "a": agora, "p": pessoa},
+        )
 
 
 def concluir_restauracao(tx: Connection, conta: str, id_: UUID, agora: datetime) -> None:
