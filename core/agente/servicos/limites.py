@@ -29,6 +29,11 @@ class Disjuntor:
             self._fechado_ate = agora + self._pausa  # os outros esperam o resultado deste ensaio
             return True
 
+    def em_pausa(self) -> bool:
+        """Está aberto e não é hora de ensaiar. Só consulta: não gasta o ensaio."""
+        with self._trava:
+            return self._seguidas >= self._limite and self._relogio() < self._fechado_ate
+
     def registrar(self, *, ok: bool) -> None:
         with self._trava:
             if ok:

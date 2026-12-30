@@ -143,6 +143,7 @@ def test_mascara_e_defesa_em_profundidade(chave: str, valor: str) -> None:
         ("fizzit.canal", "whatsapp"),
         ("fizzit.etapa", "proposta"),
         ("fizzit.etapa", "fechamento"),
+        ("fizzit.etapa", "transcricao"),
         ("fizzit.tenant", "conta-aaaaaaaaaaaaaaaag"),
         # Id fixo: o valor sorteado no id do teste muda a coleta entre workers do pytest-xdist.
         pytest.param("fizzit.pedido_id", str(uuid.uuid4()), id="fizzit.pedido_id-uuid4"),

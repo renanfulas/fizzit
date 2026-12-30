@@ -37,7 +37,7 @@ from sqlalchemy import Connection, Engine
 from bootstrap.atendimento import chamado, saida
 from bootstrap.atendimento.alertas import MODULO, AlertaExterno, Coletor, MotivoDoAtendimento
 from bootstrap.atendimento.canais import CanalLigado
-from bootstrap.atendimento.copiloto import LigacaoDoCopiloto, TurnosDoCopiloto
+from bootstrap.atendimento.copiloto import LigacaoDoCopiloto, SemProposta, TurnosDoCopiloto
 from bootstrap.atendimento.marcas import RegistroDaMarca
 from bootstrap.atendimento.medicao import Medidor, Momento
 from bootstrap.atendimento.notas import NotasParadas
@@ -106,8 +106,8 @@ class LimitesDoAtendimento:
 
     @property
     def espera_pelo_modelo(self) -> timedelta:
-        """O teto do turno do copiloto, seja qual for o prazo publicado: o modelo precisa
-        responder antes de a reivindicação vencer."""
+        """O teto do turno do copiloto, seja qual for o prazo publicado: o áudio e o modelo
+        precisam terminar antes de a reivindicação vencer."""
         return self.turno.reivindicacao * 2 / 3
 
 
@@ -201,6 +201,7 @@ class Atendimento:
             chaves=self._chaves,
             relogio=self._relogio,
             ligacoes={ref: com_notas(ref, ligacao) for ref, ligacao in ligacoes.items()},
+            # O áudio e o modelo precisam terminar antes de a reivindicação vencer.
             espera_maxima=self._limites.espera_pelo_modelo,
             abrir=self._com_alertas,
         )
@@ -440,11 +441,15 @@ class Atendimento:
 
         Num ponto de salvamento: defeito aqui não desfaz a reivindicação nem a conclusão do turno.
         """
-        if parada.turno_id is None or not conversas.aviso_de_cartao(reivindicacao.envelopes):
+        com_cartao = parada.motivo is conversas.MotivoDaParada.CARTAO  # inclui o cartão falado
+        if parada.turno_id is None or not (
+            com_cartao or conversas.aviso_de_cartao(reivindicacao.envelopes)
+        ):
             return
         try:
             with ponto_de_salvamento(tx):
-                self._responder(tx, reivindicacao, parada.turno_id, versao)
+                aviso = conversas.AVISO_DE_CARTAO
+                self._responder(tx, reivindicacao, parada.turno_id, versao, aviso)
         except Exception as erro:  # noqa: BLE001 - o turno fica concluído e alguém é avisado
             saida.falha("aviso_de_cartao", reivindicacao.conta, type(erro).__name__)
             self._alertar_conversa(
@@ -481,16 +486,28 @@ class Atendimento:
                 self._medidor.turno(Momento(conta, conversa, preparo.turno_id, preparo.observacao))
             return
         with retomar_contexto(reivindicacao.traceparent):
-            resultado = copiloto.propor(preparo)
+            feito = copiloto.propor(preparo)
             momento: Momento | None = None
             with self._com_alertas(conta) as tx:
-                aplicada = copiloto.aplicar(tx, preparo, resultado)
-                if isinstance(aplicada, conversas.Aplicada):
+                aplicada = (
+                    copiloto.encerrar(tx, feito)
+                    if isinstance(feito, SemProposta)
+                    else copiloto.aplicar(tx, feito.preparo, feito.resultado)
+                )
+                if isinstance(aplicada, conversas.Parada):
+                    if aplicada.turno_id is not None:
+                        momento = Momento(conta, conversa, aplicada.turno_id, preparo.observacao)
+                    versao = preparo.versao_do_controle
+                    self._avisar_do_cartao(tx, reivindicacao, aplicada, versao)
+                    self._chamar_pela_midia(tx, reivindicacao, aplicada, versao)
+                elif isinstance(aplicada, conversas.Aplicada):
                     momento = Momento(conta, conversa, aplicada.turno_id, preparo.observacao)
                     operacao = self._anotar(tx, preparo, aplicada)
                     if operacao is not None:
                         # Antes do commit: depois dele, o envio já pode publicar a nota.
                         self._medidor.nota_na_fila(operacao, momento)
+        if isinstance(feito, SemProposta):
+            saida.sem_transcricao(conta, feito.detalhe)
         if momento is not None:
             self._medidor.turno(momento)
 
@@ -557,7 +574,10 @@ class Atendimento:
         reivindicacao: conversas.Reivindicacao,
         turno_id: uuid.UUID,
         versao: int,
+        aviso: str | None = None,
     ) -> None:
+        # Quem manda cartão no chat recebe o aviso no lugar da resposta (ADR-103, #116).
+        corpo = aviso or conversas.aviso_de_cartao(reivindicacao.envelopes) or RESPOSTA_FIXA
         ultimo = reivindicacao.envelopes[-1]
         canal = self._canais.get(ultimo.conversa.canal)
         if ultimo.contato is None or canal is None:
@@ -581,10 +601,7 @@ class Atendimento:
                 versao_controle=versao,
                 capacidades=canal.descricao.capacidades,
                 para=IdentidadeNoCanal(canal=canal.canal, id_no_canal=ultimo.contato),
-                # Quem manda cartão no chat recebe o aviso no lugar da resposta (ADR-103, #116).
-                conteudo=Texto(
-                    corpo=conversas.aviso_de_cartao(reivindicacao.envelopes) or RESPOSTA_FIXA
-                ),
+                conteudo=Texto(corpo=corpo),
                 ultima_entrada_em=entrada_em,
                 conversa=ConversaNoCanal(canal=canal.canal, id=ultimo.conversa.conversa),
                 ultima_vista=reivindicacao.ultima_vista,

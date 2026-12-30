@@ -36,6 +36,8 @@ O modo sem LLM por botões é da C2.7. Até lá, `sem_llm` quer dizer turno sem 
   estavam no provedor terminam, e depois da pausa um só ensaia a volta (ADR-134).
 - **Gasto da conta:** `modelo_ligado` diz se pode chamar. O consumo por conta ainda não é somado por
   ninguém (ADR-15); o do turno sai em `uso`, sem os tokens da chamada que falhou.
+- **Áudio (ADR-138):** antes de baixar um, o `bootstrap/` pergunta `pode_gastar()`, e
+  `limite_em_segundos` traz o tempo que o áudio deixou.
 - **O texto do pack não é conferido.** `conferir_resposta` só olha os ids: uma pessoa revisa antes
   de enviar.
 

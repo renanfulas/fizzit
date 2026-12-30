@@ -30,6 +30,7 @@ adrs:
 - ADR-82
 - ADR-89
 - ADR-140
+- ADR-142
 aceite:
 - A liberação da conta restaurada passa pela leitura das cobranças no provedor
 - Depois de um restore, só pessoa autenticada e autorizada confirma os recebedores

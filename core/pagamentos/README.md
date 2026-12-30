@@ -109,7 +109,7 @@ Quem monta (C2.8) chama também:
 4. `concluir_restauracao(tx, agora=)`, antes da de `core.efeitos`, na mesma transação.
 5. Uma pessoa confere a lista de `recebedores_a_confirmar` e responde com `confirmar_recebedores`.
 
-O passo 5 não prende a conta: o resto volta a funcionar, mas **nenhuma cobrança nova sai** sem ele
+O passo 5 (ADR-142) não prende a conta: o resto volta a funcionar, mas **nenhuma cobrança nova sai** sem ele
 (`recebedores_sem_confirmacao`). Pode vir antes do passo 4. Se falta um recebedor na lista, não
 confirme: inicie outra restauração com todos, informando o mesmo ponto.
 

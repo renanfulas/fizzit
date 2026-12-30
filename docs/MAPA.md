@@ -57,14 +57,10 @@ cartão. O registro traz as evidências das entregas já concluídas por cada eq
 - Conector do Claude ([`connectors/anthropic/`](../connectors/anthropic/README.md)): implementa o
   provedor de modelo (C1.2). Ensaiado com o modelo real e falas fictícias; o `bootstrap/` o
   monta para o canal com copiloto (C1.9).
-- Áudio do cliente (C1.8, ADR-138): conector de transcrição
-  ([`connectors/openai/`](../connectors/openai/README.md)) e download do anexo no conector do
-  Chatwoot. Testados com respostas sintéticas; o download também no Chatwoot local. Ainda sem
-  transcrição de verdade e sem ligação no `bootstrap/`.
 - Configuração do copiloto versionada, que só vale publicada depois de evals e simulação aprovadas,
   em [`core/configuracao`](../core/configuracao/README.md), e registro de decisão cifrado e com
   retenção, em [`core/kernel`](../core/kernel/README.md) (C1.6). Quem roda as verificações e publica é
-  o `publicar-copiloto` (ADR-138).
+  o `publicar-copiloto` (ADR-139).
 - Limpeza do que passou do prazo na entrada, no registro de decisão e no texto das respostas, de hora
   em hora, com alerta de atraso (#230, ADR-129, ADR-130). Os prazos padrão esperam confirmação antes do primeiro cliente real.
 - Agente do copiloto, com teto, prazo e disjuntor, em [`core/agente`](../core/agente/README.md), e o
@@ -78,8 +74,14 @@ cartão. O registro traz as evidências das entregas já concluídas por cada eq
   tempo, até um teto (ADR-134). O `servir` o liga nos canais com
   `copiloto` no arquivo de contas.
   `publicar-copiloto` roda os evals com o modelo da candidata, mostra uma simulação que uma pessoa
-  aprova no terminal e só então publica (ADR-138). Faltam o comando que cria o crachá do bot e o
+  aprova no terminal e só então publica (ADR-139). Faltam o comando que cria o crachá do bot e o
   teto de gasto por conta.
+- Áudio do cliente em texto (C1.8, ADR-138): [`core/midia`](../core/midia/README.md) e o turno em
+  `core/conversas` e `bootstrap/` baixam e transcrevem fora de transação, com prazo, sem guardar o
+  arquivo; falha chama o atendente. Conectores: transcrição em
+  [`connectors/openai/`](../connectors/openai/README.md) e download do anexo no do Chatwoot (este
+  visto no Chatwoot local). Liga com o bloco `copiloto.transcricao` do arquivo de contas; sem ele, o
+  áudio vai ao atendente. Falta o ensaio com transcrição e WhatsApp de verdade.
 - Medição do copiloto (X1.4): registro dos fatos no schema `learning` e métricas com denominador em
   [`../learning/medicao/`](../learning/medicao/README.md), alimentados pela ligação da C1.9.
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
@@ -142,8 +144,9 @@ loja; ambiguidade vira pergunta e o que falta vai a uma pessoa. Os evals em `eva
 usam proposta gravada. O `servir` o monta para o canal com copiloto (C1.9), e ele não cria pedido.
 A seleção dos itens e o resumo da revisão do pedido (X2.3) estão prontos no pack, sem quem os chame.
 O catálogo de templates de serviço da equipe e do cliente (X2.4, PR #300 integrado) também está no
-pack, com campos semânticos e ações declaradas. O envio e os nomes aprovados no provedor ainda não
-estão ligados.
+pack, com campos semânticos e ações declaradas. O contrato `Template` já leva os botões, e
+`tests/test_templates_da_equipe.py` passa os templates de equipe do pack pelo validador do core. O
+envio, os nomes aprovados no provedor e um canal que declare botões de template ainda não existem.
 
 No PR #307, o lembrete de aceite mostra itens e total. Os templates do cliente incluem uma
 instrução depois do código Pix e avisos de cancelamento antes do pagamento e de estorno
@@ -158,14 +161,15 @@ descartável: não é console nem pedido de verdade, e nada de produção import
 inventa preço, prazo ou compromisso, ou que obedece a uma injeção digitada ou transcrita. As
 respostas do modelo foram escritas à mão. O motor mora em `bootstrap/atendimento/avaliacao.py`, e
 `publicar-copiloto` o roda com o modelo da candidata e grava o veredito na configuração. Um ensaio
-com modelo real foi feito fora do CI, quando o copiloto foi ligado (PR #283). Faltam a transcrição
-de verdade (C1.8) e os casos do pack real (X1.2).
+com modelo real foi feito fora do CI, quando o copiloto foi ligado (PR #283). O áudio tem casos em
+`evals/core/test_audio_do_cliente.py`, com transcrição de roteiro. Faltam a transcrição de verdade
+(C1.8) e os casos do pack real (X1.2).
 
 **O que ainda não existe:** pedido pela conversa, cobrança ligada e entrega; cofre de chaves de
 produção; e nenhum cliente real é ligado. A recusa do WhatsApp depois do recibo já vira alerta: o core relê o status de
 cada resposta enviada (ADR-116, #204), com os dois limites que o ensaio com WhatsApp (P0.2) revê. As ondas 1 e 2
 estão fechadas (R3 concluída em 2026-12-15, depois da correção do scanner no #74 e da revalidação
-Codex da X0.3b); o próximo passo é o ensaio com WhatsApp (P0.2).
+Codex da X0.3b); o próximo passo é o ensaio com WhatsApp (P0.2, [roteiro](equipes/ensaio-audio-e-whatsapp.md)).
 A entrada do Chatwoot é por aviso e leitura (ADR-110), na ordem de
 [`equipes/plano-f0-entrada-por-leitura.md`](equipes/plano-f0-entrada-por-leitura.md).
 O mesmo plano diz o que cada gate técnico (#46, #70 e #88) ainda bloqueia (detalhe na
@@ -223,9 +227,9 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 96 | `AGENTS.md` |
-| `core/` | claude | 229 | `AGENTS.md` |
+| `core/` | claude | 230 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
-| `bootstrap/` | claude | 50 | — |
+| `bootstrap/` | claude | 51 | — |
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 51 | `AGENTS.md` |
 | `packs/` | codex | 6 | `AGENTS.md` |
@@ -333,7 +337,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 140 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-140.
+- Total: 142 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-142.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 
