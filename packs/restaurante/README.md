@@ -41,7 +41,9 @@ pagamento orienta quem recebeu o código Pix a descartá-lo e quem já pagou a f
 O de cancelamento pago não promete estorno nem valor de compensação.
 
 O aviso de estorno automático é para o cliente que pagou. Só cabe após a confirmação do provedor,
-com o valor que ele confirmou. O aviso ao titular da conta, exigido pela ADR-63, continua pendente.
+com o valor que ele confirmou. Um template separado informa o titular da conta do estorno
+automático confirmado, também com o valor e o número do pedido (ADR-63). Os dois avisos só podem
+ser montados depois da confirmação do provedor; o envio ainda não está ligado ao canal.
 
 O texto do Pix termina com uma instrução fixa após o código, conforme a regra de variáveis da
 [documentação de erros da WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes/).

@@ -18,6 +18,7 @@ from contracts.pedido import AcaoDoPedido
 class AudienciaDoTemplate(StrEnum):
     EQUIPE = "equipe"
     CLIENTE = "cliente"
+    TITULAR_DA_CONTA = "titular_da_conta"
 
 
 class TipoDeTemplateDeServico(StrEnum):
@@ -39,6 +40,7 @@ class TipoDeTemplateDeServico(StrEnum):
     )
     PEDIDO_CANCELADO_APOS_PAGAMENTO_DO_CLIENTE = "pedido_cancelado_apos_pagamento_do_cliente"
     ESTORNO_AUTOMATICO_CONFIRMADO_DO_CLIENTE = "estorno_automatico_confirmado_do_cliente"
+    ESTORNO_AUTOMATICO_CONFIRMADO_DO_TITULAR = "estorno_automatico_confirmado_do_titular"
 
 
 class CampoDoTemplate(StrEnum):
@@ -252,6 +254,15 @@ _DEFINICOES = (
         texto=(
             "O estorno de {{valor_estornado}} do pedido {{numero_pedido}} foi confirmado pelo "
             "provedor de pagamento. Se precisar de ajuda, fale com a loja por este atendimento."
+        ),
+        campos=(CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO),
+    ),
+    DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.ESTORNO_AUTOMATICO_CONFIRMADO_DO_TITULAR,
+        audiencia=AudienciaDoTemplate.TITULAR_DA_CONTA,
+        texto=(
+            "O estorno automático de {{valor_estornado}} do pedido {{numero_pedido}} foi "
+            "confirmado pelo provedor de pagamento."
         ),
         campos=(CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO),
     ),

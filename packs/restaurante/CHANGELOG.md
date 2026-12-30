@@ -10,6 +10,8 @@
 - Mostra itens e total à equipe no lembrete de aceite.
 - Avisa o cliente quando a loja cancela antes do pagamento e quando um estorno automático é
   confirmado pelo provedor.
+- Avisa o titular da conta quando o provedor confirma o estorno automático, com o valor e o número
+  do pedido em campos estruturados.
 - Mantém texto fixo depois do código Pix, para a variável não terminar o corpo do template.
 
 ## 0.2.0 (2026-12-29)
