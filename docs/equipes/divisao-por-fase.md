@@ -372,8 +372,9 @@ Core da F2 construído, sem ligar:
 Entregas e pré-requisitos da equipe Codex na F2, sem ativação real:
 
 - X2.4 · templates de serviço: PR #300 integrado em `6fd9a1b`; o pack declara mensagens semânticas
-  para o cliente e a equipe, sem nomes de provedor. O suporte a botões no contrato e a comparação
-  com o validador do core seguem pendentes com a equipe Claude.
+  para o cliente e a equipe, sem nomes de provedor. O `Template` do contrato leva os botões, e
+  `tests/test_templates_da_equipe.py` passa os templates de equipe pelo validador do core (ADR-74).
+  O envio entra na C2.8.
 - X2.5 · Mercado Pago: aguarda a publicação do contrato C2.9 e o aviso da equipe Claude antes de
   ajustar o conector. O #299 cumpriu o primeiro requisito em `1cdf396e`. Faltam o registro
   da C2.9 em [`estado-tarefas.yaml`](estado-tarefas.yaml) e o aviso na sincronia (#313, #16).

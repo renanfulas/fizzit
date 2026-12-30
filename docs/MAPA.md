@@ -140,8 +140,9 @@ loja; ambiguidade vira pergunta e o que falta vai a uma pessoa. Os evals em `eva
 usam proposta gravada. O `servir` o monta para o canal com copiloto (C1.9), e ele não cria pedido.
 A seleção dos itens e o resumo da revisão do pedido (X2.3) estão prontos no pack, sem quem os chame.
 O catálogo de templates de serviço da equipe e do cliente (X2.4, PR #300 integrado) também está no
-pack, com campos semânticos e ações declaradas. O envio e os nomes aprovados no provedor ainda não
-estão ligados.
+pack, com campos semânticos e ações declaradas. O contrato `Template` já leva os botões, e
+`tests/test_templates_da_equipe.py` passa os templates de equipe do pack pelo validador do core. O
+envio, os nomes aprovados no provedor e um canal que declare botões de template ainda não existem.
 
 No PR #307, o lembrete de aceite mostra itens e total. Os templates do cliente incluem uma
 instrução depois do código Pix e avisos de cancelamento antes do pagamento e de estorno
