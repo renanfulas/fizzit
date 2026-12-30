@@ -228,7 +228,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `contracts/` | claude | 96 | `AGENTS.md` |
 | `core/` | claude | 242 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
-| `bootstrap/` | claude | 61 | — |
+| `bootstrap/` | claude | 62 | — |
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 51 | `AGENTS.md` |
 | `packs/` | codex | 6 | `AGENTS.md` |
