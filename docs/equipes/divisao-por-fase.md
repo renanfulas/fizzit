@@ -392,14 +392,17 @@ Entregas e pré-requisitos da equipe Codex na F2, sem ativação real:
   ajustar o conector. O #299 cumpriu o primeiro requisito em `1cdf396e`. Faltam o registro
   da C2.9 em [`estado-tarefas.yaml`](estado-tarefas.yaml) e o aviso na sincronia (#313, #16).
 
-**Conteúdo da X2.4 (#305, revisões dos PRs #307, #315 e #321)** — O aviso de cancelamento antes
-do pagamento omite quem cancelou. O aviso de Pix explica como usar o código. Cliente e titular
-têm avisos próprios de solicitação de devolução, com o número do pedido. A confirmação ao cliente
-distingue cobrança duplicada de pagamento tardio sem recurso e orienta a falar com a loja.
+**Conteúdo da X2.4 (#305, revisões dos PRs #307, #315, #321 e #324)** — O aviso de cancelamento
+antes do pagamento omite quem cancelou. O aviso de Pix explica como usar o código. Na solicitação
+e na confirmação do estorno automático, cliente e titular veem o motivo e o estado do pedido.
+O titular vê também a loja. Há um aviso ao cliente para devolução integral conferida na cobrança
+ao resolver uma exceção. Todos esses avisos ao cliente orientam a falar com a loja.
 
-**Antes de ligar o envio na C2.8**, obter o motivo e o valor de cada estorno (`Estorno.valor`).
-Se houver divergência com o pedido atual ou faltar o estorno efetivado, bloquear a confirmação
-e gerar alerta. Definir o canal do titular e como informar a loja e o motivo (ADR-63).
+**Antes de ligar o envio na C2.8**, aplicar os [critérios de devolução do pack](../../packs/restaurante/README.md#devolução-solicitada-e-estorno-confirmado).
+Conferir operação, motivo, estado atual e, na confirmação automática, `Estorno.valor` (ADR-63).
+Bloquear confirmações divergentes ou sem prova, inclusive `JA_DEVOLVIDA` sem leitura individual,
+e gerar alerta sem consumir a chave de envio. Definir o canal do titular e como atualizar cliente
+e titular quando uma solicitação passa a uma pessoa.
 No aviso de pedido novo e no lembrete, montar itens estruturados, total e referência assinada
 do botão a partir da mesma revisão. Se a mensagem não couber no canal, gerar alerta.
 

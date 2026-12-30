@@ -39,13 +39,27 @@ class TipoDeTemplateDeServico(StrEnum):
         "pedido_cancelado_antes_do_pagamento_do_cliente"
     )
     PEDIDO_CANCELADO_APOS_PAGAMENTO_DO_CLIENTE = "pedido_cancelado_apos_pagamento_do_cliente"
-    DEVOLUCAO_PEDIDA_DO_CLIENTE = "devolucao_pedida_do_cliente"
-    DEVOLUCAO_PEDIDA_DO_TITULAR = "devolucao_pedida_do_titular"
+    DEVOLUCAO_PEDIDA_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE = (
+        "devolucao_pedida_pagamento_tardio_sem_recurso_do_cliente"
+    )
+    DEVOLUCAO_PEDIDA_COBRANCA_DUPLICADA_DO_CLIENTE = (
+        "devolucao_pedida_cobranca_duplicada_do_cliente"
+    )
+    DEVOLUCAO_PEDIDA_PAGAMENTO_TARDIO_SEM_RECURSO_DO_TITULAR = (
+        "devolucao_pedida_pagamento_tardio_sem_recurso_do_titular"
+    )
+    DEVOLUCAO_PEDIDA_COBRANCA_DUPLICADA_DO_TITULAR = (
+        "devolucao_pedida_cobranca_duplicada_do_titular"
+    )
+    DEVOLUCAO_CONFIRMADA_NA_COBRANCA_DO_CLIENTE = "devolucao_confirmada_na_cobranca_do_cliente"
     ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE = (
         "estorno_pagamento_tardio_sem_recurso_do_cliente"
     )
     ESTORNO_COBRANCA_DUPLICADA_DO_CLIENTE = "estorno_cobranca_duplicada_do_cliente"
-    ESTORNO_AUTOMATICO_CONFIRMADO_DO_TITULAR = "estorno_automatico_confirmado_do_titular"
+    ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_TITULAR = (
+        "estorno_pagamento_tardio_sem_recurso_do_titular"
+    )
+    ESTORNO_COBRANCA_DUPLICADA_DO_TITULAR = "estorno_cobranca_duplicada_do_titular"
 
 
 class CampoDoTemplate(StrEnum):
@@ -93,10 +107,6 @@ class DefinicaoDeTemplateDeServico:
     campos: tuple[CampoDoTemplate, ...]
     botoes: tuple[AcaoDoPedido, ...] = ()
 
-
-_DEVOLUCAO_PEDIDA = (
-    "A solicitação de devolução do pagamento do pedido {{numero_pedido}} foi registrada."
-)
 
 _DEFINICOES = (
     DefinicaoDeTemplateDeServico(
@@ -259,15 +269,54 @@ _DEFINICOES = (
         campos=(CampoDoTemplate.NUMERO_PEDIDO,),
     ),
     DefinicaoDeTemplateDeServico(
-        tipo=TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_DO_CLIENTE,
+        tipo=TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE,
         audiencia=AudienciaDoTemplate.CLIENTE,
-        texto=_DEVOLUCAO_PEDIDA,
+        texto=(
+            "Registramos a solicitação de devolução do pagamento tardio. "
+            "A devolução ainda não foi confirmada. "
+            "O pedido {{numero_pedido}} continua encerrado. "
+            "Se precisar de ajuda, fale com a loja por este atendimento."
+        ),
         campos=(CampoDoTemplate.NUMERO_PEDIDO,),
     ),
     DefinicaoDeTemplateDeServico(
-        tipo=TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_DO_TITULAR,
+        tipo=TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_COBRANCA_DUPLICADA_DO_CLIENTE,
+        audiencia=AudienciaDoTemplate.CLIENTE,
+        texto=(
+            "Registramos a solicitação de devolução apenas da cobrança duplicada. "
+            "A devolução ainda não foi confirmada. "
+            "O pedido {{numero_pedido}} continua pago. "
+            "Se precisar de ajuda, fale com a loja por este atendimento."
+        ),
+        campos=(CampoDoTemplate.NUMERO_PEDIDO,),
+    ),
+    DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_PAGAMENTO_TARDIO_SEM_RECURSO_DO_TITULAR,
         audiencia=AudienciaDoTemplate.TITULAR_DA_CONTA,
-        texto=_DEVOLUCAO_PEDIDA,
+        texto=(
+            "Registramos a solicitação de devolução do pagamento tardio. "
+            "A devolução ainda não foi confirmada. "
+            "O pedido {{numero_pedido}} de {{loja}} continua encerrado."
+        ),
+        campos=(CampoDoTemplate.NUMERO_PEDIDO, CampoDoTemplate.LOJA),
+    ),
+    DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_COBRANCA_DUPLICADA_DO_TITULAR,
+        audiencia=AudienciaDoTemplate.TITULAR_DA_CONTA,
+        texto=(
+            "Registramos a solicitação de devolução apenas da cobrança duplicada. "
+            "A devolução ainda não foi confirmada. "
+            "O pedido {{numero_pedido}} de {{loja}} continua pago."
+        ),
+        campos=(CampoDoTemplate.NUMERO_PEDIDO, CampoDoTemplate.LOJA),
+    ),
+    DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.DEVOLUCAO_CONFIRMADA_NA_COBRANCA_DO_CLIENTE,
+        audiencia=AudienciaDoTemplate.CLIENTE,
+        texto=(
+            "O provedor de pagamento confirmou a devolução de uma cobrança do pedido "
+            "{{numero_pedido}}. Se precisar de ajuda, fale com a loja por este atendimento."
+        ),
         campos=(CampoDoTemplate.NUMERO_PEDIDO,),
     ),
     DefinicaoDeTemplateDeServico(
@@ -291,13 +340,30 @@ _DEFINICOES = (
         campos=(CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO),
     ),
     DefinicaoDeTemplateDeServico(
-        tipo=TipoDeTemplateDeServico.ESTORNO_AUTOMATICO_CONFIRMADO_DO_TITULAR,
+        tipo=TipoDeTemplateDeServico.ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_TITULAR,
         audiencia=AudienciaDoTemplate.TITULAR_DA_CONTA,
         texto=(
-            "O estorno automático de {{valor_estornado}} do pedido {{numero_pedido}} foi "
-            "confirmado pelo provedor de pagamento."
+            "O provedor de pagamento confirmou o estorno automático de {{valor_estornado}} "
+            "pelo pagamento tardio. O pedido {{numero_pedido}} de {{loja}} continua encerrado."
         ),
-        campos=(CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO),
+        campos=(
+            CampoDoTemplate.VALOR_ESTORNADO,
+            CampoDoTemplate.NUMERO_PEDIDO,
+            CampoDoTemplate.LOJA,
+        ),
+    ),
+    DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.ESTORNO_COBRANCA_DUPLICADA_DO_TITULAR,
+        audiencia=AudienciaDoTemplate.TITULAR_DA_CONTA,
+        texto=(
+            "O provedor de pagamento confirmou o estorno automático de {{valor_estornado}} "
+            "pela cobrança duplicada. O pedido {{numero_pedido}} de {{loja}} continua pago."
+        ),
+        campos=(
+            CampoDoTemplate.VALOR_ESTORNADO,
+            CampoDoTemplate.NUMERO_PEDIDO,
+            CampoDoTemplate.LOJA,
+        ),
     ),
 )
 
