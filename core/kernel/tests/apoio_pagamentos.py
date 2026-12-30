@@ -367,7 +367,7 @@ class Cena:
             if lista is None:
                 return False
             return pagamentos.confirmar_recebedores(
-                tx, lista.destinos, pessoa="pessoa-0001", agora=self.kernel.agora()
+                tx, lista, pessoa="pessoa-0001", agora=self.kernel.agora()
             )
 
     def liberar(self, *, confirma: bool = True) -> pagamentos.PendenciasDaRestauracao:

@@ -73,6 +73,7 @@ class RecebedoresAConfirmar:
 
     desde: datetime
     destinos: tuple[DestinoDaCobranca, ...]
+    restauracoes: frozenset[UUID]
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,7 +327,8 @@ def iniciar_restauracao(
     Devolve as listas a ler.
 
     Iniciada de novo antes de acabar, a nova toma o lugar da anterior e herda os destinos, o ponto
-    mais antigo e os casos sem resolver: nada que a primeira ia conferir fica sem conferir.
+    mais antigo e os casos sem resolver: nada que a primeira ia conferir fica sem conferir. Da que
+    acabou sem os recebedores confirmados ela herda o ponto e os destinos.
     """
     conta, agora, desde = conta_da_transacao(tx), utc(agora), utc(desde)
     if desde >= agora:
@@ -381,30 +383,34 @@ def recebedores_a_confirmar(tx: Connection) -> RecebedoresAConfirmar | None:
     if not linhas:
         return None
     destinos = (destino_de(conta, x) for x in linhas if x.provedor is not None)
-    return RecebedoresAConfirmar(min(utc(x.desde) for x in linhas), tuple(dict.fromkeys(destinos)))
+    return RecebedoresAConfirmar(
+        min(utc(x.desde) for x in linhas),
+        tuple(dict.fromkeys(destinos)),
+        frozenset(x.restauracao_id for x in linhas),
+    )
 
 
 def confirmar_recebedores(
     tx: Connection,
-    vistos: Iterable[DestinoDaCobranca],
+    visto: RecebedoresAConfirmar,
     *,
     pessoa: str,
     agora: datetime,
 ) -> bool:
-    """A pessoa afirma que `vistos` são todos os recebedores usados desde o ponto restaurado.
+    """A pessoa afirma que os destinos de `visto` são todos os usados desde `visto.desde`.
 
-    `vistos` são os de `recebedores_a_confirmar`, como a pessoa os leu. `False`: nada a confirmar,
-    ou a lista mudou. Se falta um recebedor, não confirme: inicie nova restauração com todos
-    (`core.efeitos` e depois `iniciar_restauracao`).
+    `visto` é o de `recebedores_a_confirmar`, como a pessoa o leu. `False`: nada a confirmar, ou
+    mudou o ponto, a lista ou a restauração. Se falta um recebedor, não confirme: inicie nova
+    restauração com todos (`core.efeitos` e depois `iniciar_restauracao`).
     """
     conta, agora = conta_da_transacao(tx), utc(agora)
     atual = recebedores_a_confirmar(tx)
-    if atual is None:
+    if atual is None or (atual.desde, atual.restauracoes) != (visto.desde, visto.restauracoes):
         return False
-    lugares = {(x.provedor, x.recebedor) for x in vistos}
+    lugares = {(x.provedor, x.recebedor) for x in visto.destinos}
     if lugares != {(x.provedor, x.recebedor) for x in atual.destinos}:
         return False
-    repo.confirmar_recebedores(tx, conta, pessoa, agora)
+    repo.confirmar_recebedores(tx, conta, atual.restauracoes, pessoa, agora)
     return True
 
 
