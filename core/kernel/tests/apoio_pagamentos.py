@@ -347,7 +347,13 @@ class Cena:
                 tx, agora=self.kernel.agora(), limites=self.kernel.despachante._limites
             )
             pagamentos.iniciar_restauracao(
-                tx, [self.destino], desde=desde, agora=self.kernel.agora()
+                tx,
+                [
+                    pagamentos.DestinoDaCobranca(*lugar, self.destino.empresa)
+                    for lugar in self.conexoes
+                ],
+                desde=desde,
+                agora=self.kernel.agora(),
             )
 
     def liberar(self) -> pagamentos.PendenciasDaRestauracao:

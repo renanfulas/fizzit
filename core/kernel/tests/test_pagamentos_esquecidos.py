@@ -376,3 +376,37 @@ def test_recusa_definitiva_avisa_o_cliente_quando_o_pedido_encerra(cena: Cena) -
     cena.ciclos(2)
     assert r.atual().estado is E.EXPIRADO
     assert ("cliente", "encerrado_sem_cobranca") in cena.assuntos()
+
+
+# --- P1: o recebedor antigo não provou o que tem -------------------------------------------------
+
+
+@pytest.mark.parametrize("troca", ["antes_de_liberar", "depois_de_liberar"])
+@pytest.mark.parametrize("busca", [True, False])
+def test_recebedor_antigo_sem_prova_impede_cobrar_no_novo(
+    engine_paralelo: Engine, engine_admin: Engine, busca: bool, troca: str
+) -> None:
+    cena = Cena.nova(engine_paralelo, lista_cobrancas_por_periodo=False)
+    r = _aguardando(cena)
+    cena.fotografar(engine_admin)
+    aplicado(r.fazer(A.ACEITAR))
+    cena.ciclos()
+    assert cena.falso.cobrancas_criadas() == 1
+    novo = pagamentos.DestinoDaCobranca("outro_falso", "recebedor-0002", cena.destino.empresa)
+    outro = PagamentoFalso(
+        cena.destino.empresa, agora=cena.kernel.agora(), localiza_cobranca_por_chave=busca
+    )
+    if troca == "antes_de_liberar":
+        cena.ligar(novo, outro)
+    _restaurar_e_liberar(cena, engine_admin)
+    cena.ligar(novo, outro)
+    cena.estado.destino = novo
+    cena.passar(timedelta(minutes=1))
+    outro._estado.agora = cena.kernel.agora()
+    aplicado(r.fazer(A.ACEITAR))
+    cena.ciclos(3)
+    assert outro.cobrancas_criadas() == 0, "a antiga pode estar aberta no outro recebedor"
+    assert cena.alertas().count("outro_recebedor_sem_prova") == 1
+    # O pedido que nasce depois da liberação não tem passado, e cobra normalmente.
+    cena.emitido(2)
+    assert outro.cobrancas_criadas() == 1

@@ -329,7 +329,7 @@ def admitir_etapa(
         return None
     if linha.proxima_em > agora and not _falta_vencer(tx, conta, linha, atual, agora):
         return None
-    modo = _escolher(tx, linha, atual, politica, agora)
+    modo = _escolher(tx, linha, atual, politica, portas, agora)
     if modo is None:
         return None
     tentativa = Tentativa(
@@ -363,6 +363,7 @@ def _escolher(
     linha: Any,
     atual: SituacaoDoPedido,
     politica: PoliticaDePagamento | None,
+    portas: PortasDaCobranca,
     agora: datetime,
 ) -> Modo | None:
     quer = _espera_pagamento(linha, atual, agora)
@@ -381,6 +382,11 @@ def _escolher(
         ):
             # A empresa trocou de recebedor, e o antigo ainda pode receber por este pedido.
             alertar(tx, linha.id, "cobranca_em_outro_recebedor")
+            return Modo.BUSCAR
+        inicio = inicio_do_pedido(tx, portas, linha.loja_id, atual.pedido)
+        if repo.outro_destino_sem_prova_desde(tx, conta, lugar, inicio):
+            # A busca neste provedor não diz nada sobre o que o banco esqueceu no outro.
+            alertar(tx, linha.id, "outro_recebedor_sem_prova")
             return Modo.BUSCAR
         return Modo.COBRAR
     if linha.id_externo is None:

@@ -73,6 +73,7 @@ Cada exceção alerta com o próprio motivo (`MotivoDaExcecao`) e de novo, uma v
 | `cobranca_espera_liberacao`, `devolucao_espera_liberacao` | Conta travada ou restaurada sem conferência |
 | `conferencia_sem_lista`, `conferencia_atrasada` | A conferência diária não fechou |
 | `cobranca_de_outra_revisao`, `cobranca_em_outro_recebedor` | Uma cobrança antiga do pedido ainda vale, e a nova não saiu |
+| `outro_recebedor_sem_prova` | Pedido anterior à liberação, e a lista de outro recebedor da restauração não provou o que há lá: a cobrança não sai |
 | `politica_ausente`, `etapa_falhou` | Configuração retirada; defeito numa etapa |
 
 Disputa em andamento: a pessoa **assume** a exceção em vez de resolver. Resolvida antes da hora, ela
@@ -109,6 +110,13 @@ Provedor que não busca pela chave, com lista que não veio ou com item sem id o
 antes da liberação não cobra. A cobrança alerta no prazo (`leitura_sem_solucao`), e o pedido só vence
 quando alguém responde `nao_existe`. Em provedor que não busca estorno, a devolução de pedido
 anterior à liberação vai a uma pessoa, tenha a lista vindo ou não.
+
+O mesmo vale entre recebedores. Se a lista de **qualquer outro** destino da restauração não foi
+provada, pedido anterior à liberação não cobra no destino atual, mesmo que ele busque pela chave
+(`outro_recebedor_sem_prova`). No prazo ele vence com `pedido_expirou_sem_cobranca`, ou fica com uma
+pessoa se o provedor atual não busca pela chave.
+Passe em `destinos` todo recebedor que a empresa usou desde o ponto restaurado: o que ficar de fora
+não é conferido.
 
 Pular os passos não faz sair cobrança: sem a conferência concluída da última restauração, este módulo
 só lê, com o alerta `cobranca_espera_liberacao`.

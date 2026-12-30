@@ -630,6 +630,26 @@ def restaurada_sem_prova_desde(
     )
 
 
+def outro_destino_sem_prova_desde(
+    tx: Connection, conta: str, destino: tuple[str, str], inicio: datetime
+) -> bool:
+    """Como `restaurada_desde`, e a lista de algum outro destino dela não provou o que tem lá."""
+    return (
+        _um(
+            tx,
+            f"SELECT 1 FROM {_RESTAURACAO} r JOIN {_CONFERENCIA} c "
+            "ON c.tenant_id = r.tenant_id AND c.restauracao_id = r.restauracao_id "
+            "WHERE r.tenant_id = :t AND (r.concluida_em IS NULL OR r.concluida_em >= :d) "
+            "AND (c.provedor, c.recebedor) <> (:p, :r) AND NOT c.provada LIMIT 1",
+            t=conta,
+            d=inicio,
+            p=destino[0],
+            r=destino[1],
+        )
+        is not None
+    )
+
+
 def concluir_restauracao(tx: Connection, conta: str, id_: UUID, agora: datetime) -> None:
     tx.execute(
         text(
