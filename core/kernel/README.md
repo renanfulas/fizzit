@@ -1,12 +1,12 @@
 # core/kernel
 
-Camada 3 do core (ADR-78): o pedido, da revisão ao preparo, e o registro de decisão do copiloto
+Camada 3 do core (ADR-78): o pedido, da revisão ao preparo, o link de pagamento e o registro de decisão do copiloto
 (ADR-34). Regras gerais em [`core/AGENTS.md`](../AGENTS.md).
 
 ## Pedido (`core.kernel.api`)
 
-Implementa `contracts/pedido.py` (C2.4). Nada o liga ainda: faltam o link (C2.10)
-e o `bootstrap/`.
+Implementa `contracts/pedido.py` (C2.4). Nada o liga ainda: falta o `bootstrap/`
+(C2.8).
 
 | Função | O que faz |
 | --- | --- |
@@ -32,6 +32,7 @@ e o `bootstrap/`.
   na correção, ela chama `recursos.abrir_cobranca` com `expira_em=depois.prazo` e
   `agora=depois.atualizado_em`, com id novo. Sem cobrança nova aberta na reserva, o kernel levanta
   exceção e nada fica gravado.
+- `ler_pagamento`: o que a página do link mostra do pagamento, lido de `pagamentos`.
 
 **Regras de quem chama**
 
@@ -80,6 +81,58 @@ Alertas (módulo `kernel`), uma vez enquanto a situação do pedido não muda:
 
 Pagamento de pedido já encerrado é negado sem alerta daqui: cabe ao módulo de pagamentos.
 
+## Link de pagamento (`core.kernel.api`)
+
+O cliente confirma e paga por um link (C2.10, ADR-136). A página HTTP é a C2.11, e quem liga as
+portas é a C2.8.
+
+| Quem | Função | O que faz |
+| --- | --- | --- |
+| Conversa | `enviar_link(tx, chave, loja, pedido, *, cliente, origem, montar_carga, referencias, agora, portas)` | Põe o link na outbox, só para o cliente do pedido. Enquanto vive, é o mesmo |
+| Conversa | `conferir_envio_do_link(tx, conferencia)` | No conferente do despacho: link encerrado não sai |
+| Conversa | `revogar_link`, `revogar_links_da_conta`, `apagar_links_vencidos` | Apagam o link e a página dele |
+| Página | `ler_pagina(tx, referencias, link, *, agora)` | A linha pronta e se há toque esperando |
+| Página | `pedir_confirmacao(tx, referencias, selo, link, *, revisao, versao, pagador, agora)` | Deixa o toque selado. Não confirma |
+| Atendimento | `listar_confirmacoes`, `atender_confirmacao`, `ha_confirmacao_parada` | Confere o link de novo, executa e responde |
+
+**`ReferenciasDoLink`** assina com um segredo só do link, diferente do canal da equipe, e diz a conta
+antes da sessão. **`ChaveDoSelo`** fica no atendimento; a página recebe só `chave.publico`.
+**`PoliticaDoLink`** (validade e prazo do toque) não tem valor padrão: sem ela não há link.
+
+**Tabelas.** `kernel_link` guarda o resumo e, enquanto vive, o link cifrado. `kernel_pagina` é o que
+a página lê. `kernel_confirmacao` é onde ela deixa o toque. As duas funções da página não tocam em
+mais nada: o papel do banco dela pode ter só essas duas tabelas.
+
+**Regras de quem chama**
+
+- `chave_da_confirmacao(pedido, revisao)` é a chave da confirmação também no botão da conversa: a
+  primeira vale.
+- Quem muda a cobrança chama `atualizar_pagina` na mesma transação (porta `ao_mudar` de
+  `pagamentos`). Os comandos do pedido já a chamam.
+- Chame `revogar_links_da_conta` na transação de `efeitos.iniciar_restauracao`. O link de antes de
+  uma restauração não confirma, mas a página dele abriria até o primeiro toque.
+- A página mostra "esperando" até haver resposta. Nunca conclui "vencido" pelo próprio relógio.
+- Alerte ao operador quando `ha_confirmacao_parada` for verdade: o atendimento parou.
+- A mesma `origem` em `enviar_link`, depois de o link mudar, levanta `efeitos.ConflitoDeOrigem`.
+
+**O que ele garante**
+
+- O que já valeu responde `feito`, mesmo que o link tenha vencido ou sido revogado depois do toque.
+- Resposta, pedido e linha da página mudam juntos. Toda resposta apaga o e-mail selado.
+- O link vence só depois do prazo do pedido, que é o da cobrança.
+- Conta em restauração deixa o toque esperando. O prazo dele continua correndo.
+
+| Alerta | Quando |
+| --- | --- |
+| `confirmacao_sem_segredo` | Pedido que não prova ter o link; é da conta, sem pedido |
+| `confirmacao_com_link_revogado` | Link revogado ou de antes de uma restauração |
+| `confirmacao_desatualizada` | O pedido mudou depois do toque |
+| `confirmacao_vencida` | O atendimento não respondeu no prazo, e nada foi executado |
+| `politica_do_link_ausente` | A loja deixou de publicar os prazos do link |
+
+`redigir_links` (`core.base.api`) tira o link do que o cliente cola de volta, na entrada, antes de
+`redigir_cartoes`. O evento bruto da entrada continua cifrado, com o prazo dela.
+
 ## Registro de decisão (`core.kernel.api`)
 
 | Função | O que faz |
@@ -98,7 +151,8 @@ resposta do pack.
 - **Só com configuração publicada.** Versão que não existe no escopo é recusada, também por chave
   estrangeira. Modelo, prompt, pack e política saem dela, por `core.configuracao.api.obter`.
 - **Um por turno, imutável.** Repetir com outro conteúdo levanta `DecisaoDivergente`.
-- **Cartão.** O que o modelo e o pack escreveram passa por `redigir_cartoes` antes de gravar
+- **Cartão e link.** O que o modelo e o pack escreveram passa por `redigir_links` e
+  `redigir_cartoes` antes de gravar
   (ADR-95). As falas já chegam redigidas, pelo contrato.
 - Autorizar quem lê é de quem chama.
 

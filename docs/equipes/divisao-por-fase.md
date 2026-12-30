@@ -356,6 +356,9 @@ Core da F2 construído, sem ligar:
   para uma pessoa e conferência depois de um restore
   ([`core/pagamentos/README.md`](../../core/pagamentos/README.md)). Falta a ligação (C2.8) e publicar
   por empresa os prazos, limites e o teto de `PoliticaDePagamento`.
+- C2.10 · link de pagamento: `core/kernel`, com o link, a tabela da página, o pedido de confirmação e a
+  execução dele, e o nome cadastral em `core/organizacao`. Faltam a página (C2.11), a ligação (C2.8) e
+  publicar por loja os prazos de `PoliticaDoLink`.
 
 Trabalho Codex da F2 construído, sem ligar ao canal:
 

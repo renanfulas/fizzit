@@ -26,6 +26,8 @@ from contracts.pedido import (
 from contracts.provedor import OperacaoRecusada
 from core.base.api import transacao
 from core.kernel import api
+from core.kernel.dominio.link import resumo_do_link
+from core.kernel.servicos import link as servico
 from core.kernel.tests.apoio_link import NOME_CADASTRAL, CenaDoLink
 from core.kernel.tests.apoio_pagamentos import EMAIL, aplicado
 from core.observabilidade.api import usar_provedor
@@ -181,7 +183,7 @@ def test_restauracao_iniciada_de_novo_continua_sem_confirmar(cena: CenaDoLink) -
     r = cena.rascunho()
     cena.tocar(cena.link(r))
     for _ in range(2):
-        cena.cena.iniciar_restauracao(cena.cena.kernel.agora())
+        cena.cena.iniciar_restauracao(cena.cena.kernel.agora() - timedelta(minutes=1))
         assert [x.resposta for x in cena.atender()] == [R.ESPERANDO]
     with cena.cena.abrir() as tx:
         assert api.revogar_links_da_conta(tx, agora=cena.cena.kernel.agora()) == 1
@@ -275,10 +277,10 @@ def _forjar(
     resumo_de: str | None = None,
 ) -> None:
     """Grava o pedido como faria um processo da página invadido, sem conferir nada antes."""
-    api.gravar_pedido_de_confirmacao(
+    servico.gravar_pedido_de_confirmacao(
         tx,
         cena.selo.publico,
-        resumo=api.resumo_do_link(resumo_de or link),
+        resumo=resumo_do_link(resumo_de or link),
         referencia=link,
         revisao=revisao,
         versao=versao,
@@ -492,10 +494,10 @@ def test_link_vencido_some_e_o_seguinte_e_outro(cena: CenaDoLink) -> None:
 
 
 def test_limpeza_nao_apaga_o_link_que_o_aceite_acabou_de_estender(cena: CenaDoLink) -> None:
-    cena.politica = api.PoliticaDoLink(
-        validade=timedelta(minutes=1), prazo_da_confirmacao=timedelta(minutes=5)
-    )
     r, link = cena.confirmado()
+    with cena.cena.abrir() as tx:
+        # Vence junto com o prazo do aceite.
+        tx.execute(text("UPDATE core.kernel_link SET valido_ate = :ate"), {"ate": r.atual().prazo})
     cena.cena.passar(timedelta(minutes=9))
     engine, comecou = cena.cena.kernel.engine, threading.Event()
     depois_do_prazo = cena.cena.kernel.agora() + timedelta(minutes=2)
@@ -570,10 +572,10 @@ def test_sem_o_email_que_o_provedor_exige_nada_se_confirma(cena: CenaDoLink) -> 
     assert cena.pagina(link).exige_email
     assert cena.tocar(link, email=None) is T.EMAIL_AUSENTE
     with cena.cena.abrir() as tx:
-        api.gravar_pedido_de_confirmacao(
+        servico.gravar_pedido_de_confirmacao(
             tx,
             cena.selo.publico,
-            resumo=api.resumo_do_link(link),
+            resumo=resumo_do_link(link),
             referencia=link,
             revisao=1,
             versao=1,

@@ -45,6 +45,7 @@ class CenaDoLink:
     selo: ChaveDoSelo = field(default_factory=lambda: ChaveDoSelo(os.urandom(32)))
     politica: api.PoliticaDoLink | None = POLITICA_DO_LINK
     avisos: list[api.AvisoDoLink] = field(default_factory=list)
+    cargas: dict[UUID, bytes] = field(default_factory=dict, repr=False)
 
     @classmethod
     def nova(cls, engine: Engine, **provedor: Any) -> CenaDoLink:
@@ -120,24 +121,22 @@ class CenaDoLink:
         return self.no_canal(enviado.operacao)
 
     def no_canal(self, operacao: UUID) -> str:
-        vistas: list[bytes] = []
+        """O link como o canal o recebeu. Uma volta do despacho pode levar outras mensagens."""
         canal = self.cena.kernel.canal
         original = canal.executar
 
         def executar(efeito: efeitos.Efeito) -> str:
-            if efeito.operacao_id == operacao:
-                vistas.append(efeito.carga)
+            self.cargas[efeito.operacao_id] = efeito.carga
             return original(efeito)
 
         canal.executar = executar  # type: ignore[method-assign]
         try:
             for _ in range(5):
-                if not vistas:
+                if operacao not in self.cargas:
                     self.cena.kernel._despachar(self.conta)
         finally:
             canal.executar = original  # type: ignore[method-assign]
-        [carga] = vistas
-        return carga.decode().rsplit("/", 1)[1]
+        return self.cargas[operacao].decode().rsplit("/", 1)[1]
 
     # --- Página ----------------------------------------------------------------------------------
 

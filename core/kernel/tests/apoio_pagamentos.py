@@ -90,6 +90,19 @@ class _ComPagamentos(_Estado):
             ler_politica=self.ler_politica,
         )
 
+    def ler_pagamento(
+        self, tx: Connection, pedido: PedidoRef, agora: datetime
+    ) -> api.PagamentoNaPagina | None:
+        chave = self.chaves[pedido.tenant_id]
+        lido = pagamentos.ler_pagamento_do_pedido(tx, chave, pedido, agora=agora)
+        if lido is None:
+            return None
+        return api.PagamentoNaPagina(
+            estado=api.EstadoDoPagamentoNaPagina(lido.estado.value),
+            pix=lido.pix,
+            expira_em=lido.expira_em,
+        )
+
     def ler_politica(
         self, tx: Connection, empresa: EmpresaRef
     ) -> pagamentos.PoliticaDePagamento | None:
@@ -179,6 +192,9 @@ class Cena:
             primeira = api.ler_revisao_do_pedido(tx, chave, loja, pedido, 1)
             return None if primeira is None else primeira.criada_em
 
+        def ao_mudar(tx: Connection, pedido: PedidoRef, agora: datetime) -> None:
+            api.atualizar_pagina(tx, chave, pedido, agora=agora, portas=self.estado.portas)
+
         return pagamentos.PortasDaCobranca(
             ler_inicio=ler_inicio,
             travar_pedido=travar,
@@ -188,6 +204,7 @@ class Cena:
             recusar_email=api.registrar_email_recusado,
             ler_politica=self.estado.ler_politica,
             avisar=lambda tx, aviso: self.avisos.append(aviso),
+            ao_mudar=ao_mudar,
         )
 
     @contextmanager

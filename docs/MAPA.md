@@ -92,8 +92,9 @@ elas vale o que está abaixo. O quadro das fases está em
   provedor não foi escolhido, e nada o implementa ainda.
 - Decisão da F2: o cliente confirma e paga por um link com a página da loja, primeiro com Pix (ADR-136).
   O provedor padrão é o Mercado Pago; cada empresa pode trocar por configuração (ADR-137).
-  O contrato já descreve o que o link pede (C2.9). Faltam o link (C2.10), a página pública (C2.11) e o
-  conector (X2.5), ainda sem código.
+  O contrato já descreve o que o link pede (C2.9). O link, a tabela da página e a execução da
+  confirmação estão em [`core/kernel`](../core/kernel/README.md) (C2.10), sem ligação. Faltam a página
+  pública (C2.11), a ligação (C2.8) e o conector (X2.5).
 - Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
@@ -211,7 +212,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 96 | `AGENTS.md` |
-| `core/` | claude | 229 | `AGENTS.md` |
+| `core/` | claude | 242 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 44 | — |
 | `cli/` | claude | 1 | — |
@@ -313,6 +314,8 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612291200_claude_kernel_pedido.sql`
 - `migrations/core/202612291300_claude_pagamentos.sql`
 - `migrations/core/202612291310_claude_efeitos_pendencia_da_restauracao.sql`
+- `migrations/core/202612301100_claude_organizacao_nome_cadastral.sql`
+- `migrations/core/202612301200_claude_kernel_link.sql`
 - `migrations/learning/202612241400_codex_learning_medicao.sql`
 - `migrations/learning/202612242310_codex_learning_formato_do_id.sql`
 - `migrations/learning/202612251600_codex_learning_versoes_dos_fatos.sql`
