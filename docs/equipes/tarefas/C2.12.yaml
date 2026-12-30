@@ -20,7 +20,7 @@ pode_editar:
 - docs/equipes/
 - evals/core/
 adrs:
-- ADR-138
+- ADR-139
 - ADR-91
 aceite:
 - Ao chegar no limite, o item não é vendido nem oferecido ao cliente como disponível
