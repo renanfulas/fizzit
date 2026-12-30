@@ -58,14 +58,22 @@ git log -1 --oneline origin/main
 Atualize as referências remotas quando houver acesso. Procure o plano e o ID nas outras branches
 com `git log --all -- <caminho>` e leia com `git show <ref>:<caminho>`; `rg` pesquisa apenas o
 checkout atual. Antes de reutilizar o worktree da tarefa, confira seu estado e se outra sessão
-ainda trabalha nele. Para trabalho independente, use um worktree separado. Registre o commit da
-base na passagem.
+ainda trabalha nele. Um checkout limpo pode estar em uso. Se a sessão estiver ativa ou houver
+dúvida, preserve a branch e os arquivos dela. Confira o escopo no PR e na sincronia. Para uma
+parte independente, abra outra branch em worktree separado a partir da base atualizada.
+Para continuar a mesma alteração, combine a passagem com a sessão responsável. Registre o
+commit da base na passagem.
 
 Antes de distribuir uma correção de revisão e de novo antes de abrir o PR, procure o ID da
 tarefa e o assunto nos PRs abertos e na sincronia da fase. Compare o item da revisão com o
 diff e os testes, pois o título pode destacar só parte da entrega. Se outra sessão já cobrir
 o mesmo caso, indique o PR na sincronia se ainda faltar a referência e avance nos itens restantes.
 Para correções distintas no mesmo arquivo, combine os trechos com quem o edita.
+
+Antes de distribuir uma tarefa, consulte o próprio ID em `docs/equipes/estado-tarefas.yaml`.
+O resultado `LIBERADA` de `--situacao` indica que os pré-requisitos passaram. Um cartão já
+concluído ou dispensado também pode ter esse resultado. Confira a evidência e o item de revisão
+que ainda falta antes de reabrir trabalho.
 
 Código integrado, conclusão no `estado-tarefas.yaml` e gate operacional são verificações distintas.
 Confira o corpo vigente do issue de sincronia e os gates que o semáforo ainda não representa;
