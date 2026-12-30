@@ -202,7 +202,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 91 | `AGENTS.md` |
+| `contracts/` | claude | 95 | `AGENTS.md` |
 | `core/` | claude | 204 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 44 | — |
@@ -249,6 +249,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `contracts/reconciliacao.py`
 - `contracts/rotas.py`
 - `contracts/status_de_entrega.py`
+- `contracts/transcricao.py`
 <!-- gerado:fim contratos -->
 
 ## Migrations
@@ -308,7 +309,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 137 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-137.
+- Total: 138 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-138.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 
