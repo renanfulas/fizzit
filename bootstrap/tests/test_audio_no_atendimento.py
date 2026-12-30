@@ -202,6 +202,7 @@ def test_a_transcricao_nao_retem_conexao_e_nao_deixa_texto_em_claro(
         ((AUDIO_FICTICIO,), (CodigoDaFalhaDeTranscricao.SEM_FALA,), "copiloto_pessoa"),
         ((AUDIO_FICTICIO,), (CodigoDaFalhaDeTranscricao.CREDENCIAL_RECUSADA,), "copiloto_parado"),
         ((AUDIO_FICTICIO,), (CodigoDaFalhaDeTranscricao.PEDIDO_RECUSADO,), "copiloto_parado"),
+        ((AUDIO_FICTICIO,), (CodigoDaFalhaDeTranscricao.ARQUIVO_INVALIDO,), "copiloto_pessoa"),
         ((AUDIO_FICTICIO,), ("a" * 10_001,), "copiloto_pessoa"),
     ],
 )

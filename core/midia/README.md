@@ -22,7 +22,8 @@ transação aberta. Não tem tabela, não guarda arquivo nem texto, não repete 
 - **Prazo.** Cobre todos os anexos. A porta recebe o que resta; quem a abandona se ela passar dele é
   o `bootstrap/`.
 - **`precisa_do_operador`:** credencial ou pedido recusado pelo provedor, ou canal que recusou a
-  leitura. Esperar não resolve.
+  leitura. Esperar não resolve. Áudio que o provedor diz não conseguir ler (`arquivo_invalido`)
+  chama só o atendente.
 - **Log.** `str(SemTexto)` só tem motivo e código fechados. O conteúdo não vai a log, erro, `repr`
   nem trace.
 

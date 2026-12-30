@@ -198,6 +198,7 @@ def test_cartao_ditado_digito_a_digito_sai_redigido(dito: str, esperado: str) ->
         (AUDIO_FICTICIO, CodigoDaFalhaDeTranscricao.PRAZO_ESGOTADO, True, False),
         (AUDIO_FICTICIO, CodigoDaFalhaDeTranscricao.SEM_FALA, False, True),
         (AUDIO_FICTICIO, CodigoDaFalhaDeTranscricao.PEDIDO_RECUSADO, False, True),
+        (AUDIO_FICTICIO, CodigoDaFalhaDeTranscricao.ARQUIVO_INVALIDO, False, True),
     ],
 )
 def test_o_que_conta_no_disjuntor_do_provedor(
