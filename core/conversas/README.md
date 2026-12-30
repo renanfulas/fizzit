@@ -149,7 +149,9 @@ transcrita, quantas falas forem). Vale qualquer corte e qualquer agrupamento. En
 pode haver pontuação, espaço, `º`, `ª` e um "e", "é" ou "x" sozinho; CVV, validade ou os dois podem
 vir colados depois do cartão. Fala sem algarismo nenhum ("hum", "peraí") não interrompe.
 
-**Limites: passam sem aviso e podem chegar ao modelo.** Menos o dos turnos separados, cada um tem teste.
+**Limites aceitos (por quem orienta o projeto, em 2026-12-30): passam sem aviso e podem chegar ao
+modelo.** O falso positivo medido abaixo entra no mesmo aceite. Menos o dos turnos separados, cada
+limite tem teste.
 
 - **Número por extenso** ("quatro um um um"), inteiro ou em parte.
 - **Palavra entre os algarismos**, num áudio só ou na ponta de uma parte: "depois", "aí", "e aí",
