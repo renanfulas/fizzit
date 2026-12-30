@@ -258,6 +258,7 @@ def test_o_tempo_do_audio_sai_da_espera_pelo_modelo(cena: Callable[..., Cena]) -
         (("4111, 1111", "1111, 1111"), ""),
         (("4111", "111", "11", "111", "1111"), ""),
         (("1111 1111",), CARTAO[:9]),
+        (("4111 1111º", "hum", "1111 e 1111123"), ""),
     ],
 )
 def test_cartao_falado_recebe_so_o_aviso(

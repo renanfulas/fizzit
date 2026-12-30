@@ -8,6 +8,7 @@ from itertools import accumulate, islice
 from typing import TYPE_CHECKING, Final
 
 from contracts.privacidade import MARCADOR_CARTAO, parece_numero_de_cartao
+from core.midia.api import SEPARADOR_DE_DITADO, termina_em_cartao
 
 if TYPE_CHECKING:  # só tipos: o domínio não carrega a api da entrada (que fala com o banco)
     from contracts.provedor_de_modelo import FalaDoCliente
@@ -20,8 +21,8 @@ AVISO_DE_CARTAO: Final = (
 """Só muda com aprovação de quem orienta o projeto. Não pede o cartão de novo nem ensina formato."""
 
 _GRUPO: Final = re.compile("[0-9]+")
-# Ponta de uma fala transcrita: só algarismos, pontuação e espaço.
-_PONTA: Final = re.compile(r"[0-9\W_]*")
+# Ponta de uma fala transcrita: só algarismos e o que não separa um ditado.
+_PONTA: Final = re.compile(rf"(?:[0-9]|{SEPARADOR_DE_DITADO})*")
 _NUMERICO: Final = "0123456789 \t\r\n./-"
 # Onde terminam os grupos do cartão impresso (4-4-4-4, 4-6-5 e 4-6-4), por tamanho do número.
 _FINS_DOS_GRUPOS: Final = {16: {4, 8, 12, 16}, 15: {4, 10, 15}, 14: {4, 10, 14}}
@@ -56,15 +57,17 @@ def _dividido(textos: list[str]) -> bool:
 
 
 def _atravessa(grupos: list[str], corte: int) -> bool:
-    """Há cartão, em grupos inteiros, com algarismos dos dois lados de `corte`."""
+    """Há cartão com algarismos dos dois lados de `corte`. Começa no começo de um grupo e termina no
+    fim de um, ou antes do CVV ou da validade colados a ele."""
     for inicio in range(max(0, corte - 19), corte):
         numero = ""
         for posicao in range(inicio, len(grupos)):
+            antes = len(numero)
             numero += grupos[posicao]
-            if len(numero) > 19:
-                break
-            if posicao >= corte and len(numero) >= 13 and parece_numero_de_cartao(numero):
+            if posicao >= corte and termina_em_cartao(numero, antes):
                 return True
+            if len(numero) >= 19:
+                break
     return False
 
 
@@ -73,8 +76,10 @@ def _ditado_dividido(textos: list[str]) -> bool:
 
     A pontuação é a que o provedor escolher ao escrever o ditado, então a regra do escrito não
     serve: aqui vale qualquer corte, qualquer agrupamento e qualquer número de falas, desde que não
-    haja letra no caminho.
+    haja palavra entre os algarismos (`SEPARADOR_DE_DITADO`). Fala sem algarismo nenhum ("hum",
+    "peraí") não interrompe.
     """
+    textos = [texto for texto in textos if _GRUPO.search(texto)]
     for i, primeiro in enumerate(textos):
         cauda = _PONTA.match(primeiro[::-1])
         grupos = _GRUPO.findall(cauda[0][::-1]) if cauda else []

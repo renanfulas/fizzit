@@ -123,25 +123,74 @@ mensagens seguidas (com as falas transcritas, se passadas), e devolve o texto fi
 gravado em pedaços. Por isso, na F1, turno com aviso não vai ao modelo, e o histórico enviado passa
 pela mesma conferência, com as mensagens na ordem e sem nome de autor no texto.
 
-Em turno com fala transcrita há uma segunda procura, porque a pontuação do ditado é o provedor
-quem escolhe: do fim de um texto ao começo dos seguintes, quantos forem, qualquer corte e qualquer
-agrupamento valem enquanto não houver letra no meio. Palavra na ponta de uma parte ("…, aí",
-"continuando, …") e letra entre os algarismos ("1 e 1") passam sem aviso. O erro dessa procura é o
-do lado seguro: números ditados em áudios seguidos, como telefone e CEP, às vezes geram o aviso.
+#### Cartão escrito: limites
 
 O cartão dividido só é achado em até quatro mensagens seguidas e cortado entre os grupos impressos
 (4-4-4-4, 4-6-5 e 4-6-4). **Passam sem aviso**, e a F1 não pode contar com ele nesses casos:
 
 - CVV ou validade colados à última parte, e outro número antes do cartão na mesma mensagem;
 - corte fora dos grupos (6-6-4), e Amex ou Diners com dois grupos colados (10-5, 4-11);
-- palavra ou rótulo no começo de uma parte que não é a primeira, e vírgula, caractere invisível ou
-  espaço especial na ponta de uma parte;
+- palavra ou rótulo no começo de uma parte que não é a primeira;
+- na ponta de uma parte, qualquer sinal que não seja espaço, tabulação, quebra de linha, ponto,
+  barra ou hífen: vírgula, dois-pontos, ponto e vírgula, parênteses, aspas, reticências, travessão,
+  `º`, emoji, caractere invisível ou espaço especial;
 - quatro partes com uma imagem ou mensagem vazia no meio;
 - numa mensagem só, o que está em "Risco residual" no docstring de `contracts/privacidade.py`.
 
 **Recebem o aviso sem ter mandado cartão** (amostra sintética): quatro números de pedido, um por
 mensagem, em 4% das vezes, e oito, em 21%; dois telefones fixos sem DDD, em 7,5%; CEP e data de
 nascimento sem pontuação, em 3,7%.
+
+#### Cartão falado (C1.8, ADR-138)
+
+A pontuação do ditado é o provedor quem escolhe, então a regra é outra, nas duas procuras: num áudio
+só (`core/midia`, que redige) e do fim de um texto ao começo dos seguintes (aqui, em turno com fala
+transcrita, quantas falas forem). Vale qualquer corte e qualquer agrupamento. Entre os algarismos
+pode haver pontuação, espaço, `º`, `ª` e um "e", "é" ou "x" sozinho; CVV, validade ou os dois podem
+vir colados depois do cartão. Fala sem algarismo nenhum ("hum", "peraí") não interrompe.
+
+**Limites: passam sem aviso e podem chegar ao modelo.** Têm teste que os documenta.
+
+- **Número por extenso** ("quatro um um um"), inteiro ou em parte.
+- **Palavra entre os algarismos**, num áudio só ou na ponta de uma parte: "depois", "aí", "e aí",
+  "continuando", "um" por extenso; outra letra sozinha ("a", "o"); palavra numa fala que também tem
+  número ("são 2").
+- **Número colado antes do cartão**, no mesmo grupo ("94111 1111"), e colado depois com tamanho que
+  não é de CVV (3 ou 4), validade (4) nem dos dois (7 ou 8). Num áudio só, com o total até 19
+  algarismos, qualquer sobra colada depois é redigida.
+- **Outro número no meio das partes**, como uma fala só com "5" entre as duas metades.
+- **Turnos separados:** como no escrito, as partes precisam cair no mesmo turno.
+
+**Recebem o aviso sem ter falado cartão** (20 mil casos por linha, semente fixa, números
+sintéticos). O erro é o seguro: nada vai ao modelo e o atendente é chamado, mas o cliente lê o aviso
+de cartão.
+
+| O que foi falado | Duas falas | Uma fala |
+| --- | --- | --- |
+| Telefone e CEP com a pontuação de costume | 11% | 18% |
+| Telefone e CPF com a pontuação de costume | 9% | 19% |
+| Telefone e CEP, dígito a dígito | 43% | 43% |
+| Telefone e CPF, dígito a dígito | 64% | 64% |
+| Data, hora e telefone | — | 21% |
+| Dois fixos sem DDD | 5% | — |
+| Cinco números curtos, um por fala | 2% | — |
+| Só o telefone ou só o CPF, dígito a dígito | — | 0% |
+| CEP e número da casa | 0% | — |
+| Telefone e CEP numa frase com palavras; quatro preços com "R$" | — | 0% |
+
+Em uma fala, "telefone e CEP" ligados só por "e" passaram de 0% a 18%: é o preço de achar "1 e 1".
+Entre duas falas, telefone e CEP passaram de 8% a 11%: é o preço do CVV colado.
+
+**Como reduzir.** Restringir o tamanho do número baixa a taxa e abre furo, então não foi feito: só 15
+e 16 algarismos levaria o dígito a dígito de telefone e CEP de 43% a 24% (e deixaria passar 13, 14 e
+17 a 19), e só 16, a 9% (e deixaria passar Amex e Diners). Sem abrir furo, sobram dois caminhos:
+
+1. **Medir com voz real** como o provedor escreve telefone, CPF e CEP
+   ([roteiro](../../docs/equipes/ensaio-audio-e-whatsapp.md)). Com a pontuação de costume a taxa é
+   menos da metade da do dígito a dígito, então a taxa real depende disso.
+2. **Mudar o que o cliente lê** quando o número só foi achado por esta procura: segurar o texto do
+   modelo e chamar o atendente do mesmo jeito, com uma mensagem que não afirme que era cartão. Muda o
+   aviso da ADR-103, então precisa da aprovação de quem orienta o projeto.
 
 O texto do aviso só muda com aprovação de quem orienta o projeto; não pede o cartão de novo nem
 ensina formato. O `bootstrap/atendimento` usa o aviso no lugar da resposta fixa (C0.9). Ele sai por

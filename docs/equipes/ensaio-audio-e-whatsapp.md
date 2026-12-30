@@ -25,7 +25,9 @@ Mande o áudio como o cliente a uma caixa de teste do Chatwoot.
 | Texto e áudio na mesma leva | A sugestão considera os dois |
 | Imagem, ou imagem junto de um áudio | Chamado ao atendente, sem nota de sugestão |
 | Áudio dizendo um número de cartão fictício, dígito a dígito | Aviso de cartão ao cliente; nada vai ao modelo |
-| O mesmo cartão dito por extenso ("quatro um um um...") ou com "e" no meio dos grupos | Anote como o provedor escreveu: por extenso ou com "e" entre os dígitos, a redação não o vê |
+| O mesmo cartão com "e" no meio dos grupos, ou em dois áudios com um "hum" no meio | Aviso de cartão ao cliente; nada vai ao modelo |
+| O mesmo cartão dito por extenso ("quatro um um um...") ou com "depois" no meio | Anote como o provedor escreveu: por extenso ou com palavra entre os dígitos, a redação não o vê |
+| Áudio ditando um telefone e um CEP fictícios, de várias formas | Anote como o provedor escreveu e quantas vezes veio o aviso de cartão (até 43% nas formas sintéticas) |
 | Áudio só com silêncio | Chamado ao atendente |
 | Áudio com um atendente já na conversa | Nada: não baixa nem transcreve (confira que não há linha `transcrição:`) |
 | Chave da transcrição errada de propósito | Chamado ao atendente e alerta de operador; volte a chave |

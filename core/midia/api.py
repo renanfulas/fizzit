@@ -20,7 +20,12 @@ from typing import Final
 from pydantic import ValidationError
 
 from contracts.canal import ConversaNoCanal
-from contracts.privacidade import MARCADOR_CARTAO, contem_cartao, redigir_cartoes
+from contracts.privacidade import (
+    MARCADOR_CARTAO,
+    contem_cartao,
+    parece_numero_de_cartao,
+    redigir_cartoes,
+)
 from contracts.provedor_de_modelo import FalaDoCliente
 from contracts.transcricao import (
     ArquivoDeAudio,
@@ -37,9 +42,15 @@ MAXIMO_POR_TURNO: Final = 2 * 1_048_576
 """Teto da soma dos áudios de um turno, em bytes. São uns 15 minutos de voz do WhatsApp: acima
 disso o cliente pagaria à loja mais transcrição do que um pedido pede, e o prazo não bastaria."""
 
-_NUMEROS_SEGUIDOS: Final = re.compile(r"(?<!\d)\d+(?:[\W_]+\d+)+")
-"""Algarismos separados só por pontuação e espaço. A pontuação é a que o provedor escolher ao
-escrever o ditado, então nenhum sinal quebra a sequência; uma letra quebra."""
+_LETRA: Final = r"[^\W\d_ºª]"
+SEPARADOR_DE_DITADO: Final = rf"(?:[\W_ºª]|(?<!{_LETRA})[eéxEÉX](?!{_LETRA}))"
+"""O que não separa um ditado, para expressão regular: a pontuação e o espaço que o provedor
+escolher, o ordinal (`º`, `ª`) e o "e", "é" ou "x" sozinhos ("1 e 1", "4 x 1"). Outra letra e
+palavra separam. Vale igual de trás para a frente: `core/conversas` casa a ponta invertida."""
+_NUMEROS_SEGUIDOS: Final = re.compile(rf"(?<!\d)\d+(?:{SEPARADOR_DE_DITADO}+\d+)+")
+_COLADOS_NO_DITADO: Final = (0, 3, 4, 7, 8)
+"""Algarismos que podem vir colados depois do cartão, no mesmo grupo: nada, CVV, validade ou os
+dois."""
 
 
 class MotivoSemTexto(StrEnum):
@@ -180,6 +191,16 @@ def _transcrever(
     return SemTexto(MotivoSemTexto.TRANSCRICAO_FALHOU, codigo, do_operador)
 
 
+def termina_em_cartao(numero: str, antes: int) -> bool:
+    """`numero` são grupos de um ditado em sequência, e `antes`, quantos algarismos há antes do
+    último. Há cartão que começa no começo e termina dentro do último grupo: no fim dele, ou antes
+    do CVV ou da validade colados. Só algarismos ASCII."""
+    return any(
+        len(numero) - colados > antes and parece_numero_de_cartao(numero[: len(numero) - colados])
+        for colados in _COLADOS_NO_DITADO
+    )
+
+
 def _redigir_falado(texto: str) -> str:
     """Além da redação de texto digitado, acha o cartão ditado dígito a dígito (ADR-95): o provedor
     o escreve como "4, 1, 1, 1", que em texto digitado é deixado passar."""
@@ -187,19 +208,28 @@ def _redigir_falado(texto: str) -> str:
 
 
 def _redigir_grupos(trecho: str) -> str:
-    """Troca a primeira sequência de grupos inteiros que forma um cartão, e segue depois dela."""
+    """Troca cada sequência de grupos inteiros que forma um cartão. Sem recursão e com custo linear:
+    o texto do provedor pode trazer milhares."""
     grupos = list(re.finditer(r"\d+", trecho))
-    for posicao, primeiro in enumerate(grupos):
-        numero, fim = "", None
-        for grupo in grupos[posicao:]:
-            numero += grupo[0]
-            if len(numero) > 19:
+    partes: list[str] = []
+    copiado = posicao = 0
+    while posicao < len(grupos):
+        numero, ultimo = "", None
+        for indice in range(posicao, len(grupos)):
+            antes = len(numero)
+            numero += grupos[indice][0]
+            curto = 13 <= len(numero) <= 19
+            if termina_em_cartao(numero, antes) or (curto and contem_cartao(numero)):
+                ultimo = indice
+            if len(numero) >= 19:
                 break
-            if len(numero) >= 13 and contem_cartao(numero):
-                fim = grupo.end()
-        if fim is not None:
-            return trecho[: primeiro.start()] + MARCADOR_CARTAO + _redigir_grupos(trecho[fim:])
-    return trecho
+        if ultimo is None:
+            posicao += 1
+            continue
+        partes += (trecho[copiado : grupos[posicao].start()], MARCADOR_CARTAO)
+        copiado = grupos[ultimo].end()
+        posicao = ultimo + 1
+    return "".join(partes) + trecho[copiado:]
 
 
 def _resultado(saida: tuple[FalaDoCliente, ...] | SemTexto) -> str:
@@ -214,4 +244,11 @@ def _resultado(saida: tuple[FalaDoCliente, ...] | SemTexto) -> str:
     return "tempo_esgotado" if esgotou else "erro"
 
 
-__all__ = ["MAXIMO_POR_TURNO", "MotivoSemTexto", "SemTexto", "transcrever"]
+__all__ = [
+    "MAXIMO_POR_TURNO",
+    "SEPARADOR_DE_DITADO",
+    "MotivoSemTexto",
+    "SemTexto",
+    "termina_em_cartao",
+    "transcrever",
+]
