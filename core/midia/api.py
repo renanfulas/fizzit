@@ -37,7 +37,9 @@ MAXIMO_POR_TURNO: Final = 2 * 1_048_576
 """Teto da soma dos áudios de um turno, em bytes. São uns 15 minutos de voz do WhatsApp: acima
 disso o cliente pagaria à loja mais transcrição do que um pedido pede, e o prazo não bastaria."""
 
-_NUMEROS_SEGUIDOS: Final = re.compile(r"\d+(?:[\s,.;…\-–]+\d+)+")
+_NUMEROS_SEGUIDOS: Final = re.compile(r"\d+(?:[\W_]+\d+)+")
+"""Algarismos separados só por pontuação e espaço. A pontuação é a que o provedor escolher ao
+escrever o ditado, então nenhum sinal quebra a sequência; uma letra quebra."""
 
 
 class MotivoSemTexto(StrEnum):

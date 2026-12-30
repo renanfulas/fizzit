@@ -251,7 +251,9 @@ def test_o_tempo_do_audio_sai_da_espera_pelo_modelo(cena: Callable[..., Cena]) -
     ("faladas", "escrita"),
     [
         ((f"o cartão é {CARTAO}",), ""),
+        (("4, 1, 1, 1, 1, 1, 1, 1: 1, 1, 1, 1, 1, 1, 1, 1",), ""),
         (("4111 1111", "1111 1111"), ""),
+        (("4, 1, 1, 1, 1, 1, 1, 1", "1, 1, 1, 1, 1, 1, 1, 1."), ""),
         (("1111 1111",), CARTAO[:9]),
     ],
 )

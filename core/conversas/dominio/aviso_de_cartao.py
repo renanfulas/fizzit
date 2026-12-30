@@ -20,6 +20,7 @@ AVISO_DE_CARTAO: Final = (
 """Só muda com aprovação de quem orienta o projeto. Não pede o cartão de novo nem ensina formato."""
 
 _GRUPO: Final = re.compile("[0-9]+")
+_DITADO: Final = re.compile(r"(?<![0-9])[0-9](?![0-9])(?:[\W_]+[0-9](?![0-9]))+")
 _NUMERICO: Final = "0123456789 \t\r\n./-"
 # Onde terminam os grupos do cartão impresso (4-4-4-4, 4-6-5 e 4-6-4), por tamanho do número.
 _FINS_DOS_GRUPOS: Final = {16: {4, 8, 12, 16}, 15: {4, 10, 15}, 14: {4, 10, 14}}
@@ -53,6 +54,12 @@ def _dividido(textos: list[str]) -> bool:
     return False
 
 
+def _juntar_ditado(texto: str) -> str:
+    """Na fala transcrita, o ditado dígito a dígito ("4, 1, 1, 1") volta a ser um grupo só, para o
+    cartão dividido em áudios ter a mesma forma do escrito."""
+    return _DITADO.sub(lambda achado: "".join(_GRUPO.findall(achado[0])), texto)
+
+
 def aviso_de_cartao(
     envelopes: Iterable[Envelope], transcritas: Sequence[FalaDoCliente] = ()
 ) -> str | None:
@@ -69,7 +76,7 @@ def aviso_de_cartao(
     textos = []
     for envelope in envelopes:
         textos.append(envelope.texto or "")
-        textos += [fala.texto for fala in islice(por_anexo, len(envelope.midias))]
+        textos += [_juntar_ditado(fala.texto) for fala in islice(por_anexo, len(envelope.midias))]
     if transcritas:  # a mensagem só de áudio não tem texto e não pode afastar as partes
         textos = [texto for texto in textos if texto.strip()]
     if any(MARCADOR_CARTAO in texto for texto in textos) or _dividido(textos):

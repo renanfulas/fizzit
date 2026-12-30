@@ -132,6 +132,12 @@ def test_cartao_com_cvv_colado_entra_redigido_e_o_turno_recebe_o_aviso(
         ([("segue", "1-1", "1-2")], [CARTAO[:8], CARTAO[8:]], True),
         # Mensagem só de áudio não tem texto: não afasta as partes umas das outras.
         ([(None, f"{i}-1") for i in range(4)], [CARTAO[i : i + 4] for i in range(0, 16, 4)], True),
+        # Ditado dígito a dígito e dividido em dois áudios, com a pontuação do provedor.
+        (
+            [(None, "1-1"), (None, "2-1")],
+            [", ".join(CARTAO[:8]), ": ".join(CARTAO[8:]) + "."],
+            True,
+        ),
         ([(CARTAO[:8],), (None, "1-1")], ["quero duas tortas"], False),
         ([(CARTAO[:8],), (None, "1-1"), (CARTAO[8:],)], ["quero duas tortas"], False),
     ],

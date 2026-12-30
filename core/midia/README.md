@@ -17,7 +17,7 @@ transação aberta. Não tem tabela, não guarda arquivo nem texto, não repete 
 - **Baixa tudo antes de transcrever.** Imagem no meio dos áudios não paga transcrição. Por isso os
   áudios do turno ficam juntos em memória, com teto.
 - **Cartão.** O texto passa por `redigir_cartoes` antes de sair daqui (ADR-95), e uma segunda busca
-  acha o número ditado dígito a dígito ("4, 1, 1, 1"). O cartão dividido em áudios ou mensagens é
+  acha o número ditado dígito a dígito ("4, 1, 1, 1"), com qualquer pontuação no meio. O cartão dividido em áudios ou mensagens é
   achado em `core/conversas`, que vê o turno inteiro.
 - **Prazo.** Cobre todos os anexos. A porta recebe o que resta; quem a abandona se ela passar dele é
   o `bootstrap/`.

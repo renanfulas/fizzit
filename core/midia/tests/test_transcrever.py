@@ -176,7 +176,10 @@ def test_porta_com_defeito_vira_falha_e_nada_aparece_em_log(
             "quero 2, pago no 4,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, ok",
             f"quero 2, pago no {MARCADOR_CARTAO}, ok",
         ),
+        ("4, 1, 1, 1, 1, 1, 1, 1: 1, 1, 1, 1, 1, 1, 1, 1", MARCADOR_CARTAO),
+        ('4! 1? 1/1 (1) 1 | 1 * 1: 1 — 1 _ 1 + 1 = 1 # 1 "1" 1', MARCADOR_CARTAO),
         ("quero 2, 3 e 4 unidades do item 15", "quero 2, 3 e 4 unidades do item 15"),
+        ("às 10:30, mesa 4: 2 sucos", "às 10:30, mesa 4: 2 sucos"),
         ("rua 12, número 34, apto 56", "rua 12, número 34, apto 56"),
     ],
 )

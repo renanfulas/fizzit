@@ -123,6 +123,9 @@ mensagens seguidas (com as falas transcritas, se passadas), e devolve o texto fi
 gravado em pedaços. Por isso, na F1, turno com aviso não vai ao modelo, e o histórico enviado passa
 pela mesma conferência, com as mensagens na ordem e sem nome de autor no texto.
 
+Na fala transcrita, o ditado dígito a dígito ("4, 1, 1, 1") é juntado num grupo só antes dessa
+procura, para o cartão dividido em áudios ter a forma do escrito.
+
 O cartão dividido só é achado em até quatro mensagens seguidas e cortado entre os grupos impressos
 (4-4-4-4, 4-6-5 e 4-6-4). **Passam sem aviso**, e a F1 não pode contar com ele nesses casos:
 
