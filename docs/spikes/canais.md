@@ -1,6 +1,6 @@
 # Levantamento de canais · X0.5
 
-Data da consulta: 2026-12-09. Este documento registra capacidades públicas documentadas; não houve
+Consulta inicial em 2026-12-09, com revisão dos botões do WhatsApp em 2026-12-30. Não houve
 acesso às contas de teste Meta nem validação de ponta a ponta. Onde a documentação oficial não
 confirma o comportamento necessário ou depende de elegibilidade, a capacidade fica marcada como
 condicional ou não verificada. Não assumir capacidade anunciada como implementação do Fizzit.
@@ -13,7 +13,7 @@ do provedor.
 
 | Canal | Botões | Listas | Mídia | Templates | Envio proativo | Janela | Fora da janela | Status de entrega | Identidade |
 |---|---|---|---|---|---|---|---|---|---|
-| WhatsApp Cloud API | Sim: até 3 botões de resposta interativa, com ID de payload; templates interativos também permitem quick replies. | Sim: mensagem interativa com até 10 opções. | Sim: tipos documentados incluem imagem, áudio, vídeo e documento; limites e formatos devem ser consultados por tipo na versão fixada da API. | Sim: mensagens iniciadas pela empresa usam template aprovado; templates interativos permitem quick reply e CTA. Templates de serviço para a loja e mensagens críticas ao cliente pertencem ao escopo da ADR-62/F2. | Sim, sujeito a template aprovado e política de opt-in/qualidade; envio livre depende da janela de atendimento. | 24 h após mensagem do usuário, para resposta livre pela Cloud API. | Template aprovado. Mensagens interativas de botão/lista não servem como notificação e ficam limitadas à janela de 24 h. | Sim: envio retorna ID; webhooks de status informam estados como enviado, entregue, lido e falha. É preciso tratar webhook como aviso e reconciliar conforme o contrato. | WhatsApp ID/identificador por conta de negócio; guardar identidade no escopo do canal, sem unir com site/Instagram sem verificação. |
+| WhatsApp Cloud API | Sim. Até 3 respostas em mensagem interativa livre ou até 10 respostas rápidas em template de serviço. Ver limites e exibição abaixo. | Sim: mensagem interativa com até 10 opções. | Sim: tipos documentados incluem imagem, áudio, vídeo e documento; limites e formatos devem ser consultados por tipo na versão fixada da API. | Sim: mensagens iniciadas pela empresa usam template aprovado; templates interativos permitem quick reply e CTA. Templates de serviço para a loja e mensagens críticas ao cliente pertencem ao escopo da ADR-62/F2. | Sim, sujeito a template aprovado e política de opt-in/qualidade; envio livre depende da janela de atendimento. | 24 h após mensagem do usuário, para resposta livre pela Cloud API. | Template aprovado. Mensagens interativas de botão/lista não servem como notificação e ficam limitadas à janela de 24 h. | Sim: envio retorna ID; webhooks de status informam estados como enviado, entregue, lido e falha. É preciso tratar webhook como aviso e reconciliar conforme o contrato. | WhatsApp ID/identificador por conta de negócio; guardar identidade no escopo do canal, sem unir com site/Instagram sem verificação. |
 | API genérica (HTTP + webhook) | Configurável pelo consumidor; capacidade não padronizada antes de um contrato/provedor concreto. | Configurável pelo consumidor; não há semântica geral garantida. | Configurável, limitada ao contrato e ao transporte do consumidor. | Não há conceito universal; consumidor declara templates e sua aprovação. | Configurável pelo consumidor e sua política; sem política comum inferível. | Definida pelo sistema conectado; não há janela padrão. | Definido pelo consumidor; nenhuma garantia universal. | Payload de retorno/webhook definido pelo consumidor; mapear para `DeliveryStatus` por integração. | ID opaco e escopado à integração/canal; não usar como identidade global. |
 | Site (canal próprio futuro) | Ainda não implementado; controle web pode renderizar ações estruturadas depois que o contrato e o consumidor forem definidos. | Ainda não implementado; componente de interface próprio. | Ainda não implementado; formatos e limites dependem da UI e do endpoint de mídia aprovados. | Não se aplica como template de provedor no desenho atual; texto transacional é renderizado pelo servidor com dados atuais. | Não verificado; eventual notificação fora de uma sessão web exige opt-in e decisão de produto/infra. | Não há janela de provedor definida; sessão/autenticação e regra do canal precisam ser especificadas. | Não verificado; não assumir que sessão expirada autoriza contato externo. | Não implementado; servidor pode registrar aceitação de requisição, mas isso não equivale a entrega ao usuário. | Identificador de conta autenticada ou sessão própria, com escopo e consentimento; não unir a outra identidade sem verificação. |
 | Instagram Messaging API | A API Messenger para Instagram documenta templates estruturados com botões (até 3 no changelog oficial); validar o fluxo exato no produto/login escolhido e na revisão do app. | Não verificado como lista equivalente à lista do WhatsApp. Não declarar suportada sem ensaio da API e da UI. | Sim para conteúdo suportado pelo Send API; documentação/changelog atual registra imagens, envio múltiplo de imagens e anexos PDF. Outros tipos dependem do formato aceito. | A documentação de Instagram tem páginas de templates; template utilitário/marketing aplicável a esta integração, elegibilidade e aprovação estão não verificados. Não tratar como equivalente aos templates WhatsApp. | Condicional: respostas e atualizações seguem políticas do Send API; fora da janela só exceções explicitamente permitidas, não campanha genérica. | Normalmente 24 h desde mensagem/ação que abre a janela; algumas conversas iniciadas por anúncios Click-to-Direct documentam janela de até 7 dias. | Exceção de Human Agent pode permitir resposta manual até 7 dias com permissão e para atendimento; não serve para bot ou marketing. Private Reply a comentário é uma mensagem dentro de até 7 dias, não um template de notificação recorrente. | Webhooks e Send API fornecem IDs/eventos, sujeitos à configuração; confirmar estados e erros na versão do Graph API escolhida. | Instagram-scoped ID (ou ID escopado à integração); acesso exige conta profissional e permissões/revisão; não unir com identidade WhatsApp/site sem verificação. |
@@ -46,6 +46,29 @@ revisão (`PENDING`, `APPROVED`, `REJECTED`, entre outros); só tratar como util
 proativo depois de consultar o estado aprovado na conta dona. A Meta pode reclassificar ou rejeitar
 um template mal categorizado; a categoria e a aprovação de um template concreto da loja piloto
 continuam não verificadas sem conta/sandbox. Fontes: [criação e status de Message Templates](https://developers.facebook.com/docs/graph-api/reference/whats-app-business-account/message_templates/) e [templates interativos](https://developers.facebook.com/docs/whatsapp/api/messages/message-templates/interactive-message-templates/).
+
+### Botões do WhatsApp em mensagens individuais
+
+Consulta à documentação da Meta em 2026-12-30 para a X2.4 (ADR-62).
+
+| Formato | Limite documentado |
+|---|---|
+| [Template de serviço (`UTILITY`)](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/utility-templates/utility-templates) | Até **10 botões no total**. Todos podem ser [respostas rápidas (`QUICK_REPLY`)](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/components#quick-reply-buttons). |
+| [Chamada para ação no template](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/components#buttons) | Até 2 botões de URL e 1 de telefone, dentro do mesmo teto de 10. Ao combinar tipos, agrupar as respostas rápidas em um bloco e os demais botões em outro. |
+| [Mensagem interativa livre](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/interactive-reply-buttons-messages/) | Até **3 respostas** em `interactive.type=button`, dentro da janela de atendimento. |
+
+Com mais de três botões, o celular mostra dois e oferece uma opção para ver os demais. Segundo
+a [Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/components#buttons),
+o WhatsApp Desktop pede para abrir a mensagem no celular se o template tiver quatro ou mais
+botões ou combinar resposta rápida com outro tipo de botão.
+
+**Chatwoot no Fizzit — sem suporte declarado.** O [conector](../../connectors/chatwoot/transport.py)
+declara `templates=False` e `max_botoes=0`. A ida e volta do identificador pelo Chatwoot
+continua **não verificada**. O [exemplo de webhook da Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/button)
+usa o rótulo em `button.payload` e `button.text`. Antes de declarar suporte, ensaiar com
+identificadores fictícios distintos dos rótulos e conferir se cada toque em “Aceitar” ou “Recusar”
+devolve o identificador correto, intacto em `opcao_id`. O servidor confere a referência assinada e
+a autorização atual antes de executar a ação (ADR-91).
 
 ## Decisões de integração para esta fase
 
