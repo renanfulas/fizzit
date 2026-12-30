@@ -148,6 +148,13 @@ def test_cartao_com_cvv_colado_entra_redigido_e_o_turno_recebe_o_aviso(
         ([(None, "1-1"), (None, "2-1")], ["4111, 1111", "1111, 1111, 12/29"], True),
         ([(None, "1-1"), (None, "2-1")], ["mesa 9, 2222 2222", "2222 222, obrigado"], False),
         ([(None, "1-1"), (None, "2-1")], ["quero 2, 3", "4 e 5 unidades"], False),
+        # Sem limite de falas: 4, 3, 2, 3 e 4 algarismos em cinco áudios, e um por áudio.
+        (
+            [(None, f"{n}-1") for n in range(1, 6)],
+            [CARTAO[:4], CARTAO[4:7], CARTAO[7:9], CARTAO[9:12], CARTAO[12:]],
+            True,
+        ),
+        ([(None, f"{n}-1") for n in range(1, 17)], [f"{d}." for d in CARTAO], True),
         # Palavra entre as partes interrompe a junção (limite registrado no README).
         ([(None, "1-1"), (None, "2-1")], ["4111, 1111, aí", "1111, 1111"], False),
         ([(CARTAO[:8],), (None, "1-1")], ["quero duas tortas"], False),

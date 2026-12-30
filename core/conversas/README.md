@@ -124,7 +124,7 @@ gravado em pedaços. Por isso, na F1, turno com aviso não vai ao modelo, e o hi
 pela mesma conferência, com as mensagens na ordem e sem nome de autor no texto.
 
 Em turno com fala transcrita há uma segunda procura, porque a pontuação do ditado é o provedor
-quem escolhe: entre o fim de um texto e o começo dos até três seguintes, qualquer corte e qualquer
+quem escolhe: do fim de um texto ao começo dos seguintes, quantos forem, qualquer corte e qualquer
 agrupamento valem enquanto não houver letra no meio. Palavra na ponta de uma parte ("…, aí",
 "continuando, …") e letra entre os algarismos ("1 e 1") passam sem aviso. O erro dessa procura é o
 do lado seguro: números ditados em áudios seguidos, como telefone e CEP, às vezes geram o aviso.

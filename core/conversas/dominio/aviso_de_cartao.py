@@ -72,8 +72,8 @@ def _ditado_dividido(textos: list[str]) -> bool:
     """Cartão dividido entre áudios, em turno com fala transcrita.
 
     A pontuação é a que o provedor escolher ao escrever o ditado, então a regra do escrito não
-    serve: aqui vale qualquer corte e qualquer agrupamento, desde que entre o fim de um texto e o
-    começo dos até três seguintes não haja letra.
+    serve: aqui vale qualquer corte, qualquer agrupamento e qualquer número de falas, desde que não
+    haja letra no caminho.
     """
     for i, primeiro in enumerate(textos):
         cauda = _PONTA.match(primeiro[::-1])
@@ -81,13 +81,17 @@ def _ditado_dividido(textos: list[str]) -> bool:
         corte = len(grupos)
         if not corte:
             continue
-        for texto in textos[i + 1 : i + 4]:
+        depois = 0  # algarismos já vistos depois do corte: um cartão não passa de 19
+        for posterior in range(i + 1, len(textos)):
+            texto = textos[posterior]
             cabeca = _PONTA.match(texto)
             ponta = cabeca[0] if cabeca else ""
-            grupos += _GRUPO.findall(ponta)
-            if _atravessa(grupos, corte):
+            novos = _GRUPO.findall(ponta)
+            grupos += novos
+            depois += sum(map(len, novos))
+            if novos and _atravessa(grupos, corte):
                 return True
-            if len(ponta) < len(texto):
+            if len(ponta) < len(texto) or depois >= 19:
                 break
     return False
 
