@@ -194,6 +194,12 @@ tarefas:
     evidencias:
       - "PR #206 integrado em 5d5df5e: aviso autenticado, leitura de conversas e conferência antes do POST; os 449 testes de connectors/chatwoot passaram nesse commit"
       - "revisões cruzada e de segurança no PR #206, aprovação presa ao commit 1132911; nada ensaiado em WhatsApp de verdade (#141, P0.2); a recusa depois do recibo é o pedido de contrato #204"
+  X0.9:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #236 integrado em 0c6e8861. O leitor do Chatwoot identifica a resolução por uma pessoa da conta nos idiomas do cartão."
+      - "connectors/chatwoot/tests/test_leitura.py cobre a posição entre páginas e descarta automações, nomes ambíguos e idioma desconhecido. O ensaio com WhatsApp depende da P0.2."
   C0.1a:
     estado: concluida
     equipe: claude
@@ -224,18 +230,64 @@ tarefas:
       - "PR #105 integrado em 349d492: os dois P1 do scanner (#74) corrigidos, com regressões e aprovação do revisor-seguranca presa ao commit c2c15da; issue #74 fechada"
       - "PR #100 (Codex, head 94d20c2): X0.3b revalidada em main@422c648 (scanner 120 passed, cassete 27 passed, suíte 2794 passed, 242 skipped); issue #25 fechada em 2026-12-15"
       - "conferência do integrador em main@422c648: tests/test_sem_dados_sensiveis.py, test_cassette.py e test_channel_contract.py → 149 passed"
+  X1.1:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #242 integrado em 68b734de. Os testes de connectors/google_sheets recusam a carga inteira por ID repetido, preço malformado ou moeda inválida e conferem a fábrica sem credencial de ambiente."
+      - "PR #281 (0fc21163) ligou a publicação em desenvolvimento. A leitura de uma planilha real continua pendente."
   X1.2:
     estado: concluida
     equipe: codex
     evidencias:
       - "PR #243 integrado em main em 2026-12-24: pack restaurante v0 e evals atendem os critérios de ambiguidade, item fora da loja e fonte de preço/prazo/política"
       - "CI do head f7cb15e passou em check, qualidade e aprovação presa ao commit"
+  X1.3:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #251 integrado em ef21da63. connectors/chatwoot/tests/test_nota.py roda os casos da nota privada, identifica exposição e localiza a nota mesmo em página antiga."
+      - "A ligação ao atendimento entrou no PR #283 (b78f8091). Falta conferir a privacidade no WhatsApp de teste (P0.2, #256)."
+  X1.4:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #253 integrado em 977cbcc8, com CI verde em bdd8e3dd. learning/medicao/tests cobre repetição sem mudar o grupo, isolamento no banco e métrica indisponível sem denominador."
+      - "O cálculo de aproveitamento_correto depende do resultado da revisão de catálogo e política no contrato (#308). A observação da F1b segue pendente."
+  X1.5:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #253 integrado em 977cbcc8. O commit ebfc4e0d acrescenta ao kit os casos de catálogo e nota privada."
+      - "connectors/_testing/tests/test_catalogo_contract.py e test_nota_contract.py exercitam os fakes e reprovam implementações que misturam contas, aceitam versão antiga ou repetem nota sem prova de ausência."
+  X2.1:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PRs #255 (9a4dc272) e #273 (a0e44935) integrados. Em 2ee38992 passaram os 103 testes de connectors/mercadopago com respostas sintéticas, incluindo test_busca_atrasada_nao_autoriza_segunda_cobranca e test_nada_sensivel_em_log_repr_ou_erro."
+      - "A conferência em sandbox continua na #256. Os ajustes para o link pertencem à X2.5 e dependem da C2.9."
+  X2.2:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #237 integrado em 27a00393. docs/spikes/geocoding.md registra as fontes e o que ficou sem verificação, sem consulta com endereço real. A definição da zona continua em aberto."
+  X2.3:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #296 integrado em d06677f0. evals/packs/restaurante/test_pedido.py cobre valores da revisão gravada, revisão substituída, item ausente ou esgotado e outra conta."
+      - "O pack depende de o servidor omitir ou indicar como esgotado o item pausado. A montagem e a conferência do destino ficam para a integração (#305)."
   X2.4:
     estado: concluida
     equipe: codex
     evidencias:
       - "PR #300 integrado em 6fd9a1b: templates de serviço do cliente e da equipe no pack restaurante, com campos e ações semânticos"
       - "CI do head 937af70 passou; suporte a botões no contrato e ligação ao validador do core seguem pendentes com a equipe Claude"
+  X3.1:
+    estado: concluida
+    equipe: codex
+    evidencias:
+      - "PR #237 integrado em 27a00393. docs/spikes/entrega.md compara Uber Direct e iFood por capacidade com fontes públicas e lacunas explícitas. A escolha do provedor em ADR ainda é necessária para X3.2."
   D3:
     estado: concluida
     equipe: claude
