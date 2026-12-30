@@ -44,7 +44,9 @@ def test_catalogo_declara_templates_de_servico_das_tres_audiencias() -> None:
         TipoDeTemplateDeServico.PEDIDO_RECUSADO_DO_CLIENTE,
         TipoDeTemplateDeServico.PEDIDO_CANCELADO_ANTES_DO_PAGAMENTO_DO_CLIENTE,
         TipoDeTemplateDeServico.PEDIDO_CANCELADO_APOS_PAGAMENTO_DO_CLIENTE,
-        TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_DO_CLIENTE,
+        TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE,
+        TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_COBRANCA_DUPLICADA_DO_CLIENTE,
+        TipoDeTemplateDeServico.DEVOLUCAO_CONFIRMADA_NA_COBRANCA_DO_CLIENTE,
         TipoDeTemplateDeServico.ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE,
         TipoDeTemplateDeServico.ESTORNO_COBRANCA_DUPLICADA_DO_CLIENTE,
     }
@@ -53,8 +55,10 @@ def test_catalogo_declara_templates_de_servico_das_tres_audiencias() -> None:
         for spec in TEMPLATES_DE_SERVICO.values()
         if spec.audiencia is AudienciaDoTemplate.TITULAR_DA_CONTA
     } == {
-        TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_DO_TITULAR,
-        TipoDeTemplateDeServico.ESTORNO_AUTOMATICO_CONFIRMADO_DO_TITULAR,
+        TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_PAGAMENTO_TARDIO_SEM_RECURSO_DO_TITULAR,
+        TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_COBRANCA_DUPLICADA_DO_TITULAR,
+        TipoDeTemplateDeServico.ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_TITULAR,
+        TipoDeTemplateDeServico.ESTORNO_COBRANCA_DUPLICADA_DO_TITULAR,
     }
 
 
@@ -183,18 +187,53 @@ def test_cliente_recebe_aviso_de_atraso_rejeicao_e_fins_de_pedido() -> None:
     assert "compensação" in cancelada_apos_pagamento.texto.casefold()
 
 
-def test_devolucao_pedida_informa_apenas_o_registro_ao_cliente_e_ao_titular() -> None:
-    cliente = obter_template_de_servico(TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_DO_CLIENTE)
-    titular = obter_template_de_servico(TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_DO_TITULAR)
-
-    assert cliente.audiencia is AudienciaDoTemplate.CLIENTE
-    assert titular.audiencia is AudienciaDoTemplate.TITULAR_DA_CONTA
-    for aviso in (cliente, titular):
-        assert aviso.campos == (CampoDoTemplate.NUMERO_PEDIDO,)
-        assert aviso.botoes == ()
-        assert aviso.texto == (
-            "A solicitação de devolução do pagamento do pedido {{numero_pedido}} foi registrada."
+def test_devolucao_pedida_distingue_motivo_sem_antecipar_confirmacao() -> None:
+    casos = (
+        (
+            TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE,
+            TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_PAGAMENTO_TARDIO_SEM_RECURSO_DO_TITULAR,
+            "do pagamento tardio",
+            "continua encerrado.",
+        ),
+        (
+            TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_COBRANCA_DUPLICADA_DO_CLIENTE,
+            TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_COBRANCA_DUPLICADA_DO_TITULAR,
+            "apenas da cobrança duplicada",
+            "continua pago.",
+        ),
+    )
+    for tipo_cliente, tipo_titular, motivo, estado in casos:
+        cliente = obter_template_de_servico(tipo_cliente)
+        titular = obter_template_de_servico(tipo_titular)
+        assert cliente.audiencia is AudienciaDoTemplate.CLIENTE
+        assert cliente.campos == (CampoDoTemplate.NUMERO_PEDIDO,)
+        assert titular.audiencia is AudienciaDoTemplate.TITULAR_DA_CONTA
+        assert titular.campos == (CampoDoTemplate.NUMERO_PEDIDO, CampoDoTemplate.LOJA)
+        registro = (
+            f"Registramos a solicitação de devolução {motivo}. "
+            "A devolução ainda não foi confirmada. "
         )
+        assert cliente.texto == (
+            registro
+            + "O pedido {{numero_pedido}} "
+            + estado
+            + " Se precisar de ajuda, fale com a loja por este atendimento."
+        )
+        assert titular.texto == registro + "O pedido {{numero_pedido}} de {{loja}} " + estado
+        assert cliente.botoes == titular.botoes == ()
+
+
+def test_devolucao_confirmada_na_cobranca_nao_inventa_detalhes_do_estorno() -> None:
+    aviso = obter_template_de_servico(
+        TipoDeTemplateDeServico.DEVOLUCAO_CONFIRMADA_NA_COBRANCA_DO_CLIENTE
+    )
+    assert aviso.audiencia is AudienciaDoTemplate.CLIENTE
+    assert aviso.campos == (CampoDoTemplate.NUMERO_PEDIDO,)
+    assert aviso.botoes == ()
+    assert aviso.texto == (
+        "O provedor de pagamento confirmou a devolução de uma cobrança do pedido "
+        "{{numero_pedido}}. Se precisar de ajuda, fale com a loja por este atendimento."
+    )
 
 
 def test_estorno_confirmado_distingue_pedido_encerrado_de_pedido_pago() -> None:
@@ -217,20 +256,28 @@ def test_estorno_confirmado_distingue_pedido_encerrado_de_pedido_pago() -> None:
     assert "O pedido {{numero_pedido}} continua pago." in duplicada.texto
 
 
-def test_titular_recebe_aviso_separado_do_estorno_confirmado() -> None:
-    spec = obter_template_de_servico(
-        TipoDeTemplateDeServico.ESTORNO_AUTOMATICO_CONFIRMADO_DO_TITULAR
+def test_estorno_confirmado_identifica_loja_motivo_e_estado_para_o_titular() -> None:
+    tardio = obter_template_de_servico(
+        TipoDeTemplateDeServico.ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_TITULAR
     )
-
-    assert spec.audiencia is AudienciaDoTemplate.TITULAR_DA_CONTA
-    assert spec.campos == (CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO)
-    assert "estorno automático" in spec.texto.casefold()
-    assert "confirmado pelo provedor de pagamento" in spec.texto.casefold()
-    assert "fale com a loja" not in spec.texto.casefold()
-    assert tuple(re.findall(r"\{\{([a-z_]+)\}\}", spec.texto)) == (
-        "valor_estornado",
-        "numero_pedido",
+    duplicada = obter_template_de_servico(
+        TipoDeTemplateDeServico.ESTORNO_COBRANCA_DUPLICADA_DO_TITULAR
     )
+    for aviso in (tardio, duplicada):
+        assert aviso.audiencia is AudienciaDoTemplate.TITULAR_DA_CONTA
+        assert aviso.campos == (
+            CampoDoTemplate.VALOR_ESTORNADO,
+            CampoDoTemplate.NUMERO_PEDIDO,
+            CampoDoTemplate.LOJA,
+        )
+        assert aviso.botoes == ()
+        assert "O provedor de pagamento confirmou o estorno automático" in aviso.texto
+        assert "fale com a loja" not in aviso.texto
+        assert "preparo" not in aviso.texto
+    assert "pagamento tardio" in tardio.texto
+    assert "O pedido {{numero_pedido}} de {{loja}} continua encerrado." in tardio.texto
+    assert "cobrança duplicada" in duplicada.texto
+    assert "O pedido {{numero_pedido}} de {{loja}} continua pago." in duplicada.texto
 
 
 def test_aceite_pendente_e_cancelamento_durante_preparo_sao_explicitos() -> None:

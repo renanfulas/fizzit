@@ -52,29 +52,48 @@ Nenhum template declara endereço, telefone, documento ou texto livre do cliente
 
 ### Devolução solicitada e estorno confirmado
 
-**Solicitação registrada.** O registro de `DEVOLUCAO_PEDIDA` pode preceder a chamada ao provedor.
-Há um aviso para o cliente e outro para o titular da conta (ADR-63). Ambos levam somente o
-número do pedido. O registro por si só não garante que o provedor recebeu ou efetuou a devolução.
+O pack declara os textos. A integração (C2.8) precisa identificar a cobrança, a conta, a loja,
+o pedido e o destinatário antes de escolher um deles. Um pedido pode ter mais de uma cobrança.
+Hoje `AvisoDaCobranca` informa público, assunto, pedido e chave de idempotência. Faltam os dados
+da operação que comprovam qual texto se aplica (#305).
 
-**Confirmação.** Antes de enviar os avisos de estorno automático, a integração (C2.8) deve
-conferir a operação, o motivo e o estado atual do pedido. O provedor precisa ter confirmado
-`Estorno.estado == EstadoDoEstorno.EFETIVADO`. O campo `valor_estornado` vem de `Estorno.valor`
-dessa operação, em centavos e com moeda. `Cobranca.valor_estornado` acumula devoluções.
+**Devolução automática (ADR-63).** Conferir o motivo registrado e o estado atual do pedido
+tanto na solicitação quanto na confirmação. O cliente recebe o número do pedido e orientação
+para falar com a loja. O titular recebe também a identificação da loja. O motivo é fixo em
+cada texto. Nenhum desses avisos autoriza ou interrompe o preparo.
 
-| Motivo (`MotivoDoEstorno`) | Quando usar o aviso ao cliente que pagou |
+| Motivo registrado | O que conferir antes do envio |
 | --- | --- |
-| `PAGAMENTO_TARDIO_SEM_RECURSO` | O pedido continua encerrado. |
-| `COBRANCA_DUPLICADA` | Apenas a cobrança duplicada foi estornada e o pedido segue válido e pago. |
+| `COBRANCA_DUPLICADA` | A devolução se refere só à cobrança duplicada. A outra cobrança mantém o pedido pago. |
+| `PAGAMENTO_TARDIO_SEM_RECURSO` | O pagamento chegou fora do prazo e o pedido continua encerrado. |
 
-Os dois textos orientam o cliente a falar com a loja. O titular recebe um aviso próprio com o
-número do pedido e o valor efetivado. A definição do canal do titular e de como identificar
-a loja e o motivo nesse aviso continua pendente (#305).
+- **Solicitação** (`DEVOLUCAO_PEDIDA`). O registro pode preceder a chamada ao provedor. Os
+  avisos dizem que a devolução ainda está sem confirmação e omitem o valor. Revalidar essa
+  condição no envio para evitar que uma solicitação atrasada chegue depois do desfecho.
+- **Confirmação automática** (`DEVOLUCAO_CONCLUIDA`). Exigir a leitura do provedor para a mesma
+  operação com `Estorno.estado == EstadoDoEstorno.EFETIVADO`. Usar `Estorno.valor` em centavos
+  e com moeda para `valor_estornado`. O acumulado `Cobranca.valor_estornado` pode reunir várias
+  devoluções.
 
-**Quando alertar.** Se os dados divergirem ou faltar o estorno efetivado da operação, a C2.8
-deve impedir o envio da confirmação e gerar alerta para conferência humana. Isso inclui
-`JA_DEVOLVIDA` sem registro individual, quando o provedor já mostra a cobrança devolvida.
-O aviso de solicitação também não serve para comunicar a conclusão. Hoje `AvisoDaCobranca`
-não traz motivo nem valor. A integração ainda precisa obter esses dados da operação correta.
+**Devolução confirmada pela cobrança.** Uma devolução pelo painel do provedor pode encerrar
+uma exceção sem um estorno automático. O aviso `devolucao_confirmada_na_cobranca_do_cliente`
+cabe apenas quando a consulta ao provedor mostra a cobrança inteira em
+`EstadoDaCobranca.ESTORNADA` e a conciliação encerra uma exceção de dinheiro a devolver dessa
+cobrança. Esse caminho de `DEVOLUCAO_CONCLUIDA` atende só o cliente. O texto omite valor,
+motivo e estado do pedido. Uma devolução parcial ou a simples falta de leitura de um estorno
+automático não comprova esse caso.
+
+**Pendências da C2.8 antes de ligar o envio (#305)**
+
+- Se os dados divergirem ou faltar prova da operação, bloquear a confirmação e gerar alerta
+  para conferência humana. Em particular, `JA_DEVOLVIDA` sem leitura individual do estorno
+  ainda pode produzir um aviso de conclusão no núcleo. Falta criar o alerta específico.
+- As duas origens da conclusão compartilham a chave do aviso ao cliente por cobrança.
+  Testar que bloquear uma confirmação sem prova preserva a chave para uma confirmação válida
+  posterior e que a repetição desta entrega uma única mensagem.
+- Definir o canal autorizado do titular. Se o provedor recusar o estorno ou a conferência
+  falhar, o núcleo já alerta a operação. Falta decidir como atualizar cliente e titular
+  após a solicitação, por novo aviso ou por contato da pessoa responsável.
 
 ## O que ele responde
 
@@ -129,9 +148,15 @@ ensaiada naquela instalação. Os testes locais usam chamadas simuladas.
   que o cliente já fez. Soma quantidades do mesmo item e recusa a lista inteira se houver
   ambiguidade, item indisponível, catálogo ainda não publicado ou quantidade inválida.
 - `resumir_revisao` recebe a revisão gravada, o estado atual, o escopo, o cliente autenticado
-  e a hora do servidor. Mostra itens, preços unitários, ajustes, taxas, retirada ou entrega e
-  total da revisão.
-  Se o estado ou a versão mudar, ou a revisão expirar, não retorna resumo para confirmação.
+  e a hora do servidor. O resumo comercial mostra o número da revisão, itens, quantidades,
+  preços unitários, ajustes, taxas, retirada ou entrega e total. Se o estado ou a versão mudar
+  ou a revisão expirar, a função retorna `None`. Se faltar o resumo necessário ou ele exceder
+  o limite do canal, a integração (C2.8) deve gerar um alerta, sem truncar o resumo.
+- Na entrega, `destino` é um ID opaco que fica fora do resumo. A C2.8 deve obter o endereço
+  da revisão vigente e verificar o envio efetivado na conversa do cliente, mesmo que a taxa
+  não tenha mudado. Até lá, o kernel deve negar a confirmação com
+  `MotivoDaNegativa.DESTINO_NAO_MOSTRADO`. A página pública deve avisar se o destino mudou,
+  sem exibir o endereço (ADR-136).
 - Cada linha do resumo usa o nome e a variação que o kernel gravou na revisão. Revisões antigas
   sem o campo de variação continuam usando o nome armazenado.
 - O kernel ainda precisa montar a referência do botão e fazer a confirmação com revalidação

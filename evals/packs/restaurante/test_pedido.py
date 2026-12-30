@@ -12,12 +12,16 @@ from contracts.catalogo import ItensConsultados, SemCatalogo
 from contracts.conta import MarcaRef
 from contracts.examples.pedido import REVISAO
 from contracts.fakes.catalogo import AUTOR_FICTICIO, CatalogoFalso, carga_ficticia, item_ficticio
-from contracts.fakes.pedido import Roteiro, cenario_ficticio, pedido_falso
+from contracts.fakes.pedido import LojaFalsa, PedidoFalso, Roteiro, cenario_ficticio, pedido_falso
 from contracts.pedido import (
     AcaoDoPedido,
+    ComandoAplicado,
+    ComandoNegado,
     EstadoDoPedido,
     ItemPedido,
     ModalidadeDoPedido,
+    MotivoDaNegativa,
+    OrigemDoComando,
     RevisaoCriada,
     RevisaoDoPedido,
     SituacaoDoPedido,
@@ -144,6 +148,58 @@ def test_nova_revisao_substitui_o_resumo_anterior() -> None:
         ).tipo
         == "negado"
     )
+
+
+def test_troca_de_destino_com_a_mesma_taxa_exige_mostrar_o_novo_endereco() -> None:
+    c = cenario_ficticio()
+    novo_destino = "endereco-0002"
+    loja = LojaFalsa(
+        itens=c.itens,
+        validade_da_revisao=timedelta(minutes=30),
+        prazo_de_aceite=timedelta(minutes=10),
+        prazo_de_pagamento=timedelta(minutes=15),
+        taxas={c.destino: c.taxa, novo_destino: c.taxa},
+        limite_por_cliente=10,
+        limite_por_loja=10,
+        limite_de_correcoes=10,
+    )
+    fake = PedidoFalso({c.escopo: loja}, c.inicio)
+    fake.exigir_destino_mostrado()
+    r = Roteiro(fake, c)
+    primeira = fake.comandos.revisar(r.pedir())
+    assert isinstance(primeira, RevisaoCriada)
+    r.mostrar_destino()
+
+    segunda = fake.comandos.revisar(
+        r.pedir("rev-2", versao_esperada=primeira.atual.versao, destino=novo_destino)
+    )
+    assert isinstance(segunda, RevisaoCriada)
+    assert primeira.revisao.destino == c.destino
+    assert segunda.revisao.destino == novo_destino
+    assert segunda.revisao.destino != primeira.revisao.destino
+    assert segunda.revisao.preco == primeira.revisao.preco
+
+    def resumo(revisao: RevisaoDoPedido) -> str | None:
+        return resumir_revisao(
+            c.escopo, revisao, segunda.atual, cliente=c.cliente.id, agora=c.inicio
+        )
+
+    assert resumo(primeira.revisao) is None
+    texto = resumo(segunda.revisao)
+    assert texto is not None
+    assert texto.splitlines()[0] == f"Pedido · revisão {segunda.revisao.revisao}"
+    assert c.destino not in texto and novo_destino not in texto
+
+    # Roteiro.fazer mostraria automaticamente o destino antes de confirmar.
+    confirmar = r.comando(AcaoDoPedido.CONFIRMAR, origem=OrigemDoComando.LINK)
+    negado = fake.comandos.executar(confirmar)
+    assert isinstance(negado, ComandoNegado)
+    assert negado.motivo is MotivoDaNegativa.DESTINO_NAO_MOSTRADO
+    assert r.atual() == segunda.atual
+    r.mostrar_destino()
+    aplicado = fake.comandos.executar(confirmar)
+    assert isinstance(aplicado, ComandoAplicado)
+    assert aplicado.atual.estado is EstadoDoPedido.AGUARDANDO_ACEITE
 
 
 @pytest.mark.parametrize("falha", ["escopo", "cliente", "versao", "vencimento", "estado"])
