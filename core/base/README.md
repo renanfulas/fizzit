@@ -99,8 +99,12 @@ Limites e pendências:
   atendimento, que tem a privada, abre. X25519 com par efêmero, HKDF-SHA256 e AES-256-GCM; `associado`
   é obrigatório, como em `cifrar`.
 - `redigir_links(texto)` (`dominio/link.py`): tira o link de pagamento do texto livre, inteiro, com o
-  endereço em volta, quebrado em linhas ou sem o começo. Vem antes de `redigir_cartoes`, que partiria
-  o link ao achar um número nele. Link partido em pedaços de menos de 12 caracteres passa.
+  endereço em volta, quebrado em linhas, citado com `>`, com a marca partida ou sem o começo. Vem
+  antes de `redigir_cartoes`, que partiria o link ao achar um número nele.
+  **Ainda passa:** link partido em pedaços de menos de 12 caracteres; o resto do link que chega em
+  outra mensagem, com menos de 64; e, depois de uma palavra no meio, um pedaço que não misture
+  maiúscula, minúscula e número. **Sai a mais:** palavra de 12 letras ou mais logo depois de um link
+  cortado.
 
 ## Texto livre fora de log, trace e erro (ADR-112)
 

@@ -27,7 +27,7 @@ antes do banco. Detalhes da política em [`core/base/README.md`](../base/README.
 `nome` (empresa, marca, loja, local de estoque) é um rótulo interno escolhido pela loja, não dado
 cadastral. O nome cadastral da empresa fica cifrado em coluna própria: `gravar_nome_cadastral` e
 `ler_nome_cadastral` recebem a chave da conta. Ele aparece na página de pagamento e na conversa
-(ADR-136), por isso nome com número de documento é recusado. O CNPJ entra em tarefa futura (ADR-37,
+(ADR-136), por isso nome com 11 dígitos ou mais, com qualquer separador, é recusado. O CNPJ entra em tarefa futura (ADR-37,
 ADR-95).
 
 ## Api (`core.organizacao.api`)

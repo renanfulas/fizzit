@@ -162,6 +162,13 @@ def test_todo_teste_com_o_fake_do_pedido_exige_o_destino_mostrado() -> None:
         "maiúsculas {maiusculo}",
         "quebrou {metade1}\n{metade2} assim",
         "sem o começo {cauda} aqui",
+        "fzlink1 \n> {corpo1}\n> {corpo2}\n> {corpo3}",
+        "fzlink1\n>{corpo1}\n>{corpo2}\n>{corpo3}",
+        "fzli\nnk1{corpo1}\n{corpo2}\n{corpo3}",
+        "> fzli\n> nk1{corpo1}\n> {corpo2}\n> {corpo3}",
+        "fz\u200blink1{corpo1}\u200b{corpo2}{corpo3}",
+        "{metade1} (continua) {metade2}",
+        "link: {metade1}\nresto: {metade2}",
     ],
 )
 def test_link_colado_sai_do_texto(molde: str) -> None:
@@ -173,11 +180,24 @@ def test_link_colado_sai_do_texto(molde: str) -> None:
         metade1=link[:50],
         metade2=link[50:],
         cauda=corpo,
+        corpo1=corpo[:40],
+        corpo2=corpo[40:80],
+        corpo3=corpo[80:],
     )
     limpo = redigir_links(texto)
     assert "[link de pagamento]" in limpo
     for inicio in range(0, len(corpo) - 12):
         assert corpo[inicio : inicio + 12].lower() not in limpo.lower()
+
+
+def test_palavra_depois_do_link_cortado_ou_invisivel_fica() -> None:
+    link = api.ReferenciasDoLink(SEGREDO).emitir(CONTA)
+    assert redigir_links(f"{link[:20]}\u200b{link[20:]} infelizmente nada") == (
+        "[link de pagamento] infelizmente nada"
+    )
+    assert redigir_links(f"{link[:60]} não abre, infelizmente") == (
+        "[link de pagamento] não abre, infelizmente"
+    )
 
 
 @pytest.mark.parametrize(
@@ -197,6 +217,14 @@ def test_texto_comum_fica_inteiro(texto: str) -> None:
 
 def test_texto_hostil_nao_trava_a_redacao() -> None:
     inicio = time.monotonic()
-    for texto in ("fzlink1" * 9000, "Aa1" * 20000, "fzlink1 " * 8000, "x" * 60000 + "fzlink1"):
+    for texto in (
+        "fzlink1" * 9000,
+        "Aa1" * 20000,
+        "fzlink1 " * 8000,
+        "x" * 60000 + "fzlink1",
+        "f" * 60000,
+        "f z l i n k " * 5000,
+        "fzlink1" + " >" * 30000,
+    ):
         redigir_links(texto)
     assert time.monotonic() - inicio < 2

@@ -9,14 +9,14 @@ from sqlalchemy import Engine, text
 
 from core.base.api import ChaveDeOutraConta, transacao
 from core.organizacao import api
+from core.organizacao.dominio.nome import validar_nome_cadastral
 from core.organizacao.tests.test_credenciais import _chaves
-
-pytestmark = pytest.mark.banco
 
 A, B = "conta-aaaaaaaaaaaaaaaag", "conta-bbbbbbbbbbbbbbbbr"
 NOME = "EMPRESA XXXX ALIMENTOS LTDA"
 
 
+@pytest.mark.banco
 def test_nome_cadastral_fica_cifrado_e_e_so_da_conta(
     engine_app: Engine, engine_admin: Engine
 ) -> None:
@@ -44,6 +44,7 @@ def test_nome_cadastral_fica_cifrado_e_e_so_da_conta(
     assert NOME not in gravado and NOME.encode().hex() not in gravado
 
 
+@pytest.mark.banco
 @pytest.mark.parametrize(
     "nome", ["", "   ", "x" * 201, "NOME\nQUEBRADO", "FULANO " + "/".join(["123"] * 4)]
 )
@@ -56,3 +57,19 @@ def test_nome_que_nao_se_mostra_a_quem_paga_e_recusado(engine_app: Engine, nome:
             api.gravar_nome_cadastral(tx, chave, empresa, nome)
         assert not nome.strip() or nome not in str(erro.value)
         assert api.ler_nome_cadastral(tx, chave, uuid.uuid4()) is None
+
+
+@pytest.mark.parametrize(
+    "separador", ["", ".", ",", "/", " ", " - ", "\u2013", " . ", "\u00a0-\u00a0"]
+)
+@pytest.mark.parametrize("digitos", [11, 14], ids=["cpf", "cnpj"])
+def test_documento_no_nome_e_recusado_com_qualquer_separador(digitos: int, separador: str) -> None:
+    corridos = "1234567" * 2
+    grupos = [corridos[:digitos][i : i + 3] for i in range(0, digitos, 3)]
+    with pytest.raises(ValueError, match="nome cadastral"):
+        validar_nome_cadastral("FULANO CPF" + separador.join(grupos))
+
+
+def test_nome_com_poucos_numeros_continua_valendo() -> None:
+    nome = "EMPRESA XXXX 24 HORAS 2020 LTDA"
+    assert validar_nome_cadastral(nome) == nome
