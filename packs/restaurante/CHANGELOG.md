@@ -18,7 +18,9 @@
   tardio sem recurso. A solicitação informa que a devolução ainda aguarda confirmação. O titular
   vê a loja, o pedido e o motivo. O valor aparece só na confirmação do estorno automático.
 - Inclui `devolucao_confirmada_na_cobranca_do_cliente` para a devolução integral verificada na
-  conciliação de uma exceção, sem afirmar o motivo, o valor da operação ou o estado do pedido.
+  conciliação de uma exceção. O aviso deixa claro que confirma só o pagamento e direciona à loja
+  quem quiser saber como está o pedido. O aviso de cobrança duplicada também não afirma o estado
+  atual do pedido.
 - Explica como usar o Pix Copia e Cola após o código.
 
 ## 0.2.0 (2026-12-29)

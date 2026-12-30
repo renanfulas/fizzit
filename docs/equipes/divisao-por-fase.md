@@ -406,9 +406,11 @@ Entregas e pré-requisitos da equipe Codex na F2, sem ativação real:
 
 **Conteúdo da X2.4 (#305, revisões dos PRs #307, #315, #321 e #324)** — O aviso de cancelamento
 antes do pagamento omite quem cancelou. O aviso de Pix explica como usar o código. Na solicitação
-e na confirmação do estorno automático, cliente e titular veem o motivo e o estado do pedido.
-O titular vê também a loja. Há um aviso ao cliente para devolução integral conferida na cobrança
-ao resolver uma exceção. Todos esses avisos ao cliente orientam a falar com a loja.
+e na confirmação do estorno automático, cliente e titular veem o motivo. Na cobrança duplicada,
+os avisos de confirmação tratam apenas do estorno; o aviso de pagamento tardio sem recurso
+informa que o pedido continua encerrado. O titular vê também a loja. O aviso ao cliente para
+devolução integral conferida na cobrança explica que trata apenas do pagamento e orienta a
+consultar a loja sobre o pedido.
 
 **Antes de ligar o envio na C2.8**, aplicar os [critérios de devolução do pack](../../packs/restaurante/README.md#devolução-solicitada-e-estorno-confirmado).
 Conferir operação, motivo, estado atual e, na confirmação automática, `Estorno.valor` (ADR-63).

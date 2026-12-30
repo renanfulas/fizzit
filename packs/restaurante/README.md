@@ -57,14 +57,15 @@ o pedido e o destinatário antes de escolher um deles. Um pedido pode ter mais d
 Hoje `AvisoDaCobranca` informa público, assunto, pedido e chave de idempotência. Faltam os dados
 da operação que comprovam qual texto se aplica (#305).
 
-**Devolução automática (ADR-63).** Conferir o motivo registrado e o estado atual do pedido
-tanto na solicitação quanto na confirmação. O cliente recebe o número do pedido e orientação
-para falar com a loja. O titular recebe também a identificação da loja. O motivo é fixo em
-cada texto. Nenhum desses avisos autoriza ou interrompe o preparo.
+**Devolução automática (ADR-63).** Conferir o motivo registrado antes de escolher o texto.
+Revalidar o estado atual do pedido no envio dos avisos que declaram esse estado. O cliente
+recebe o número do pedido e orientação para falar com a loja. O titular recebe também a
+identificação da loja. O motivo é fixo em cada texto. Nenhum desses avisos autoriza ou
+interrompe o preparo.
 
 | Motivo registrado | O que conferir antes do envio |
 | --- | --- |
-| `COBRANCA_DUPLICADA` | A devolução se refere só à cobrança duplicada. A outra cobrança mantém o pedido pago. |
+| `COBRANCA_DUPLICADA` | A devolução se refere só à cobrança duplicada. Os avisos de confirmação não dizem se o pedido segue pago; o estado atual é independente do estorno. |
 | `PAGAMENTO_TARDIO_SEM_RECURSO` | O pagamento chegou fora do prazo e o pedido continua encerrado. |
 
 - **Solicitação** (`DEVOLUCAO_PEDIDA`). O registro pode preceder a chamada ao provedor. Os
@@ -79,9 +80,10 @@ cada texto. Nenhum desses avisos autoriza ou interrompe o preparo.
 uma exceção sem um estorno automático. O aviso `devolucao_confirmada_na_cobranca_do_cliente`
 cabe apenas quando a consulta ao provedor mostra a cobrança inteira em
 `EstadoDaCobranca.ESTORNADA` e a conciliação encerra uma exceção de dinheiro a devolver dessa
-cobrança. Esse caminho de `DEVOLUCAO_CONCLUIDA` atende só o cliente. O texto omite valor,
-motivo e estado do pedido. Uma devolução parcial ou a simples falta de leitura de um estorno
-automático não comprova esse caso.
+cobrança. Esse caminho de `DEVOLUCAO_CONCLUIDA` atende só o cliente. O texto confirma que a
+devolução foi integral e trata apenas do pagamento; para saber como está o pedido, orienta a
+falar com a loja. Uma devolução parcial ou a simples falta de leitura de um estorno automático
+não comprova esse caso.
 
 **Pendências da C2.8 antes de ligar o envio (#305)**
 
