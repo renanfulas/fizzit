@@ -61,23 +61,36 @@ a [Meta](https://developers.facebook.com/documentation/business-messaging/whatsa
 o WhatsApp Desktop pede para abrir a mensagem no celular se o template tiver quatro ou mais
 botões ou combinar resposta rápida com outro tipo de botão.
 
-**Payload por resposta rápida.** O exemplo de criação de template de serviço acima define o
-rótulo do botão. No envio de [carrosséis de marketing](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/marketing-templates/media-card-carousel-templates),
+**Payload por resposta rápida.** No envio de [carrosséis de marketing](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/marketing-templates/media-card-carousel-templates),
 a Cloud API permite definir um `payload` opcional por botão. O componente `type=button` usa
 `sub_type=quick_reply` e `index` para indicar o botão. O valor enviado em `parameters[].payload`
 com `parameters[].type=payload` volta em `messages[].button.payload` segundo a Meta.
 O [SDK oficial arquivado](https://whatsapp.github.io/WhatsApp-Nodejs-SDK/api-reference/types/button_parameter_object/)
 descreve esse valor como definido pelo desenvolvedor, separado do texto visível. O
 [exemplo de webhook da Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/button)
-repete o rótulo em `button.payload` e `button.text`, por isso não demonstra a preservação de um ID distinto.
+repete o rótulo em `button.payload` e `button.text`. Essas fontes não demonstram que a própria
+Cloud API preserve um ID distinto do rótulo em templates de serviço (`UTILITY`).
 
-**Template de serviço (`UTILITY`) via Chatwoot — ida e volta do ID não verificada.** O
-[conector](../../connectors/chatwoot/transport.py) declara `templates=False` e `max_botoes=0`.
-Antes de declarar suporte, enviar em sandbox um template aprovado com IDs opacos fictícios,
-por exemplo `q7mx` para “Aceitar” e `v2pk` para “Recusar”. Após cada toque, reler a conversa
-pela API do Chatwoot (ADR-110) e conferir se o ID correspondente chega intacto a `opcao_id`.
-O rótulo não identifica o pedido nem a revisão e nunca deve servir de ID. O servidor confere
-a referência assinada e a autorização atual antes de executar a ação (ADR-91).
+**Ida e volta do ID via Chatwoot.** O [conector](../../connectors/chatwoot/transport.py)
+trata os formatos separadamente conforme o [contrato](../../contracts/canal.py).
+
+- **Template de serviço (`UTILITY`) — não verificada.** O conector força `templates=False`
+  e mantém o `max_botoes_de_template` recebido (padrão `None`). Esse limite só vale com `templates=True`.
+- **Mensagem interativa livre — não verificada.** O conector declara `max_botoes=0` para `Escolha`.
+
+**Ensaio pendente do provedor.** Na sandbox da P0.2, testar pela API do Chatwoot, separadamente,
+um template `UTILITY` aprovado e uma mensagem interativa livre dentro da janela.
+
+1. Verificar se o envio aceita IDs distintos dos rótulos, por exemplo `q7mx` para “Aceitar” e
+   `v2pk` para “Recusar”. Se o envio não permitir definir o ID, registrar a limitação desse formato.
+2. Após cada toque, reler a conversa pela API do Chatwoot (ADR-110) e comparar o ID na resposta
+   bruta com o enviado. Um rótulo sem ID não comprova o retorno da opção.
+3. Registrar apenas o resultado por formato e etapa, sem gravar o payload bruto nem dados sensíveis.
+
+**Verificação futura do conector.** A [leitura atual](../../connectors/chatwoot/leitura.py)
+não preenche `MensagemRecebida.opcao_id`. Quando houver implementação, conferir se cada ID
+chega intacto a esse campo. O servidor confere a referência assinada e a autorização atual
+antes de executar a ação (ADR-91).
 
 ## Decisões de integração para esta fase
 
