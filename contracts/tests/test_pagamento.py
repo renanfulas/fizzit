@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from datetime import timedelta
 from itertools import permutations
 from typing import Any
 
@@ -14,26 +15,38 @@ from contracts.examples import pagamento as exemplos
 from contracts.fakes.canal import CasoDeContrato
 from contracts.fakes.pagamento import (
     AvisoRecebido,
+    ImplementacaoDePagamento,
     PagamentoFalso,
     casos_de_contrato,
+    casos_do_link,
     cobranca_ficticia,
 )
 from contracts.pagamento import (
+    EMAIL_DO_PAGADOR_INVALIDO,
     AvisoDePagamento,
     CapacidadesDePagamento,
     Cobranca,
+    CobrancaIlegivel,
     ConsultaDePagamento,
     Estorno,
     LeitorDeAvisoDePagamento,
     LeituraDivergente,
+    ListagemDeCobrancas,
     Pagador,
     PedidoDeCobranca,
     PedidoDeEstorno,
+    PeriodoDeCobrancas,
     ProvedorDePagamento,
 )
-from contracts.provedor import NaoLocalizado, OperacaoDesconhecida
+from contracts.provedor import (
+    ConsultaIndisponivel,
+    NaoLocalizado,
+    OperacaoDesconhecida,
+    OperacaoRecusada,
+)
 
-CASOS = casos_de_contrato()
+CASOS_V1 = casos_de_contrato()
+CASOS = [*CASOS_V1, *casos_do_link()]
 
 
 def _reprova(nome: str, impl: object) -> None:
@@ -46,6 +59,9 @@ def test_exemplos_validos() -> None:
     PedidoDeCobranca.model_validate(exemplos.PEDIDO_DE_COBRANCA)
     PedidoDeCobranca.model_validate(exemplos.PEDIDO_COM_PAGADOR)
     PedidoDeEstorno.model_validate(exemplos.ESTORNO_AUTOMATICO)
+    PeriodoDeCobrancas.model_validate(exemplos.PERIODO)
+    CobrancaIlegivel.model_validate(exemplos.CONTESTADA_NA_LISTA)
+    CobrancaIlegivel.model_validate(exemplos.ILEGIVEL_NA_LISTA)
     assert Cobranca.model_validate(exemplos.PAGA).quitada
     assert not Cobranca.model_validate(exemplos.ESTORNADA_EM_PARTE).quitada
 
@@ -58,6 +74,8 @@ def test_exemplos_validos() -> None:
             (Cobranca, exemplos.COBRANCAS_INVALIDAS),
             (PedidoDeCobranca, exemplos.PEDIDOS_INVALIDOS),
             (PedidoDeEstorno, exemplos.ESTORNOS_INVALIDOS),
+            (PeriodoDeCobrancas, exemplos.PERIODOS_INVALIDOS),
+            (CobrancaIlegivel, exemplos.MARCAS_INVALIDAS),
         )
         for nome, dados in invalidos.items()
     ],
@@ -222,7 +240,9 @@ def test_portas_separadas() -> None:
     assert isinstance(falso.provedor, ProvedorDePagamento)
     assert isinstance(falso.consulta, ConsultaDePagamento)
     assert isinstance(falso.avisos, LeitorDeAvisoDePagamento)
+    assert isinstance(falso.listagem, ListagemDeCobrancas)
     assert not isinstance(falso.consulta, ProvedorDePagamento)
+    assert not isinstance(falso.consulta, ListagemDeCobrancas)
 
 
 # Os casos precisam reprovar quem quebra o contrato.
@@ -240,6 +260,7 @@ class _Embrulho:
         self.provedor = self._falso.provedor
         self.consulta = self._falso.consulta
         self.avisos = self._falso.avisos
+        self.listagem: Any = self._falso.listagem
 
     def __getattr__(self, nome: str) -> Any:
         return getattr(self._falso, nome)
@@ -412,3 +433,166 @@ def test_outro_valor_pago_e_alerta_em_qualquer_ordem(
     leitura = Cobranca.model_validate({**lido, **outro, "lida_em": f"2027-01-15T{hora}:00Z"})
     with pytest.raises(LeituraDivergente):
         atual.avancar(leitura)
+
+
+@pytest.mark.parametrize("caso", CASOS_V1, ids=lambda c: c.nome)
+def test_implementacao_do_v1_anterior_continua_passando(caso: CasoDeContrato) -> None:
+    """Só as portas e os ganchos de antes do link, e capacidades sem o campo novo."""
+
+    class ProvedorV1(_ProvedorTrocado):
+        def descrever(self) -> CapacidadesDePagamento:
+            atual = self._falso.provedor.descrever().model_dump()
+            del atual["lista_cobrancas_por_periodo"]
+            return CapacidadesDePagamento.model_validate(atual)
+
+    class SoV1:
+        def __init__(self) -> None:
+            self._falso = PagamentoFalso()
+            self.provedor = ProvedorV1(self._falso)
+
+        def __getattr__(self, nome: str) -> Any:
+            if nome not in dir(ImplementacaoDePagamento):
+                raise AttributeError(nome)
+            return getattr(self._falso, nome)
+
+    impl = SoV1()
+    assert not impl.provedor.descrever().lista_cobrancas_por_periodo
+    caso.verificar(caso.executar(impl))
+
+
+def test_casos_reprovam_recusa_de_email_sem_o_codigo_neutro() -> None:
+    class CodigoDoProvedor(_ProvedorTrocado):
+        def cobrar(self, pedido: PedidoDeCobranca) -> Cobranca:
+            try:
+                return self._falso.provedor.cobrar(pedido)
+            except OperacaoRecusada as erro:
+                codigo = erro.codigo
+            raise OperacaoRecusada(f"xx_{codigo}", definitiva=True)
+
+    impl = _Embrulho(exige_email_do_pagador=True)
+    impl.provedor = CodigoDoProvedor(impl._falso)
+    _reprova("e-mail recusado é a recusa neutra", impl)
+
+
+def test_casos_reprovam_toda_recusa_como_email_invalido() -> None:
+    class SempreOEmail(_ProvedorTrocado):
+        def cobrar(self, pedido: PedidoDeCobranca) -> Cobranca:
+            try:
+                return self._falso.provedor.cobrar(pedido)
+            except OperacaoRecusada:
+                pass
+            raise OperacaoRecusada(EMAIL_DO_PAGADOR_INVALIDO, definitiva=True)
+
+    impl = _Embrulho(exige_email_do_pagador=True)
+    impl.provedor = SempreOEmail(impl._falso)
+    _reprova("e-mail recusado é a recusa neutra", impl)
+
+
+Lista = tuple[Cobranca | CobrancaIlegivel, ...]
+
+
+def _engole_a_falha(falso: PagamentoFalso, periodo: PeriodoDeCobrancas) -> Lista:
+    try:
+        return falso.listagem.listar(periodo)
+    except ConsultaIndisponivel:
+        return ()
+
+
+def _omite_o_ilegivel(falso: PagamentoFalso, periodo: PeriodoDeCobrancas) -> Lista:
+    return tuple(i for i in falso.listagem.listar(periodo) if isinstance(i, Cobranca))
+
+
+def _cai_com_o_ilegivel(falso: PagamentoFalso, periodo: PeriodoDeCobrancas) -> Lista:
+    itens = falso.listagem.listar(periodo)
+    if any(isinstance(i, CobrancaIlegivel) for i in itens):
+        raise ConsultaIndisponivel("estado_sem_traducao")
+    return itens
+
+
+def _ignora_o_periodo(falso: PagamentoFalso, periodo: PeriodoDeCobrancas) -> Lista:
+    agora = falso.agora()
+    dia = PeriodoDeCobrancas(desde=agora - timedelta(days=1), ate=agora + timedelta(days=1))
+    return falso.listagem.listar(dia)
+
+
+def _marca_sem_dizer_disputa(falso: PagamentoFalso, periodo: PeriodoDeCobrancas) -> Lista:
+    return tuple(
+        i.model_copy(update={"codigo": "estado_sem_traducao"})
+        if isinstance(i, CobrancaIlegivel)
+        else i
+        for i in falso.listagem.listar(periodo)
+    )
+
+
+def _agrupa_por_chave(falso: PagamentoFalso, periodo: PeriodoDeCobrancas) -> Lista:
+    return tuple({i.chave: i for i in falso.listagem.listar(periodo)}.values())
+
+
+def _troca_a_chave_da_duplicata(falso: PagamentoFalso, periodo: PeriodoDeCobrancas) -> Lista:
+    primeiro, *outros = falso.listagem.listar(periodo)
+    return (primeiro, *(i.model_copy(update={"chave": f"{i.chave}-x"}) for i in outros))
+
+
+def _corte_sem_codigo(falso: PagamentoFalso, periodo: PeriodoDeCobrancas) -> Lista:
+    try:
+        return falso.listagem.listar(periodo)
+    except ConsultaIndisponivel:
+        raise ConsultaIndisponivel("fora_do_ar") from None
+
+
+@pytest.mark.parametrize(
+    ("listar", "caso"),
+    [
+        (_engole_a_falha, "lista incompleta é erro"),
+        (_agrupa_por_chave, "lista as duas da mesma chave"),
+        (_corte_sem_codigo, "lista incompleta é erro"),
+        (_troca_a_chave_da_duplicata, "lista as duas da mesma chave"),
+        (_omite_o_ilegivel, "item ilegível vem marcado"),
+        (_cai_com_o_ilegivel, "item ilegível vem marcado"),
+        (_ignora_o_periodo, "lista as nossas cobranças do período"),
+        (_marca_sem_dizer_disputa, "cobrança contestada tem código próprio"),
+    ],
+)
+def test_casos_reprovam_lista_errada(
+    listar: Callable[[PagamentoFalso, PeriodoDeCobrancas], Lista], caso: str
+) -> None:
+    class Listagem:
+        def __init__(self, falso: PagamentoFalso) -> None:
+            self._falso = falso
+
+        def listar(self, periodo: PeriodoDeCobrancas) -> Lista:
+            return listar(self._falso, periodo)
+
+    impl = _Embrulho()
+    impl.listagem = Listagem(impl._falso)
+    _reprova(caso, impl)
+
+
+@pytest.mark.parametrize(
+    "caso", ["item ilegível vem marcado", "cobrança contestada tem código próprio"]
+)
+@pytest.mark.parametrize("codigo", [None, "fora_do_ar"], ids=["conclusiva", "outro código"])
+def test_casos_reprovam_chave_ilegivel_que_parece_ausente_ou_passageira(
+    caso: str, codigo: str | None
+) -> None:
+    class PorChave:
+        def __init__(self, falso: PagamentoFalso) -> None:
+            self.consultar = falso.consulta.consultar
+            self._falso = falso
+
+        def consultar_por_chave(self, chave: str) -> Cobranca | NaoLocalizado:
+            try:
+                return self._falso.consulta.consultar_por_chave(chave)
+            except ConsultaIndisponivel:
+                pass
+            if codigo is None:
+                return NaoLocalizado(conclusiva=True)
+            raise ConsultaIndisponivel(codigo)
+
+    impl = _Embrulho()
+    impl.consulta = PorChave(impl._falso)
+    _reprova(caso, impl)
+
+
+def test_casos_da_lista_reprovam_quem_nao_a_declara() -> None:
+    _reprova("lista incompleta é erro", PagamentoFalso(lista_cobrancas_por_periodo=False))

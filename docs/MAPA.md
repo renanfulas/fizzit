@@ -95,7 +95,8 @@ elas vale o que está abaixo. O quadro das fases está em
   provedor não foi escolhido, e nada o implementa ainda.
 - Decisão da F2: o cliente confirma e paga por um link com a página da loja, primeiro com Pix (ADR-136).
   O provedor padrão é o Mercado Pago; cada empresa pode trocar por configuração (ADR-137).
-  São as tarefas C2.9 (contrato), C2.10 (link), C2.11 (página pública) e X2.5 (conector), ainda sem código.
+  O contrato já descreve o que o link pede (C2.9). Faltam o link (C2.10), a página pública (C2.11) e o
+  conector (X2.5), ainda sem código.
 - Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
@@ -142,6 +143,10 @@ A seleção dos itens e o resumo da revisão do pedido (X2.3) estão prontos no 
 O catálogo de templates de serviço da equipe e do cliente (X2.4, PR #300 integrado) também está no
 pack, com campos semânticos e ações declaradas. O envio e os nomes aprovados no provedor ainda não
 estão ligados.
+
+No PR #307, o lembrete de aceite mostra itens e total. Os templates do cliente incluem uma
+instrução depois do código Pix e avisos de cancelamento antes do pagamento e de estorno
+confirmado pelo provedor. O aviso ao titular da conta (ADR-63) continua pendente.
 
 **Ensaio local com telas** (ADR-135): loja do cliente, gerente, estoque, campanha e relatório em
 [`../evals/packs/`](../evals/packs/README.md), para demonstração com dados fictícios. É protótipo
@@ -214,7 +219,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 95 | `AGENTS.md` |
+| `contracts/` | claude | 96 | `AGENTS.md` |
 | `core/` | claude | 205 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 51 | — |
@@ -252,6 +257,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `contracts/modelo.py`
 - `contracts/nota.py`
 - `contracts/pack.py`
+- `contracts/pagador.py`
 - `contracts/pagamento.py`
 - `contracts/pedido.py`
 - `contracts/privacidade.py`

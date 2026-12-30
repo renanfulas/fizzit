@@ -333,6 +333,9 @@ Contratos publicados para a F2 e a F3, sem consumidor ligado:
   (libera C2.3, C2.4, C2.6, C2.7, X2.3 e X2.4 para construção).
 - C2.2 · pagamento: `contracts/pagamento.py` e `contracts/provedor.py`, com `casos_de_contrato()` em
   `contracts/fakes/pagamento.py` (libera C2.5 e X2.1 para construção).
+- C2.9 · link de pagamento: e-mail do pagador, origem no recibo, correção de e-mail e negativas novas
+  em `contracts/pedido.py`; recusa neutra e lista por período em `contracts/pagamento.py`. Os casos
+  são `casos_do_link()`, nos dois fakes (libera C2.4 e X2.5 para construção).
 - C3.1 · entrega: `contracts/entrega.py`, com `casos_de_contrato()` em `contracts/fakes/entrega.py`
   (libera C3.2 para construção; a X3.2 espera a escolha do provedor).
 - X2.1 · Mercado Pago: conector em `connectors/mercadopago/`, só contra provedor simulado e sem
@@ -354,6 +357,11 @@ Trabalho Codex da F2 construído, sem ligar ao canal:
   com o validador do core seguem pendentes com a equipe Claude.
 - X2.5 · Mercado Pago: aguarda a publicação do contrato C2.9 e o aviso da equipe Claude antes de
   começar os ajustes do conector.
+
+**Conteúdo da X2.4 (#305, PR #307)** — O lembrete de aceite inclui itens e total. O aviso de
+cancelamento antes do pagamento orienta quem recebeu o código Pix a descartá-lo. O aviso de
+estorno confirmado pelo provedor é para o cliente que pagou. Falta o aviso separado ao titular
+da conta (ADR-63).
 
 ### Fases seguintes
 

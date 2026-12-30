@@ -38,6 +38,8 @@ from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import EmpresaRef, IdExterno, IdOpaco
 from contracts.dinheiro import Money
 from contracts.modelo import ModeloImutavel, SemEntradaNoErro
+from contracts.pagador import EmailDoPagador as EmailDoPagador
+from contracts.pagador import Pagador as Pagador
 from contracts.pedido import NumeroDaRevisao, PedidoRef
 from contracts.provedor import NaoLocalizado
 from contracts.reconciliacao import IdDoDestinatario
@@ -58,13 +60,26 @@ PixCopiaECola = Annotated[str, Field(min_length=1, max_length=1000, pattern=r"^[
 """Código Pix que o cliente cola no banco; o QR se desenha a partir dele. Versão: v1."""
 
 
-EmailDoPagador = Annotated[
-    str, Field(min_length=3, max_length=254, pattern=r"^[^@\s\p{C}]+@[^@\s\p{C}]+$")
-]
-"""E-mail como o pagador o informou, só com a forma conferida. Versão: v1."""
-
 EMAIL_DO_PAGADOR_AUSENTE = "email_do_pagador_ausente"
 """Código da recusa de cobrança sem o e-mail que o provedor exige. Versão: v1."""
+
+EMAIL_DO_PAGADOR_INVALIDO = "email_do_pagador_invalido"
+"""Código da recusa neutra: o provedor provou que recusou só por causa do e-mail. Versão: v1.
+
+É o mesmo em todo provedor e o único que deixa o pagador corrigir (ADR-136). Na dúvida sobre a
+causa, a recusa leva outro código.
+"""
+
+COBRANCA_CONTESTADA = "cobranca_contestada"
+"""Código da leitura de cobrança em disputa. Versão: v1.
+
+Vai em ``ConsultaIndisponivel`` e em ``CobrancaIlegivel``. O v1 não tem estado para a disputa: ela
+impede iniciar o preparo e vai a uma pessoa. Quem consome separa este código da falha passageira de
+leitura: com ele, repetir a consulta não resolve, e o alerta a uma pessoa sai logo.
+"""
+
+LISTA_INCOMPLETA = "lista_incompleta"
+"""Código de ``ConsultaIndisponivel`` da lista que não veio inteira. Versão: v1."""
 
 
 class ErroDePagamento(Exception):
@@ -93,7 +108,8 @@ class EstadoDaCobranca(StrEnum):
 
     Ordem: ``aberta``, depois ``expirada`` ou ``cancelada``, depois ``paga``,
     ``estornada_em_parte`` e ``estornada``. Estado do provedor sem tradução certa é
-    ``ConsultaIndisponivel``, nunca o mais parecido.
+    ``ConsultaIndisponivel``, nunca o mais parecido; o da cobrança em disputa leva o código
+    ``COBRANCA_CONTESTADA``.
     """
 
     ABERTA = "aberta"
@@ -112,18 +128,6 @@ _ORDEM = {
     EstadoDaCobranca.ESTORNADA_EM_PARTE: 4,
     EstadoDaCobranca.ESTORNADA: 5,
 }
-
-
-class Pagador(SemEntradaNoErro, ModeloImutavel):
-    """Quem paga, só com o que o provedor exige. Versão: v1.
-
-    O e-mail é o do próprio pagador. Sem ele não se constrói ``Pagador``: nem quem chama nem o
-    conector usa e-mail padrão, inventado ou da loja.
-    """
-
-    model_config = _SEM_ENTRADA_NO_ERRO
-
-    email: Annotated[EmailDoPagador, Field(repr=False), classe(ClasseDeDado.PESSOAL)]
 
 
 class PedidoDeCobranca(SemEntradaNoErro, ModeloImutavel):
@@ -235,6 +239,40 @@ class Cobranca(ModeloImutavel):
     def _posicao(self) -> tuple[int, int]:
         estornado = self.valor_estornado
         return _ORDEM[self.estado], estornado.centavos if estornado else 0
+
+
+class PeriodoDeCobrancas(ModeloImutavel):
+    """Intervalo de criação no provedor: inclui ``desde`` e exclui ``ate``. Versão: v1."""
+
+    model_config = _SEM_ENTRADA_NO_ERRO
+
+    desde: Annotated[AwareDatetime, classe(ClasseDeDado.INTERNA)]
+    ate: Annotated[AwareDatetime, classe(ClasseDeDado.INTERNA)]
+
+    @model_validator(mode="after")
+    def _nao_vazio(self) -> Self:
+        if self.ate <= self.desde:
+            raise ValueError("período vazio")
+        return self
+
+
+class CobrancaIlegivel(ModeloImutavel):
+    """Item da lista que é nosso, ou pode ser, e não se traduz com certeza. Versão: v1.
+
+    Vira alerta para uma pessoa; nunca é omitido nem vira a ``Cobranca`` mais parecida.
+    ``id_externo`` e ``chave`` vêm quando dá para ler. ``codigo`` é o mesmo que a consulta da
+    cobrança daria em ``ConsultaIndisponivel``, sem texto do provedor.
+    """
+
+    model_config = _SEM_ENTRADA_NO_ERRO
+
+    id_externo: Annotated[IdExterno | None, classe(ClasseDeDado.INTERNA)]
+    chave: Annotated[IdOpaco | None, classe(ClasseDeDado.INTERNA)]
+    codigo: Annotated[
+        str,
+        Field(min_length=1, max_length=64, pattern=r"^[a-z0-9_]+$"),
+        classe(ClasseDeDado.INTERNA),
+    ]
 
 
 class PedidoDeCancelamento(ModeloImutavel):
@@ -365,6 +403,8 @@ class CapacidadesDePagamento(ModeloImutavel):
       ``True``.
     - ``validade_minima`` e ``validade_maxima``: limites do ``expira_em``; ``None`` se o provedor
       não publica.
+    - ``lista_cobrancas_por_periodo``: há uma ``ListagemDeCobrancas`` para esta empresa. Quem foi
+      escrito antes do campo fica com ``False``.
     """
 
     model_config = _SEM_ENTRADA_NO_ERRO
@@ -377,6 +417,7 @@ class CapacidadesDePagamento(ModeloImutavel):
     estorna_em_parte: Annotated[bool, classe(ClasseDeDado.INTERNA)]
     validade_minima: Annotated[timedelta | None, classe(ClasseDeDado.INTERNA)]
     validade_maxima: Annotated[timedelta | None, classe(ClasseDeDado.INTERNA)]
+    lista_cobrancas_por_periodo: Annotated[bool, classe(ClasseDeDado.INTERNA)] = False
 
 
 class AvisoDePagamento(ModeloImutavel):
@@ -412,6 +453,10 @@ class ProvedorDePagamento(Protocol):
 
         Sem o e-mail que ``descrever`` diz exigir, levanta ``OperacaoRecusada`` definitiva com o
         código ``EMAIL_DO_PAGADOR_AUSENTE``, antes de qualquer envio.
+
+        E-mail que o provedor prova ter recusado é ``OperacaoRecusada`` definitiva com o código
+        ``EMAIL_DO_PAGADOR_INVALIDO``; nenhuma outra recusa leva esse código. A cobrança com o
+        e-mail corrigido é outra operação, com chave nova.
         """
         ...
 
@@ -447,11 +492,38 @@ class ConsultaDePagamento(Protocol):
         """A cobrança criada com esta chave: o caminho depois de ``OperacaoDesconhecida``.
 
         Mais de uma com a mesma chave é ``ConsultaIndisponivel`` com o código ``chave_duplicada``.
+        Cobrança achada que não se traduz, inclusive em disputa, levanta ``ConsultaIndisponivel``
+        com o mesmo código de ``consultar``: ela existe, e ``NaoLocalizado`` conclusivo deixaria
+        cobrar de novo.
         """
         ...
 
     def consultar_estorno(self, cobranca: str, chave: str) -> Estorno | NaoLocalizado:
         """O estorno pedido com esta chave nessa cobrança."""
+        ...
+
+
+@runtime_checkable
+class ListagemDeCobrancas(Protocol):
+    """Lista do provedor de uma empresa, para a conferência diária. Só leitura. Versão: v1.
+
+    É porta à parte de ``ConsultaDePagamento``: quem foi escrito sem ela segue valendo. Só existe
+    com ``CapacidadesDePagamento.lista_cobrancas_por_periodo``.
+    """
+
+    def listar(self, periodo: PeriodoDeCobrancas) -> tuple[Cobranca | CobrancaIlegivel, ...]:
+        """Todas as nossas cobranças criadas no período, em qualquer estado e sem ordem prometida.
+
+        1. A lista vem inteira ou levanta ``ConsultaIndisponivel``: página que falta, falha no meio
+           ou limite atingido (``LISTA_INCOMPLETA``) nunca viram lista mais curta.
+        2. Item que não se traduz vem como ``CobrancaIlegivel`` e não derruba os outros. Falha de
+           rede não é item ilegível: é a lista incompleta.
+        3. Venda sem chave nossa fica de fora: a empresa pode vender por fora com a mesma conta.
+           Se não dá para saber se é nossa, vem marcada.
+        4. Duas cobranças com a mesma chave vêm as duas.
+        5. Tupla vazia afirma o que o provedor mostrou agora, não prova que nada foi cobrado: não
+           autoriza cobrar de novo (ADR-123).
+        """
         ...
 
 
