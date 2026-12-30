@@ -84,6 +84,10 @@ def test_sem_numero_de_cartao_nao_ha_aviso(textos: list[str | None]) -> None:
         # Palavra na ponta de uma parte.
         ["4111 1111, aí", "1111 1111"],
         ["4111 1111", "depois 1111 1111"],
+        ["4111 1111 e aí", "1111 1111"],
+        ["4111 1111", "continuando, 1111 1111"],
+        ["4111 1111, um", "1111 1111"],
+        ["4111 1111 o", "1111 1111"],
         # Outra letra sozinha, palavra numa fala com número e outro número no meio das partes.
         ["4111 1111 a", "1111 1111"],
         ["4111 1111", "são 2", "1111 1111"],

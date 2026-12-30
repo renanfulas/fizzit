@@ -20,7 +20,8 @@ transação aberta. Não tem tabela, não guarda arquivo nem texto, não repete 
   acha o número ditado dígito a dígito ("4, 1, 1, 1"). O que pode ficar entre os algarismos é
   `SEPARADOR_DE_DITADO`: pontuação, espaço, `º`, `ª` e "e", "é" ou "x" sozinhos. O cartão dividido
   em áudios ou mensagens é achado em `core/conversas`, que vê o turno inteiro e usa a mesma
-  definição.
+  definição. Com outro número antes do cartão, a busca pode deixar o fim dele no texto: quem protege
+  o modelo é o marcador, que para o turno inteiro. O texto redigido sozinho não é garantia.
 - **Prazo.** Cobre todos os anexos. A porta recebe o que resta; quem a abandona se ela passar dele é
   o `bootstrap/`.
 - **`precisa_do_operador`:** credencial ou pedido recusado pelo provedor, ou canal que recusou a

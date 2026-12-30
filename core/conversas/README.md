@@ -149,7 +149,7 @@ transcrita, quantas falas forem). Vale qualquer corte e qualquer agrupamento. En
 pode haver pontuação, espaço, `º`, `ª` e um "e", "é" ou "x" sozinho; CVV, validade ou os dois podem
 vir colados depois do cartão. Fala sem algarismo nenhum ("hum", "peraí") não interrompe.
 
-**Limites: passam sem aviso e podem chegar ao modelo.** Têm teste que os documenta.
+**Limites: passam sem aviso e podem chegar ao modelo.** Menos o dos turnos separados, cada um tem teste.
 
 - **Número por extenso** ("quatro um um um"), inteiro ou em parte.
 - **Palavra entre os algarismos**, num áudio só ou na ponta de uma parte: "depois", "aí", "e aí",
@@ -176,10 +176,15 @@ de cartão.
 | Cinco números curtos, um por fala | 2% | — |
 | Só o telefone ou só o CPF, dígito a dígito | — | 0% |
 | CEP e número da casa | 0% | — |
-| Telefone e CEP numa frase com palavras; quatro preços com "R$" | — | 0% |
+| Telefone e CEP numa frase com palavras; quatro preços com "R$" em cada um | — | 0% |
+| Dois celulares ligados por "e" | — | 20% |
+| Quatro pares "quantidade x número" ligados por "e"; seis pares | — | 1%; 28% |
+| Quatro preços sem "R$", "e" antes do último; cinco, "e" entre todos | — | 14%; 36% |
 
-Em uma fala, "telefone e CEP" ligados só por "e" passaram de 0% a 18%: é o preço de achar "1 e 1".
-Entre duas falas, telefone e CEP passaram de 8% a 11%: é o preço do CVV colado.
+Numa fala, números ligados só por "e" ou "x" passaram a contar como um só: telefone e CEP, dois
+celulares, pedido com várias quantidades e lista de preços sem "R$" saíam sem aviso (0%) e agora
+podem recebê-lo. É o preço de achar "1 e 1" e "4 x 1". Entre duas falas, telefone e CEP passaram de
+8% a 11%: é o preço do CVV colado.
 
 **Como reduzir.** Restringir o tamanho do número baixa a taxa e abre furo, então não foi feito: só 15
 e 16 algarismos levaria o dígito a dígito de telefone e CEP de 43% a 24% (e deixaria passar 13, 14 e
@@ -190,7 +195,8 @@ e 16 algarismos levaria o dígito a dígito de telefone e CEP de 43% a 24% (e de
    menos da metade da do dígito a dígito, então a taxa real depende disso.
 2. **Mudar o que o cliente lê** quando o número só foi achado por esta procura: segurar o texto do
    modelo e chamar o atendente do mesmo jeito, com uma mensagem que não afirme que era cartão. Muda o
-   aviso da ADR-103, então precisa da aprovação de quem orienta o projeto.
+   aviso da ADR-103, então precisa da aprovação de quem orienta o projeto. Pesa sobretudo para quem
+   dita um pedido grande, que hoje pode ler um aviso de cartão e ficar sem sugestão.
 
 O texto do aviso só muda com aprovação de quem orienta o projeto; não pede o cartão de novo nem
 ensina formato. O `bootstrap/atendimento` usa o aviso no lugar da resposta fixa (C0.9). Ele sai por
