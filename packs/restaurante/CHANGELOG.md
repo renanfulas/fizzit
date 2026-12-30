@@ -12,7 +12,9 @@
 - Substitui `estorno_automatico_confirmado_do_cliente` por
   `estorno_pagamento_tardio_sem_recurso_do_cliente` (pedido encerrado) e
   `estorno_cobranca_duplicada_do_cliente` (pedido ainda pago). Os dois avisos usam o valor
-  do estorno efetivado nessa operação.
+  do estorno efetivado nessa operação e orientam o cliente a falar com a loja.
+- Inclui avisos separados para o cliente e o titular quando a solicitação de devolução é
+  registrada. O único campo é o número do pedido.
 - Avisa o titular da conta quando o provedor confirma o estorno automático, com o valor e o número
   do pedido em campos estruturados.
 - Explica como usar o Pix Copia e Cola após o código.

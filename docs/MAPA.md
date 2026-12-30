@@ -149,9 +149,10 @@ pack, com campos semânticos e ações declaradas. O contrato `Template` já lev
 envio, os nomes aprovados no provedor e um canal que declare botões de template ainda não existem.
 
 O lembrete de aceite mostra itens e total. O template do Pix explica como copiar o código.
-Há dois avisos de estorno para o cliente. Na cobrança duplicada, o pedido continua pago.
-No pagamento tardio sem recurso, o pedido continua encerrado. O aviso ao titular (ADR-63)
-é separado. A montagem e o envio dependem da C2.8.
+O cliente e o titular têm avisos separados para a solicitação de devolução e a confirmação
+do estorno (ADR-63). A solicitação leva só o número do pedido. Na confirmação ao cliente,
+o pedido continua pago no caso de cobrança duplicada e encerrado no caso de pagamento tardio
+sem recurso. A montagem, o envio e os alertas por divergência dependem da C2.8.
 
 **Ensaio local com telas** (ADR-135): loja do cliente, gerente, estoque, campanha e relatório em
 [`../evals/packs/`](../evals/packs/README.md), para demonstração com dados fictícios. É protótipo

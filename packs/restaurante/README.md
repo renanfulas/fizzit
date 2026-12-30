@@ -22,8 +22,8 @@ O manifesto do copiloto continua no payload v1. As funções auxiliares de pedid
 
 ## Templates de serviço (X2.4)
 
-`templates.py` declara identificadores semânticos e texto fixo para avisos à equipe e mensagens
-críticas ao cliente. Os nomes efetivamente aprovados pelo provedor são configuração da instalação.
+`templates.py` declara identificadores semânticos e texto fixo para a equipe, o cliente e o
+titular da conta. Os nomes aprovados pelo provedor são configuração da instalação.
 O conector do canal decide como representar os campos e enviar cada template.
 
 Os templates da equipe identificam o pedido e a loja. O aviso de pedido novo e o lembrete de
@@ -46,25 +46,35 @@ pagamento vale tanto para cancelamento pelo cliente quanto pela equipe. Orienta 
 código Pix a descartá-lo e quem já pagou a falar com a loja.
 O de cancelamento pago não promete estorno nem valor de compensação.
 
-O aviso de estorno automático é para o cliente que pagou. A integração só deve enviá-lo quando o
-provedor confirmar `Estorno.estado == EstadoDoEstorno.EFETIVADO`. O campo `valor_estornado` vem de
-`Estorno.valor` dessa operação, em centavos e com moeda. `Cobranca.valor_estornado` acumula
-devoluções e não serve para esse campo.
+O texto do Pix termina com uma instrução fixa após o código, conforme a regra de variáveis da
+[documentação de erros da WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes/).
+Nenhum template declara endereço, telefone, documento ou texto livre do cliente.
 
-Antes do envio, a integração deve conferir o motivo da autorização automática e o estado atual
-do pedido. Se os dados divergirem, nenhum dos dois avisos se aplica.
+### Devolução solicitada e estorno confirmado
 
-| Motivo (`MotivoDoEstorno`) | Quando usar o aviso |
+**Solicitação registrada.** O registro de `DEVOLUCAO_PEDIDA` pode preceder a chamada ao provedor.
+Há um aviso para o cliente e outro para o titular da conta (ADR-63). Ambos levam somente o
+número do pedido. O registro por si só não garante que o provedor recebeu ou efetuou a devolução.
+
+**Confirmação.** Antes de enviar os avisos de estorno automático, a integração (C2.8) deve
+conferir a operação, o motivo e o estado atual do pedido. O provedor precisa ter confirmado
+`Estorno.estado == EstadoDoEstorno.EFETIVADO`. O campo `valor_estornado` vem de `Estorno.valor`
+dessa operação, em centavos e com moeda. `Cobranca.valor_estornado` acumula devoluções.
+
+| Motivo (`MotivoDoEstorno`) | Quando usar o aviso ao cliente que pagou |
 | --- | --- |
 | `PAGAMENTO_TARDIO_SEM_RECURSO` | O pedido continua encerrado. |
 | `COBRANCA_DUPLICADA` | Apenas a cobrança duplicada foi estornada e o pedido segue válido e pago. |
 
-O titular da conta tem um aviso separado (ADR-63), com o número do pedido e o valor do estorno
-efetivado. A montagem e o envio ao destinatário correto dependem da C2.8.
+Os dois textos orientam o cliente a falar com a loja. O titular recebe um aviso próprio com o
+número do pedido e o valor efetivado. A definição do canal do titular e de como identificar
+a loja e o motivo nesse aviso continua pendente (#305).
 
-O texto do Pix termina com uma instrução fixa após o código, conforme a regra de variáveis da
-[documentação de erros da WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes/).
-Nenhum template declara endereço, telefone, documento ou texto livre do cliente.
+**Quando alertar.** Se os dados divergirem ou faltar o estorno efetivado da operação, a C2.8
+deve impedir o envio da confirmação e gerar alerta para conferência humana. Isso inclui
+`JA_DEVOLVIDA` sem registro individual, quando o provedor já mostra a cobrança devolvida.
+O aviso de solicitação também não serve para comunicar a conclusão. Hoje `AvisoDaCobranca`
+não traz motivo nem valor. A integração ainda precisa obter esses dados da operação correta.
 
 ## O que ele responde
 

@@ -390,14 +390,16 @@ Entregas e pré-requisitos da equipe Codex na F2, sem ativação real:
   ajustar o conector. O #299 cumpriu o primeiro requisito em `1cdf396e`. Faltam o registro
   da C2.9 em [`estado-tarefas.yaml`](estado-tarefas.yaml) e o aviso na sincronia (#313, #16).
 
-**Conteúdo da X2.4 (#305, revisão do #307)** — O aviso de cancelamento antes do pagamento
-omite quem cancelou. O aviso de Pix explica como usar o código. Há textos distintos para o estorno
-de uma cobrança duplicada e o de um pagamento tardio sem recurso.
+**Conteúdo da X2.4 (#305, revisões dos PRs #307, #315 e #321)** — O aviso de cancelamento antes
+do pagamento omite quem cancelou. O aviso de Pix explica como usar o código. Cliente e titular
+têm avisos próprios de solicitação de devolução, com o número do pedido. A confirmação ao cliente
+distingue cobrança duplicada de pagamento tardio sem recurso e orienta a falar com a loja.
 
-**Antes de ligar o envio na C2.8**, selecionar o aviso pelo motivo e pelo estado atual do pedido.
-Usar o valor de cada estorno efetivado (`Estorno.valor`). No aviso de pedido novo e no lembrete,
-montar itens estruturados, total e referência assinada do botão a partir da mesma revisão.
-Se a mensagem não couber no canal, gerar alerta. Enviar ao titular o aviso próprio (ADR-63).
+**Antes de ligar o envio na C2.8**, obter o motivo e o valor de cada estorno (`Estorno.valor`).
+Se houver divergência com o pedido atual ou faltar o estorno efetivado, bloquear a confirmação
+e gerar alerta. Definir o canal do titular e como informar a loja e o motivo (ADR-63).
+No aviso de pedido novo e no lembrete, montar itens estruturados, total e referência assinada
+do botão a partir da mesma revisão. Se a mensagem não couber no canal, gerar alerta.
 
 ### Fases seguintes
 
