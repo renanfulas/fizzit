@@ -72,6 +72,7 @@ __all__ = [
     "publicar",
     "registrar_candidata",
     "registrar_verificacao",
+    "versao_vigente",
     "voltar",
 ]
 
@@ -192,6 +193,15 @@ def obter(
     if versao is None:
         versao = repositorio.ler_vigente(tx, interno)
     return None if versao is None else _ler(tx, escopo, interno, versao)
+
+
+def versao_vigente(tx: Connection, escopo: EscopoDoCatalogo) -> int | None:
+    """O número da versão vigente, sem ler o conteúdo: é o `esperada` de quem vai publicar.
+
+    Serve também quando a gravada não passa mais no validador e `obter` levanta.
+    """
+    interno = _escopo(tx, escopo)
+    return None if interno is None else repositorio.ler_vigente(tx, interno)
 
 
 def listar_informacoes(tx: Connection, escopo: EscopoDoCatalogo) -> InformacoesAprovadas:

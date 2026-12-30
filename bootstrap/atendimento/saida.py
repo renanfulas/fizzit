@@ -4,7 +4,9 @@ Quem monta o processo cuida do que a trava de log não vê: o log das biblioteca
 e a exceção que ninguém captura. De tudo isso sai só de onde veio e o tipo do erro, nunca a
 mensagem, que pode trazer o que o cliente escreveu, o corpo de um pedido ou um cabeçalho.
 
-As linhas do próprio Fizzit são montadas aqui, com ids e vocabulário fechado.
+As linhas do próprio Fizzit são montadas aqui, com ids e vocabulário fechado. A única exceção são
+as linhas `simulacao_*` (ADR-139): a fala que quem opera escreveu no roteiro e a resposta que ele
+precisa ler para aprovar. Saem só com uma pessoa no terminal, e nunca levam mensagem de cliente.
 """
 
 from __future__ import annotations
@@ -64,6 +66,99 @@ def chamada_ao_modelo(conta: str, medida: MedidaDaChamada) -> None:
             "-" if tokens is None else tokens
             for tokens in (medida.entrada, medida.cache_gravado, medida.cache_lido, medida.saida)
         ),
+    )
+
+
+def evals_iniciados(conta: str, modelo: str, ensaios: int) -> None:
+    _processo.info(
+        "evals da conta %s: %s ensaios com o modelo %s, gastando na chave da conta",
+        conta,
+        ensaios,
+        modelo,
+    )
+
+
+def modelo_sem_resposta(conta: str, codigo: str) -> None:
+    """Nos evals ou na simulação: nada foi verificado."""
+    _processo.error("conta %s: o modelo não respondeu (%s)", conta, codigo)
+
+
+def evals_concluidos(
+    conta: str,
+    evidencia: str,
+    aprovados: bool,
+    acerto: Mapping[str, float],
+    falhas: Mapping[str, Iterable[str]],
+    entrada: int,
+    saida: int,
+) -> None:
+    """Caso e tipo de falha, em vocabulário fechado. Nunca a fala nem a resposta."""
+    _processo.info(
+        "evals da conta %s: %s, evidencia=%s entrada=%s saida=%s acerto %s",
+        conta,
+        "aprovados" if aprovados else "reprovados",
+        evidencia,
+        entrada,
+        saida,
+        " ".join(f"{suite}={taxa:.0%}" for suite, taxa in sorted(acerto.items())),
+    )
+    for caso, achadas in sorted(falhas.items()):
+        if achadas:
+            _processo.error("  caso=%s falhas=%s", caso, ",".join(sorted(achadas)))
+
+
+def simulacao_sugestao(numero: int, total: int, fala: str, texto: str) -> None:
+    _simulacao(numero, total, fala)
+    for linha in texto.splitlines():
+        _processo.info("  sugestão: %s", _visivel(linha))
+
+
+def simulacao_para_pessoa(numero: int, total: int, fala: str, motivo: str) -> None:
+    _simulacao(numero, total, fala)
+    _processo.info("  chama uma pessoa (%s)", motivo)
+
+
+def simulacao_sem_sugestao(numero: int, total: int, fala: str, motivo: str) -> None:
+    _simulacao(numero, total, fala)
+    _processo.info("  sem sugestão (%s)", motivo)
+
+
+def _simulacao(numero: int, total: int, fala: str) -> None:
+    _processo.info("simulação %s de %s", numero, total)
+    _processo.info("  cliente: %s", _visivel(fala))
+
+
+def _visivel(texto: str) -> str:
+    """Caractere de controle sai escrito: um ANSI colado num texto não apaga a linha que a pessoa
+    vai aprovar."""
+    return "".join(
+        letra if letra.isprintable() or letra in "\u200d\xa0" else ascii(letra)[1:-1]
+        for letra in texto
+    )
+
+
+def simulacao_pergunta(aprova: str, reprova: str) -> None:
+    _processo.info(
+        'leu as respostas? digite "%s" para publicar ou "%s" para reprovar', aprova, reprova
+    )
+
+
+def copiloto_publicado(conta: str, marca: str, loja: str, versao: int, identificador: str) -> None:
+    _processo.info(
+        "copiloto da conta %s, marca %s, loja %s: versão %s publicada (%s)",
+        conta,
+        marca,
+        loja,
+        versao,
+        identificador,
+    )
+
+
+def copiloto_sem_cracha(conta: str, loja: str) -> None:
+    _processo.error(
+        "conta %s, loja %s: o bot não tem crachá nesta loja e o copiloto não vai sugerir nada",
+        conta,
+        loja,
     )
 
 
