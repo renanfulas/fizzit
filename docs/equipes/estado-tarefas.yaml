@@ -235,8 +235,7 @@ tarefas:
     equipe: codex
     evidencias:
       - "PR #300 integrado em 6fd9a1b: templates de serviço do cliente e da equipe no pack restaurante, com campos e ações semânticos"
-      - "CI do head 937af70 passou"
-      - "issue #305: botões no contrato Template e templates de equipe conferidos pelo validador do core em tests/test_templates_da_equipe.py"
+      - "CI do head 937af70 passou; suporte a botões no contrato e ligação ao validador do core seguem pendentes com a equipe Claude"
   D3:
     estado: concluida
     equipe: claude
