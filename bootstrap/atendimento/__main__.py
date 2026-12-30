@@ -1,17 +1,21 @@
-"""Comandos do atendimento (bootstrap/README.md). `preparar`, `servir` e os de catálogo leem a
-configuração do ambiente; `novo-id` mostra um id de conta novo para ela (ADR-105)."""
+"""Comandos do atendimento (bootstrap/README.md). `preparar`, `servir`, `publicar-copiloto` e os de
+catálogo leem a configuração do ambiente; `novo-id` mostra um id de conta novo para ela
+(ADR-105)."""
 
 from __future__ import annotations
 
 import argparse
 import os
+from pathlib import Path
 
 from bootstrap.atendimento import saida
 from bootstrap.atendimento.configuracao import SegredoAusente
+from bootstrap.atendimento.publicacao import MENSAGENS, PublicacaoRecusada
 from bootstrap.atendimento.servir import (
     cadastrar,
     listar_lojas,
     preparar,
+    publicar_configuracao_do_copiloto,
     servir,
     sincronizar_agora,
 )
@@ -39,6 +43,14 @@ def _argumentos(argv: list[str] | None) -> argparse.Namespace:
     catalogo.add_argument(
         "--forcar", action="store_true", help="publica sem mudança; exige --conta e --loja"
     )
+    copiloto = comandos.add_parser(
+        "publicar-copiloto", help="verifica e publica a configuração do copiloto de uma loja"
+    )
+    copiloto.add_argument("--conta", required=True)
+    copiloto.add_argument("--canal", help="só se a conta tem copiloto em mais de um canal")
+    copiloto.add_argument("--configuracao", required=True, type=Path, help="arquivo JSON")
+    copiloto.add_argument("--roteiro", required=True, type=Path, help="uma fala por linha")
+    copiloto.add_argument("--autor", required=True, help="id opaco de quem aprova")
     return parser.parse_args(argv)
 
 
@@ -61,6 +73,15 @@ def main(argv: list[str] | None = None) -> None:
                 fuso=argumentos.fuso,
                 mais_uma=argumentos.mais_uma,
             )
+        elif argumentos.comando == "publicar-copiloto":
+            publicar_configuracao_do_copiloto(
+                os.environ,
+                conta=argumentos.conta,
+                canal=argumentos.canal,
+                arquivo=argumentos.configuracao,
+                roteiro=argumentos.roteiro,
+                autor=argumentos.autor,
+            )
         elif argumentos.comando == "lojas":
             listar_lojas(os.environ, argumentos.conta)
         elif argumentos.comando == "sincronizar-catalogo":
@@ -78,6 +99,8 @@ def main(argv: list[str] | None = None) -> None:
     except SegredoAusente as ausente:
         # Só o nome da referência: o operador precisa saber o que falta.
         raise SystemExit(f"segredo ausente ou inválido: {ausente.campo}") from None
+    except PublicacaoRecusada as recusa:
+        raise SystemExit(MENSAGENS[recusa.codigo]) from None
 
 
 if __name__ == "__main__":

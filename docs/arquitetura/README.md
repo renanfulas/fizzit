@@ -301,6 +301,7 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Endereço do pedido não chega depois da confirmação | O pedido segue confirmado; alerta `destino_nao_entregue` para a loja conferir | ADR-136 |
 | Contagem de estoque menor que o já reservado | O aceite é negado, com alerta, até a equipe recusar algum pedido; no preparo, o primeiro leva | ADR-69 |
 | Carga de catálogo com linha inválida ou versão esperada antiga | Nada é publicado; a versão anterior segue valendo inteira | ADR-64, ADR-120 |
+| Candidata do copiloto reprovada, modelo sem resposta ou simulação sem aprovação | Nada é publicado; vale a versão anterior, se houver | ADR-22, ADR-139 |
 | Modelo fora, lento ou sem orçamento | Modo sem LLM por botões e listas | ADR-04 |
 | Rota vencida ou conta desconhecida | Quarentena cifrada com limites e alerta | ADR-57, ADR-59, ADR-71 |
 | Mídia indisponível ou expirada | ACK não espera; turno recebe alternativa ou handoff | ADR-55 |

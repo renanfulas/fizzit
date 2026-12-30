@@ -1,0 +1,15 @@
+{
+  "modelo": "claude-sonnet-5-6",
+  "maximo_de_tokens": 2000,
+  "prazo_em_segundos": 30,
+  "maximo_de_chamadas": 4,
+  "retencao_da_decisao_em_dias": 30,
+  "instrucoes_adicionais": "Consulte as informações da loja só quando o cliente perguntar sobre elas.",
+  "informacoes": [
+    {
+      "id": "horario",
+      "titulo": "Horário de funcionamento",
+      "texto": "Abrimos de terça a domingo, das 11h às 22h."
+    }
+  ]
+}
