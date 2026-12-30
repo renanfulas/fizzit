@@ -390,11 +390,14 @@ Entregas e pré-requisitos da equipe Codex na F2, sem ativação real:
   ajustar o conector. O #299 cumpriu o primeiro requisito em `1cdf396e`. Faltam o registro
   da C2.9 em [`estado-tarefas.yaml`](estado-tarefas.yaml) e o aviso na sincronia (#313, #16).
 
-**Conteúdo da X2.4 (#305, PR #307)** — O lembrete de aceite inclui itens e total. O aviso de
-cancelamento antes do pagamento orienta quem recebeu o código Pix a descartá-lo. O aviso de
-estorno confirmado pelo provedor é para o cliente que pagou; há um template separado para o titular
-da conta, conforme a ADR-63. Ambos usam o valor confirmado e o número do pedido. A montagem e o
-envio continuam desligados até a integração prevista na C2.8.
+**Conteúdo da X2.4 (#305, revisão do #307)** — O aviso de cancelamento antes do pagamento
+omite quem cancelou. O aviso de Pix explica como usar o código. Há textos distintos para o estorno
+de uma cobrança duplicada e o de um pagamento tardio sem recurso.
+
+**Antes de ligar o envio na C2.8**, selecionar o aviso pelo motivo e pelo estado atual do pedido.
+Usar o valor de cada estorno efetivado (`Estorno.valor`). No aviso de pedido novo e no lembrete,
+montar itens estruturados, total e referência assinada do botão a partir da mesma revisão.
+Se a mensagem não couber no canal, gerar alerta. Enviar ao titular o aviso próprio (ADR-63).
 
 ### Fases seguintes
 

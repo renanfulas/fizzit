@@ -39,7 +39,10 @@ class TipoDeTemplateDeServico(StrEnum):
         "pedido_cancelado_antes_do_pagamento_do_cliente"
     )
     PEDIDO_CANCELADO_APOS_PAGAMENTO_DO_CLIENTE = "pedido_cancelado_apos_pagamento_do_cliente"
-    ESTORNO_AUTOMATICO_CONFIRMADO_DO_CLIENTE = "estorno_automatico_confirmado_do_cliente"
+    ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE = (
+        "estorno_pagamento_tardio_sem_recurso_do_cliente"
+    )
+    ESTORNO_COBRANCA_DUPLICADA_DO_CLIENTE = "estorno_cobranca_duplicada_do_cliente"
     ESTORNO_AUTOMATICO_CONFIRMADO_DO_TITULAR = "estorno_automatico_confirmado_do_titular"
 
 
@@ -54,7 +57,7 @@ class CampoDoTemplate(StrEnum):
     AJUSTES = "ajustes"
     TAXAS = "taxas"
     TOTAL = "total"
-    VALOR_ESTORNADO = "valor_estornado"
+    VALOR_ESTORNADO = "valor_estornado"  # Estorno.valor efetivado, nunca o acumulado da cobrança.
     CODIGO_PIX = "codigo_pix"
 
     @property
@@ -179,7 +182,8 @@ _DEFINICOES = (
         audiencia=AudienciaDoTemplate.CLIENTE,
         texto=(
             "Pagamento Pix do pedido {{numero_pedido}}: {{total}}. "
-            "Código para pagar:\n{{codigo_pix}}\nCopie o código acima no aplicativo do seu banco."
+            "Código para pagar:\n{{codigo_pix}}\n"
+            "Copie o código acima e cole no Pix Copia e Cola do seu banco."
         ),
         campos=(
             CampoDoTemplate.NUMERO_PEDIDO,
@@ -233,7 +237,7 @@ _DEFINICOES = (
         tipo=TipoDeTemplateDeServico.PEDIDO_CANCELADO_ANTES_DO_PAGAMENTO_DO_CLIENTE,
         audiencia=AudienciaDoTemplate.CLIENTE,
         texto=(
-            "A loja cancelou o pedido {{numero_pedido}} antes do pagamento. "
+            "O pedido {{numero_pedido}} foi cancelado antes do pagamento. "
             "Se você recebeu um código Pix, não use. "
             "Se já pagou, fale com a loja por este atendimento para conferirmos."
         ),
@@ -249,11 +253,20 @@ _DEFINICOES = (
         campos=(CampoDoTemplate.NUMERO_PEDIDO,),
     ),
     DefinicaoDeTemplateDeServico(
-        tipo=TipoDeTemplateDeServico.ESTORNO_AUTOMATICO_CONFIRMADO_DO_CLIENTE,
+        tipo=TipoDeTemplateDeServico.ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE,
         audiencia=AudienciaDoTemplate.CLIENTE,
         texto=(
-            "O estorno de {{valor_estornado}} do pedido {{numero_pedido}} foi confirmado pelo "
-            "provedor de pagamento. Se precisar de ajuda, fale com a loja por este atendimento."
+            "O provedor de pagamento confirmou o estorno de {{valor_estornado}} "
+            "pelo pagamento tardio. O pedido {{numero_pedido}} continua encerrado."
+        ),
+        campos=(CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO),
+    ),
+    DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.ESTORNO_COBRANCA_DUPLICADA_DO_CLIENTE,
+        audiencia=AudienciaDoTemplate.CLIENTE,
+        texto=(
+            "O provedor de pagamento confirmou o estorno de {{valor_estornado}} "
+            "pela cobrança duplicada. O pedido {{numero_pedido}} continua pago."
         ),
         campos=(CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO),
     ),

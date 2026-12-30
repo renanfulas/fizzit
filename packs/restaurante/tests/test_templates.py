@@ -44,7 +44,8 @@ def test_catalogo_declara_templates_de_servico_das_tres_audiencias() -> None:
         TipoDeTemplateDeServico.PEDIDO_RECUSADO_DO_CLIENTE,
         TipoDeTemplateDeServico.PEDIDO_CANCELADO_ANTES_DO_PAGAMENTO_DO_CLIENTE,
         TipoDeTemplateDeServico.PEDIDO_CANCELADO_APOS_PAGAMENTO_DO_CLIENTE,
-        TipoDeTemplateDeServico.ESTORNO_AUTOMATICO_CONFIRMADO_DO_CLIENTE,
+        TipoDeTemplateDeServico.ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE,
+        TipoDeTemplateDeServico.ESTORNO_COBRANCA_DUPLICADA_DO_CLIENTE,
     }
     assert {
         spec.tipo
@@ -126,8 +127,9 @@ def test_pix_e_cliente_recebem_somente_valores_do_pedido_e_do_pagamento() -> Non
         CampoDoTemplate.TOTAL,
         CampoDoTemplate.CODIGO_PIX,
     )
-    assert not spec.texto.rstrip().endswith("}}")
-    assert "copie o código acima no aplicativo do seu banco" in spec.texto.casefold()
+    assert spec.texto.endswith(
+        "\n{{codigo_pix}}\nCopie o código acima e cole no Pix Copia e Cola do seu banco."
+    )
     assert "telefone" not in spec.texto.casefold()
     assert "endereço" not in spec.texto.casefold()
 
@@ -147,9 +149,6 @@ def test_cliente_recebe_aviso_de_atraso_rejeicao_e_fins_de_pedido() -> None:
     cancelada_apos_pagamento = obter_template_de_servico(
         TipoDeTemplateDeServico.PEDIDO_CANCELADO_APOS_PAGAMENTO_DO_CLIENTE
     )
-    estorno_automatico = obter_template_de_servico(
-        TipoDeTemplateDeServico.ESTORNO_AUTOMATICO_CONFIRMADO_DO_CLIENTE
-    )
 
     assert atraso.audiencia is AudienciaDoTemplate.CLIENTE
     assert atraso.campos == (CampoDoTemplate.NUMERO_PEDIDO,)
@@ -168,6 +167,9 @@ def test_cliente_recebe_aviso_de_atraso_rejeicao_e_fins_de_pedido() -> None:
     assert "a loja não aceitou" in recusada.texto.casefold()
     assert "nenhuma cobrança foi feita" in recusada.texto.casefold()
     assert cancelada_antes_do_pagamento.audiencia is AudienciaDoTemplate.CLIENTE
+    assert cancelada_antes_do_pagamento.texto.startswith(
+        "O pedido {{numero_pedido}} foi cancelado antes do pagamento."
+    )
     assert "Se você recebeu um código Pix, não use." in cancelada_antes_do_pagamento.texto
     assert "se já pagou" in cancelada_antes_do_pagamento.texto.casefold()
     assert "nenhuma cobrança foi feita" not in cancelada_antes_do_pagamento.texto.casefold()
@@ -175,13 +177,25 @@ def test_cliente_recebe_aviso_de_atraso_rejeicao_e_fins_de_pedido() -> None:
     assert cancelada_apos_pagamento.audiencia is AudienciaDoTemplate.CLIENTE
     assert "cancelado após o pagamento" in cancelada_apos_pagamento.texto.casefold()
     assert "compensação" in cancelada_apos_pagamento.texto.casefold()
-    assert estorno_automatico.audiencia is AudienciaDoTemplate.CLIENTE
-    assert estorno_automatico.campos == (
-        CampoDoTemplate.VALOR_ESTORNADO,
-        CampoDoTemplate.NUMERO_PEDIDO,
+
+
+def test_estorno_confirmado_distingue_pedido_encerrado_de_pedido_pago() -> None:
+    tardio = obter_template_de_servico(
+        TipoDeTemplateDeServico.ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE
     )
-    assert "estorno" in estorno_automatico.texto.casefold()
-    assert "confirmado pelo provedor de pagamento" in estorno_automatico.texto.casefold()
+    duplicada = obter_template_de_servico(
+        TipoDeTemplateDeServico.ESTORNO_COBRANCA_DUPLICADA_DO_CLIENTE
+    )
+    for aviso in (tardio, duplicada):
+        assert aviso.audiencia is AudienciaDoTemplate.CLIENTE
+        assert aviso.campos == (CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO)
+        assert aviso.botoes == ()
+        assert "O provedor de pagamento confirmou o estorno de {{valor_estornado}}" in aviso.texto
+
+    assert "pagamento tardio" in tardio.texto
+    assert "O pedido {{numero_pedido}} continua encerrado." in tardio.texto
+    assert "cobrança duplicada" in duplicada.texto
+    assert "O pedido {{numero_pedido}} continua pago." in duplicada.texto
 
 
 def test_titular_recebe_aviso_separado_do_estorno_confirmado() -> None:

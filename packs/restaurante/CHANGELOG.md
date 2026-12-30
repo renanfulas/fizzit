@@ -8,11 +8,14 @@
 - Exibe a variação gravada na revisão comercial e recusa a seleção quando a loja ainda
   não publicou o catálogo.
 - Mostra itens e total à equipe no lembrete de aceite.
-- Avisa o cliente quando a loja cancela antes do pagamento e quando um estorno automático é
-  confirmado pelo provedor.
+- Avisa sobre cancelamento antes do pagamento sem atribuí-lo à loja ou ao cliente.
+- Substitui `estorno_automatico_confirmado_do_cliente` por
+  `estorno_pagamento_tardio_sem_recurso_do_cliente` (pedido encerrado) e
+  `estorno_cobranca_duplicada_do_cliente` (pedido ainda pago). Os dois avisos usam o valor
+  do estorno efetivado nessa operação.
 - Avisa o titular da conta quando o provedor confirma o estorno automático, com o valor e o número
   do pedido em campos estruturados.
-- Mantém texto fixo depois do código Pix, para a variável não terminar o corpo do template.
+- Explica como usar o Pix Copia e Cola após o código.
 
 ## 0.2.0 (2026-12-29)
 

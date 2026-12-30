@@ -27,8 +27,13 @@ críticas ao cliente. Os nomes efetivamente aprovados pelo provedor são configu
 O conector do canal decide como representar os campos e enviar cada template.
 
 Os templates da equipe identificam o pedido e a loja. O aviso de pedido novo e o lembrete de
-aceite também mostram itens e total (ADR-74). O campo `itens` vem dos dados estruturados do pedido.
-Cada campo declara sua classe de dado. O renderizador deve validar e formatar os valores.
+aceite também mostram itens e total (ADR-74). O campo `itens` vem da revisão estruturada do pedido
+e nunca recebe texto livre, nem mesmo nas observações de preparo. Cada campo declara sua classe
+de dado.
+
+Na integração (C2.8), o servidor deve validar e formatar os valores e usar a mesma revisão para
+os itens, o total e a referência de cada botão. Se a mensagem completa ultrapassar o limite do
+provedor, a integração deve gerar um alerta e impedir o envio de um resumo truncado.
 
 O pack declara a ação de cada botão. A revisão vai na referência assinada do botão (ADR-91) e
 fica fora do texto da equipe. Ao receber a ação, o kernel confere estado, revisão e autorização.
@@ -37,13 +42,25 @@ Dados pessoais para entrega ou contato vão pelo acesso autenticado de detalhe d
 Os templates do cliente cobrem o resumo da revisão (itens, modalidade, ajustes, taxas e total), o
 Pix, a confirmação do pagamento, a demora no aceite, a recusa, a expiração antes do aceite, a
 expiração sem pagamento e os cancelamentos antes e depois do pagamento. O de cancelamento antes do
-pagamento orienta quem recebeu o código Pix a descartá-lo e quem já pagou a falar com a loja.
+pagamento vale tanto para cancelamento pelo cliente quanto pela equipe. Orienta quem recebeu o
+código Pix a descartá-lo e quem já pagou a falar com a loja.
 O de cancelamento pago não promete estorno nem valor de compensação.
 
-O aviso de estorno automático é para o cliente que pagou. Só cabe após a confirmação do provedor,
-com o valor que ele confirmou. Um template separado informa o titular da conta do estorno
-automático confirmado, também com o valor e o número do pedido (ADR-63). Os dois avisos só podem
-ser montados depois da confirmação do provedor; o envio ainda não está ligado ao canal.
+O aviso de estorno automático é para o cliente que pagou. A integração só deve enviá-lo quando o
+provedor confirmar `Estorno.estado == EstadoDoEstorno.EFETIVADO`. O campo `valor_estornado` vem de
+`Estorno.valor` dessa operação, em centavos e com moeda. `Cobranca.valor_estornado` acumula
+devoluções e não serve para esse campo.
+
+Antes do envio, a integração deve conferir o motivo da autorização automática e o estado atual
+do pedido. Se os dados divergirem, nenhum dos dois avisos se aplica.
+
+| Motivo (`MotivoDoEstorno`) | Quando usar o aviso |
+| --- | --- |
+| `PAGAMENTO_TARDIO_SEM_RECURSO` | O pedido continua encerrado. |
+| `COBRANCA_DUPLICADA` | Apenas a cobrança duplicada foi estornada e o pedido segue válido e pago. |
+
+O titular da conta tem um aviso separado (ADR-63), com o número do pedido e o valor do estorno
+efetivado. A montagem e o envio ao destinatário correto dependem da C2.8.
 
 O texto do Pix termina com uma instrução fixa após o código, conforme a regra de variáveis da
 [documentação de erros da WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes/).
