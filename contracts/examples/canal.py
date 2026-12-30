@@ -21,7 +21,9 @@ MARCA: dict[str, Any] = {
 }
 CONTATO: dict[str, Any] = {"canal": CANAL, "id_no_canal": "contato-ficticio-0001"}
 
-# WhatsApp Cloud API: tudo documentado. Janela de 24 h; fora dela e no envio proativo, só template.
+# WhatsApp Cloud API: tudo documentado, menos a quantidade de botões de resposta por template: o
+# X0.5 registra que templates os aceitam, sem o número, então ``max_botoes_de_template`` fica fora
+# (não verificado). Janela de 24 h; fora dela e no envio proativo, só template.
 CAPACIDADES_WHATSAPP: dict[str, Any] = {
     "identidade": "telefone",
     "politica": {
@@ -34,6 +36,11 @@ CAPACIDADES_WHATSAPP: dict[str, Any] = {
     "tipos_de_midia": ["imagem", "audio", "video", "documento"],
     "templates": True,
     "status_informados": ["entregue", "lida", "falhou"],
+}
+
+# Canal fictício que já ensaiou os botões de template: declara quantos aceita (número fictício).
+CAPACIDADES_COM_BOTOES_DE_TEMPLATE: dict[str, Any] = CAPACIDADES_WHATSAPP | {
+    "max_botoes_de_template": 3
 }
 
 # API genérica: cada integração declara o que o sistema conectado garante. Aqui, uma integração
@@ -59,7 +66,11 @@ CAPACIDADES_INSTAGRAM: dict[str, Any] = {
 # Site (canal futuro): nada verificado; só a identidade é conhecida. Não envia nada no v1.
 CAPACIDADES_SITE: dict[str, Any] = {"identidade": "conta_autenticada"}
 
-DESCRICAO: dict[str, Any] = {"canal": CANAL, "dono": MARCA, "capacidades": CAPACIDADES_WHATSAPP}
+DESCRICAO: dict[str, Any] = {
+    "canal": CANAL,
+    "dono": MARCA,
+    "capacidades": CAPACIDADES_COM_BOTOES_DE_TEMPLATE,
+}
 
 # Caminho feliz: texto dentro da janela (contato escreveu 10 min antes).
 INSTANTE_DO_ENVIO = "2027-01-04T12:00:00+00:00"
@@ -106,6 +117,22 @@ ENVIO_TEMPLATE_FORA_DA_JANELA: dict[str, Any] = {
     "ultima_entrada_em": "2027-01-02T09:00:00+00:00",
 }
 
+# Caminho feliz: aviso à equipe por template com dois botões de resposta, na ordem do template
+# aprovado. O rótulo é do template; o id volta em MensagemRecebida.opcao_id quando alguém toca.
+# Canal sem ``max_botoes_de_template`` declarado recusa com ConteudoNaoSuportado.
+ENVIO_TEMPLATE_COM_BOTOES: dict[str, Any] = {
+    "destinatario": CONTATO,
+    "conteudo": {
+        "tipo": "template",
+        "nome": "novo_pedido",
+        "idioma": "pt_BR",
+        "parametros": ["0001"],
+        "botoes": [{"id": "aceitar:pedido-0001:1"}, {"id": "recusar:pedido-0001:1"}],
+    },
+    "chave_idempotencia": "outbox-0006",
+    "ultima_entrada_em": "2027-01-02T09:00:00+00:00",
+}
+
 RECIBO: dict[str, Any] = {
     "chave_idempotencia": "outbox-0001",
     "canal": CANAL,
@@ -134,6 +161,12 @@ STATUS_FORA_DE_ORDEM: list[dict[str, Any]] = [
     {"status": "falhou", "em": "2027-01-04T12:03:00+00:00", "codigo_erro": "erro-ficticio"},
 ]
 
+
+def _template_com_botoes(*botoes: dict[str, Any]) -> dict[str, Any]:
+    conteudo = ENVIO_TEMPLATE_COM_BOTOES["conteudo"] | {"botoes": list(botoes)}
+    return ENVIO_TEMPLATE_COM_BOTOES | {"conteudo": conteudo}
+
+
 # Borda: payloads recusados com ValidationError.
 ENVIOS_INVALIDOS: dict[str, dict[str, Any]] = {
     "data sem fuso": ENVIO_TEXTO | {"ultima_entrada_em": "2027-01-04T11:50:00"},
@@ -148,6 +181,14 @@ ENVIOS_INVALIDOS: dict[str, dict[str, Any]] = {
             "opcoes": [{"id": "a", "rotulo": "A"}, {"id": "a", "rotulo": "B"}],
         }
     },
+    "botões de template com id repetido": _template_com_botoes(
+        {"id": "aceitar:pedido-0001:1"}, {"id": "aceitar:pedido-0001:1"}
+    ),
+    "botão de template com espaço no id": _template_com_botoes({"id": "aceitar pedido-0001"}),
+    "botão de template com id acima de 128": _template_com_botoes({"id": "a" * 129}),
+    "botão de template com rótulo": _template_com_botoes(
+        {"id": "aceitar:pedido-0001:1", "rotulo": "Aceitar"}
+    ),
     "conteúdo desconhecido": ENVIO_TEXTO | {"conteudo": {"tipo": "carrossel", "corpo": "x"}},
     "sem chave": {k: v for k, v in ENVIO_TEXTO.items() if k != "chave_idempotencia"},
     "campo extra": ENVIO_TEXTO | {"telefone": "contato-ficticio"},
@@ -163,6 +204,8 @@ ENVIOS_INVALIDOS: dict[str, dict[str, Any]] = {
 DESCRICOES_INVALIDAS: dict[str, dict[str, Any]] = {
     "dono de outra conta": DESCRICAO | {"dono": MARCA | {"tenant_id": "conta-bbbbbbbbbbbbbbbbr"}},
     "botões negativos": DESCRICAO | {"capacidades": CAPACIDADES_WHATSAPP | {"max_botoes": -1}},
+    "botões de template negativos": DESCRICAO
+    | {"capacidades": CAPACIDADES_WHATSAPP | {"max_botoes_de_template": -1}},
     "janela zero": DESCRICAO
     | {"capacidades": CAPACIDADES_WHATSAPP | {"politica": {"janela_segundos": 0}}},
 }

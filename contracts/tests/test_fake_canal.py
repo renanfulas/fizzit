@@ -27,10 +27,13 @@ from contracts.canal import (
     Recibo,
     RecusadoPeloProvedor,
     ResultadoDesconhecido,
+    Template,
     TipoDeIdentidade,
 )
 from contracts.examples import canal as exemplos
 from contracts.fakes.canal import (
+    CASO_BOTOES_ACIMA,
+    CASO_BOTOES_NA_CHAVE,
     CASO_CHAVE_EM_OUTRA_CONVERSA,
     CASO_CONVERSA_ALHEIA,
     CASO_DEPOIS_DA_RECUSA,
@@ -74,6 +77,19 @@ CAPACIDADES = {
         "identidade": "telefone",
         "templates": True,
         "politica": {"fora_da_janela": "so_template", "envio_proativo": "so_template"},
+    },
+    "so_template_com_um_botao": {
+        "identidade": "telefone",
+        "templates": True,
+        "max_botoes_de_template": 1,
+        "politica": {"fora_da_janela": "so_template", "envio_proativo": "so_template"},
+    },
+    # Limite declarado sem templates: continua sem template nenhum.
+    "botoes_sem_template": {
+        "identidade": "telefone",
+        "templates": False,
+        "max_botoes_de_template": 3,
+        "politica": {"fora_da_janela": "livre", "envio_proativo": "livre"},
     },
 }
 
@@ -197,9 +213,33 @@ class TransporteQueRepeteARecusa(TransporteFalso):
             raise
 
 
+def _sem_os_botoes(envio: Envio) -> Envio:
+    if not isinstance(envio.conteudo, Template):
+        return envio
+    return envio.model_copy(update={"conteudo": envio.conteudo.model_copy(update={"botoes": ()})})
+
+
+@dataclass
+class TransporteQueDescartaBotoes(TransporteFalso):
+    """Implementação quebrada: envia o template sem os botões, em silêncio."""
+
+    def enviar(self, envio: Envio) -> Recibo:
+        return super().enviar(_sem_os_botoes(envio))
+
+
+@dataclass
+class TransporteComImpressaoSemBotoes(TransporteFalso):
+    """Implementação quebrada: os botões não entram na impressão do envio."""
+
+    def _impressao(self, envio: Envio) -> str:
+        return super()._impressao(_sem_os_botoes(envio))
+
+
 @pytest.mark.parametrize(
     ("quebrado", "caso"),
     [
+        (TransporteQueDescartaBotoes, CASO_BOTOES_ACIMA),
+        (TransporteComImpressaoSemBotoes, CASO_BOTOES_NA_CHAVE),
         (TransporteQueIgnoraJanela, "texto fora da janela"),
         (TransporteSemIdempotencia, "repetição devolve o mesmo recibo"),
         (TransporteQueReservaAntes, CASO_DEPOIS_DA_RECUSA),
@@ -250,6 +290,14 @@ def test_envio_feliz_e_duplicata() -> None:
     with pytest.raises(ChaveDeIdempotenciaReutilizada):
         fake.enviar(Envio.model_validate(exemplos.ENVIO_COM_CHAVE_REPETIDA))
     assert len(fake.enviadas) == 1
+
+
+def test_template_com_botoes_chega_com_os_ids_na_ordem() -> None:
+    fake = TransporteFalso()
+    fake.enviar(Envio.model_validate(exemplos.ENVIO_TEMPLATE_COM_BOTOES))
+    conteudo = fake.enviadas[0].envio.conteudo
+    assert isinstance(conteudo, Template)
+    assert [b.id for b in conteudo.botoes] == ["aceitar:pedido-0001:1", "recusar:pedido-0001:1"]
 
 
 def test_repeticao_devolve_status_mais_recente() -> None:

@@ -12,6 +12,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from contracts import interpretacao
 from contracts.canal import (
+    BotaoDeTemplate,
     CanalRef,
     CapacidadesDoCanal,
     ChannelTransport,
@@ -51,6 +52,7 @@ def whatsapp() -> CapacidadesDoCanal:
     "payload",
     [
         exemplos.CAPACIDADES_WHATSAPP,
+        exemplos.CAPACIDADES_COM_BOTOES_DE_TEMPLATE,
         exemplos.CAPACIDADES_API_GENERICA,
         exemplos.CAPACIDADES_INSTAGRAM,
         exemplos.CAPACIDADES_SITE,
@@ -201,8 +203,11 @@ def test_canal_e_midia_sao_referencias_da_conta() -> None:
 
 
 def test_classes_de_dado() -> None:
-    for modelo in (Envio, Recibo, DescricaoDoCanal, CapacidadesDoCanal, Escolha, Template):
+    modelos = (Envio, Recibo, DescricaoDoCanal, CapacidadesDoCanal, Escolha, Template)
+    for modelo in (*modelos, BotaoDeTemplate):
         assert campos_sem_classe(modelo) == []
+    assert classe_do_campo(Template, "botoes") is ClasseDeDado.INTERNA
+    assert classe_do_campo(BotaoDeTemplate, "id") is ClasseDeDado.INTERNA
     assert classe_do_campo(Envio, "destinatario") is ClasseDeDado.PESSOAL
     assert classe_do_campo(Envio, "conteudo") is ClasseDeDado.PESSOAL
     assert classe_do_campo(Texto, "corpo") is ClasseDeDado.PESSOAL
@@ -278,6 +283,74 @@ def test_nome_do_template_aceita_tudo_que_o_id_opaco_aceitava() -> None:
 def test_nome_de_template_recusa_caminho_e_url_absoluta(nome: str) -> None:
     with pytest.raises(ValidationError):
         TypeAdapter(NomeDeTemplate).validate_python(nome)
+
+
+# ---------------------------------------------------------------------------------------------
+# Botões de template (ADR-62, issue #305)
+# ---------------------------------------------------------------------------------------------
+
+
+def com_botoes_de_template() -> CapacidadesDoCanal:
+    return CapacidadesDoCanal.model_validate(exemplos.CAPACIDADES_COM_BOTOES_DE_TEMPLATE)
+
+
+def template_com(quantidade: int) -> Template:
+    botoes = tuple(BotaoDeTemplate(id=f"botao-{n}") for n in range(quantidade))
+    return Template(nome="aviso", idioma="pt_BR", botoes=botoes)
+
+
+def test_template_com_botoes_e_valido_e_volta_igual_do_registro() -> None:
+    envio = Envio.model_validate(exemplos.ENVIO_TEMPLATE_COM_BOTOES)
+    com_botoes_de_template().conferir_envio(envio, AGORA)
+    assert Envio.model_validate_json(envio.model_dump_json()) == envio
+    assert (
+        envio.model_dump(mode="json")["conteudo"]
+        == (exemplos.ENVIO_TEMPLATE_COM_BOTOES["conteudo"])
+    )
+
+
+def test_template_sem_botoes_serializa_como_antes() -> None:
+    """A carga da outbox e a impressão de um envio antigo não mudam."""
+    esperado = '{"tipo":"template","nome":"aviso","idioma":"pt_BR","parametros":["x"]}'
+    template = Template(nome="aviso", idioma="pt_BR", parametros=("x",))
+    assert template.model_dump_json() == esperado
+    assert "botoes" not in template.model_dump()
+    assert CONTEUDO.validate_json(esperado) == template
+    envio = Envio.model_validate(exemplos.ENVIO_TEMPLATE_FORA_DA_JANELA)
+    assert "botoes" not in envio.model_dump_json()
+
+
+def test_botoes_de_template_ate_o_limite_declarado() -> None:
+    capacidades = com_botoes_de_template()
+    capacidades.conferir_conteudo(template_com(3))
+    with pytest.raises(ConteudoNaoSuportado, match="4 botões; o canal aceita 3"):
+        capacidades.conferir_conteudo(template_com(4))
+
+
+@pytest.mark.parametrize("limite", [None, 0])
+def test_canal_com_template_sem_a_capacidade_recusa_botoes(limite: int | None) -> None:
+    """``max_botoes`` é da ``Escolha`` e não libera botão de template."""
+    capacidades = CapacidadesDoCanal.model_validate(
+        exemplos.CAPACIDADES_WHATSAPP | {"max_botoes_de_template": limite}
+    )
+    assert capacidades.templates and capacidades.max_botoes == 3
+    capacidades.conferir_conteudo(template_com(0))
+    with pytest.raises(ConteudoNaoSuportado):
+        capacidades.conferir_conteudo(template_com(1))
+
+
+def test_limite_de_botoes_sem_templates_nao_libera_template() -> None:
+    capacidades = com_botoes_de_template().model_copy(update={"templates": False})
+    with pytest.raises(ConteudoNaoSuportado, match="sem template"):
+        capacidades.conferir_conteudo(template_com(1))
+
+
+def test_id_do_botao_de_template_fora_do_repr_e_imutavel() -> None:
+    envio = Envio.model_validate(exemplos.ENVIO_TEMPLATE_COM_BOTOES)
+    assert "aceitar:pedido-0001:1" not in repr(envio) + str(envio)
+    botao, campo = BotaoDeTemplate(id="aceitar:pedido-0001:1"), "id"
+    with pytest.raises(ValidationError):
+        setattr(botao, campo, "outro")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -486,6 +559,11 @@ def test_conversa_de_outro_canal_no_envio_e_recusada() -> None:
         (ConversaNoCanal, exemplos.CONVERSA | {"id": TELEFONE_FICTICIO}),
         (Recibo, exemplos.RECIBO | {"status": TELEFONE_FICTICIO}),
         (Opcao, {"id": "a", "rotulo": "A", "extra": TELEFONE_FICTICIO}),
+        (BotaoDeTemplate, {"id": TELEFONE_FICTICIO}),
+        (
+            Template,
+            {"nome": "aviso", "idioma": "pt_BR", "botoes": [{"id": "5555550142"}] * 2},
+        ),
         (PoliticaDeEnvio, {"janela_segundos": TELEFONE_FICTICIO}),
         (CapacidadesDoCanal, exemplos.CAPACIDADES_WHATSAPP | {"max_botoes": TELEFONE_FICTICIO}),
         (DescricaoDoCanal, exemplos.DESCRICAO | {"extra": TELEFONE_FICTICIO}),
@@ -499,6 +577,8 @@ def test_conversa_de_outro_canal_no_envio_e_recusada() -> None:
         "conversa",
         "recibo",
         "opcao",
+        "botao_de_template",
+        "botoes_repetidos",
         "politica",
         "capacidades",
         "descricao",

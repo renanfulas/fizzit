@@ -29,6 +29,7 @@ from contracts.canal import (
     CODIGO_CONVERSA_DE_OUTRO_CONTATO,
     CODIGO_CONVERSA_INEXISTENTE,
     CODIGO_CONVERSA_MUDOU,
+    BotaoDeTemplate,
     CanalDivergente,
     CanalRef,
     CapacidadesDoCanal,
@@ -87,8 +88,8 @@ def conversas_ficticias() -> dict[str, str]:
 
 def capacidades_completas() -> CapacidadesDoCanal:
     """Canal fictício com 3 botões, lista de 10, janela de 24 h, só template fora dela e no envio
-    proativo, as quatro mídias e todos os status. Não declara a conferência antes do envio: quem a
-    testa acrescenta ``confere_antes_de_enviar=True``."""
+    proativo, 3 botões por template, as quatro mídias e todos os status. Não declara a
+    conferência antes do envio: quem a testa acrescenta ``confere_antes_de_enviar=True``."""
     return CapacidadesDoCanal(
         identidade=TipoDeIdentidade.TELEFONE,
         politica=PoliticaDeEnvio(
@@ -100,6 +101,7 @@ def capacidades_completas() -> CapacidadesDoCanal:
         max_opcoes_lista=10,
         tipos_de_midia=frozenset(TipoDeMidia),
         templates=True,
+        max_botoes_de_template=3,
         status_informados=frozenset(
             {DeliveryStatus.ENTREGUE, DeliveryStatus.LIDA, DeliveryStatus.FALHOU}
         ),
@@ -307,6 +309,8 @@ class TransporteFalso:
 CASO_DEPOIS_DA_RECUSA = "repete o envio depois de recusa transitória"
 CASO_CHAVE_EM_OUTRA_CONVERSA = "mesma chave em outra conversa é reutilização"
 CASO_CONVERSA_ALHEIA = "recusa conversa que não é do contato"
+CASO_BOTOES_ACIMA = "recusa template com botões acima do limite"
+CASO_BOTOES_NA_CHAVE = "os botões do template fazem parte da chave já concluída"
 
 
 @dataclass(frozen=True, slots=True)
@@ -642,6 +646,12 @@ def casos_de_contrato(
     recusa guardada sem tentar: a mesma chave com o mesmo envio é tentada de novo e devolve
     recibo, e só então a chave fica memorizada.
 
+    Botões de template: ``CASO_BOTOES_ACIMA`` vale para todos (um botão a mais que o declarado, ou
+    um botão em canal sem ``templates`` ou sem ``max_botoes_de_template``, é
+    ``ConteudoNaoSuportado``). ``CASO_BOTOES_NA_CHAVE`` vale para quem declara os dois com limite
+    maior que zero; para os outros não se aplica e passa. O kit não vê o corpo que chega ao
+    provedor: o teste do próprio conector confere que cada ``id`` sai no botão certo.
+
     Não há aqui caso de nova tentativa depois de ``ResultadoDesconhecido``: sozinho, quem chama
     só repete depois de provar ``nao_efetivado`` por leitura (``ChannelTransport.enviar``, item
     c), e isso precisa da segunda porta. O caso fica nos de reconciliação
@@ -825,6 +835,38 @@ def casos_de_contrato(
         modelo = Template(nome="aviso_ficticio", idioma="pt_BR")
         return _tentar(lambda: impl.enviar(envio(impl, modelo, "caso-template-1")))
 
+    def template_com_botoes(*ids: str) -> Template:
+        botoes = tuple(BotaoDeTemplate(id=i) for i in ids)
+        return Template(nome="aviso_ficticio", idioma="pt_BR", botoes=botoes)
+
+    def botoes_acima(impl: ChannelTransport) -> Any:
+        capacidades = impl.descrever().capacidades
+        limite = (capacidades.max_botoes_de_template or 0) if capacidades.templates else 0
+        modelo = template_com_botoes(*(f"botao-{n}" for n in range(limite + 1)))
+        return _tentar(lambda: impl.enviar(envio(impl, modelo, "caso-botoes-1")))
+
+    def botoes_na_chave(impl: ChannelTransport) -> tuple[Any, ...] | None:
+        capacidades = impl.descrever().capacidades
+        if not capacidades.templates or not capacidades.max_botoes_de_template:
+            return None
+        ids = [f"botao-{n}" for n in range(min(capacidades.max_botoes_de_template, 2))]
+        um = envio(impl, template_com_botoes(*ids), "caso-botoes-2")
+        outro = envio(impl, template_com_botoes(*ids[:-1], "botao-outro"), "caso-botoes-2")
+        # O mesmo instante nos dois: com relógio real, só o id do botão pode diferir.
+        outro = outro.model_copy(update={"ultima_entrada_em": um.ultima_entrada_em})
+        return (
+            _tentar(lambda: impl.enviar(um)),
+            _tentar(lambda: impl.enviar(um)),
+            _tentar(lambda: impl.enviar(outro)),
+        )
+
+    def verificar_botoes_na_chave(resultado: tuple[Any, ...] | None) -> None:
+        if resultado is None:
+            return
+        primeiro, repetido, outro = resultado
+        verificar_repeticao((primeiro, repetido))
+        verificar_chave((primeiro, outro))
+
     def texto_fora_da_janela(impl: ChannelTransport) -> tuple[ModoDeEnvio, Any]:
         politica = impl.descrever().capacidades.politica
         ultima = relogio() - timedelta(seconds=(politica.janela_segundos or 0) + 3600)
@@ -968,6 +1010,8 @@ def casos_de_contrato(
         CasoDeContrato("recusa escolha acima do limite", escolha_acima, verificar_escolha),
         CasoDeContrato("recusa mídia não declarada", midia_nao_declarada, verificar_midia),
         CasoDeContrato("recusa template não declarado", template_sem_suporte, verificar_midia),
+        CasoDeContrato(CASO_BOTOES_ACIMA, botoes_acima, verificar_escolha),
+        CasoDeContrato(CASO_BOTOES_NA_CHAVE, botoes_na_chave, verificar_botoes_na_chave),
         CasoDeContrato(
             "texto fora da janela segue a política", texto_fora_da_janela, _verificar_fora_da_janela
         ),
