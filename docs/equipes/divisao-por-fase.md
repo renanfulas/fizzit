@@ -182,7 +182,7 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 | X0.3b (#25) | Fechar achados de segurança do cassete HTTP em prioridades P0–P2; testes de aceite primeiro por risco alto | `testador-contratos` | Cartão completo com testes funcionais, PII, armazenamento/replay, codificações, desempenho, erros e falsos positivos; execução só após geração do contexto |
 | X0.3c (#127) | Integrar ao kit o gancho de falha de leitura do `ReconciliadorDeEnvio` v1, como preparação da issue #121 | `testador_contratos` | O caso `falha de leitura vira indeterminado` roda sem rede contra o fake; nenhuma alteração em `contracts/`, `core/` ou `bootstrap/` |
 | X0.3d (#157) | Exercitar no kit o reenvio seguro após timeout e leitura confiável `nao_efetivado` (PR #153 integrado) | `testador_contratos` | O executor exige os ganchos de falha de leitura e timeout, passa contra o fake e reprova quem bloqueia o reenvio seguro; os ganchos ficaram obrigatórios depois, na issue #121 |
-| X0.3g (#179) | Redigir credenciais Digest em representações Python de pares de cabeçalho no cassete | `testador-contratos` | Repr de lista/tupla preserva a estrutura via `ast.literal_eval`; credenciais não sobrevivem em texto, JSON salvo ou replay; limites de 200 mil e 400 mil caracteres falham fechado |
+| X0.3g (#179) | Histórico da redação de credenciais Digest no cassete HTTP | `testador_contratos` | O PR #180 tratou a #179. O PR #205 removeu o cassete pela ADR-112 e a #185 foi encerrada. O reenvio seguro pertence à X0.3d. |
 | X0.5 | Levantamento de canais: capacidades, tipos de mídia aceitos, janela de resposta, regras de envio proativo, identidade e exigências de aprovação de WhatsApp, site e Instagram, para validar o C0.2; confirmar se a API do WhatsApp envia para grupos e como templates de serviço são aprovados (ADR-62); verificar se um número em uso no app WhatsApp Business pode seguir no app junto com a API, e o caminho para conectar o número de outra empresa antes e depois de virar Tech Provider (ADR-72) | `dev_conectores` | `docs/spikes/canais.md` entregue antes do merge do C0.2; o que não foi verificado fica marcado; resposta sobre o número da loja piloto antes da C0.15 |
 | X0.4 | Pela ADR-96, implementar `ChannelTransport` v1 sobre Chatwoot, sem espelhamento Meta, `HumanInbox` ou C0.14. Não confundir status do inbox com entrega ao cliente | `dev-conectores` | Testes de contrato sem rede; idempotência por chave; reconciliação comprovada antes de reenvio após resultado desconhecido; status mapeado só com evidência; revisão cruzada Claude aprova |
 | X0.4a (#194) | Tirar o marcador do `source_id`, que impede a entrega ao WhatsApp, e pôr em `content_attributes` | `dev-conectores` | Timeout depois da entrega é achado pelo marcador, com uma entrega só |
@@ -194,10 +194,10 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 separa os limites de respostas rápidas do WhatsApp por formato. A mensagem interativa livre
 aceita até três e o template de serviço aceita até dez. O conector do Chatwoot no Fizzit ainda
 não declara suporte a esses botões.
-Na P0.2, testar separadamente a mensagem livre e o template de serviço. Para cada formato,
-verificar se o provedor aceita o identificador distinto do rótulo e se a API do Chatwoot o
-devolve intacto. Ambos os ensaios estão pendentes. O teste de `opcao_id` virá quando o
-conector preencher esse campo.
+Os dois formatos aguardam a sandbox da P0.2. O [roteiro de botões do WhatsApp](../spikes/canais.md#botões-do-whatsapp-em-mensagens-individuais)
+detalha como verificar a ida e a volta do identificador e quais partes das perguntas 2 e 3
+do [levantamento do Chatwoot](../spikes/chatwoot.md#resultado-por-pergunta) ficam de fora.
+O teste de `opcao_id` virá quando o conector preencher esse campo.
 
 **X0.8 (2026-12-22):** o cassete HTTP e os testes dele saíram do kit; ficam `verificar_contrato` e
 os casos de contrato. As tarefas X0.3a, X0.3b e X0.3g descrevem o kit como era antes. O PR #205
@@ -392,14 +392,17 @@ Entregas e pré-requisitos da equipe Codex na F2, sem ativação real:
   ajustar o conector. O #299 cumpriu o primeiro requisito em `1cdf396e`. Faltam o registro
   da C2.9 em [`estado-tarefas.yaml`](estado-tarefas.yaml) e o aviso na sincronia (#313, #16).
 
-**Conteúdo da X2.4 (#305, revisões dos PRs #307, #315 e #321)** — O aviso de cancelamento antes
-do pagamento omite quem cancelou. O aviso de Pix explica como usar o código. Cliente e titular
-têm avisos próprios de solicitação de devolução, com o número do pedido. A confirmação ao cliente
-distingue cobrança duplicada de pagamento tardio sem recurso e orienta a falar com a loja.
+**Conteúdo da X2.4 (#305, revisões dos PRs #307, #315, #321 e #324)** — O aviso de cancelamento
+antes do pagamento omite quem cancelou. O aviso de Pix explica como usar o código. Na solicitação
+e na confirmação do estorno automático, cliente e titular veem o motivo e o estado do pedido.
+O titular vê também a loja. Há um aviso ao cliente para devolução integral conferida na cobrança
+ao resolver uma exceção. Todos esses avisos ao cliente orientam a falar com a loja.
 
-**Antes de ligar o envio na C2.8**, obter o motivo e o valor de cada estorno (`Estorno.valor`).
-Se houver divergência com o pedido atual ou faltar o estorno efetivado, bloquear a confirmação
-e gerar alerta. Definir o canal do titular e como informar a loja e o motivo (ADR-63).
+**Antes de ligar o envio na C2.8**, aplicar os [critérios de devolução do pack](../../packs/restaurante/README.md#devolução-solicitada-e-estorno-confirmado).
+Conferir operação, motivo, estado atual e, na confirmação automática, `Estorno.valor` (ADR-63).
+Bloquear confirmações divergentes ou sem prova, inclusive `JA_DEVOLVIDA` sem leitura individual,
+e gerar alerta sem consumir a chave de envio. Definir o canal do titular e como atualizar cliente
+e titular quando uma solicitação passa a uma pessoa.
 No aviso de pedido novo e no lembrete, montar itens estruturados, total e referência assinada
 do botão a partir da mesma revisão. Se a mensagem não couber no canal, gerar alerta.
 

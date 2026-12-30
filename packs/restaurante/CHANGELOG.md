@@ -13,10 +13,12 @@
   `estorno_pagamento_tardio_sem_recurso_do_cliente` (pedido encerrado) e
   `estorno_cobranca_duplicada_do_cliente` (pedido ainda pago). Os dois avisos usam o valor
   do estorno efetivado nessa operação e orientam o cliente a falar com a loja.
-- Inclui avisos separados para o cliente e o titular quando a solicitação de devolução é
-  registrada. O único campo é o número do pedido.
-- Avisa o titular da conta quando o provedor confirma o estorno automático, com o valor e o número
-  do pedido em campos estruturados.
+- Substitui `devolucao_pedida_do_cliente`, `devolucao_pedida_do_titular` e
+  `estorno_automatico_confirmado_do_titular` por variantes para cobrança duplicada e pagamento
+  tardio sem recurso. A solicitação informa que a devolução ainda aguarda confirmação. O titular
+  vê a loja, o pedido e o motivo. O valor aparece só na confirmação do estorno automático.
+- Inclui `devolucao_confirmada_na_cobranca_do_cliente` para a devolução integral verificada na
+  conciliação de uma exceção, sem afirmar o motivo, o valor da operação ou o estado do pedido.
 - Explica como usar o Pix Copia e Cola após o código.
 
 ## 0.2.0 (2026-12-29)

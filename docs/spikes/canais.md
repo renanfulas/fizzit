@@ -87,6 +87,10 @@ um template `UTILITY` aprovado e uma mensagem interativa livre dentro da janela.
    bruta com o enviado. Um rótulo sem ID não comprova o retorno da opção.
 3. Registrar apenas o resultado por formato e etapa, sem gravar o payload bruto nem dados sensíveis.
 
+O ensaio de botões cobre parte das [perguntas 2 e 3 do levantamento do Chatwoot](chatwoot.md#resultado-por-pergunta).
+Ainda é preciso testar as listas (pergunta 2) e conferir as variáveis e a entrega do template
+fora da janela (pergunta 3).
+
 **Verificação futura do conector.** A [leitura atual](../../connectors/chatwoot/leitura.py)
 não preenche `MensagemRecebida.opcao_id`. Quando houver implementação, conferir se cada ID
 chega intacto a esse campo. O servidor confere a referência assinada e a autorização atual

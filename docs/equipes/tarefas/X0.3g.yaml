@@ -1,5 +1,5 @@
 id: X0.3g
-titulo: "Redige credenciais Digest em repr de cabeçalhos no cassete"
+titulo: "Histórico da redação de credenciais Digest no cassete removido pela ADR-112"
 onda: 1
 equipe: codex
 agente: testador_contratos
@@ -66,4 +66,5 @@ comandos:
   - python scripts/check_docs.py --write
   - python scripts/check_docs.py
 pare_se:
+  - "O cassete foi removido pelo PR #205. O aceite é histórico, sem nova implementação."
   - A representação não é um literal Python reconhecível e a redação exigiria executar código
