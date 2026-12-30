@@ -93,7 +93,7 @@ C2.9 acrescenta o que o link pede e o contrato ainda não tem.
 | C2.11 | Claude · dev-core | C2.10 | Página pública de pagamento, só com Pix | Abrir não confirma nem cobra; processo invadido não alcança outbox nem dado pessoal |
 | X2.5 | Codex · conectores | C2.9, X2.1 | Ajustes do conector para o link | E-mail inválido vira recusa neutra; lista por período incompleta é erro |
 | C2.8 | Claude · integrador | C2.3 a C2.7, C2.11, X2.1, X2.3, X2.5, E2.1 | Montagem em desenvolvimento | Fluxo fictício ponta a ponta; efeitos reais desligados |
-| C2.12 | Claude · dev-core | C2.3, C2.6 | Pausa por limite de estoque com aviso à equipe (ADR-140) | No limite, o item não é vendido nem oferecido; um aviso por chegada; sem resposta, segue pausado |
+| C2.12 | Claude · dev-core | C2.3, C2.6 | Pausa por limite de estoque com aviso à equipe (ADR-141) | No limite, o item não é vendido nem oferecido; um aviso por chegada; sem resposta, segue pausado |
 
 ### Cobrança: o que não pode ficar no meio
 

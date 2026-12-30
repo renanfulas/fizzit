@@ -23,12 +23,14 @@ adrs:
 - ADR-94
 - ADR-95
 - ADR-136
+- ADR-140
 aceite:
 - Abrir o link, inclusive pela prévia do aplicativo de mensagem, não confirma nem cobra
 - O papel do banco da página não lê conversa nem contato e não grava na outbox
 - A página não mostra nome, telefone, endereço nem conversa do cliente
 - Esperando, negado, vencido, cobrança recusada e pagamento em conferência aparecem com o que fazer
 - Cada item da segurança da página pública tem um teste de ataque
+- Os testes com o fake do pedido ligam exigir_destino_mostrado
 comandos:
 - python -m pytest bootstrap evals/core -q
 - python -m pytest -m banco -rs

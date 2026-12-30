@@ -524,10 +524,29 @@ def _marca_sem_dizer_disputa(falso: PagamentoFalso, periodo: PeriodoDeCobrancas)
     )
 
 
+def _agrupa_por_chave(falso: PagamentoFalso, periodo: PeriodoDeCobrancas) -> Lista:
+    return tuple({i.chave: i for i in falso.listagem.listar(periodo)}.values())
+
+
+def _troca_a_chave_da_duplicata(falso: PagamentoFalso, periodo: PeriodoDeCobrancas) -> Lista:
+    primeiro, *outros = falso.listagem.listar(periodo)
+    return (primeiro, *(i.model_copy(update={"chave": f"{i.chave}-x"}) for i in outros))
+
+
+def _corte_sem_codigo(falso: PagamentoFalso, periodo: PeriodoDeCobrancas) -> Lista:
+    try:
+        return falso.listagem.listar(periodo)
+    except ConsultaIndisponivel:
+        raise ConsultaIndisponivel("fora_do_ar") from None
+
+
 @pytest.mark.parametrize(
     ("listar", "caso"),
     [
         (_engole_a_falha, "lista incompleta é erro"),
+        (_agrupa_por_chave, "lista as duas da mesma chave"),
+        (_corte_sem_codigo, "lista incompleta é erro"),
+        (_troca_a_chave_da_duplicata, "lista as duas da mesma chave"),
         (_omite_o_ilegivel, "item ilegível vem marcado"),
         (_cai_com_o_ilegivel, "item ilegível vem marcado"),
         (_ignora_o_periodo, "lista as nossas cobranças do período"),
