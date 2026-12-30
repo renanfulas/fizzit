@@ -61,9 +61,10 @@ def enviar_http(chave: str, pedido: Pedido, prazo: float) -> Resposta:
             ) as resposta,
         ):
             lido = bytearray()
-            # 429 é lido só para separar limite de ritmo de conta sem crédito. Os outros corpos de
-            # erro podem repetir o pedido e não são lidos.
-            if resposta.status in (200, 429):
+            # Do erro, só o 400 (áudio recusado ou outra causa) e o 429 (ritmo ou conta sem
+            # crédito) são lidos, e deles só `error.type`, `param` e `code` são usados. Os outros
+            # corpos podem repetir o pedido e não são lidos.
+            if resposta.status in (200, 400, 429):
                 async for parte in resposta.content.iter_chunked(64 * 1024):
                     lido += parte
                     if len(lido) > MAX_RESPOSTA_BYTES:

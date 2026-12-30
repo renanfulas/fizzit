@@ -200,7 +200,8 @@ def _ler(corpo: bytes) -> tuple[Transcricao | CodigoDaFalhaDeTranscricao, float 
     cobrados = None
     uso = dados.get("usage")
     if isinstance(uso, dict) and type(uso.get("seconds")) in (int, float):
-        cobrados = float(uso["seconds"])
+        with suppress(OverflowError):  # inteiro que não cabe em `float` não vira exceção
+            cobrados = float(uso["seconds"])
     texto = dados.get("text")
     if not isinstance(texto, str):
         return ilegivel, cobrados
