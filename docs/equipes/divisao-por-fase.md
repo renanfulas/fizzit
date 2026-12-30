@@ -376,8 +376,6 @@ Registrado para construir (ADR-141, venda por fora do Fizzit):
   (equipe Codex).
 - Ainda sem cartão: marcar item acabado ao recusar pedido e pedir a contagem na abertura da loja.
 
-Trabalho Codex da F2 construído, sem ligar ao canal:
-
 Entregas e pré-requisitos da equipe Codex na F2, sem ativação real:
 
 - X2.4 · templates de serviço: PR #300 integrado em `6fd9a1b`; o pack declara mensagens semânticas
