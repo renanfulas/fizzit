@@ -194,10 +194,10 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 separa os limites de respostas rápidas do WhatsApp por formato. A mensagem interativa livre
 aceita até três e o template de serviço aceita até dez. O conector do Chatwoot no Fizzit ainda
 não declara suporte a esses botões.
-Na P0.2, testar separadamente a mensagem livre e o template de serviço. Para cada formato,
-verificar se o provedor aceita o identificador distinto do rótulo e se a API do Chatwoot o
-devolve intacto. Ambos os ensaios estão pendentes. O teste de `opcao_id` virá quando o
-conector preencher esse campo.
+Os dois formatos aguardam a sandbox da P0.2. O [roteiro de botões do WhatsApp](../spikes/canais.md#botões-do-whatsapp-em-mensagens-individuais)
+detalha como verificar a ida e a volta do identificador e quais partes das perguntas 2 e 3
+do [levantamento do Chatwoot](../spikes/chatwoot.md#resultado-por-pergunta) ficam de fora.
+O teste de `opcao_id` virá quando o conector preencher esse campo.
 
 **X0.8 (2026-12-22):** o cassete HTTP e os testes dele saíram do kit; ficam `verificar_contrato` e
 os casos de contrato. As tarefas X0.3a, X0.3b e X0.3g descrevem o kit como era antes. O PR #205
