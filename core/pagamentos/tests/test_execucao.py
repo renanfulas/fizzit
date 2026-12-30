@@ -89,6 +89,19 @@ def test_duas_tentativas_ja_no_provedor_nao_se_escolhe() -> None:
     assert falso.cobrancas_criadas() == 2
 
 
+def test_buscar_devolve_a_antiga_e_nao_troca_a_disputa_dela_pela_desta() -> None:
+    falso = PagamentoFalso()
+    nova = falso.provedor.cobrar(PEDIDO)
+    antiga = falso.provedor.cobrar(PEDIDO.model_copy(update={"chave": "cobranca-antiga"}))
+    busca = cobrar(modo=Modo.BUSCAR, chaves_antigas=("cobranca-antiga",))
+    resultado = executar_etapa(busca, conectar(falso))
+    assert resultado.leitura == nova and resultado.antigas == (antiga,)
+    falso.pagar(antiga.id_externo)
+    falso.contestar(antiga.id_externo)
+    # Sem ler a antiga, nada se conclui: a etapa repete e, no prazo, chama uma pessoa.
+    assert executar_etapa(busca, conectar(falso)).falha is Falha.INCERTA
+
+
 def test_provedor_que_nao_busca_so_emite_se_nada_saiu_antes() -> None:
     falso = PagamentoFalso(localiza_cobranca_por_chave=False)
     assert executar_etapa(cobrar(inedita=False), conectar(falso)).falha is Falha.INCERTA

@@ -11,7 +11,8 @@ o `bootstrap/` liga as portas dos dois.
 
 - **O estado daqui não prova nada sobre o provedor.** Antes de emitir, busca no provedor todas as
   chaves que o pedido pode ter usado. A desta revisão se adota. A de revisão anterior se fecha, com a
-  consulta como prova; se ela ainda vale, nada sai (`cobranca_de_outra_revisao`).
+  consulta como prova; se ela ainda vale, nada sai (`cobranca_de_outra_revisao`). A que fechou segue
+  sendo lida, sem ocupar ninguém: se o cliente a pagar depois, abre `cobranca_sem_par`.
 - A chave nasce só de conta, pedido, revisão e tentativa. Mudar essa conta faz um banco restaurado
   cobrar de novo; um teste a fixa.
 - Provedor e recebedor ficam gravados na cobrança e no estorno, e o banco recusa mudá-los. Toda

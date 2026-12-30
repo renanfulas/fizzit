@@ -325,7 +325,8 @@ class Tentativa:
     este banco foi restaurado; só então se emite num provedor que não busca pela nossa chave.
     `primeira`: esta é a primeira admissão de envio que o banco conhece. `esquecidas` e
     `chaves_antigas`: o que se lê antes de emitir, por id e por chave; as de outra revisão são
-    fechadas, e nunca adotadas.
+    fechadas, e nunca adotadas. No modo ``buscar``, `chaves_antigas` só vem depois de um envio sem
+    resposta gravada, que pode ter fechado uma delas.
     """
 
     id: UUID
@@ -345,12 +346,14 @@ class Tentativa:
 
 @dataclass(frozen=True, slots=True)
 class Resultado:
+    """`antigas`: as de outra revisão deste pedido, como a etapa as leu por último."""
+
     leitura: Cobranca | None = field(default=None, repr=False)
     falha: Falha | None = None
     codigo: str | None = None
     enviada: bool = False
     cancela: bool = True
-    outra: Cobranca | None = field(default=None, repr=False)
+    antigas: tuple[Cobranca, ...] = field(default=(), repr=False)
 
 
 class ModoDoEstorno(StrEnum):

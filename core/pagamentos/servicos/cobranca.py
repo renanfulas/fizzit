@@ -6,6 +6,7 @@ outra (ADR-50, ADR-68, ADR-89). Toda etapa trava o pedido antes da cobrança, na
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -352,6 +353,9 @@ def admitir_etapa(
             "situacao": Situacao.INCERTA.value,
             "enviada_em": linha.enviada_em or agora,
         }
+    elif modo is Modo.BUSCAR and linha.situacao == Situacao.INCERTA and politica is not None:
+        # O envio que não chegou a ser gravado pode ter fechado a cobrança de outra revisão.
+        tentativa = replace(tentativa, chaves_antigas=_chaves(linha, atual, politica)[1])
     elif modo is Modo.CANCELAR:
         mudancas["cancelamentos"] = linha.cancelamentos + 1
     repo.mudar_cobranca(tx, conta, id_, **mudancas)
@@ -537,10 +541,14 @@ def _executar(t: Tentativa, conexao: Conexao) -> Resultado:
             return Resultado(leitura=lida, falha=falha, cancela=cancela)
         if not conexao.provedor.descrever().localiza_cobranca_por_chave:
             return Resultado(falha=Falha.INCERTA)
+        antigas = _ler_antigas(t, conexao)
+        if antigas is None:
+            return Resultado(falha=Falha.INCERTA)
         achada = conexao.consulta.consultar_por_chave(t.chave)
         if isinstance(achada, NaoLocalizado):
-            return Resultado(falha=Falha.AUSENTE if achada.conclusiva else Falha.INCERTA)
-        return Resultado(leitura=achada)
+            falha = Falha.AUSENTE if achada.conclusiva else Falha.INCERTA
+            return Resultado(falha=falha, antigas=antigas)
+        return Resultado(leitura=achada, antigas=antigas)
     except ConsultaIndisponivel as erro:
         return Resultado(falha=_da_consulta(erro), codigo=erro.codigo, cancela=cancela)
     except Exception:  # noqa: BLE001 - o core não confia no conector; a mensagem é descartada
@@ -548,13 +556,19 @@ def _executar(t: Tentativa, conexao: Conexao) -> Resultado:
 
 
 def _cobrar(t: Tentativa, conexao: Conexao) -> Resultado:
+    """Devolve também as de outra revisão, qualquer que seja o desfecho: a fechada ainda recebe."""
+    antigas: dict[str, Cobranca] = {}
+    resultado = _emitir(t, conexao, antigas)
+    return replace(resultado, antigas=tuple(antigas.values()))
+
+
+def _emitir(t: Tentativa, conexao: Conexao, lidas: dict[str, Cobranca]) -> Resultado:
     """Lê tudo o que o pedido já pode ter no provedor antes de emitir.
 
     A desta revisão se adota. A de outra se fecha, com a consulta como prova; se ainda vale, nada
     sai, porque o cliente pagaria duas vezes.
     """
     assert t.pedido is not None
-    antiga: Cobranca | None = None
     try:
         busca = conexao.provedor.descrever().localiza_cobranca_por_chave
         achadas, falha = _procurar(conexao, t.esquecidas, t.chaves if busca else ())
@@ -563,15 +577,17 @@ def _cobrar(t: Tentativa, conexao: Conexao) -> Resultado:
         antigas, falha = _procurar(conexao, t.esquecidas_antigas, t.chaves_antigas if busca else ())
         if falha is not None and not achadas:
             return Resultado(falha=Falha.NAO_ENVIADA)
-        restam = [_encerrar_antiga(x, conexao) for x in antigas if ainda_vale(x)]
-        antiga = next((x for x in restam if ainda_vale(x)), None)
+        lidas |= {x.id_externo: x for x in antigas}
+        for x in antigas:
+            if ainda_vale(x):
+                lidas[x.id_externo] = _encerrar_antiga(x, conexao)
         if achadas:
             vivas = [x for x in achadas if ainda_vale(x)]
             if len(vivas) > 1:
-                return Resultado(falha=Falha.CONFLITO, outra=antiga)
-            return Resultado(leitura=(vivas or achadas)[0], outra=antiga)
-        if antiga is not None:
-            return Resultado(falha=Falha.OUTRA_REVISAO, outra=antiga)
+                return Resultado(falha=Falha.CONFLITO)
+            return Resultado(leitura=(vivas or achadas)[0])
+        if any(ainda_vale(x) for x in lidas.values()):
+            return Resultado(falha=Falha.OUTRA_REVISAO)
         if not busca and not t.inedita:
             return Resultado(falha=Falha.INCERTA)
     except ConsultaIndisponivel as erro:
@@ -590,6 +606,15 @@ def _cobrar(t: Tentativa, conexao: Conexao) -> Resultado:
         return Resultado(falha=Falha.CONFLITO)
     except Exception:  # noqa: BLE001 - pode ter saído
         return Resultado(falha=Falha.INCERTA)
+
+
+def _ler_antigas(t: Tentativa, conexao: Conexao) -> tuple[Cobranca, ...] | None:
+    """`None`: alguma não se deixou ler. O erro é dela, e nunca vira o desta cobrança."""
+    try:
+        antigas, falha = _procurar(conexao, (), t.chaves_antigas)
+    except Exception:  # noqa: BLE001 - o core não confia no conector; a mensagem é descartada
+        return None
+    return None if falha is not None else tuple(antigas)
 
 
 def _procurar(
@@ -678,8 +703,8 @@ def concluir_etapa(
     if not resultado.cancela:
         repo.mudar_cobranca(tx, conta, linha.id, cancelamentos=linha.cancelamentos - 1)
         alertar(tx, linha.id, "cancelamento_sem_suporte")
-    if resultado.outra is not None:
-        c.de_outra_revisao(resultado.outra)
+    for antiga in resultado.antigas:
+        c.de_outra_revisao(antiga)
     if resultado.leitura is not None:
         c.com_leitura(tentativa, resultado, resultado.leitura)
     else:
@@ -726,9 +751,11 @@ class _Etapa:
         return alertar(self.tx, self.linha.id, motivo)
 
     def de_outra_revisao(self, outra: Cobranca) -> None:
-        """Ela ainda vale: o cliente pode pagar, ou já pagou, o que o pedido não cobra mais."""
+        """Segue lida, porque a fechada ainda pode receber. A que ainda vale chama uma pessoa."""
         destino = destino_de(self.conta, self.linha)
-        self.alertar("cobranca_de_outra_revisao")
+        vale = ainda_vale(outra)
+        if vale:
+            self.alertar("cobranca_de_outra_revisao")
         nossa = repo.achar_no_provedor(
             self.tx,
             self.conta,
@@ -746,14 +773,13 @@ class _Etapa:
                 proxima_em=self.agora,
             )
             return
-        esquecidas.registrar(
-            self.tx,
-            destino,
-            MotivoDaExcecao.COBRANCA_SEM_PAR,
-            outra,
-            politica=self.politica,
-            agora=self.agora,
-        )
+        motivo = MotivoDaExcecao.COBRANCA_SEM_PAR
+        if vale:
+            esquecidas.registrar(
+                self.tx, destino, motivo, outra, politica=self.politica, agora=self.agora
+            )
+        else:
+            esquecidas.guardar(self.tx, destino, motivo, outra, agora=self.agora)
 
     # --- Com leitura -----------------------------------------------------------------------------
 

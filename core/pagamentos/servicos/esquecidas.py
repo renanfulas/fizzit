@@ -28,7 +28,13 @@ from core.pagamentos.dominio.modelos import (
     fato_da_cobranca,
 )
 from core.pagamentos.infra import repositorio as repo
-from core.pagamentos.servicos.comum import LerPolitica, abrir_excecao, destino_de, utc
+from core.pagamentos.servicos.comum import (
+    LerPolitica,
+    abrir_excecao,
+    atualizar_fato,
+    destino_de,
+    utc,
+)
 
 _SEM_LEITURA = "sem_leitura"
 _SUMIU = "sumiu"
@@ -44,6 +50,37 @@ class LeituraDeEsquecida:
     versao: int
 
 
+def guardar(
+    tx: Connection,
+    destino: DestinoDaCobranca,
+    motivo: MotivoDaExcecao,
+    item: Cobranca | CobrancaIlegivel,
+    *,
+    agora: datetime,
+) -> None:
+    """Só segue lendo. O caso abre, com `motivo`, quando uma leitura mostrar o que tratar."""
+    if item.id_externo is None:
+        return
+    lida = item if isinstance(item, Cobranca) else None
+    repo.guardar_esquecida(
+        tx,
+        {
+            "tenant_id": conta_da_transacao(tx),
+            "id": novo_id(),
+            "provedor": destino.provedor,
+            "recebedor": destino.recebedor,
+            "empresa_id": UUID(destino.empresa.id),
+            "id_externo": item.id_externo,
+            "chave": item.chave,
+            "motivo": motivo.value,
+            "vale": lida is None or ainda_vale(lida),
+            "vista_em": agora,
+            "proxima_em": agora,
+            "expira_em": None if lida is None else lida.expira_em,
+        },
+    )
+
+
 def registrar(
     tx: Connection,
     destino: DestinoDaCobranca,
@@ -56,26 +93,8 @@ def registrar(
     restauracao: UUID | None = None,
 ) -> None:
     """Guarda a cobrança para seguir lendo e abre o caso, se o fato é novo."""
-    lida = item if isinstance(item, Cobranca) else None
     fato = fato_da_cobranca(item)
-    if item.id_externo is not None:
-        repo.guardar_esquecida(
-            tx,
-            {
-                "tenant_id": conta_da_transacao(tx),
-                "id": novo_id(),
-                "provedor": destino.provedor,
-                "recebedor": destino.recebedor,
-                "empresa_id": UUID(destino.empresa.id),
-                "id_externo": item.id_externo,
-                "chave": item.chave,
-                "motivo": motivo.value,
-                "vale": lida is None or ainda_vale(lida),
-                "vista_em": agora,
-                "proxima_em": agora,
-                "expira_em": None if lida is None else lida.expira_em,
-            },
-        )
+    guardar(tx, destino, motivo, item, agora=agora)
     abrir_excecao(
         tx,
         destino,
@@ -170,6 +189,10 @@ def concluir_leitura(
         fato = lida
     if mudancas:
         repo.mudar_esquecida(tx, conta, linha.id, **mudancas)
+    if isinstance(lida, Cobranca) and lida.valor_pago is None and not ainda_vale(lida):
+        # Fechada sem receber: nada a tratar. Só atualiza o caso que já está aberto.
+        atualizar_fato(tx, leitura.destino, MotivoDaExcecao(linha.motivo), linha.id_externo, fato)
+        return
     abrir_excecao(
         tx,
         leitura.destino,

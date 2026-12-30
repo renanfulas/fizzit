@@ -477,3 +477,59 @@ def test_leitura_iniciada_antes_do_pagamento_nao_encerra_o_acompanhamento(
     if como == "aviso":
         assert cena.motivos() == ["cobranca_sem_par"]
         assert cena.alertas().count("cobranca_sem_par") == antes + 1
+
+
+# --- P4: a antiga que fechou ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("caso", ["busca_sem_lista", "lista_sem_busca", "conclusao_perdida"])
+def test_antiga_fechada_e_paga_depois_e_reconhecida(
+    engine_paralelo: Engine, engine_admin: Engine, monkeypatch: pytest.MonkeyPatch, caso: str
+) -> None:
+    cena = Cena.nova(
+        engine_paralelo,
+        localiza_cobranca_por_chave=caso != "lista_sem_busca",
+        lista_cobrancas_por_periodo=caso == "lista_sem_busca",
+    )
+    r = _aguardando(cena)
+    cena.fotografar(engine_admin)
+    aplicado(r.fazer(A.ACEITAR))
+    cena.ciclos()
+    antiga = cena.cobranca(r).id_externo
+    _restaurar_e_liberar(cena, engine_admin)
+    _editar_e_aceitar(cena, r)
+    if caso == "conclusao_perdida":
+        # O processo cai depois de fechar a antiga e emitir a nova, e antes de gravar.
+        with cena.abrir() as tx:
+            tentativa = pagamentos.admitir_etapa(
+                tx,
+                cena.cobranca(r).id,
+                portas=cena.portas,
+                agora=cena.kernel.agora(),
+                em_voo_ate=cena.kernel.agora() + timedelta(minutes=1),
+            )
+        assert tentativa is not None
+        pagamentos.executar_etapa(tentativa, cena._conectar(cena.destino))
+        cena.passar(timedelta(minutes=2))
+    cena.ciclos(2)
+    assert cena.falso._estado.cobrancas[antiga].estado is EstadoDaCobranca.CANCELADA
+    assert _abertas(cena) == [cena.cobranca(r).id_externo]
+    cena.passar(POLITICA.intervalo_de_releitura / 3)
+    cena.ciclos(2)
+    assert cena.motivos() == [], "fechada sem dinheiro não ocupa ninguém"
+    cena.falso.pagar(cena.cobranca(r).id_externo)
+    cena.ciclos()
+    antes = cena.alertas().count("cobranca_sem_par")
+    cena.falso.pagar(antiga)
+    with cena.abrir() as tx:
+        assert pagamentos.registrar_aviso(
+            tx,
+            cena.destino.provedor,
+            cena.destino.recebedor,
+            AvisoDePagamento(cobranca=antiga),
+            agora=cena.kernel.agora(),
+        )
+    cena.ciclos()
+    assert r.atual().estado is E.PAGO
+    assert cena.motivos() == ["cobranca_sem_par"]
+    assert cena.alertas().count("cobranca_sem_par") == antes + 1

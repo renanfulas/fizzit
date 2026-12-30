@@ -109,6 +109,17 @@ def alertar(tx: Connection, id_: UUID, motivo: str) -> bool:
     return True
 
 
+def atualizar_fato(
+    tx: Connection, destino: DestinoDaCobranca, motivo: MotivoDaExcecao, objeto: str, fato: str
+) -> bool:
+    """O caso aberto alerta de novo se o fato dele mudou. `False`: não há aberto, ou não mudou."""
+    lugar = (destino.provedor, destino.recebedor)
+    mudou = repo.mudar_fato(tx, conta_da_transacao(tx), motivo.value, lugar, objeto, fato)
+    if mudou is not None:
+        efeitos.registrar_alerta(tx, modulo=MODULO, motivo=motivo.value, referencia=mudou)
+    return mudou is not None
+
+
 def abrir_excecao(
     tx: Connection,
     destino: DestinoDaCobranca,
@@ -130,10 +141,8 @@ def abrir_excecao(
     conta = conta_da_transacao(tx)
     lugar = (destino.provedor, destino.recebedor)
     if fato is not None:
-        mudou = repo.mudar_fato(tx, conta, motivo.value, lugar, objeto, fato)
-        if mudou is not None:
-            efeitos.registrar_alerta(tx, modulo=MODULO, motivo=motivo.value, referencia=mudou)
-        elif repo.fato_ja_resolvido(tx, conta, motivo.value, lugar, objeto, fato):
+        mudou = atualizar_fato(tx, destino, motivo, objeto, fato)
+        if not mudou and repo.fato_ja_resolvido(tx, conta, motivo.value, lugar, objeto, fato):
             return False
     id_ = novo_id()
     nova = repo.inserir_excecao(
