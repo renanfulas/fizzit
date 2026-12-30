@@ -25,6 +25,7 @@ adrs:
 - ADR-67
 - ADR-69
 - ADR-90
+- ADR-140
 aceite:
 - Revisão velha não confirma; só o aceite da revisão vigente libera cobrança
 - 'Preparo e cancelamento concorrem na mesma versão: um vence'

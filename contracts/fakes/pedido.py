@@ -3,14 +3,19 @@
 - ``PedidoFalso``: kernel em memória, com ``comandos`` e ``consulta`` em objetos separados.
 - ``casos_de_contrato``: para quem implementa as duas portas (core). Recebem uma
   ``ImplementacaoDePedido``, que soma às portas os ganchos do ensaio.
+- ``casos_do_link``: os que o link de pagamento acrescenta. Lista e ganchos à parte
+  (``ImplementacaoDoLink``), para quem foi escrito antes deles seguir passando na primeira.
 """
 
 from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
+from functools import partial
 from typing import Any, Protocol
 
 from contracts.catalogo import Disponibilidade, EscopoDoCatalogo, ItemDeCatalogo
@@ -18,7 +23,9 @@ from contracts.conta import LojaRef
 from contracts.dinheiro import Moeda, Money
 from contracts.fakes.canal import CasoDeContrato
 from contracts.fakes.catalogo import escopo_ficticio, item_ficticio
+from contracts.pagador import Pagador
 from contracts.pedido import (
+    ESTADOS_ABERTOS,
     ESTADOS_COM_PAGAMENTO,
     ESTADOS_EDITAVEIS,
     TRANSICOES,
@@ -35,6 +42,7 @@ from contracts.pedido import (
     LinhaDePreco,
     ModalidadeDoPedido,
     MotivoDaNegativa,
+    OrigemDoComando,
     OrigemDoValor,
     PagamentoConferido,
     PedidoDeRevisao,
@@ -52,10 +60,24 @@ from contracts.pedido import (
 
 _E, _A, _M = EstadoDoPedido, AcaoDoPedido, MotivoDaNegativa
 
+IMPEDEM_O_PREPARO = (_M.COBRANCA_DEVOLVIDA, _M.COBRANCA_CONTESTADA, _M.COBRANCA_SEM_LEITURA)
+"""O que a última leitura de uma cobrança paga pode dizer para negar o preparo."""
+
+
+class EnvioDoDestino(StrEnum):
+    """O que houve com a mensagem que leva o endereço. Só ``EFETIVADO`` o mostra ao cliente."""
+
+    EFETIVADO = "efetivado"
+    ENFILEIRADO = "enfileirado"
+    RECUSADO = "recusado"
+    DESCONHECIDO = "desconhecido"
+    OUTRA_CONVERSA = "outra_conversa"
+    """Efetivado, mas na conversa de outro cliente da conta."""
+
 
 @dataclass(frozen=True, slots=True)
 class LojaFalsa:
-    """O que a loja publicou. Os prazos não têm valor padrão: quem ensaia escolhe (ADR-119).
+    """O que a loja publicou. Prazo e limite não têm valor padrão: quem ensaia escolhe (ADR-119).
 
     ``taxas`` dá a taxa de entrega de cada destino atendido; destino ausente não é atendido.
     """
@@ -65,6 +87,9 @@ class LojaFalsa:
     prazo_de_aceite: timedelta
     prazo_de_pagamento: timedelta
     taxas: Mapping[str, Money]
+    limite_por_cliente: int
+    limite_por_loja: int
+    limite_de_correcoes: int
 
 
 @dataclass
@@ -85,6 +110,21 @@ class _Estado:
     pedidos: dict[PedidoRef, _Registro] = field(default_factory=dict)
     aplicados: dict[tuple[str, str], tuple[Any, Any]] = field(default_factory=dict)
     trava: threading.Lock = field(default_factory=threading.Lock)
+    exige_email: bool = False
+    exige_destino: bool = False
+    envios: set[tuple[PedidoRef, int, EnvioDoDestino]] = field(default_factory=set)
+    emails: dict[PedidoRef, str] = field(default_factory=dict)
+    recusados: set[PedidoRef] = field(default_factory=set)
+    correcoes: dict[PedidoRef, int] = field(default_factory=dict)
+    leituras: dict[PedidoRef, MotivoDaNegativa] = field(default_factory=dict)
+
+    def abertos(self, loja: LojaRef) -> list[str]:
+        """O cliente de cada pedido confirmado e não pago da loja."""
+        return [
+            r.revisoes[0].cliente
+            for r in self.pedidos.values()
+            if r.atual.loja == loja and r.atual.estado in ESTADOS_ABERTOS
+        ]
 
     def achar(self, loja: LojaRef, pedido: PedidoRef) -> _Registro | None:
         registro = self.pedidos.get(pedido)
@@ -109,7 +149,8 @@ class _ComandosFalsos:
             if pedido.ator in e.revogados:
                 return ComandoNegado(motivo=_M.NAO_AUTORIZADO)
             atual = registro.atual if registro else None
-            antiga = self._repeticao(pedido.pedido.tenant_id, pedido.chave, pedido)
+            comparavel = pedido.model_dump(mode="json")
+            antiga = self._repeticao(pedido.pedido.tenant_id, pedido.chave, comparavel)
             if antiga is not None and atual is not None:
                 return RevisaoCriada(revisao=antiga, atual=atual, repetido=True)
             motivo = self._negativa_da_revisao(pedido, atual)
@@ -146,7 +187,8 @@ class _ComandosFalsos:
             )
             anteriores = registro.revisoes if registro else []
             e.pedidos[pedido.pedido] = _Registro([*anteriores, revisao], nova)
-            e.aplicados[(pedido.pedido.tenant_id, pedido.chave)] = (pedido, revisao)
+            e.emails.pop(pedido.pedido, None)
+            e.aplicados[(pedido.pedido.tenant_id, pedido.chave)] = (comparavel, revisao)
             return RevisaoCriada(revisao=revisao, atual=nova, repetido=False)
 
     def executar(self, comando: ComandoDoPedido) -> ComandoAplicado | ComandoNegado:
@@ -160,7 +202,8 @@ class _ComandosFalsos:
                 return ComandoNegado(motivo=_M.NAO_ENCONTRADO)
             if comando.ator in e.revogados:
                 return ComandoNegado(motivo=_M.NAO_AUTORIZADO)
-            recibo = self._repeticao(comando.pedido.tenant_id, comando.chave, comando)
+            comparavel = comando.para_comparar()
+            recibo = self._repeticao(comando.pedido.tenant_id, comando.chave, comparavel)
             if recibo is not None:
                 return ComandoAplicado(recibo=recibo, atual=registro.atual, repetido=True)
             motivo, itens = self._negativa(comando, registro)
@@ -173,13 +216,16 @@ class _ComandosFalsos:
                 _E.AGUARDANDO_ACEITE: publicada.prazo_de_aceite,
                 _E.ACEITO: publicada.prazo_de_pagamento,
             }
+            prazo = e.agora + prazos[para] if para in prazos else None
+            if comando.acao is _A.CORRIGIR_EMAIL:
+                prazo = antes.prazo
             registro.atual = SituacaoDoPedido(
                 pedido=antes.pedido,
                 loja=antes.loja,
                 revisao=antes.revisao,
                 estado=para,
                 versao=antes.versao + 1,
-                prazo=e.agora + prazos[para] if para in prazos else None,
+                prazo=prazo,
                 atualizado_em=e.agora,
             )
             recibo = ReciboDoComando(
@@ -192,8 +238,16 @@ class _ComandosFalsos:
                 versao=antes.versao + 1,
                 ator=comando.ator,
                 aplicado_em=e.agora,
+                origem=comando.origem,
             )
-            e.aplicados[(comando.pedido.tenant_id, comando.chave)] = (comando, recibo)
+            if para not in ESTADOS_ABERTOS:
+                e.emails.pop(comando.pedido, None)
+            elif comando.pagador is not None:
+                e.emails[comando.pedido] = comando.pagador.email
+            if comando.acao is _A.CORRIGIR_EMAIL:
+                e.recusados.discard(comando.pedido)
+                e.correcoes[comando.pedido] = e.correcoes.get(comando.pedido, 0) + 1
+            e.aplicados[(comando.pedido.tenant_id, comando.chave)] = (comparavel, recibo)
             return ComandoAplicado(recibo=recibo, atual=registro.atual, repetido=False)
 
     def _repeticao(self, conta: str, chave: str, pedido: object) -> Any:
@@ -236,6 +290,9 @@ class _ComandosFalsos:
         vencido = atual.prazo is not None and e.agora >= atual.prazo
         cliente = comando.ator.tipo is TipoDeAtor.CLIENTE
         pagamento = comando.pagamento
+        publicada, abertos = e.lojas[comando.loja], e.abertos(comando.loja)
+        confirma, corrige = acao is _A.CONFIRMAR, acao is _A.CORRIGIR_EMAIL
+        leitura = e.leituras.get(comando.pedido)
         emitida = pagamento and e.cobrancas.get((comando.pedido.tenant_id, pagamento.cobranca))
         condicoes = (
             (e.agora >= comando.valida_ate, _M.COMANDO_VENCIDO),
@@ -246,7 +303,7 @@ class _ComandosFalsos:
                 acao is _A.CANCELAR and cliente and atual.estado in ESTADOS_COM_PAGAMENTO,
                 _M.EXIGE_EQUIPE,
             ),
-            (acao in (_A.CONFIRMAR, _A.ACEITAR) and vencido, _M.PRAZO_VENCIDO),
+            (acao in (_A.CONFIRMAR, _A.ACEITAR, _A.CORRIGIR_EMAIL) and vencido, _M.PRAZO_VENCIDO),
             (acao is _A.EXPIRAR and not vencido, _M.PRAZO_NAO_VENCEU),
             (
                 acao is _A.EXPIRAR and any(p == comando.pedido for p, _ in e.cobrancas.values()),
@@ -260,7 +317,29 @@ class _ComandosFalsos:
                 pagamento is not None and pagamento.valor != revisao.preco.total,
                 _M.VALOR_DIVERGENTE,
             ),
-            (acao in (_A.CONFIRMAR, _A.ACEITAR) and not e.configurada, _M.CONFIGURACAO_AUSENTE),
+            *((acao is _A.INICIAR_PREPARO and leitura is m, m) for m in IMPEDEM_O_PREPARO),
+            (corrige and comando.pedido not in e.recusados, _M.CORRECAO_NAO_PEDIDA),
+            (
+                acao in (_A.CONFIRMAR, _A.ACEITAR, _A.CORRIGIR_EMAIL) and not e.configurada,
+                _M.CONFIGURACAO_AUSENTE,
+            ),
+            (
+                confirma
+                and e.exige_destino
+                and revisao.destino is not None
+                and (comando.pedido, comando.revisao, EnvioDoDestino.EFETIVADO) not in e.envios,
+                _M.DESTINO_NAO_MOSTRADO,
+            ),
+            (confirma and e.exige_email and comando.pagador is None, _M.EMAIL_AUSENTE),
+            (
+                confirma and abertos.count(revisao.cliente) >= publicada.limite_por_cliente,
+                _M.LIMITE_DO_CLIENTE,
+            ),
+            (confirma and len(abertos) >= publicada.limite_por_loja, _M.LIMITE_DA_LOJA),
+            (
+                corrige and e.correcoes.get(comando.pedido, 0) >= publicada.limite_de_correcoes,
+                _M.LIMITE_DE_CORRECOES,
+            ),
         )
         for negada, motivo in condicoes:
             if negada:
@@ -353,6 +432,40 @@ class PedidoFalso:
     def emitir_cobranca(self, cobranca: str, pedido: PedidoRef, revisao: int) -> None:
         # O id é único na conta: emitido de novo, segue sendo do primeiro pedido.
         self._estado.cobrancas.setdefault((pedido.tenant_id, cobranca), (pedido, revisao))
+        self._estado.emails.pop(pedido, None)
+
+    def mostrar_destino(
+        self, pedido: PedidoRef, revisao: int, envio: EnvioDoDestino = EnvioDoDestino.EFETIVADO
+    ) -> None:
+        self._estado.envios.add((pedido, revisao, envio))
+
+    def limitar(self, *, cliente: int = 10, loja: int = 10, correcoes: int = 10) -> None:
+        self._estado.lojas = {
+            ref: replace(
+                publicada,
+                limite_por_cliente=cliente,
+                limite_por_loja=loja,
+                limite_de_correcoes=correcoes,
+            )
+            for ref, publicada in self._estado.lojas.items()
+        }
+
+    def exigir_email(self) -> None:
+        self._estado.exige_email = True
+
+    def exigir_destino_mostrado(self) -> None:
+        self._estado.exige_destino = True
+
+    def recusar_email(self, pedido: PedidoRef) -> None:
+        self._estado.recusados.add(pedido)
+
+    def ler_cobranca(self, pedido: PedidoRef, impede: MotivoDaNegativa | None) -> None:
+        self._estado.leituras.pop(pedido, None)
+        if impede is not None:
+            self._estado.leituras[pedido] = impede
+
+    def email_gravado(self, pedido: PedidoRef) -> str | None:
+        return self._estado.emails.get(pedido)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -380,7 +493,7 @@ class ImplementacaoDePedido(Protocol):
         """A identidade perde o crachá."""
 
     def despublicar_configuracao(self) -> None:
-        """As lojas ficam sem prazo publicado."""
+        """As lojas ficam sem prazo nem limite publicado."""
 
     def emitir_cobranca(self, cobranca: str, pedido: PedidoRef, revisao: int) -> None:
         """Grava a cobrança como emitida para essa revisão e ainda aberta.
@@ -391,12 +504,50 @@ class ImplementacaoDePedido(Protocol):
         """
 
 
+class ImplementacaoDoLink(ImplementacaoDePedido, Protocol):
+    """Os ganchos que ``casos_do_link`` pede a mais.
+
+    Quem confere o destino oferece ``mostrar_destino`` também em ``casos_de_contrato``: o
+    ``Roteiro`` o chama antes de confirmar. Lá o e-mail não é exigido, e os limites publicados não
+    atrapalham (dez ou mais).
+
+    A entrega só se confirma depois de o destino ser mostrado, e os casos do destino reprovam
+    quem não cobra isso por conta própria. O ``PedidoFalso`` cobra só depois de
+    ``exigir_destino_mostrado()``, para não mudar quem o usa como no v1: quem testa o fluxo do
+    link com ele chama antes.
+
+    ``comandos`` aceita chamadas de várias threads, cada uma na própria transação. Em
+    ``casos_do_link``, ``emitir_cobranca`` é o nascimento da cobrança: o e-mail sai ali.
+    """
+
+    def mostrar_destino(
+        self, pedido: PedidoRef, revisao: int, envio: EnvioDoDestino = EnvioDoDestino.EFETIVADO
+    ) -> None:
+        """Manda o endereço desta revisão, com este fim. Sem ``envio``, a conversa o mostrou."""
+
+    def limitar(self, *, cliente: int = 10, loja: int = 10, correcoes: int = 10) -> None:
+        """As lojas publicam estes limites de pedidos abertos e de correções de e-mail."""
+
+    def exigir_email(self) -> None:
+        """O provedor da empresa passa a exigir o e-mail do pagador."""
+
+    def recusar_email(self, pedido: PedidoRef) -> None:
+        """O provedor recusou a cobrança deste pedido pelo e-mail vigente."""
+
+    def ler_cobranca(self, pedido: PedidoRef, impede: MotivoDaNegativa | None) -> None:
+        """A última leitura da cobrança paga passa a dizer isto; ``None`` é paga e sem ressalva."""
+
+    def email_gravado(self, pedido: PedidoRef) -> str | None:
+        """O e-mail do pagador guardado agora para o pedido, já decifrado."""
+
+
 @dataclass(frozen=True, slots=True)
 class CenarioDePedido:
     """O que a implementação sob teste precisa ter cadastrado, nos três escopos.
 
-    ``itens`` são dois, disponíveis, e ``taxas`` tem o ``destino``. Cliente e equipe existem na
-    conta de ``escopo`` e de ``outra_loja``. Os prazos são do ensaio, não sugestão para loja.
+    ``itens`` são dois, disponíveis, e ao menos um tem grupo e variação. As lojas atendem o
+    ``destino`` pela ``taxa``. Clientes e equipe existem na conta de ``escopo`` e de
+    ``outra_loja``. Os prazos são do ensaio, não sugestão para loja.
     """
 
     escopo: EscopoDoCatalogo
@@ -422,7 +573,7 @@ def cenario_ficticio() -> CenarioDePedido:
         escopo=escopo_ficticio(),
         outra_loja=escopo_ficticio(loja="loja-sul"),
         outra_conta=escopo_ficticio("conta-bbbbbbbbbbbbbbbbr"),
-        itens=(item_ficticio(), item_ficticio("S", "Suco", 750)),
+        itens=(item_ficticio(grupo="Torta", variacao="Pequena"), item_ficticio("S", "Suco", 750)),
         destino="endereco-0001",
         taxa=Money(centavos=600, moeda=Moeda.BRL),
         cliente=AtorDoComando(tipo=TipoDeAtor.CLIENTE, id="contato-0001"),
@@ -442,6 +593,9 @@ def pedido_falso(cenario: CenarioDePedido | None = None) -> PedidoFalso:
         prazo_de_aceite=timedelta(minutes=10),
         prazo_de_pagamento=timedelta(minutes=15),
         taxas={c.destino: c.taxa},
+        limite_por_cliente=10,
+        limite_por_loja=10,
+        limite_de_correcoes=10,
     )
     return PedidoFalso(dict.fromkeys(c.escopos, loja), c.inicio)
 
@@ -519,7 +673,16 @@ class Roteiro:
             dados["pagamento"] = self.pagamento()
         return ComandoDoPedido.model_validate(dados | mudancas)
 
+    def mostrar_destino(self) -> None:
+        """Mostra o endereço da revisão vigente, se quem está sob teste tem esse gancho."""
+        mostrar = getattr(self.impl, "mostrar_destino", None)
+        if mostrar is not None:
+            mostrar(self.pedido, self.atual().revisao)
+
     def fazer(self, acao: AcaoDoPedido, **mudancas: Any) -> ComandoAplicado | ComandoNegado:
+        """Executa o comando sobre o estado atual. Antes de confirmar, mostra o destino."""
+        if acao is _A.CONFIRMAR:
+            self.mostrar_destino()
         return self.impl.comandos.executar(self.comando(acao, **mudancas))
 
     def levar_a(self, estado: EstadoDoPedido) -> None:
@@ -584,9 +747,12 @@ def casos_de_contrato(cenario: CenarioDePedido | None = None) -> list[CasoDeCont
     """Verificações de ``ComandosDoPedido`` e ``ConsultaDePedido`` v1.
 
     Cada caso recebe uma ``ImplementacaoDePedido`` sem pedidos, com o ``cenario`` cadastrado e o
-    relógio em ``cenario.inicio``.
+    relógio em ``cenario.inicio``. Levanta ``ValueError`` se nenhum item do cenário tem variação:
+    sem ela ninguém veria um kernel que esquece o rótulo.
     """
     c = cenario or cenario_ficticio()
+    if all(item.variacao is None for item in c.itens):
+        raise ValueError("o cenário precisa de um item com grupo e variação")
 
     def revisao(impl: ImplementacaoDePedido) -> Any:
         r = Roteiro(impl, c)
@@ -599,8 +765,13 @@ def casos_de_contrato(cenario: CenarioDePedido | None = None) -> list[CasoDeCont
         _exigir(criada.revisao == lida and criada.atual == atual, "consulta diferente do gravado")
         _exigir(atual.estado is _E.RASCUNHO and atual.versao == lida.versao, "estado errado")
         _exigir(atual.prazo == lida.valida_ate, "o rascunho não vence com a revisão")
-        precos = {linha.item: linha.unitario for linha in lida.preco.linhas}
-        _exigir(precos == {i.id: i.preco for i in c.itens}, "preço que não é o do catálogo")
+        linhas = {
+            linha.item: (linha.nome, linha.variacao, linha.unitario) for linha in lida.preco.linhas
+        }
+        _exigir(
+            linhas == {i.id: (i.nome, i.variacao, i.preco) for i in c.itens},
+            "nome, variação ou preço que não é o do catálogo",
+        )
         esperado = 2 * c.itens[0].preco.centavos + c.itens[1].preco.centavos + c.taxa.centavos
         _exigir(lida.preco.total.centavos == esperado, "total errado")
 
@@ -990,4 +1161,440 @@ def casos_de_contrato(cenario: CenarioDePedido | None = None) -> list[CasoDeCont
         ),
         CasoDeContrato("loja, conta e cliente isolados", isolado, verificar_isolado),
         CasoDeContrato("crachá revogado nega até a repetição", revogado, verificar_revogado),
+    ]
+
+
+def casos_do_link(cenario: CenarioDePedido | None = None) -> list[CasoDeContrato]:
+    """Verificações do que o link de pagamento acrescenta ao pedido v1 (ADR-136).
+
+    Cada caso recebe uma ``ImplementacaoDoLink`` nas mesmas condições de ``casos_de_contrato``.
+    """
+    c = cenario or cenario_ficticio()
+    primeiro, segundo, terceiro = (
+        f"{nome}@example.com" for nome in ("primeiro", "segundo", "terceiro")
+    )
+    pelo_link = OrigemDoComando.LINK
+
+    def do_link(email: str) -> dict[str, Any]:
+        return {"origem": pelo_link, "pagador": Pagador(email=email)}
+
+    def corrigir(r: Roteiro, email: str) -> ComandoDoPedido:
+        return r.comando(_A.CORRIGIR_EMAIL, ator=c.cliente, **do_link(email))
+
+    def do_outro_cliente(impl: ImplementacaoDoLink, numero: int) -> Roteiro:
+        return Roteiro(
+            impl, replace(c, cliente=c.outro_cliente, outro_cliente=c.cliente), numero=numero
+        )
+
+    def sem_email(*saidas: Any) -> None:
+        for saida in saidas:
+            _exigir("@" not in f"{saida!r}{saida}", "o e-mail do pagador saiu no resultado")
+
+    def confirma(impl: ImplementacaoDoLink) -> Any:
+        r = Roteiro(impl, c)
+        r.levar_a(_E.RASCUNHO)
+        r.mostrar_destino()
+        comando = r.comando(_A.CONFIRMAR, **do_link(primeiro))
+        saidas = [impl.comandos.executar(comando)]
+        gravado = impl.email_gravado(r.pedido)
+        mais_tarde = comando.valida_ate + timedelta(hours=1)
+        mudancas: tuple[dict[str, Any], ...] = (
+            {"pagador": Pagador(email=segundo)},
+            {"pagador": None, "origem": OrigemDoComando.CONVERSA, "valida_ate": mais_tarde},
+        )
+        for mudanca in mudancas:
+            repetido = comando.model_copy(update=mudanca)
+            saidas.append(_tentar(partial(impl.comandos.executar, repetido)))
+        outra_acao = comando.model_copy(
+            update={"acao": _A.CANCELAR, "origem": None, "pagador": None}
+        )
+        erro = _tentar(lambda: impl.comandos.executar(outra_acao))
+        return saidas, gravado, impl.email_gravado(r.pedido), erro, r.atual()
+
+    def verificar_confirma(saida: Any) -> None:
+        saidas, gravado, depois, erro, atual = saida
+        for numero, feita in enumerate(saidas):
+            _exigir(isinstance(feita, ComandoAplicado), f"não é repetição: {feita!r}")
+            _exigir(feita.repetido is (numero > 0), "a repetição confirmou de novo")
+            _exigir(feita.recibo == saidas[0].recibo, "a repetição mudou o recibo")
+        _exigir(saidas[0].recibo.origem is pelo_link, "o recibo não diz que veio pelo link")
+        _exigir(gravado == primeiro, "a confirmação não gravou o e-mail")
+        _exigir(depois == primeiro, "o segundo e-mail trocou o primeiro")
+        _exigir(atual.versao == 2, "a repetição mudou o pedido")
+        _exigir(isinstance(erro, ChaveDeComandoReutilizada), "a chave serviu a outra ação")
+        sem_email(*saidas, erro, atual)
+
+    def origem(impl: ImplementacaoDoLink) -> Any:
+        recibos = []
+        for numero, de_onde in enumerate((OrigemDoComando.CONVERSA, None), 1):
+            r = Roteiro(impl, c, numero)
+            r.levar_a(_E.RASCUNHO)
+            recibos.append(r.fazer(_A.CONFIRMAR, origem=de_onde))
+        return recibos
+
+    def verificar_origem(saidas: Any) -> None:
+        for feita, esperada in zip(saidas, (OrigemDoComando.CONVERSA, None), strict=True):
+            _exigir(isinstance(feita, ComandoAplicado), f"confirmação negada: {feita!r}")
+            _exigir(feita.recibo.origem is esperada, "o recibo inventou a origem")
+
+    def negada(impl: ImplementacaoDoLink) -> Any:
+        r = Roteiro(impl, c)
+        r.levar_a(_E.RASCUNHO)
+        r.mostrar_destino()
+        impl.esgotar(c.itens[0].id)
+        return r.fazer(_A.CONFIRMAR, **do_link(primeiro)), impl.email_gravado(r.pedido)
+
+    def verificar_negada(saida: Any) -> None:
+        _exigir_negado(saida[0], _M.INDISPONIVEL)
+        _exigir(saida[1] is None, "confirmação negada deixou o e-mail gravado")
+        sem_email(saida[0])
+
+    def nasce(impl: ImplementacaoDoLink) -> Any:
+        r = Roteiro(impl, c)
+        r.levar_a(_E.RASCUNHO)
+        r.mostrar_destino()
+        confirmacao = r.comando(_A.CONFIRMAR, **do_link(primeiro))
+        impl.comandos.executar(confirmacao)
+        r.fazer(_A.ACEITAR)
+        impl.recusar_email(r.pedido)
+        correcao = corrigir(r, segundo)
+        impl.comandos.executar(correcao)
+        antes = impl.email_gravado(r.pedido)
+        r.cobrar()
+        restos = [impl.email_gravado(r.pedido)]
+        repetidas = []
+        for comando in (confirmacao, correcao):
+            repetidas.append(impl.comandos.executar(comando))
+            restos.append(impl.email_gravado(r.pedido))
+        return antes, restos, repetidas
+
+    def verificar_nasce(saida: Any) -> None:
+        antes, restos, repetidas = saida
+        _exigir(antes == segundo, "sem e-mail para cobrar")
+        _exigir(restos[0] is None, "a cobrança nasceu e o e-mail ficou")
+        _exigir(restos[1:] == [None, None], "a repetição trouxe o e-mail de volta")
+        for repetida in repetidas:
+            _exigir(isinstance(repetida, ComandoAplicado) and repetida.repetido, "não repetiu")
+
+    def encerra(impl: ImplementacaoDoLink) -> Any:
+        restos = []
+        for numero, fim in enumerate((_A.CANCELAR, _A.RECUSAR, _A.EXPIRAR, None), 1):
+            r = Roteiro(impl, c, numero)
+            r.levar_a(_E.RASCUNHO)
+            r.fazer(_A.CONFIRMAR, **do_link(primeiro))
+            gravado = impl.email_gravado(r.pedido)
+            if fim is None:
+                impl.comandos.revisar(r.pedir("rev-2", versao_esperada=r.atual().versao))
+            else:
+                if fim is _A.EXPIRAR:
+                    r.vencer_prazo()
+                r.fazer(fim)
+            restos.append((gravado, impl.email_gravado(r.pedido)))
+        return restos
+
+    def verificar_encerra(restos: Any) -> None:
+        _exigir(restos == [(primeiro, None)] * 4, "o e-mail ficou depois de a confirmação cair")
+
+    def destino(impl: ImplementacaoDoLink) -> Any:
+        r = Roteiro(impl, c)
+        r.levar_a(_E.RASCUNHO)
+        antes = r.comando(_A.CONFIRMAR, **do_link(primeiro))
+        negados = [impl.comandos.executar(antes)]
+        resto = impl.email_gravado(r.pedido)
+        r.mostrar_destino()
+        impl.comandos.revisar(r.pedir("rev-2", versao_esperada=r.atual().versao))
+        vigente = r.comando(_A.CONFIRMAR)
+        negados.append(impl.comandos.executar(vigente))
+        r.mostrar_destino()
+        busca = Roteiro(impl, c, 2)
+        impl.comandos.revisar(
+            busca.pedir(modalidade=ModalidadeDoPedido.RETIRADA, destino=None),
+        )
+        feitos = (
+            impl.comandos.executar(vigente),
+            impl.comandos.executar(busca.comando(_A.CONFIRMAR)),
+        )
+        return negados, resto, feitos
+
+    def verificar_destino(saida: Any) -> None:
+        negados, resto, feitos = saida
+        _todos_negados(_M.DESTINO_NAO_MOSTRADO, negados)
+        _exigir(resto is None, "confirmação negada deixou o e-mail gravado")
+        for feito in feitos:
+            _exigir(isinstance(feito, ComandoAplicado), f"destino mostrado e negou: {feito!r}")
+
+    def envio_do_destino(impl: ImplementacaoDoLink) -> Any:
+        saidas = []
+        sem_efeito = [envio for envio in EnvioDoDestino if envio is not EnvioDoDestino.EFETIVADO]
+        for numero, envio in enumerate(sem_efeito, 1):
+            r = Roteiro(impl, c, numero)
+            r.levar_a(_E.RASCUNHO)
+            impl.mostrar_destino(r.pedido, r.atual().revisao, envio)
+            comando = r.comando(_A.CONFIRMAR, **do_link(primeiro))
+            negado = impl.comandos.executar(comando)
+            resto = impl.email_gravado(r.pedido)
+            r.mostrar_destino()
+            saidas.append((negado, resto, impl.comandos.executar(comando)))
+        return saidas
+
+    def verificar_envio_do_destino(saidas: Any) -> None:
+        for negado, resto, feito in saidas:
+            _exigir_negado(negado, _M.DESTINO_NAO_MOSTRADO)
+            _exigir(resto is None, "confirmação negada deixou o e-mail gravado")
+            _exigir(isinstance(feito, ComandoAplicado), f"destino mostrado e negou: {feito!r}")
+
+    def exige_email(impl: ImplementacaoDoLink) -> Any:
+        impl.exigir_email()
+        r = Roteiro(impl, c)
+        r.levar_a(_E.RASCUNHO)
+        return (
+            r.fazer(_A.CONFIRMAR, origem=OrigemDoComando.CONVERSA),
+            r.fazer(_A.CONFIRMAR, origem=pelo_link),
+            r.fazer(_A.CONFIRMAR, **do_link(primeiro)),
+        )
+
+    def verificar_exige_email(saidas: Any) -> None:
+        _todos_negados(_M.EMAIL_AUSENTE, saidas[:2])
+        _exigir(isinstance(saidas[2], ComandoAplicado), f"com e-mail e negou: {saidas[2]!r}")
+
+    def limite_do_cliente(impl: ImplementacaoDoLink) -> Any:
+        impl.limitar(cliente=1)
+        aberto, barrado, alheio = Roteiro(impl, c), Roteiro(impl, c, 2), do_outro_cliente(impl, 3)
+        na_outra_loja = Roteiro(impl, replace(c, escopo=c.outra_loja, outra_loja=c.escopo), 4)
+        aberto.levar_a(_E.RASCUNHO)
+        confirmacao = aberto.comando(_A.CONFIRMAR)
+        aberto.mostrar_destino()
+        impl.comandos.executar(confirmacao)
+        aberto.fazer(_A.ACEITAR)
+        for r in (barrado, alheio, na_outra_loja):
+            r.levar_a(_E.RASCUNHO)
+        negada = barrado.fazer(_A.CONFIRMAR)
+        livres = [impl.comandos.executar(confirmacao)]
+        livres += [r.fazer(_A.CONFIRMAR) for r in (alheio, na_outra_loja)]
+        aberto.cobrar()
+        aberto.fazer(_A.REGISTRAR_PAGAMENTO)
+        return negada, [*livres, barrado.fazer(_A.CONFIRMAR)]
+
+    def verificar_limite_do_cliente(saida: Any) -> None:
+        _exigir_negado(saida[0], _M.LIMITE_DO_CLIENTE)
+        for livre in saida[1]:
+            _exigir(isinstance(livre, ComandoAplicado), f"fora do limite e negou: {livre!r}")
+        _exigir(saida[1][0].repetido, "quem já confirmou não viu o próprio recibo")
+
+    def limite_da_loja(impl: ImplementacaoDoLink) -> Any:
+        impl.limitar(loja=1)
+        aberto, barrado = Roteiro(impl, c), do_outro_cliente(impl, 2)
+        # O pedido aberto na outra loja não ocupa a vaga desta; o já aceito ocupa.
+        Roteiro(impl, replace(c, escopo=c.outra_loja, outra_loja=c.escopo), 3).levar_a(
+            _E.AGUARDANDO_ACEITE
+        )
+        aberto.levar_a(_E.ACEITO)
+        barrado.levar_a(_E.RASCUNHO)
+        negada = barrado.fazer(_A.CONFIRMAR, **do_link(primeiro))
+        resto = impl.email_gravado(barrado.pedido)
+        aberto.fazer(_A.CANCELAR)
+        return negada, resto, barrado.fazer(_A.CONFIRMAR)
+
+    def verificar_limite_da_loja(saida: Any) -> None:
+        _exigir_negado(saida[0], _M.LIMITE_DA_LOJA)
+        _exigir(saida[1] is None, "confirmação negada deixou o e-mail gravado")
+        _exigir(isinstance(saida[2], ComandoAplicado), "a vaga aberta não foi usada")
+
+    def simultaneas(impl: ImplementacaoDoLink) -> Any:
+        rodadas = []
+        limites: tuple[dict[str, int], ...] = ({"loja": 1}, {"cliente": 1})
+        for rodada, limite in enumerate(limites):
+            impl.limitar(**limite)
+            roteiros = [Roteiro(impl, c, rodada * 4 + n) for n in range(1, 5)]
+            comandos = []
+            for r in roteiros:
+                r.levar_a(_E.RASCUNHO)
+                r.mostrar_destino()
+                comandos.append(r.comando(_A.CONFIRMAR, **do_link(primeiro)))
+            largada = threading.Barrier(len(comandos))
+
+            def confirmar(
+                comando: ComandoDoPedido, largada: threading.Barrier = largada
+            ) -> ComandoAplicado | ComandoNegado:
+                largada.wait(timeout=30)
+                return impl.comandos.executar(comando)
+
+            with ThreadPoolExecutor(len(comandos)) as executor:
+                saidas = list(executor.map(confirmar, comandos))
+            rodadas.append((saidas, [impl.email_gravado(r.pedido) for r in roteiros]))
+            for r, saida in zip(roteiros, saidas, strict=True):
+                if isinstance(saida, ComandoAplicado):
+                    r.fazer(_A.CANCELAR)
+        return rodadas
+
+    def verificar_simultaneas(rodadas: Any) -> None:
+        motivos = (_M.LIMITE_DA_LOJA, _M.LIMITE_DO_CLIENTE)
+        for (saidas, emails), motivo in zip(rodadas, motivos, strict=True):
+            negadas = [saida for saida in saidas if isinstance(saida, ComandoNegado)]
+            _exigir(len(saidas) - len(negadas) == 1, "simultâneas passaram do limite")
+            _todos_negados(motivo, negadas)
+            for saida, email in zip(saidas, emails, strict=True):
+                esperado = primeiro if isinstance(saida, ComandoAplicado) else None
+                _exigir(email == esperado, "o e-mail não seguiu a confirmação")
+
+    def confere_a_correcao(impl: ImplementacaoDoLink) -> Any:
+        r = Roteiro(impl, c)
+        r.levar_a(_E.RASCUNHO)
+        r.fazer(_A.CONFIRMAR, **do_link(primeiro))
+        r.fazer(_A.ACEITAR)
+        impl.recusar_email(r.pedido)
+        certo = corrigir(r, segundo)
+        mudancas: tuple[dict[str, Any], ...] = (
+            {"chave": "errada-1", "ator": c.outro_cliente},
+            {"chave": "errada-2", "valida_ate": impl.agora()},
+            {"chave": "errada-3", "versao_esperada": certo.versao_esperada - 1},
+        )
+        saidas = [impl.comandos.executar(certo.model_copy(update=m)) for m in mudancas]
+        impl.despublicar_configuracao()
+        saidas.append(impl.comandos.executar(certo))
+        return saidas, impl.email_gravado(r.pedido), certo.versao_esperada, r.atual()
+
+    def verificar_confere_a_correcao(saida: Any) -> None:
+        saidas, email, versao, atual = saida
+        motivos = (
+            _M.NAO_ENCONTRADO,
+            _M.COMANDO_VENCIDO,
+            _M.VERSAO_OBSOLETA,
+            _M.CONFIGURACAO_AUSENTE,
+        )
+        for negada, motivo in zip(saidas, motivos, strict=True):
+            _exigir_negado(negada, motivo)
+        _exigir(email != segundo and atual.versao == versao, "correção negada mudou o pedido")
+
+    def corrige(impl: ImplementacaoDoLink) -> Any:
+        r = Roteiro(impl, c)
+        r.levar_a(_E.RASCUNHO)
+        r.fazer(_A.CONFIRMAR, **do_link(primeiro))
+        r.fazer(_A.ACEITAR)
+        antes = r.atual()
+        cedo = impl.comandos.executar(corrigir(r, segundo))
+        impl.recusar_email(r.pedido)
+        impl.ir_para(impl.agora() + timedelta(seconds=1))
+        comando = corrigir(r, segundo)
+        feita = impl.comandos.executar(comando)
+        gravados = [impl.email_gravado(r.pedido)]
+        outro = comando.model_copy(update={"pagador": Pagador(email=terceiro)})
+        repetida = _tentar(lambda: impl.comandos.executar(outro))
+        gravados.append(impl.email_gravado(r.pedido))
+        de_novo = impl.comandos.executar(corrigir(r, terceiro))
+        depois = r.atual()
+        r.cobrar()
+        return (
+            (cedo, de_novo),
+            feita,
+            repetida,
+            gravados,
+            (antes, depois),
+            r.fazer(_A.REGISTRAR_PAGAMENTO),
+        )
+
+    def verificar_corrige(saida: Any) -> None:
+        negadas, feita, repetida, gravados, (antes, depois), paga = saida
+        _todos_negados(_M.CORRECAO_NAO_PEDIDA, negadas)
+        _exigir(isinstance(feita, ComandoAplicado), f"correção negada: {feita!r}")
+        _exigir(feita.recibo.origem is pelo_link, "o recibo não diz que veio pelo link")
+        _exigir(
+            isinstance(repetida, ComandoAplicado) and repetida.repetido,
+            f"outro e-mail na mesma correção não é repetição: {repetida!r}",
+        )
+        _exigir(gravados == [segundo, segundo], "o e-mail corrigido não é o primeiro da correção")
+        _exigir(depois.estado is _E.ACEITO, "corrigir o e-mail mudou o estado")
+        _exigir(depois.versao == antes.versao + 1, "a versão não somou um")
+        _exigir(depois.prazo == antes.prazo, "corrigir o e-mail renovou o prazo")
+        _exigir(isinstance(paga, ComandoAplicado), f"pedido corrigido não foi quitado: {paga!r}")
+        sem_email(*negadas, feita, repetida)
+
+    def limite_de_correcoes(impl: ImplementacaoDoLink) -> Any:
+        impl.limitar(correcoes=1)
+        r, vencido = Roteiro(impl, c), Roteiro(impl, c, 2)
+        for pedido in (r, vencido):
+            pedido.levar_a(_E.ACEITO)
+            impl.recusar_email(pedido.pedido)
+        primeira = impl.comandos.executar(corrigir(r, segundo))
+        impl.recusar_email(r.pedido)
+        segunda = impl.comandos.executar(corrigir(r, terceiro))
+        vencido.vencer_prazo()
+        return primeira, segunda, impl.comandos.executar(corrigir(vencido, segundo))
+
+    def verificar_limite_de_correcoes(saida: Any) -> None:
+        _exigir(isinstance(saida[0], ComandoAplicado), f"correção negada: {saida[0]!r}")
+        _exigir_negado(saida[1], _M.LIMITE_DE_CORRECOES)
+        _exigir_negado(saida[2], _M.PRAZO_VENCIDO)
+
+    def preparo(impl: ImplementacaoDoLink) -> Any:
+        saidas = []
+        for numero, motivo in enumerate(IMPEDEM_O_PREPARO, 1):
+            r = Roteiro(impl, c, numero)
+            r.levar_a(_E.PAGO)
+            comando = r.comando(_A.INICIAR_PREPARO)
+            impl.ler_cobranca(r.pedido, motivo)
+            negado = impl.comandos.executar(comando)
+            depois = None
+            if motivo is not _M.COBRANCA_DEVOLVIDA:
+                impl.ler_cobranca(r.pedido, None)
+                depois = impl.comandos.executar(comando)
+            saidas.append((motivo, negado, depois))
+        return saidas
+
+    def verificar_preparo(saidas: Any) -> None:
+        for motivo, negado, depois in saidas:
+            _exigir_negado(negado, motivo)
+            _exigir(negado.atual.estado is _E.PAGO, "a negativa mudou o pedido")
+            if motivo is not _M.COBRANCA_DEVOLVIDA:
+                _exigir(isinstance(depois, ComandoAplicado), f"resolvida e negou: {depois!r}")
+
+    def cancela_com_ressalva(impl: ImplementacaoDoLink) -> Any:
+        saidas = []
+        for numero, motivo in enumerate(IMPEDEM_O_PREPARO, 1):
+            r = Roteiro(impl, c, numero)
+            r.levar_a(_E.PAGO)
+            impl.ler_cobranca(r.pedido, motivo)
+            saidas.append((r.fazer(_A.CANCELAR), r.atual()))
+        return saidas
+
+    def verificar_cancela_com_ressalva(saidas: Any) -> None:
+        for cancelado, atual in saidas:
+            _exigir(isinstance(cancelado, ComandoAplicado), f"a equipe não cancela: {cancelado!r}")
+            _exigir(atual.estado is _E.CANCELADO, "o pedido não foi cancelado")
+
+    return [
+        CasoDeContrato("o link grava o primeiro e-mail e a origem", confirma, verificar_confirma),
+        CasoDeContrato("o recibo não inventa a origem", origem, verificar_origem),
+        CasoDeContrato("confirmação negada não grava o e-mail", negada, verificar_negada),
+        CasoDeContrato("o e-mail sai com a confirmação desfeita", encerra, verificar_encerra),
+        CasoDeContrato("entrega exige o destino da revisão mostrado", destino, verificar_destino),
+        CasoDeContrato(
+            "só o envio efetivado mostra o destino", envio_do_destino, verificar_envio_do_destino
+        ),
+        CasoDeContrato("o e-mail sai quando a cobrança nasce", nasce, verificar_nasce),
+        CasoDeContrato("e-mail exigido e ausente nega", exige_email, verificar_exige_email),
+        CasoDeContrato(
+            "limite de pedidos abertos do cliente", limite_do_cliente, verificar_limite_do_cliente
+        ),
+        CasoDeContrato(
+            "limite de pedidos abertos da loja", limite_da_loja, verificar_limite_da_loja
+        ),
+        CasoDeContrato(
+            "confirmações simultâneas respeitam o limite", simultaneas, verificar_simultaneas
+        ),
+        CasoDeContrato(
+            "a correção confere cliente, validade, versão e configuração",
+            confere_a_correcao,
+            verificar_confere_a_correcao,
+        ),
+        CasoDeContrato("corrige o e-mail só depois da recusa", corrige, verificar_corrige),
+        CasoDeContrato(
+            "teto e prazo da correção", limite_de_correcoes, verificar_limite_de_correcoes
+        ),
+        CasoDeContrato("cobrança com ressalva impede o preparo", preparo, verificar_preparo),
+        CasoDeContrato(
+            "a equipe cancela cobrança com ressalva",
+            cancela_com_ressalva,
+            verificar_cancela_com_ressalva,
+        ),
     ]

@@ -2,7 +2,8 @@
 
 Decisões: ADR-09 (preço decomposto), ADR-54 (atualização condicional), ADR-67 (aceite antes da
 cobrança), ADR-69 (preço guardado na revisão), ADR-88 (consulta separada de comando), ADR-90
-(preparo e repetição), ADR-91 (referência do comando) e ADR-122 (estados e regras do v1).
+(preparo e repetição), ADR-91 (referência do comando), ADR-122 (estados e regras do v1) e ADR-136
+(confirmação pelo link de pagamento).
 
 - **A revisão é o que o cliente vê e confirma.** O valor exibido sai dela, nunca do modelo. Editar
   cria outra revisão, calculada de novo pelo catálogo vigente.
@@ -12,6 +13,8 @@ cobrança), ADR-69 (preço guardado na revisão), ADR-88 (consulta separada de c
   só ``ComandoAplicado.atual`` diz o que vale.
 - **Sem prazo no contrato.** Validade da revisão, prazo de aceite e prazo de pagamento são
   configuração publicada da loja (ADR-119). Sem ela, a resposta é ``configuracao_ausente``.
+- **O link prova só a posse.** Confirmação que vem por ele fica marcada no recibo. O e-mail do
+  pagador é dado pessoal: entra só no comando e não sai em resultado, ``repr``, erro nem log.
 - **Resultado esperado é valor de retorno;** exceção (``ErroDePedido``) é uso errado.
 """
 
@@ -20,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Annotated, Literal, Protocol, Self, runtime_checkable
+from typing import Annotated, Any, Literal, Protocol, Self, runtime_checkable
 
 from pydantic import AwareDatetime, ConfigDict, Field, model_validator
 
@@ -28,7 +31,8 @@ from contracts.catalogo import EscopoDoCatalogo, NomeDeCatalogo, PrecoDeCatalogo
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import IdOpaco, LojaRef, _Referencia
 from contracts.dinheiro import Money
-from contracts.modelo import ModeloImutavel
+from contracts.modelo import ModeloImutavel, SemEntradaNoErro
+from contracts.pagador import Pagador
 from contracts.reconciliacao import IdDoDestinatario
 
 LIMITE_DE_LINHAS = 50
@@ -259,6 +263,7 @@ class AcaoDoPedido(StrEnum):
     INICIAR_PREPARO = "iniciar_preparo"
     CANCELAR = "cancelar"
     EXPIRAR = "expirar"
+    CORRIGIR_EMAIL = "corrigir_email"
 
 
 _E = EstadoDoPedido
@@ -272,6 +277,7 @@ TRANSICOES: Mapping[tuple[EstadoDoPedido, AcaoDoPedido], EstadoDoPedido] = Mappi
         (_E.AGUARDANDO_ACEITE, _A.EXPIRAR): _E.EXPIRADO,
         (_E.ACEITO, _A.REGISTRAR_PAGAMENTO): _E.PAGO,
         (_E.ACEITO, _A.EXPIRAR): _E.EXPIRADO,
+        (_E.ACEITO, _A.CORRIGIR_EMAIL): _E.ACEITO,
         (_E.PAGO, _A.INICIAR_PREPARO): _E.EM_PREPARO,
         (_E.RASCUNHO, _A.CANCELAR): _E.CANCELADO,
         (_E.AGUARDANDO_ACEITE, _A.CANCELAR): _E.CANCELADO,
@@ -280,10 +286,16 @@ TRANSICOES: Mapping[tuple[EstadoDoPedido, AcaoDoPedido], EstadoDoPedido] = Mappi
         (_E.EM_PREPARO, _A.CANCELAR): _E.CANCELADO,
     }
 )
-"""As únicas transições que existem: estado e ação dão o estado seguinte. Versão: v1."""
+"""As únicas transições que existem: estado e ação dão o estado seguinte. Versão: v1.
+
+``corrigir_email`` fica no mesmo estado: soma um à versão e não renova o prazo.
+"""
 
 ESTADOS_COM_PRAZO = frozenset({_E.RASCUNHO, _E.AGUARDANDO_ACEITE, _E.ACEITO})
 """Estados em que o pedido espera alguém até um prazo publicado pela loja. Versão: v1."""
+
+ESTADOS_ABERTOS = frozenset({_E.AGUARDANDO_ACEITE, _E.ACEITO})
+"""Confirmados e ainda não pagos, que prendem reserva: os que contam no limite. Versão: v1."""
 
 ESTADOS_EDITAVEIS = frozenset({_E.RASCUNHO, _E.AGUARDANDO_ACEITE})
 """Estados em que ``revisar`` cria outra revisão: antes de poder haver cobrança. Versão: v1."""
@@ -309,9 +321,30 @@ ATORES: Mapping[AcaoDoPedido, frozenset[TipoDeAtor]] = MappingProxyType(
         _A.INICIAR_PREPARO: frozenset({TipoDeAtor.EQUIPE}),
         _A.CANCELAR: frozenset({TipoDeAtor.CLIENTE, TipoDeAtor.EQUIPE}),
         _A.EXPIRAR: frozenset({TipoDeAtor.ROTINA}),
+        _A.CORRIGIR_EMAIL: frozenset({TipoDeAtor.CLIENTE}),
     }
 )
 """Que tipo de ator pode pedir cada ação. O crachá é conferido à parte, no servidor. Versão: v1."""
+
+
+class OrigemDoComando(StrEnum):
+    """Por onde o cliente agiu. Versão: v1.
+
+    - ``conversa``: botão na própria conversa.
+    - ``link``: página de pagamento. Prova só que alguém tinha o link, que pode ser encaminhado:
+      ``ator`` é o cliente do pedido, e não se sabe se foi ele quem tocou (ADR-136).
+
+    É constante do ponto de entrada no servidor: quem executa o que a página gravou manda sempre
+    ``link``, e o botão da conversa, ``conversa``. Nunca é lida do formulário nem do pedido de
+    confirmação que a página grava: quem os forja escolheria o que o recibo diz.
+    """
+
+    CONVERSA = "conversa"
+    LINK = "link"
+
+
+ACOES_COM_ORIGEM = frozenset({_A.CONFIRMAR, _A.CORRIGIR_EMAIL})
+"""Ações que dizem a origem e podem levar o pagador. Versão: v1."""
 
 
 class AtorDoComando(ModeloImutavel):
@@ -444,16 +477,21 @@ class PagamentoConferido(ModeloImutavel):
     valor: Annotated[Money, classe(ClasseDeDado.FINANCEIRA_FISCAL)]
 
 
-class ComandoDoPedido(ModeloImutavel):
+class ComandoDoPedido(SemEntradaNoErro, ModeloImutavel):
     """Uma ação sobre um pedido, com tudo o que ela pressupõe. Versão: v1.
 
     - ``chave``: idempotência, única por conta e fixa entre as repetições do mesmo toque.
     - ``versao_esperada``: a do estado que a pessoa viu, gravada quando o botão foi montado.
     - ``valida_ate``: fim da validade da referência; nesse instante ela já não vale.
     - ``pagamento``: só em ``registrar_pagamento``.
+    - ``origem``: só em ``ACOES_COM_ORIGEM``. ``None`` é de quem não a informa, como todo comando
+      anterior ao campo.
+    - ``pagador``: dado pessoal, só com origem ``link``: o e-mail se digita na página, nunca na
+      conversa. Obrigatório em ``corrigir_email``.
 
-    Quem monta o comando já autenticou o ator e verificou a referência (ADR-91). Ação que o tipo de
-    ator não pode pedir levanta ``ValidationError``.
+    No link, ``valida_ate`` é a validade do próprio link. Quem monta o comando já autenticou o ator,
+    ou conferiu o link, e verificou a referência (ADR-91, ADR-136). Ação que o tipo de ator não pode
+    pedir levanta ``ValidationError``.
     """
 
     model_config = _SEM_ENTRADA_NO_ERRO
@@ -467,6 +505,8 @@ class ComandoDoPedido(ModeloImutavel):
     valida_ate: Annotated[AwareDatetime, classe(ClasseDeDado.INTERNA)]
     ator: Annotated[AtorDoComando, classe(ClasseDeDado.INTERNA)]
     pagamento: Annotated[PagamentoConferido | None, classe(ClasseDeDado.FINANCEIRA_FISCAL)] = None
+    origem: Annotated[OrigemDoComando | None, classe(ClasseDeDado.INTERNA)] = None
+    pagador: Annotated[Pagador | None, Field(repr=False), classe(ClasseDeDado.PESSOAL)] = None
 
     @model_validator(mode="after")
     def _coerente(self) -> Self:
@@ -476,7 +516,27 @@ class ComandoDoPedido(ModeloImutavel):
             raise ValueError("ação não permitida a este tipo de ator")
         if (self.acao is AcaoDoPedido.REGISTRAR_PAGAMENTO) != (self.pagamento is not None):
             raise ValueError("pagamento existe se e só se a ação é registrar_pagamento")
+        if self.origem is not None and self.acao not in ACOES_COM_ORIGEM:
+            raise ValueError("origem não existe nesta ação")
+        if self.pagador is not None and self.origem is not OrigemDoComando.LINK:
+            raise ValueError("pagador só vem pelo link")
+        if self.acao is AcaoDoPedido.CORRIGIR_EMAIL and self.pagador is None:
+            raise ValueError("correção sem pagador")
         return self
+
+    def para_comparar(self) -> dict[str, Any]:
+        """O que faz deste comando o mesmo de antes, em JSON e sem dado pessoal.
+
+        É o que se guarda junto da chave: chave igual com resultado igual aqui é repetição. O
+        pagador nunca entra. Em ``ACOES_COM_ORIGEM``, a origem e a validade também não: dois
+        toques, duas pessoas, ou a conversa e o link são a mesma confirmação, e vale a primeira.
+        Nas outras ações é o JSON do comando como era antes de ``origem`` e ``pagador`` existirem:
+        o que já foi guardado continua comparável.
+        """
+        fora = {"pagador", "origem"}
+        if self.acao in ACOES_COM_ORIGEM:
+            fora.add("valida_ate")
+        return self.model_dump(mode="json", exclude=fora)
 
 
 class SituacaoDoPedido(ModeloImutavel):
@@ -506,7 +566,11 @@ class SituacaoDoPedido(ModeloImutavel):
 
 
 class ReciboDoComando(ModeloImutavel):
-    """O que um comando fez, uma vez, naquela hora. É história, não autorização. Versão: v1."""
+    """O que um comando fez, uma vez, naquela hora. É história, não autorização. Versão: v1.
+
+    ``origem`` é a do comando que valeu: ``link`` diz que a confirmação não prova quem tocou. Recibo
+    anterior ao campo, ou de comando sem origem, tem ``None``. O recibo nunca diz quem é o pagador.
+    """
 
     model_config = _SEM_ENTRADA_NO_ERRO
 
@@ -519,11 +583,14 @@ class ReciboDoComando(ModeloImutavel):
     versao: Annotated[VersaoDoEstado, classe(ClasseDeDado.INTERNA)]
     ator: Annotated[AtorDoComando, classe(ClasseDeDado.INTERNA)]
     aplicado_em: Annotated[AwareDatetime, classe(ClasseDeDado.INTERNA)]
+    origem: Annotated[OrigemDoComando | None, classe(ClasseDeDado.INTERNA)] = None
 
     @model_validator(mode="after")
     def _transicao_existe(self) -> Self:
         if TRANSICOES.get((self.de, self.acao)) is not self.para:
             raise ValueError("transição que não existe")
+        if self.origem is not None and self.acao not in ACOES_COM_ORIGEM:
+            raise ValueError("origem não existe nesta ação")
         return self
 
 
@@ -591,14 +658,27 @@ class MotivoDaNegativa(StrEnum):
     - ``revisao_obsoleta`` e ``versao_obsoleta``: o pedido mudou desde o que a pessoa viu.
     - ``estado_nao_permite``: a ação não existe neste estado.
     - ``exige_equipe``: o cliente quer cancelar um pedido já pago; uma pessoa da loja decide.
-    - ``prazo_vencido``: confirmação ou aceite depois do prazo.
+    - ``prazo_vencido``: confirmação, aceite ou correção de e-mail depois do prazo, ou correção sem
+      tempo para o vencimento mínimo que o provedor aceita.
     - ``prazo_nao_venceu``: ``expirar`` antes da hora.
     - ``cobranca_aberta``: ``expirar`` com cobrança que o provedor ainda pode receber (ADR-51).
     - ``cobranca_divergente``: a cobrança conferida não foi emitida para este pedido e esta revisão,
       ou já quitou outro pedido.
     - ``valor_divergente``: o valor pago não é o total da revisão.
-    - ``configuracao_ausente``: a loja não publicou prazo ou taxa que a ação exige.
+    - ``cobranca_devolvida``, ``cobranca_contestada`` e ``cobranca_sem_leitura``: só em
+      ``iniciar_preparo``. A última leitura da cobrança paga mostra devolução, mesmo em parte, ou
+      disputa, ou nenhuma leitura resolve o que ela é agora.
+    - ``correcao_nao_pedida``: o provedor não recusou o e-mail vigente.
+    - ``configuracao_ausente``: a loja não publicou prazo, taxa ou limite que a ação exige.
     - ``destino_nao_atendido``: a loja não entrega nesse destino.
+    - ``destino_nao_mostrado``: pedido de entrega cujo endereço, nesta revisão, a conversa ainda não
+      mostrou ao cliente. Só conta o envio efetivado no canal, com o endereço desta revisão, na
+      conversa deste cliente. Enfileirado, recusado ou de resultado desconhecido não conta, nem o de
+      outra revisão ou de outra conversa.
+    - ``email_ausente``: o provedor exige o e-mail do pagador, e a confirmação veio sem ele.
+    - ``limite_do_cliente`` e ``limite_da_loja``: já há nesta loja, do cliente ou de todos, o máximo
+      publicado de pedidos em ``ESTADOS_ABERTOS``.
+    - ``limite_de_correcoes``: o pedido já usou o máximo publicado de correções de e-mail.
     - ``indisponivel``: item fora do catálogo, esgotado ou sem reserva, ou loja pausada ou fechada.
     """
 
@@ -614,8 +694,17 @@ class MotivoDaNegativa(StrEnum):
     COBRANCA_ABERTA = "cobranca_aberta"
     COBRANCA_DIVERGENTE = "cobranca_divergente"
     VALOR_DIVERGENTE = "valor_divergente"
+    COBRANCA_DEVOLVIDA = "cobranca_devolvida"
+    COBRANCA_CONTESTADA = "cobranca_contestada"
+    COBRANCA_SEM_LEITURA = "cobranca_sem_leitura"
+    CORRECAO_NAO_PEDIDA = "correcao_nao_pedida"
     CONFIGURACAO_AUSENTE = "configuracao_ausente"
     DESTINO_NAO_ATENDIDO = "destino_nao_atendido"
+    DESTINO_NAO_MOSTRADO = "destino_nao_mostrado"
+    EMAIL_AUSENTE = "email_ausente"
+    LIMITE_DO_CLIENTE = "limite_do_cliente"
+    LIMITE_DA_LOJA = "limite_da_loja"
+    LIMITE_DE_CORRECOES = "limite_de_correcoes"
     INDISPONIVEL = "indisponivel"
 
 
@@ -682,12 +771,15 @@ class ComandosDoPedido(Protocol):
            mesma versão, como iniciar preparo e cancelar, um vale.
         2. **Repetição.** A mesma chave com o mesmo comando devolve o recibo original e o estado
            de agora, com ``repetido``, mesmo depois da validade. O acesso atual é conferido antes:
-           quem perdeu o crachá recebe ``nao_autorizado``.
+           quem perdeu o crachá recebe ``nao_autorizado``. "Mesmo comando" é
+           ``ComandoDoPedido.para_comparar`` igual: outro e-mail na mesma confirmação é repetição,
+           e vale o primeiro.
         3. **Negativa não consome a chave** e não muda nada. Os motivos são conferidos na ordem de
            ``MotivoDaNegativa``.
         4. ``confirmar`` revalida disponibilidade e reserva, sem mudar o preço da revisão.
         5. ``iniciar_preparo`` só sai de ``pago``, estado que exige aceite e pagamento conferido da
-           mesma revisão. Aviso de pagamento, recibo e mensagem não substituem o comando.
+           mesma revisão. Aviso de pagamento, recibo e mensagem não substituem o comando. Cobrança
+           devolvida, contestada ou sem leitura que resolva nega, e a equipe ainda pode cancelar.
         6. ``registrar_pagamento`` em pedido encerrado é negado e nunca o reabre; quem chama abre a
            exceção de devolução (ADR-63). Vale mesmo depois do prazo, se o pedido segue ``aceito``.
         7. Cancelar pedido pago não estorna: abre a exceção de devolução (ADR-67). Cancelar com
@@ -695,6 +787,14 @@ class ComandosDoPedido(Protocol):
            solta quando ela já não pode receber (ADR-51).
         8. Uma cobrança quita um pedido só: ``registrar_pagamento`` exige a que foi emitida para
            este pedido e esta revisão.
+        9. O e-mail do pagador é gravado cifrado na transação da confirmação, ou nada é gravado.
+           Sai quando a cobrança nasce, quando o pedido encerra ou quando uma revisão nova desfaz a
+           confirmação (ADR-136), e repetir o comando não o traz de volta. Só vai ao provedor.
+        10. ``corrigir_email`` só vale depois de o provedor recusar o e-mail vigente
+            (``EMAIL_DO_PAGADOR_INVALIDO``). Troca o e-mail e pede a cobrança, com chave nova, na
+            mesma transação. O prazo do pedido não muda. A chave do comando nasce da tentativa
+            recusada: assim dois toques são uma correção só.
+        11. Os limites valem também para confirmações simultâneas: contar e confirmar é um passo só.
 
         Levanta ``ChaveDeComandoReutilizada`` se a chave é de outro comando da conta.
         """

@@ -3,6 +3,8 @@
 - ``PagamentoFalso``: o provedor de uma empresa, em memória. ``provedor``, ``consulta`` e
   ``avisos`` são objetos separados; os outros métodos são ganchos do ensaio.
 - ``casos_de_contrato``: para o conector, que os roda com respostas sintéticas e sem rede.
+- ``casos_do_link``: os que o link de pagamento acrescenta (recusa neutra do e-mail e lista por
+  período). Lista à parte, para o conector escrito antes dela seguir passando na primeira.
 """
 
 from __future__ import annotations
@@ -12,17 +14,21 @@ import hmac
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from contracts.conta import EmpresaRef
 from contracts.dinheiro import Moeda, Money
 from contracts.fakes.canal import CasoDeContrato
 from contracts.pagamento import (
+    COBRANCA_CONTESTADA,
     EMAIL_DO_PAGADOR_AUSENTE,
+    EMAIL_DO_PAGADOR_INVALIDO,
+    LISTA_INCOMPLETA,
     AvisoDePagamento,
     CapacidadesDePagamento,
     Cobranca,
+    CobrancaIlegivel,
     ConsultaDePagamento,
     EmpresaDivergente,
     ErroDePagamento,
@@ -31,10 +37,12 @@ from contracts.pagamento import (
     Estorno,
     EstornoPorPessoa,
     LeitorDeAvisoDePagamento,
+    ListagemDeCobrancas,
     Pagador,
     PedidoDeCancelamento,
     PedidoDeCobranca,
     PedidoDeEstorno,
+    PeriodoDeCobrancas,
     ProvedorDePagamento,
 )
 from contracts.pedido import PedidoRef
@@ -87,6 +95,11 @@ class _Estado:
     pedidos: dict[str, object] = field(default_factory=dict)
     proxima: str | None = None
     leitura_fora: bool = False
+    lista: bool = True
+    lista_cortada: bool = False
+    criadas: dict[str, datetime] = field(default_factory=dict)
+    por_fora: int = 0
+    sem_traducao: dict[str, str] = field(default_factory=dict)
 
     def antes(self, pedido: Any) -> bool:
         """Confere empresa e chave; devolve se a chave é repetida."""
@@ -98,6 +111,9 @@ class _Estado:
         if anterior is None and self.proxima == "recusar":
             self.proxima = None
             raise OperacaoRecusada("recusa_simulada", definitiva=True)
+        if anterior is None and self.proxima == "recusar_email":
+            self.proxima = None
+            raise OperacaoRecusada(EMAIL_DO_PAGADOR_INVALIDO, definitiva=True)
         return anterior is not None
 
     def depois(self, pedido: Any) -> None:
@@ -110,6 +126,12 @@ class _Estado:
     def ler(self) -> None:
         if self.leitura_fora:
             raise ConsultaIndisponivel("fora_do_ar")
+
+    def traduzir(self, cobranca: Cobranca | None) -> Cobranca | None:
+        """Cobrança que o contrato não sabe dizer é falha de leitura, nunca a mais parecida."""
+        if cobranca is not None and cobranca.id_externo in self.sem_traducao:
+            raise ConsultaIndisponivel(self.sem_traducao[cobranca.id_externo])
+        return cobranca
 
 
 class _ProvedorFalso:
@@ -126,6 +148,7 @@ class _ProvedorFalso:
             estorna_em_parte=True,
             validade_minima=None,
             validade_maxima=None,
+            lista_cobrancas_por_periodo=self._estado.lista,
         )
 
     def cobrar(self, pedido: PedidoDeCobranca) -> Cobranca:
@@ -148,6 +171,7 @@ class _ProvedorFalso:
             lida_em=e.agora,
         )
         e.cobrancas[cobranca.id_externo] = cobranca
+        e.criadas[cobranca.id_externo] = e.agora
         e.depois(pedido)
         return cobranca
 
@@ -199,15 +223,17 @@ class _ConsultaFalsa:
 
     def consultar(self, cobranca: str) -> Cobranca | None:
         self._estado.ler()
-        return self._estado.cobrancas.get(cobranca)
+        return self._estado.traduzir(self._estado.cobrancas.get(cobranca))
 
     def consultar_por_chave(self, chave: str) -> Cobranca | NaoLocalizado:
         e = self._estado
         if not e.localiza_cobranca:
             return NaoLocalizado(conclusiva=False)
         e.ler()
-        achada = next((c for c in e.cobrancas.values() if c.chave == chave), None)
-        return achada or NaoLocalizado(conclusiva=True)
+        achadas = [c for c in e.cobrancas.values() if c.chave == chave]
+        if len(achadas) > 1:
+            raise ConsultaIndisponivel("chave_duplicada")
+        return e.traduzir(next(iter(achadas), None)) or NaoLocalizado(conclusiva=True)
 
     def consultar_estorno(self, cobranca: str, chave: str) -> Estorno | NaoLocalizado:
         e = self._estado
@@ -218,6 +244,24 @@ class _ConsultaFalsa:
         if achado is None or achado.cobranca != cobranca:
             return NaoLocalizado(conclusiva=True)
         return achado
+
+
+class _ListagemFalsa:
+    def __init__(self, estado: _Estado) -> None:
+        self._estado = estado
+
+    def listar(self, periodo: PeriodoDeCobrancas) -> tuple[Cobranca | CobrancaIlegivel, ...]:
+        e = self._estado
+        e.ler()
+        if e.lista_cortada or not e.lista:
+            raise ConsultaIndisponivel(LISTA_INCOMPLETA)
+        return tuple(
+            CobrancaIlegivel(id_externo=c.id_externo, chave=c.chave, codigo=e.sem_traducao[id_])
+            if id_ in e.sem_traducao
+            else c
+            for id_, c in e.cobrancas.items()
+            if periodo.desde <= e.criadas[id_] < periodo.ate
+        )
 
 
 class _AvisosFalsos:
@@ -245,7 +289,8 @@ class PagamentoFalso:
 
     ``localiza_cobranca_por_chave`` e ``localiza_estorno_por_chave`` em ``False`` simulam o
     provedor que não busca pela nossa chave. ``aviso_assina_consulta=True`` assina a query da URL
-    em vez do corpo.
+    em vez do corpo. ``lista_cobrancas_por_periodo=False`` é o provedor sem lista: ``listagem``
+    então só falha.
     """
 
     def __init__(
@@ -256,6 +301,7 @@ class PagamentoFalso:
         localiza_estorno_por_chave: bool = True,
         exige_email_do_pagador: bool = False,
         aviso_assina_consulta: bool = False,
+        lista_cobrancas_por_periodo: bool = True,
         agora: datetime = datetime(2027, 1, 15, 12, 0, tzinfo=UTC),
     ) -> None:
         self._estado = _Estado(
@@ -264,10 +310,12 @@ class PagamentoFalso:
             localiza_estorno_por_chave,
             exige_email_do_pagador,
             agora,
+            lista=lista_cobrancas_por_periodo,
         )
         self._avisos = _AvisosFalsos(self._estado.segredo, aviso_assina_consulta)
         self.provedor: ProvedorDePagamento = _ProvedorFalso(self._estado)
         self.consulta: ConsultaDePagamento = _ConsultaFalsa(self._estado)
+        self.listagem: ListagemDeCobrancas = _ListagemFalsa(self._estado)
         self.avisos: LeitorDeAvisoDePagamento = self._avisos
 
     def perder_resposta(self) -> None:
@@ -276,8 +324,34 @@ class PagamentoFalso:
     def recusar(self) -> None:
         self._estado.proxima = "recusar"
 
+    def recusar_email(self) -> None:
+        self._estado.proxima = "recusar_email"
+
     def derrubar_consulta(self) -> None:
         self._estado.leitura_fora = True
+
+    def agora(self) -> datetime:
+        return self._estado.agora
+
+    def cortar_lista(self) -> None:
+        self._estado.lista_cortada = True
+
+    def duplicar(self, cobranca: str) -> str:
+        e = self._estado
+        novo = f"prov-{len(e.cobrancas) + 1:04}"
+        e.cobrancas[novo] = e.cobrancas[cobranca].model_copy(update={"id_externo": novo})
+        e.criadas[novo] = e.criadas[cobranca]
+        return novo
+
+    def vender_por_fora(self) -> None:
+        # A venda sem chave nossa nunca chega às portas: só se conta.
+        self._estado.por_fora += 1
+
+    def tornar_ilegivel(self, cobranca: str) -> None:
+        self._estado.sem_traducao[cobranca] = "estado_sem_traducao"
+
+    def contestar(self, cobranca: str) -> None:
+        self._estado.sem_traducao[cobranca] = COBRANCA_CONTESTADA
 
     def pagar(self, cobranca: str, centavos: int | None = None) -> None:
         atual = self._estado.cobrancas[cobranca]
@@ -353,6 +427,34 @@ class ImplementacaoDePagamento(Protocol):
 
     def aviso_adulterado(self, cobranca: str) -> AvisoRecebido:
         """O mesmo aviso, com os mesmos cabeçalhos e o que a assinatura cobre alterado."""
+
+
+class ImplementacaoDoLink(ImplementacaoDePagamento, Protocol):
+    """O que ``casos_do_link`` pede além de ``ImplementacaoDePagamento``."""
+
+    @property
+    def listagem(self) -> ListagemDeCobrancas: ...
+
+    def agora(self) -> datetime:
+        """O instante, parado, em que o provedor simulado cria as cobranças."""
+
+    def recusar_email(self) -> None:
+        """O provedor recusa a próxima cobrança, com prova de que foi só pelo e-mail."""
+
+    def cortar_lista(self) -> None:
+        """Daqui em diante a lista do provedor vem incompleta, e ele mostra que falta parte."""
+
+    def duplicar(self, cobranca: str) -> str:
+        """O provedor passa a ter outra cobrança com a mesma chave, e devolve o id dela."""
+
+    def vender_por_fora(self) -> None:
+        """A empresa faz uma venda sem chave nossa na mesma conta do provedor."""
+
+    def tornar_ilegivel(self, cobranca: str) -> None:
+        """O provedor passa a mostrar a cobrança num estado que o contrato não traduz."""
+
+    def contestar(self, cobranca: str) -> None:
+        """O pagador abre uma disputa sobre a cobrança paga."""
 
 
 def _exigir(condicao: bool, mensagem: str) -> None:
@@ -633,4 +735,159 @@ def casos_de_contrato(pedido: PedidoDeCobranca | None = None) -> list[CasoDeCont
         CasoDeContrato("estorno não se repete", estorna, verificar_estorna),
         CasoDeContrato("não cobra por outra empresa", outra_empresa, verificar_outra_empresa),
         CasoDeContrato("aviso só aponta a cobrança", aviso, verificar_aviso),
+    ]
+
+
+def casos_do_link(pedido: PedidoDeCobranca | None = None) -> list[CasoDeContrato]:
+    """Verificações da recusa neutra do e-mail e de ``ListagemDeCobrancas`` v1.
+
+    Cada caso recebe uma ``ImplementacaoDoLink`` da empresa de ``pedido``, sem cobranças. O da
+    recusa é pulado se o provedor não exige o e-mail; os da lista reprovam quem não a declara.
+    """
+    p = pedido or cobranca_ficticia()
+    segundo = p.model_copy(update={"chave": f"{p.chave}-b"})
+    um_segundo = timedelta(seconds=1)
+
+    def periodo(impl: ImplementacaoDoLink) -> PeriodoDeCobrancas:
+        return PeriodoDeCobrancas(desde=impl.agora(), ate=impl.agora() + um_segundo)
+
+    def listar(impl: ImplementacaoDoLink) -> Any:
+        _exigir(impl.provedor.descrever().lista_cobrancas_por_periodo, "a lista não foi declarada")
+        return _tentar(lambda: impl.listagem.listar(periodo(impl)))
+
+    def email(impl: ImplementacaoDoLink) -> Any:
+        if not impl.provedor.descrever().exige_email_do_pagador:
+            return None
+        impl.recusar_email()
+        neutra = _tentar(lambda: impl.provedor.cobrar(p))
+        antes = impl.cobrancas_criadas()
+        impl.recusar()
+        outra = _tentar(lambda: impl.provedor.cobrar(segundo))
+        corrigido = p.model_copy(
+            update={"chave": f"{p.chave}-c", "pagador": Pagador(email="outro@example.com")}
+        )
+        return neutra, antes, outra, impl.provedor.cobrar(corrigido), impl.cobrancas_criadas()
+
+    def verificar_email(saida: Any) -> None:
+        if saida is None:
+            return
+        neutra, antes, outra, corrigida, depois = saida
+        _exigir(isinstance(neutra, OperacaoRecusada), f"e-mail recusado virou {neutra!r}")
+        _exigir(neutra.codigo == EMAIL_DO_PAGADOR_INVALIDO, "a recusa não é a neutra")
+        _exigir(neutra.definitiva and _sem_cadeia(neutra) and antes == 0, "recusa malfeita")
+        _exigir(
+            p.pagador is None or p.pagador.email not in f"{neutra!r}{neutra}{vars(neutra)}",
+            "a recusa mostra o e-mail",
+        )
+        _exigir(isinstance(outra, OperacaoRecusada), f"recusa virou {outra!r}")
+        _exigir(outra.codigo != EMAIL_DO_PAGADOR_INVALIDO, "outra recusa pediu novo e-mail")
+        _exigir(corrigida.estado is _E.ABERTA and depois == 1, "o e-mail corrigido não cobrou")
+
+    def lista(impl: ImplementacaoDoLink) -> Any:
+        aberta, paga = impl.provedor.cobrar(p), impl.provedor.cobrar(segundo)
+        impl.pagar(paga.id_externo)
+        impl.vender_por_fora()
+        antes = PeriodoDeCobrancas(desde=impl.agora() - um_segundo, ate=impl.agora())
+        ids = {aberta.id_externo, paga.id_externo}
+        return ids, paga.id_externo, listar(impl), impl.listagem.listar(antes)
+
+    def verificar_lista(saida: Any) -> None:
+        ids, paga, itens, antes = saida
+        _exigir(isinstance(itens, tuple), f"a lista falhou: {itens!r}")
+        _exigir(all(isinstance(i, Cobranca) for i in itens), "item legível veio marcado")
+        _exigir(sorted(i.id_externo for i in itens) == sorted(ids), "não são as nossas cobranças")
+        estados = {i.id_externo: i.estado for i in itens}
+        _exigir(estados[paga] is _E.PAGA, "a lista não mostra o pagamento")
+        _exigir(antes == (), "cobrança de fora do período")
+
+    def duplicada(impl: ImplementacaoDoLink) -> Any:
+        primeira = impl.provedor.cobrar(p)
+        ids = {primeira.id_externo, impl.duplicar(primeira.id_externo)}
+        localiza = impl.provedor.descrever().localiza_cobranca_por_chave
+        por_chave = _tentar(lambda: impl.consulta.consultar_por_chave(primeira.chave))
+        return ids, primeira.chave, listar(impl), localiza, por_chave
+
+    def verificar_duplicada(saida: Any) -> None:
+        ids, chave, itens, localiza, por_chave = saida
+        _exigir(isinstance(itens, tuple), f"a lista falhou: {itens!r}")
+        _exigir(sorted(i.id_externo for i in itens) == sorted(ids), "perdeu a duplicata")
+        _exigir(
+            all(isinstance(i, Cobranca) and i.chave == chave for i in itens),
+            "a duplicata perdeu a chave ou veio marcada",
+        )
+        if localiza:
+            _exigir(
+                isinstance(por_chave, ConsultaIndisponivel)
+                and por_chave.codigo == "chave_duplicada",
+                f"duas com a mesma chave viraram resposta: {por_chave!r}",
+            )
+        else:
+            _exigir(por_chave == NaoLocalizado(conclusiva=False), "afirmou sem poder localizar")
+
+    def incompleta(impl: ImplementacaoDoLink) -> Any:
+        impl.provedor.cobrar(p)
+        impl.provedor.cobrar(segundo)
+        impl.cortar_lista()
+        cortada = listar(impl)
+        impl.derrubar_consulta()
+        return cortada, listar(impl)
+
+    def verificar_incompleta(saida: Any) -> None:
+        for falha in saida:
+            _exigir(isinstance(falha, ConsultaIndisponivel), f"faltou e virou lista: {falha!r}")
+            _exigir(_sem_cadeia(falha), "erro com a cadeia original")
+        _exigir(saida[0].codigo == LISTA_INCOMPLETA, "lista cortada sem o código próprio")
+
+    def ler_dos_dois_jeitos(impl: ImplementacaoDoLink, cobranca: Cobranca) -> Any:
+        return (
+            impl.provedor.descrever().localiza_cobranca_por_chave,
+            _tentar(lambda: impl.consulta.consultar(cobranca.id_externo)),
+            _tentar(lambda: impl.consulta.consultar_por_chave(cobranca.chave)),
+        )
+
+    def ilegivel(impl: ImplementacaoDoLink) -> Any:
+        estranha, boa = impl.provedor.cobrar(p), impl.provedor.cobrar(segundo)
+        impl.tornar_ilegivel(estranha.id_externo)
+        return (estranha, boa, listar(impl)), ler_dos_dois_jeitos(impl, estranha)
+
+    def contestada(impl: ImplementacaoDoLink) -> Any:
+        disputa, boa = impl.provedor.cobrar(p), impl.provedor.cobrar(segundo)
+        impl.pagar(disputa.id_externo)
+        impl.contestar(disputa.id_externo)
+        return (disputa, boa, listar(impl)), ler_dos_dois_jeitos(impl, disputa)
+
+    def conferir_marca(saida: Any) -> str:
+        marcada, boa, itens = saida
+        _exigir(isinstance(itens, tuple), f"um item ilegível derrubou a lista: {itens!r}")
+        _exigir(len(itens) == 2, "item omitido ou repetido")
+        marcas = [i for i in itens if isinstance(i, CobrancaIlegivel)]
+        legiveis = [i.id_externo for i in itens if isinstance(i, Cobranca)]
+        _exigir(legiveis == [boa.id_externo] and len(marcas) == 1, "marcou o item errado")
+        _exigir(marcas[0].id_externo in (None, marcada.id_externo), "marca de outra cobrança")
+        return marcas[0].codigo
+
+    def verificar_ilegivel(saida: Any) -> None:
+        listada, (localiza, por_id, por_chave) = saida
+        codigo = conferir_marca(listada)
+        lidas = [por_id]
+        if localiza or not isinstance(por_chave, NaoLocalizado):
+            lidas.append(por_chave)
+        else:
+            _exigir(not por_chave.conclusiva, "afirmou sem poder localizar")
+        for lida in lidas:
+            _exigir(isinstance(lida, ConsultaIndisponivel), f"ilegível virou resposta: {lida!r}")
+            _exigir(lida.codigo == codigo, "a consulta e a lista dizem códigos diferentes")
+            _exigir(_sem_cadeia(lida), "erro com a cadeia original")
+
+    def verificar_contestada(saida: Any) -> None:
+        verificar_ilegivel(saida)
+        _exigir(conferir_marca(saida[0]) == COBRANCA_CONTESTADA, "não diz que é disputa")
+
+    return [
+        CasoDeContrato("e-mail recusado é a recusa neutra", email, verificar_email),
+        CasoDeContrato("lista as nossas cobranças do período", lista, verificar_lista),
+        CasoDeContrato("lista as duas da mesma chave", duplicada, verificar_duplicada),
+        CasoDeContrato("lista incompleta é erro", incompleta, verificar_incompleta),
+        CasoDeContrato("item ilegível vem marcado", ilegivel, verificar_ilegivel),
+        CasoDeContrato("cobrança contestada tem código próprio", contestada, verificar_contestada),
     ]

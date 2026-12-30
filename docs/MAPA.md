@@ -32,8 +32,8 @@ continua aberto, e construir uma fase não é ligá-la (ADR-119, abaixo).
 
 A fonte do estado de cada tarefa é o registro
 [`equipes/estado-tarefas.yaml`](equipes/estado-tarefas.yaml), lido por
-`python scripts/contexto.py --situacao <ID>`; ele ainda não registra as tarefas de F1 a F3, e para
-elas vale o que está abaixo. O quadro das fases está em
+`python scripts/contexto.py --situacao <ID>`. O comando verifica as dependências para executar o
+cartão. O registro traz as evidências das entregas já concluídas por cada equipe. O quadro está em
 [`equipes/divisao-por-fase.md`](equipes/divisao-por-fase.md) e a sincronia entre as equipes no issue #16.
 
 **Integrado na `main`:**
@@ -85,7 +85,8 @@ elas vale o que está abaixo. O quadro das fases está em
 - Contratos da F2: pedido, com preço decomposto, revisão, comandos e consulta (C2.1, ADR-122);
   pagamento, com cobrança, estorno, consulta e aviso (C2.2, ADR-123). O estoque por
   local e a reserva ligada à revisão estão em [`core/recursos`](../core/recursos/README.md) (C2.3),
-  sem quem os chame: faltam o pedido no kernel (C2.4) e a cobrança (C2.5).
+  e o pedido, da revisão ao preparo, em [`core/kernel`](../core/kernel/README.md) (C2.4). Ninguém os
+  chama ainda: faltam a cobrança (C2.5) e a ligação no `bootstrap/`.
 - Conector do Mercado Pago ([`connectors/mercadopago/`](../connectors/mercadopago/README.md), X2.1):
   cobrança Pix, consulta e aviso pelas portas de pagamento. Nada foi conferido em sandbox, e o
   `bootstrap/` não o liga.
@@ -93,7 +94,8 @@ elas vale o que está abaixo. O quadro das fases está em
   provedor não foi escolhido, e nada o implementa ainda.
 - Decisão da F2: o cliente confirma e paga por um link com a página da loja, primeiro com Pix (ADR-136).
   O provedor padrão é o Mercado Pago; cada empresa pode trocar por configuração (ADR-137).
-  São as tarefas C2.9 (contrato), C2.10 (link), C2.11 (página pública) e X2.5 (conector), ainda sem código.
+  O contrato já descreve o que o link pede (C2.9). Faltam o link (C2.10), a página pública (C2.11) e o
+  conector (X2.5), ainda sem código.
 - Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
@@ -142,6 +144,10 @@ pack, com campos semânticos e ações declaradas. O contrato `Template` já lev
 `tests/test_templates_da_equipe.py` passa os templates de equipe do pack pelo validador do core. O
 envio, os nomes aprovados no provedor e um canal que declare botões de template ainda não existem.
 
+No PR #307, o lembrete de aceite mostra itens e total. Os templates do cliente incluem uma
+instrução depois do código Pix e avisos de cancelamento antes do pagamento e de estorno
+confirmado pelo provedor. O aviso ao titular da conta (ADR-63) continua pendente.
+
 **Ensaio local com telas** (ADR-135): loja do cliente, gerente, estoque, campanha e relatório em
 [`../evals/packs/`](../evals/packs/README.md), para demonstração com dados fictícios. É protótipo
 descartável: não é console nem pedido de verdade, e nada de produção importa dele.
@@ -177,7 +183,10 @@ da ADR-101.
 equipe Claude cobrindo a Codex. Há planos, prompts e cartões (`python scripts/contexto.py --listar`)
 para [F1](equipes/plano-f1-corda.md), [F2](equipes/plano-f2-corda.md) e
 [F3](equipes/plano-f3-corda.md). Construir não é ligar: cliente, modelo, cobrança e despacho reais
-continuam dependendo dos gates, e nenhuma dessas tarefas está registrada como concluída.
+continuam dependendo dos gates. A equipe Codex registrou as entregas técnicas X1.1 a X1.5,
+X2.1 a X2.4 e X3.1. O contrato da C2.9 entrou na `main` pelo #299. A X2.5 aguarda o registro
+da C2.9 e o aviso da equipe Claude (#313). A X3.2 depende da escolha do provedor em uma ADR
+e do registro da C3.1.
 Há dois levantamentos só de documentação pública, sem cadastro nem ensaio:
 [entrega com Uber Direct e iFood](spikes/entrega.md) (X3.1) e [geocoding](spikes/geocoding.md)
 (X2.2). O provedor de entrega e a forma de definir a zona são perguntas em aberto para quem orienta.
@@ -212,8 +221,8 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 95 | `AGENTS.md` |
-| `core/` | claude | 204 | `AGENTS.md` |
+| `contracts/` | claude | 96 | `AGENTS.md` |
+| `core/` | claude | 214 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 50 | — |
 | `cli/` | claude | 1 | — |
@@ -250,6 +259,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `contracts/modelo.py`
 - `contracts/nota.py`
 - `contracts/pack.py`
+- `contracts/pagador.py`
 - `contracts/pagamento.py`
 - `contracts/pedido.py`
 - `contracts/privacidade.py`
@@ -311,6 +321,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612252350_claude_conversas_grupo.sql`
 - `migrations/core/202612260100_claude_recursos.sql`
 - `migrations/core/202612260400_claude_entrada_escolha.sql`
+- `migrations/core/202612291200_claude_kernel_pedido.sql`
 - `migrations/learning/202612241400_codex_learning_medicao.sql`
 - `migrations/learning/202612242310_codex_learning_formato_do_id.sql`
 - `migrations/learning/202612251600_codex_learning_versoes_dos_fatos.sql`
@@ -319,7 +330,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 139 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-139.
+- Total: 140 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-140.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

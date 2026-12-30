@@ -23,6 +23,7 @@ adrs:
 - ADR-42
 - ADR-97
 - ADR-136
+- ADR-140
 aceite:
 - Dois toques, duas pessoas ou um banco restaurado geram uma cobrança só
 - O link nunca chega ao modelo, a log ou a trace, nem quando o cliente o cola de volta
@@ -32,6 +33,7 @@ aceite:
 - A tabela da página e a do pedido de confirmação nascem aqui, com RLS
 - Pedido sem o segredo do link é recusado com alerta; vencido não executa e alerta; toda resposta apaga o e-mail
 - A empresa ganha o nome cadastral, cifrado; ele vai pronto na tabela da página e na conversa
+- Os testes com o fake do pedido ligam exigir_destino_mostrado
 comandos:
 - python -m pytest core/kernel core/envio evals/core -q
 - python -m pytest -m banco -rs
