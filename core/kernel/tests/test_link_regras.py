@@ -1,0 +1,202 @@
+"""Regras do link que não tocam no banco, e o comando dele contra o fake do contrato."""
+
+from __future__ import annotations
+
+import pickle
+import re
+import time
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from contracts.fakes.pedido import LojaFalsa, PedidoFalso, Roteiro, cenario_ficticio
+from contracts.pagador import Pagador
+from contracts.pedido import (
+    AcaoDoPedido,
+    AtorDoComando,
+    ComandoAplicado,
+    ComandoNegado,
+    EstadoDoPedido,
+    MotivoDaNegativa,
+    PedidoRef,
+    TipoDeAtor,
+)
+from core.base.api import redigir_links
+from core.envio.api import ReferenciasDaEquipe
+from core.kernel import api
+from core.kernel.dominio.link import comando_do_link
+
+CONTA = "conta-aaaaaaaaaaaaaaaag"
+SEGREDO = b"segredo-ficticio-so-do-link-0001"
+RAIZ = Path(__file__).resolve().parents[3]
+
+
+def test_referencia_da_equipe_nao_serve_de_link_nem_o_contrario() -> None:
+    """Mesmo que a instalação erre e use o mesmo segredo nos dois canais."""
+    links, equipe = api.ReferenciasDoLink(SEGREDO), ReferenciasDaEquipe(SEGREDO)
+    fake = _fake()
+    r = Roteiro(fake, cenario_ficticio())
+    r.levar_a(EstadoDoPedido.AGUARDANDO_ACEITE)
+    da_equipe = equipe.emitir(r.comando(AcaoDoPedido.ACEITAR))
+    assert links.conta(da_equipe) is None
+    resolvida = equipe.resolver(
+        links.emitir(CONTA),
+        origem_autenticada=True,
+        identidade_autenticada="pessoa-0001",
+        acao_esperada=AcaoDoPedido.ACEITAR,
+        agora=datetime(2027, 1, 15, tzinfo=UTC),
+    )
+    assert resolvida is None
+
+
+def test_link_tem_acaso_de_sobra_e_uma_escrita_so() -> None:
+    links = api.ReferenciasDoLink(SEGREDO)
+    emitidos = {links.emitir(CONTA) for _ in range(500)}
+    assert len(emitidos) == 500
+    link = emitidos.pop()
+    assert re.fullmatch(r"[A-Za-z0-9_-]+", link)
+    assert links.conta(link) == CONTA
+    for variante in (link + "=", link + "A", link[:-1], " " + link, link.upper(), "", "x" * 9999):
+        assert links.conta(variante) is None
+
+
+def test_segredo_curto_e_recusado_e_nao_aparece() -> None:
+    with pytest.raises(ValueError, match="32 bytes"):
+        api.ReferenciasDoLink(b"curto")
+    links = api.ReferenciasDoLink(SEGREDO)
+    assert SEGREDO.decode() not in repr(links) + repr(vars(type(links)))
+    with pytest.raises(TypeError):
+        pickle.dumps(links)
+
+
+def test_politica_nao_tem_valor_padrao() -> None:
+    with pytest.raises(TypeError):
+        api.PoliticaDoLink()  # type: ignore[call-arg]
+    with pytest.raises(ValueError):
+        api.PoliticaDoLink(validade=timedelta(), prazo_da_confirmacao=timedelta(minutes=1))
+
+
+def test_chave_da_confirmacao_nasce_de_pedido_e_revisao() -> None:
+    pedido = PedidoRef(tenant_id=CONTA, id="pedido-0001")
+    outro = PedidoRef(tenant_id="conta-bbbbbbbbbbbbbbbbr", id="pedido-0001")
+    # Mudar esta conta faz um banco restaurado confirmar com outra chave.
+    assert api.chave_da_confirmacao(pedido, 1) == api.chave_da_confirmacao(pedido, 1)
+    chaves = {
+        api.chave_da_confirmacao(pedido, 1),
+        api.chave_da_confirmacao(pedido, 2),
+        api.chave_da_confirmacao(outro, 1),
+        api.chave_da_confirmacao(PedidoRef(tenant_id=CONTA, id="pedido-0002"), 1),
+    }
+    assert len(chaves) == 4
+
+
+def _fake() -> PedidoFalso:
+    c = cenario_ficticio()
+    loja = LojaFalsa(
+        itens=c.itens,
+        validade_da_revisao=timedelta(minutes=30),
+        prazo_de_aceite=timedelta(minutes=10),
+        prazo_de_pagamento=timedelta(minutes=15),
+        taxas={c.destino: c.taxa},
+        limite_por_cliente=10,
+        limite_por_loja=10,
+        limite_de_correcoes=10,
+    )
+    fake = PedidoFalso(dict.fromkeys(c.escopos, loja), c.inicio)
+    fake.exigir_destino_mostrado()
+    return fake
+
+
+def test_comando_do_link_no_fake_do_contrato_confirma_uma_vez() -> None:
+    fake = _fake()
+    r = Roteiro(fake, cenario_ficticio())
+    r.levar_a(EstadoDoPedido.RASCUNHO)
+
+    def tocar(email: str) -> ComandoAplicado | ComandoNegado:
+        return fake.comandos.executar(
+            comando_do_link(
+                AcaoDoPedido.CONFIRMAR,
+                r.pedido,
+                r.c.escopo.loja,
+                revisao=1,
+                versao=1,
+                cliente=AtorDoComando(tipo=TipoDeAtor.CLIENTE, id=r.c.cliente.id),
+                valida_ate=fake.agora() + timedelta(hours=1),
+                pagador=Pagador(email=email),
+            )
+        )
+
+    antes = tocar("um@example.com")
+    assert isinstance(antes, ComandoNegado)
+    assert antes.motivo is MotivoDaNegativa.DESTINO_NAO_MOSTRADO
+    r.mostrar_destino()
+    primeira, segunda = tocar("um@example.com"), tocar("dois@example.com")
+    assert isinstance(primeira, ComandoAplicado) and isinstance(segunda, ComandoAplicado)
+    assert segunda.repetido and primeira.recibo == segunda.recibo
+    assert fake.email_gravado(r.pedido) == "um@example.com"
+
+
+def test_todo_teste_com_o_fake_do_pedido_exige_o_destino_mostrado() -> None:
+    faltam = [
+        str(arquivo.relative_to(RAIZ))
+        for pasta in ("core", "evals/core", "bootstrap")
+        for arquivo in (RAIZ / pasta).rglob("*.py")
+        if "PedidoFalso(" in (codigo := arquivo.read_text(encoding="utf-8"))
+        and ".exigir_destino_mostrado()" not in codigo
+    ]
+    assert faltam == []
+
+
+# --- O link colado de volta ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "molde",
+    [
+        "{link}",
+        "não abre https://pagar.example.com/p/{link}",
+        "https://pagar.example.com/p/{link}?utm=x#fim, e agora?",
+        "olha:\n(https://pagar.example.com/p/{link})\nobrigado",
+        "{link}{link} dois",
+        "maiúsculas {maiusculo}",
+        "quebrou {metade1}\n{metade2} assim",
+        "sem o começo {cauda} aqui",
+    ],
+)
+def test_link_colado_sai_do_texto(molde: str) -> None:
+    link = api.ReferenciasDoLink(SEGREDO).emitir(CONTA)
+    corpo = link[7:]
+    texto = molde.format(
+        link=link,
+        maiusculo=link.upper(),
+        metade1=link[:50],
+        metade2=link[50:],
+        cauda=corpo,
+    )
+    limpo = redigir_links(texto)
+    assert "[link de pagamento]" in limpo
+    for inicio in range(0, len(corpo) - 12):
+        assert corpo[inicio : inicio + 12].lower() not in limpo.lower()
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "",
+        "quero 2 pizzas e o link de pagamento, por favor",
+        "o pedido 20270104120001 já saiu?",
+        "https://exemplo.example.com/cardapio?id=abc123",
+        "a" * 5000,
+        "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+    ],
+)
+def test_texto_comum_fica_inteiro(texto: str) -> None:
+    assert redigir_links(texto) == texto
+
+
+def test_texto_hostil_nao_trava_a_redacao() -> None:
+    inicio = time.monotonic()
+    for texto in ("fzlink1" * 9000, "Aa1" * 20000, "fzlink1 " * 8000, "x" * 60000 + "fzlink1"):
+        redigir_links(texto)
+    assert time.monotonic() - inicio < 2
