@@ -25,6 +25,7 @@ from contracts.pedido import (
 )
 from contracts.provedor import OperacaoRecusada
 from core.base.api import transacao
+from core.efeitos import api as efeitos
 from core.kernel import api
 from core.kernel.dominio.link import resumo_do_link
 from core.kernel.servicos import link as servico
@@ -386,19 +387,15 @@ def test_um_link_vivo_por_pedido_mesmo_com_dois_envios_simultaneos(cena: CenaDoL
 
 def test_quem_perdeu_o_link_recebe_o_mesmo_so_na_conversa_do_pedido(cena: CenaDoLink) -> None:
     r, link = cena.confirmado()
-    assert cena.link(r) == link
-    outro = cena.cena.kernel.cenario.outro_cliente.id
-    recusa = cena.enviar(r, cliente=outro)
+    enviado = cena.enviar(r)
+    assert isinstance(enviado, api.LinkEnviado) and not enviado.novo
+    assert cena.no_canal(enviado.operacao) == link
+    with cena.cena.abrir() as tx:
+        envio = efeitos.situacao(tx, enviado.operacao)
+    assert envio is not None and str(envio.destinatario) == cena.cliente
+    recusa = cena.enviar(r, cliente=cena.cena.kernel.cenario.outro_cliente.id)
     assert isinstance(recusa, api.LinkNegado)
     assert recusa.motivo is api.MotivoDoLinkNegado.NAO_ENCONTRADO
-    with cena.cena.abrir() as tx:
-        destinos = tx.execute(
-            text(
-                "SELECT DISTINCT destinatario::text FROM core.efeitos_operacao "
-                "WHERE origem LIKE 'teste:link:%'"
-            )
-        ).scalars()
-        assert list(destinos) == [cena.cliente]
 
 
 def test_link_revogado_e_apagado_e_nao_volta(cena: CenaDoLink) -> None:
