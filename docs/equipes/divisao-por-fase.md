@@ -358,8 +358,12 @@ Core da F2 construído, sem ligar:
   ([`core/pagamentos/README.md`](../../core/pagamentos/README.md)). Falta a ligação (C2.8) e publicar
   por empresa os prazos, limites e o teto de `PoliticaDePagamento`.
 - C2.10 · link de pagamento: `core/kernel`, com o link, a tabela da página, o pedido de confirmação e a
-  execução dele, e o nome cadastral em `core/organizacao`. Faltam a página (C2.11), a ligação (C2.8) e
-  publicar por loja os prazos de `PoliticaDoLink`.
+  execução dele, e o nome cadastral em `core/organizacao`. Faltam a ligação (C2.8) e publicar por loja
+  os prazos de `PoliticaDoLink`.
+- C2.11 · página pública: `bootstrap/pagina`, em processo próprio, com um teste de ataque por item de
+  "Segurança da página pública". A C2.8 manda o link com `endereco_do_link`, atende os toques e alerta
+  se eles param. Para publicar faltam o endereço (ponto em aberto do guia), o proxy com HTTPS, o
+  pagamento de teste que confere quem recebe e o ensaio de ataque por quem não a construiu.
 
 Trabalho Codex da F2 construído, sem ligar ao canal:
 

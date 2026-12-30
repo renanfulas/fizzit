@@ -97,8 +97,10 @@ elas vale o que está abaixo. O quadro das fases está em
 - Decisão da F2: o cliente confirma e paga por um link com a página da loja, primeiro com Pix (ADR-136).
   O provedor padrão é o Mercado Pago; cada empresa pode trocar por configuração (ADR-137).
   O contrato já descreve o que o link pede (C2.9). O link, a tabela da página e a execução da
-  confirmação estão em [`core/kernel`](../core/kernel/README.md) (C2.10), sem ligação. Faltam a página
-  pública (C2.11), a ligação (C2.8) e o conector (X2.5).
+  confirmação estão em [`core/kernel`](../core/kernel/README.md) (C2.10), sem ligação. A página pública
+  roda em processo próprio, com papel restrito no banco e só em desenvolvimento
+  ([`bootstrap/`](../bootstrap/README.md), C2.11). Faltam a ligação (C2.8), o conector (X2.5) e, para
+  publicar, o endereço público e o ensaio de ataque.
 - Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
@@ -219,7 +221,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `contracts/` | claude | 96 | `AGENTS.md` |
 | `core/` | claude | 242 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
-| `bootstrap/` | claude | 50 | — |
+| `bootstrap/` | claude | 61 | — |
 | `cli/` | claude | 1 | — |
 | `connectors/` | codex | 51 | `AGENTS.md` |
 | `packs/` | codex | 6 | `AGENTS.md` |
