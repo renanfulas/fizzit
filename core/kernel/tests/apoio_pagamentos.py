@@ -310,6 +310,7 @@ class Cena:
                 excecao.id,
                 pessoa="pessoa-0001",
                 decisao=decisao,
+                visto=excecao.visto,
                 portas=self.portas,
                 agora=self.kernel.agora(),
             )

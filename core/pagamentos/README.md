@@ -76,6 +76,9 @@ Cada exceção alerta com o próprio motivo (`MotivoDaExcecao`) e de novo, uma v
 | `outro_recebedor_sem_prova` | Pedido anterior à liberação, e a lista de outro recebedor da restauração não provou o que há lá: a cobrança não sai |
 | `politica_ausente`, `etapa_falhou` | Configuração retirada; defeito numa etapa |
 
+`resolver_excecao` exige o `visto` da `Excecao` que a pessoa leu. Se o fato mudou depois, devolve
+`False` e o caso segue aberto: liste de novo e mostre o atual.
+
 Disputa em andamento: a pessoa **assume** a exceção em vez de resolver. Resolvida antes da hora, ela
 reabre na leitura seguinte.
 
@@ -98,7 +101,7 @@ Quem monta (C2.8) chama também:
    em dúvida o que está em andamento e segura a liberação da conta.
 2. `Vigia.conferir_restauracao()`: lê a lista de cada destino desde o ponto restaurado e relê cada
    cobrança. A que só existe de um lado vira `cobranca_sem_par`.
-3. Uma pessoa resolve cada exceção com `resolver_excecao`.
+3. Uma pessoa resolve cada exceção com `resolver_excecao`, que recebe de volta o `visto` listado.
 4. `concluir_restauracao(tx, agora=)`, antes da de `core.efeitos`, na mesma transação.
 
 O que só o provedor conhece fica em `pagamentos_esquecida` e segue sendo lido depois de a pessoa

@@ -275,7 +275,11 @@ class DecisaoDaPessoa(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Excecao:
-    """Sem valor nem dado pessoal."""
+    """Sem dado pessoal.
+
+    `visto`: o fato que a pessoa tem na tela, com valores pagos e devolvidos ou o código do erro.
+    Volta igual em `resolver_excecao`. Nulo no caso que não depende de um fato do provedor.
+    """
 
     id: UUID
     motivo: MotivoDaExcecao
@@ -286,6 +290,7 @@ class Excecao:
     aberta_em: datetime
     prazo: datetime | None
     responsavel: str | None
+    visto: str | None = field(repr=False)
 
 
 # --- Etapas --------------------------------------------------------------------------------------

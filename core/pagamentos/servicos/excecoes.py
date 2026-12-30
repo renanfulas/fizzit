@@ -44,10 +44,14 @@ def resolver_excecao(
     *,
     pessoa: str,
     decisao: DecisaoDaPessoa,
+    visto: str | None,
     portas: PortasDaCobranca,
     agora: datetime,
 ) -> bool:
     """Registra o que a pessoa viu no provedor. `False`: não está aberta, ou não se resolve assim.
+
+    `visto` é o de `Excecao`, como a pessoa o leu. Se o fato mudou desde então, nada se resolve:
+    liste de novo e mostre o atual.
 
     Dinheiro a devolver não se resolve por palavra: fecha quando o provedor mostra a devolução
     inteira. `nao_existe` encerra a cobrança que nunca foi lida; o pedido vence na varredura.
@@ -63,7 +67,7 @@ def resolver_excecao(
     linha = repo.ler_excecao(tx, conta, id_, travar=True)
     if linha is None or linha.resolvida_em is not None:
         return False
-    if motivo is MotivoDaExcecao.DEVOLUCAO:
+    if motivo is MotivoDaExcecao.DEVOLUCAO or linha.visto != visto:
         return False
     nao_existe = decisao is DecisaoDaPessoa.NAO_EXISTE
     if nao_existe and cobranca is not None and cobranca.id_externo is not None:
@@ -111,4 +115,5 @@ def _excecao(linha: Any) -> Excecao:
         aberta_em=linha.aberta_em,
         prazo=linha.prazo,
         responsavel=linha.responsavel,
+        visto=linha.visto,
     )

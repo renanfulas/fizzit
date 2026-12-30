@@ -410,3 +410,20 @@ def test_recebedor_antigo_sem_prova_impede_cobrar_no_novo(
     # O pedido que nasce depois da liberação não tem passado, e cobra normalmente.
     cena.emitido(2)
     assert outro.cobrancas_criadas() == 1
+
+
+# --- P2: a pessoa resolve o que viu --------------------------------------------------------------
+
+
+def test_resolver_recusa_o_fato_que_a_pessoa_nao_viu(cena: Cena) -> None:
+    externo = _duplicar(cena, cena.pago())
+    _conferir(cena)
+    [listado] = cena.excecoes()
+    cena.falso.pagar(externo)
+    _conferir(cena)
+    assert not cena.resolver(listado, D.CONFERIDA), "pagou depois de a pessoa abrir a tela"
+    [atual] = cena.excecoes()
+    assert atual.id == listado.id and atual.visto != listado.visto
+    assert "pago:" not in repr(atual)
+    assert cena.resolver(atual, D.CONFERIDA)
+    assert cena.excecoes() == []
