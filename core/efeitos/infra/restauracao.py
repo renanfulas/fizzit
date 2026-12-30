@@ -30,7 +30,7 @@ from uuid import UUID
 from sqlalchemy import Connection, text
 
 from core.base.api import conta_da_transacao, novo_id
-from core.efeitos.dominio.modelos import LimitesDoDespacho
+from core.efeitos.dominio.modelos import CODIGO, LimitesDoDespacho
 from core.efeitos.dominio.restauracao import (
     MOTIVO_DA_RESTAURACAO,
     EntradaDeExclusao,
@@ -45,6 +45,7 @@ from core.efeitos.dominio.restauracao import (
 from core.efeitos.infra.repositorio import serializar_restauracao
 from core.observabilidade.api import iniciar_span
 
+_PENDENCIA = "core.efeitos_pendencia_da_restauracao"
 _TABELA = "core.efeitos_operacao"
 _TRAVA = "core.efeitos_trava"
 _MARCA = "core.efeitos_marca"
@@ -178,6 +179,31 @@ def iniciar_restauracao(tx: Connection, *, agora: datetime, limites: LimitesDoDe
         return int(marcadas)
 
 
+def prender_restauracao(tx: Connection, modulo: str) -> None:
+    """O módulo tem o que resolver antes de a conta ser liberada. Repetir não muda nada.
+
+    Chame na transação de `iniciar_restauracao`. Vale para um módulo de camada acima, que este não
+    consulta: enquanto a pendência existe, `concluir_restauracao` recusa.
+    """
+    restauracao_em_curso(tx)
+    if CODIGO.fullmatch(modulo) is None:
+        raise ValueError("módulo fora do formato [a-z_]")
+    tx.execute(
+        text(
+            f"INSERT INTO {_PENDENCIA} (tenant_id, modulo) VALUES (:c, :m) ON CONFLICT DO NOTHING"
+        ),
+        {"c": conta_da_transacao(tx), "m": modulo},
+    )
+
+
+def soltar_restauracao(tx: Connection, modulo: str) -> None:
+    """O módulo resolveu o que prendia a restauração."""
+    tx.execute(
+        text(f"DELETE FROM {_PENDENCIA} WHERE tenant_id = :c AND modulo = :m"),
+        {"c": conta_da_transacao(tx), "m": modulo},
+    )
+
+
 def situacao_da_restauracao(tx: Connection) -> SituacaoDaRestauracao:
     """Em que ponto a restauração da conta está (leitura)."""
     return SituacaoDaRestauracao(
@@ -190,12 +216,12 @@ def situacao_da_restauracao(tx: Connection) -> SituacaoDaRestauracao:
 def concluir_restauracao(tx: Connection, reaplicadas: ExclusoesReaplicadas) -> RestauracaoConcluida:
     """Solta a trava da conta, se a restauração está pronta; senão levanta e nada muda.
 
-    Exige, nesta ordem: restauração em curso (`RestauracaoNaoIniciada`), recibo da reaplicação do
-    diário **desta** conta e **desta** restauração (`ExclusoesNaoReaplicadas`) e nenhum item ainda
-    desconhecido pela restauração (`ReconciliacaoPendente`). Item escalado não bloqueia: ele não é
-    elegível a envio e já gerou alerta; uma pessoa decide, e `RestauracaoConcluida.escaladas` conta
-    quantos são. Na mesma transação o banco passa a conhecer a geração do diário que a reaplicação
-    abriu, e volta a poder publicar exclusões.
+    Exige, nesta ordem: restauração em curso (`RestauracaoNaoIniciada`), recibo da reaplicação
+    do diário **desta** conta e **desta** restauração (`ExclusoesNaoReaplicadas`), nenhum item
+    ainda desconhecido pela restauração e nenhum módulo com pendência (`ReconciliacaoPendente`).
+    Item escalado não bloqueia: ele não é elegível a envio e já gerou alerta; uma pessoa decide,
+    e `RestauracaoConcluida.escaladas` conta quantos são. Na mesma transação o banco passa a
+    conhecer a geração do diário que a reaplicação abriu, e volta a poder publicar exclusões.
     """
     conta = conta_da_transacao(tx)
     with iniciar_span(
@@ -208,7 +234,8 @@ def concluir_restauracao(tx: Connection, reaplicadas: ExclusoesReaplicadas) -> R
             raise ExclusoesNaoReaplicadas("falta o recibo da reaplicação do diário desta conta")
         if reaplicadas.restauracao != restauracao:
             raise ExclusoesNaoReaplicadas("o recibo é de outra restauração: reaplique o diário")
-        pendentes = _contar(tx, "desconhecida")
+        presa = tx.execute(text(f"SELECT count(*) FROM {_PENDENCIA}")).scalar_one()
+        pendentes = _contar(tx, "desconhecida") + int(presa)
         if pendentes:
             raise ReconciliacaoPendente(pendentes)
         escaladas = _contar(tx, "escalada")

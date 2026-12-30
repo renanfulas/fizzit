@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import Engine
 
 from core.base.api import criar_engine
+from core.kernel.tests.apoio_pagamentos import Cena
 from core.kernel.tests.apoio_pedido import KernelNoBanco
 
 
@@ -22,3 +23,8 @@ def engine_paralelo(engine_app: Engine) -> Iterator[Engine]:
 @pytest.fixture
 def kernel(engine_paralelo: Engine) -> KernelNoBanco:
     return KernelNoBanco(engine_paralelo)
+
+
+@pytest.fixture
+def cena(engine_paralelo: Engine) -> Cena:
+    return Cena.nova(engine_paralelo)

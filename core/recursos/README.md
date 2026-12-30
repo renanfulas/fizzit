@@ -76,8 +76,8 @@ quem conduz a cobrança registra aqui a abertura e o desfecho dela.
 - Agenda de profissional e outros recursos com horário.
 - Local cuja fonte da verdade é um sistema externo: falta decidir como o saldo de lá se combina com
   o reservado daqui.
-- A tarefa que chama `vencidas`, consulta o provedor e alerta quando a cobrança não fecha no prazo
-  máximo (ADR-51); entra com a cobrança (C2.5).
+- A tarefa que chama `vencidas`. A reserva com cobrança já é resolvida pela varredura de
+  [`core/pagamentos`](../pagamentos/README.md), que consulta o provedor e alerta no prazo (ADR-51).
 
 ## Testes
 

@@ -368,6 +368,10 @@ Core da F2 construído, sem ligar:
   vencimento, e e-mail do pagador cifrado. A cobrança entra por porta: a C2.5 liga
   `ler_cobrancas` e `gravar_efeitos` ([`core/kernel/README.md`](../../core/kernel/README.md)).
   Falta publicar por loja os prazos e limites que a porta `ler_venda` exige.
+- C2.5 · cobrança: `core/pagamentos`, com emissão, varredura, conferência diária, estorno, exceções
+  para uma pessoa e conferência depois de um restore
+  ([`core/pagamentos/README.md`](../../core/pagamentos/README.md)). Falta a ligação (C2.8) e publicar
+  por empresa os prazos, limites e o teto de `PoliticaDePagamento`.
 
 Registrado para construir (ADR-141, venda por fora do Fizzit):
 

@@ -8,7 +8,7 @@ confirmação, estoque abaixo do reservado e pedido pago que não pode ir ao pre
 
 ## Pedido (`core.kernel.api`)
 
-Implementa `contracts/pedido.py` (C2.4). Nada o liga ainda: faltam a cobrança (C2.5), o link (C2.10)
+Implementa `contracts/pedido.py` (C2.4). Nada o liga ainda: faltam o link (C2.10)
 e o `bootstrap/`.
 
 | Função | O que faz |

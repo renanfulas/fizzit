@@ -55,6 +55,8 @@ item da outbox ainda não terminado em resultado desconhecido (nunca reenviado s
 restauração; `restauracao` é a função que lê `restauracao_em_curso(tx)` do banco. O diário de
 exclusões fica fora do banco restaurável (porta `DiarioDeExclusoes`, só de acréscimo):
 `registrar_exclusao`, `pseudonimizar`, `EntradaDeExclusao`.
+`prender_restauracao(tx, modulo)` e `soltar_restauracao(tx, modulo)`: módulo de camada acima que
+ainda precisa conferir algo segura a liberação da conta.
 Quem publica apresenta `geracao_do_diario(tx)`; o banco que ficou para trás recebe
 `GeracaoEncerrada`. `AplicadorDeExclusoes` é a porta que cada módulo dono do dado implementa para
 reaplicar a exclusão.
@@ -172,8 +174,10 @@ from core.efeitos.infra.restauracao import (
     concluir_restauracao,
     geracao_do_diario,
     iniciar_restauracao,
+    prender_restauracao,
     restauracao_em_curso,
     situacao_da_restauracao,
+    soltar_restauracao,
 )
 from core.efeitos.infra.retencao import apagar_cargas_vencidas, ha_carga_vencida
 
@@ -260,9 +264,11 @@ __all__ = [
     "registrar_operacao",
     "reenviar_escalada",
     "reservar_alertas",
+    "prender_restauracao",
     "restauracao_em_curso",
     "situacao",
     "situacao_da_restauracao",
+    "soltar_restauracao",
     "total_de_uso",
     "travar_efeitos",
 ]

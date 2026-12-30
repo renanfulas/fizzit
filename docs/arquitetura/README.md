@@ -259,8 +259,9 @@ encaminhado, a página não mostra nome, telefone nem endereço, e abri-la não 
 cartão vem depois do Pix, sempre na página do provedor (ADR-136). O padrão é o Mercado Pago, e a
 empresa pode escolher outro por configuração (ADR-137). A página da loja roda em processo separado do
 atendimento, e as defesas obrigatórias estão em
-[`plano-f2-corda.md`](../equipes/plano-f2-corda.md). Do fluxo só existem o pedido e a reserva, em
-`core/kernel` e `core/recursos`, sem ligação; faltam a cobrança, o link e a página.
+[`plano-f2-corda.md`](../equipes/plano-f2-corda.md). Do fluxo existem o pedido, a reserva e a
+cobrança, em `core/kernel`, `core/recursos` e `core/pagamentos`, sem ligação; faltam o link e a
+página.
 
 O aviso de pagamento, mesmo recebido uma vez só, pode estar atrasado. A equipe inicia o preparo
 somente após a ação no servidor: ela exige identidade/crachá válidos, revisão e versão de estado
@@ -307,7 +308,10 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Ninguém assume a conversa | Aguardando humano com prazo e alerta | ADR-66 |
 | Loja não aceita no prazo | Escalona, avisa o cliente e encerra sem cobrança | ADR-62, ADR-67 |
 | Reserva vence com a cobrança aberta ou sem resposta | O recurso continua preso até a consulta ao provedor provar que ela fechou; a própria tabela recusa soltar | ADR-51 |
-| Pix pago depois de o pedido encerrar | Pedido encerrado não reabre: exceção com devolução pelo teto | ADR-51, ADR-63, ADR-122 |
+| Pix pago depois de o pedido encerrar | A varredura acha; o pedido não reabre. Vencido e sem recurso: devolve até o teto. O resto vai a uma pessoa | ADR-51, ADR-63, ADR-122 |
+| Cobrança sem resposta do provedor | Busca pela chave antes de emitir outra; sem solução no prazo, encerra com alerta, aviso ao cliente e responsável, e segue lendo | ADR-51, ADR-123 |
+| Banco e provedor discordam do dinheiro | A conferência diária abre exceção com alerta, nos dois sentidos; lista incompleta não conta como conferida | ADR-123 |
+| Conta restaurada com cobranças | Não cobra nem devolve até ler a lista do provedor e uma pessoa resolver cada cobrança sem par | ADR-53, ADR-123 |
 | Banco perdido | PITR, banco que voltou no tempo não envia (marca guardada fora dele), restore suspenso (efeitos travados), outbox restaurada em resultado desconhecido (lida no provedor, nunca reenviada sozinha), diário de exclusões reaplicado antes de liberar e reespelhamento; runbook em `deploy/restauracao/`, RPO e RTO pendentes até a instância da ADR-101 | ADR-53, ADR-60, ADR-75, ADR-101, ADR-118 |
 | Mensagem anterior sem resposta do provedor | Segura só aquele destinatário até o prazo de reconciliação; depois segue com alerta | ADR-79 |
 | Aviso antigo de pagamento chega após cancelamento | Aviso não autoriza preparo; ação no servidor recusa revisão/estado incompatíveis | ADR-90 |
