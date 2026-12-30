@@ -700,6 +700,43 @@ def outro_destino_sem_prova_desde(
     )
 
 
+def recebedores_por_confirmar(tx: Connection, conta: str) -> bool:
+    """Alguma restauração que vale ainda não teve a lista de recebedores confirmada."""
+    return (
+        _um(
+            tx,
+            f"SELECT 1 FROM {_RESTAURACAO} WHERE tenant_id = :t AND substituida_por IS NULL "
+            "AND recebedores_confirmados_em IS NULL LIMIT 1",
+            t=conta,
+        )
+        is not None
+    )
+
+
+def destinos_por_confirmar(tx: Connection, conta: str) -> Sequence[Row[Any]]:
+    """Como `restauracoes_em_aberto`, das que esperam a confirmação, mesmo já concluídas."""
+    return _varios(
+        tx,
+        f"SELECT r.desde, c.provedor, c.recebedor, c.empresa_id FROM {_RESTAURACAO} r "
+        f"LEFT JOIN {_CONFERENCIA} c ON c.tenant_id = r.tenant_id "
+        "AND c.restauracao_id = r.restauracao_id WHERE r.tenant_id = :t "
+        "AND r.substituida_por IS NULL AND r.recebedores_confirmados_em IS NULL "
+        "ORDER BY c.provedor, c.recebedor, c.id FOR UPDATE OF r",
+        t=conta,
+    )
+
+
+def confirmar_recebedores(tx: Connection, conta: str, pessoa: str, agora: datetime) -> None:
+    tx.execute(
+        text(
+            f"UPDATE {_RESTAURACAO} SET recebedores_confirmados_em = :a, "
+            "recebedores_confirmados_por = :p WHERE tenant_id = :t "
+            "AND substituida_por IS NULL AND recebedores_confirmados_em IS NULL"
+        ),
+        {"t": conta, "a": agora, "p": pessoa},
+    )
+
+
 def concluir_restauracao(tx: Connection, conta: str, id_: UUID, agora: datetime) -> None:
     tx.execute(
         text(
