@@ -87,7 +87,7 @@ def test_transcricao_sai_crua_e_sem_espaco_nas_pontas() -> None:
     assert contem_cartao(Transcricao.model_validate(exemplos.TRANSCRICAO_COM_CARTAO).texto)
 
 
-def test_so_configuracao_errada_precisa_do_operador() -> None:
+def test_so_recusa_de_credencial_ou_de_pedido_precisa_do_operador() -> None:
     precisam = {c for c in CodigoDaFalhaDeTranscricao if FalhaDeTranscricao(c).precisa_do_operador}
     assert precisam == {
         CodigoDaFalhaDeTranscricao.CREDENCIAL_RECUSADA,
@@ -153,6 +153,43 @@ def test_casos_reprovam_falha_que_vira_sem_audio() -> None:
     caso = _caso(DO_BAIXADOR, f"falha tipada: {codigo}")
     with pytest.raises(AssertionError):
         caso.verificar(caso.executar(cenario))
+
+
+def test_casos_reprovam_arquivo_invalido_tratado_como_pedido_recusado() -> None:
+    codigo = CodigoDaFalhaDeTranscricao.ARQUIVO_INVALIDO
+    errado = TranscritorFalso(CodigoDaFalhaDeTranscricao.PEDIDO_RECUSADO)
+    caso = _caso(DO_TRANSCRITOR, f"falha tipada: {codigo}")
+    with pytest.raises(AssertionError, match="código errado"):
+        caso.verificar(
+            caso.executar(replace(cenario_do_transcritor_falso(), falhas={codigo: errado}))
+        )
+
+
+def test_casos_reprovam_recusa_ambigua_tratada_como_arquivo_invalido() -> None:
+    errado = TranscritorFalso(CodigoDaFalhaDeTranscricao.ARQUIVO_INVALIDO)
+    caso = _caso(DO_TRANSCRITOR, "recusa ambígua é pedido recusado")
+    with pytest.raises(AssertionError, match="código errado"):
+        caso.verificar(
+            caso.executar(replace(cenario_do_transcritor_falso(), recusa_ambigua=errado))
+        )
+
+
+@pytest.mark.parametrize("codigo", CodigoDaFalhaDeTranscricao)
+def test_casos_reprovam_alerta_trocado(codigo: CodigoDaFalhaDeTranscricao) -> None:
+    class AlertaTrocado(FalhaDeTranscricao):
+        @property
+        def precisa_do_operador(self) -> bool:
+            return not super().precisa_do_operador
+
+    class Errado:
+        def transcrever(self, audio: ArquivoDeAudio, *, prazo_em_segundos: float) -> Transcricao:
+            raise AlertaTrocado(codigo)
+
+    caso = _caso(DO_TRANSCRITOR, f"falha tipada: {codigo}")
+    with pytest.raises(AssertionError, match="alerta ao operador"):
+        caso.verificar(
+            caso.executar(replace(cenario_do_transcritor_falso(), falhas={codigo: Errado()}))
+        )
 
 
 def test_casos_reprovam_erro_com_a_cadeia_original() -> None:
