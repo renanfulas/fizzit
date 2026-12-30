@@ -25,6 +25,7 @@ adrs:
 - ADR-51
 - ADR-63
 - ADR-68
+- ADR-140
 aceite:
 - Cobrança só nasce depois do aceite e nunca em dobro, nem com o banco restaurado para antes do aceite
 - Cobrança e operação guardam provedor e conta recebedora, e toda operação posterior usa os gravados
