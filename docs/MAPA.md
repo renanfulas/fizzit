@@ -177,8 +177,9 @@ equipe Claude cobrindo a Codex. Há planos, prompts e cartões (`python scripts/
 para [F1](equipes/plano-f1-corda.md), [F2](equipes/plano-f2-corda.md) e
 [F3](equipes/plano-f3-corda.md). Construir não é ligar: cliente, modelo, cobrança e despacho reais
 continuam dependendo dos gates. A equipe Codex registrou as entregas técnicas X1.1 a X1.5,
-X2.1 a X2.4 e X3.1. A X2.5 aguarda a C2.9 e o aviso da equipe Claude. A X3.2 depende da
-escolha do provedor em uma ADR e do registro da C3.1.
+X2.1 a X2.4 e X3.1. O contrato da C2.9 entrou na `main` pelo #299. A X2.5 aguarda o registro
+da C2.9 e o aviso da equipe Claude (#313). A X3.2 depende da escolha do provedor em uma ADR
+e do registro da C3.1.
 Há dois levantamentos só de documentação pública, sem cadastro nem ensaio:
 [entrega com Uber Direct e iFood](spikes/entrega.md) (X3.1) e [geocoding](spikes/geocoding.md)
 (X2.2). O provedor de entrega e a forma de definir a zona são perguntas em aberto para quem orienta.
