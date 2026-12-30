@@ -369,6 +369,11 @@ Trabalho Codex da F2 construído, sem ligar ao canal:
 - X2.5 · Mercado Pago: aguarda a publicação do contrato C2.9 e o aviso da equipe Claude antes de
   começar os ajustes do conector.
 
+**Conteúdo da X2.4 (#305, PR #307)** — O lembrete de aceite inclui itens e total. O aviso de
+cancelamento antes do pagamento orienta quem recebeu o código Pix a descartá-lo. O aviso de
+estorno confirmado pelo provedor é para o cliente que pagou. Falta o aviso separado ao titular
+da conta (ADR-63).
+
 ### Fases seguintes
 
 O integrador detalha cada fase no mesmo formato (tarefas numeradas, subagente, aceite e prompts
