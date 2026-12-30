@@ -311,7 +311,8 @@ ligação da C1.9 consome: o grupo sem sugestão, sorteado e gravado por convers
 ligado por ela.
 
 A **C1.9** liga o copiloto ao atendimento (`bootstrap/`), provada com modelo falso e Chatwoot
-simulado. O `servir` o liga pelo arquivo de contas; falta o comando que verifica e publica a configuração.
+simulado. O `servir` o liga pelo arquivo de contas, e `publicar-copiloto` verifica e publica a
+configuração: evals com o modelo da candidata e simulação aprovada por uma pessoa (ADR-139).
 
 As referências acima ainda não são cartões em `tarefas/`; o integrador registra o plano F1 no
 gerador e publica os cartões depois do gate F0. A situação vigente continua no issue de sincronia
@@ -353,7 +354,7 @@ Core da F2 construído, sem ligar:
   `ler_cobrancas` e `gravar_efeitos` ([`core/kernel/README.md`](../../core/kernel/README.md)).
   Falta publicar por loja os prazos e limites que a porta `ler_venda` exige.
 
-Registrado para construir (ADR-139, venda por fora do Fizzit):
+Registrado para construir (ADR-140, venda por fora do Fizzit):
 
 - C2.12 · pausa por limite de estoque, com aviso e os botões "Acabou" e "Ainda tem". Precisa antes,
   por contrato, da referência assinada de comando sobre estoque, e do pack, o template do aviso
