@@ -57,6 +57,10 @@ elas vale o que está abaixo. O quadro das fases está em
 - Conector do Claude ([`connectors/anthropic/`](../connectors/anthropic/README.md)): implementa o
   provedor de modelo (C1.2). Ensaiado com o modelo real e falas fictícias; o `bootstrap/` o
   monta para o canal com copiloto (C1.9).
+- Áudio do cliente (C1.8, ADR-138): conector de transcrição
+  ([`connectors/openai/`](../connectors/openai/README.md)) e download do anexo no conector do
+  Chatwoot. Testados com respostas sintéticas; o download também no Chatwoot local. Ainda sem
+  transcrição de verdade e sem ligação no `bootstrap/`.
 - Configuração do copiloto versionada, que só vale publicada depois de evals e simulação aprovadas,
   em [`core/configuracao`](../core/configuracao/README.md), e registro de decisão cifrado e com
   retenção, em [`core/kernel`](../core/kernel/README.md) (C1.6). Quem roda as verificações e publica é
@@ -133,8 +137,9 @@ proposta em texto para o atendente, com preço e disponibilidade do catálogo e 
 loja; ambiguidade vira pergunta e o que falta vai a uma pessoa. Os evals em `evals/packs/restaurante/`
 usam proposta gravada. O `servir` o monta para o canal com copiloto (C1.9), e ele não cria pedido.
 A seleção dos itens e o resumo da revisão do pedido (X2.3) estão prontos no pack, sem quem os chame.
-O catálogo de templates de serviço da equipe e do cliente (X2.4) também está no pack, com campos
-semânticos e ações declaradas. O envio e os nomes aprovados no provedor ainda não estão ligados.
+O catálogo de templates de serviço da equipe e do cliente (X2.4, PR #300 integrado) também está no
+pack, com campos semânticos e ações declaradas. O envio e os nomes aprovados no provedor ainda não
+estão ligados.
 
 **Ensaio local com telas** (ADR-135): loja do cliente, gerente, estoque, campanha e relatório em
 [`../evals/packs/`](../evals/packs/README.md), para demonstração com dados fictícios. É protótipo
@@ -206,12 +211,12 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 91 | `AGENTS.md` |
+| `contracts/` | claude | 95 | `AGENTS.md` |
 | `core/` | claude | 204 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 50 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 44 | `AGENTS.md` |
+| `connectors/` | codex | 51 | `AGENTS.md` |
 | `packs/` | codex | 6 | `AGENTS.md` |
 | `learning/` | codex | 5 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
@@ -219,7 +224,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 ## Conectores e packs
 
 <!-- gerado:inicio plugins -->
-- Conectores: `anthropic`, `chatwoot`, `google_sheets`, `mercadopago`
+- Conectores: `anthropic`, `chatwoot`, `google_sheets`, `mercadopago`, `openai`
 - Packs: `restaurante`
 <!-- gerado:fim plugins -->
 
@@ -253,6 +258,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `contracts/reconciliacao.py`
 - `contracts/rotas.py`
 - `contracts/status_de_entrega.py`
+- `contracts/transcricao.py`
 <!-- gerado:fim contratos -->
 
 ## Migrations
@@ -312,7 +318,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 138 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-138.
+- Total: 139 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-139.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

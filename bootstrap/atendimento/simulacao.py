@@ -1,4 +1,4 @@
-"""A conversa de simulação de uma candidata, aprovada por uma pessoa (ADR-22, ADR-138).
+"""A conversa de simulação de uma candidata, aprovada por uma pessoa (ADR-22, ADR-139).
 
 Cada fala do roteiro passa pelo agente com o modelo do canal, o cardápio publicado da loja e os
 textos da candidata, e a resposta aparece no terminal. Nada é enviado nem gravado, e nenhuma fala
