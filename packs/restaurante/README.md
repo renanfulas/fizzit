@@ -59,6 +59,8 @@ do pedido. Se os dados divergirem, nenhum dos dois avisos se aplica.
 | `PAGAMENTO_TARDIO_SEM_RECURSO` | O pedido continua encerrado. |
 | `COBRANCA_DUPLICADA` | Apenas a cobrança duplicada foi estornada e o pedido segue válido e pago. |
 
+Os dois avisos ao cliente orientam a falar com a loja por este atendimento se precisar de ajuda.
+
 O titular da conta tem um aviso separado (ADR-63), com o número do pedido e o valor do estorno
 efetivado. A montagem e o envio ao destinatário correto dependem da C2.8.
 

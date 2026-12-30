@@ -257,7 +257,8 @@ _DEFINICOES = (
         audiencia=AudienciaDoTemplate.CLIENTE,
         texto=(
             "O provedor de pagamento confirmou o estorno de {{valor_estornado}} "
-            "pelo pagamento tardio. O pedido {{numero_pedido}} continua encerrado."
+            "pelo pagamento tardio. O pedido {{numero_pedido}} continua encerrado. "
+            "Se precisar de ajuda, fale com a loja por este atendimento."
         ),
         campos=(CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO),
     ),
@@ -266,7 +267,8 @@ _DEFINICOES = (
         audiencia=AudienciaDoTemplate.CLIENTE,
         texto=(
             "O provedor de pagamento confirmou o estorno de {{valor_estornado}} "
-            "pela cobrança duplicada. O pedido {{numero_pedido}} continua pago."
+            "pela cobrança duplicada. O pedido {{numero_pedido}} continua pago. "
+            "Se precisar de ajuda, fale com a loja por este atendimento."
         ),
         campos=(CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO),
     ),

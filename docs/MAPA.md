@@ -152,7 +152,8 @@ envio, os nomes aprovados no provedor e um canal que declare botões de template
 O lembrete de aceite mostra itens e total. O template do Pix explica como copiar o código.
 Há dois avisos de estorno para o cliente. Na cobrança duplicada, o pedido continua pago.
 No pagamento tardio sem recurso, o pedido continua encerrado. O aviso ao titular (ADR-63)
-é separado. A montagem e o envio dependem da C2.8.
+é separado. Os dois avisos orientam o cliente a falar com a loja por este atendimento se precisar
+de ajuda. A montagem e o envio dependem da C2.8.
 
 **Ensaio local com telas** (ADR-135): loja do cliente, gerente, estoque, campanha e relatório em
 [`../evals/packs/`](../evals/packs/README.md), para demonstração com dados fictícios. É protótipo

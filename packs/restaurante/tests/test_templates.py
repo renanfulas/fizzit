@@ -191,6 +191,9 @@ def test_estorno_confirmado_distingue_pedido_encerrado_de_pedido_pago() -> None:
         assert aviso.campos == (CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO)
         assert aviso.botoes == ()
         assert "O provedor de pagamento confirmou o estorno de {{valor_estornado}}" in aviso.texto
+        assert (
+            "se precisar de ajuda, fale com a loja por este atendimento" in aviso.texto.casefold()
+        )
 
     assert "pagamento tardio" in tardio.texto
     assert "O pedido {{numero_pedido}} continua encerrado." in tardio.texto

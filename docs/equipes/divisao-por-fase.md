@@ -392,7 +392,8 @@ Entregas e pré-requisitos da equipe Codex na F2, sem ativação real:
 
 **Conteúdo da X2.4 (#305, revisão do #307)** — O aviso de cancelamento antes do pagamento
 omite quem cancelou. O aviso de Pix explica como usar o código. Há textos distintos para o estorno
-de uma cobrança duplicada e o de um pagamento tardio sem recurso.
+de uma cobrança duplicada e o de um pagamento tardio sem recurso. Os dois avisos ao cliente
+orientam a falar com a loja por este atendimento se precisar de ajuda.
 
 **Antes de ligar o envio na C2.8**, selecionar o aviso pelo motivo e pelo estado atual do pedido.
 Usar o valor de cada estorno efetivado (`Estorno.valor`). No aviso de pedido novo e no lembrete,
