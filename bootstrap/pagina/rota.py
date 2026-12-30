@@ -145,11 +145,11 @@ class PaginaPublica:
             exc = pedido.match_info.http_exception
             return _erro(404 if exc is None else exc.status)
         link = pedido.match_info["link"]
-        campos = await self._ler_campos(pedido) if pedido.method == "POST" else None
         ip = ip_do_visitante(
             pedido.remote, pedido.headers.getall("X-Forwarded-For", []), self._proxies
         )
-        barrado = not self._contar_visita(ip, link)
+        barrado = not self._contar_visita(ip, link)  # antes do corpo: o ruim também conta
+        campos = await self._ler_campos(pedido) if pedido.method == "POST" else None
         trabalho = functools.partial(self._no_banco, link, campos, barrado)
         aberta, resposta = await asyncio.get_running_loop().run_in_executor(self._threads, trabalho)
         if _ja_confirmou(aberta):
@@ -180,13 +180,18 @@ class PaginaPublica:
 
     async def _ler_campos(self, pedido: web.Request) -> _Campos:
         """O corpo inteiro, sem depender do link: a recusa daqui não diz se ele existe."""
-        if pedido.content_type != "application/x-www-form-urlencoded":
+        codificado = "Content-Encoding" in pedido.headers  # o formulário nunca manda
+        if codificado or pedido.content_type != "application/x-www-form-urlencoded":
             raise web.HTTPUnsupportedMediaType
         try:
             async with asyncio.timeout(self.limites.segundos_para_o_corpo):
                 corpo = await pedido.read()
         except TimeoutError:
             raise web.HTTPRequestTimeout from None
+        except web.HTTPException:
+            raise
+        except Exception:  # noqa: BLE001 - torto ou cortado no meio: a falha é de quem manda
+            raise web.HTTPBadRequest from None
         try:
             pares = parse_qsl(
                 corpo.decode("ascii"),
