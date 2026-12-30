@@ -34,7 +34,11 @@ class TipoDeTemplateDeServico(StrEnum):
     PEDIDO_EXPIRADO_SEM_ACEITE_DO_CLIENTE = "pedido_expirado_sem_aceite_do_cliente"
     PEDIDO_EXPIRADO_SEM_PAGAMENTO_DO_CLIENTE = "pedido_expirado_sem_pagamento_do_cliente"
     PEDIDO_RECUSADO_DO_CLIENTE = "pedido_recusado_do_cliente"
+    PEDIDO_CANCELADO_ANTES_DO_PAGAMENTO_DO_CLIENTE = (
+        "pedido_cancelado_antes_do_pagamento_do_cliente"
+    )
     PEDIDO_CANCELADO_APOS_PAGAMENTO_DO_CLIENTE = "pedido_cancelado_apos_pagamento_do_cliente"
+    ESTORNO_AUTOMATICO_CONFIRMADO_DO_CLIENTE = "estorno_automatico_confirmado_do_cliente"
 
 
 class CampoDoTemplate(StrEnum):
@@ -48,6 +52,7 @@ class CampoDoTemplate(StrEnum):
     AJUSTES = "ajustes"
     TAXAS = "taxas"
     TOTAL = "total"
+    VALOR_ESTORNADO = "valor_estornado"
     CODIGO_PIX = "codigo_pix"
 
     @property
@@ -65,6 +70,7 @@ CLASSES_DOS_CAMPOS: Mapping[CampoDoTemplate, ClasseDeDado] = MappingProxyType(
         CampoDoTemplate.AJUSTES: ClasseDeDado.FINANCEIRA_FISCAL,
         CampoDoTemplate.TAXAS: ClasseDeDado.FINANCEIRA_FISCAL,
         CampoDoTemplate.TOTAL: ClasseDeDado.FINANCEIRA_FISCAL,
+        CampoDoTemplate.VALOR_ESTORNADO: ClasseDeDado.FINANCEIRA_FISCAL,
         CampoDoTemplate.CODIGO_PIX: ClasseDeDado.FINANCEIRA_FISCAL,
     }
 )
@@ -127,9 +133,14 @@ _DEFINICOES = (
         audiencia=AudienciaDoTemplate.EQUIPE,
         texto=(
             "Pedido {{numero_pedido}} de {{loja}} ainda aguarda aceite. "
-            "Use os botões para aceitar ou recusar."
+            "Itens: {{itens}}. Total: {{total}}. Use os botões para aceitar ou recusar."
         ),
-        campos=(CampoDoTemplate.NUMERO_PEDIDO, CampoDoTemplate.LOJA),
+        campos=(
+            CampoDoTemplate.NUMERO_PEDIDO,
+            CampoDoTemplate.LOJA,
+            CampoDoTemplate.ITENS,
+            CampoDoTemplate.TOTAL,
+        ),
         botoes=(AcaoDoPedido.ACEITAR, AcaoDoPedido.RECUSAR),
     ),
     DefinicaoDeTemplateDeServico(
@@ -166,7 +177,7 @@ _DEFINICOES = (
         audiencia=AudienciaDoTemplate.CLIENTE,
         texto=(
             "Pagamento Pix do pedido {{numero_pedido}}: {{total}}. "
-            "Código para pagar:\n{{codigo_pix}}"
+            "Código para pagar:\n{{codigo_pix}}\nCopie o código acima no aplicativo do seu banco."
         ),
         campos=(
             CampoDoTemplate.NUMERO_PEDIDO,
@@ -217,6 +228,16 @@ _DEFINICOES = (
         campos=(CampoDoTemplate.NUMERO_PEDIDO,),
     ),
     DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.PEDIDO_CANCELADO_ANTES_DO_PAGAMENTO_DO_CLIENTE,
+        audiencia=AudienciaDoTemplate.CLIENTE,
+        texto=(
+            "A loja cancelou o pedido {{numero_pedido}} antes do pagamento. "
+            "Se você recebeu um código Pix, não use. "
+            "Se já pagou, fale com a loja por este atendimento para conferirmos."
+        ),
+        campos=(CampoDoTemplate.NUMERO_PEDIDO,),
+    ),
+    DefinicaoDeTemplateDeServico(
         tipo=TipoDeTemplateDeServico.PEDIDO_CANCELADO_APOS_PAGAMENTO_DO_CLIENTE,
         audiencia=AudienciaDoTemplate.CLIENTE,
         texto=(
@@ -224,6 +245,15 @@ _DEFINICOES = (
             "compensação, fale com a equipe da loja por este atendimento."
         ),
         campos=(CampoDoTemplate.NUMERO_PEDIDO,),
+    ),
+    DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.ESTORNO_AUTOMATICO_CONFIRMADO_DO_CLIENTE,
+        audiencia=AudienciaDoTemplate.CLIENTE,
+        texto=(
+            "O estorno de {{valor_estornado}} do pedido {{numero_pedido}} foi confirmado pelo "
+            "provedor de pagamento. Se precisar de ajuda, fale com a loja por este atendimento."
+        ),
+        campos=(CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO),
     ),
 )
 

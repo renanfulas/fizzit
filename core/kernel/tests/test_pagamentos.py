@@ -881,6 +881,30 @@ def test_conta_so_e_liberada_depois_da_lista_e_de_cada_cobranca_sem_par(
     assert cena.liberar().total == 0 and not _travada(cena)
 
 
+def test_restaurado_so_cobra_depois_de_uma_pessoa_confirmar_os_recebedores(
+    cena: Cena,
+) -> None:
+    """N7: a lista informada pode ter esquecido o recebedor onde o Pix antigo ainda vale."""
+    cena.iniciar_restauracao(cena.kernel.agora() - timedelta(minutes=1))
+    cena.passar(timedelta(minutes=1))
+    cena.vigia().conferir_restauracao()
+    assert cena.liberar(confirma=False).total == 0 and not _travada(cena)
+    cena.aceito()
+    cena.ciclos(2)
+    assert cena.falso.cobrancas_criadas() == 0
+    assert "recebedores_sem_confirmacao" in cena.alertas()
+    with cena.abrir() as tx:
+        lista = pagamentos.recebedores_a_confirmar(tx)
+        assert lista is not None
+        assert not pagamentos.confirmar_recebedores(
+            tx, (), pessoa="pessoa-0001", agora=cena.kernel.agora()
+        ), "a lista confirmada tem de ser a que a pessoa viu"
+    assert cena.confirmar_recebedores()
+    cena.ciclos(2)
+    assert cena.falso.cobrancas_criadas() == 1
+    assert not cena.confirmar_recebedores(), "nada mais a confirmar"
+
+
 def test_efeitos_recusa_liberar_com_pagamentos_pendente(cena: Cena) -> None:
     cena.iniciar_restauracao(cena.kernel.agora() - timedelta(minutes=1))
     with cena.abrir() as tx:

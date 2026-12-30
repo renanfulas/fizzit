@@ -377,7 +377,17 @@ class Cena:
                 agora=self.kernel.agora(),
             )
 
-    def liberar(self) -> pagamentos.PendenciasDaRestauracao:
+    def confirmar_recebedores(self) -> bool:
+        """A pessoa confirma a lista como o módulo a mostra."""
+        with self.abrir() as tx:
+            lista = pagamentos.recebedores_a_confirmar(tx)
+            if lista is None:
+                return False
+            return pagamentos.confirmar_recebedores(
+                tx, lista.destinos, pessoa="pessoa-0001", agora=self.kernel.agora()
+            )
+
+    def liberar(self, *, confirma: bool = True) -> pagamentos.PendenciasDaRestauracao:
         """A parte de pagamentos e, se nada falta nela, a da conta."""
         with self.abrir() as tx:
             restauracao = efeitos.restauracao_em_curso(tx)
@@ -391,6 +401,8 @@ class Cena:
             faltam = pagamentos.concluir_restauracao(tx, agora=self.kernel.agora())
             if not faltam.total:
                 efeitos.concluir_restauracao(tx, recibo)
+        if confirma and not faltam.total:
+            self.confirmar_recebedores()
         return faltam
 
 

@@ -68,6 +68,14 @@ class ListaLida:
 
 
 @dataclass(frozen=True, slots=True)
+class RecebedoresAConfirmar:
+    """O que uma pessoa confere antes de o módulo voltar a cobrar."""
+
+    desde: datetime
+    destinos: tuple[DestinoDaCobranca, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class PendenciasDaRestauracao:
     """O que ainda prende a conta. Só contagens."""
 
@@ -364,6 +372,40 @@ def conferencias_da_restauracao(tx: Connection, *, agora: datetime) -> tuple[Con
         )
         for linha in repo.conferencias_por_ler(tx, conta, restauracao)
     )
+
+
+def recebedores_a_confirmar(tx: Connection) -> RecebedoresAConfirmar | None:
+    """O ponto mais antigo e os recebedores conferidos desde então. `None`: nada a confirmar."""
+    conta = conta_da_transacao(tx)
+    linhas = repo.destinos_por_confirmar(tx, conta)
+    if not linhas:
+        return None
+    destinos = (destino_de(conta, x) for x in linhas if x.provedor is not None)
+    return RecebedoresAConfirmar(min(utc(x.desde) for x in linhas), tuple(dict.fromkeys(destinos)))
+
+
+def confirmar_recebedores(
+    tx: Connection,
+    vistos: Iterable[DestinoDaCobranca],
+    *,
+    pessoa: str,
+    agora: datetime,
+) -> bool:
+    """A pessoa afirma que `vistos` são todos os recebedores usados desde o ponto restaurado.
+
+    `vistos` são os de `recebedores_a_confirmar`, como a pessoa os leu. `False`: nada a confirmar,
+    ou a lista mudou. Se falta um recebedor, não confirme: inicie nova restauração com todos
+    (`core.efeitos` e depois `iniciar_restauracao`).
+    """
+    conta, agora = conta_da_transacao(tx), utc(agora)
+    atual = recebedores_a_confirmar(tx)
+    if atual is None:
+        return False
+    lugares = {(x.provedor, x.recebedor) for x in vistos}
+    if lugares != {(x.provedor, x.recebedor) for x in atual.destinos}:
+        return False
+    repo.confirmar_recebedores(tx, conta, pessoa, agora)
+    return True
 
 
 def pendencias_da_restauracao(tx: Connection) -> PendenciasDaRestauracao:
