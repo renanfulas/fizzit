@@ -225,6 +225,7 @@ def test_recusas_antes_de_chamar_o_modelo(comando: Comando, tmp_path: Path) -> N
     assert _sem_ensaio(comando.cenario) == antes and comando.modelo.pedidos == []
 
 
+@pytest.mark.banco
 def test_prazo_maior_que_o_do_atendimento_nao_vale_na_simulacao(
     comando: Comando, tmp_path: Path
 ) -> None:

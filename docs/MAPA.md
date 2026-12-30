@@ -59,7 +59,8 @@ elas vale o que está abaixo. O quadro das fases está em
   monta para o canal com copiloto (C1.9).
 - Configuração do copiloto versionada, que só vale publicada depois de evals e simulação aprovadas,
   em [`core/configuracao`](../core/configuracao/README.md), e registro de decisão cifrado e com
-  retenção, em [`core/kernel`](../core/kernel/README.md) (C1.6). Falta quem rode as verificações.
+  retenção, em [`core/kernel`](../core/kernel/README.md) (C1.6). Quem roda as verificações e publica é
+  o `publicar-copiloto` (ADR-138).
 - Limpeza do que passou do prazo na entrada, no registro de decisão e no texto das respostas, de hora
   em hora, com alerta de atraso (#230, ADR-129, ADR-130). Os prazos padrão esperam confirmação antes do primeiro cliente real.
 - Agente do copiloto, com teto, prazo e disjuntor, em [`core/agente`](../core/agente/README.md), e o

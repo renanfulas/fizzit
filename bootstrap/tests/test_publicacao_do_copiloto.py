@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import text
 
 from bootstrap.atendimento.avaliacao import Caso, carregar_casos
+from bootstrap.atendimento.ciclo import LimitesDoAtendimento
 from bootstrap.atendimento.copiloto import LigacaoDoCopiloto
 from bootstrap.atendimento.publicacao import (
     Motivo,
@@ -70,6 +71,18 @@ class _Fora:
         raise FalhaDoModelo(CodigoDaFalhaDoModelo.CREDENCIAL_RECUSADA)
 
 
+def _que_demora(segundos: float) -> Callable[[Caso], ProvedorDeModelo]:
+    """Como o adaptador real: o prazo do pedido que não cobre a demora vence."""
+
+    class Demorado(Gravacao):
+        def completar(self, pedido: PedidoAoModelo) -> RespostaDoModelo:
+            if pedido.prazo_em_segundos < segundos:
+                raise FalhaDoModelo(CodigoDaFalhaDoModelo.TEMPO_ESGOTADO)
+            return super().completar(pedido)
+
+    return lambda caso: Demorado(caso.boa)
+
+
 class _Simulacao:
     def __init__(self, aprova: bool = True, antes: Callable[[], None] | None = None) -> None:
         self.aprova = aprova
@@ -89,6 +102,7 @@ def _publicar(
     provedor: Callable[[Caso], ProvedorDeModelo] = _boa,
     simular: Simulacao,
     escopo: EscopoDoCatalogo | None = None,
+    pedido: PedidoDePublicacao = PEDIDO,
 ) -> configuracao.ConfiguracaoPublicada:
     ligacao = LigacaoDoCopiloto(
         escopo=escopo or cenario.escopo,
@@ -101,7 +115,7 @@ def _publicar(
     return publicar_copiloto(
         cenario.engine,
         ligacao,
-        montar_conteudo(PEDIDO, ligacao),
+        montar_conteudo(pedido, ligacao),
         autor=AUTOR_FICTICIO,
         casos=CASOS,
         simular=simular,
@@ -148,6 +162,22 @@ def test_modelo_sem_resposta_nao_grava_veredito(cenario: aceite.Cenario) -> None
     simulacao = _Simulacao()
     with pytest.raises(PublicacaoRecusada) as erro:
         _publicar(cenario, provedor=lambda caso: _Fora(), simular=simulacao)
+    assert erro.value.codigo is Motivo.SEM_VEREDITO
+    assert _vigente(cenario) == 1 and simulacao.vistas == []
+    assert _vereditos(cenario) == []
+
+
+def test_evals_nao_dao_ao_modelo_mais_tempo_que_o_atendimento(cenario: aceite.Cenario) -> None:
+    """O prazo publicado passa do teto do turno, e o modelo só responderia depois do teto."""
+    teto = LimitesDoAtendimento().espera_pelo_modelo.total_seconds()
+    simulacao = _Simulacao()
+    with pytest.raises(PublicacaoRecusada) as erro:
+        _publicar(
+            cenario,
+            pedido=PEDIDO.model_copy(update={"prazo_em_segundos": int(teto) * 3}),
+            provedor=_que_demora(teto + 1),
+            simular=simulacao,
+        )
     assert erro.value.codigo is Motivo.SEM_VEREDITO
     assert _vigente(cenario) == 1 and simulacao.vistas == []
     assert _vereditos(cenario) == []
