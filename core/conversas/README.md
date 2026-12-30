@@ -123,8 +123,11 @@ mensagens seguidas (com as falas transcritas, se passadas), e devolve o texto fi
 gravado em pedaços. Por isso, na F1, turno com aviso não vai ao modelo, e o histórico enviado passa
 pela mesma conferência, com as mensagens na ordem e sem nome de autor no texto.
 
-Na fala transcrita, o ditado dígito a dígito ("4, 1, 1, 1") é juntado num grupo só antes dessa
-procura, para o cartão dividido em áudios ter a forma do escrito.
+Em turno com fala transcrita há uma segunda procura, porque a pontuação do ditado é o provedor
+quem escolhe: entre o fim de um texto e o começo dos até três seguintes, qualquer corte e qualquer
+agrupamento valem enquanto não houver letra no meio. Palavra na ponta de uma parte ("…, aí",
+"continuando, …") e letra entre os algarismos ("1 e 1") passam sem aviso. O erro dessa procura é o
+do lado seguro: números ditados em áudios seguidos, como telefone e CEP, às vezes geram o aviso.
 
 O cartão dividido só é achado em até quatro mensagens seguidas e cortado entre os grupos impressos
 (4-4-4-4, 4-6-5 e 4-6-4). **Passam sem aviso**, e a F1 não pode contar com ele nesses casos:

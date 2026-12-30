@@ -20,7 +20,8 @@ AVISO_DE_CARTAO: Final = (
 """Só muda com aprovação de quem orienta o projeto. Não pede o cartão de novo nem ensina formato."""
 
 _GRUPO: Final = re.compile("[0-9]+")
-_DITADO: Final = re.compile(r"(?<![0-9])[0-9](?![0-9])(?:[\W_]+[0-9](?![0-9]))+")
+# Ponta de uma fala transcrita: só algarismos, pontuação e espaço.
+_PONTA: Final = re.compile(r"[0-9\W_]*")
 _NUMERICO: Final = "0123456789 \t\r\n./-"
 # Onde terminam os grupos do cartão impresso (4-4-4-4, 4-6-5 e 4-6-4), por tamanho do número.
 _FINS_DOS_GRUPOS: Final = {16: {4, 8, 12, 16}, 15: {4, 10, 15}, 14: {4, 10, 14}}
@@ -54,10 +55,41 @@ def _dividido(textos: list[str]) -> bool:
     return False
 
 
-def _juntar_ditado(texto: str) -> str:
-    """Na fala transcrita, o ditado dígito a dígito ("4, 1, 1, 1") volta a ser um grupo só, para o
-    cartão dividido em áudios ter a mesma forma do escrito."""
-    return _DITADO.sub(lambda achado: "".join(_GRUPO.findall(achado[0])), texto)
+def _atravessa(grupos: list[str], corte: int) -> bool:
+    """Há cartão, em grupos inteiros, com algarismos dos dois lados de `corte`."""
+    for inicio in range(max(0, corte - 19), corte):
+        numero = ""
+        for posicao in range(inicio, len(grupos)):
+            numero += grupos[posicao]
+            if len(numero) > 19:
+                break
+            if posicao >= corte and len(numero) >= 13 and parece_numero_de_cartao(numero):
+                return True
+    return False
+
+
+def _ditado_dividido(textos: list[str]) -> bool:
+    """Cartão dividido entre áudios, em turno com fala transcrita.
+
+    A pontuação é a que o provedor escolher ao escrever o ditado, então a regra do escrito não
+    serve: aqui vale qualquer corte e qualquer agrupamento, desde que entre o fim de um texto e o
+    começo dos até três seguintes não haja letra.
+    """
+    for i, primeiro in enumerate(textos):
+        cauda = _PONTA.match(primeiro[::-1])
+        grupos = _GRUPO.findall(cauda[0][::-1]) if cauda else []
+        corte = len(grupos)
+        if not corte:
+            continue
+        for texto in textos[i + 1 : i + 4]:
+            cabeca = _PONTA.match(texto)
+            ponta = cabeca[0] if cabeca else ""
+            grupos += _GRUPO.findall(ponta)
+            if _atravessa(grupos, corte):
+                return True
+            if len(ponta) < len(texto):
+                break
+    return False
 
 
 def aviso_de_cartao(
@@ -76,9 +108,13 @@ def aviso_de_cartao(
     textos = []
     for envelope in envelopes:
         textos.append(envelope.texto or "")
-        textos += [_juntar_ditado(fala.texto) for fala in islice(por_anexo, len(envelope.midias))]
+        textos += [fala.texto for fala in islice(por_anexo, len(envelope.midias))]
     if transcritas:  # a mensagem só de áudio não tem texto e não pode afastar as partes
         textos = [texto for texto in textos if texto.strip()]
-    if any(MARCADOR_CARTAO in texto for texto in textos) or _dividido(textos):
+    if (
+        any(MARCADOR_CARTAO in texto for texto in textos)
+        or _dividido(textos)
+        or (bool(transcritas) and _ditado_dividido(textos))
+    ):
         return AVISO_DE_CARTAO
     return None
