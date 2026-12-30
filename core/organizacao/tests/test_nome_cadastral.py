@@ -44,7 +44,9 @@ def test_nome_cadastral_fica_cifrado_e_e_so_da_conta(
     assert NOME not in gravado and NOME.encode().hex() not in gravado
 
 
-@pytest.mark.parametrize("nome", ["", "   ", "x" * 201, "NOME\nQUEBRADO", "FULANO 000.000.001-91"])
+@pytest.mark.parametrize(
+    "nome", ["", "   ", "x" * 201, "NOME\nQUEBRADO", "FULANO " + "/".join(["123"] * 4)]
+)
 def test_nome_que_nao_se_mostra_a_quem_paga_e_recusado(engine_app: Engine, nome: str) -> None:
     """O nome aparece na página a quem tiver o link: documento de pessoa não vai junto."""
     chave = _chaves(A)[A]

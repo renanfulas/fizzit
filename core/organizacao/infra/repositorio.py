@@ -22,6 +22,39 @@ def inserir_empresa(tx: Connection, nome: str) -> uuid.UUID:
     return ident
 
 
+def gravar_nome_cadastral(tx: Connection, conta: str, empresa_id: uuid.UUID, nome: bytes) -> bool:
+    """`False`: a empresa não é da conta da transação."""
+    return (
+        tx.execute(
+            text(
+                "UPDATE core.organizacao_empresa SET nome_cadastral_cifrado = :n "
+                "WHERE tenant_id = :t AND id = :i"
+            ),
+            {"t": conta, "i": empresa_id, "n": nome},
+        ).rowcount
+        == 1
+    )
+
+
+def ler_nome_cadastral(tx: Connection, conta: str, empresa_id: uuid.UUID) -> bytes | None:
+    achado = tx.execute(
+        text(
+            "SELECT nome_cadastral_cifrado FROM core.organizacao_empresa "
+            "WHERE tenant_id = :t AND id = :i"
+        ),
+        {"t": conta, "i": empresa_id},
+    ).scalar_one_or_none()
+    return None if achado is None else bytes(achado)
+
+
+def ler_nome_da_loja(tx: Connection, loja_id: uuid.UUID) -> str | None:
+    achado = tx.execute(
+        text("SELECT nome FROM core.organizacao_loja WHERE tenant_id = :t AND id = :i"),
+        {"t": conta_da_transacao(tx), "i": loja_id},
+    ).scalar_one_or_none()
+    return None if achado is None else str(achado)
+
+
 def inserir_marca(tx: Connection, nome: str) -> uuid.UUID:
     ident = novo_id()
     tx.execute(
