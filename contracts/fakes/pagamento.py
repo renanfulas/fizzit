@@ -805,12 +805,16 @@ def casos_do_link(pedido: PedidoDeCobranca | None = None) -> list[CasoDeContrato
         ids = {primeira.id_externo, impl.duplicar(primeira.id_externo)}
         localiza = impl.provedor.descrever().localiza_cobranca_por_chave
         por_chave = _tentar(lambda: impl.consulta.consultar_por_chave(primeira.chave))
-        return ids, listar(impl), localiza, por_chave
+        return ids, primeira.chave, listar(impl), localiza, por_chave
 
     def verificar_duplicada(saida: Any) -> None:
-        ids, itens, localiza, por_chave = saida
+        ids, chave, itens, localiza, por_chave = saida
         _exigir(isinstance(itens, tuple), f"a lista falhou: {itens!r}")
         _exigir(sorted(i.id_externo for i in itens) == sorted(ids), "perdeu a duplicata")
+        _exigir(
+            all(isinstance(i, Cobranca) and i.chave == chave for i in itens),
+            "a duplicata perdeu a chave ou veio marcada",
+        )
         if localiza:
             _exigir(
                 isinstance(por_chave, ConsultaIndisponivel)
