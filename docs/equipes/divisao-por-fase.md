@@ -375,6 +375,13 @@ Core da F2 construído, sem ligar:
   ([`core/pagamentos/README.md`](../../core/pagamentos/README.md)). Falta a ligação (C2.8) e publicar
   por empresa os prazos, limites e o teto de `PoliticaDePagamento`.
 
+Registrado para construir (ADR-128 e ADR-143, pausa pelo gerente):
+
+- C2.13 · contrato do comando de disponibilidade.
+- C2.14 · pausa e volta de item no core, acima da disponibilidade da planilha.
+- X2.6 · comandos do gerente no pack restaurante (equipe Codex).
+- C2.15 · áudio do gerente numa caixa de equipe de teste, com a lista do que pausar à mão.
+
 Registrado para construir (ADR-141, venda por fora do Fizzit):
 
 - C2.12 · pausa por limite de estoque, com aviso e os botões "Acabou" e "Ainda tem". Precisa antes,
