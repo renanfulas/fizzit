@@ -326,7 +326,8 @@ class Tentativa:
     `primeira`: esta é a primeira admissão de envio que o banco conhece. `esquecidas` e
     `chaves_antigas`: o que se lê antes de emitir, por id e por chave; as de outra revisão são
     fechadas, e nunca adotadas. No modo ``buscar``, `chaves_antigas` só vem depois de um envio sem
-    resposta gravada, que pode ter fechado uma delas.
+    resposta gravada, que pode ter fechado uma delas. `releituras`: a contagem na admissão; se
+    subiu até a conclusão, alguém pediu uma leitura mais nova do que esta.
     """
 
     id: UUID
@@ -341,6 +342,7 @@ class Tentativa:
     esquecidas: tuple[str, ...] = ()
     esquecidas_antigas: tuple[str, ...] = ()
     chaves_antigas: tuple[str, ...] = ()
+    releituras: int = 0
     pedido: PedidoDeCobranca | None = field(default=None, repr=False)
 
 

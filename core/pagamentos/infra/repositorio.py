@@ -108,7 +108,8 @@ def encerrar_pedido(tx: Connection, conta: str, pedido: str, agora: datetime) ->
     """O pedido acabou: toda cobrança dele volta à fila, para fechar ou procurar pagamento."""
     tx.execute(
         text(
-            f"UPDATE {_COBRANCA} SET pedido_encerrado = true, acompanhar = true, proxima_em = :a "
+            f"UPDATE {_COBRANCA} SET pedido_encerrado = true, acompanhar = true, proxima_em = :a, "
+            "releituras = releituras + 1 "
             "WHERE tenant_id = :t AND pedido_id = :p"
         ),
         {"t": conta, "p": pedido, "a": agora},
@@ -116,9 +117,11 @@ def encerrar_pedido(tx: Connection, conta: str, pedido: str, agora: datetime) ->
 
 
 def reler_ja(tx: Connection, conta: str, ids: Iterable[UUID], agora: datetime) -> None:
+    """Vale também com uma chamada em voo: quem a conclui vê que `releituras` subiu."""
     tx.execute(
         text(
-            f"UPDATE {_COBRANCA} SET acompanhar = true, proxima_em = least(proxima_em, :a) "
+            f"UPDATE {_COBRANCA} SET acompanhar = true, releituras = releituras + 1, "
+            "proxima_em = least(proxima_em, :a) "
             "WHERE tenant_id = :t AND id = ANY(CAST(:ids AS uuid[]))"
         ),
         {"t": conta, "ids": list(ids), "a": agora},
@@ -402,13 +405,17 @@ def vencer_excecoes(tx: Connection, conta: str, agora: datetime, limite: int) ->
 
 
 def guardar_esquecida(tx: Connection, valores: dict[str, object]) -> None:
-    """A que já era conhecida volta a ser lida agora."""
+    """A que já era conhecida volta a ser lida agora.
+
+    `vale` só cai na leitura dela: a lista que a trouxe pode ser mais velha do que o pagamento.
+    """
     _inserir(
         tx,
         _ESQUECIDA,
         valores,
         "ON CONFLICT (tenant_id, provedor, recebedor, id_externo) DO UPDATE "
-        "SET chave = coalesce(excluded.chave, pagamentos_esquecida.chave), vale = excluded.vale, "
+        "SET chave = coalesce(excluded.chave, pagamentos_esquecida.chave), "
+        "vale = pagamentos_esquecida.vale OR excluded.vale, "
         "acompanhar = true, versao = pagamentos_esquecida.versao + 1, "
         "proxima_em = least(pagamentos_esquecida.proxima_em, excluded.proxima_em)",
     )

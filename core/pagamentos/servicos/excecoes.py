@@ -83,9 +83,8 @@ def resolver_excecao(
                 situacao=Situacao.FECHADA.value,
                 fechada_em=agora,
                 sem_solucao_desde=None,
-                acompanhar=True,
-                proxima_em=agora,
             )
+            repo.reler_ja(tx, conta, [cobranca.id], agora)
     if motivo is MotivoDaExcecao.PROVEDOR_SEM_LISTA and linha.restauracao_id is not None:
         for lista in repo.conferencias_por_ler(tx, conta, linha.restauracao_id):
             if (lista.provedor, lista.recebedor) == (linha.provedor, linha.recebedor):

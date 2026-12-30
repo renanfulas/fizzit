@@ -340,6 +340,7 @@ def admitir_etapa(
         destino=destino_de(conta, linha),
         chave=linha.chave,
         externo=linha.id_externo or linha.id_na_lista,
+        releituras=linha.releituras,
     )
     mudancas: dict[str, object] = {
         "admissao_id": tentativa.admissao,
@@ -426,12 +427,8 @@ def _montar_cobranca(
     ]
     vistas = [linha.id_na_lista] if linha.id_na_lista else []
     vistas += [x.id_externo for x in guardadas if x.chave in desta]
-    return Tentativa(
-        id=tentativa.id,
-        admissao=tentativa.admissao,
-        modo=tentativa.modo,
-        destino=tentativa.destino,
-        chave=linha.chave,
+    return replace(
+        tentativa,
         chaves=desta,
         primeira=linha.enviada_em is None,
         inedita=linha.enviada_em is None
@@ -710,7 +707,7 @@ def concluir_etapa(
     else:
         assert resultado.falha is not None
         c.sem_leitura(tentativa, resultado.falha, resultado.codigo)
-    c.agendar()
+    c.agendar(cruzada=linha.releituras != tentativa.releituras)
     return True
 
 
@@ -769,9 +766,8 @@ class _Etapa:
                 self.conta,
                 nossa.id,
                 id_na_lista=nossa.id_na_lista or outra.id_externo,
-                acompanhar=True,
-                proxima_em=self.agora,
             )
+            repo.reler_ja(self.tx, self.conta, [nossa.id], self.agora)
             return
         motivo = MotivoDaExcecao.COBRANCA_SEM_PAR
         if vale:
@@ -1114,8 +1110,12 @@ class _Etapa:
         elif falha in (f.NAO_ENVIADA, f.RECUSA_PASSAGEIRA, f.OUTRA_REVISAO):
             # Provado que esta admissão não criou nada: a intenção volta como estava.
             enviada = None if tentativa.primeira else linha.enviada_em
-            self.mudar(situacao=Situacao.PENDENTE.value, enviada_em=enviada)
-            self.sem_solucao()
+            if linha.situacao in PODEM_RECEBER:
+                self.mudar(situacao=Situacao.PENDENTE.value, enviada_em=enviada)
+                self.sem_solucao()
+            else:
+                # Uma pessoa a encerrou com a chamada em voo: não volta à fila de envio.
+                self.mudar(enviada_em=enviada)
         elif falha is f.CONTESTADA:
             self.mudar(contestada=True, da_restauracao=False)
             self.excecao(MotivoDaExcecao.COBRANCA_CONTESTADA)
@@ -1173,10 +1173,19 @@ class _Etapa:
 
     # --- Próxima leitura -------------------------------------------------------------------------
 
-    def agendar(self) -> None:
-        """Encerrada ou paga, espera o intervalo; e sai da varredura só quando a janela acaba."""
+    def agendar(self, *, cruzada: bool) -> None:
+        """Encerrada ou paga, espera o intervalo; e sai da varredura só quando a janela acaba.
+
+        `cruzada`: um aviso, a conferência ou o próprio pedido quis outra leitura com esta em voo. O
+        que esta provou já está gravado, mas ela não adia nem encerra o acompanhamento.
+        """
         self.reler()
         linha, politica = self.linha, self.politica
+        if cruzada:
+            repo.mudar_cobranca(
+                self.tx, self.conta, linha.id, acompanhar=True, proxima_em=self.agora
+            )
+            return
         if linha.situacao in PODEM_RECEBER or politica is None:
             repo.mudar_cobranca(self.tx, self.conta, linha.id, proxima_em=self.agora)
             return

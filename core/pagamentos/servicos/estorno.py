@@ -366,6 +366,9 @@ def concluir_estorno(
             mudancas["enviada_em"] = None
     if efetivada:
         mudancas |= {"situacao": "efetivada", "da_restauracao": False}
+    elif linha.situacao not in _ABERTOS:
+        # Passou a uma pessoa com a chamada em voo: só a devolução feita muda isso.
+        mudancas.pop("situacao", None)
     repo.mudar_estorno(tx, conta, linha.id, **mudancas)
     if efetivada:
         repo.resolver_da_cobranca(

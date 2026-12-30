@@ -43,6 +43,8 @@ CREATE TABLE core.pagamentos_cobranca (
     -- A varredura só larga a cobrança depois de uma leitura que cobre a janela inteira.
     acompanhar boolean NOT NULL DEFAULT true,
     proxima_em timestamptz NOT NULL,
+    -- Sobe a cada pedido de releitura. Se subiu com uma chamada em voo, a leitura dela é velha.
+    releituras bigint NOT NULL DEFAULT 0,
     fechada_em timestamptz,
     sem_solucao_desde timestamptz,
     divergencias integer NOT NULL DEFAULT 0 CHECK (divergencias >= 0),
@@ -275,6 +277,7 @@ COMMENT ON COLUMN core.pagamentos_cobranca.admissao_ate IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_cobranca.cancelamentos IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_cobranca.acompanhar IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_cobranca.proxima_em IS 'classe:interna';
+COMMENT ON COLUMN core.pagamentos_cobranca.releituras IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_cobranca.fechada_em IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_cobranca.sem_solucao_desde IS 'classe:interna';
 COMMENT ON COLUMN core.pagamentos_cobranca.divergencias IS 'classe:interna';

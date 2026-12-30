@@ -19,6 +19,8 @@ o `bootstrap/` liga as portas dos dois.
   operação posterior usa os gravados, mesmo que a empresa tenha trocado.
 - O aviso do provedor só antecipa a leitura (`registrar_aviso`). Pagamento perdido é achado pela
   varredura.
+- Nada que chegue com uma chamada em voo se perde. A chamada grava o que provou, mas não adia a
+  releitura que um aviso ou a conferência pediu, nem desfaz o que uma pessoa decidiu no meio.
 - Lista vazia, cortada ou ausente nunca autoriza cobrar. A lista só aponta diferença; quem muda
   estado é a leitura da cobrança, uma a uma.
 - Teto, prazos, janela e limites vêm de `PoliticaDePagamento`, sem valor padrão. Sem ela, o aceite

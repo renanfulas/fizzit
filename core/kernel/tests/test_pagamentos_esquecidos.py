@@ -12,6 +12,7 @@ from contracts.fakes.pagamento import PagamentoFalso
 from contracts.pagador import Pagador
 from contracts.pagamento import AvisoDePagamento, EstadoDaCobranca, EstadoDoEstorno, Estorno
 from contracts.pedido import AcaoDoPedido, EstadoDoPedido, OrigemDoComando
+from contracts.provedor import NaoLocalizado
 from core.kernel.tests.apoio_pagamentos import EMAIL, POLITICA, Cena, aplicado
 from core.pagamentos import api as pagamentos
 
@@ -533,3 +534,143 @@ def test_antiga_fechada_e_paga_depois_e_reconhecida(
     assert r.atual().estado is E.PAGO
     assert cena.motivos() == ["cobranca_sem_par"]
     assert cena.alertas().count("cobranca_sem_par") == antes + 1
+
+
+# --- O que muda enquanto a chamada ao provedor está em voo ---------------------------------------
+
+
+def _avisar(cena: Cena, externo: str) -> None:
+    with cena.abrir() as tx:
+        assert pagamentos.registrar_aviso(
+            tx,
+            cena.destino.provedor,
+            cena.destino.recebedor,
+            AvisoDePagamento(cobranca=externo),
+            agora=cena.kernel.agora(),
+        )
+
+
+@pytest.mark.parametrize("leitura", ["dentro_da_janela", "a_ultima"])
+def test_aviso_no_meio_da_leitura_da_cobranca_nao_se_perde(
+    cena: Cena, monkeypatch: pytest.MonkeyPatch, leitura: str
+) -> None:
+    r = cena.expirado()
+    externo = cena.cobranca(r).id_externo
+    cena.passar(
+        POLITICA.intervalo_de_releitura
+        if leitura == "dentro_da_janela"
+        else POLITICA.janela_do_pagamento_tardio + timedelta(hours=1)
+    )
+    original = cena.falso.consulta.consultar
+    cruzou: list[str] = []
+
+    def consultar(id_: str) -> Any:
+        lida = original(id_)
+        if not cruzou:
+            cruzou.append(id_)
+            cena.falso.pagar(externo)
+            _avisar(cena, externo)
+        return lida
+
+    monkeypatch.setattr(cena.falso.consulta, "consultar", consultar)
+    cena.vigia().etapa(cena.cobranca(r).id)
+    assert cruzou == [externo]
+    assert cena.cobranca(r).situacao == "fechada", "a leitura velha não viu o dinheiro"
+    assert cena.cobranca(r).acompanhar
+    cena.ciclos()
+    assert cena.cobranca(r).situacao == "paga"
+    assert len(cena.estornos()) == 1 and "estorno_automatico" in cena.alertas()
+
+
+def test_estorno_entregue_a_uma_pessoa_no_meio_da_consulta_nao_volta_a_fila(
+    cena: Cena, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = cena.expirado()
+    envios: list[str] = []
+
+    def sem_resposta(pedido: Any) -> Any:
+        envios.append(pedido.chave)
+        raise TimeoutError
+
+    monkeypatch.setattr(cena.falso.provedor, "estornar", sem_resposta)
+    cena.falso.pagar(cena.cobranca(r).id_externo)
+    cena.passar(POLITICA.intervalo_de_releitura)
+    cena.ciclos()
+    [estorno] = cena.estornos()
+    assert estorno.situacao == "incerta" and len(envios) == 1
+    monkeypatch.setattr(
+        cena.falso.consulta, "consultar_estorno", lambda *_: NaoLocalizado(conclusiva=False)
+    )
+    cena.iniciar_restauracao(cena.kernel.agora() - timedelta(days=1))
+    cena.ciclos()
+    assert "cobranca_sem_par" in cena.motivos()
+    cruzou: list[str] = []
+
+    def consultar_estorno(*_: Any) -> Any:
+        if not cruzou:
+            cruzou.append("sim")
+            _resolver_tudo(cena)
+        return NaoLocalizado(conclusiva=True)
+
+    monkeypatch.setattr(cena.falso.consulta, "consultar_estorno", consultar_estorno)
+    cena.vigia().etapa_do_estorno(estorno.id)
+    assert cruzou and cena.estornos()[0].situacao == "com_pessoa"
+    cena.vigia().conferir_restauracao()
+    assert cena.liberar().total == 0
+    cena.ciclos(2)
+    assert len(envios) == 1, "a pessoa já cuida da devolução"
+    assert "devolucao" in cena.motivos()
+
+
+def test_cobranca_encerrada_por_uma_pessoa_no_meio_do_envio_nao_volta_a_fila(cena: Cena) -> None:
+    r = cena.aceito()
+    cena.falso.derrubar_consulta()
+    cena.ciclos()
+    cena.passar(POLITICA.prazo_sem_solucao)
+    cena.ciclos()
+    [caso] = cena.excecoes()
+    agora, id_ = cena.kernel.agora(), cena.cobranca(r).id
+    with cena.abrir() as tx:
+        tentativa = pagamentos.admitir_etapa(
+            tx, id_, portas=cena.portas, agora=agora, em_voo_ate=agora + timedelta(minutes=1)
+        )
+    assert tentativa is not None
+    resultado = pagamentos.executar_etapa(tentativa, cena._conectar(cena.destino))
+    assert resultado.falha is pagamentos.Falha.NAO_ENVIADA
+    assert cena.resolver(caso, D.NAO_EXISTE)
+    with cena.abrir() as tx:
+        assert pagamentos.concluir_etapa(
+            tx,
+            cena.estado.chaves[cena.kernel.conta],
+            tentativa,
+            resultado,
+            portas=cena.portas,
+            agora=agora,
+        )
+    assert cena.cobranca(r).situacao == "fechada"
+
+
+def test_lista_velha_nao_diz_que_a_esquecida_paga_deixou_de_valer(
+    cena: Cena, engine_admin: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cena.fotografar(engine_admin)
+    externo = cena.cobranca(cena.emitido()).id_externo
+    _restaurar_e_liberar(cena, engine_admin)
+    cena.falso.vencer(externo)
+    original = cena.falso.listagem.listar
+
+    def listar(periodo: Any) -> Any:
+        lista = original(periodo)
+        cena.falso.pagar(externo)
+        _avisar(cena, externo)
+        cena.ciclos()
+        return lista
+
+    monkeypatch.setattr(cena.falso.listagem, "listar", listar)
+    _conferir(cena)
+    [guardada] = cena._linhas("esquecida", "id_externo = :p", externo)
+    assert guardada.vale, "sem isto, outro recebedor cobraria o mesmo pedido"
+    assert guardada.acompanhar and guardada.proxima_em <= cena.kernel.agora()
+    cena.ciclos()
+    [caso] = cena.excecoes()
+    assert caso.visto is not None and not caso.visto.startswith("pago:0:")
