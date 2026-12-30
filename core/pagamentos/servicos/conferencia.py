@@ -312,8 +312,10 @@ def iniciar_restauracao(
     """Chame na transação de `core.efeitos.api.iniciar_restauracao`, a cada restore.
 
     Toda cobrança e devolução em andamento fica em dúvida e a conta não é liberada até
-    `concluir_restauracao`. `desde`: o ponto a que o banco voltou, com folga. `destinos`: os
-    publicados hoje; os que o banco conhece entram sozinhos. Devolve as listas a ler.
+    `concluir_restauracao`. `desde`: o ponto a que o banco voltou, com folga. `destinos`: todo
+    recebedor usado desde esse ponto, e não só o publicado hoje; os que o banco conhece entram
+    sozinhos. O que ficar de fora não é conferido e pode cobrar de novo, sem alerta.
+    Devolve as listas a ler.
 
     Iniciada de novo antes de acabar, a nova toma o lugar da anterior e herda os destinos, o ponto
     mais antigo e os casos sem resolver: nada que a primeira ia conferir fica sem conferir.
