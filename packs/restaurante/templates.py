@@ -92,14 +92,12 @@ _DEFINICOES = (
         tipo=TipoDeTemplateDeServico.NOVO_PEDIDO,
         audiencia=AudienciaDoTemplate.EQUIPE,
         texto=(
-            "Novo pedido {{numero_pedido}} para {{loja}}. Revisão {{revisao}}. "
-            "Itens do pedido: {{itens}}. Valor total: {{total}}. Ainda aguarda aceite. "
-            "Confira os dados antes de usar os botões de aceitar ou recusar."
+            "Novo pedido {{numero_pedido}} para {{loja}}. Itens: {{itens}}. "
+            "Total: {{total}}. Aguarda aceite."
         ),
         campos=(
             CampoDoTemplate.NUMERO_PEDIDO,
             CampoDoTemplate.LOJA,
-            CampoDoTemplate.REVISAO,
             CampoDoTemplate.ITENS,
             CampoDoTemplate.TOTAL,
         ),
@@ -108,45 +106,38 @@ _DEFINICOES = (
     DefinicaoDeTemplateDeServico(
         tipo=TipoDeTemplateDeServico.PEDIDO_ACEITO,
         audiencia=AudienciaDoTemplate.EQUIPE,
-        texto=(
-            "Pedido {{numero_pedido}} da loja {{loja}} teve a revisão {{revisao}} aceita. "
-            "Aguardando pagamento, não prepare."
-        ),
-        campos=(CampoDoTemplate.NUMERO_PEDIDO, CampoDoTemplate.LOJA, CampoDoTemplate.REVISAO),
+        texto="Pedido {{numero_pedido}} de {{loja}} aceito. Aguardando pagamento, não prepare.",
+        campos=(CampoDoTemplate.NUMERO_PEDIDO, CampoDoTemplate.LOJA),
     ),
     DefinicaoDeTemplateDeServico(
         tipo=TipoDeTemplateDeServico.PAGAMENTO_CONFIRMADO,
         audiencia=AudienciaDoTemplate.EQUIPE,
         texto=(
-            "Pagamento do pedido {{numero_pedido}} da loja {{loja}} confirmado na revisão "
-            "{{revisao}}. "
+            "Pagamento do pedido {{numero_pedido}} de {{loja}} confirmado. "
             "Para começar, confira o estado atual e use Iniciar preparo."
         ),
-        campos=(CampoDoTemplate.NUMERO_PEDIDO, CampoDoTemplate.LOJA, CampoDoTemplate.REVISAO),
+        campos=(CampoDoTemplate.NUMERO_PEDIDO, CampoDoTemplate.LOJA),
         botoes=(AcaoDoPedido.INICIAR_PREPARO,),
     ),
     DefinicaoDeTemplateDeServico(
         tipo=TipoDeTemplateDeServico.PEDIDO_ENCERRADO,
         audiencia=AudienciaDoTemplate.EQUIPE,
         texto=(
-            "O pedido {{numero_pedido}} da loja {{loja}} foi encerrado ou cancelado na revisão "
-            "{{revisao}}. "
+            "Solicitação {{numero_pedido}} de {{loja}} encerrada ou cancelada. "
             "Não inicie o preparo. Se já começou, interrompa e consulte o responsável da loja."
         ),
-        campos=(CampoDoTemplate.NUMERO_PEDIDO, CampoDoTemplate.LOJA, CampoDoTemplate.REVISAO),
+        campos=(CampoDoTemplate.NUMERO_PEDIDO, CampoDoTemplate.LOJA),
     ),
     DefinicaoDeTemplateDeServico(
         tipo=TipoDeTemplateDeServico.PEDIDO_ATRASADO,
         audiencia=AudienciaDoTemplate.EQUIPE,
         texto=(
-            "Pedido {{numero_pedido}} da loja {{loja}} ainda aguarda aceite. Revisão {{revisao}}. "
-            "Itens do pedido: {{itens}}. Valor total: {{total}}. Confira os dados antes de usar "
-            "os botões para aceitar ou recusar."
+            "Pedido {{numero_pedido}} de {{loja}} ainda aguarda aceite. "
+            "Itens: {{itens}}. Total: {{total}}. Use os botões para aceitar ou recusar."
         ),
         campos=(
             CampoDoTemplate.NUMERO_PEDIDO,
             CampoDoTemplate.LOJA,
-            CampoDoTemplate.REVISAO,
             CampoDoTemplate.ITENS,
             CampoDoTemplate.TOTAL,
         ),
@@ -156,10 +147,10 @@ _DEFINICOES = (
         tipo=TipoDeTemplateDeServico.ALERTA_OPERACIONAL,
         audiencia=AudienciaDoTemplate.EQUIPE,
         texto=(
-            "O pedido {{numero_pedido}} da loja {{loja}}, revisão {{revisao}}, precisa de atenção. "
+            "O estado do pedido {{numero_pedido}} de {{loja}} precisa de atenção. "
             "Consulte o responsável da loja antes de agir."
         ),
-        campos=(CampoDoTemplate.NUMERO_PEDIDO, CampoDoTemplate.LOJA, CampoDoTemplate.REVISAO),
+        campos=(CampoDoTemplate.NUMERO_PEDIDO, CampoDoTemplate.LOJA),
     ),
     DefinicaoDeTemplateDeServico(
         tipo=TipoDeTemplateDeServico.RESUMO_DO_CLIENTE,
@@ -240,8 +231,9 @@ _DEFINICOES = (
         tipo=TipoDeTemplateDeServico.PEDIDO_CANCELADO_ANTES_DO_PAGAMENTO_DO_CLIENTE,
         audiencia=AudienciaDoTemplate.CLIENTE,
         texto=(
-            "A loja cancelou o pedido {{numero_pedido}} antes do pagamento. Não use o código Pix "
-            "enviado. Se já pagou, fale com a loja por este atendimento para conferirmos."
+            "A loja cancelou o pedido {{numero_pedido}} antes do pagamento. "
+            "Se você recebeu um código Pix, não use. "
+            "Se já pagou, fale com a loja por este atendimento para conferirmos."
         ),
         campos=(CampoDoTemplate.NUMERO_PEDIDO,),
     ),

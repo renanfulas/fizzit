@@ -7,11 +7,7 @@
   no kernel. O resumo diz se o pedido é para retirada ou entrega.
 - Exibe a variação gravada na revisão comercial e recusa a seleção quando a loja ainda
   não publicou o catálogo.
-
-## 0.2.1 (2026-12-30)
-
-- Completa os templates de serviço: os avisos da equipe identificam a revisão, e o lembrete mostra
-  itens e total antes do aceite.
+- Mostra itens e total à equipe no lembrete de aceite.
 - Avisa o cliente quando a loja cancela antes do pagamento e quando um estorno automático é
   confirmado pelo provedor.
 - Mantém texto fixo depois do código Pix, para a variável não terminar o corpo do template.

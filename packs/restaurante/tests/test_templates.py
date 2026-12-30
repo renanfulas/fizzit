@@ -52,7 +52,6 @@ def test_templates_da_equipe_nao_declaram_campo_pessoal_ou_texto_livre() -> None
     permitidos = {
         "numero_pedido",
         "loja",
-        "revisao",
         "itens",
         "total",
     }
@@ -66,7 +65,7 @@ def test_templates_da_equipe_nao_declaram_campo_pessoal_ou_texto_livre() -> None
             assert {campo.value for campo in spec.campos} <= permitidos
             assert not (set(placeholders) & proibidos)
             assert CampoDoTemplate.NUMERO_PEDIDO in spec.campos
-            assert CampoDoTemplate.REVISAO in spec.campos
+            assert CampoDoTemplate.REVISAO not in spec.campos
             assert all(isinstance(acao, AcaoDoPedido) for acao in spec.botoes)
 
 
@@ -164,7 +163,7 @@ def test_cliente_recebe_aviso_de_atraso_rejeicao_e_fins_de_pedido() -> None:
     assert "a loja não aceitou" in recusada.texto.casefold()
     assert "nenhuma cobrança foi feita" in recusada.texto.casefold()
     assert cancelada_antes_do_pagamento.audiencia is AudienciaDoTemplate.CLIENTE
-    assert "não use o código pix enviado" in cancelada_antes_do_pagamento.texto.casefold()
+    assert "Se você recebeu um código Pix, não use." in cancelada_antes_do_pagamento.texto
     assert "se já pagou" in cancelada_antes_do_pagamento.texto.casefold()
     assert "nenhuma cobrança foi feita" not in cancelada_antes_do_pagamento.texto.casefold()
     assert "a reserva foi liberada" not in cancelada_antes_do_pagamento.texto.casefold()
@@ -189,17 +188,10 @@ def test_aceite_pendente_e_cancelamento_durante_preparo_sao_explicitos() -> None
     assert "aguardando pagamento, não prepare" in aceito.texto.casefold()
     assert "se já começou, interrompa" in encerrado.texto.casefold()
     assert "no fizzit" not in atrasado.texto.casefold()
-    assert atrasado.campos == (
-        CampoDoTemplate.NUMERO_PEDIDO,
-        CampoDoTemplate.LOJA,
-        CampoDoTemplate.REVISAO,
-        CampoDoTemplate.ITENS,
-        CampoDoTemplate.TOTAL,
-    )
+    assert atrasado.campos == novo_pedido.campos
     assert novo_pedido.campos == (
         CampoDoTemplate.NUMERO_PEDIDO,
         CampoDoTemplate.LOJA,
-        CampoDoTemplate.REVISAO,
         CampoDoTemplate.ITENS,
         CampoDoTemplate.TOTAL,
     )

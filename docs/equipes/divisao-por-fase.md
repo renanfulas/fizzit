@@ -348,11 +348,10 @@ Core da F2 construído, sem ligar:
 
 Trabalho Codex da F2 construído, sem ligar ao canal:
 
-- X2.4 · templates de serviço: PR #300 integrado em `6fd9a1b`; PR #307 completa mensagens de
-  revisão e espera por aceite, cancelamento antes do pagamento, aviso de estorno confirmado e
-  instrução fixa após o Pix. O pack segue declarando mensagens semânticas para cliente e equipe,
-  sem nomes de provedor. O suporte a botões no contrato e a comparação com o validador do core
-  seguem pendentes com a equipe Claude.
+- X2.4 · templates de serviço do PR #300 (`6fd9a1b`). O PR #307 inclui itens e total no lembrete
+  de aceite, instrução após o código Pix e avisos ao cliente de cancelamento antes do pagamento
+  e de estorno confirmado. O aviso ao titular da conta (ADR-63) continua pendente. A equipe
+  Claude cuida dos botões no contrato e do teste de integração com o validador do core (#305).
 - X2.5 · Mercado Pago: aguarda a publicação do contrato C2.9 e o aviso da equipe Claude antes de
   começar os ajustes do conector.
 

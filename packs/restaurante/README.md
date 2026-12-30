@@ -26,21 +26,22 @@ O manifesto do copiloto continua no payload v1. As funções auxiliares de pedid
 críticas ao cliente. Os nomes efetivamente aprovados pelo provedor são configuração da instalação.
 O conector do canal decide como representar os campos e enviar cada template.
 
-Os templates da equipe identificam o pedido e a revisão exibida; os avisos de pedido novo e atraso
-também levam loja, itens e total antes dos botões de aceite. O campo `itens` vem da revisão
-estruturada; não recebe texto livre do cliente ou do modelo. Cada campo declara sua classe de dado.
-Este módulo declara o contrato de conteúdo; o renderizador futuro valida e formata os valores. Os
-botões declaram ações de pedido por tipo. O kernel deve anexar referências autenticadas e conferir
-estado, revisão e autorização ao consumir cada botão; a presença do template não autoriza uma ação.
+Os templates da equipe identificam o pedido e a loja. O aviso de pedido novo e o lembrete de
+aceite também mostram itens e total (ADR-74). O campo `itens` vem dos dados estruturados do pedido.
+Cada campo declara sua classe de dado. O renderizador deve validar e formatar os valores.
+
+O pack declara a ação de cada botão. A revisão vai na referência assinada do botão (ADR-91) e
+fica fora do texto da equipe. Ao receber a ação, o kernel confere estado, revisão e autorização.
 Dados pessoais para entrega ou contato vão pelo acesso autenticado de detalhe da ADR-92.
 
 Os templates do cliente cobrem o resumo da revisão (itens, modalidade, ajustes, taxas e total), o
 Pix, a confirmação do pagamento, a demora no aceite, a recusa, a expiração antes do aceite, a
 expiração sem pagamento e os cancelamentos antes e depois do pagamento. O de cancelamento antes do
-pagamento manda não usar o Pix e orienta quem já pagou a falar com a loja. O de cancelamento pago
-não promete estorno nem valor de compensação. O aviso de estorno automático é para o titular da
-cobrança e só corresponde a um estorno confirmado pelo provedor, em um dos casos permitidos pela
-ADR-63 e dentro do teto configurado; o valor vem desse resultado.
+pagamento orienta quem recebeu o código Pix a descartá-lo e quem já pagou a falar com a loja.
+O de cancelamento pago não promete estorno nem valor de compensação.
+
+O aviso de estorno automático é para o cliente que pagou. Só cabe após a confirmação do provedor,
+com o valor que ele confirmou. O aviso ao titular da conta, exigido pela ADR-63, continua pendente.
 
 O texto do Pix termina com uma instrução fixa após o código, conforme a regra de variáveis da
 [documentação de erros da WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes/).
