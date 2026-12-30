@@ -93,6 +93,15 @@ Limites e pendências:
   rotação gradual fica como issue futura.
 - **Chave de retenção legal (ADR-39):** separada da chave da conta, é tarefa futura.
 
+## Selo e link de pagamento (ADR-136)
+
+- `ChaveDoSelo` e `SeloPublico` (`dominio/selo.py`): a página pública sela com a parte pública, e só o
+  atendimento, que tem a privada, abre. X25519 com par efêmero, HKDF-SHA256 e AES-256-GCM; `associado`
+  é obrigatório, como em `cifrar`.
+- `redigir_links(texto)` (`dominio/link.py`): tira o link de pagamento do texto livre, inteiro, com o
+  endereço em volta, quebrado em linhas ou sem o começo. Vem antes de `redigir_cartoes`, que partiria
+  o link ao achar um número nele. Link partido em pedaços de menos de 12 caracteres passa.
+
 ## Texto livre fora de log, trace e erro (ADR-112)
 
 Texto livre não chega a log, trace nem mensagem de erro: registra-se o id, por
