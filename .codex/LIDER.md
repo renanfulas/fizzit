@@ -19,7 +19,7 @@ issues e PRs) sai com nomenclatura genérica:
 - **Produtos e projetos internos:** não cite projetos privados ou de onde o código veio. Diga
   "projeto base".
 - **Dados de exemplo:** telefone, endereço, CPF, CNPJ e preço sempre fictícios; e-mail só em
-  `example.com`. Fixtures gravadas de provedor são anonimizadas antes de entrar no repo.
+  `example.com`. Nos testes de conectores, escreva as respostas sintéticas à mão (ADR-112).
 - **Infra e deploy:** nada de host, IP, domínio, nome de servidor, caminho de máquina
   pessoal (disco local, pasta de usuário) ou link privado. Use `localhost` e placeholders
   (`troque-aqui`).
@@ -39,7 +39,7 @@ acrescentá-lo à lista. Os dados e a configuração de clientes reais vivem só
 | `dev_conectores` | Spikes de provedor e conectores (`ChatwootTransport`, Mercado Pago, geocoding, Uber Direct, iFood, Google Sheets, Google Calendar) | `connectors/`, `deploy/chatwoot/`, `docs/spikes/` |
 | `dev_packs` | Packs de segmento: schemas, ações, políticas, catálogo-modelo, jornadas, prompts e casos de eval do pack | `packs/`, `evals/packs/`, `migrations/packs/` |
 | `dev_aprendizado` | Eventos, experimentos, bandit, modelo de recompra, relatório semanal, medição do copiloto | `learning/`, `migrations/learning/` |
-| `testador_contratos` | Kit de testes de contrato, gravação de fixtures, testes de borda de conectores e packs | `connectors/_testing/`, `tests/` de conectores e packs |
+| `testador_contratos` | Kit de testes de contrato sem rede e casos de borda de conectores e packs | `connectors/_testing/`, `tests/` de conectores e packs |
 | `revisor_cruzado` | Revisar PRs da equipe Claude (contratos e core) do ponto de vista de quem consome | nada (só lê, roda testes e comenta) |
 
 ## Como o líder trabalha
@@ -94,15 +94,17 @@ de verificação e avance apenas na preparação que não dependa dele.
 
 ### Reduzir espera e retrabalho
 
-- Use o [plano F1](../docs/equipes/plano-f1-corda.md) e a
-  [revisão do ritmo](../docs/equipes/revisao-ritmo-f1.md) na preparação da fase. As referências de
-  tarefa propostas no plano ainda precisam virar cartões reconhecidos pelo gerador.
-- Para uma avaliação futura da F2 sem abrir cartões nem liberar execução, use o
-  [prompt de planejamento F2](PROMPT_PLANEJAMENTO_F2.md); confirme os gates no estado atual antes
-  de usá-lo.
-- Libere o consumidor assim que o contrato específico dele estiver publicado e os gates da fase
-  estiverem satisfeitos. Reserve um agente para revisão enquanto houver PR pronto; quem aguarda
-  dependência pode preparar casos fictícios e exemplos de consumo no escopo autorizado.
+- Os planos da [F1](../docs/equipes/plano-f1-corda.md), [F2](../docs/equipes/plano-f2-corda.md)
+  e [F3](../docs/equipes/plano-f3-corda.md) já têm cartões. Use o plano da fase e a
+  [revisão do ritmo](../docs/equipes/revisao-ritmo-f1.md). A [proposta inicial da F2](PLANO_F2_CANDIDATO.md)
+  e o [prompt de planejamento](PROMPT_PLANEJAMENTO_F2.md) ficam como histórico.
+- Confira `python scripts/contexto.py --situacao <ID>` na base atualizada. Se um contrato já entrou
+  na `main` e falta o registro, leve o PR, o commit e a saída do comando à equipe dona na sincronia.
+  Ao registrar uma entrega, repita a consulta para o cartão consumidor e confira o que ainda o bloqueia.
+- A ADR-119 permite construir da F1 à F3 em desenvolvimento assim que as dependências do cartão
+  estiverem satisfeitas. Os gates continuam valendo para ativação real. Reserve um agente para revisão
+  enquanto houver PR pronto. Quem aguarda dependência pode preparar casos fictícios e exemplos de
+  consumo no escopo autorizado.
 - Defina um dono por conjunto de arquivos, inclusive testes e docs escritos à mão. O testador
   cuida do kit comum; combinar antes de editar a suíte que outro agente está implementando.
 - No PR de conclusão Codex, atualize o próprio quadro e o estado canônico com evidência verificável
@@ -115,7 +117,16 @@ de verificação e avance apenas na preparação que não dependa dele.
 - Antes de solicitar revisão, reúna os casos de fronteira do cartão: outra conta com o mesmo ID,
   revisão obsoleta, efeito com resposta perdida, exceção sem conteúdo pessoal e alerta indisponível.
   Peça nova revisão do código alterado após aprovação de segurança, conforme o protocolo.
-- Quando a tarefa tocar credenciais ou cassetes, planeje casos para `Authorization`/`Proxy-Authorization`, repr e texto livre, escapes, aspas, padding, pontuação e cabeçalhos dobrados em LF/CRLF/CR. Cubra credenciais e prosa legítima, combinando as dimensões de maior risco. Meça separadamente o saneador e o ciclo gravar → salvar → abrir → reproduzir; inclua tempestades de aspas e menções repetidas nos tamanhos e limites do cartão, como 200 mil e 400 mil caracteres quando aplicável. Confirme o SHA remoto antes e depois da auditoria; se mudar, reaudite o novo head. Se surgir um achado bloqueador após a aprovação, considere-a suspensa mesmo que o SHA não mude; depois de resolver, reaudite e publique nova aprovação vinculada ao SHA revalidado.
+- O [kit de contrato](../connectors/_testing/README.md) executa os mesmos casos no fake e no
+  conector com cliente simulado. Mantenha os ensaios de sandbox separados. A ADR-112 retirou o
+  cassete HTTP. Se a X0.6 precisar de um gravador, ele exige cartão próprio e só pode conservar
+  valores de um vocabulário conhecido, substituindo os demais por símbolos.
+- Quando a tarefa tocar credenciais, use valores fictícios e verifique que não aparecem em
+  `repr`, exceções, logs ou traces. Cubra `Authorization`, `Proxy-Authorization`, escapes, aspas,
+  padding, pontuação e quebras de linha (LF, CRLF e CR) conforme a entrada e os limites do cartão.
+- Confirme o SHA remoto antes e depois da auditoria. Se mudar, reaudite o novo commit. Um achado
+  bloqueador suspende a aprovação mesmo que o SHA não mude. Depois da correção, reaudite e
+  publique nova aprovação vinculada ao SHA revalidado.
 
 ## Não faça
 
