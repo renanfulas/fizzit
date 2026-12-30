@@ -353,6 +353,77 @@ def test_id_do_botao_de_template_fora_do_repr_e_imutavel() -> None:
         setattr(botao, campo, "outro")
 
 
+def _envio_com(conteudo: Template) -> Envio:
+    return Envio.model_validate(exemplos.ENVIO_TEMPLATE_COM_BOTOES | {"conteudo": conteudo})
+
+
+@pytest.mark.parametrize("colecao", [set, frozenset, iter])
+@pytest.mark.parametrize("campo", ["botoes", "parametros"])
+def test_template_recusa_colecao_sem_ordem(campo: str, colecao: Any) -> None:
+    """A ligação com o template aprovado é posicional: a ordem de um conjunto muda por processo."""
+    itens: dict[str, Any] = {
+        "botoes": (
+            BotaoDeTemplate(id="ref-ficticia-0001"),
+            BotaoDeTemplate(id="ref-ficticia-0002"),
+        ),
+        "parametros": ("primeiro", "segundo"),
+    }
+    with pytest.raises(ValidationError):
+        Template.model_validate({"nome": "aviso", "idioma": "pt_BR", campo: colecao(itens[campo])})
+    with pytest.raises(ValidationError):
+        Template(nome="aviso", idioma="pt_BR").model_copy(update={campo: colecao(itens[campo])})
+
+
+@pytest.mark.parametrize("colecao", [list, tuple])
+def test_template_preserva_a_ordem_de_lista_e_tupla(colecao: Any) -> None:
+    botoes = colecao([BotaoDeTemplate(id="ref-b"), BotaoDeTemplate(id="ref-a")])
+    template = Template(nome="aviso", idioma="pt_BR", botoes=botoes, parametros=colecao("zy"))
+    assert [botao.id for botao in template.botoes] == ["ref-b", "ref-a"]
+    assert template.parametros == ("z", "y")
+
+
+IDS_FORA_DO_CONTRATO = {"com espaço": "ref ficticia", "acima de 128": "A" * 129}
+
+
+@pytest.mark.parametrize("nome", list(IDS_FORA_DO_CONTRATO))
+def test_botao_de_template_revalida_copia_e_construcao(nome: str) -> None:
+    ruim = IDS_FORA_DO_CONTRATO[nome]
+    botao = BotaoDeTemplate(id="ref-ficticia-0001")
+    tentativas: tuple[Callable[[], object], ...] = (
+        lambda: botao.model_copy(update={"id": ruim}),
+        lambda: BotaoDeTemplate.model_construct(id=ruim),
+    )
+    for tentativa in tentativas:
+        with pytest.raises(ValidationError) as erro:
+            tentativa()
+        assert ruim not in str(erro.value) + str(erro.value.errors())
+
+
+@pytest.mark.parametrize("nome", list(IDS_FORA_DO_CONTRATO))
+def test_instancia_adulterada_nao_chega_ao_envio(nome: str) -> None:
+    """O que o envio registra a tentativa precisa conseguir ler: nada entra sem revalidar."""
+    ruim = IDS_FORA_DO_CONTRATO[nome]
+    cru = BaseModel.model_construct.__func__  # type: ignore[attr-defined]
+    botao = cru(BotaoDeTemplate, id=ruim)
+    template = cru(Template, nome="aviso", idioma="pt_BR", botoes=(botao,))
+    tentativas: tuple[Callable[[], object], ...] = (
+        lambda: Template(nome="aviso", idioma="pt_BR", botoes=(botao,)),
+        lambda: _envio_com(template),
+        lambda: Envio.model_validate(exemplos.ENVIO_TEXTO).model_copy(
+            update={"conteudo": template}
+        ),
+    )
+    for tentativa in tentativas:
+        with pytest.raises(ValidationError) as erro:
+            tentativa()
+        assert ruim not in str(erro.value) + str(erro.value.errors())
+
+
+def test_id_de_botao_com_128_caracteres_passa() -> None:
+    template = Template(nome="aviso", idioma="pt_BR", botoes=(BotaoDeTemplate(id="A" * 128),))
+    assert Envio.model_validate_json(_envio_com(template).model_dump_json()).conteudo == template
+
+
 # ---------------------------------------------------------------------------------------------
 # Conversa do provedor no envio (ADR-108, issue #125)
 # ---------------------------------------------------------------------------------------------

@@ -39,7 +39,15 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Annotated, Literal, Protocol, Self, runtime_checkable
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from contracts.classificacao import ClasseDeDado, classe
 from contracts.conta import IdExterno, IdOpaco, LojaRef, MarcaRef, _Referencia
@@ -408,16 +416,21 @@ class MidiaAnexa(_Conteudo):
     legenda: Annotated[TextoDaMensagem | None, classe(ClasseDeDado.PESSOAL)] = None
 
 
-class BotaoDeTemplate(SemEntradaNoErro):
+class BotaoDeTemplate(SemEntradaNoErro, ModeloImutavel):
     """O que um botão de resposta do template devolve quando o contato toca. Versão: v1.
 
     ``id`` é opaco para o conector, vai no envio como o valor de retorno do botão e volta intacto
     em ``MensagemRecebida.opcao_id``. Ele não autoriza nada: no canal da equipe é a referência
     assinada do comando (ADR-91), conferida com a identidade, o crachá e o escopo atuais. Por isso
     não aparece no ``repr``. Sem rótulo: ele é fixo no template aprovado no provedor.
+
+    Cópia, construção e instância recebida pronta são validadas de novo (``ModeloImutavel``,
+    ADR-117): id fora do formato não chega a um envio registrado que a tentativa não lê.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+    model_config = ConfigDict(
+        frozen=True, extra="forbid", hide_input_in_errors=True, revalidate_instances="always"
+    )
 
     id: Annotated[IdOpaco, Field(repr=False), classe(ClasseDeDado.INTERNA)]
 
@@ -426,7 +439,7 @@ def _sem_botoes(valor: object) -> bool:
     return not valor
 
 
-class Template(_Conteudo):
+class Template(_Conteudo, ModeloImutavel):
     """Mensagem por template aprovado no provedor, com parâmetros posicionais. Versão: v1.
 
     ``botoes`` tem um item por botão de resposta do template aprovado, na mesma ordem, com ids
@@ -438,7 +451,15 @@ class Template(_Conteudo):
     ``RecusadoPeloProvedor`` definitivo. Nem o contrato nem, necessariamente, o provedor detectam
     botão a menos ou fora de ordem: quem monta confere a quantidade e a ordem contra a definição
     do template antes de registrar o envio.
+
+    ``parametros`` e ``botoes`` se ligam ao template pela posição: só ``list`` ou ``tuple``.
+    Conjunto ou outro iterável é recusado, porque a ordem dele pode mudar entre processos. Cópia,
+    construção e instância recebida pronta são validadas de novo (ADR-117).
     """
+
+    model_config = ConfigDict(
+        frozen=True, extra="forbid", hide_input_in_errors=True, revalidate_instances="always"
+    )
 
     tipo: Annotated[Literal["template"], classe(ClasseDeDado.PUBLICA)] = "template"
     nome: Annotated[NomeDeTemplate, classe(ClasseDeDado.INTERNA)]
@@ -447,6 +468,13 @@ class Template(_Conteudo):
     botoes: Annotated[
         tuple[BotaoDeTemplate, ...], Field(exclude_if=_sem_botoes), classe(ClasseDeDado.INTERNA)
     ] = ()
+
+    @field_validator("parametros", "botoes", mode="before")
+    @classmethod
+    def _com_ordem(cls, valor: object) -> object:
+        if not isinstance(valor, (list, tuple)):
+            raise ValueError("a ordem importa: use lista ou tupla")
+        return valor
 
     @model_validator(mode="after")
     def _ids_unicos(self) -> Self:
