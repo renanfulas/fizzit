@@ -486,6 +486,28 @@ def test_contato_e_o_id_do_chatwoot_e_remetente_e_o_telefone(chatwoot: ChatwootS
     assert recebida.id_mensagem == mensagem["source_id"] != str(mensagem["id"])
 
 
+@pytest.mark.parametrize("texto", ["Confirmar", "confirmar:pedido-0001:2"], ids=["rotulo", "id"])
+def test_texto_digitado_igual_ao_rotulo_ou_id_da_opcao_continua_texto(
+    chatwoot: ChatwootSimulado, texto: str
+) -> None:
+    chatwoot.do_cliente(1, INICIO + 1, content=texto)
+    recebida = _recebida(chatwoot)
+    assert recebida.texto == texto
+    assert recebida.opcao_id is None
+
+
+def test_atributo_desconhecido_com_nome_do_campo_interno_nao_vira_escolha(
+    chatwoot: ChatwootSimulado,
+) -> None:
+    # Atributo sintético, sem presumir o formato de um toque real no Chatwoot.
+    chatwoot.do_cliente(
+        1, INICIO + 1, content=None, content_attributes={"opcao_id": "confirmar:pedido-0001:2"}
+    )
+    recebida = _recebida(chatwoot)
+    assert recebida.texto is None
+    assert recebida.opcao_id is None
+
+
 @pytest.mark.parametrize(
     ("contato", "remetente"),
     [
