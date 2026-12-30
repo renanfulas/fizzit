@@ -129,25 +129,30 @@ C2.9 acrescenta o que o link pede e o contrato ainda não tem.
 
 ### Avisos de estorno: o que a montagem resolve antes de enviar
 
-O pack só declara os textos; quem envia é a montagem. A regra de confirmação e de alerta está no
-[README do pack](../../packs/restaurante/README.md). Vêm das revisões dos PRs 315, 321 e 324
-(#305). Onde diz "decidir", leve a quem orienta o projeto antes de ligar o envio.
+O pack só declara os textos; quem envia é a montagem. A regra de qual texto cabe, e de quando
+alertar, está no [README do pack](../../packs/restaurante/README.md). Vêm das revisões dos PRs 315,
+321, 324 e 330 (#305). Onde diz "decidir", leve a quem orienta o projeto antes de ligar o envio.
 
-- **Confirmação conferida.** Só sai com o estorno da operação efetivado e lido no provedor, e o valor
-  é o dele, não o acumulado da cobrança. Dado divergente ou estorno ausente: não envia e alerta.
+- **Confirmação automática conferida.** Só sai com o estorno da operação efetivado e lido no
+  provedor, e o valor é o dele, não o acumulado da cobrança. Dado divergente ou estorno ausente: não
+  envia e alerta. A exceção é a devolução confirmada pela cobrança inteira estornada, com texto
+  neutro, só ao cliente.
 - **`JA_DEVOLVIDA` não alerta hoje.** O core marca o estorno como efetivado e emite a conclusão. Só
   bloquear a mensagem faz o caso sumir: o alerta precisa ser criado, com teste.
+- **`JA_DEVOLVIDA` no Mercado Pago (decidir).** O conector não localiza estorno por chave: o que ficou
+  em andamento ou sem resposta nunca ganha leitura individual, e cliente e titular ficam com "ainda
+  não foi confirmada". Aceitar essa leitura como prova do texto neutro, ou o core reemitir o aviso
+  depois da conferência humana.
 - **Chave do aviso.** A devolução lida na cobrança e a do estorno usam a mesma chave de aviso. Um
   bloqueio não pode consumi-la, senão a confirmação válida que vem depois é descartada como repetida.
 - **Motivo e valor.** `AvisoDaCobranca` não os leva: obter da operação exata.
-- **Devolução feita no painel (decidir).** Emite a conclusão sem `Estorno`. Pela regra do README, todo
-  caso legítimo alerta e o cliente fica sem confirmação: criar um texto neutro ou dizer quem avisa.
-- **Solicitação que não se cumpre (decidir).** Recusa do provedor passa o caso a uma pessoa e alerta,
-  mas cliente e titular ficam só com o "foi registrada".
-- **Texto da solicitação (decidir).** Na cobrança duplicada, o cliente pode entender que o pedido
-  caiu. Falta dizer que a devolução não está confirmada e como falar com a loja.
-- **Titular (decidir).** Por qual canal, e como o aviso diz a loja e o motivo. O validador do canal da
-  equipe recusa `valor_estornado`.
+- **Desfecho que falta (decidir).** Recusa do provedor passa o caso a uma pessoa e alerta, mas cliente
+  e titular ficam com "ainda não foi confirmada". Se a pessoa devolve pelo painel, só o cliente é
+  avisado.
+- **Texto que não cabe (decidir).** Com o texto neutro, o cliente pode entender que o pedido caiu. Se o
+  pedido muda de estado antes da confirmação, "continua pago" fica falso e nenhum texto serve.
+- **Titular (decidir).** Por qual canal o aviso sai. O validador do canal da equipe recusa
+  `valor_estornado`.
 
 ### Segunda etapa: cartão e carteiras (ADR-137)
 
