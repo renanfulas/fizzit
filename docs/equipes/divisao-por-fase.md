@@ -205,10 +205,11 @@ integrou a remoção. A seção 7 do guia ainda aponta a X0.8 como bloqueada ape
 O registro fica pendente até a equipe Claude conciliar o guia.
 
 **X0.7 · leitura de opções na F2 (#298, #305).** Os testes do leitor do Chatwoot verificam que
-digitar o rótulo ou o ID de um botão preserva o texto. Um atributo sintético de mesmo nome que
-`opcao_id` também não gera uma escolha. Antes de preencher esse campo, falta verificar o retorno
-na sandbox, definir no contrato o tratamento de opções externas ao Fizzit e garantir que o
-consumidor trate o toque ou gere alerta.
+digitar o rótulo ou o ID de um botão preserva o texto. Mensagens sintéticas com `opcao_id`,
+`submitted_values` ou `button.payload` também não geram uma escolha, mesmo quando trazem o
+rótulo junto (#334). Antes de preencher `MensagemRecebida.opcao_id`, falta verificar o retorno
+na sandbox, definir no contrato o tratamento de opções externas ao Fizzit (#333) e garantir
+que o consumidor trate o toque ou gere alerta.
 
 **X0.9** entrou no PR #236. A resolução por uma pessoa da conta é reconhecida nos idiomas
 previstos no cartão. O ensaio da X0.6 com WhatsApp ainda depende da P0.2 (#118).
