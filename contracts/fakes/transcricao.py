@@ -32,6 +32,10 @@ AUDIO_FICTICIO = ArquivoDeAudio.model_validate(exemplos.AUDIO)
 TRANSCRICAO_FICTICIA = Transcricao.model_validate(exemplos.TRANSCRICAO)
 PRAZO_DO_CASO = 5.0
 
+_ALERTAM_O_OPERADOR = frozenset(
+    {CodigoDaFalhaDeTranscricao.CREDENCIAL_RECUSADA, CodigoDaFalhaDeTranscricao.PEDIDO_RECUSADO}
+)
+
 
 class BaixadorFalso:
     """``BaixadorDeAudio`` de um canal, em memória. Contrato: transcrição v1.
@@ -119,11 +123,16 @@ class CenarioDoTranscritor:
 
     - ``com_fala`` responde o texto de ``TRANSCRICAO_FICTICIA``.
     - ``falhas`` tem um conector para cada ``CodigoDaFalhaDeTranscricao``. O de ``sem_fala``
-      recebe do provedor uma resposta de sucesso com texto vazio.
+      recebe do provedor uma resposta de sucesso com texto vazio; o de ``arquivo_invalido``, a
+      recusa que aponta o arquivo como causa; o de ``pedido_recusado``, a recusa com outra causa
+      identificada (modelo inexistente).
+    - ``recusa_ambigua`` recebe a recusa do pedido sem causa identificada, com o mesmo status HTTP
+      de ``arquivo_invalido``: o esperado é ``pedido_recusado``, que alerta o operador.
     """
 
     com_fala: Transcritor
     falhas: Mapping[CodigoDaFalhaDeTranscricao, Transcritor]
+    recusa_ambigua: Transcritor
 
 
 def cenario_do_baixador_falso() -> CenarioDoBaixador:
@@ -144,6 +153,7 @@ def cenario_do_transcritor_falso() -> CenarioDoTranscritor:
             c: TranscritorFalso("" if c is CodigoDaFalhaDeTranscricao.SEM_FALA else c)
             for c in CodigoDaFalhaDeTranscricao
         },
+        recusa_ambigua=TranscritorFalso(CodigoDaFalhaDeTranscricao.PEDIDO_RECUSADO),
     )
 
 
@@ -252,6 +262,13 @@ def casos_do_transcritor() -> list[CasoDeContrato]:
     def verificar_texto(saida: Any) -> None:
         _exigir(saida == TRANSCRICAO_FICTICIA, "texto diferente do que o provedor devolveu")
 
+    def verificar_falha(saida: Any, codigo: CodigoDaFalhaDeTranscricao) -> None:
+        _exigir_falha(saida, FalhaDeTranscricao, codigo)
+        _exigir(
+            saida.precisa_do_operador is (codigo in _ALERTAM_O_OPERADOR),
+            f"alerta ao operador errado: {codigo}",
+        )
+
     def falhar(codigo: CodigoDaFalhaDeTranscricao) -> CasoDeContrato:
         def executar(cenario: CenarioDoTranscritor) -> Any:
             _exigir(codigo in cenario.falhas, f"cenário sem a falha {codigo}")
@@ -260,10 +277,15 @@ def casos_do_transcritor() -> list[CasoDeContrato]:
         return CasoDeContrato(
             f"falha tipada: {codigo}",
             executar,
-            lambda saida: _exigir_falha(saida, FalhaDeTranscricao, codigo),
+            lambda saida: verificar_falha(saida, codigo),
         )
 
     return [
         CasoDeContrato("devolve o texto", lambda c: transcrever(c.com_fala), verificar_texto),
         *(falhar(codigo) for codigo in CodigoDaFalhaDeTranscricao),
+        CasoDeContrato(
+            "recusa ambígua é pedido recusado",
+            lambda c: transcrever(c.recusa_ambigua),
+            lambda s: verificar_falha(s, CodigoDaFalhaDeTranscricao.PEDIDO_RECUSADO),
+        ),
     ]
