@@ -91,6 +91,10 @@ C2.9 acrescenta o que o link pede e o contrato ainda não tem.
 | C2.9 | Claude · arquiteto | C2.1 | Ajustes de contrato para o link | E-mail na transação da confirmação; origem "pelo link" no recibo; negativa por limite e por endereço não mostrado; recusa neutra e correção de e-mail; leitura das cobranças por período |
 | C2.10 | Claude · dev-core | C2.4, C2.5, C2.9 | Link de pagamento e execução da confirmação | Dois toques, duas pessoas ou banco restaurado: uma cobrança; pedido forjado ou vencido não executa; link nunca chega ao modelo |
 | C2.11 | Claude · dev-core | C2.10 | Página pública de pagamento, só com Pix | Abrir não confirma nem cobra; processo invadido não alcança outbox nem dado pessoal |
+| C2.13 | Claude · arquiteto | C1.1, C2.1 | Contrato do comando de disponibilidade da equipe (ADR-128, ADR-143) | Comando com revisão e versão; repetição não reaplica; outra conta é recusada |
+| C2.14 | Claude · dev-core | C2.13, C1.5 | Pausa e volta de item no core | A pausa sobrevive à planilha; nada muda sem confirmação; só titular e gerente |
+| X2.6 | Codex · packs | C2.13, X1.2 | Comandos do gerente no pack restaurante | Intenção e ids; ambiguidade vira pergunta |
+| C2.15 | Claude · integrador | C2.14, X2.6, C1.8, C1.9 | Gerente pausa por áudio numa caixa de teste | Lista o que pausar à mão; nunca diz que pausou no app |
 | X2.5 | Codex · conectores | C2.9, X2.1 | Ajustes do conector para o link | E-mail inválido vira recusa neutra; lista por período incompleta é erro |
 | C2.8 | Claude · integrador | C2.3 a C2.7, C2.11, X2.1, X2.3, X2.5, E2.1 | Montagem em desenvolvimento | Fluxo fictício ponta a ponta; efeitos reais desligados |
 | C2.12 | Claude · dev-core | C2.3, C2.6 | Pausa por limite de estoque com aviso à equipe (ADR-141) | No limite, o item não é vendido nem oferecido; um aviso por chegada; sem resposta, segue pausado |

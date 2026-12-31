@@ -1,0 +1,38 @@
+id: C2.13
+titulo: Contrato do comando de disponibilidade da equipe
+onda: 4
+equipe: claude
+agente: arquiteto-contratos
+modelo: forte
+risco: alto
+depende_de:
+- 'C1.1'
+- 'C2.1'
+prompt: F2 · Arquiteto de contratos
+anexos:
+- '### F2 · Regras comuns dos executores'
+pode_editar:
+- 'contracts/'
+- 'docs/decisoes.md'
+- 'docs/MAPA.md'
+- 'docs/equipes/'
+adrs:
+- 'ADR-91'
+- 'ADR-128'
+- 'ADR-143'
+aceite:
+- 'Comando leva conta, loja, pessoa, revisão, itens, versão esperada e validade'
+- 'Repetir a confirmação devolve o recibo e o estado atual, sem aplicar de novo'
+- 'Consulta e comando são portas separadas, e o resultado distingue pausado aqui de pausar à mão em cada app'
+- 'O fake passa nos casos reutilizáveis, e outra conta é recusada'
+comandos:
+- 'python -m pytest contracts -q'
+- 'ruff check . && ruff format --check . && mypy && lint-imports'
+- 'python scripts/check_docs.py --write && python scripts/check_docs.py'
+pare_se:
+- 'O contrato precisar descrever um app de venda específico'
+guia:
+- 'Mexer em estoque, agenda ou reserva'
+requer_decisoes_de:
+- C1.2
+- C2.1
