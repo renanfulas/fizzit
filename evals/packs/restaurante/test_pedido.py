@@ -1,4 +1,4 @@
-"""Ensaios de seleção e resumo do pedido em memória. Nenhum envio ou cobrança."""
+"""Ensaios de seleção e resumo do pedido em memória, com cliente de canal simulado."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ from typing import Any
 
 import pytest
 
+from connectors.chatwoot.tests import test_transport as chatwoot
+from contracts.canal import Envio, RecusadoPeloProvedor
 from contracts.catalogo import ItensConsultados, SemCatalogo
 from contracts.conta import MarcaRef
 from contracts.examples.pedido import REVISAO
@@ -95,6 +97,57 @@ def test_resumo_mostra_o_preco_gravado_e_todas_as_parcelas() -> None:
         "Entrega\n"
         "Total · R$ 48,00"
     )
+
+
+@pytest.mark.parametrize(("emojis", "unidades"), [(34, 4096), (35, 4097)])
+def test_resumo_inteiro_no_limite_do_canal(emojis: int, unidades: int) -> None:
+    canal, cliente = chatwoot.transporte()
+    envio = chatwoot.envio()
+    agora = envio.ultima_entrada_em
+    assert agora is not None
+    dados = deepcopy(REVISAO)
+    dados["cliente"] = envio.destinatario.id_no_canal
+    dados["criada_em"] = agora
+    dados["valida_ate"] = agora + timedelta(minutes=30)
+    preco = dados["preco"]
+    linha = preco["linhas"][0]
+    preco["linhas"] = []
+    for i in range(1, 46):
+        item = f"torta-{i:02}"
+        # Trocar um A por um emoji mantém len(texto) e soma uma unidade UTF-16.
+        sinal = "\U0001f370" if i <= emojis else "A"
+        nome = f"Porção individual de torta de cenoura com cobertura {i:02} {sinal}"
+        origem = linha["origem"] | {"id": item}
+        preco["linhas"].append(linha | {"item": item, "nome": nome, "origem": origem})
+    preco["total"]["centavos"] = 45 * 2 * 1250 - 500 + 600
+    revisao = RevisaoDoPedido.model_validate(dados)
+    texto = resumir_revisao(
+        revisao.escopo,
+        revisao,
+        _situacao_do_rascunho(revisao),
+        cliente=revisao.cliente,
+        agora=agora,
+    )
+    assert texto is not None
+    assert len(texto) == 4062
+    assert len(texto.encode("utf-16-le")) // 2 == unidades
+    assert texto.splitlines()[-4:] == [
+        "Cupom de estreia · -R$ 5,00",
+        "Entrega no bairro · R$ 6,00",
+        "Entrega",
+        "Total · R$ 1.126,00",
+    ]
+    mensagem = Envio.model_validate(
+        envio.model_dump() | {"conteudo": {"tipo": "texto", "corpo": texto}}
+    )
+    if unidades == 4096:
+        canal.enviar(mensagem)
+        assert [corpo for _, corpo, _ in cliente.posts] == [texto]
+    else:
+        with pytest.raises(RecusadoPeloProvedor) as erro:
+            canal.enviar(mensagem)
+        assert (erro.value.codigo, erro.value.definitivo) == ("texto-acima-do-limite", True)
+        assert cliente.posts == []
 
 
 def test_resumo_distingue_variacoes_gravadas_com_o_mesmo_nome() -> None:
