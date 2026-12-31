@@ -335,10 +335,10 @@ A **C1.9** liga o copiloto ao atendimento (`bootstrap/`), provada com modelo fal
 simulado. O `servir` o liga pelo arquivo de contas, e `publicar-copiloto` verifica e publica a
 configuração: evals com o modelo da candidata e simulação aprovada por uma pessoa (ADR-139).
 
-Em `2ee38992`, o semáforo ainda aponta dependências da equipe Claude sem registro para entregas
-já integradas. A equipe Claude mantém os estados da C1.0 (#235), C1.1 (#238), C1.3 e C1.4 (#249),
-C2.2 (#247) e C3.1 (#248). Para iniciar trabalho novo, confira `python scripts/contexto.py --situacao <ID>`,
-gere o pacote completo e confirme as decisões que o cartão exige.
+Em 2026-12-31 entraram no registro a C1.0, a C1.1, a C1.2 e a C1.5. Continuam sem registro, entre
+outras já integradas, a C1.3 e a C1.4 (#249), a C2.2 (#247) e a C3.1 (#248). Para iniciar trabalho
+novo, confira `python scripts/contexto.py --situacao <ID>`, gere o pacote completo e confirme as
+decisões que o cartão exige.
 
 ### Planos executáveis da F1 à F3 · 2026-12-24
 

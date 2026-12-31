@@ -328,3 +328,27 @@ tarefas:
     evidencias:
       - "PR #246 integrado: contrato de pedido, revisão, aceite e preparo"
       - "PR #276 integrado: alerta de leitura de cobrança que volta atrás e cobrança alheia reprovada"
+  C1.0:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #235 integrado em a5db530d: planos, cartões e gerador de contexto da F1 à F3"
+      - "origin/main@8c3bef67: CI com sucesso; aceite do cartão conferido em 2026-12-31"
+  C1.1:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #238 integrado em a4f5c8cf: contratos de catálogo, disponibilidade e carga, com portas separadas e fake (ADR-120)"
+      - "origin/main@8c3bef67: CI com sucesso; aceite do cartão conferido em 2026-12-31"
+  C1.2:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #241 integrado em 257667c3: contratos de proposta, pack, modelo e consultas do agente (ADR-121)"
+      - "origin/main@8c3bef67: CI com sucesso; aceite do cartão conferido em 2026-12-31"
+  C1.5:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #250 integrado em 2e3e9bac: publicar, voltar e consultar o catálogo por versão no core; revisor-seguranca aprovou o commit 2c3193c"
+      - "origin/main@8c3bef67: CI com sucesso; aceite do cartão conferido em 2026-12-31"
