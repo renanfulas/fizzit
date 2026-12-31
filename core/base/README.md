@@ -101,8 +101,8 @@ Limites e pendências:
 - `redigir_links(texto)` (`dominio/link.py`): tira o link de pagamento do texto livre, inteiro, com o
   endereço em volta, quebrado em linhas, citado com `>`, com a marca partida ou sem o começo. Vem
   antes de `redigir_cartoes`, que partiria o link ao achar um número nele.
-  **Ainda passa:** link partido em pedaços de menos de 6 caracteres, em parte das vezes; pedaço com
-  cara de palavra ou de número no fim do link, ou três ou mais deles seguidos (raro com 6 e 7); o resto do link que chega
+  **Ainda passa:** link partido em pedaços de 1 a 3 caracteres, sempre, e de 4 e 5, em parte das
+  vezes; link partido em três ou mais mensagens; pedaço com cara de palavra ou de número; o resto do link que chega
   em outra mensagem, com menos de 64; e, depois de uma palavra no meio, um pedaço de 12 ou mais que
   não misture maiúscula, minúscula e número. **Sai a mais:** depois de um link cortado, palavra de
   12 letras ou mais e token como `300ml`, `15h30` ou `iPhone`.
