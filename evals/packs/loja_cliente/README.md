@@ -66,6 +66,14 @@ O roteiro funciona com texto sem carregar pesos. Para voz e frases livres, use o
 python -m evals.packs.loja_cliente --abrir --runtime LLAMA_SERVER --llm MODELO_GGUF --whisper PASTA_WHISPER --exemplo-gerente MUDANCA.opus --exemplo-cliente PEDIDO.opus
 ```
 
+## Testes da fila
+
+Rode `node --test evals/packs/loja_cliente/pedidos.test.js` na raiz. O teste executa
+o JavaScript da página com respostas fictícias. Confira se **Atualizar** e a volta
+à aba consultam o estado do pedido sem repetir o envio de aceite ou recusa.
+Para verificar a contagem semanal e o que chega ao cliente no servidor local,
+rode `python -m pytest -q evals/packs/loja_cliente/test_pedidos.py`.
+
 ## Limites
 
 O modelo lê a fala fora da trava da loja. Alterar o catálogo no gerente e confirmar no
