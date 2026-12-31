@@ -153,8 +153,9 @@ alertar, está no [README do pack](../../packs/restaurante/README.md). Vêm das 
 - **Desfecho que falta (decidir).** Recusa do provedor passa o caso a uma pessoa e alerta, mas cliente
   e titular ficam com "ainda não foi confirmada". Se a pessoa devolve pelo painel, só o cliente é
   avisado.
-- **Texto que não cabe (decidir).** Com o texto neutro, o cliente pode entender que o pedido caiu. Se o
-  pedido muda de estado antes da confirmação, "continua pago" fica falso e nenhum texto serve.
+- **Texto que não cabe (decidir).** Com o texto neutro, o cliente pode entender que o pedido caiu. Os
+  avisos de solicitação da cobrança duplicada dizem "continua pago": se o pedido mudar de estado antes
+  do envio, isso fica falso e nenhum texto serve.
 - **Titular (decidir).** Por qual canal o aviso sai. O validador do canal da equipe recusa
   `valor_estornado`.
 

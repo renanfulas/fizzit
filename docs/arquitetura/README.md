@@ -453,7 +453,6 @@ O catálogo de tools do agente foi decidido pela ADR-121: `buscar_itens` e `list
 | Ponto | Situação | Bloqueia |
 | --- | --- | --- |
 | Licença | ADR-30 proposta | Tornar o repositório público |
-| Planilha e pausa pela conversa | A planilha substitui o catálogo inteiro quando muda (ADR-132); falta decidir quem vence quando a pausa da ADR-128 existir | Construir a pausa pela conversa |
 | Aceite automático da loja | Toda cobrança espera o aceite de uma pessoa (ADR-136); falta decidir as condições (loja aberta, item disponível, limite de pedidos) e a devolução quando falhar | Ligar cobrança sem aceite de uma pessoa |
 | Pagamento na entrega | O contrato do pedido só inicia preparo de pedido pago (ADR-122); saber da primeira loja quantos pedidos são pagos na entrega | Atender loja que recebe na entrega |
 | Endereço público da página de pagamento | Decidir entre um domínio da instalação e um por loja, e quem cuida do certificado (ADR-136) | Publicar a página de pagamento |
