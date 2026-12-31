@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import pickle
+import random
 import re
+import string
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -188,6 +190,40 @@ def test_link_colado_sai_do_texto(molde: str) -> None:
     assert "[link de pagamento]" in limpo
     for inicio in range(0, len(corpo) - 12):
         assert corpo[inicio : inicio + 12].lower() not in limpo.lower()
+
+
+def _corpos(quantos: int) -> list[str]:
+    acaso = random.Random(20270101)
+    alfabeto = string.ascii_letters + string.digits + "-_"
+    return ["".join(acaso.choices(alfabeto, k=96)) for _ in range(quantos)]
+
+
+def _sobras(tamanho: int, separador: str) -> list[int]:
+    """Caracteres do corpo que ficam no texto, por link partido."""
+    sobras = []
+    for corpo in _corpos(300):
+        pedacos = [corpo[i : i + tamanho] for i in range(0, len(corpo), tamanho)]
+        limpo = redigir_links("paguei fzlink1 " + separador.join(pedacos)).split()
+        sobras.append(sum(len(p) for p in pedacos if p in limpo))
+    return sobras
+
+
+@pytest.mark.parametrize("separador", [" ", "\n", "\n> "])
+@pytest.mark.parametrize("tamanho", range(8, 12))
+def test_link_partido_de_8_a_11_deixa_no_maximo_um_pedaco(tamanho: int, separador: str) -> None:
+    assert max(_sobras(tamanho, separador)) <= tamanho
+
+
+@pytest.mark.parametrize("tamanho", [6, 7])
+def test_link_partido_de_6_e_7_quase_nunca_deixa_mais_de_dois(tamanho: int) -> None:
+    sobras = _sobras(tamanho, " ")
+    assert sum(s <= 2 * tamanho for s in sobras) >= 0.98 * len(sobras)
+
+
+def test_palavras_e_numeros_depois_do_link_cortado_ficam() -> None:
+    link = api.ReferenciasDoLink(SEGREDO).emitir(CONTA)
+    resto = "Quero 2 pizzas, por favor. Rua das Flores 100, bem-vindo"
+    assert redigir_links(f"{link[:60]} {resto}") == f"[link de pagamento] {resto}"
 
 
 def test_palavra_depois_do_link_cortado_ou_invisivel_fica() -> None:
