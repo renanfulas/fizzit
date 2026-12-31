@@ -73,9 +73,18 @@ O registro é a atividade com `content_attributes.activity` igual a `conversatio
 
 Não contam os nomes do usuário do Fizzit (`GET /api/v1/profile`), dos robôs (`GET /agent_bots`) e das regras de automação.
 
-- **Sem prova, o bot segue calado** e o alerta de espera avisa: resolução por tempo, por regra, pelo contato, por robô ou pelo usuário do Fizzit, nome que não está mais na conta e idioma fora da tabela. Idioma novo entra na tabela com o texto do código público do Chatwoot.
-- As três consultas só são feitas quando a página tem um registro de resolução, dentro do mesmo tempo-limite. **A falha de qualquer uma é falha da leitura**, e a conversa é relida depois: devolver a página sem o encerramento faria o core tomar de novo a mensagem antiga do atendente como último sinal. 401 ou 403 é definitiva.
-- **Limites conhecidos.** Pessoa removida ou renomeada deixa de contar também para o que já resolveu, e o core pode voltar a calar o bot naquela conversa. Integração que resolve com o token de uma pessoa conta como pessoa. Falta confirmar o registro na caixa de WhatsApp (P0.2).
+- **Primeira leitura.** Se a conversa está com o atendente, o bot segue calado até haver prova
+  de que uma pessoa da equipe encerrou o atendimento. Isso exclui resolução por tempo, regra,
+  contato, robô ou usuário do Fizzit, nome ausente da conta ou idioma fora da tabela. Se a espera
+  vencer, o core gera um alerta. Idioma novo entra na tabela com o texto do código público do Chatwoot.
+- **Falha de consulta.** O leitor só consulta perfil, pessoas e robôs se a página tiver um registro
+  de resolução. As três consultas usam o mesmo prazo. Se qualquer uma falhar, a leitura inteira
+  falha. Respostas 401 e 403 são falhas definitivas.
+- **Releitura.** Se quem resolveu a conversa mudou de nome ou saiu da conta, o leitor pode deixar
+  de reconhecer o encerramento. Se o core já o aplicou, reler a mensagem do atendente com o mesmo
+  id e a mesma hora de escrita não devolve a conversa ao atendente (#244).
+- **Limites conhecidos.** Integração que resolve com o token de uma pessoa conta como pessoa.
+  Falta confirmar o registro na caixa de WhatsApp (P0.2).
 
 ### Conteúdo
 
@@ -111,7 +120,16 @@ a escolha ou gere um alerta, mesmo sem copiloto (#305).
 
 ### Limites da leitura
 
-- **Hora em que a mensagem foi escrita.** O Chatwoot não guarda a hora do WhatsApp: `escrita_em` é a hora em que ele registrou a mensagem, salvo quando a origem informa `external_created_at`. Se o Chatwoot ficar fora do ar, a mensagem entregue depois parece recente.
+- **Hora em que a mensagem foi escrita.** O leitor usa `external_created_at` quando a hora é
+  válida e não passa de `created_at`. Caso contrário, usa `created_at`, a hora do registro no
+  Chatwoot. Se o Chatwoot ficar fora do ar, uma mensagem entregue depois pode parecer recente.
+- **Resposta pelo celular apagada no painel.** Nos [testes sintéticos](tests/test_leitura.py),
+  o eco mantém o id, a posição e a autoria humana. Se `external_created_at` desaparecer e
+  `created_at` indicar outro segundo, o [core](../../core/entrada/README.md) trata a mensagem
+  como nova. Na releitura sem o encerramento, o atendente reassume a conversa e o core gera
+  o alerta `colisao` uma vez para essa nova hora. Na P0.2, falta comparar o eco antes e depois
+  de apagar a mensagem para verificar se o Chatwoot preserva `external_created_at` na caixa
+  de WhatsApp (#256).
 - **Espera sem mensagem.** Toda conversa nova nasce em espera no Chatwoot, mesmo a aberta por campanha. Ela aparece em `listar_em_espera` sem mensagem de cliente.
 - **Empate na ordem.** Conversas com a última atividade no mesmo microssegundo não têm desempate no Chatwoot e podem trocar de página. Se alguém espera nelas, `listar_em_espera` as traz.
 
