@@ -26,7 +26,15 @@ from bootstrap.atendimento import saida
 from bootstrap.atendimento.alertas import Coletor
 from bootstrap.pagina import tela
 from bootstrap.pagina.configuracao import CAMINHO, ConfiguracaoDaPagina
-from bootstrap.pagina.limites import SEM_CONTA, Contagem, Serie, e_proxy, ip_do_visitante, ler_ip
+from bootstrap.pagina.limites import (
+    SEM_CONTA,
+    Contagem,
+    Serie,
+    Vagas,
+    e_proxy,
+    ip_do_visitante,
+    ler_ip,
+)
 from contracts.pagador import Pagador
 from contracts.pedido import EstadoDoPedido
 from core.base.api import SeloPublico, transacao
@@ -41,6 +49,13 @@ from core.observabilidade.api import iniciar_span
 
 CONEXOES = 4
 """Threads de banco e tamanho do pool."""
+
+FILA = 8 * CONEXOES
+"""Pedidos ao banco na fila ou em curso. Acima disto a resposta é 429, sem esperar."""
+
+FILA_POR_IP = 8
+ACIMA_DO_LIMITE = 1
+"""Leituras de quem passou do limite, por vez: só para quem já confirmou ver o Pix."""
 
 _CAMPOS: Final = {"revisao", "versao"}
 _NUMERO = re.compile(r"[1-9][0-9]{0,8}", re.ASCII)
@@ -103,6 +118,8 @@ class PaginaPublica:
             "bloqueio_em_serie", limites.bloqueios_ate_alertar, limites.janela, coletor
         )
         self._falhas = Serie("pagina_falhando", 1, limites.janela, coletor)
+        self._fila = Vagas(FILA, FILA_POR_IP)
+        self._acima = Vagas(ACIMA_DO_LIMITE, ACIMA_DO_LIMITE)
         self._threads = ThreadPoolExecutor(CONEXOES, thread_name_prefix="pagina")
         # Em fila própria: um destino de alerta lento não prende quem abre a página.
         self._avisador = ThreadPoolExecutor(1, thread_name_prefix="pagina-alerta")
@@ -149,9 +166,11 @@ class PaginaPublica:
             pedido.remote, pedido.headers.getall("X-Forwarded-For", []), self._proxies
         )
         barrado = not self._contar_visita(ip, link)  # antes do corpo: o ruim também conta
+        if barrado and pedido.method == "POST":
+            raise _Barrado  # quem já confirmou vê a resposta abrindo o link, não tocando
         campos = await self._ler_campos(pedido) if pedido.method == "POST" else None
         trabalho = functools.partial(self._no_banco, link, campos, barrado)
-        aberta, resposta = await asyncio.get_running_loop().run_in_executor(self._threads, trabalho)
+        aberta, resposta = await self._na_fila(trabalho, ip, barrado)
         if _ja_confirmou(aberta):
             # A página de quem espera se recarrega: não pode gastar o limite do vizinho de IP.
             self._por_ip.devolver(ip)
@@ -169,6 +188,21 @@ class PaginaPublica:
             atualizar=self.limites.segundos_entre_atualizacoes if resposta is None else None,
         )
         return _html(status, texto)
+
+    async def _na_fila(
+        self,
+        trabalho: Callable[[], tuple[PaginaAberta | None, RespostaDoToque | None]],
+        ip: str,
+        barrado: bool,
+    ) -> tuple[PaginaAberta | None, RespostaDoToque | None]:
+        """Só entra no banco quem cabe. Quem passou do limite divide uma vaga só."""
+        vagas, chave = (self._acima, "") if barrado else (self._fila, ip)
+        if not vagas.entrar(chave):
+            raise _Barrado
+        futuro = self._threads.submit(trabalho)
+        # Solta quando o trabalho acaba, mesmo que o visitante tenha desistido antes.
+        futuro.add_done_callback(lambda _: vagas.sair(chave))
+        return await asyncio.wrap_future(futuro)
 
     def _endereco_certo(self, pedido: web.Request) -> bool:
         """Só pelo endereço público, e por HTTPS se é o dele. Só um proxy nosso diz o protocolo."""

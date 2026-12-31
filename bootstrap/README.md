@@ -75,6 +75,10 @@ do proxy escreveria. É dele também o limite bruto de pedidos e de conexões le
 
 - Por link e por IP, somando todas as lojas. Não barram nem contam quem já confirmou.
 - `toques_por_link` vale para todos: cada toque respondido deixa gravar outro.
+- Acima do limite, o toque é recusado antes do corpo e do banco. A leitura ainda consulta o banco,
+  porque quem já confirmou precisa ver o Pix, mas uma de cada vez: as outras recebem 429 na hora.
+- A fila do banco é finita: 32 pedidos no processo e 8 por IP, na fila ou em curso. O resto recebe
+  429. Não substitui o limite de conexões do proxy.
 - Ficam em memória: reiniciar zera, e dois processos contam em separado. Rode um só.
 
 | Alerta | Quando |

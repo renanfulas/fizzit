@@ -48,6 +48,32 @@ class Contagem:
                 self._vistas[chave] = (inicio, max(0, usadas - 1))
 
 
+class Vagas:
+    """Quantos pedidos ao banco podem estar na fila ou em curso, no total e por chave.
+
+    Quem não cabe é recusado na hora: a fila não cresce.
+    """
+
+    def __init__(self, total: int, por_chave: int) -> None:
+        self._total, self._por_chave = total, por_chave
+        self._ocupadas: dict[str, int] = {}
+        self._trava = threading.Lock()
+
+    def entrar(self, chave: str) -> bool:
+        with self._trava:
+            suas = self._ocupadas.get(chave, 0)
+            if suas >= self._por_chave or sum(self._ocupadas.values()) >= self._total:
+                return False
+            self._ocupadas[chave] = suas + 1
+            return True
+
+    def sair(self, chave: str) -> None:
+        with self._trava:
+            suas = self._ocupadas.pop(chave, 0)
+            if suas > 1:
+                self._ocupadas[chave] = suas - 1
+
+
 class Serie:
     """Alerta quando um mesmo motivo se repete `ate` vezes na janela, uma vez em cada uma."""
 

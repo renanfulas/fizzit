@@ -13,7 +13,7 @@ from sqlalchemy import Engine
 import bootstrap.pagina
 from bootstrap.atendimento.alertas import AlertaExterno
 from bootstrap.pagina.configuracao import ConfiguracaoDaPagina, endereco_do_link
-from bootstrap.pagina.limites import Contagem, Serie, ip_do_visitante
+from bootstrap.pagina.limites import Contagem, Serie, Vagas, ip_do_visitante
 from bootstrap.pagina.preparo import conferir_papel
 from bootstrap.pagina.servir import montar, preparar
 from bootstrap.tests.apoio_pagina import ENDERECO, dados_da_configuracao
@@ -40,6 +40,14 @@ def test_memoria_tem_teto_e_quem_segue_batendo_nao_e_esquecido() -> None:
         contagem.usar(f"outra-{n}", AGORA)
         assert not contagem.usar("insistente", AGORA)
     assert len(contagem._vistas) == 3
+
+
+def test_fila_tem_teto_no_total_e_por_chave() -> None:
+    vagas = Vagas(3, 2)
+    assert [vagas.entrar("a") for _ in range(3)] == [True, True, False]
+    assert [vagas.entrar("b"), vagas.entrar("c")] == [True, False]
+    vagas.sair("a")
+    assert vagas.entrar("c") and not vagas.entrar("a")
 
 
 def test_alerta_que_nao_chegou_sai_de_novo() -> None:
