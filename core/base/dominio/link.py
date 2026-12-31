@@ -23,6 +23,12 @@ _MARCA_PARTIDA = re.compile("[^A-Za-z0-9]*".join(MARCA_DO_LINK), re.IGNORECASE)
 _CORRIDA = re.compile(r"[A-Za-z0-9_-]+")
 _INVISIVEL = re.compile("[\u00ad\u200b-\u200f\u2060\ufeff]")
 _MENOR_CONTINUACAO = 12
+# Pedaço curto do corpo: sai se não tiver cara de palavra nem de número.
+_MENOR_FRAGMENTO = 4
+# Pedaços com cara de palavra que um fragmento seguinte ainda leva junto.
+_MAIOR_INTERVALO = 2
+_PONTUACAO = ".,;:!?()[]{}<>\"'*~`"
+_COMUM = re.compile(r"[A-Z]?[a-z]*|[A-Z]+|[0-9]+")
 _MENOR_CORPO_SOLTO = 64
 
 
@@ -31,14 +37,17 @@ def redigir_links(texto: str) -> str:
 
     Sai a palavra toda em volta da marca, com o endereço e o que vier colado. Se o link foi partido,
     mesmo dentro da marca ou numa citação com `>`, o resto dele sai também, assim como um corpo
-    colado sem a marca. Pedaço com menos de 12 caracteres fica. Chame antes de `redigir_cartoes`,
-    que poderia partir o link ao achar um número nele.
+    colado sem a marca. Depois da marca, pedaço de 4 a 11 caracteres sai quando não tem cara de
+    palavra nem de número. Chame antes de `redigir_cartoes`, que poderia partir o link ao achar um
+    número nele.
     """
     if len(texto) < _MENOR_CORPO_SOLTO and _MARCA_PARTIDA.search(texto) is None:
         return texto
     saida: list[str] = []
     faltam = 0  # caracteres do link que ainda não apareceram
     seguido = 0  # tamanho da saída logo depois do link; zero se já veio alguma palavra
+    corte = 0  # tamanho da saída depois do último pedaço do link; zero antes da marca
+    comuns = 0  # palavras desde esse pedaço
     for pedaco in _PEDACOS.findall(_MARCA_PARTIDA.sub(MARCA_DO_LINK, texto)):
         limpo = _INVISIVEL.sub("", pedaco)
         marcas = list(_MARCA.finditer(limpo))
@@ -46,7 +55,8 @@ def redigir_links(texto: str) -> str:
         if marcas:
             saida.append(MARCADOR_DE_LINK)
             faltam = TAMANHO_DO_CORPO - (0 if corrida is None else len(corrida.group()))
-            seguido = len(saida)
+            seguido = corte = len(saida)
+            comuns = 0
         elif corrida is None:
             saida.append(pedaco)  # só espaço ou pontuação: o link pode seguir depois
         elif (
@@ -59,6 +69,11 @@ def redigir_links(texto: str) -> str:
             else:
                 saida.append(MARCADOR_DE_LINK)
                 seguido = len(saida)
+            corte, comuns = len(saida), 0
+            faltam -= len(corrida.group())
+        elif faltam > 0 and corte and comuns <= _MAIOR_INTERVALO and _fragmento(limpo):
+            del saida[corte:]
+            seguido, comuns = corte, 0
             faltam -= len(corrida.group())
         else:
             solto = any(
@@ -66,7 +81,18 @@ def redigir_links(texto: str) -> str:
             )
             saida.append(MARCADOR_DE_LINK if solto else pedaco)
             seguido = 0
+            comuns += 1
     return "".join(saida)
+
+
+def _fragmento(pedaco: str) -> bool:
+    """Pedaço inteiro no alfabeto do link que não é palavra nem número."""
+    miolo = pedaco.strip(_PONTUACAO)
+    return (
+        len(miolo) >= _MENOR_FRAGMENTO
+        and _CORRIDA.fullmatch(miolo) is not None
+        and not all(_COMUM.fullmatch(parte) for parte in miolo.split("-"))
+    )
 
 
 def _embaralhada(corrida: str) -> bool:
