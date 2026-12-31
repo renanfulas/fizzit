@@ -15,16 +15,16 @@ pode_editar:
   - docs/equipes/divisao-por-fase.md
   - docs/equipes/estado-tarefas.yaml
   - docs/MAPA.md
-adrs: [ADR-50, ADR-68, ADR-79, ADR-87, ADR-93, ADR-96]
+adrs: [ADR-50, ADR-68, ADR-79, ADR-87, ADR-93, ADR-96, ADR-112]
 guia: []
 aceite:
   - O teste compartilhado executa `casos_de_contrato` do `ReconciliadorDeEnvio` contra `TransporteReconciliavelFalso`, sem rede
   - O executor passa `provocar_falha_de_leitura` e exige o caso `falha de leitura vira indeterminado`
   - Falha, exceção ou recusa na leitura nunca autoriza reenvio e resulta em `indeterminado`, conforme o contrato publicado
-  - README do kit explica como consumidores passam o cassete/gancho de falha de leitura
+  - O README do kit explica como simular falha de leitura e timeout com respostas sintéticas
   - >-
-    Nenhum arquivo de `contracts/`, `core/` ou `bootstrap/` é alterado. O caso futuro de reenvio
-    depois de `nao_efetivado` permanece na issue #121.
+    Nenhum arquivo de `contracts/`, `core/` ou `bootstrap/` é alterado. A X0.3d cobriu o reenvio
+    seguro após leitura confiável de `nao_efetivado` (PR #168, issue #121 encerrada).
 comandos:
   - pytest connectors/_testing -q
   - pytest -q

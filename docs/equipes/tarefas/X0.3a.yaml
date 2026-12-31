@@ -1,18 +1,18 @@
 id: X0.3a
-titulo: "Redação de PAN nas cassettes de contrato"
+titulo: "Histórico da redação de PAN no cassete HTTP removido pela ADR-112"
 onda: 2
 equipe: codex
 agente: testador_contratos
 modelo: padrao
 risco: normal
 depende_de: [X0.3]
-prompt: "`testador_contratos` · X0.3a · Redação de PAN nas cassettes"
+prompt: "`testador_contratos` · X0.3a · Histórico da redação de PAN no cassete"
 pode_editar:
   - connectors/_testing/
   - docs/equipes/tarefas/
   - docs/equipes/divisao-por-fase.md
   - docs/equipes/plano-f0-corda.md
-adrs: [ADR-11, ADR-37, ADR-87]
+adrs: [ADR-11, ADR-37, ADR-87, ADR-112]
 guia: []
 aceite:
   - >-
@@ -23,15 +23,16 @@ aceite:
   - Registrar, salvar, abrir e reproduzir não retêm o PAN em estrutura nem em JSON
   - Valores longos inválidos no checksum e texto ambíguo são preservados
   - Compatibilidade das cassettes v1/v2, replay sem rede e isolamento por contexto são preservados
-  - A parte de URL assinada fica coordenada com o PR #19 e issue #15 sem duplicar a alteração
+  - "A parte de URL assinada fica coordenada com o PR #19 e issue #15 sem duplicar a alteração"
 comandos:
-  - pytest connectors/_testing/tests/test_cassette.py -q
+  - pytest connectors/_testing -q
   - pytest tests/test_sem_dados_sensiveis.py -q
-  - ruff check connectors/_testing/cassette.py connectors/_testing/tests/test_cassette.py
-  - mypy --strict connectors/_testing/cassette.py connectors/_testing/tests/test_cassette.py
+  - ruff check connectors/_testing
+  - mypy --strict connectors/_testing
   - lint-imports
   - python scripts/check_docs.py --write
   - python scripts/check_docs.py
 pare_se:
+  - "Cartão histórico. O PR #205 removeu o cassete e seus testes. Não os recrie para cumprir estes critérios."
   - A única forma de cobrir o caso exigir mudança em contracts/ ou outra pasta Claude
   - O replay deixar de ser compatível com fixtures v1/v2
