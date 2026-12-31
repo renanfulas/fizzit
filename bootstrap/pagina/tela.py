@@ -365,9 +365,9 @@ def do_pedido(
     return _documento(pagina.loja, corpo, recarrega)
 
 
-def simples(titulo: str, texto: str) -> str:
+def simples(titulo: str, texto: str, *, recarrega: int | None = None) -> str:
     """Sem nada de pedido nenhum."""
-    return _documento(titulo, [_tag("h1", titulo), _tag("p", texto)], None)
+    return _documento(titulo, [_tag("h1", titulo), _tag("p", texto)], recarrega)
 
 
 def _documento(titulo: str, corpo: Iterable[str], recarrega: int | None) -> str:

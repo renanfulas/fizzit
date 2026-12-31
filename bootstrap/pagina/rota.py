@@ -54,8 +54,10 @@ FILA = 8 * CONEXOES
 """Pedidos ao banco na fila ou em curso. Acima disto a resposta é 429, sem esperar."""
 
 FILA_POR_IP = 8
-ACIMA_DO_LIMITE = 1
-"""Leituras de quem passou do limite, por vez: só para quem já confirmou ver o Pix."""
+ACIMA_DO_LIMITE = 2
+"""Quem passou do limite e está no banco ao mesmo tempo, um por link. Menos que `CONEXOES`."""
+
+SEGUNDOS_COM_A_FILA_CHEIA = 2
 
 _CAMPOS: Final = {"revisao", "versao"}
 _NUMERO = re.compile(r"[1-9][0-9]{0,8}", re.ASCII)
@@ -84,6 +86,10 @@ _AVISOS = {
 
 class _Barrado(Exception):
     """Passou de um limite."""
+
+
+class _Cheia(Exception):
+    """Sem vaga no banco agora: passa em instantes."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,7 +125,7 @@ class PaginaPublica:
         )
         self._falhas = Serie("pagina_falhando", 1, limites.janela, coletor)
         self._fila = Vagas(FILA, FILA_POR_IP)
-        self._acima = Vagas(ACIMA_DO_LIMITE, ACIMA_DO_LIMITE)
+        self._acima = Vagas(ACIMA_DO_LIMITE, 1)
         self._threads = ThreadPoolExecutor(CONEXOES, thread_name_prefix="pagina")
         # Em fila própria: um destino de alerta lento não prende quem abre a página.
         self._avisador = ThreadPoolExecutor(1, thread_name_prefix="pagina-alerta")
@@ -144,6 +150,10 @@ class PaginaPublica:
                 self._alertar(self._bloqueios)
                 resposta = _simples(429, "Muitas visitas seguidas", _MUITAS)
                 resposta.headers["Retry-After"] = str(self.limites.segundos_da_janela)
+            except _Cheia:
+                self._alertar(self._bloqueios)
+                resposta = _html(429, tela.simples(*_CHEIA, recarrega=SEGUNDOS_COM_A_FILA_CHEIA))
+                resposta.headers["Retry-After"] = str(SEGUNDOS_COM_A_FILA_CHEIA)
             except web.HTTPException as erro:
                 resposta = _erro(erro.status)
             except Exception as erro:  # noqa: BLE001 - o erro pode carregar o link ou o e-mail
@@ -166,11 +176,14 @@ class PaginaPublica:
             pedido.remote, pedido.headers.getall("X-Forwarded-For", []), self._proxies
         )
         barrado = not self._contar_visita(ip, link)  # antes do corpo: o ruim também conta
-        if barrado and pedido.method == "POST":
-            raise _Barrado  # quem já confirmou vê a resposta abrindo o link, não tocando
+        if barrado and self._referencias.conta(link) is None:
+            raise _Barrado  # sem assinatura nossa não há quem tenha confirmado
         campos = await self._ler_campos(pedido) if pedido.method == "POST" else None
         trabalho = functools.partial(self._no_banco, link, campos, barrado)
-        aberta, resposta = await self._na_fila(trabalho, ip, barrado)
+        chave = _chave(link) if barrado else ip
+        aberta, resposta = await self._na_fila(
+            trabalho, self._acima if barrado else self._fila, chave
+        )
         if _ja_confirmou(aberta):
             # A página de quem espera se recarrega: não pode gastar o limite do vizinho de IP.
             self._por_ip.devolver(ip)
@@ -192,13 +205,12 @@ class PaginaPublica:
     async def _na_fila(
         self,
         trabalho: Callable[[], tuple[PaginaAberta | None, RespostaDoToque | None]],
-        ip: str,
-        barrado: bool,
+        vagas: Vagas,
+        chave: str,
     ) -> tuple[PaginaAberta | None, RespostaDoToque | None]:
-        """Só entra no banco quem cabe. Quem passou do limite divide uma vaga só."""
-        vagas, chave = (self._acima, "") if barrado else (self._fila, ip)
+        """Só entra no banco quem cabe. Quem passou do limite tem vagas à parte."""
         if not vagas.entrar(chave):
-            raise _Barrado
+            raise _Cheia
         futuro = self._threads.submit(trabalho)
         # Solta quando o trabalho acaba, mesmo que o visitante tenha desistido antes.
         futuro.add_done_callback(lambda _: vagas.sair(chave))
@@ -328,6 +340,7 @@ _NADA = (
     "Confira se abriu o link inteiro ou peça outro à loja, na conversa. Não pague nada por aqui."
 )
 _MUITAS = "Espere alguns minutos e abra o link de novo."
+_CHEIA = ("Só um instante", "A página tenta de novo sozinha.")
 _FORA = (
     "Tente de novo em instantes. Se você já confirmou ou pagou, não repita: a resposta chega na "
     "conversa com a loja."

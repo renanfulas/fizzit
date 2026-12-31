@@ -16,10 +16,24 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from bootstrap.pagina.configuracao import ConfiguracaoDaPagina
-from bootstrap.pagina.rota import FILA, FILA_POR_IP, PaginaPublica, criar_app
+from bootstrap.pagina.rota import (
+    ACIMA_DO_LIMITE,
+    CONEXOES,
+    FILA,
+    FILA_POR_IP,
+    PaginaPublica,
+    criar_app,
+)
 from bootstrap.tests.apoio_pagina import FORMULARIO, SITE, dados_da_configuracao
 
 AGORA = datetime(2027, 1, 15, 12, tzinfo=UTC)
+
+
+class _Referencias:
+    """Todo link que começa por `link` tem assinatura nossa."""
+
+    def conta(self, link: str) -> str | None:
+        return "conta-aaaaaaaaaaaaaaaag" if link.startswith("link") else None
 
 
 def _atacar(
@@ -27,13 +41,14 @@ def _atacar(
     metodo: str,
     ips: Sequence[str],
     esperados: int,
+    links: Sequence[str] = (),
     **limites: Any,
 ) -> tuple[int, Counter[int]]:
     """Os pedidos juntos: quantos chegaram ao banco e os status respondidos."""
     pagina = PaginaPublica(
         ConfiguracaoDaPagina.model_validate(dados_da_configuracao(**limites)),
         cast(Any, None),
-        referencias=cast(Any, None),
+        referencias=cast(Any, _Referencias()),
         selo=cast(Any, None),
         coletor=lambda _: None,
         relogio=lambda: AGORA,
@@ -60,7 +75,10 @@ def _atacar(
                 }
                 corpo = "revisao=1&versao=1" if metodo == "POST" else None
                 resposta = await cliente.request(
-                    metodo, f"/p/link-{n}", headers=cabecalhos, data=corpo
+                    metodo,
+                    f"/p/{links[n] if links else f'link-{n}'}",
+                    headers=cabecalhos,
+                    data=corpo,
                 )
                 return resposta.status
 
@@ -76,15 +94,31 @@ def _atacar(
     return len(chegaram), status
 
 
-def test_acima_do_limite_so_um_por_vez_chega_ao_banco(monkeypatch: pytest.MonkeyPatch) -> None:
-    ips = ["203.0.113.10"] * 30
-    chegaram, status = _atacar(monkeypatch, "GET", ips, 1, visitas_por_ip=0)
+@pytest.mark.parametrize("metodo", ["GET", "POST"])
+def test_acima_do_limite_cada_link_chega_um_por_vez(
+    monkeypatch: pytest.MonkeyPatch, metodo: str
+) -> None:
+    chegaram, status = _atacar(
+        monkeypatch, metodo, ["203.0.113.10"] * 30, 1, links=["link-a"] * 30, visitas_por_ip=0
+    )
     assert (chegaram, status) == (1, Counter({429: 29, 404: 1}))
 
 
-def test_toque_acima_do_limite_nao_chega_ao_banco(monkeypatch: pytest.MonkeyPatch) -> None:
-    ips = ["203.0.113.10"] * 10
-    chegaram, status = _atacar(monkeypatch, "POST", ips, 0, visitas_por_ip=0)
+def test_acima_do_limite_sobra_thread_para_quem_nao_passou(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chegaram, _ = _atacar(
+        monkeypatch, "GET", ["203.0.113.10"] * 30, ACIMA_DO_LIMITE, visitas_por_ip=0
+    )
+    assert chegaram == ACIMA_DO_LIMITE < CONEXOES
+
+
+def test_link_sem_assinatura_acima_do_limite_nao_ocupa_vaga(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chegaram, status = _atacar(
+        monkeypatch, "GET", ["203.0.113.10"] * 10, 0, links=["falso"] * 10, visitas_por_ip=0
+    )
     assert (chegaram, status) == (0, Counter({429: 10}))
 
 
