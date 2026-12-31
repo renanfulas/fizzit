@@ -370,12 +370,14 @@ Contratos publicados para a F2 e a F3, sem consumidor ligado:
   [entrega](../spikes/entrega.md) no PR #237. A zona de entrega ainda precisa de definição.
   A X3.2 exige a escolha do provedor em ADR e o registro da C3.1.
 - X2.3 · seleção e resumo do pedido do restaurante (PR #296) em `packs/restaurante/pedido.py`, sem
-  consumidor ligado. A pausa de item depende de o servidor tirar o item da consulta (ADR-132).
+  consumidor ligado. A pausa prevalece sobre a planilha e depende da C2.14 (ADR-143).
   O [ensaio do pack](../../evals/packs/restaurante/test_pedido.py) troca o destino sem mudar a
   taxa e simula o resultado do envio. O kernel nega a confirmação sem envio efetivado para a
-  revisão vigente (ADR-136 e ADR-140). A C2.8 ainda precisa testar se a mensagem na conversa do
-  cliente contém o endereço da nova revisão, mesmo com a mesma taxa, e gerar alerta se o resumo
-  necessário faltar ou exceder o limite do canal (#305).
+  revisão vigente (ADR-136 e ADR-140). A suíte cobre o resumo no limite do transporte
+  Chatwoot e a recusa uma unidade UTF-16 acima, com cliente simulado.
+  A C2.8 ainda precisa testar se a mensagem na conversa do cliente contém o endereço da nova
+  revisão, mesmo com a mesma taxa, e gerar alerta se o resumo necessário faltar ou exceder o
+  limite do canal (#305).
 
 Core da F2 construído, sem ligar:
 

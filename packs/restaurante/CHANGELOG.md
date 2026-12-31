@@ -5,6 +5,8 @@
 - Adiciona a seleção de itens para revisão e o resumo comercial do pedido (X2.3).
   As duas funções trabalham com dados conferidos pelo servidor. A confirmação permanece
   no kernel. O resumo diz se o pedido é para retirada ou entrega.
+- Testa o resumo completo no limite de texto do canal e a recusa antes do envio quando
+  um emoji faz o texto exceder o limite em uma unidade UTF-16.
 - Exibe a variação gravada na revisão comercial e recusa a seleção quando a loja ainda
   não publicou o catálogo.
 - Mostra itens e total à equipe no lembrete de aceite.

@@ -166,10 +166,11 @@ ensaiada naquela instalação. Os testes locais usam chamadas simuladas.
 - O kernel ainda precisa montar a referência do botão e fazer a confirmação com revalidação
   de revisão, disponibilidade e autorização. O pack não consulta nem grava.
 
-O catálogo v1 fornece `disponivel` e `esgotado`. Para a pausa do gerente ter efeito aqui, o
-servidor precisa excluir o item da consulta ou expô-lo como indisponível. A precedência entre
-pausa e publicação pela planilha está em aberto na ADR-132. Nenhuma ação de pedido está
-ligada ao atendimento.
+O catálogo v1 fornece `disponivel` e `esgotado`. A ADR-143 definiu que a pausa fica separada
+do catálogo e sobrevive à publicação da planilha e à volta de versão. Só o comando de voltar
+remove a pausa. Se a planilha indica que o item está esgotado, ele continua indisponível.
+Para aplicar essa regra, o servidor (C2.14) ainda precisa excluir o item pausado da consulta
+ou expô-lo como indisponível. Nenhuma ação de pedido está ligada ao atendimento.
 
 ## Testes
 
@@ -180,5 +181,12 @@ python -m pytest packs/restaurante evals/packs -q
 `tests/` roda os casos do contrato (`casos_do_pack`) e as regras deste pack.
 [`evals/packs/restaurante/`](../../evals/packs/restaurante/test_restaurante.py) leva falas fictícias,
 com a proposta gravada, até a resposta, e confere que um pack que inventa preço ou cita id de fora é
-reprovado. `test_pedido.py`, ao lado, cobre a seleção e o resumo do pedido. Nenhum teste chama um
-modelo.
+reprovado. [`test_pedido.py`](../../evals/packs/restaurante/test_pedido.py) cobre a seleção e o
+resumo do pedido. Nenhum teste chama um modelo.
+
+Para reproduzir o limite de texto do canal, rode
+`python -m pytest evals/packs/restaurante/test_pedido.py -k resumo_inteiro -q`.
+Nos dois casos, `len(texto)` retorna 4.062. Trocar uma letra por um emoji no nome de um item
+aumenta a contagem do canal em uma unidade UTF-16. No limite padrão do transporte Chatwoot
+(4.096 unidades), o cliente simulado recebe o texto completo uma vez. Com 4.097, o transporte
+recusa o texto antes de enviá-lo. O alerta da C2.8 ainda precisa de teste na integração.
