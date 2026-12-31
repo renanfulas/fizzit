@@ -238,7 +238,9 @@ sintéticos de connectors/chatwoot/tests/test_leitura.py com o contrato de contr
   omite o encerramento. A mensagem anterior mantém ID, autor, hora e posição.
 - Simule a exclusão de uma resposta do celular. Confira se ela mantém o ID, a autoria humana
   e a posição. Compare a hora lida com e sem external_created_at. O core decide quem atende
-  (ADR-115). A P0.2 ainda precisa verificar se a caixa de WhatsApp preserva esse campo (#256).
+  (ADR-115). Na P0.2, confira primeiro se o eco na caixa de WhatsApp traz external_created_at.
+  Compare created_at e a hora lida antes e depois de apagar a mensagem no painel. Se houver
+  hora externa, confira também se ela foi preservada (#256).
 
 Use dados fictícios, sem rede. Não registre nomes, texto ou identificadores pessoais em logs.
 ```

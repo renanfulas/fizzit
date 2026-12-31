@@ -29,15 +29,22 @@ A [rota do atendimento](../../bootstrap/atendimento/rota.py) recebe o POST em
 `/avisos/chatwoot/{instalacao}/{canal}`. Ela limita o corpo a `MAX_AVISO_BYTES` e pede a
 leitura pela fila, sem consultar o Chatwoot na requisição. O código não garante a meta de
 responder em 5 s. Só para receber o corpo, a rota espera até 10 s por padrão e devolve 408
-se esse prazo vencer.
+se esse prazo vencer. Em caso de falha, o [webhook de conta do Chatwoot](https://github.com/chatwoot/chatwoot/blob/v4.20.3/lib/webhooks/trigger.rb#L18-L32)
+não repete o aviso. A varredura busca as conversas alteradas na caixa configurada.
 
 Para investigar um aviso perdido, procure `avisos desde a partida` no log do processo que
 recebeu o POST. A vigia registra os totais de `RotaDoAviso.contagem` por motivo. Os números
 acumulam os avisos de todos os canais do processo desde a última partida.
 
-- Se a hora assinada diferir da hora da conferência em mais de 5 minutos, a rota conta
-  `fora-do-prazo` e responde 401.
-- Um aviso autenticado de outra caixa dentro da cota conta como `ignorado` e recebe 200.
+- **401, `fora-do-prazo`.** Se a hora assinada diferir da hora da conferência em mais de
+  5 minutos, a rota recusa o aviso. Se todos falharem assim, confira os relógios dos dois
+  servidores. A varredura ainda pode encontrar as conversas.
+- **429, `cota`.** Os avisos autenticados atingiram a cota por minuto do canal. Os avisos
+  sem assinatura válida não gastam essa cota.
+- **200, `ignorado`.** A rota ignora eventos de outra caixa ou de outro tipo. Se todos os
+  avisos de `message_created` da caixa esperada forem ignorados, confira o `inbox_id`.
+  Se ele apontar para outra caixa acessível, a varredura também consulta a caixa errada.
+  Essa troca por si só não gera alerta.
 - Avisos aceitos da mesma conversa contam separadamente, mas ocupam uma só vaga enquanto
   a conversa estiver na fila.
 - Se faltar vaga para outra conversa da conta, a rota conta `fila-cheia` e também responde 200.
@@ -92,7 +99,9 @@ Não contam os nomes do usuário do Fizzit (`GET /api/v1/profile`), dos robôs (
   vencer, o core gera um alerta. Idioma novo entra na tabela com o texto do código público do Chatwoot.
 - **Falha de consulta.** O leitor só consulta perfil, pessoas e robôs se a página tiver um registro
   de resolução. As três consultas usam o mesmo prazo. Se qualquer uma falhar, a leitura inteira
-  falha. Respostas 401 e 403 são falhas definitivas.
+  falha. O core mantém a conversa pendente para reler na próxima rodada. Após falhas
+  consecutivas, emite alerta e passa a relê-la em rodízio. Respostas 401 e 403 são falhas
+  definitivas da consulta.
 - **Releitura.** Se quem resolveu a conversa mudou de nome ou saiu da conta, o leitor pode deixar
   de reconhecer o encerramento. Se o core já o aplicou, reler a mensagem do atendente com o mesmo
   id e a mesma hora de escrita não devolve a conversa ao atendente (#244).
@@ -139,10 +148,14 @@ a escolha ou gere um alerta, mesmo sem copiloto (#305).
 - **Resposta pelo celular apagada no painel.** Nos [testes sintéticos](tests/test_leitura.py),
   o eco mantém o id, a posição e a autoria humana. Se `external_created_at` desaparecer e
   `created_at` indicar outro segundo, o [core](../../core/entrada/README.md) trata a mensagem
-  como nova. Na releitura sem o encerramento, o atendente reassume a conversa e o core gera
-  o alerta `colisao` uma vez para essa nova hora. Na P0.2, falta comparar o eco antes e depois
-  de apagar a mensagem para verificar se o Chatwoot preserva `external_created_at` na caixa
-  de WhatsApp (#256).
+  como nova. Na releitura sem o encerramento, o atendente reassume a conversa. Por padrão,
+  o core espera pelo menos uma hora entre alertas `colisao` da mesma conversa, mesmo que
+  vários horários mudem nesse intervalo.
+- **Ensaio do eco na P0.2 (#256).** O [código de criação do eco na v4.20.3](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/services/whatsapp/incoming_message_base_service.rb#L150-L169)
+  define `external_echo` sem atribuir `external_created_at` nesse trecho. Na caixa de WhatsApp
+  de teste, confira primeiro se o eco traz `external_created_at`. Compare `created_at` e a hora
+  lida antes e depois de apagar a mensagem no painel. Se a hora externa vier, confira também
+  se foi preservada.
 - **Espera sem mensagem.** Toda conversa nova nasce em espera no Chatwoot, mesmo a aberta por campanha. Ela aparece em `listar_em_espera` sem mensagem de cliente.
 - **Empate na ordem.** Conversas com a última atividade no mesmo microssegundo não têm desempate no Chatwoot e podem trocar de página. Se alguém espera nelas, `listar_em_espera` as traz.
 
@@ -225,7 +238,8 @@ O Chatwoot responde 200 a mensagens que o WhatsApp recusa depois (ver Status de 
 Do `content_attributes.external_error` sai só o código, em um de dois formatos: `131047: Re-engagement message`, que o Chatwoot grava com o aviso de status do WhatsApp ([v4.20.3](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/services/whatsapp/incoming_message_base_service.rb)), e `(#131030) ...`, a mensagem da Meta na recusa do próprio envio. Outro texto vira `falhou` sem código. O texto nunca sai do conector.
 
 O [acompanhamento no core](../../core/efeitos/README.md#status-de-entrega-depois-do-aceite-adr-116-204)
-relê cada resposta aceita pelo canal, inclusive quando a reconciliação confirma o envio (#204).
+relê as respostas do Fizzit aceitas pelo canal, inclusive quando a reconciliação confirma o
+envio (#204). A resposta que o atendente envia pelo painel fica fora desse acompanhamento.
 O prazo padrão é de 10 minutos a partir do aceite, com uma última leitura ao fim do prazo.
 
 | O que o atendimento observa | Resultado |
