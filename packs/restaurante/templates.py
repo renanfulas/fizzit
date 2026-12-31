@@ -314,8 +314,9 @@ _DEFINICOES = (
         tipo=TipoDeTemplateDeServico.DEVOLUCAO_CONFIRMADA_NA_COBRANCA_DO_CLIENTE,
         audiencia=AudienciaDoTemplate.CLIENTE,
         texto=(
-            "O provedor de pagamento confirmou a devolução de uma cobrança do pedido "
-            "{{numero_pedido}}. Se precisar de ajuda, fale com a loja por este atendimento."
+            "O provedor de pagamento confirmou a devolução integral da cobrança do pedido "
+            "{{numero_pedido}}. Esta mensagem trata apenas do pagamento; para saber como está "
+            "o pedido, fale com a loja por este atendimento."
         ),
         campos=(CampoDoTemplate.NUMERO_PEDIDO,),
     ),
@@ -334,8 +335,9 @@ _DEFINICOES = (
         audiencia=AudienciaDoTemplate.CLIENTE,
         texto=(
             "O provedor de pagamento confirmou o estorno de {{valor_estornado}} "
-            "pela cobrança duplicada. O pedido {{numero_pedido}} continua pago. "
-            "Se precisar de ajuda, fale com a loja por este atendimento."
+            "da cobrança duplicada do pedido {{numero_pedido}}. Esse estorno se refere apenas "
+            "à cobrança duplicada. Se precisar de ajuda sobre o pedido, fale com a loja por "
+            "este atendimento."
         ),
         campos=(CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO),
     ),
@@ -357,7 +359,8 @@ _DEFINICOES = (
         audiencia=AudienciaDoTemplate.TITULAR_DA_CONTA,
         texto=(
             "O provedor de pagamento confirmou o estorno automático de {{valor_estornado}} "
-            "pela cobrança duplicada. O pedido {{numero_pedido}} de {{loja}} continua pago."
+            "da cobrança duplicada do pedido {{numero_pedido}} de {{loja}}. O estorno se "
+            "refere apenas à cobrança duplicada."
         ),
         campos=(
             CampoDoTemplate.VALOR_ESTORNADO,

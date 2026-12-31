@@ -223,7 +223,7 @@ def test_devolucao_pedida_distingue_motivo_sem_antecipar_confirmacao() -> None:
         assert cliente.botoes == titular.botoes == ()
 
 
-def test_devolucao_confirmada_na_cobranca_nao_inventa_detalhes_do_estorno() -> None:
+def test_devolucao_confirmada_na_cobranca_esclarece_que_aviso_trata_do_pagamento() -> None:
     aviso = obter_template_de_servico(
         TipoDeTemplateDeServico.DEVOLUCAO_CONFIRMADA_NA_COBRANCA_DO_CLIENTE
     )
@@ -231,8 +231,9 @@ def test_devolucao_confirmada_na_cobranca_nao_inventa_detalhes_do_estorno() -> N
     assert aviso.campos == (CampoDoTemplate.NUMERO_PEDIDO,)
     assert aviso.botoes == ()
     assert aviso.texto == (
-        "O provedor de pagamento confirmou a devolução de uma cobrança do pedido "
-        "{{numero_pedido}}. Se precisar de ajuda, fale com a loja por este atendimento."
+        "O provedor de pagamento confirmou a devolução integral da cobrança do pedido "
+        "{{numero_pedido}}. Esta mensagem trata apenas do pagamento; para saber como está "
+        "o pedido, fale com a loja por este atendimento."
     )
 
 
@@ -248,12 +249,13 @@ def test_estorno_confirmado_distingue_pedido_encerrado_de_pedido_pago() -> None:
         assert aviso.campos == (CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO)
         assert aviso.botoes == ()
         assert "O provedor de pagamento confirmou o estorno de {{valor_estornado}}" in aviso.texto
-        assert "Se precisar de ajuda, fale com a loja por este atendimento." in aviso.texto
+        assert "fale com a loja por este atendimento." in aviso.texto
 
     assert "pagamento tardio" in tardio.texto
     assert "O pedido {{numero_pedido}} continua encerrado." in tardio.texto
     assert "cobrança duplicada" in duplicada.texto
-    assert "O pedido {{numero_pedido}} continua pago." in duplicada.texto
+    assert "Esse estorno se refere apenas à cobrança duplicada." in duplicada.texto
+    assert "continua pago" not in duplicada.texto
 
 
 def test_estorno_confirmado_identifica_loja_motivo_e_estado_para_o_titular() -> None:
@@ -277,7 +279,8 @@ def test_estorno_confirmado_identifica_loja_motivo_e_estado_para_o_titular() -> 
     assert "pagamento tardio" in tardio.texto
     assert "O pedido {{numero_pedido}} de {{loja}} continua encerrado." in tardio.texto
     assert "cobrança duplicada" in duplicada.texto
-    assert "O pedido {{numero_pedido}} de {{loja}} continua pago." in duplicada.texto
+    assert "O estorno se refere apenas à cobrança duplicada." in duplicada.texto
+    assert "continua pago" not in duplicada.texto
 
 
 def test_aceite_pendente_e_cancelamento_durante_preparo_sao_explicitos() -> None:

@@ -151,10 +151,11 @@ envio, os nomes aprovados no provedor e um canal que declare botões de template
 
 O lembrete de aceite mostra itens e total. O template do Pix explica como copiar o código.
 Os avisos de solicitação e confirmação do estorno automático (ADR-63) informam o cliente e o
-titular sobre o pedido. Na cobrança duplicada, ele continua pago. No pagamento tardio sem
-recurso, continua encerrado. O titular vê também a loja. Há um aviso próprio ao cliente para
-a devolução integral conferida na cobrança ao resolver uma exceção. A montagem, o envio e os
-alertas por divergência dependem da C2.8.
+titular sobre o motivo. Na cobrança duplicada, o aviso de confirmação fala apenas da cobrança
+devolvida e não afirma o estado atual do pedido; no pagamento tardio sem recurso, informa que
+o pedido continua encerrado. O titular vê também a loja. O aviso ao cliente para a devolução
+integral conferida na cobrança esclarece que trata apenas do pagamento e orienta a consultar a
+loja sobre o pedido. A montagem, o envio e os alertas por divergência dependem da C2.8.
 
 **Ensaio local com telas** (ADR-135): loja do cliente, gerente, estoque, campanha e relatório em
 [`../evals/packs/`](../evals/packs/README.md), para demonstração com dados fictícios. É protótipo
