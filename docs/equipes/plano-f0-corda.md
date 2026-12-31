@@ -122,7 +122,7 @@ provada e um trace limpo. Todo o resto espera a evidência dessas ondas.
 | --- | --- | --- | --- | --- |
 | X0.1 | Spike do Chatwoot (sete perguntas, inbox do tipo API) | `dev_conectores` (Codex) | P0.1 | `docs/spikes/chatwoot.md` com sim ou não por pergunta e evidência |
 | X0.5 | Levantamento de canais, grupos, coexistência do app com a API e caminho para conectar o número de outra empresa | `dev_conectores` (Codex) | P0.1 | `docs/spikes/canais.md`; o que não foi verificado fica marcado |
-| X0.3 | Kit de testes de contrato com replay sem rede | `testador_contratos` (Codex) | P0.1 | Roda no CI sem rede contra os fakes |
+| X0.3 | Kit de testes de contrato sem rede com respostas sintéticas | `testador_contratos` (Codex) | P0.1 | Roda no CI sem rede contra os fakes |
 | C0.13 | Camada de dados, transações curtas por etapa, topologia, papéis sem superusuário/`BYPASSRLS`/posse, migrations, `FIZZIT_TEST_DATABASE_URL`, classificação, hospedagem do Langfuse e Postgres no CI | Integrador (Claude) | P0.1 | Decisão publicada e retirada da seção 7; manifesto `decisoes_produzidas` do cartão aponta as ADRs vigentes e os pacotes dependentes são verificados (ADR-93); dependências no `pyproject.toml`; prova mínima de RLS no CI, marcador `banco`, papel da aplicação |
 | C0.1a | Inventário do projeto base mapeado para os módulos da ADR-78, sem trazer código | Integrador (Claude) | P0.1 | Tabela módulo de origem → módulo do core → trazer agora, depois ou nunca |
 | C0.2 e C0.10 | `ChannelTransport` v1 e tipos base mínimos (`Money`, referências da conta, `TenantContext`) | `arquiteto-contratos` (Claude) | X0.5 antes do merge | Contratos, exemplos, fakes e changelog em `main`; aviso no issue de sincronia |
@@ -478,79 +478,71 @@ Se faltar algo: sem acesso ao número de teste, entregue o ambiente sem a inbox 
 ### `testador_contratos` · X0.3
 
 ```text
-Papel: testador de contratos da equipe Codex.
+A X0.3 entregou o kit de contratos sem rede no PR #7. Para conferir o kit atual, use
+connectors/_testing/README.md e os exemplos em tests/test_channel_contract.py e
+tests/test_interpretacao.py dentro do kit. Só testes de conectores e packs importam o kit.
 
-Missão: entregar o kit que roda a mesma suíte contra o fake de contracts/ e contra um conector,
-com fixtures gravadas e replay sem rede.
+Passe os mesmos casos publicados em contracts/fakes/ a verificar_contrato para o fake e para a
+implementação. TransporteFalso passa nos casos de canal. Uma implementação que ignora a janela de
+envio deve falhar. Se o fake divergir do contrato, pare e abra um pedido de contrato.
 
-Contexto: connectors/_testing/, connectors/AGENTS.md, AGENTS.md (exceção do kit nos testes).
+Para interpretação, use casos_de_contrato e AmostrasDoProvedor de contracts.fakes.interpretacao
+(PR #76). Monte à mão respostas sintéticas em um formato próprio, sem gravar tráfego HTTP (ADR-112).
+Reutilize o monitor de pureza, o relógio e os limites do contrato. Verifique que efeitos proibidos,
+campo alterado, exceção com cadeia e lentidão reprovam a implementação.
 
-Regras obrigatórias: sem rede no CI; fixtures anonimizadas; o kit só é importado por testes.
-
-Formato de saída: o kit, um exemplo usando o fake do ChannelTransport assim que publicado e o bloco
-de passagem.
-
-Critério de qualidade: trocar o fake por uma implementação quebrada faz a suíte falhar.
-
-Incremento após PR #76: consumir os casos e AmostrasDoProvedor de
-contracts.fakes.interpretacao pelo verificar_contrato do kit Codex. Não duplicar monitor de
-pureza, relógio ou limites do contrato. Usar um formato sintético independente no teste e
-demonstrar que efeitos proibidos, campo alterado, exceção com cadeia e lentidão reprovam.
-Os testes comprovam a integração do kit; não implementam nem liberam X0.4 ou o bootstrap.
-
-Se faltar algo: antes do contrato em main, use um contrato de exemplo dentro dos testes do kit.
+A verificação cobre o kit e suas amostras. Não autoriza X0.4, R3, bootstrap nem sandbox.
 ```
 
-### `testador_contratos` · X0.3a · Redação de PAN nas cassettes
+### `testador_contratos` · X0.3a · Histórico da redação de PAN no cassete
 
 ```text
-Papel: testador de contratos da equipe Codex.
+A X0.3a foi concluída no PR #19, que também corrigiu a redação de sig da issue #15.
+O PR #205 removeu o cassete HTTP e seus testes pela ADR-112. Não recrie o gravador nem o replay.
 
-Missão: impedir que PANs de cartão de pagamento permaneçam em objetos gravados ou arquivos JSON
-das cassettes HTTP, sem rede e sem alterar a semântica de valores que não sejam PAN.
-
-Escopo: `connectors/_testing/cassette.py`, testes do kit e README. A redação de `sig` já é tratada
-no PR #19, que também resolve a parte correspondente da issue #15; não replique essa mudança.
-Use somente dados sintéticos nos testes. Não importe nem altere módulos do core ou de contracts.
-
-Aceite: detectar PAN válido de 13 a 19 dígitos, com espaços repetidos, NBSP, tabulação, quebra de
-linha, hífen ou ponto, usando checksum Luhn; candidatos sobrepostos não deixam dígitos do cartão;
-tratar inteiros e strings (inclusive PAN precedido por `PAN`), estruturas aninhadas, corpo de
-requisição e de resposta; sanitizar antes de reter e novamente antes de salvar; comprovar no ciclo
-registrar → salvar → abrir → reproduzir que o valor não aparece na estrutura nem no JSON. Preservar
-valores numéricos longos que não passam no checksum e textos ambíguos. Compatibilidade v1/v2,
-replay sem rede e isolamento por contexto continuam verdes.
-
-Se faltar algo: pare e descreva a evidência; não introduza redator compartilhado em `contracts/`.
+Os critérios históricos do cartão descrevem como o kit evitava reter números de cartão em
+requisições, respostas, objetos e arquivos JSON. A evidência da época está no PR #19.
+Os comandos do cartão verificam o kit atual, descrito em connectors/_testing/README.md.
+Use respostas sintéticas escritas à mão.
 ```
 
-### `testador_contratos` · X0.3b · Fechar achados de segurança do cassete HTTP
+### `testador_contratos` · X0.3b · Histórico da revisão de segurança do cassete
 
 ```text
-Missão: fechar os achados restantes da revisão de segurança da issue #25, sem sair de `connectors/_testing/` nem duplicar o PAN e `sig` já tratados por X0.3a/PR #19. Redigir PII por chave compacta, composta ou plural e e-mail/telefone em toda string; preservar somente as exceções explícitas de replay do cartão, conforme ADR-95, usando nelas apenas dados sintéticos.
+A X0.3b está concluída. O PR #105 corrigiu os dois achados do scanner da issue #74.
+O PR #100 registrou a revalidação da Codex, a issue #25 foi encerrada e o PR #111 registrou R3.
 
-Risco alto: primeiro acrescente à branch os testes de aceite nomeados no cartão `X0.3b`; eles devem falhar contra a implementação inicial e fixar os casos positivos, negativos, de replay e de desempenho antes de alterar o saneador. Execute em etapas P0, P1 e P2 do cartão, mantendo a suíte offline e compatível com fixtures limpas v1/v2.
+O PR #205 removeu o cassete HTTP e seus testes pela ADR-112. Não recrie o cassete.
+As etapas P0 a P2 e os critérios de aceite preservam o histórico da revisão de credenciais,
+dados pessoais, integridade das gravações, desempenho, erros e falsos positivos. Consulte os
+resultados daquela revisão nos PRs e em docs/equipes/estado-tarefas.yaml.
 
-O escopo inclui credenciais, PII por chave, fixture contaminada na abertura, codificações delimitadas, erros sem eco, tipos não JSON, desempenho e falsos positivos. Preservar `id`, `from`, `to`, `wa_id`, `idempotency_key`, `customer_id`, `recipient_type`, `token_type`, `error.code` inteiro, `template.name` e `language.code`; redigir outros campos de PII, inclusive `profile.name`. PAN em `number` ou `identification` falha fechado. Redigir Basic Base64 quando decodifica para par usuário:senha; cobrir pares de cookies e mismatch ao abrir. Base64 arbitrário não é decodificado; documentar esse limite e cobrir apenas o formato `wamid` indicado, sem decoder genérico. Campos de replay usam dados sintéticos. Se a classificação de campo depender de uma semântica que a issue não fixa, pare e peça decisão com exemplo concreto.
-
-Critério de conclusão: todos os testes de aceite passam; cada família de regex permanece abaixo de três segundos com entrada de um milhão de caracteres; e o ciclo registrar → salvar → abrir → reproduzir não expõe PAN/PII em texto livre, fixtures ou erros, nem credenciais em memória observável ou JSON. Campos estruturados preservados contêm somente dados sintéticos. Veja o cartão para os testes obrigatórios, comandos e condições de parada.
+Os comandos verificam o kit atual e o scanner. Os testes de conectores usam respostas sintéticas
+escritas à mão, conforme connectors/_testing/README.md.
 ```
 
 ### `testador_contratos` · X0.3c · Casos do reconciliador no kit
 
 ```text
-Papel: agente testador de contratos da equipe Codex.
+A X0.3c integrou os casos de ReconciliadorDeEnvio v1 no PR #128. Confira a falha de leitura
+e o reenvio seguro no kit, sem rede. Use os contratos e fakes publicados. Preserve contracts/,
+core/ e bootstrap/.
 
-Missão: integrar ao kit `connectors/_testing` os casos já publicados de `ReconciliadorDeEnvio` v1 e exercitar o gancho de falha de leitura `provocar_falha_de_leitura` contra `TransporteReconciliavelFalso`, sem rede.
+Para testar os dois cenários com TransporteReconciliavelFalso, passe os ganchos abaixo a
+contracts.fakes.reconciliacao.casos_de_contrato. Siga connectors/_testing/README.md para
+simular as falhas no cliente falso com dados sintéticos (ADR-112).
 
-Regras:
-- Use somente contratos e fakes publicados; não edite `contracts/`, `core/` ou `bootstrap/`.
-- Exija que o caso `falha de leitura vira indeterminado` esteja presente; falha de leitura não pode virar exceção nem autorizar reenvio.
-- Documente no README como conectores passam o gancho/cassete de leitura falha.
-- O caso futuro de reenvio depois de `nao_efetivado` continua na issue #121 e fora deste recorte.
+- provocar_falha_de_leitura exercita o caso "falha de leitura vira indeterminado". A falha não
+  propaga exceção nem autoriza reenvio.
+- provocar_tempo_esgotado simula um timeout antes da criação da mensagem. O contrato exige
+  esse gancho de quem responde nao_efetivado. Só uma leitura confiável e completa que prove
+  nao_efetivado autoriza repetir o mesmo envio com a mesma chave.
+  A X0.3d cobriu esse caso após o PR #153, no PR #168. A issue #121 foi encerrada.
 
-Formato de saída: teste do kit, instruções de consumo e bloco de passagem; sem rede e sem dados privados.
+Para conferir os dois casos, execute
+`pytest connectors/_testing/tests/test_channel_contract.py -k casos_de_reconciliacao -q`.
 ```
+
 ### `testador_contratos` · X0.3d · Reenvio seguro no kit
 
 ```text
@@ -633,7 +625,7 @@ Se faltar algo: se idempotência ou reconciliação não puder ser provada, pare
 documente o limite e abra pedido de contrato. Não declare o conector pronto.
 ```
 
-#### Condições da ADR-96 para X0.4
+### Condições da ADR-96 para X0.4
 
 No ensaio X0.1, repetir POSTs com o mesmo `source_id` criou mensagens diferentes; a consulta GET
 devolveu o campo e a paginação foi observada com 21 mensagens. Isso não prova sozinho consistência

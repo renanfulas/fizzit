@@ -177,11 +177,11 @@ e particionamento por volume ficam na Trilha Plataforma; não são pré-requisit
 | --- | --- | --- | --- |
 | X0.1 | Spike do Chatwoot: responder às sete perguntas do plano com evidência (requests, respostas, latência p95), incluindo a inbox do tipo API que decide a ADR-01 | `dev-conectores` | `docs/spikes/chatwoot.md` com sim ou não por pergunta e o impacto de cada "não" |
 | X0.2 | Ambiente Chatwoot de desenvolvimento (compose, conta de teste, inbox WhatsApp de teste, agent bot) | `dev-conectores` | `deploy/chatwoot/` sobe do zero com um comando documentado |
-| X0.3 | Kit de testes de contrato: gravação de fixtures de provedor, replay sem rede, verificação contra os fakes de `contracts/` | `testador-contratos` | Suíte roda no CI sem rede contra `TransporteFalso`; implementação que viola o contrato é reprovada |
-| X0.3a (#23) | Hardening de privacidade do kit: redigir PAN válido em cassettes; coordenar `sig` com #15 e PR #19 | `testador-contratos` | Ciclo registrar/salvar/abrir/reproduzir não mantém PAN na estrutura nem no arquivo; PR #19 contém a correção de `sig` |
-| X0.3b (#25) | Fechar achados de segurança do cassete HTTP em prioridades P0–P2; testes de aceite primeiro por risco alto | `testador-contratos` | Cartão completo com testes funcionais, PII, armazenamento/replay, codificações, desempenho, erros e falsos positivos; execução só após geração do contexto |
-| X0.3c (#127) | Integrar ao kit o gancho de falha de leitura do `ReconciliadorDeEnvio` v1, como preparação da issue #121 | `testador_contratos` | O caso `falha de leitura vira indeterminado` roda sem rede contra o fake; nenhuma alteração em `contracts/`, `core/` ou `bootstrap/` |
-| X0.3d (#157) | Exercitar no kit o reenvio seguro após timeout e leitura confiável `nao_efetivado` (PR #153 integrado) | `testador_contratos` | O executor exige os ganchos de falha de leitura e timeout, passa contra o fake e reprova quem bloqueia o reenvio seguro; os ganchos ficaram obrigatórios depois, na issue #121 |
+| X0.3 | Kit de contrato sem rede com respostas sintéticas escritas à mão (ADR-112) | `testador_contratos` | O mesmo executor verifica os casos de canal e de interpretação. Os fakes passam e as implementações que violam o contrato reprovam. |
+| X0.3a (#23) | Histórico da redação de PAN e de `sig` no cassete HTTP (#15, PR #19) | `testador_contratos` | Concluída antes da remoção do cassete e dos testes no PR #205 (ADR-112). |
+| X0.3b (#25) | Histórico da revisão de segurança do cassete HTTP | `testador_contratos` | A Codex revalidou a correção da #74 (PRs #105 e #100). O PR #111 registrou R3. O PR #205 removeu o cassete. |
+| X0.3c (#127) | Exercitar a falha de leitura do `ReconciliadorDeEnvio` v1 (PR #128) | `testador_contratos` | A leitura falha resulta em `indeterminado` e não autoriza reenvio. A X0.3d cobre o reenvio seguro. |
+| X0.3d (#157) | Exercitar no kit o reenvio seguro após timeout e leitura confiável `nao_efetivado` (PR #153 integrado) | `testador_contratos` | O kit usa os dois ganchos no fake e reprova quem bloqueia o reenvio seguro. O contrato exige o de falha de leitura de todos e o de timeout de quem responde `nao_efetivado` (#121). |
 | X0.3g (#179) | Histórico da redação de credenciais Digest no cassete HTTP | `testador_contratos` | Dispensada pela ADR-112. O PR #180 tratou a #179. O PR #205 removeu o cassete e a #185 foi encerrada. O reenvio seguro pertence à X0.3d. |
 | X0.5 | Levantamento de canais: capacidades, tipos de mídia aceitos, janela de resposta, regras de envio proativo, identidade e exigências de aprovação de WhatsApp, site e Instagram, para validar o C0.2; confirmar se a API do WhatsApp envia para grupos e como templates de serviço são aprovados (ADR-62); verificar se um número em uso no app WhatsApp Business pode seguir no app junto com a API, e o caminho para conectar o número de outra empresa antes e depois de virar Tech Provider (ADR-72) | `dev_conectores` | `docs/spikes/canais.md` entregue antes do merge do C0.2; o que não foi verificado fica marcado; resposta sobre o número da loja piloto antes da C0.15 |
 | X0.4 | Pela ADR-96, implementar `ChannelTransport` v1 sobre Chatwoot, sem espelhamento Meta, `HumanInbox` ou C0.14. Não confundir status do inbox com entrega ao cliente | `dev-conectores` | Testes de contrato sem rede; idempotência por chave; reconciliação comprovada antes de reenvio após resultado desconhecido; status mapeado só com evidência; revisão cruzada Claude aprova |
@@ -218,19 +218,19 @@ previstos no cartão. O ensaio da X0.6 com WhatsApp ainda depende da P0.2 (#118)
 
 - **X0.3 entregue no PR #7, integrado à `main`:** o kit executa `casos_de_contrato()` contra
   `TransporteFalso` e demonstra que uma implementação que ignora a janela é reprovada. O PR também
-  atualiza o README e filtra credenciais em texto livre nos cassetes.
+  atualizou o README e filtrou credenciais nos cassetes que existiam à época.
 - **X0.5 concluído como levantamento documental:** `docs/spikes/canais.md` está na `main` e registra
   capacidades, regras e itens não verificados. A elegibilidade e o comportamento da conta piloto
   continuam sem validação em sandbox.
 - **X0.1 concluída:** ensaios e limites estão em [`../spikes/chatwoot.md`](../spikes/chatwoot.md). A repetição com `source_id` duplicou mensagens (7d = não); a ADR-96 publicada em `main` escolhe Chatwoot como transporte, sem espelhamento pela Meta. O ensaio 6a segue parcial.
 - **X0.2 entregue sem inbox externa:** `deploy/chatwoot/start.ps1` subiu instalação limpa com um comando. A inbox de WhatsApp/Meta depende de conta e número de teste ainda não disponíveis.
-- **X0.3a e X0.3b concluídas:** o cassete redige PAN, credenciais, PII e telefones internacionais
-  conforme a política vigente da ADR-95; preserva apenas escalares `str`, `int` sem `bool` ou `None`
-  nos campos de replay; rejeita fixtures contaminadas; e falha fechado nos limites de tamanho e
+- **X0.3a e X0.3b concluídas:** o cassete redigia PAN, credenciais, PII e telefones internacionais
+  conforme a ADR-95 da época. Preservava apenas escalares `str`, `int` sem `bool` ou `None`
+  nos campos de replay, rejeitava fixtures contaminadas e falhava fechado nos limites de tamanho e
   profundidade. O PR #105 corrigiu os dois P1 do scanner M7 (#74), e a Codex revalidou X0.3b na `main`; a issue #25 foi fechada. O PR #111 registrou R3 em `estado-tarefas.yaml`. #46, #88 e #94 são gates/follow-ups operacionais da entrada C0.6, separados do aceite do cassete; a migração de `id_evento` da #54 foi concluída.
 - **X0.3d (#157) integrada:** o PR #153 integrou o caso compartilhado de reenvio seguro e o
-  PR #168 integrou a implementação, depois que o PR #155 registrou a X0.3c como concluída. Os
-  ganchos de falha passaram a ser obrigatórios nos casos de contrato (#121).
+  PR #168 integrou a implementação, depois que o PR #155 registrou a X0.3c como concluída.
+  A #121 definiu quando o contrato exige simular o timeout para testar o reenvio.
 - **X0.4 entregue no PR #146:** a ADR-96 escolhe `ChannelTransport` sobre Chatwoot, sem espelho e sem C0.14; R3 foi concluída pelo PR #111. A ADR-108 do PR #139 fornece `Envio.conversa` e a referência para reconciliação; o PR #145 alinhou o fake comum e a suíte completa do canal passou sem filtros. Permanecem os gates de sandbox P0.2 e o limite do atraso assíncrono do provedor. A documentação pública do Chatwoot não publica um prazo máximo; no código v4.17.1, o POST agenda `SendReplyJob`, e a espera de 2 s para anexos não é um teto. Até medição autorizada na versão implantada, ausência do marcador segue `indeterminado` e não permite reenvio.
 
 #### Passagem Codex para fechar a F0 · 2026-12-11
