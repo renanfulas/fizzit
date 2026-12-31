@@ -226,6 +226,21 @@ def test_palavras_e_numeros_depois_do_link_cortado_ficam() -> None:
     assert redigir_links(f"{link[:60]} {resto}") == f"[link de pagamento] {resto}"
 
 
+def test_palavras_antes_de_um_token_estranho_ficam() -> None:
+    link = api.ReferenciasDoLink(SEGREDO).emitir(CONTA)
+    for resto in ("sem camarao 300ml", "tirar cebola WhatsApp"):
+        limpo = redigir_links(f"{link[:60]} {resto}")
+        assert limpo.startswith(f"[link de pagamento] {resto.rsplit(' ', 1)[0]} ")
+
+
+@pytest.mark.parametrize("separador", [" - ", "\n- ", "\u2026 ", " | "])
+def test_link_partido_com_marcador_de_lista_sai(separador: str) -> None:
+    for corpo in _corpos(100):
+        pedacos = [corpo[i : i + 8] for i in range(0, 96, 8)]
+        limpo = redigir_links("fzlink1 " + separador.join(pedacos))
+        assert sum(len(p) for p in pedacos if p in limpo) <= 8, limpo
+
+
 def test_palavra_depois_do_link_cortado_ou_invisivel_fica() -> None:
     link = api.ReferenciasDoLink(SEGREDO).emitir(CONTA)
     assert redigir_links(f"{link[:20]}\u200b{link[20:]} infelizmente nada") == (

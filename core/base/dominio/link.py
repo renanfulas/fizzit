@@ -27,7 +27,7 @@ _MENOR_CONTINUACAO = 12
 _MENOR_FRAGMENTO = 4
 # Pedaços com cara de palavra que um fragmento seguinte ainda leva junto.
 _MAIOR_INTERVALO = 2
-_PONTUACAO = ".,;:!?()[]{}<>\"'*~`"
+_PONTUACAO = ".,;:!?()[]{}<>\"'*~`|\u2026\u2018\u2019\u201c\u201d"
 _COMUM = re.compile(r"[A-Z]?[a-z]*|[A-Z]+|[0-9]+")
 _MENOR_CORPO_SOLTO = 64
 
@@ -57,7 +57,7 @@ def redigir_links(texto: str) -> str:
             faltam = TAMANHO_DO_CORPO - (0 if corrida is None else len(corrida.group()))
             seguido = corte = len(saida)
             comuns = 0
-        elif corrida is None:
+        elif corrida is None or not any(x.isalnum() for x in corrida.group()):
             saida.append(pedaco)  # só espaço ou pontuação: o link pode seguir depois
         elif (
             faltam > 0
@@ -72,8 +72,12 @@ def redigir_links(texto: str) -> str:
             corte, comuns = len(saida), 0
             faltam -= len(corrida.group())
         elif faltam > 0 and corte and comuns <= _MAIOR_INTERVALO and _fragmento(limpo):
-            del saida[corte:]
-            seguido, comuns = corte, 0
+            if comuns:
+                saida.append(MARCADOR_DE_LINK)  # as palavras do intervalo são do cliente
+            else:
+                del saida[corte:]
+            seguido = corte = len(saida)
+            comuns = 0
             faltam -= len(corrida.group())
         else:
             solto = any(
