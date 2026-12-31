@@ -223,7 +223,7 @@ def test_devolucao_pedida_distingue_motivo_sem_antecipar_confirmacao() -> None:
         assert cliente.botoes == titular.botoes == ()
 
 
-def test_devolucao_confirmada_na_cobranca_esclarece_que_aviso_trata_do_pagamento() -> None:
+def test_devolucao_confirmada_se_refere_a_uma_cobranca_sem_presumir_estado_do_pedido() -> None:
     aviso = obter_template_de_servico(
         TipoDeTemplateDeServico.DEVOLUCAO_CONFIRMADA_NA_COBRANCA_DO_CLIENTE
     )
@@ -231,13 +231,13 @@ def test_devolucao_confirmada_na_cobranca_esclarece_que_aviso_trata_do_pagamento
     assert aviso.campos == (CampoDoTemplate.NUMERO_PEDIDO,)
     assert aviso.botoes == ()
     assert aviso.texto == (
-        "O provedor de pagamento confirmou a devolução integral da cobrança do pedido "
-        "{{numero_pedido}}. Esta mensagem trata apenas do pagamento; para saber como está "
+        "O provedor de pagamento confirmou a devolução integral de uma cobrança do pedido "
+        "{{numero_pedido}}. Esta mensagem trata apenas do pagamento. Para saber como está "
         "o pedido, fale com a loja por este atendimento."
     )
 
 
-def test_estorno_confirmado_distingue_pedido_encerrado_de_pedido_pago() -> None:
+def test_estorno_confirmado_distingue_pagamento_tardio_de_cobranca_duplicada() -> None:
     tardio = obter_template_de_servico(
         TipoDeTemplateDeServico.ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE
     )

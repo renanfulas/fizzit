@@ -71,6 +71,8 @@ interrompe o preparo.
 - **Solicitação** (`DEVOLUCAO_PEDIDA`). O registro pode preceder a chamada ao provedor. Os
   avisos dizem que a devolução ainda está sem confirmação e omitem o valor. Revalidar essa
   condição no envio para evitar que uma solicitação atrasada chegue depois do desfecho.
+  Na cobrança duplicada, os dois avisos de solicitação dizem que o pedido continua pago.
+  A C2.8 precisa conferir também esse estado antes de enviar.
 - **Confirmação automática** (`DEVOLUCAO_CONCLUIDA`). Exigir a leitura do provedor para a mesma
   operação com `Estorno.estado == EstadoDoEstorno.EFETIVADO`. Usar `Estorno.valor` em centavos
   e com moeda para `valor_estornado`. O acumulado `Cobranca.valor_estornado` pode reunir várias
@@ -80,10 +82,11 @@ interrompe o preparo.
 uma exceção sem um estorno automático. O aviso `devolucao_confirmada_na_cobranca_do_cliente`
 cabe apenas quando a consulta ao provedor mostra a cobrança inteira em
 `EstadoDaCobranca.ESTORNADA` e a conciliação encerra uma exceção de dinheiro a devolver dessa
-cobrança. Esse caminho de `DEVOLUCAO_CONCLUIDA` atende só o cliente. O texto confirma que a
-devolução foi integral e trata apenas do pagamento; para saber como está o pedido, orienta a
-falar com a loja. Uma devolução parcial ou a simples falta de leitura de um estorno automático
-não comprova esse caso.
+cobrança. Esse caminho de `DEVOLUCAO_CONCLUIDA` atende só o cliente. O aviso confirma a
+devolução integral de uma cobrança do pedido. Por exemplo, se a loja devolveu pelo painel
+o valor de uma cobrança duplicada, outra cobrança do mesmo pedido pode continuar paga.
+O aviso orienta o cliente a consultar a loja sobre o pedido. Uma devolução parcial ou a
+simples falta de leitura de um estorno automático não comprova esse caso.
 
 **Pendências da C2.8 antes de ligar o envio (#305)**
 

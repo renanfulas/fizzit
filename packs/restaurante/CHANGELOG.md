@@ -13,16 +13,16 @@
 - Avisa sobre cancelamento antes do pagamento sem atribuí-lo à loja ou ao cliente.
 - Substitui `estorno_automatico_confirmado_do_cliente` por
   `estorno_pagamento_tardio_sem_recurso_do_cliente` (pedido encerrado) e
-  `estorno_cobranca_duplicada_do_cliente` (pedido ainda pago). Os dois avisos usam o valor
+  `estorno_cobranca_duplicada_do_cliente` (só a cobrança duplicada). Os dois avisos usam o valor
   do estorno efetivado nessa operação e orientam o cliente a falar com a loja.
 - Substitui `devolucao_pedida_do_cliente`, `devolucao_pedida_do_titular` e
   `estorno_automatico_confirmado_do_titular` por variantes para cobrança duplicada e pagamento
   tardio sem recurso. A solicitação informa que a devolução ainda aguarda confirmação. O titular
   vê a loja, o pedido e o motivo. O valor aparece só na confirmação do estorno automático.
-- Inclui `devolucao_confirmada_na_cobranca_do_cliente` para a devolução integral verificada na
-  conciliação de uma exceção. O aviso deixa claro que confirma só o pagamento e direciona à loja
-  quem quiser saber como está o pedido. O aviso de cobrança duplicada também não afirma o estado
-  atual do pedido.
+- Inclui `devolucao_confirmada_na_cobranca_do_cliente` para a devolução integral de uma
+  cobrança, verificada na conciliação de uma exceção. O aviso orienta o cliente a consultar
+  a loja sobre o pedido. Assim como a confirmação de estorno da cobrança duplicada, ele
+  não informa o estado atual do pedido.
 - Explica como usar o Pix Copia e Cola após o código.
 
 ## 0.2.0 (2026-12-29)

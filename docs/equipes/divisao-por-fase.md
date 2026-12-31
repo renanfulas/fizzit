@@ -417,13 +417,13 @@ Entregas e pré-requisitos da equipe Codex na F2, sem ativação real:
   ajustar o conector. O #299 cumpriu o primeiro requisito em `1cdf396e`. Faltam o registro
   da C2.9 em [`estado-tarefas.yaml`](estado-tarefas.yaml) e o aviso na sincronia (#313, #16).
 
-**Conteúdo da X2.4 (#305, revisões dos PRs #307, #315, #321 e #324)** — O aviso de cancelamento
+**Conteúdo da X2.4 (#305, revisões dos PRs #307, #315, #321, #324, #330 e #337)** — O aviso de cancelamento
 antes do pagamento omite quem cancelou. O aviso de Pix explica como usar o código. Na solicitação
 e na confirmação do estorno automático, cliente e titular veem o motivo. Na cobrança duplicada,
-os avisos de confirmação tratam apenas do estorno; o aviso de pagamento tardio sem recurso
-informa que o pedido continua encerrado. O titular vê também a loja. O aviso ao cliente para
-devolução integral conferida na cobrança explica que trata apenas do pagamento e orienta a
-consultar a loja sobre o pedido.
+os avisos de solicitação dizem que o pedido continua pago e os de confirmação tratam apenas
+do estorno. O aviso de pagamento tardio sem recurso informa que o pedido continua encerrado.
+O titular vê também a loja. Quando a conciliação confirma a devolução integral de uma cobrança
+do pedido, o aviso ao cliente se limita a essa cobrança e orienta a consultar a loja.
 
 **Antes de ligar o envio na C2.8**, aplicar os [critérios de devolução do pack](../../packs/restaurante/README.md#devolução-solicitada-e-estorno-confirmado).
 Conferir operação, motivo, estado atual e, na confirmação automática, `Estorno.valor` (ADR-63).
