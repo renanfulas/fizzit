@@ -34,7 +34,8 @@ fictícios da aba de estoque.
    o reajuste, o ensaio pede para consultar novamente antes de adicionar.
 6. Confirme um pedido no cliente. Na conversa da equipe, abra **Pedidos** e confira
    os itens e o preço da revisão. Use **Aceitar** ou **Recusar**. O cliente acompanha
-   o resultado na mesma conversa sem enviar outra mensagem.
+   o resultado na mesma conversa sem enviar outra mensagem. Se a tentativa de decisão
+   terminar sem resposta, use **Atualizar** e confira a fila antes de decidir novamente.
 7. Em **Importar cardápio**, baixe o CSV de exemplo e anexe o arquivo. Confira o preço
    novo do café, a pausa do suco e a inclusão do bolo. Publique. Abra o cardápio
    do cliente e adicione o bolo pelo botão ou diga **Quero uma fatia de bolo de limão**.

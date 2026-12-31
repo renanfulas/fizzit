@@ -96,7 +96,7 @@ async function decidir(decisao) {
     el("mensagem").textContent=r.ok ? "Decisão registrada." : dados.erro;
     await carregar();
   } catch {
-    el("mensagem").textContent="Não consegui verificar a decisão. Atualize a fila ou repita o botão.";
+    el("mensagem").textContent="Não consegui confirmar se a decisão foi registrada. Atualize a fila antes de decidir novamente.";
   } finally {
     ocupada=false;
     travar(false);
