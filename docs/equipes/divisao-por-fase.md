@@ -212,7 +212,11 @@ na sandbox, definir no contrato o tratamento de opções externas ao Fizzit (#33
 que o consumidor trate o toque ou gere alerta.
 
 **X0.9** entrou no PR #236. A resolução por uma pessoa da conta é reconhecida nos idiomas
-previstos no cartão. O ensaio da X0.6 com WhatsApp ainda depende da P0.2 (#118).
+previstos no cartão. Desde o #271, perder o nome de quem resolveu na releitura não devolve
+a conversa ao atendente se a mensagem já vista conserva o ID e a hora (#244).
+Os [testes do leitor](../../connectors/chatwoot/tests/test_leitura.py) simulam a exclusão de
+uma resposta do celular com e sem a hora externa. Falta conferir na P0.2 se a caixa do
+WhatsApp preserva essa hora (#256). O ensaio da X0.6 também depende da P0.2 (#118).
 
 #### Estado da onda 1 Codex · 2026-12-08
 
