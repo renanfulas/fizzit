@@ -20,6 +20,7 @@ regras deste contrato).
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal, Protocol, Self, runtime_checkable
 
@@ -63,7 +64,9 @@ class ViaDaConfirmacao(StrEnum):
     """Como a pessoa confirmou. Versão: v1.
 
     ``sim`` é a afirmação limpa reconhecida por código, sobre o texto ou a transcrição (ADR-128);
-    uma transcrição errada pode parecer um sim, por isso o recibo diz qual foi.
+    uma transcrição errada pode parecer um sim, por isso o recibo diz qual foi. Ele não diz a que
+    responde: só vale para a lista cujo envio foi efetivado antes de a pessoa responder (ADR-144).
+    O botão carrega a revisão e não precisa disso.
     """
 
     BOTAO = "botao"
@@ -115,14 +118,16 @@ class AppDeVenda(ModeloImutavel):
 class PedidoDeAlteracao(ModeloImutavel):
     """A intenção já resolvida em ids, ainda sem efeito. Versão: v1.
 
-    - ``chave``: idempotência, única por conta e fixa entre as repetições da mesma mensagem.
-    - ``pessoa``: id opaco da identidade já autenticada por quem recebeu a mensagem.
+    - ``chave``: idempotência, única por conta e fixa entre as repetições da mesma mensagem. Id
+      nosso, nunca telefone nem o WAMID, que embute o telefone (ADR-98).
+    - ``pessoa``: id opaco da identidade já autenticada por quem recebeu a mensagem; nunca
+      telefone.
     - Não há nome, prazo nem lista de apps: tudo isso vem do servidor.
     """
 
     model_config = _SEM_ENTRADA_NO_ERRO
 
-    chave: Annotated[IdOpaco, classe(ClasseDeDado.INTERNA)]
+    chave: Annotated[IdOpaco, Field(repr=False), classe(ClasseDeDado.INTERNA)]
     acao: Annotated[AcaoDeDisponibilidade, classe(ClasseDeDado.INTERNA)]
     escopo: Annotated[EscopoDoCatalogo, classe(ClasseDeDado.INTERNA)]
     pessoa: Annotated[IdOpaco, classe(ClasseDeDado.INTERNA)]
@@ -172,6 +177,7 @@ class ComandoDeDisponibilidade(ModeloImutavel):
 
     A revisão é a unidade de idempotência: ela se aplica no máximo uma vez, qualquer que seja a
     ``via``. Quem monta o comando já autenticou a pessoa e verificou a referência (ADR-91).
+    ``dita_em`` é quando o servidor recebeu o "sim", e só existe com essa via.
     """
 
     model_config = _SEM_ENTRADA_NO_ERRO
@@ -184,14 +190,22 @@ class ComandoDeDisponibilidade(ModeloImutavel):
     versao_esperada: Annotated[VersaoDasPausas, classe(ClasseDeDado.INTERNA)]
     valida_ate: Annotated[AwareDatetime, classe(ClasseDeDado.INTERNA)]
     via: Annotated[ViaDaConfirmacao, classe(ClasseDeDado.INTERNA)]
+    dita_em: Annotated[AwareDatetime | None, classe(ClasseDeDado.INTERNA)] = None
 
     @model_validator(mode="after")
     def _coerente(self) -> Self:
         _sem_repetir(self.itens)
+        if (self.via is ViaDaConfirmacao.SIM) != (self.dita_em is not None):
+            raise ValueError("dita_em existe se e só se a via é sim")
         return self
 
     @classmethod
-    def da_revisao(cls, revisao: RevisaoDaAlteracao, via: ViaDaConfirmacao) -> Self:
+    def da_revisao(
+        cls,
+        revisao: RevisaoDaAlteracao,
+        via: ViaDaConfirmacao,
+        dita_em: datetime | None = None,
+    ) -> Self:
         """O comando que confirma exatamente o que a lista mostrou."""
         return cls(
             acao=revisao.acao,
@@ -202,6 +216,7 @@ class ComandoDeDisponibilidade(ModeloImutavel):
             versao_esperada=revisao.versao_esperada,
             valida_ate=revisao.valida_ate,
             via=via,
+            dita_em=dita_em,
         )
 
 
@@ -211,7 +226,10 @@ class ComandoDeDisponibilidade(ModeloImutavel):
 
 
 class ItemPausado(ModeloImutavel):
-    """Um item pausado, com os textos de quando foi pausado. Versão: v1."""
+    """Um item pausado, com os textos de quando foi pausado. Versão: v1.
+
+    Pausar de novo o que já está pausado não troca quem pausou nem quando.
+    """
 
     model_config = _SEM_ENTRADA_NO_ERRO
 
@@ -339,21 +357,24 @@ class MotivoDaRecusaDaAlteracao(StrEnum):
     - ``nao_autorizado``: a pessoa não é titular nem gerente com acesso atual à loja. Conta e loja
       alheias dão a mesma resposta.
     - ``nao_encontrada``: não há essa lista neste escopo, ou ela é de outra pessoa.
-    - ``comando_divergente``: ação, itens, versão ou validade diferentes dos da lista.
+    - ``comando_divergente``: ação, itens ou versão diferentes dos da lista, ou validade maior.
     - ``revisao_obsoleta``: a pessoa já recebeu outra lista neste escopo.
+    - ``lista_nao_mostrada``: "sim" para uma lista cujo envio não estava efetivado quando a pessoa
+      respondeu. Enfileirado, recusado ou de resultado desconhecido não conta.
     - ``vencida``: passou de ``valida_ate``.
     - ``versao_obsoleta``: as pausas do escopo mudaram desde que a lista foi montada.
     - ``configuracao_ausente``: a loja não publicou a validade da lista ou os apps em que vende.
     - ``sem_catalogo``: o escopo não tem catálogo publicado.
     - ``item_desconhecido``: id que não está no catálogo, nem pausado.
 
-    Os três últimos são de ``propor``; os cinco do meio, de ``confirmar``.
+    Os três últimos são de ``propor``; os seis do meio, de ``confirmar``.
     """
 
     NAO_AUTORIZADO = "nao_autorizado"
     NAO_ENCONTRADA = "nao_encontrada"
     COMANDO_DIVERGENTE = "comando_divergente"
     REVISAO_OBSOLETA = "revisao_obsoleta"
+    LISTA_NAO_MOSTRADA = "lista_nao_mostrada"
     VENCIDA = "vencida"
     VERSAO_OBSOLETA = "versao_obsoleta"
     CONFIGURACAO_AUSENTE = "configuracao_ausente"
@@ -415,7 +436,9 @@ class ComandosDeDisponibilidade(Protocol):
            acesso atual é conferido antes.
         3. Negativa não muda nada; os motivos seguem a ordem de ``MotivoDaRecusaDaAlteracao``.
         4. Pausado sai como esgotado em toda consulta do catálogo, e continua assim depois de nova
-           publicação ou de voltar versão. Só ``voltar`` remove a pausa.
+           publicação ou de voltar versão. Só ``voltar`` remove a pausa, e só dos itens da lista.
+        5. Com ``via`` ``sim``, o envio da lista tem de estar efetivado antes de ``dita_em``. Como
+           a implementação sabe do envio é problema dela.
         """
         ...
 
@@ -432,9 +455,10 @@ class ConsultaDeDisponibilidade(Protocol):
         ...
 
     def pendentes(self, conta: TenantContext, pessoa: str) -> Sequence[RevisaoDaAlteracao]:
-        """As listas que a pessoa ainda pode confirmar, no máximo uma por escopo.
+        """As listas da pessoa não aplicadas, não substituídas e não vencidas: uma por escopo.
 
-        O "sim" só vale quando há exatamente uma; com duas ou nenhuma, pergunta-se (ADR-128).
+        ``confirmar`` ainda pode negá-las (acesso, versão das pausas, envio não efetivado). O "sim"
+        só se tenta quando há exatamente uma; com duas ou nenhuma, pergunta-se (ADR-128).
         """
         ...
 

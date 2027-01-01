@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from contracts.catalogo import Disponibilidade, EscopoDoCatalogo, ItemDeCatalogo
-from contracts.conta import TenantContext
+from contracts.conta import LojaRef, TenantContext
 from contracts.disponibilidade import (
     AcaoDeDisponibilidade,
     AjusteAMao,
@@ -51,25 +51,31 @@ _VALIDADE = timedelta(minutes=10)
 class CenarioDeDisponibilidade:
     """O que a implementação sob teste precisa ter cadastrado.
 
-    Os três escopos vendem os dois ``itens``, disponíveis, nos dois ``apps``. ``gerente`` e
-    ``outro_gerente`` têm crachá de gerente nas três lojas (na outra conta, com o mesmo id: só a
-    conta os separa). ``atendente`` tem crachá de atendente, que não pausa. A loja publica uma
-    validade de lista de dez minutos.
+    Os quatro escopos com catálogo vendem os dois ``itens``, disponíveis, nos dois ``apps``:
+    ``escopo``, ``outra_marca`` (a mesma loja por outra marca), ``outra_loja`` e ``outra_conta``.
+    ``sem_catalogo`` é uma loja sem nada publicado. ``gerente`` e ``outro_gerente`` têm crachá de
+    gerente em todas as lojas (na outra conta, com o mesmo id: só a conta os separa).
+    ``gerente_local`` só na loja de ``escopo``. ``atendente`` tem crachá de atendente, que não
+    pausa. As lojas publicam uma validade de lista de dez minutos.
     """
 
     escopo: EscopoDoCatalogo
     outra_loja: EscopoDoCatalogo
     outra_conta: EscopoDoCatalogo
+    outra_marca: EscopoDoCatalogo
+    sem_catalogo: EscopoDoCatalogo
     itens: tuple[ItemDeCatalogo, ItemDeCatalogo]
     apps: tuple[AppDeVenda, AppDeVenda]
     gerente: str
     outro_gerente: str
     atendente: str
+    gerente_local: str
     inicio: datetime
 
     @property
     def escopos(self) -> tuple[EscopoDoCatalogo, ...]:
-        return (self.escopo, self.outra_loja, self.outra_conta)
+        """Os que têm catálogo publicado."""
+        return (self.escopo, self.outra_marca, self.outra_loja, self.outra_conta)
 
     def conta(self, escopo: EscopoDoCatalogo) -> TenantContext:
         return TenantContext(tenant_id=escopo.tenant_id, fuso_horario="America/Sao_Paulo")
@@ -81,6 +87,8 @@ def cenario_ficticio() -> CenarioDeDisponibilidade:
         escopo=escopo_ficticio(),
         outra_loja=escopo_ficticio(loja="loja-sul"),
         outra_conta=escopo_ficticio("conta-bbbbbbbbbbbbbbbbr"),
+        outra_marca=escopo_ficticio(marca="marca-0002"),
+        sem_catalogo=escopo_ficticio(loja="loja-leste"),
         itens=(
             item_ficticio("M", "Milkshake de morango", 1800),
             item_ficticio("P", "Torta de paçoca", 1500),
@@ -89,6 +97,7 @@ def cenario_ficticio() -> CenarioDeDisponibilidade:
         gerente="pessoa-0001",
         outro_gerente="pessoa-0002",
         atendente="pessoa-0003",
+        gerente_local="pessoa-0004",
         inicio=datetime(2027, 1, 15, 12, 0, tzinfo=UTC),
     )
 
@@ -97,13 +106,14 @@ def cenario_ficticio() -> CenarioDeDisponibilidade:
 class _Lista:
     revisao: RevisaoDaAlteracao
     recibo: ReciboDaAlteracao | None = None
+    enviada_em: datetime | None = None
 
 
 @dataclass
 class _Estado:
     catalogo: dict[EscopoDoCatalogo, dict[str, ItemDeCatalogo]]
     apps: tuple[AppDeVenda, ...]
-    gestores: set[tuple[EscopoDoCatalogo, str]]
+    gestores: set[tuple[LojaRef, str]]
     agora: datetime
     configurada: bool = True
     revogados: set[str] = field(default_factory=set)
@@ -116,7 +126,10 @@ class _Estado:
     trava: threading.Lock = field(default_factory=threading.Lock)
 
     def pode(self, escopo: EscopoDoCatalogo, pessoa: str) -> bool:
-        return (escopo, pessoa) in self.gestores and pessoa not in self.revogados
+        return (escopo.loja, pessoa) in self.gestores and pessoa not in self.revogados
+
+    def enviada(self, lista: _Lista, ate: datetime) -> bool:
+        return lista.enviada_em is not None and lista.enviada_em <= ate
 
     def situacao(self, escopo: EscopoDoCatalogo, item: str) -> SituacaoAqui:
         if item in self.pausas.get(escopo, {}):
@@ -231,6 +244,8 @@ class _ComandosFalsos:
                 return e.aplicada(lista, repetido=True)
             if e.vigente.get((comando.escopo, comando.pessoa)) != comando.revisao:
                 return AlteracaoNegada(motivo=_M.REVISAO_OBSOLETA)
+            if comando.dita_em is not None and not e.enviada(lista, comando.dita_em):
+                return AlteracaoNegada(motivo=_M.LISTA_NAO_MOSTRADA)
             if e.agora >= comando.valida_ate:
                 return AlteracaoNegada(motivo=_M.VENCIDA)
             if e.versoes.get(comando.escopo, 0) != revisao.versao_esperada:
@@ -297,6 +312,21 @@ class ImplementacaoDeDisponibilidade(Protocol):
 
     def ir_para(self, instante: datetime) -> None: ...
 
+    def mostrar(self, revisao: RevisaoDaAlteracao) -> None:
+        """O envio desta lista à pessoa foi efetivado agora."""
+
+    def no_catalogo(self, escopo: EscopoDoCatalogo, item: str) -> Disponibilidade:
+        """Como a consulta do catálogo publicado responde agora por este item."""
+
+    def rebaixar(self, pessoa: str) -> None:
+        """A pessoa passa a atendente em todas as lojas: tem crachá, mas não pausa."""
+
+    def retirar(self, item: str) -> None:
+        """Nova publicação do catálogo sem o item, em todos os escopos."""
+
+    def mudar_apps(self, apps: tuple[AppDeVenda, ...]) -> None:
+        """As lojas passam a publicar estes apps."""
+
     def revogar(self, pessoa: str) -> None:
         """A pessoa perde o crachá em todas as lojas."""
 
@@ -325,13 +355,31 @@ class DisponibilidadeFalsa:
     def ir_para(self, instante: datetime) -> None:
         self._estado.agora = instante
 
+    def mostrar(self, revisao: RevisaoDaAlteracao) -> None:
+        self._estado.listas[(revisao.escopo, revisao.revisao)].enviada_em = self._estado.agora
+
+    def no_catalogo(self, escopo: EscopoDoCatalogo, item: str) -> Disponibilidade:
+        if self._estado.situacao(escopo, item) is _S.DISPONIVEL:
+            return Disponibilidade.DISPONIVEL
+        return Disponibilidade.ESGOTADO
+
+    def rebaixar(self, pessoa: str) -> None:
+        self._estado.gestores = {g for g in self._estado.gestores if g[1] != pessoa}
+
+    def retirar(self, item: str) -> None:
+        for itens in self._estado.catalogo.values():
+            itens.pop(item, None)
+
+    def mudar_apps(self, apps: tuple[AppDeVenda, ...]) -> None:
+        self._estado.apps = apps
+
     def revogar(self, pessoa: str) -> None:
         self._estado.revogados.add(pessoa)
 
     def devolver_cracha(self, pessoa: str) -> None:
         """Só para os testes deste contrato: uma implementação que ignora a revogação."""
         self._estado.revogados.discard(pessoa)
-        self._estado.gestores.update((escopo, pessoa) for escopo in list(self._estado.catalogo))
+        self._estado.gestores.update((e.loja, pessoa) for e in list(self._estado.catalogo))
 
     def esgotar(self, item: str) -> None:
         self._marcar(Disponibilidade.ESGOTADO, item)
@@ -372,7 +420,12 @@ def disponibilidade_falsa(
         _Estado(
             catalogo={escopo: {i.id: i for i in c.itens} for escopo in c.escopos},
             apps=c.apps,
-            gestores={(escopo, p) for escopo in c.escopos for p in (c.gerente, c.outro_gerente)},
+            gestores={
+                (escopo.loja, p)
+                for escopo in (*c.escopos, c.sem_catalogo)
+                for p in (c.gerente, c.outro_gerente)
+            }
+            | {(c.escopo.loja, c.gerente_local)},
             agora=c.inicio,
         )
     )
@@ -420,7 +473,13 @@ class _Roteiro:
     def confirmar(
         self, revisao: RevisaoDaAlteracao, via: ViaDaConfirmacao = ViaDaConfirmacao.BOTAO
     ) -> AlteracaoAplicada | AlteracaoNegada:
-        return self.impl.comandos.confirmar(ComandoDeDisponibilidade.da_revisao(revisao, via))
+        """Com ``sim``, a lista foi enviada e a pessoa respondeu logo depois."""
+        dita_em = None
+        if via is ViaDaConfirmacao.SIM:
+            self.impl.mostrar(revisao)
+            dita_em = revisao.criada_em + timedelta(days=2)
+        comando = ComandoDeDisponibilidade.da_revisao(revisao, via, dita_em)
+        return self.impl.comandos.confirmar(comando)
 
     def pausados(self, escopo: EscopoDoCatalogo | None = None) -> list[str]:
         return sorted(i.item for i in self.impl.consulta.pausas(escopo or self.c.escopo).itens)
@@ -428,9 +487,19 @@ class _Roteiro:
     def versao(self) -> int:
         return self.impl.consulta.pausas(self.c.escopo).versao
 
-    def pendentes(self, escopo: EscopoDoCatalogo | None = None) -> list[int]:
+    def pendentes(
+        self, escopo: EscopoDoCatalogo | None = None, pessoa: str | None = None
+    ) -> list[int]:
         conta = self.c.conta(escopo or self.c.escopo)
-        return [r.revisao for r in self.impl.consulta.pendentes(conta, self.c.gerente)]
+        listas = self.impl.consulta.pendentes(conta, pessoa or self.c.gerente)
+        return [r.revisao for r in listas]
+
+    def ultima(self, pessoa: str | None = None, escopo: EscopoDoCatalogo | None = None) -> object:
+        conta = self.c.conta(escopo or self.c.escopo)
+        return self.impl.consulta.ultima_aplicada(conta, pessoa or self.c.gerente)
+
+    def no_catalogo(self, item: str, escopo: EscopoDoCatalogo | None = None) -> Disponibilidade:
+        return self.impl.no_catalogo(escopo or self.c.escopo, item)
 
 
 def _motivo(resposta: object) -> MotivoDaRecusaDaAlteracao | None:
@@ -629,5 +698,162 @@ def casos_de_contrato(cenario: CenarioDeDisponibilidade | None = None) -> list[C
     def _(r: _Roteiro) -> None:
         r.impl.despublicar_configuracao()
         assert _motivo(r.impl.comandos.propor(r.pedido())) is _M.CONFIGURACAO_AUSENTE
+
+    @caso("o crachá vale por loja")
+    def _(r: _Roteiro) -> None:
+        for escopo in (c.outra_loja, c.outra_conta):
+            pedido = r.pedido(pessoa=c.gerente_local, escopo=escopo)
+            assert _motivo(r.impl.comandos.propor(pedido)) is _M.NAO_AUTORIZADO, escopo
+        lista = r.propor(pessoa=c.gerente_local)
+        comando = ComandoDeDisponibilidade.da_revisao(lista, ViaDaConfirmacao.BOTAO)
+        alheio = comando.model_copy(update={"escopo": c.outra_loja})
+        assert _motivo(r.impl.comandos.confirmar(alheio)) is _M.NAO_AUTORIZADO
+        _aplicada(r.confirmar(lista))
+
+    @caso("quem perdeu o crachá não propõe nem repete")
+    def _(r: _Roteiro) -> None:
+        pedido = r.pedido()
+        assert isinstance(r.impl.comandos.propor(pedido), RevisaoProposta)
+        r.impl.revogar(c.gerente)
+        assert _motivo(r.impl.comandos.propor(pedido)) is _M.NAO_AUTORIZADO
+        assert _motivo(r.impl.comandos.propor(r.pedido())) is _M.NAO_AUTORIZADO
+
+    @caso("gerente rebaixado não confirma a lista antiga")
+    def _(r: _Roteiro) -> None:
+        lista = r.propor()
+        r.impl.rebaixar(c.gerente)
+        assert _motivo(r.confirmar(lista)) is _M.NAO_AUTORIZADO
+        assert r.pausados() == []
+
+    @caso("a pausa de uma marca não vale para a outra")
+    def _(r: _Roteiro) -> None:
+        lista = r.propor()
+        comando = ComandoDeDisponibilidade.da_revisao(lista, ViaDaConfirmacao.BOTAO)
+        alheio = comando.model_copy(update={"escopo": c.outra_marca})
+        assert _motivo(r.impl.comandos.confirmar(alheio)) is _M.NAO_ENCONTRADA
+        _aplicada(r.confirmar(lista))
+        assert r.pausados(c.outra_marca) == []
+        assert r.no_catalogo(um, c.outra_marca) is Disponibilidade.DISPONIVEL
+
+    @caso("voltar só volta o que a lista mostrou")
+    def _(r: _Roteiro) -> None:
+        _aplicada(r.confirmar(r.propor(itens=(um, dois))))
+        _aplicada(r.confirmar(r.propor(_A.VOLTAR, (um,))))
+        assert r.pausados() == [dois]
+
+    @caso("voltar sobre pausas que mudaram é obsoleto")
+    def _(r: _Roteiro) -> None:
+        _aplicada(r.confirmar(r.propor(itens=(um,))))
+        volta = r.propor(_A.VOLTAR)
+        _aplicada(r.confirmar(r.propor(itens=(dois,), pessoa=c.outro_gerente)))
+        assert _motivo(r.confirmar(volta)) is _M.VERSAO_OBSOLETA
+        assert r.pausados() == sorted((um, dois))
+
+    @caso("a reentrega não ressuscita a lista substituída")
+    def _(r: _Roteiro) -> None:
+        pedido = r.pedido()
+        primeira = r.impl.comandos.propor(pedido)
+        assert isinstance(primeira, RevisaoProposta)
+        nova = r.propor(itens=(dois,))
+        repetida = r.impl.comandos.propor(pedido)
+        assert isinstance(repetida, RevisaoProposta) and repetida.revisao == primeira.revisao
+        assert r.pendentes() == [nova.revisao]
+        assert _motivo(r.confirmar(primeira.revisao)) is _M.REVISAO_OBSOLETA
+
+    @caso("o sim só vale para a lista que já tinha chegado")
+    def _(r: _Roteiro) -> None:
+        lista = r.propor()
+
+        def sim(dita_em: datetime) -> AlteracaoAplicada | AlteracaoNegada:
+            return r.impl.comandos.confirmar(
+                ComandoDeDisponibilidade.da_revisao(lista, ViaDaConfirmacao.SIM, dita_em)
+            )
+
+        antes_do_envio = c.inicio + timedelta(minutes=1)
+        assert _motivo(sim(antes_do_envio)) is _M.LISTA_NAO_MOSTRADA
+        r.impl.ir_para(c.inicio + timedelta(minutes=2))
+        r.impl.mostrar(lista)
+        assert _motivo(sim(antes_do_envio)) is _M.LISTA_NAO_MOSTRADA
+        assert r.pausados() == []
+        _aplicada(sim(c.inicio + timedelta(minutes=3)))
+
+    @caso("validade menor vale até ela, e não além da lista")
+    def _(r: _Roteiro) -> None:
+        lista = r.propor()
+        comando = ComandoDeDisponibilidade.da_revisao(lista, ViaDaConfirmacao.BOTAO)
+        curto = comando.model_copy(update={"valida_ate": c.inicio + timedelta(minutes=1)})
+        r.impl.ir_para(c.inicio + timedelta(minutes=1))
+        assert _motivo(r.impl.comandos.confirmar(curto)) is _M.VENCIDA
+        antes = comando.model_copy(update={"valida_ate": c.inicio + timedelta(minutes=2)})
+        _aplicada(r.impl.comandos.confirmar(antes))
+
+    @caso("comando divergente não recebe o recibo")
+    def _(r: _Roteiro) -> None:
+        lista = r.propor()
+        _aplicada(r.confirmar(lista))
+        comando = ComandoDeDisponibilidade.da_revisao(lista, ViaDaConfirmacao.BOTAO)
+        errado = comando.model_copy(update={"itens": (dois,)})
+        assert _motivo(r.impl.comandos.confirmar(errado)) is _M.COMANDO_DIVERGENTE
+
+    @caso("cada pessoa vê as próprias listas e o próprio recibo")
+    def _(r: _Roteiro) -> None:
+        dele = r.propor(itens=(dois,), pessoa=c.outro_gerente)
+        assert r.pendentes() == []
+        _aplicada(r.confirmar(dele))
+        assert r.ultima() is None
+        primeira = _aplicada(r.confirmar(r.propor()))
+        segunda = _aplicada(r.confirmar(r.propor(_A.VOLTAR)))
+        assert primeira.recibo != segunda.recibo and r.ultima() == segunda.recibo
+
+    @caso("lista de outra loja não derruba a pendente")
+    def _(r: _Roteiro) -> None:
+        r.propor()
+        r.propor(escopo=c.outra_loja)
+        assert len(r.pendentes()) == 2
+
+    @caso("a chave de uma conta não trava a outra")
+    def _(r: _Roteiro) -> None:
+        r.propor(chave="mensagem-igual")
+        r.propor(itens=(dois,), chave="mensagem-igual", escopo=c.outra_conta)
+
+    @caso("pausar de novo não troca quem pausou")
+    def _(r: _Roteiro) -> None:
+        _aplicada(r.confirmar(r.propor()))
+        antes = r.impl.consulta.pausas(c.escopo).itens
+        r.impl.ir_para(c.inicio + timedelta(minutes=1))
+        _aplicada(r.confirmar(r.propor(pessoa=c.outro_gerente)))
+        assert r.impl.consulta.pausas(c.escopo).itens == antes
+        assert antes[0].pausado_por == c.gerente
+
+    @caso("pausado sai como esgotado no catálogo")
+    def _(r: _Roteiro) -> None:
+        assert r.no_catalogo(um) is Disponibilidade.DISPONIVEL
+        _aplicada(r.confirmar(r.propor()))
+        assert r.no_catalogo(um) is Disponibilidade.ESGOTADO
+        r.impl.publicar_de_novo()
+        assert r.no_catalogo(um) is Disponibilidade.ESGOTADO
+        _aplicada(r.confirmar(r.propor(_A.VOLTAR)))
+        assert r.no_catalogo(um) is Disponibilidade.DISPONIVEL
+
+    @caso("sem catálogo publicado nada se propõe")
+    def _(r: _Roteiro) -> None:
+        pedido = r.pedido(escopo=c.sem_catalogo)
+        assert _motivo(r.impl.comandos.propor(pedido)) is _M.SEM_CATALOGO
+
+    @caso("item pausado que saiu do catálogo ainda volta")
+    def _(r: _Roteiro) -> None:
+        _aplicada(r.confirmar(r.propor()))
+        r.impl.retirar(um)
+        volta = _aplicada(r.confirmar(r.propor(_A.VOLTAR)))
+        assert _situacoes(volta) == {um: _S.FORA_DO_CATALOGO}
+        assert volta.ajustes_a_mao == () and r.pausados() == []
+        assert _motivo(r.impl.comandos.propor(r.pedido())) is _M.ITEM_DESCONHECIDO
+
+    @caso("os ajustes são nos apps da lista confirmada")
+    def _(r: _Roteiro) -> None:
+        lista = r.propor()
+        r.impl.mudar_apps(c.apps[:1])
+        feito = _aplicada(r.confirmar(lista))
+        assert [a.app.id for a in feito.ajustes_a_mao] == apps
 
     return casos

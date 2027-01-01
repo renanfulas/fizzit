@@ -27,6 +27,7 @@ adrs:
 aceite:
 - 'Áudio do gerente vira lista para confirmar, e o sim marca o item como esgotado'
 - 'A resposta lista o que pausar à mão em cada app e nunca diz que pausou no app'
+- 'Um sim dito antes de a lista nova chegar não a confirma'
 - 'Quem não está ligado a uma pessoa com crachá não muda nada'
 - 'O copiloto do cliente deixa de oferecer o item pausado'
 comandos:

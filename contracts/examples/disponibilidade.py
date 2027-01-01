@@ -43,6 +43,7 @@ COMANDO: dict[str, Any] = {
     "versao_esperada": 0,
     "valida_ate": "2027-01-15T12:10:00Z",
     "via": "sim",
+    "dita_em": "2027-01-15T12:01:00Z",
 }
 
 PAUSAS: dict[str, Any] = {

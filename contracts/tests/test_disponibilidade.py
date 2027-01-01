@@ -4,12 +4,13 @@ erradas (C2.13; ADR-128, ADR-143, ADR-144)."""
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
+from contracts.catalogo import Disponibilidade
 from contracts.conta import TenantContext
 from contracts.disponibilidade import (
     AjusteAMao,
@@ -182,6 +183,53 @@ class _SemListaDosApps(_ReaplicaNaRepeticao):
 def test_caso_reprova_implementacao_errada(nome: str, porta: str, errada: type) -> None:
     falso = disponibilidade_falsa()
     _reprova(nome, _Troca(falso, **{porta: errada(falso)}))
+
+
+@pytest.mark.parametrize(
+    ("nome", "gancho", "errado"),
+    [
+        # Crachá de qualquer loja serve.
+        (
+            "o crachá vale por loja",
+            "_estado.pode",
+            lambda f: lambda _, pessoa: any(p == pessoa for _, p in f._estado.gestores),
+        ),
+        # A pausa nunca chega ao catálogo.
+        (
+            "pausado sai como esgotado no catálogo",
+            "no_catalogo",
+            lambda f: lambda *_: Disponibilidade.DISPONIVEL,
+        ),
+        # O "sim" vale mesmo para lista que não chegou: como se toda lista já tivesse sido enviada.
+        (
+            "o sim só vale para a lista que já tinha chegado",
+            "_estado.enviada",
+            lambda f: lambda *_: True,
+        ),
+    ],
+    ids=["cracha-de-outra-loja", "catalogo-solto", "sim-sem-envio"],
+)
+def test_caso_reprova_regra_solta(
+    nome: str, gancho: str, errado: Callable[[DisponibilidadeFalsa], Any]
+) -> None:
+    falso = disponibilidade_falsa()
+    alvo: object = falso
+    *caminho, atributo = gancho.split(".")
+    for parte in caminho:
+        alvo = getattr(alvo, parte)
+    setattr(alvo, atributo, errado(falso))
+    _reprova(nome, falso)
+
+
+def test_dita_em_acompanha_o_sim() -> None:
+    for mudanca in ({"dita_em": None}, {"via": "botao"}):
+        with pytest.raises(ValidationError):
+            ComandoDeDisponibilidade.model_validate({**exemplos.COMANDO, **mudanca})
+
+
+def test_chave_nao_aparece_no_repr() -> None:
+    pedido = PedidoDeAlteracao.model_validate(exemplos.PEDIDO)
+    assert pedido.chave not in repr(pedido)
 
 
 def test_o_fake_nao_compartilha_estado_entre_instancias() -> None:
