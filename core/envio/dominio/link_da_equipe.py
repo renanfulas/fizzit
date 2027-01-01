@@ -10,18 +10,19 @@ import hmac
 import re
 import uuid
 from base64 import b64decode, urlsafe_b64encode
+from dataclasses import dataclass, field
 from hashlib import sha256
-from typing import NamedTuple
 
 _VERSAO = "v1"
 _FINALIDADE = b"fizzit/canal-da-equipe/link-de-detalhe\x00"
 _FORMATO = re.compile(rf"{_VERSAO}\.([A-Za-z0-9_-]{{1,256}})\.([A-Za-z0-9_-]{{43}})")
 
 
-class LinkLido(NamedTuple):
+@dataclass(frozen=True)
+class LinkLido:
     conta: str
     id: uuid.UUID
-    segredo: str
+    segredo: str = field(repr=False)
 
 
 def resumo_do_segredo(segredo: str) -> bytes:

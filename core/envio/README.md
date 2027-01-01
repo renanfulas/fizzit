@@ -124,10 +124,15 @@ Toda recusa devolve `None` sem dizer o motivo, e não queima o link. A recusa qu
 registro é auditada: **confirme a transação também nesse caso**. Link de assinatura inválida, ou
 aberto na sessão de outra conta, não toca o banco.
 
+Restaurar o banco para um ponto anterior ao uso ou à revogação devolve o link como pendente até ele
+vencer; login, destinatário e crachá continuam exigidos. O procedimento de restauração precisa anular
+os links pendentes quando houver quem os emita.
+
 Quem chama ainda não existe. A rota HTTP precisa de: autenticação do navegador; `GET` sem
 transação; `POST` com proteção contra envio forjado de outro site; `Cache-Control: no-store`;
-política de referência `no-referrer`; e o link redigido de todo log de acesso e trace. Quem mostra
-o pedido lê o pedido **da loja devolvida**.
+política de referência `no-referrer`; o link redigido de todo log de acesso e trace; e limite de
+taxa, porque cada recusa grava uma linha de auditoria. Quem emite confere que o pedido é da loja;
+quem mostra o pedido lê o pedido **da loja devolvida**.
 
 | Tabela (`migrations/core/202701011200_claude_envio_link.sql`) | Colunas |
 | --- | --- |

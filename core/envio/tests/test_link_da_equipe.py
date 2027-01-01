@@ -6,7 +6,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from threading import Barrier
+from time import sleep
 from typing import Any
 
 import pytest
@@ -14,7 +14,7 @@ from sqlalchemy import Connection, Engine, text
 
 from core.autorizacao import api as autorizacao
 from core.autorizacao.api import Escopo, Papel
-from core.base.api import EXPRESSAO_DA_POLITICA, colunas_sem_classe, transacao
+from core.base.api import EXPRESSAO_DA_POLITICA, colunas_sem_classe, criar_engine, transacao
 from core.envio.api import DestinoDoLink, LinksDaEquipe
 from core.organizacao import api as organizacao
 
@@ -217,20 +217,46 @@ def test_revogar_os_links_do_pedido_nega_o_acesso(engine_app: Engine) -> None:
     assert _abrir(engine_app, intacto, outro.atendente) == outro.destino
 
 
+def _esperar_bloqueio(engine_admin: Engine) -> None:
+    """Volta quando alguma transação do banco de teste está parada esperando uma trava."""
+    sql = text(
+        "SELECT count(*) FROM pg_stat_activity "
+        "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    )
+    for _ in range(200):
+        with engine_admin.connect() as conexao:
+            if conexao.execute(sql).scalar_one():
+                return
+        sleep(0.05)
+    raise AssertionError("a segunda transação não chegou à trava")
+
+
 @pytest.mark.banco
-def test_duas_aberturas_ao_mesmo_tempo_so_uma_passa(engine_app: Engine) -> None:
+@pytest.mark.parametrize("primeira", ["abrir", "revogar"])
+def test_abertura_que_cruza_com_outra_ou_com_a_revogacao_espera_e_e_negada(
+    engine_app: Engine,
+    engine_admin: Engine,
+    auditados: list[tuple[uuid.UUID, bool]],
+    primeira: str,
+) -> None:
     m = _mundo(engine_app)
     token = _emitir(engine_app, m)
-    largada = Barrier(2)
-
-    def abrir() -> DestinoDoLink | None:
-        largada.wait(timeout=10)
-        return _abrir(engine_app, token, m.atendente)
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        saidas = [f.result(timeout=30) for f in [pool.submit(abrir), pool.submit(abrir)]]
-
-    assert sorted(saidas, key=lambda s: s is None) == [m.destino, None]
+    # `engine_app` tem uma conexão só: com ela as duas transações rodariam em série.
+    url = engine_app.url.render_as_string(hide_password=False)
+    segunda = criar_engine(url, pool_size=1, max_overflow=0, pool_timeout=10)
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transacao(engine_app, A) as tx:
+                if primeira == "abrir":
+                    assert LINKS.abrir(tx, token, m.atendente, agora=AGORA) == m.destino
+                else:
+                    assert LINKS.revogar(tx, m.destino.pedido_id, agora=AGORA) == 1
+                futuro = pool.submit(_abrir, segunda, token, m.atendente)
+                _esperar_bloqueio(engine_admin)
+            assert futuro.result(timeout=30) is None
+    finally:
+        segunda.dispose()
+    assert auditados[-1] == (m.atendente, False)
 
 
 @pytest.mark.banco
