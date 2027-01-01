@@ -145,3 +145,21 @@ já acessível. A resposta de botão é uma fixture separada de texto e mídia. 
 execução usa uma conversa e um transporte em memória. O teste real, com o número de
 sandbox e o Chatwoot, precisa comprovar captura do áudio, retorno do ID da opção e
 renderização dos botões. O roteiro local não exige credenciais nem publica mensagens.
+
+### Recusa de envio no canal fictício
+
+Se o transporte comprovar que recusou a mensagem por um motivo temporário,
+`CanalFicticio.receber` informa a recusa e guarda o envio numa outbox de uma vaga
+em memória. O roteiro `--canal` chama `despachar_pendente()` uma vez depois do turno.
+Esse passo usa o mesmo conteúdo, destino, horário de entrada e chave. A reentrega
+do evento só consulta o recibo. O áudio e o pedido são processados uma vez.
+
+Uma segunda recusa temporária mantém o envio pendente e interrompe o roteiro.
+Outra entrada aguarda o despacho. A tentativa verifica a versão da conversa,
+o controle humano, a validade da revisão, a disponibilidade e a oferta aplicável.
+Uma resposta desatualizada é descartada com erro. Uma recusa definitiva encerra
+o envio. Se o resultado for desconhecido, o ensaio bloqueia novas entradas porque
+não há reconciliação. O estado dura só até o fim da execução.
+
+Rode `python -m pytest -q evals/packs/vendas/test_canal.py` para simular essas
+falhas sem arquivos de áudio, modelos ou acesso à rede.
