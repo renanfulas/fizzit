@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from dataclasses import dataclass
 
+from bootstrap.atendimento.caixa import CaixaDeclarada
 from connectors.chatwoot import CanalChatwoot
 from contracts.canal import CanalRef, ConversaNoCanal, DescricaoDoCanal
 from contracts.rotas import OrigemAutenticada
@@ -19,6 +20,7 @@ class CanalLigado:
     origem: OrigemAutenticada
     descricao: DescricaoDoCanal
     chatwoot: CanalChatwoot
+    caixa: CaixaDeclarada
 
     @property
     def canal(self) -> CanalRef:

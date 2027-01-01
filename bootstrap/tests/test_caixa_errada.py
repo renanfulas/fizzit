@@ -1,0 +1,148 @@
+"""`inbox_id` que aponta para outra caixa acessível não pode calar o canal sem alerta (critério 6).
+
+Os avisos da caixa certa viram `ignorado` com 200, a varredura lê a caixa errada e nada falha.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import timedelta
+from types import SimpleNamespace
+from typing import cast
+
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+from pydantic import ValidationError
+
+from bootstrap.atendimento import servir
+from bootstrap.atendimento.alertas import VigiaDasFalhas
+from bootstrap.atendimento.canais import CanalLigado, FilaDeAvisos
+from bootstrap.atendimento.configuracao import (
+    ContaNoAtendimento,
+    ligar_canal,
+    segredos_da_conta,
+)
+from bootstrap.atendimento.rota import RotaDoAviso, criar_app
+from bootstrap.tests.apoio import CONTA_A, NOME_DA_CAIXA, Cenario, Fabrica, Instalacao
+from bootstrap.tests.test_rota_do_aviso import CAMINHO, Diretorio
+from connectors.chatwoot.tests.simulado import CAIXA, OUTRA_CAIXA
+
+ALERTA = ("atendimento", "caixa_divergente")
+AMBIENTE = {
+    "TOKEN": "token-ficticio",
+    "MARCADOR": "chave-ficticia-do-marcador-aaaa-0000",
+    "AVISO": "segredo-ficticio-do-aviso-aaaa",
+}
+
+
+def _avisar(c: Cenario, rota: RotaDoAviso) -> int:
+    cabecalhos, corpo = c.a.aviso()
+
+    async def rodar() -> int:
+        async with TestClient(TestServer(criar_app(rota))) as cliente:
+            resposta = await cliente.post(CAMINHO, headers=cabecalhos, data=corpo)
+            return resposta.status
+
+    return asyncio.run(rodar())
+
+
+def _rota(canal: CanalLigado) -> RotaDoAviso:
+    return RotaDoAviso([canal], Diretorio(canal), FilaDeAvisos())
+
+
+def _vigiar(c: Cenario, rota: RotaDoAviso) -> None:
+    """A vigia do processo, como o `servir` a roda, e a entrega do que ela gravou."""
+    montagem = SimpleNamespace(
+        atendimento=c.atendimento,
+        falhas=VigiaDasFalhas(c.alertas.append),
+        diretorio=SimpleNamespace(recarregar=lambda: None),
+        rota=rota,
+    )
+    servir.passo_da_vigia(cast(servir.Montagem, montagem), CONTA_A)
+    c.atendimento.entregar_alertas(CONTA_A)
+
+
+@pytest.mark.banco
+def test_inbox_id_de_outra_caixa_alerta(cenario: Fabrica) -> None:
+    c = cenario()
+    c.a.inbox_id = OUTRA_CAIXA  # o erro de quem configurou: a caixa do site, não a do WhatsApp
+    c.atendimento = c.novo_atendimento()
+    rota = _rota(c.a.ligar())
+    c.a.cliente_escreve()  # na caixa certa
+
+    assert _avisar(c, rota) == 200
+    assert rota.contagem == {"ignorado": 1}
+    for _ in range(3):
+        c.volta(CONTA_A)
+    assert c.a.enviadas == []  # ninguém respondeu ao cliente
+
+    _vigiar(c, rota)
+
+    assert c.motivos() == [ALERTA]
+
+    _vigiar(c, rota)
+    assert c.motivos() == [ALERTA]  # não repete a cada volta
+
+    c.relogio.avancar(timedelta(hours=1, minutes=1))
+    _vigiar(c, rota)
+    assert c.motivos().count(ALERTA) == 2  # enquanto durar, volta a avisar
+
+
+@pytest.mark.banco
+def test_caixa_certa_nao_alerta(cenario: Fabrica) -> None:
+    c = cenario()
+    c.a.cliente_escreve()
+    c.volta(CONTA_A)
+
+    _vigiar(c, _rota(c.a.ligar()))
+
+    assert ALERTA not in c.motivos()
+    assert len(c.a.enviadas) == 1
+
+
+@pytest.mark.banco
+def test_caixa_que_nao_se_le_nao_e_caixa_errada(cenario: Fabrica) -> None:
+    c = cenario()
+    c.a.chatwoot.caixas_visiveis = set()
+
+    _vigiar(c, _rota(c.a.ligar()))
+
+    assert ALERTA not in c.motivos()  # a varredura parada é quem alerta esse caso
+
+
+@pytest.mark.parametrize(
+    ("no_chatwoot", "confere"),
+    [
+        (NOME_DA_CAIXA, True),
+        (f"  {NOME_DA_CAIXA} ", True),
+        ("Chat do site", False),
+        (NOME_DA_CAIXA.upper(), False),
+        (None, False),
+    ],
+)
+def test_so_o_nome_declarado_confere(no_chatwoot: str | None, confere: bool) -> None:
+    instalacao = Instalacao(CONTA_A, "aaaa", 3001)
+    instalacao.nomes_das_caixas[CAIXA] = cast(str, no_chatwoot)
+
+    assert instalacao.ligar().caixa.confere() is confere
+
+
+def test_acento_decomposto_e_o_mesmo_nome() -> None:
+    instalacao = Instalacao(CONTA_A, "aaaa", 3001)
+    dados = instalacao.configuracao().model_dump() | {"nome_da_caixa": "Balc\u00e3o"}
+    conta = ContaNoAtendimento.model_validate(dados)
+    instalacao.nomes_das_caixas[CAIXA] = "Balca\u0303o"
+    canal = ligar_canal(conta, segredos_da_conta(conta, AMBIENTE), abrir=instalacao.abrir_url)
+
+    assert canal.caixa.confere()
+
+
+@pytest.mark.parametrize("nome", [None, "", "   "])
+def test_sem_o_nome_da_caixa_a_configuracao_nao_carrega(nome: str | None) -> None:
+    dados = Instalacao(CONTA_A, "aaaa", 3001).configuracao().model_dump()
+    del dados["nome_da_caixa"]
+    if nome is not None:
+        dados["nome_da_caixa"] = nome
+
+    with pytest.raises(ValidationError, match="nome_da_caixa"):
+        ContaNoAtendimento.model_validate(dados)

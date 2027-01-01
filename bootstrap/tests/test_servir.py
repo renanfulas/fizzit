@@ -45,6 +45,8 @@ class _Pendurado:
 
     def vigiar(self, conta: str) -> None: ...
 
+    def conferir_caixas(self, conta: str) -> None: ...
+
     def reter(self, conta: str) -> Limpeza:
         return Limpeza(cheia=False)
 

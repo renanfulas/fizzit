@@ -9,6 +9,7 @@ Cada método alterna transação curta e rede, nunca as duas juntas:
     acompanhar(conta)        relê o status dos envios aceitos; recusa depois do aceite vira alerta
     vigiar(conta)            varredura parada, mensagem sem turno, releitura sem fim e limpeza
                              atrasada viram alerta
+    conferir_caixas(conta)   caixa do `inbox_id` que não é a declarada vira alerta
     reter(conta)             apaga o que passou do prazo de retenção
     entregar_alertas(conta)  leva os alertas duráveis ao coletor
 
@@ -344,6 +345,26 @@ class Atendimento:
             self._despachante.vigiar_leituras_de_status(tx)
         with transacao(self._engine, conta) as tx:
             self._vigiar_retencao(tx)
+
+    def conferir_caixas(self, conta: str) -> None:
+        """Fora de `vigiar`: é rede, e Chatwoot fora não conta como vigia que não completa."""
+        for canal in self._canais_da_conta(conta):
+            try:
+                confere = canal.caixa.confere()
+            except Exception as erro:  # noqa: BLE001 - o outro canal ainda precisa ser conferido
+                saida.falha("conferência da caixa", conta, type(erro).__name__)
+                continue
+            if confere:
+                continue
+            saida.caixa_divergente(conta, canal.canal.id)
+            with transacao(self._engine, conta) as tx:
+                efeitos.registrar_alerta(
+                    tx,
+                    modulo=MODULO,
+                    motivo=MotivoDoAtendimento.CAIXA_DIVERGENTE.value,
+                    agora=self._relogio(),
+                    silencio=self._limites.repetir_alerta,
+                )
 
     # -- retenção -----------------------------------------------------------------------------
 

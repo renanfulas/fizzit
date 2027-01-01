@@ -26,11 +26,18 @@ from bootstrap.atendimento.ciclo import Atendimento, LimitesDoAtendimento
 from bootstrap.atendimento.configuracao import ContaNoAtendimento, ligar_canal
 from bootstrap.atendimento.marcas import MarcasEmMemoria
 from connectors.chatwoot import SegredosDoChatwoot
-from connectors.chatwoot.tests.simulado import ATENDENTE, CAIXA, ChatwootSimulado, Resposta
+from connectors.chatwoot.tests.simulado import (
+    ATENDENTE,
+    CAIXA,
+    OUTRA_CAIXA,
+    ChatwootSimulado,
+    Resposta,
+)
 from core.base.api import ChaveDaConta, chave_da_conta, criar_chave_da_conta
 
 CONTA_A = "conta-aaaaaaaaaaaaaaaag"
 CONTA_B = "conta-bbbbbbbbbbbbbbbbr"
+NOME_DA_CAIXA = "WhatsApp da loja"
 
 
 class Relogio:
@@ -73,6 +80,8 @@ class Instalacao:
         self.porta = porta
         self.chatwoot = ChatwootSimulado()
         self.tempo_esgotado: str | None = None
+        self.inbox_id = CAIXA  # o que vai na configuração; o teste troca para errar a caixa
+        self.nomes_das_caixas = {CAIXA: NOME_DA_CAIXA, OUTRA_CAIXA: "Chat do site"}
         self.segredo_do_aviso = f"segredo-ficticio-do-aviso-{sufixo}"
 
     def abrir_url(self, request: urllib.request.Request, timeout: float) -> Resposta:
@@ -80,7 +89,13 @@ class Instalacao:
             if self.tempo_esgotado == "depois":
                 self.chatwoot(request, timeout)
             raise TimeoutError
-        return self.chatwoot(request, timeout)
+        resposta = self.chatwoot(request, timeout)
+        _, achou, caixa = request.full_url.partition("/inboxes/")
+        if not achou:
+            return resposta
+        # O simulado dá o mesmo nome a toda caixa.
+        dados = json.loads(resposta.getvalue())
+        return Resposta(dados | {"name": self.nomes_das_caixas[int(caixa)]})
 
     def configuracao(self, *, marcador_verificado: bool = False) -> ContaNoAtendimento:
         return ContaNoAtendimento.model_validate(
@@ -89,10 +104,11 @@ class Instalacao:
                 "canal": "canal-0001",
                 "instalacao": f"instalacao-{self.sufixo}",
                 "marca": "marca-0001",
+                "nome_da_caixa": NOME_DA_CAIXA,
                 "chatwoot": {
                     "base_url": f"http://127.0.0.1:{self.porta}",
                     "account_id": "1",
-                    "inbox_id": str(CAIXA),
+                    "inbox_id": str(self.inbox_id),
                     "marcador_verificado": marcador_verificado,
                 },
                 "token_ref": "env:TOKEN",

@@ -27,6 +27,7 @@ _TEMPO_LIMITE = 5.0
 
 class MotivoDoAtendimento(StrEnum):
     SEM_CONTATO = "sem_contato"  # a mensagem veio sem contato: não há a quem responder
+    CAIXA_DIVERGENTE = "caixa_divergente"  # o `inbox_id` não é a caixa declarada: canal mudo
     RESPOSTA_NAO_MONTADA = "resposta_nao_montada"
     ETAPAS_FALHANDO = "etapas_falhando"  # vigia ou entrega não completa: em geral, o banco caiu
     MARCA_INDISPONIVEL = "marca_indisponivel"  # registro fora do banco não lê ou não grava (#137)

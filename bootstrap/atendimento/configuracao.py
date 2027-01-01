@@ -19,14 +19,21 @@ from pydantic import (
     ConfigDict,
     Field,
     SecretStr,
+    StringConstraints,
     model_validator,
 )
 
 from bootstrap.atendimento import saida
+from bootstrap.atendimento.caixa import CaixaDeclarada
 from bootstrap.atendimento.canais import CanalLigado
 from bootstrap.atendimento.copiloto import LigacaoDoCopiloto, TranscricaoDoCanal
 from connectors.anthropic import ConfiguracaoDoAnthropic, SegredosDoAnthropic, build_anthropic
-from connectors.chatwoot import ConfiguracaoDoChatwoot, SegredosDoChatwoot, build_chatwoot
+from connectors.chatwoot import (
+    ChatwootClient,
+    ConfiguracaoDoChatwoot,
+    SegredosDoChatwoot,
+    build_chatwoot,
+)
 from connectors.chatwoot.client import AbrirURL
 from connectors.google_sheets import ConfiguracaoDoGoogleSheets, SegredosDoGoogleSheets
 from connectors.openai import ConfiguracaoDaOpenAI, SegredosDaOpenAI, build_openai
@@ -113,7 +120,13 @@ class CopilotoDoCanal(BaseModel):
     transcricao: TranscricaoDoCopiloto | None = None
 
 
+NomeDaCaixa = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
 class ContaNoAtendimento(BaseModel):
+    """`nome_da_caixa` é o nome da caixa no Chatwoot, escrito à parte do `inbox_id`: os dois
+    precisam apontar para a mesma caixa, e o atendimento confere (bootstrap/README.md)."""
+
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     conta: TenantId
@@ -121,6 +134,7 @@ class ContaNoAtendimento(BaseModel):
     instalacao: IdOpaco
     marca: IdOpaco
     chatwoot: ConfiguracaoDoChatwoot
+    nome_da_caixa: NomeDaCaixa
     token_ref: Referencia
     chave_marcador_ref: Referencia
     segredos_do_aviso_ref: Annotated[tuple[Referencia, ...], Field(min_length=1, max_length=2)]
@@ -340,6 +354,14 @@ def ligar_canal(
         ),
     )
     chatwoot = build_chatwoot(descricao, conta.chatwoot, segredos, abrir=abrir)
+    # O conector não expõe a consulta da caixa: um cliente à parte, só para ela.
+    consulta = ChatwootClient(
+        conta.chatwoot.base_url,
+        conta.chatwoot.account_id,
+        segredos.token.get_secret_value(),
+        timeout=conta.chatwoot.tempo_limite_da_leitura,
+        abrir=abrir,
+    )
     return CanalLigado(
         instalacao=conta.instalacao,
         origem=OrigemAutenticada(
@@ -348,4 +370,5 @@ def ligar_canal(
         ),
         descricao=chatwoot.transporte.descrever(),
         chatwoot=chatwoot,
+        caixa=CaixaDeclarada(consulta, inbox_id=conta.chatwoot.inbox_id, nome=conta.nome_da_caixa),
     )
