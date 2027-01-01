@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from connectors.chatwoot.tests import test_transport as chatwoot
+from connectors.chatwoot.tests import apoio_transporte as chatwoot
 from contracts.canal import Envio, RecusadoPeloProvedor
 from contracts.catalogo import ItensConsultados, SemCatalogo
 from contracts.conta import MarcaRef
