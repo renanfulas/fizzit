@@ -57,6 +57,10 @@ class CanalChatwoot:
     notas: NotasDoChatwoot
     baixador: BaixadorChatwoot
 
+    def nome_da_caixa(self) -> str:
+        """Consulta o nome da caixa configurada com a credencial e o prazo do leitor."""
+        return self.leitor.nome_da_caixa()
+
 
 def build_chatwoot(
     descricao: DescricaoDoCanal,
