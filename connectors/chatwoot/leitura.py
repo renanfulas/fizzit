@@ -10,6 +10,9 @@ from datetime import UTC, datetime
 from itertools import pairwise
 from typing import Any, NamedTuple
 
+from opentelemetry import trace
+from pydantic import BaseModel, Field
+
 from contracts.canal import CanalDivergente, CanalRef, ConversaNoCanal
 from contracts.interpretacao import MensagemInvalida, MensagemRecebida
 from contracts.leitura import (
@@ -57,6 +60,10 @@ _TEXTO_DO_PROVEDOR = ("is_unsupported", "deleted", "whatsapp_flow_response")
 """Com um destes atributos, ``content`` é um aviso escrito pelo Chatwoot, não pelo cliente."""
 
 
+class _NomeDaCaixa(BaseModel, hide_input_in_errors=True):
+    name: str = Field(strict=True, pattern=r"\S", repr=False)
+
+
 class _Cursor(NamedTuple):
     """Página pedida ao Chatwoot, conversas que as anteriores trouxeram e quantas ainda faltavam."""
 
@@ -92,6 +99,19 @@ class LeitorChatwoot(LeitorDeConversas):
         self._inbox_id = inbox_id
         self._tempo_limite = tempo_limite
         self._cronometro = cronometro
+
+    def nome_da_caixa(self) -> str:
+        """Consulta o nome atual da caixa configurada, preservando a grafia do Chatwoot."""
+        prazo = Prazo(self._tempo_limite, self._cronometro)
+
+        def consultar() -> str:
+            caixa = self._conferir_acesso_a_caixa(prazo)
+            return _NomeDaCaixa.model_validate(caixa).name
+
+        with trace.get_tracer(__name__).start_as_current_span(
+            "chatwoot.nome_da_caixa", record_exception=False
+        ):
+            return sem_cadeia(consultar, definitivas=_SO_O_OPERADOR | {404})
 
     # Conversas -------------------------------------------------------------------------------
 
@@ -150,11 +170,12 @@ class LeitorChatwoot(LeitorDeConversas):
 
         return sem_cadeia(consultar, definitivas=_SO_O_OPERADOR | {404})
 
-    def _conferir_acesso_a_caixa(self, prazo: Prazo) -> None:
+    def _conferir_acesso_a_caixa(self, prazo: Prazo) -> dict[str, Any]:
         """Falha se o usuário do token não vê a caixa: a lista dele vem vazia, sem erro nenhum."""
         caixa = self._client.obter_caixa(self._inbox_id, prazo=prazo.resta())
         if id_legivel(caixa.get("id")) != self._inbox_id:
             raise ilegivel()
+        return caixa
 
     def _conversa(self, dados: Any) -> ConversaLida:
         # Conversa de outra caixa aqui é o filtro do Chatwoot sem efeito: a página não vale.

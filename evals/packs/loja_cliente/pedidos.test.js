@@ -21,10 +21,10 @@ function descendentes(no) {
   return no.filhos.flatMap(filho => [filho, ...descendentes(filho)]);
 }
 
-function fila(estado) {
+function fila(estado, versao = estado === "aguardando" ? 1 : 2) {
   const itens = [{nome: "Café coado", qtd: 2}];
   return {
-    pedidos: [{numero: "P-001", estado, versao: estado === "aguardando" ? 1 : 2,
+    pedidos: [{numero: "P-001", estado, versao,
       centavos: 1000, itens}],
     semana: {
       inicio: "2026-12-28", fim: "2027-01-03", solicitados: 1,
@@ -61,7 +61,7 @@ async function abrir(...respostas) {
         corpo: opcoes.body && JSON.parse(opcoes.body)});
       const resposta = roteiro.shift();
       if (resposta instanceof Error) throw resposta;
-      return {ok: true, json: async () => resposta};
+      return resposta instanceof Response ? resposta : Response.json(resposta);
     },
   });
   assert.deepEqual(botoes().map(b => b.textContent), ["Aceitar", "Recusar"]);
@@ -74,6 +74,12 @@ async function abrir(...respostas) {
 
 const ler = "GET /pedidos/estado";
 const decidir = "POST /pedidos/decisao";
+
+function conferirAcoes(tela, bloqueadas) {
+  assert.deepEqual(tela.botoes().map(b => [b.textContent, b.disabled]),
+    [["Aceitar", bloqueadas], ["Recusar", bloqueadas]]);
+  assert.equal(tela.atualizar.disabled, false);
+}
 
 for (const [botao, estado] of [["Aceitar", "aceito"], ["Recusar", "recusado"]]) {
   test(botao + " com resposta perdida: atualizar mostra a decisão sem repeti-la", async () => {
@@ -88,7 +94,7 @@ for (const [botao, estado] of [["Aceitar", "aceito"], ["Recusar", "recusado"]]) 
     assert.match(evento, /^[a-f0-9]{32}$/);
     assert.deepEqual(decisao, {aceitar: botao === "Aceitar", pedido: "P-001", versao: 1});
     assert.match(tela.mensagem.textContent, /atualize a fila/i);
-    assert.equal(tela.atualizar.disabled, false);
+    conferirAcoes(tela, true);
     await tela.atualizar.onclick();
     assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
     assert.equal(tela.estado(), estado);
@@ -97,22 +103,79 @@ for (const [botao, estado] of [["Aceitar", "aceito"], ["Recusar", "recusado"]]) 
   });
 }
 
+test("ao receber 409, a fila mostra a recusa e só envia outra decisão por novo clique", async () => {
+  const erro = "Há um item indisponível. Confira o estoque ou recuse o pedido.";
+  const recusado = fila("recusado", 5);
+  const tela = await abrir(Response.json({erro}, {status: 409}), fila("aguardando", 4),
+    {pedido: recusado.pedidos[0], repetido: false}, recusado);
+
+  await tela.botoes()[0].onclick();
+  assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
+  assert.equal(tela.mensagem.textContent, erro);
+  assert.equal(tela.estado(), "aguardando");
+  conferirAcoes(tela, false);
+
+  await tela.botoes()[1].onclick();
+  assert.deepEqual(tela.rotas(), [ler, decidir, ler, decidir, ler]);
+  const primeira = tela.chamadas[1].corpo;
+  const segunda = tela.chamadas[3].corpo;
+  assert.deepEqual([primeira.aceitar, primeira.versao], [true, 1]);
+  assert.deepEqual([segunda.pedido, segunda.aceitar, segunda.versao], ["P-001", false, 4]);
+  assert.match(segunda.evento, /^[a-f0-9]{32}$/);
+  assert.notEqual(segunda.evento, primeira.evento);
+  assert.equal(tela.mensagem.textContent, "Decisão registrada.");
+  assert.equal(tela.estado(), "recusado");
+  assert.equal(tela.botoes().length, 0);
+});
+
+test("erro 500 na decisão não confirma o aceite nem repete o envio", async () => {
+  const erro = "Falha ao registrar a decisão.";
+  const tela = await abrir(Response.json({erro}, {status: 500}), fila("aguardando"));
+  await tela.botoes()[0].onclick();
+  assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
+  assert.equal(tela.mensagem.textContent, erro);
+  assert.equal(tela.estado(), "aguardando");
+  conferirAcoes(tela, false);
+});
+
+test("consulta com status 500 não substitui a fila mesmo se o corpo parecer válido", async () => {
+  const tela = await abrir(Response.json(fila("aceito"), {status: 500}), fila("expirado"));
+  await tela.atualizar.onclick();
+  assert.equal(tela.estado(), "aguardando");
+  conferirAcoes(tela, true);
+  await tela.atualizar.onclick();
+  assert.deepEqual(tela.rotas(), [ler, ler, ler]);
+  assert.equal(tela.estado(), "expirado");
+  assert.equal(tela.botoes().length, 0);
+});
+
 test("sem registro da decisão, a releitura mantém o pedido aguardando", async () => {
   const tela = await abrir(new Error("sem conexão"), fila("aguardando"));
   await tela.botoes()[0].onclick();
+  conferirAcoes(tela, true);
   await tela.atualizar.onclick();
   assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
   assert.equal(tela.estado(), "aguardando");
-  assert.deepEqual(tela.botoes().filter(b => !b.disabled).map(b => b.textContent),
-    ["Aceitar", "Recusar"]);
+  conferirAcoes(tela, false);
+});
+
+test("sem decisão anterior, falha ao atualizar bloqueia as ações até a próxima leitura válida", async () => {
+  const tela = await abrir(new Error("sem leitura"), fila("aguardando"));
+  conferirAcoes(tela, false);
+  await tela.atualizar.onclick();
+  conferirAcoes(tela, true);
+  await tela.eventos.focus();
+  assert.deepEqual(tela.rotas(), [ler, ler, ler]);
+  conferirAcoes(tela, false);
 });
 
 test("se a primeira atualização falha, a próxima pode revelar um pedido expirado", async () => {
   const tela = await abrir(new Error("sem resposta"), new Error("sem leitura"), fila("expirado"));
   await tela.botoes()[0].onclick();
+  conferirAcoes(tela, true);
   await tela.atualizar.onclick();
   assert.ok(tela.mensagem.textContent);
-  assert.equal(tela.atualizar.disabled, false);
+  conferirAcoes(tela, true);
   await tela.atualizar.onclick();
   assert.deepEqual(tela.rotas(), [ler, decidir, ler, ler]);
   assert.equal(tela.estado(), "expirado");
@@ -124,6 +187,7 @@ test("se a leitura após o aceite falha, voltar à aba só consulta a fila", asy
     new Error("leitura interrompida"), fila("aceito"));
   await tela.botoes()[0].onclick();
   assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
+  conferirAcoes(tela, true);
   assert.ok(tela.mensagem.textContent);
   await tela.eventos.focus();
   assert.deepEqual(tela.rotas(), [ler, decidir, ler, ler]);

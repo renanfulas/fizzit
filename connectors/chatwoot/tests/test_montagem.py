@@ -6,6 +6,10 @@ import urllib.request
 from typing import Any
 
 import pytest
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import ValidationError
 
 from connectors.chatwoot import (
@@ -21,7 +25,7 @@ from connectors.chatwoot.tests.simulado import INICIO, ChatwootSimulado, Respost
 from contracts.canal import ChannelTransport, DescricaoDoCanal, Envio, RecusadoPeloProvedor
 from contracts.examples.canal import DESCRICAO, ENVIO_TEXTO
 from contracts.examples.reconciliacao import CONSULTA
-from contracts.leitura import LeitorDeConversas
+from contracts.leitura import FalhaDeLeitura, LeitorDeConversas
 from contracts.reconciliacao import ConsultaDeReconciliacao, ReconciliadorDeEnvio
 
 CONFIGURACAO = {"base_url": "https://chatwoot.example.com", "account_id": "1", "inbox_id": "7"}
@@ -141,3 +145,108 @@ def test_segredos_do_aviso_sao_um_ou_dois(quantos: int) -> None:
     segredos = ("segredo-ficticio-0001",) * quantos
     with pytest.raises(ValidationError):
         SegredosDoChatwoot.model_validate(SEGREDOS | {"segredos_do_aviso": segredos})
+
+
+def test_nome_da_caixa_consulta_so_a_configurada_a_cada_leitura() -> None:
+    chamadas: list[tuple[str, str, float]] = []
+    nomes = ["Balcão de teste", "  Balcão renomeado  "]
+
+    def abrir(request: urllib.request.Request, timeout: float) -> Resposta:
+        chamadas.append((request.get_method(), request.full_url, timeout))
+        return Resposta({"id": 8, "name": nomes.pop(0), "outro": "ignorado"})
+
+    configuracao = CONFIGURACAO | {"account_id": "3", "inbox_id": "8", "tempo_limite_da_leitura": 2}
+    canal = build_chatwoot(
+        DescricaoDoCanal.model_validate(DESCRICAO),
+        ConfiguracaoDoChatwoot.model_validate(configuracao),
+        SegredosDoChatwoot.model_validate(SEGREDOS),
+        abrir=abrir,
+    )
+    assert not chamadas
+    assert canal.nome_da_caixa() == "Balcão de teste"
+    assert canal.nome_da_caixa() == "  Balcão renomeado  "
+    assert len(chamadas) == 2
+    for metodo, url, prazo in chamadas:
+        assert metodo == "GET"
+        assert url == "https://chatwoot.example.com/api/v1/accounts/3/inboxes/8"
+        assert 0 < prazo <= 2
+    assert "Balcão" not in repr(canal)
+
+
+@pytest.mark.parametrize(
+    "corpo",
+    [
+        {"id": 8, "name": "Caixa alheia"},
+        {"name": "Sem id"},
+        {"id": 7},
+        {"id": 7, "name": None},
+        {"id": 7, "name": 42},
+        {"id": 7, "name": "  "},
+    ],
+)
+def test_caixa_errada_ou_sem_nome_e_falha_sem_conteudo(corpo: dict[str, object]) -> None:
+    canal = build_chatwoot(
+        DescricaoDoCanal.model_validate(DESCRICAO),
+        ConfiguracaoDoChatwoot.model_validate(CONFIGURACAO),
+        SegredosDoChatwoot.model_validate(SEGREDOS),
+        abrir=lambda request, timeout: Resposta(corpo),
+    )
+    with pytest.raises(FalhaDeLeitura) as erro:
+        canal.nome_da_caixa()
+    assert erro.value.codigo == "resposta-ilegivel"
+    assert not erro.value.definitiva
+    assert erro.value.__context__ is erro.value.__cause__ is None
+    assert "Caixa alheia" not in repr(erro.value)
+
+
+@pytest.mark.parametrize(
+    ("status", "codigo", "definitiva"),
+    [(403, "http-403", True), (503, "http-503", False), (None, "sem-resposta", False)],
+)
+def test_falha_ao_ler_nome_da_caixa_nao_repete_nem_expoe_resposta(
+    status: int | None, codigo: str, definitiva: bool
+) -> None:
+    chamadas = 0
+
+    def abrir(request: urllib.request.Request, timeout: float) -> Resposta:
+        nonlocal chamadas
+        chamadas += 1
+        if status is None:
+            raise TimeoutError("texto reservado")
+        return Resposta({"name": "texto reservado"}, status)
+
+    canal = build_chatwoot(
+        DescricaoDoCanal.model_validate(DESCRICAO),
+        ConfiguracaoDoChatwoot.model_validate(CONFIGURACAO),
+        SegredosDoChatwoot.model_validate(SEGREDOS),
+        abrir=abrir,
+    )
+    with pytest.raises(FalhaDeLeitura) as erro:
+        canal.nome_da_caixa()
+    assert chamadas == 1
+    assert erro.value.codigo == codigo
+    assert erro.value.definitiva is definitiva
+    assert erro.value.__context__ is erro.value.__cause__ is None
+    assert "texto reservado" not in repr(erro.value)
+
+
+def test_trace_da_consulta_omite_nome_corpo_e_credencial(monkeypatch: pytest.MonkeyPatch) -> None:
+    exportador, sdk = InMemorySpanExporter(), TracerProvider()
+    sdk.add_span_processor(SimpleSpanProcessor(exportador))
+    monkeypatch.setattr(trace, "get_tracer", sdk.get_tracer)
+    ids = iter(["7", "8"])
+    canal = build_chatwoot(
+        DescricaoDoCanal.model_validate(DESCRICAO),
+        ConfiguracaoDoChatwoot.model_validate(CONFIGURACAO),
+        SegredosDoChatwoot.model_validate(SEGREDOS),
+        abrir=lambda request, timeout: Resposta({"id": next(ids), "name": "Caixa de teste"}),
+    )
+    assert canal.nome_da_caixa() == "Caixa de teste"
+    with pytest.raises(FalhaDeLeitura):
+        canal.nome_da_caixa()
+    sucesso, falha = exportador.get_finished_spans()
+    assert falha.status.status_code == trace.StatusCode.ERROR
+    for span in (sucesso, falha):
+        assert span.name == "chatwoot.nome_da_caixa"
+        assert not span.events
+        assert all(dado not in span.to_json() for dado in ("Caixa de teste", SEGREDOS["token"]))

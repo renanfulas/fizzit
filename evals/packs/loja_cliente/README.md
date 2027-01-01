@@ -73,6 +73,15 @@ python -m evals.packs.loja_cliente --abrir --runtime LLAMA_SERVER --llm MODELO_G
 Rode `node --test evals/packs/loja_cliente/pedidos.test.js` na raiz. O teste executa
 o JavaScript da página com respostas fictícias. Confira se **Atualizar** e a volta
 à aba consultam o estado do pedido sem repetir o envio de aceite ou recusa.
+Se a resposta da decisão se perder ou a consulta falhar, **Aceitar** e **Recusar**
+ficam desativados e **Atualizar** continua disponível. Uma nova falha mantém o
+bloqueio. Após uma leitura válida, só pedidos aguardando decisão oferecem as duas ações.
+
+A suíte simula uma recusa por item indisponível (HTTP 409) e falhas HTTP 500 na
+decisão e na consulta. Confira se a tela só confirma uma decisão aceita pelo
+servidor e se um novo clique envia a versão da última leitura válida. O teste
+varia essa versão de propósito para detectar um valor fixo no script.
+
 Para verificar a contagem semanal e o que chega ao cliente no servidor local,
 rode `python -m pytest -q evals/packs/loja_cliente/test_pedidos.py`.
 
