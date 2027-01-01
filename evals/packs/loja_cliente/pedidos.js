@@ -7,6 +7,7 @@ const rotulos={
 };
 const brl=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
 let ocupada=false;
+let filaDesatualizada=false;
 
 function criar(pai,tag,texto,classe) {
   const no=document.createElement(tag);
@@ -64,7 +65,8 @@ function exibir({pedidos,semana}) {
 }
 
 function travar(valor) {
-  document.querySelectorAll("#fila button,#atualizar").forEach(b=>b.disabled=valor);
+  document.querySelectorAll("#fila button").forEach(b=>b.disabled=valor || filaDesatualizada);
+  el("atualizar").disabled=valor;
 }
 async function carregar() {
   const r=await fetch("/pedidos/estado");
@@ -77,9 +79,11 @@ async function atualizar() {
   travar(true);
   try {
     await carregar();
+    filaDesatualizada=false;
     el("mensagem").textContent="";
   } catch {
-    el("mensagem").textContent="Não consegui atualizar. Tente novamente.";
+    filaDesatualizada=true;
+    el("mensagem").textContent="Não consegui atualizar a fila. Tente Atualizar de novo antes de decidir.";
   } finally {
     ocupada=false;
     travar(false);
@@ -96,7 +100,8 @@ async function decidir(decisao) {
     el("mensagem").textContent=r.ok ? "Decisão registrada." : dados.erro;
     await carregar();
   } catch {
-    el("mensagem").textContent="Não consegui verificar a decisão. Atualize a fila ou repita o botão.";
+    filaDesatualizada=true;
+    el("mensagem").textContent="Não consegui confirmar se a decisão foi registrada. Atualize a fila antes de decidir novamente.";
   } finally {
     ocupada=false;
     travar(false);
