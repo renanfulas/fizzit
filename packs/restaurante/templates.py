@@ -314,8 +314,8 @@ _DEFINICOES = (
         tipo=TipoDeTemplateDeServico.DEVOLUCAO_CONFIRMADA_NA_COBRANCA_DO_CLIENTE,
         audiencia=AudienciaDoTemplate.CLIENTE,
         texto=(
-            "O provedor de pagamento confirmou a devolução integral da cobrança do pedido "
-            "{{numero_pedido}}. Esta mensagem trata apenas do pagamento; para saber como está "
+            "O provedor de pagamento confirmou a devolução integral de uma cobrança do pedido "
+            "{{numero_pedido}}. Esta mensagem trata apenas do pagamento. Para saber como está "
             "o pedido, fale com a loja por este atendimento."
         ),
         campos=(CampoDoTemplate.NUMERO_PEDIDO,),
