@@ -57,6 +57,14 @@ aceitas, recusadas ou expiradas. O valor e os itens dos aceitos são de pedidos
 simulados. Eles aparecem na página **Pedidos desta semana no ensaio** quando ela
 é aberta ou atualizada.
 
+O nome exibido na fila inclui a unidade da revisão confirmada. Para conferir,
+confirme um café no cliente e deixe a solicitação aguardando. No gerente, publique
+pela planilha o mesmo café com a unidade **Copo de 200 ml** e o mesmo preço.
+Confirme outro café em **Novo pedido**. A fila deve mostrar uma xícara de 150 ml
+no primeiro pedido e um copo de 200 ml no segundo. Aceite os dois. A fila e a
+página da semana devem listar uma unidade de cada e somar R$ 10,00. Uma mudança
+apenas de preço mantém a contagem conjunta e o valor de cada revisão.
+
 A decisão leva versão e um identificador de evento. Repetir a mesma confirmação
 do cliente não cria outra solicitação. Repetir a decisão da equipe não muda a
 contagem. Cada página do cliente consulta só a solicitação da sua sessão de teste.
@@ -83,7 +91,7 @@ servidor e se um novo clique envia a versão da última leitura válida. O teste
 varia essa versão de propósito para detectar um valor fixo no script.
 
 Para verificar a contagem semanal e o que chega ao cliente no servidor local,
-rode `python -m pytest -q evals/packs/loja_cliente/test_pedidos.py`.
+rode `python -m pytest -q evals/packs/loja_cliente/test_pedidos.py evals/packs/loja_cliente/test_roteiro.py`.
 
 ## Limites
 
