@@ -34,6 +34,13 @@ Ctrl+C. Nunca exponha esta porta ou use dados reais de clientes.
 Para testar o pedido enquanto o gerente muda preços ou disponibilidade, abra o
 [ensaio com o cardápio compartilhado](../loja_cliente/README.md).
 
+Para conferir a unidade de venda, adicione um café. O resumo mostra **Xícara de 150 ml**.
+No gerente, importe e publique uma planilha com o mesmo café (`CF`) e a unidade
+**Copo de 200 ml**. Reabra o cardápio do cliente e confira a nova unidade.
+Toque no total do pedido para rever a xícara da revisão original. Adicione outro café e
+confira que a nova revisão mostra dois copos. Cada item traz a descrição da sua
+revisão, inclusive depois de confirmar.
+
 Itens novos publicados por CSV entram na conversa pelo nome da loja. Com dois
 bolos no cardápio, **Quero dois bolos** pede o sabor antes de criar a revisão.
 **O de limão** completa a escolha preservando a quantidade. A consulta de preço
@@ -90,9 +97,11 @@ O exercício local não valida esses componentes.
 
 ```sh
 python -m pytest -q evals/packs/vendas
+python -m pytest -q evals/packs/loja_cliente/test_planilha_integrada.py
 python -m ruff check evals/packs/vendas
 python -m mypy --strict --explicit-package-bases evals/packs/vendas
 node --check evals/packs/vendas/vendas.js
+node --test evals/packs/vendas/vendas.test.js
 ```
 
 Os testes usam respostas injetadas e HTTP local. Para verificar o reconhecimento e o
