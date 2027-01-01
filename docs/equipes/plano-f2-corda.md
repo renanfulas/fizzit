@@ -86,7 +86,7 @@ C2.9 acrescenta o que o link pede e o contrato ainda não tem.
 | X2.1 | Codex · conectores | C2.2 | Conector Mercado Pago | Casos de contrato sem rede; webhook só indica o recurso a consultar |
 | X2.2 | Codex · conectores | C1.0 | Levantamento de geocoding | Sim, não ou não verificado por pergunta, sem endereço real |
 | X2.3 | Codex · packs | C2.1, X1.2 | Ações de pedido do restaurante | Regras puras; resumo sai da revisão, nunca do modelo |
-| X2.4 | Codex · packs | C2.1, X1.2 | Templates de serviço | Nenhum template da equipe leva dado pessoal |
+| X2.4 | Codex · packs | C2.1, X1.2 | Templates de serviço | Nenhum template da equipe leva dado pessoal. Os avisos distinguem destinatário, solicitação e confirmação da devolução |
 | E2.1 | Claude · evals | C2.5, C2.6, C2.11 | Evals do fluxo pago | Zero violação dos seis critérios |
 | C2.9 | Claude · arquiteto | C2.1 | Ajustes de contrato para o link | E-mail na transação da confirmação; origem "pelo link" no recibo; negativa por limite e por endereço não mostrado; recusa neutra e correção de e-mail; leitura das cobranças por período |
 | C2.10 | Claude · dev-core | C2.4, C2.5, C2.9 | Link de pagamento e execução da confirmação | Dois toques, duas pessoas ou banco restaurado: uma cobrança; pedido forjado ou vencido não executa; link nunca chega ao modelo |
@@ -280,6 +280,19 @@ repr. Testes com resposta sintética, sem rede; o README diz o que não foi conf
 Ações puras sobre o contrato de pedido: sem banco, rede ou modelo. O pack declara capacidades e não
 conhece conector nem conta. Texto com valor, prazo ou política é montado de dado estruturado.
 Evals em evals/packs/ para item ausente, revisão velha, preço inventado e tentativa de desconto.
+```
+
+### F2 · Templates de serviço
+
+```text
+No pack, declare e teste o destinatário, o texto, os campos e os botões de cada aviso. Use dados
+estruturados, sem banco, rede, modelo ou envio. Confira em packs/restaurante/README.md quais
+dados sustentam cada frase. Nos avisos de devolução, só o titular recebe a identificação da loja.
+Revise um pedido com duas cobranças e só uma devolvida. Na duplicidade, “continua pago” cabe
+apenas na solicitação. A confirmação automática usa o valor do estorno individual. A confirmação
+pela cobrança inteira trata só daquele pagamento.
+Os testes do pack cobrem o conteúdo. Cabe à C2.8 provar a escolha do aviso e a origem dos dados
+no envio simulado e revalidar o estado do pedido quando o texto o declarar.
 ```
 
 ### F2 · Evals e integrador
