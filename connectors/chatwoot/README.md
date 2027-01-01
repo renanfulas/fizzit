@@ -151,7 +151,7 @@ a escolha ou gere um alerta, mesmo sem copiloto (#305).
   como nova. Na releitura sem o encerramento, o atendente reassume a conversa. Por padrão,
   o core espera pelo menos uma hora entre alertas `colisao` da mesma conversa, mesmo que
   vários horários mudem nesse intervalo.
-- **Ensaio do eco na P0.2 (#256).** O [código de criação do eco na v4.20.3](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/services/whatsapp/incoming_message_base_service.rb#L150-L169)
+- **Ensaio do eco na P0.2 (#256).** O [código de criação do eco na v4.20.3](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/services/whatsapp/incoming_message_base_service.rb#L164-L195)
   define `external_echo` sem atribuir `external_created_at` nesse trecho. Na caixa de WhatsApp
   de teste, confira primeiro se o eco traz `external_created_at`. Compare `created_at` e a hora
   lida antes e depois de apagar a mensagem no painel. Se a hora externa vier, confira também
