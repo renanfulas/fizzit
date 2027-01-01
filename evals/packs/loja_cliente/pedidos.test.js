@@ -43,9 +43,18 @@ async function abrir(...respostas) {
   const botoes = () => descendentes(ids.fila).filter(no => no.tag === "button");
   const chamadas = [];
   const eventos = {};
+  const temporizadores = new Map();
+  let proximoTemporizador = 0;
   const roteiro = [fila("aguardando"), ...respostas];
   await vm.runInNewContext(fonte, {
     crypto: {randomUUID},
+    AbortController,
+    setTimeout(acao, milissegundos) {
+      const id = ++proximoTemporizador;
+      temporizadores.set(id, {acao, milissegundos});
+      return id;
+    },
+    clearTimeout(id) { temporizadores.delete(id); },
     document: {
       getElementById: id => ids[id],
       createElement: elemento,
@@ -58,15 +67,32 @@ async function abrir(...respostas) {
     window: {addEventListener: (tipo, acao) => { eventos[tipo] = acao; }},
     async fetch(url, opcoes = {}) {
       chamadas.push({rota: (opcoes.method ?? "GET") + " " + url,
-        corpo: opcoes.body && JSON.parse(opcoes.body)});
+        corpo: opcoes.body && JSON.parse(opcoes.body), sinal: opcoes.signal});
       const resposta = roteiro.shift();
       if (resposta instanceof Error) throw resposta;
+      if (resposta?.pendente) {
+        return new Promise((_, rejeitar) => {
+          const cancelar = () => rejeitar(new Error("requisição interrompida"));
+          if (opcoes.signal?.aborted) cancelar();
+          else opcoes.signal?.addEventListener("abort", cancelar, {once: true});
+        });
+      }
       return resposta instanceof Response ? resposta : Response.json(resposta);
     },
   });
+  await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(botoes().map(b => b.textContent), ["Aceitar", "Recusar"]);
   return {
     ...ids, botoes, eventos, chamadas,
+    temporizadores: () => [...temporizadores.values()],
+    async expirar() {
+      const entrada = temporizadores.entries().next().value;
+      assert.ok(entrada, "a requisição precisa ter um tempo-limite ativo");
+      const [id, temporizador] = entrada;
+      temporizadores.delete(id);
+      temporizador.acao();
+      await Promise.resolve();
+    },
     estado: () => descendentes(ids.fila).find(no => no.dataset.estado).dataset.estado,
     rotas: () => chamadas.map(c => c.rota),
   };
@@ -193,4 +219,101 @@ test("se a leitura após o aceite falha, voltar à aba só consulta a fila", asy
   assert.deepEqual(tela.rotas(), [ler, decidir, ler, ler]);
   assert.equal(tela.estado(), "aceito");
   assert.equal(tela.botoes().length, 0);
+});
+
+test("preserva a resposta HTTP 200 quando a releitura falha", async () => {
+  const tela = await abrir(Response.json({pedido: fila("aceito").pedidos[0]}),
+    new Error("leitura interrompida"));
+  await tela.botoes()[0].onclick();
+
+  assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
+  assert.match(tela.mensagem.textContent, /Decisão registrada/i);
+  assert.doesNotMatch(tela.mensagem.textContent,
+    /não consegui confirmar se a decisão foi registrada/i);
+  conferirAcoes(tela, true);
+});
+
+test("preserva a recusa HTTP 409 quando a releitura falha", async () => {
+  const erro = "Há um item indisponível. Confira o estoque ou recuse o pedido.";
+  const tela = await abrir(Response.json({erro}, {status: 409}), new Error("leitura interrompida"));
+  await tela.botoes()[0].onclick();
+
+  assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
+  assert.ok(tela.mensagem.textContent.includes(erro));
+  assert.doesNotMatch(tela.mensagem.textContent,
+    /não consegui confirmar se a decisão foi registrada/i);
+  conferirAcoes(tela, true);
+});
+
+test("tempo-limite interrompe a leitura da fila e permite atualizar de novo", async () => {
+  const tela = await abrir({pendente: true}, fila("aceito"));
+  const tentativa = tela.atualizar.onclick();
+  assert.equal(tela.atualizar.disabled, true);
+  assert.equal(tela.temporizadores()[0]?.milissegundos, 10_000);
+  await tela.expirar();
+  await tentativa;
+
+  assert.equal(tela.chamadas[1].sinal?.aborted, true);
+  assert.match(tela.mensagem.textContent, /não consegui atualizar a fila/i);
+  conferirAcoes(tela, true);
+  await tela.atualizar.onclick();
+  assert.equal(tela.estado(), "aceito");
+  assert.equal(tela.botoes().length, 0);
+  assert.equal(tela.mensagem.textContent, "");
+});
+
+test("tempo-limite na decisão mantém a incerteza até atualizar a fila", async () => {
+  const tela = await abrir({pendente: true}, fila("aceito"));
+  const tentativa = tela.botoes()[0].onclick();
+  assert.equal(tela.atualizar.disabled, true);
+  assert.equal(tela.temporizadores()[0]?.milissegundos, 10_000);
+  await tela.expirar();
+  await tentativa;
+
+  assert.equal(tela.chamadas[1].sinal?.aborted, true);
+  assert.deepEqual(tela.rotas(), [ler, decidir]);
+  assert.match(tela.mensagem.textContent, /não consegui confirmar se a decisão foi registrada/i);
+  conferirAcoes(tela, true);
+  await tela.atualizar.onclick();
+  assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
+  assert.equal(tela.estado(), "aceito");
+  assert.equal(tela.botoes().length, 0);
+});
+
+test("tempo-limite na releitura preserva a resposta HTTP 200", async () => {
+  const tela = await abrir(Response.json({pedido: fila("aceito").pedidos[0]}),
+    {pendente: true}, fila("aceito"));
+  const tentativa = tela.botoes()[0].onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(tela.chamadas.length, 3);
+  assert.equal(tela.temporizadores()[0]?.milissegundos, 10_000);
+  await tela.expirar();
+  await tentativa;
+
+  assert.equal(tela.chamadas[2].sinal?.aborted, true);
+  assert.match(tela.mensagem.textContent, /Decisão registrada/i);
+  conferirAcoes(tela, true);
+  await tela.atualizar.onclick();
+  assert.equal(tela.estado(), "aceito");
+  assert.equal(tela.botoes().length, 0);
+});
+
+test("tempo-limite na releitura preserva a recusa HTTP 409", async () => {
+  const erro = "Há um item indisponível. Confira o estoque ou recuse o pedido.";
+  const tela = await abrir(Response.json({erro}, {status: 409}),
+    {pendente: true}, fila("aguardando"));
+  const tentativa = tela.botoes()[0].onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(tela.chamadas.length, 3);
+  assert.equal(tela.temporizadores()[0]?.milissegundos, 10_000);
+  await tela.expirar();
+  await tentativa;
+
+  assert.equal(tela.chamadas[2].sinal?.aborted, true);
+  assert.ok(tela.mensagem.textContent.includes(erro));
+  conferirAcoes(tela, true);
+  await tela.atualizar.onclick();
+  assert.equal(tela.estado(), "aguardando");
+  conferirAcoes(tela, false);
+  assert.equal(tela.mensagem.textContent, "");
 });
