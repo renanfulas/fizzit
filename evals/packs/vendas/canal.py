@@ -2,13 +2,28 @@
 
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from hashlib import sha256
 from secrets import token_hex
 from typing import Literal
 
 from pydantic import BaseModel
 
-from contracts.canal import ConversaNoCanal, Envio, Escolha, IdentidadeNoCanal, Opcao, Recibo, Texto
+from contracts.canal import (
+    CODIGO_CONVERSA_MUDOU,
+    CanalDivergente,
+    ChaveDeIdempotenciaReutilizada,
+    ConteudoNaoSuportado,
+    ConversaNoCanal,
+    Envio,
+    Escolha,
+    ForaDaJanela,
+    IdentidadeNoCanal,
+    Opcao,
+    Recibo,
+    RecusadoPeloProvedor,
+    Texto,
+)
 from contracts.fakes.canal import CONTATO_FICTICIO, CONVERSA_FICTICIA, TransporteFalso
 from contracts.interpretacao import MensagemRecebida
 from contracts.privacidade import redigir_cartoes
@@ -62,6 +77,13 @@ class RevisaoExibida(BaseModel):
         return Texto(corpo=corpo)
 
 
+@dataclass(frozen=True, repr=False)
+class _Resposta:
+    id_mensagem: str
+    versao: int
+    envio: Envio
+
+
 class CanalFicticio:
     """Uma conversa de teste; no máximo 64 eventos, sem expirar a deduplicação."""
 
@@ -84,6 +106,8 @@ class CanalFicticio:
         self.destinatario = IdentidadeNoCanal(canal=canal, id_no_canal=contato)
         self.vistos: dict[str, tuple[bytes, Recibo | None]] = {}
         self.revisao_interrompida = ""
+        self._pendente: _Resposta | None = None
+        self._envio_incerto = False
 
     def receber(self, mensagem: MensagemRecebida, *, opcao: str | None = None) -> Recibo | None:
         """A opção é a resposta opaca do botão representada pela fixture de entrada."""
@@ -99,26 +123,61 @@ class CanalFicticio:
             if anterior[0] != resumo:
                 raise ValueError("Evento de teste divergente.")
             return anterior[1]
+        if self._envio_incerto:
+            raise ValueError("Envio sem resultado conhecido. Interrompa o ensaio.")
+        if self._pendente is not None:
+            raise ValueError("Despache a resposta pendente antes do próximo evento.")
         if len(self.vistos) >= 64:
             raise ValueError("Reabra o ensaio para continuar.")
 
-        recibo = None
-        if not self.conversa.fim:
-            evento = token_hex(16)
-            conteudo = self._gerar(mensagem, opcao, evento)
-            # Antes do envio: se ele falhar, a reentrega não repete a mudança nem manda de novo
-            # sem saber se saiu (contrato do canal, obrigação c).
+        if self.conversa.fim:
             self.vistos[mensagem.id_mensagem] = (resumo, None)
-            recibo = self.transporte.enviar(
-                Envio(
-                    destinatario=self.destinatario,
-                    conversa=self.referencia,
-                    conteudo=conteudo,
-                    chave_idempotencia=evento,
-                    ultima_entrada_em=self.transporte.relogio(),
-                )
-            )
-        self.vistos[mensagem.id_mensagem] = (resumo, recibo)
+            return None
+
+        evento = token_hex(16)
+        conteudo = self._gerar(mensagem, opcao, evento)
+        # A mudança já foi aplicada. Uma reentrega só consulta o recibo, mesmo após falha.
+        self.vistos[mensagem.id_mensagem] = (resumo, None)
+        envio = Envio(
+            destinatario=self.destinatario,
+            conversa=self.referencia,
+            conteudo=conteudo,
+            chave_idempotencia=evento,
+            ultima_entrada_em=self.transporte.relogio(),
+        )
+        return self._enviar(_Resposta(mensagem.id_mensagem, self.conversa.versao, envio))
+
+    def despachar_pendente(self) -> Recibo | None:
+        """Um passo da outbox em memória, separado da entrada e sem repetir o turno."""
+        resposta = self._pendente
+        if resposta is None:
+            return None
+        vigente = self.conversa.resposta_vigente(resposta.versao)
+        self._pendente = None
+        if not vigente:
+            raise ValueError("A resposta pendente não está mais vigente.")
+        return self._enviar(resposta)
+
+    def _enviar(self, resposta: _Resposta) -> Recibo:
+        try:
+            recibo = self.transporte.enviar(resposta.envio)
+        except RecusadoPeloProvedor as erro:
+            if not erro.definitivo and erro.codigo != CODIGO_CONVERSA_MUDOU:
+                self._pendente = resposta
+            raise
+        except (
+            CanalDivergente,
+            ChaveDeIdempotenciaReutilizada,
+            ConteudoNaoSuportado,
+            ForaDaJanela,
+        ):
+            raise
+        except Exception:
+            # O ensaio não tem reconciliador. Outra resposta não pode passar à frente.
+            self._envio_incerto = True
+            raise
+        resumo, _ = self.vistos[resposta.id_mensagem]
+        self.vistos[resposta.id_mensagem] = (resumo, recibo)
         return recibo
 
     def _gerar(self, mensagem: MensagemRecebida, opcao: str | None, evento: str) -> Texto | Escolha:
