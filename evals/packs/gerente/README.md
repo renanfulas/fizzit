@@ -51,6 +51,13 @@ O formato da conversa é específico dessa família. Use binários e pesos locai
 fora do Git. A inicialização cria um subprocesso na interface de loopback com credencial
 efêmera, sem downloads. Ao fechar o ensaio com Ctrl+C, ele também é encerrado.
 
+O ensaio gera uma `LLAMA_API_KEY` a cada sessão. Do ambiente do terminal, só
+repassa ao servidor `SYSTEMROOT`, `TEMP`, `TMP`, `TMPDIR` e os limites de
+visibilidade da GPU que já estiverem definidos (`CUDA_VISIBLE_DEVICES`,
+`HIP_VISIBLE_DEVICES`, `ROCR_VISIBLE_DEVICES` e `GGML_VK_VISIBLE_DEVICES`).
+Um valor vazio continua vazio. Use um executável que encontre suas bibliotecas
+sem depender do `PATH` ou do `LD_LIBRARY_PATH` do terminal.
+
 1. Experimente “Ó, o cafezinho agora vai sair por sete e cinquenta. E o suco de laranja
    já era, acabou tudo.” Confira os dois produtos e o lembrete. Nenhum item deve mudar
    antes do toque de confirmação.
