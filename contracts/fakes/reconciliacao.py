@@ -256,13 +256,14 @@ def casos_de_contrato(
     passar das conferências termine em ``ResultadoDesconhecido`` **sem a mensagem sair** (no
     conector, o transporte de teste esgota o tempo antes de o provedor criar a mensagem) e
     acrescenta ``CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO``: o caso lê antes de repetir, exige
-    ``nao_efetivado`` (o gancho declara leitura confiável nesse cenário; ``indeterminado`` reprova com "caso de
-    reenvio não exercitado", sem repetir), e só então chama ``enviar`` com a mesma chave e o mesmo
-    envio e exige recibo, depois o mesmo recibo e, na leitura final, ``efetivado`` com o
-    ``id_externo`` do recibo (duas mensagens com a chave dão ``indeterminado`` e reprovam). O
-    resultado da primeira leitura é revalidado antes de repetir. Reprova quem prende a chave ao
-    desconhecido (recusa ou devolve o desconhecido guardado sem tentar), quem inventa recibo sem
-    a mensagem sair e quem duplica a mensagem no reenvio ou na repetição.
+    ``nao_efetivado`` (o gancho declara leitura confiável nesse cenário; ``indeterminado`` reprova
+    com "caso de reenvio não exercitado", sem repetir), e só então chama ``enviar`` com a mesma
+    chave e o mesmo envio e exige recibo, depois o mesmo recibo e, na leitura final,
+    ``efetivado`` com o ``id_externo`` do recibo (duas mensagens com a chave dão
+    ``indeterminado`` e reprovam). O resultado da primeira leitura é revalidado antes de repetir.
+    Reprova quem prende a chave ao desconhecido (recusa ou devolve o desconhecido guardado sem
+    tentar), quem inventa recibo sem a mensagem sair e quem duplica a mensagem no reenvio ou na
+    repetição.
 
     ``provocar_tempo_esgotado`` é obrigatório para quem responde ``nao_efetivado``, porque é essa
     resposta que autoriza o reenvio: sem o gancho, qualquer ``nao_efetivado`` lido nos casos
