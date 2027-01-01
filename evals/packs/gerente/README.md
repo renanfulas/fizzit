@@ -198,10 +198,15 @@ no cardápio, passe `--apps CAMINHO.json`, guardado fora do repositório:
 
 ```sh
 python -m pytest -q evals/packs/gerente evals/packs/reposicao
-node --test evals/packs/revisao_cardapio/revisao.test.js
+node --test evals/packs/gerente/aprovacao.test.js evals/packs/revisao_cardapio/revisao.test.js
 python -m ruff check evals/packs/gerente
 python -m mypy --strict --explicit-package-bases evals/packs/gerente
 ```
+
+Os testes de Node conferem a revisão do cardápio e o que as telas mostram antes
+da aprovação. Ao mudar o preço de 500 para 755 centavos e a unidade de **Xícara**
+para **Copo**, confira os dois valores (R$ 5,00 e R$ 7,55) e a troca de unidade
+tanto na central de aprovações quanto na prévia da planilha.
 
 Os testes HTTP usam uma porta efêmera local e uma transcrição injetada. Não exigem
 modelo nem serviço externo. O roteiro acima também permite validar a interface manualmente.
