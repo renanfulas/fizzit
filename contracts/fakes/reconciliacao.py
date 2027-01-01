@@ -219,9 +219,9 @@ def casos_de_contrato(
 
     ``id_no_canal`` é o contato fictício que a implementação aceita. ``relogio`` anda junto com o
     da implementação (o envio usa última entrada um minuto antes). ``provocar_falha_de_leitura``,
-    obrigatório, arma a implementação para a próxima leitura falhar no provedor (no conector, o
-    cassete com erro do provedor), para o caso "falha de leitura vira indeterminado". Fora do
-    caso de reenvio, ``indeterminado`` é sempre aceito; os casos reprovam ``efetivado`` sem
+    obrigatório, arma a implementação para a próxima leitura falhar no provedor (no conector, uma
+    resposta sintética com erro do provedor), para o caso "falha de leitura vira indeterminado".
+    Fora do caso de reenvio, ``indeterminado`` é sempre aceito; os casos reprovam ``efetivado`` sem
     envio, ``nao_efetivado`` depois de recibo, leitura com efeito e consulta de outro canal
     aceita.
 
@@ -237,7 +237,8 @@ def casos_de_contrato(
     - ``conversa``: id fictício de uma conversa que a implementação aceita. Envios e consultas
       dos casos passam a levá-la, e entra o caso "sem a conversa a leitura é indeterminada".
     - ``provocar_duplicata(impl, envio)``: deixa no provedor mais uma mensagem com o marcador de
-      ``envio`` (no conector, o cassete com duas); entra "marcador repetido é indeterminado".
+      ``envio`` (no conector, uma resposta sintética com duas); entra "marcador repetido é
+      indeterminado".
     - ``provocar_marcador_sobrescrito(impl, id_externo)``: o provedor mostra a mensagem
       ``id_externo`` com o marcador trocado (o ``source_id`` com o id da Meta); entra "marcador
       sobrescrito nunca vira não efetivado".
@@ -253,9 +254,9 @@ def casos_de_contrato(
     Reenvio depois de ``nao_efetivado`` (issue #121, itens b, c e 4 de ``ChannelTransport.enviar``):
     ``provocar_tempo_esgotado(impl)`` arma a implementação para que a próxima tentativa que
     passar das conferências termine em ``ResultadoDesconhecido`` **sem a mensagem sair** (no
-    conector, o cassete com tempo esgotado antes de o provedor criar a mensagem) e acrescenta
-    ``CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO``: o caso lê antes de repetir, exige ``nao_efetivado``
-    (o gancho declara leitura confiável nesse cenário; ``indeterminado`` reprova com "caso de
+    conector, o transporte de teste esgota o tempo antes de o provedor criar a mensagem) e
+    acrescenta ``CASO_REENVIO_DEPOIS_DE_NAO_EFETIVADO``: o caso lê antes de repetir, exige
+    ``nao_efetivado`` (o gancho declara leitura confiável nesse cenário; ``indeterminado`` reprova com "caso de
     reenvio não exercitado", sem repetir), e só então chama ``enviar`` com a mesma chave e o mesmo
     envio e exige recibo, depois o mesmo recibo e, na leitura final, ``efetivado`` com o
     ``id_externo`` do recibo (duas mensagens com a chave dão ``indeterminado`` e reprovam). O

@@ -450,6 +450,8 @@ corrigido antes de a situação ser considerada liberada.
 O catálogo de tools do agente foi decidido pela ADR-121: `buscar_itens` e `listar_informacoes`, em
 `contracts/ferramentas.py`.
 
+O cassete HTTP saiu pela ADR-112: teste de conector usa resposta sintética escrita à mão.
+
 | Ponto | Situação | Bloqueia |
 | --- | --- | --- |
 | Licença | ADR-30 proposta | Tornar o repositório público |
@@ -459,7 +461,6 @@ O catálogo de tools do agente foi decidido pela ADR-121: `buscar_itens` e `list
 | Endereço público da página de pagamento | Decidir entre um domínio da instalação e um por loja, e quem cuida do certificado (ADR-136) | Publicar a página de pagamento |
 | Apple Pay e Google Pay | Conferir com um link de teste do Mercado Pago, em iPhone e Android (ADR-137) | Prometer as carteiras a uma loja |
 | Hospedagem do Langfuse | Adiada e desligada (ADR-94); decidir com custo, região e retenção antes de enviar conteúdo (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
-| Cassete HTTP | ADR-112 aceita: remover; teste de conector usa resposta sintética escrita à mão | X0.8; não corrigir mais casos dele |
 | Cadastro lido como cartão | A ADR-114 resolve o cadastro com pontuação. Só com dígitos, na mesma mensagem, ainda sai redigido em 5% a 8% das vezes; decidir se a F1 pede um dado por mensagem | Coleta de cadastro por texto livre (F1) |
 
 ## 8. Como manter este guia

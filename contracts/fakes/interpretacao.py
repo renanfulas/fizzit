@@ -9,7 +9,8 @@ formato de ``contracts.fakes.canal.CasoDeContrato``. O formato do corpo é de ca
 quem implementa entrega as ``AmostrasDoProvedor`` (corpos com mensagem e a mensagem esperada,
 corpos sem mensagem do cliente e corpos inválidos) e o kit acrescenta corpos hostis que nenhum
 provedor aceita. O conector roda a mesma lista contra o fake (com ``amostras_ficticias()``) e
-contra a implementação real (com amostras do cassete, sintéticas, ADR-98). Cada caso recebe uma
+contra a implementação real (com amostras sintéticas escritas à mão,
+ADR-98 e ADR-112). Cada caso recebe uma
 implementação nova.
 
 Pureza: os casos ligam um gancho de auditoria do Python (``sys.addaudithook``) enquanto a
