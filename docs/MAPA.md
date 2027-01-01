@@ -112,9 +112,9 @@ Claude para entregas da F1 à F3 já integradas na `main`. O quadro está em
   (ADR-114), e o aviso ao cliente que manda cartão (#116).
 - Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato (X0.3 a X0.3d, PRs #128
   e #168), levantamento de canais (X0.5) e transporte Chatwoot (X0.4, #146), com aviso
-  autenticado, leitura de conversas e conferência antes do envio (X0.7); casos de catálogo e nota da
-  F1 no kit (X1.5). O cassete HTTP que acompanhava o kit saiu pela ADR-112 (X0.8): teste de
-  conector usa resposta sintética.
+  autenticado, leitura de conversas, consulta do nome da caixa e conferência antes do envio (X0.7).
+  O kit inclui os casos de catálogo e nota da F1 (X1.5). Os testes de conector usam respostas
+  sintéticas desde a remoção do cassete HTTP pela ADR-112 (X0.8).
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **Conversa ligada (C0.9):** `bootstrap/atendimento` liga o Chatwoot à entrada por leitura e à

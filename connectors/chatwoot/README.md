@@ -52,6 +52,15 @@ acumulam os avisos de todos os canais do processo desde a última partida.
 
 ## Leitura
 
+`CanalChatwoot.nome_da_caixa()` consulta o nome atual da caixa configurada. Cada chamada usa
+o cliente e o prazo de leitura do canal e faz um único `GET /api/v1/accounts/<account_id>/inboxes/<inbox_id>`.
+O método devolve só o [nome informado pelo Chatwoot](https://github.com/chatwoot/chatwoot/blob/v4.20.3/app/views/api/v1/models/_inbox.json.jbuilder#L1-L4),
+com a grafia original. Cabe à aplicação compará-lo com o nome esperado. Duas caixas podem ter o mesmo nome.
+
+ID diferente do configurado, nome ausente, em branco ou de tipo inválido geram
+`FalhaDeLeitura` com código `resposta-ilegivel`. Nesse caso a conferência fica inconclusiva.
+O nome da caixa e o corpo da resposta ficam fora do erro e do trace.
+
 | Consulta | Rota do Chatwoot | Fim da lista |
 | --- | --- | --- |
 | `listar_alteradas` | `conversations?status=all&sort_by=last_activity_at_desc` | a primeira conversa anterior a `desde` |
@@ -307,7 +316,7 @@ Falta conferir no ensaio: ver [`docs/spikes/chatwoot.md`](../../docs/spikes/chat
 
 | Falta | Onde entra |
 | --- | --- |
-| Traces do conector com OpenTelemetry (ADR-85) | Instrumentação do conector e integração com o `bootstrap/` |
+| Traces das demais operações do conector (ADR-85) | A consulta do nome da caixa já gera o span `chatwoot.nome_da_caixa` |
 | Circuit breaker por provedor e por conta (regra 2 do [`connectors/AGENTS.md`](../AGENTS.md)) | Equipe Codex, antes de produção |
 | Id de correlação nas chamadas (regra 2) e desligamento por conta sem redeploy (regra 8) | C0.9, que liga o conector no `bootstrap/` |
 | Captura de mídia: só o áudio é baixado, na hora de transcrever, e não fica guardado (ADR-138). Imagem e documento seguem sem download | Tarefa futura, com a porta de captura (ADR-55) |
