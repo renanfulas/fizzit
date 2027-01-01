@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
-
-from tests.test_sem_dados_sensiveis import inventario_git
 
 RAIZ = Path(__file__).resolve().parents[1]
 COMANDO = 'node --test "**/*.test.{js,cjs,mjs}"'
@@ -17,7 +16,13 @@ def test_ci_roda_os_testes_de_node() -> None:
 
 def test_arquivo_de_teste_de_node_segue_o_nome_que_o_ci_procura() -> None:
     fora = []
-    for nome in sorted(inventario_git(RAIZ, incluir_novos=True)):
+    saida = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+        cwd=RAIZ,
+        check=True,
+        capture_output=True,
+    ).stdout.decode("utf-8")
+    for nome in saida.split("\0"):
         if not nome.endswith((".js", ".cjs", ".mjs")):
             continue
         caminho = RAIZ / nome
