@@ -75,6 +75,12 @@ async function abrir(...respostas) {
 const ler = "GET /pedidos/estado";
 const decidir = "POST /pedidos/decisao";
 
+function conferirAcoes(tela, bloqueadas) {
+  assert.deepEqual(tela.botoes().map(b => [b.textContent, b.disabled]),
+    [["Aceitar", bloqueadas], ["Recusar", bloqueadas]]);
+  assert.equal(tela.atualizar.disabled, false);
+}
+
 for (const [botao, estado] of [["Aceitar", "aceito"], ["Recusar", "recusado"]]) {
   test(botao + " com resposta perdida: atualizar mostra a decisão sem repeti-la", async () => {
     const tela = await abrir(new Error("resposta perdida"), fila(estado));
@@ -88,7 +94,7 @@ for (const [botao, estado] of [["Aceitar", "aceito"], ["Recusar", "recusado"]]) 
     assert.match(evento, /^[a-f0-9]{32}$/);
     assert.deepEqual(decisao, {aceitar: botao === "Aceitar", pedido: "P-001", versao: 1});
     assert.match(tela.mensagem.textContent, /atualize a fila/i);
-    assert.equal(tela.atualizar.disabled, false);
+    conferirAcoes(tela, true);
     await tela.atualizar.onclick();
     assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
     assert.equal(tela.estado(), estado);
@@ -100,19 +106,30 @@ for (const [botao, estado] of [["Aceitar", "aceito"], ["Recusar", "recusado"]]) 
 test("sem registro da decisão, a releitura mantém o pedido aguardando", async () => {
   const tela = await abrir(new Error("sem conexão"), fila("aguardando"));
   await tela.botoes()[0].onclick();
+  conferirAcoes(tela, true);
   await tela.atualizar.onclick();
   assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
   assert.equal(tela.estado(), "aguardando");
-  assert.deepEqual(tela.botoes().filter(b => !b.disabled).map(b => b.textContent),
-    ["Aceitar", "Recusar"]);
+  conferirAcoes(tela, false);
+});
+
+test("sem decisão anterior, falha ao atualizar bloqueia as ações até a próxima leitura válida", async () => {
+  const tela = await abrir(new Error("sem leitura"), fila("aguardando"));
+  conferirAcoes(tela, false);
+  await tela.atualizar.onclick();
+  conferirAcoes(tela, true);
+  await tela.eventos.focus();
+  assert.deepEqual(tela.rotas(), [ler, ler, ler]);
+  conferirAcoes(tela, false);
 });
 
 test("se a primeira atualização falha, a próxima pode revelar um pedido expirado", async () => {
   const tela = await abrir(new Error("sem resposta"), new Error("sem leitura"), fila("expirado"));
   await tela.botoes()[0].onclick();
+  conferirAcoes(tela, true);
   await tela.atualizar.onclick();
   assert.ok(tela.mensagem.textContent);
-  assert.equal(tela.atualizar.disabled, false);
+  conferirAcoes(tela, true);
   await tela.atualizar.onclick();
   assert.deepEqual(tela.rotas(), [ler, decidir, ler, ler]);
   assert.equal(tela.estado(), "expirado");
@@ -124,6 +141,7 @@ test("se a leitura após o aceite falha, voltar à aba só consulta a fila", asy
     new Error("leitura interrompida"), fila("aceito"));
   await tela.botoes()[0].onclick();
   assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
+  conferirAcoes(tela, true);
   assert.ok(tela.mensagem.textContent);
   await tela.eventos.focus();
   assert.deepEqual(tela.rotas(), [ler, decidir, ler, ler]);
