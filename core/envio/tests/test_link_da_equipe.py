@@ -7,9 +7,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
+from typing import Any
 
 import pytest
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 from core.autorizacao import api as autorizacao
 from core.autorizacao.api import Escopo, Papel
@@ -70,17 +71,27 @@ def _abrir(
         return links.abrir(tx, token, pessoa, agora=agora)
 
 
-def _auditoria(engine: Engine, pessoa: uuid.UUID, conta: str = A) -> list[bool]:
-    with transacao(engine, conta) as tx:
-        return list(
-            tx.execute(
-                text(
-                    "SELECT permitido FROM core.autorizacao_auditoria "
-                    "WHERE pessoa_id = :p AND acao = 'ler_pedidos' ORDER BY em, id"
-                ),
-                {"p": pessoa},
-            ).scalars()
-        )
+@pytest.fixture
+def auditados(monkeypatch: pytest.MonkeyPatch) -> list[tuple[uuid.UUID, bool]]:
+    """Cada acesso que o link manda auditar: (pessoa, permitido). A gravação continua a real, e o
+    teste dela é do módulo dono (`core/autorizacao/tests`)."""
+    vistos: list[tuple[uuid.UUID, bool]] = []
+    acessar, recusar = autorizacao.acessar, autorizacao.registrar_recusa
+
+    def espiar_acesso(
+        tx: Connection, pessoa: uuid.UUID, *args: Any, **kwargs: Any
+    ) -> autorizacao.Decisao:
+        decisao = acessar(tx, pessoa, *args, **kwargs)
+        vistos.append((pessoa, decisao.permitido))
+        return decisao
+
+    def espiar_recusa(tx: Connection, pessoa: uuid.UUID, *args: Any, **kwargs: Any) -> None:
+        recusar(tx, pessoa, *args, **kwargs)
+        vistos.append((pessoa, False))
+
+    monkeypatch.setattr(autorizacao, "acessar", espiar_acesso)
+    monkeypatch.setattr(autorizacao, "registrar_recusa", espiar_recusa)
+    return vistos
 
 
 def test_segredo_curto_nao_assina() -> None:
@@ -97,14 +108,16 @@ def test_texto_que_nao_e_link_nao_indica_conta(token: str) -> None:
 
 
 @pytest.mark.banco
-def test_o_destinatario_abre_uma_vez_e_o_acesso_e_auditado(engine_app: Engine) -> None:
+def test_o_destinatario_abre_uma_vez_e_o_acesso_e_auditado(
+    engine_app: Engine, auditados: list[tuple[uuid.UUID, bool]]
+) -> None:
     m = _mundo(engine_app)
     token = _emitir(engine_app, m)
 
     assert LINKS.conta_do_link(token) == A
     assert _abrir(engine_app, token, m.atendente) == m.destino
     assert _abrir(engine_app, token, m.atendente) is None
-    assert _auditoria(engine_app, m.atendente) == [True, False]
+    assert auditados == [(m.atendente, True), (m.atendente, False)]
 
 
 @pytest.mark.banco
@@ -138,47 +151,55 @@ def test_link_alterado_ou_de_outro_segredo_e_negado(engine_app: Engine) -> None:
 
 
 @pytest.mark.banco
-def test_link_vencido_e_negado_e_auditado(engine_app: Engine) -> None:
+def test_link_vencido_e_negado_e_auditado(
+    engine_app: Engine, auditados: list[tuple[uuid.UUID, bool]]
+) -> None:
     m = _mundo(engine_app)
     token = _emitir(engine_app, m)
 
     assert _abrir(engine_app, token, m.atendente, agora=VALIDADE) is None
-    assert _auditoria(engine_app, m.atendente) == [False]
+    assert auditados == [(m.atendente, False)]
 
 
 @pytest.mark.banco
-def test_outra_identidade_e_negada_e_nao_queima_o_link(engine_app: Engine) -> None:
+def test_outra_identidade_e_negada_e_nao_queima_o_link(
+    engine_app: Engine, auditados: list[tuple[uuid.UUID, bool]]
+) -> None:
     m = _mundo(engine_app)
     token = _emitir(engine_app, m)
 
     # O colega tem o mesmo crachá na mesma loja; o titular pode tudo. Nenhum é o destinatário.
     for pessoa in (m.colega, m.titular, m.de_outra_loja, uuid.uuid4()):
         assert _abrir(engine_app, token, pessoa) is None
-        assert _auditoria(engine_app, pessoa) == [False]
+        assert auditados[-1] == (pessoa, False)
 
     assert _abrir(engine_app, token, m.atendente) == m.destino
 
 
 @pytest.mark.banco
-def test_link_de_uma_conta_nao_abre_na_sessao_de_outra(engine_app: Engine) -> None:
+def test_link_de_uma_conta_nao_abre_na_sessao_de_outra(
+    engine_app: Engine, auditados: list[tuple[uuid.UUID, bool]]
+) -> None:
     m = _mundo(engine_app)
     _mundo(engine_app, B)
     token = _emitir(engine_app, m)
 
     assert _abrir(engine_app, token, m.atendente, conta=B) is None
-    assert _auditoria(engine_app, m.atendente, B) == []
+    assert auditados == []
     assert _abrir(engine_app, token, m.atendente) == m.destino
 
 
 @pytest.mark.banco
-def test_revogar_o_cracha_nega_o_acesso(engine_app: Engine) -> None:
+def test_revogar_o_cracha_nega_o_acesso(
+    engine_app: Engine, auditados: list[tuple[uuid.UUID, bool]]
+) -> None:
     m = _mundo(engine_app)
     token = _emitir(engine_app, m)
     with transacao(engine_app, A) as tx:
         assert autorizacao.revogar_cracha(tx, m.titular, m.cracha_do_atendente)
 
     assert _abrir(engine_app, token, m.atendente) is None
-    assert _auditoria(engine_app, m.atendente) == [False]
+    assert auditados == [(m.atendente, False)]
 
 
 @pytest.mark.banco

@@ -497,3 +497,23 @@ def test_titular_revogado_enquanto_esperava_nao_revoga_outro(
                 pedido.result(timeout=10)
     finally:
         segunda.dispose()
+
+
+def test_recusa_registrada_por_outro_modulo_fica_na_auditoria(engine_app: Engine) -> None:
+    m = _mundo(engine_app)
+    atendente = _com_cracha(engine_app, m, Papel.ATENDENTE, Escopo.loja(m.loja1))
+    objeto = uuid.uuid4()
+    with transacao(engine_app, A) as tx:
+        # O crachá cobre a loja; quem recusa é a regra de quem chama (ADR-92).
+        api.registrar_recusa(
+            tx, atendente, Acao.LER_PEDIDOS, Escopo.loja(m.loja1), objeto_id=objeto
+        )
+    with transacao(engine_app, A) as tx:
+        linha = tx.execute(
+            text(
+                "SELECT acao, objeto_id, permitido FROM core.autorizacao_auditoria "
+                "WHERE pessoa_id = :p"
+            ),
+            {"p": atendente},
+        ).one()
+    assert (linha.acao, linha.objeto_id, linha.permitido) == ("ler_pedidos", objeto, False)

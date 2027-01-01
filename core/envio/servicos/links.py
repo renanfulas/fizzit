@@ -15,7 +15,7 @@ from datetime import datetime
 from sqlalchemy import Connection
 
 from core.autorizacao import api as autorizacao
-from core.base.api import novo_id
+from core.base.api import conta_da_transacao, novo_id
 from core.envio.dominio.link_da_equipe import AssinaturaDoLink, LinkLido, resumo_do_segredo
 from core.envio.infra import links as repositorio
 
@@ -83,7 +83,7 @@ class LinksDaEquipe:
             tx, pessoa_id, _ACAO, autorizacao.Escopo.loja(destino.loja_id)
         ):
             return None
-        link = LinkLido(repositorio.conta_da_transacao(tx), novo_id(), secrets.token_urlsafe(24))
+        link = LinkLido(conta_da_transacao(tx), novo_id(), secrets.token_urlsafe(24))
         repositorio.inserir(
             tx,
             link.id,
@@ -108,7 +108,7 @@ class LinksDaEquipe:
         _exigir_fuso(agora)
         lido = self._assinatura.ler(token)
         # A conta da transação é conferida antes de qualquer consulta ou auditoria.
-        if lido is None or lido.conta != repositorio.conta_da_transacao(tx):
+        if lido is None or lido.conta != conta_da_transacao(tx):
             return None
         registro = repositorio.travar(tx, lido.id)
         if registro is None:
