@@ -45,6 +45,7 @@ from bootstrap.atendimento.medicao import Medidor, Momento
 from bootstrap.atendimento.notas import NotasParadas
 from bootstrap.atendimento.provedor import ProvedorDosCanais
 from contracts.canal import CanalRef, ConversaNoCanal, IdentidadeNoCanal, Texto
+from contracts.leitura import FalhaDeLeitura
 from contracts.medicao import RegistroDeFatos
 from contracts.pack import PedidoDeEscolha, Sugestao
 from core.base.api import ChaveDaConta, chave_do_indice, ponto_de_salvamento, transacao
@@ -370,8 +371,10 @@ class Atendimento:
         try:
             confere = canal.caixa.confere()
         except Exception as erro:  # noqa: BLE001 - o outro canal ainda precisa ser conferido
-            etapa = f"conferência da caixa do canal {ref.id}"
-            saida.falha(etapa, ref.tenant_id, type(erro).__name__)
+            tipo = type(erro).__name__
+            if isinstance(erro, FalhaDeLeitura):  # o código diz o que houve, sem dado pessoal
+                tipo = f"{tipo} ({erro.codigo})"
+            saida.falha(f"conferência da caixa do canal {ref.id}", ref.tenant_id, tipo)
             # A varredura não cobre: com conversa na lista, ela não consulta a caixa.
             agora = self._relogio()
             desde = self._caixa_sem_conferir.setdefault(ref, agora)

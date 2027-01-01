@@ -316,8 +316,9 @@ resposta: o que foi escrito durante a troca pode não ser respondido pelo bot. R
 Chatwoot também alerta: atualize a configuração junto.
 
 Conferência que não completa por 5 minutos (o Chatwoot recusa a consulta, não responde ou responde
-sem o nome) gera `atendimento/caixa_nao_conferida`: não se sabe se a caixa está certa. A varredura
-não cobre esse caso, porque com conversa na lista ela não consulta a caixa.
+sem o nome ou com ele em branco) gera `atendimento/caixa_nao_conferida`: não se sabe se a caixa está
+certa. A linha no log traz o código da falha (`http-403`, `sem-resposta`, `resposta-ilegivel`). A
+varredura não cobre esse caso, porque com conversa na lista ela não consulta a caixa.
 
 Limites:
 

@@ -6,15 +6,17 @@ Os avisos da caixa certa viram `ignorado` com 200, a varredura lê a caixa errad
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
 from datetime import timedelta
 from types import SimpleNamespace
 from typing import cast
+from unittest.mock import MagicMock
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 from pydantic import ValidationError
 
-from bootstrap.atendimento import servir
+from bootstrap.atendimento import ciclo, servir
 from bootstrap.atendimento.alertas import VigiaDasFalhas
 from bootstrap.atendimento.canais import CanalLigado, FilaDeAvisos
 from bootstrap.atendimento.configuracao import (
@@ -22,10 +24,19 @@ from bootstrap.atendimento.configuracao import (
     ligar_canal,
     segredos_da_conta,
 )
+from bootstrap.atendimento.marcas import MarcasEmMemoria
 from bootstrap.atendimento.rota import RotaDoAviso, criar_app
-from bootstrap.tests.apoio import CONTA_A, NOME_DA_CAIXA, Cenario, Fabrica, Instalacao
+from bootstrap.tests.apoio import (
+    CONTA_A,
+    NOME_DA_CAIXA,
+    Cenario,
+    Fabrica,
+    Instalacao,
+    Relogio,
+)
 from bootstrap.tests.test_rota_do_aviso import CAMINHO, Diretorio
 from connectors.chatwoot.tests.simulado import CAIXA, OUTRA_CAIXA
+from core.efeitos import api as efeitos
 
 ALERTA = ("atendimento", "caixa_divergente")
 NAO_CONFERIDA = ("atendimento", "caixa_nao_conferida")
@@ -102,14 +113,14 @@ def test_caixa_certa_nao_alerta(cenario: Fabrica) -> None:
 
 
 @pytest.mark.banco
-@pytest.mark.parametrize("falha", ["http-403", "sem-nome"])
+@pytest.mark.parametrize("falha", ["http-403", "sem-nome", "em-branco"])
 def test_caixa_que_nao_se_confere_por_5_min_alerta(cenario: Fabrica, falha: str) -> None:
     """A lista de conversas responde e a consulta da caixa não: a varredura segue saudável."""
     c = cenario()
     if falha == "http-403":
         c.a.erro_na_caixa = 403
     else:
-        c.a.nomes_das_caixas[CAIXA] = cast(str, None)
+        c.a.nomes_das_caixas[CAIXA] = cast(str, None) if falha == "sem-nome" else "   "
     c.atendimento = c.novo_atendimento()
     rota = _rota(c.a.ligar())
     c.a.cliente_escreve()
@@ -178,3 +189,67 @@ def test_sem_o_nome_da_caixa_a_configuracao_nao_carrega(nome: str | None) -> Non
 
     with pytest.raises(ValidationError, match="nome_da_caixa"):
         ContaNoAtendimento.model_validate(dados)
+
+
+@pytest.mark.parametrize(
+    ("erro", "nome", "codigo"),
+    [
+        (403, NOME_DA_CAIXA, "http-403"),
+        (None, None, "resposta-ilegivel"),
+        (None, "", "resposta-ilegivel"),
+        (None, "   ", "resposta-ilegivel"),
+    ],
+)
+def test_sem_o_nome_alerta_nao_conferida_e_o_log_diz_o_codigo(
+    erro: int | None,
+    nome: str | None,
+    codigo: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Sem banco: o alerta é anotado no lugar de gravado."""
+    alertas: list[str] = []
+    monkeypatch.setattr(ciclo, "transacao", lambda *_: nullcontext())
+    monkeypatch.setattr(efeitos, "registrar_alerta", lambda _, **a: alertas.append(a["motivo"]))
+    instalacao = Instalacao(CONTA_A, "aaaa", 3001)
+    instalacao.erro_na_caixa = erro
+    instalacao.nomes_das_caixas[CAIXA] = cast(str, nome)
+    relogio = Relogio()
+    atendimento = ciclo.Atendimento(
+        MagicMock(),
+        [instalacao.ligar()],
+        chaves={CONTA_A: MagicMock()},
+        coletor=lambda _: None,
+        relogio=relogio,
+        marcas=MarcasEmMemoria(),
+    )
+
+    atendimento.conferir_caixas(CONTA_A)
+    assert alertas == []
+    relogio.avancar(timedelta(minutes=5))
+    atendimento.conferir_caixas(CONTA_A)
+
+    assert alertas == ["caixa_nao_conferida"]
+    assert f"FalhaDeLeitura ({codigo})" in caplog.text
+
+
+def test_o_nome_recebido_nao_vai_ao_log(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(ciclo, "transacao", lambda *_: nullcontext())
+    monkeypatch.setattr(efeitos, "registrar_alerta", lambda *_, **__: None)
+    instalacao = Instalacao(CONTA_A, "aaaa", 3001)
+    instalacao.nomes_das_caixas[CAIXA] = "Caixa do Cliente Teste"
+    atendimento = ciclo.Atendimento(
+        MagicMock(),
+        [instalacao.ligar()],
+        chaves={CONTA_A: MagicMock()},
+        coletor=lambda _: None,
+        relogio=Relogio(),
+        marcas=MarcasEmMemoria(),
+    )
+
+    atendimento.conferir_caixas(CONTA_A)
+
+    assert "não tem o nome declarado" in caplog.text
+    assert "Cliente Teste" not in caplog.text

@@ -28,12 +28,7 @@ from bootstrap.atendimento.caixa import CaixaDeclarada
 from bootstrap.atendimento.canais import CanalLigado
 from bootstrap.atendimento.copiloto import LigacaoDoCopiloto, TranscricaoDoCanal
 from connectors.anthropic import ConfiguracaoDoAnthropic, SegredosDoAnthropic, build_anthropic
-from connectors.chatwoot import (
-    ChatwootClient,
-    ConfiguracaoDoChatwoot,
-    SegredosDoChatwoot,
-    build_chatwoot,
-)
+from connectors.chatwoot import ConfiguracaoDoChatwoot, SegredosDoChatwoot, build_chatwoot
 from connectors.chatwoot.client import AbrirURL
 from connectors.google_sheets import ConfiguracaoDoGoogleSheets, SegredosDoGoogleSheets
 from connectors.openai import ConfiguracaoDaOpenAI, SegredosDaOpenAI, build_openai
@@ -354,14 +349,6 @@ def ligar_canal(
         ),
     )
     chatwoot = build_chatwoot(descricao, conta.chatwoot, segredos, abrir=abrir)
-    # O conector não expõe a consulta da caixa: um cliente à parte, só para ela.
-    consulta = ChatwootClient(
-        conta.chatwoot.base_url,
-        conta.chatwoot.account_id,
-        segredos.token.get_secret_value(),
-        timeout=conta.chatwoot.tempo_limite_da_leitura,
-        abrir=abrir,
-    )
     return CanalLigado(
         instalacao=conta.instalacao,
         origem=OrigemAutenticada(
@@ -370,5 +357,5 @@ def ligar_canal(
         ),
         descricao=chatwoot.transporte.descrever(),
         chatwoot=chatwoot,
-        caixa=CaixaDeclarada(consulta, inbox_id=conta.chatwoot.inbox_id, nome=conta.nome_da_caixa),
+        caixa=CaixaDeclarada(chatwoot, nome=conta.nome_da_caixa),
     )

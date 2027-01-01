@@ -8,28 +8,19 @@ from __future__ import annotations
 
 import unicodedata
 
-from connectors.chatwoot import ChatwootClient
-from connectors.chatwoot.client import id_legivel
-
-
-class CaixaIlegivel(Exception):
-    """A resposta do Chatwoot não diz o nome da caixa pedida. Sem nada do corpo dela."""
+from connectors.chatwoot import CanalChatwoot
 
 
 class CaixaDeclarada:
-    def __init__(self, client: ChatwootClient, *, inbox_id: str, nome: str) -> None:
-        self._client = client
-        self._inbox_id = inbox_id
+    def __init__(self, chatwoot: CanalChatwoot, *, nome: str) -> None:
+        self._chatwoot = chatwoot
         self._nome = _comparavel(nome)
 
     def confere(self) -> bool:
-        """`False` se o Chatwoot dá a caixa do `inbox_id` com outro nome. Falha de leitura, ou
-        resposta que não é a caixa pedida com nome, levanta: não saber não é estar errado."""
-        caixa = self._client.obter_caixa(self._inbox_id)
-        nome = caixa.get("name")
-        if id_legivel(caixa.get("id")) != self._inbox_id or not isinstance(nome, str):
-            raise CaixaIlegivel
-        return _comparavel(nome) == self._nome
+        """`False` se o Chatwoot dá a caixa do `inbox_id` com outro nome. Sem o nome (falha de
+        leitura, ou resposta que não é a caixa pedida com nome), o conector levanta
+        `FalhaDeLeitura`: não saber não é estar errado. O nome recebido não sai daqui."""
+        return _comparavel(self._chatwoot.nome_da_caixa()) == self._nome
 
 
 def _comparavel(nome: str) -> str:
