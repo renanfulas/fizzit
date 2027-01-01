@@ -11,6 +11,9 @@ trava, na admissão de cada tentativa. `montar_resposta` fixa na carga a última
 muda o controle (ADR-96, condição 4). `listar_escalados`, `reenviar_escalado` e
 `descartar_escalado` são a decisão do gerente sobre a mensagem que escalou (ADR-131).
 
+`ReferenciasDaEquipe` assina o comando do botão (ADR-91). `LinksDaEquipe` emite, abre e revoga o
+link de uso único para o detalhe do pedido, que exige pessoa já autenticada (ADR-74, ADR-92).
+
 Nota privada do copiloto (C1.10; ADR-125): `registrar_nota(tx, chave, NotaARegistrar)` a põe na
 outbox com a ação `ACAO_NOTA`, a mesma versão de controle e fila própria; `montar_nota` refaz dela o
 `contracts.nota.PedidoDeNota` de cada tentativa.
@@ -53,8 +56,12 @@ from core.envio.servicos.escalados import (
     listar_escalados,
     reenviar_escalado,
 )
+from core.envio.servicos.links import DestinoDoLink, LinkEmitido, LinksDaEquipe
 
 __all__ = [
+    "DestinoDoLink",
+    "LinkEmitido",
+    "LinksDaEquipe",
     "ACAO_NOTA",
     "ACAO_RESPOSTA",
     "AGREGADO_CONVERSA",

@@ -45,9 +45,7 @@ def _mundo(engine: Engine, conta: str = A) -> Mundo:
             tx, titular, atendente, Papel.ATENDENTE, Escopo.loja(loja)
         )
         autorizacao.conceder_cracha(tx, titular, colega, Papel.ATENDENTE, Escopo.loja(loja))
-        autorizacao.conceder_cracha(
-            tx, titular, de_outra_loja, Papel.ATENDENTE, Escopo.loja(outra)
-        )
+        autorizacao.conceder_cracha(tx, titular, de_outra_loja, Papel.ATENDENTE, Escopo.loja(outra))
     destino = DestinoDoLink(loja_id=loja, pedido_id=f"pedido-{uuid.uuid4()}")
     return Mundo(destino, titular, atendente, colega, de_outra_loja, cracha)
 
@@ -78,7 +76,7 @@ def _auditoria(engine: Engine, pessoa: uuid.UUID, conta: str = A) -> list[bool]:
             tx.execute(
                 text(
                     "SELECT permitido FROM core.autorizacao_auditoria "
-                    "WHERE pessoa_id = :p ORDER BY em, id"
+                    "WHERE pessoa_id = :p AND acao = 'ler_pedidos' ORDER BY em, id"
                 ),
                 {"p": pessoa},
             ).scalars()
@@ -219,13 +217,9 @@ def test_so_emite_para_quem_tem_cracha_de_equipe_na_loja(engine_app: Engine) -> 
     m = _mundo(engine_app)
     bot = uuid.uuid4()
     with transacao(engine_app, A) as tx:
-        autorizacao.conceder_cracha(
-            tx, m.titular, bot, Papel.BOT, Escopo.loja(m.destino.loja_id)
-        )
+        autorizacao.conceder_cracha(tx, m.titular, bot, Papel.BOT, Escopo.loja(m.destino.loja_id))
         for pessoa in (bot, m.de_outra_loja, uuid.uuid4()):
-            assert (
-                LINKS.emitir(tx, m.destino, pessoa, agora=AGORA, expira_em=VALIDADE) is None
-            )
+            assert LINKS.emitir(tx, m.destino, pessoa, agora=AGORA, expira_em=VALIDADE) is None
 
 
 @pytest.mark.banco

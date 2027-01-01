@@ -392,6 +392,9 @@ Core da F2 construído, sem ligar:
   para uma pessoa e conferência depois de um restore
   ([`core/pagamentos/README.md`](../../core/pagamentos/README.md)). Falta a ligação (C2.8) e publicar
   por empresa os prazos, limites e o teto de `PoliticaDePagamento`.
+- C2.6 · canal da equipe: referência assinada de comando e link de uso único para o detalhe do
+  pedido, em `core/envio` ([`core/envio/README.md`](../../core/envio/README.md)). Falta quem chame:
+  a mensagem à equipe e a rota HTTP autenticada do link.
 
 Registrado para construir (ADR-128 e ADR-143, pausa pelo gerente):
 

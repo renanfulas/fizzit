@@ -281,6 +281,8 @@ crachá e do escopo na conta antes de consumir o token e mostrar dados. GET de p
 token; o consumo é ação autenticada por POST. Encaminhamento, revogação e acesso de outra loja são
 negados sem exibir dados. `Cache-Control: no-store` e redação de URLs em logs e traces reduzem retenção e vazamento;
 não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
+A referência assinada e o link de uso único estão em
+[`core/envio`](../../core/envio/README.md) (C2.6); a rota HTTP que exige o login ainda não existe.
 
 ### 2.5 Falhas e o que o sistema faz
 

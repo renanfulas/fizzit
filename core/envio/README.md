@@ -104,3 +104,32 @@ sozinha não autoriza nada.
 
 Ainda não há quem chame. Antes de um canal real: o corpo da referência é assinado, mas **legível**
 (ids internos em base64), e a ADR-91 pede referência opaca; e o formato não é de botão de provedor.
+
+## Link de detalhe de uso único (C2.6; ADR-74, ADR-92)
+
+`LinksDaEquipe` (`servicos/links.py`) emite, abre e revoga o link que leva o atendente ou o gerente
+ao detalhe de um pedido, que não vai na mensagem de WhatsApp. O link **complementa o login**: quem
+chama `abrir` já autenticou a pessoa e passa o id dela. O texto leva só conta, id do registro e um
+segredo aleatório, assinados com chave própria, diferente da chave dos comandos; loja, pedido,
+destinatário e validade ficam em `core.envio_link`, que guarda apenas o resumo do segredo.
+
+| Operação | Regra |
+| --- | --- |
+| `conta_do_link(token)` | Confere a assinatura, sem banco: serve à prévia (GET), que não consome nem mostra dados, e diz que conta abrir no POST. Não prova que o link vale. |
+| `emitir(tx, destino, pessoa, agora=, expira_em=)` | Só para quem participa do canal da equipe da loja e pode ler pedidos; senão `None`. Sem validade padrão: ela vem da configuração de quem chama. |
+| `abrir(tx, token, pessoa, agora=)` | POST autenticado. Confere conta, destinatário, validade, revogação e crachá atual, e consome numa atualização atômica. Devolve loja e pedido uma vez só. |
+| `revogar(tx, pedido_id, agora=)` | Anula os links ainda não usados do pedido. Não confere quem pede. |
+
+Toda recusa devolve `None` sem dizer o motivo, e não queima o link. A recusa que chega a um
+registro é auditada: **confirme a transação também nesse caso**. Link de assinatura inválida, ou
+aberto na sessão de outra conta, não toca o banco.
+
+Quem chama ainda não existe. A rota HTTP precisa de: autenticação do navegador; `GET` sem
+transação; `POST` com proteção contra envio forjado de outro site; `Cache-Control: no-store`;
+política de referência `no-referrer`; e o link redigido de todo log de acesso e trace. Quem mostra
+o pedido lê o pedido **da loja devolvida**.
+
+| Tabela (`migrations/core/202701011200_claude_envio_link.sql`) | Colunas |
+| --- | --- |
+| `core.envio_link` | `tenant_id`, `id`, `pessoa_id`, `loja_id`, `pedido_id`, `resumo`, `criado_em`, `expira_em`, `consumido_em`, `revogado_em` |
+
