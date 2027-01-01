@@ -129,7 +129,7 @@ class _Estado:
         return (escopo.loja, pessoa) in self.gestores and pessoa not in self.revogados
 
     def enviada(self, lista: _Lista, ate: datetime) -> bool:
-        return lista.enviada_em is not None and lista.enviada_em <= ate
+        return lista.enviada_em is not None and lista.enviada_em < ate
 
     def situacao(self, escopo: EscopoDoCatalogo, item: str) -> SituacaoAqui:
         if item in self.pausas.get(escopo, {}):
@@ -731,9 +731,12 @@ def casos_de_contrato(cenario: CenarioDeDisponibilidade | None = None) -> list[C
         comando = ComandoDeDisponibilidade.da_revisao(lista, ViaDaConfirmacao.BOTAO)
         alheio = comando.model_copy(update={"escopo": c.outra_marca})
         assert _motivo(r.impl.comandos.confirmar(alheio)) is _M.NAO_ENCONTRADA
+        da_outra = r.propor(escopo=c.outra_marca)
         _aplicada(r.confirmar(lista))
         assert r.pausados(c.outra_marca) == []
         assert r.no_catalogo(um, c.outra_marca) is Disponibilidade.DISPONIVEL
+        # A versão das pausas também é por marca: a lista da outra continua valendo.
+        _aplicada(r.confirmar(da_outra))
 
     @caso("voltar só volta o que a lista mostrou")
     def _(r: _Roteiro) -> None:
@@ -774,6 +777,7 @@ def casos_de_contrato(cenario: CenarioDeDisponibilidade | None = None) -> list[C
         r.impl.ir_para(c.inicio + timedelta(minutes=2))
         r.impl.mostrar(lista)
         assert _motivo(sim(antes_do_envio)) is _M.LISTA_NAO_MOSTRADA
+        assert _motivo(sim(c.inicio + timedelta(minutes=2))) is _M.LISTA_NAO_MOSTRADA
         assert r.pausados() == []
         _aplicada(sim(c.inicio + timedelta(minutes=3)))
 
@@ -794,6 +798,15 @@ def casos_de_contrato(cenario: CenarioDeDisponibilidade | None = None) -> list[C
         comando = ComandoDeDisponibilidade.da_revisao(lista, ViaDaConfirmacao.BOTAO)
         errado = comando.model_copy(update={"itens": (dois,)})
         assert _motivo(r.impl.comandos.confirmar(errado)) is _M.COMANDO_DIVERGENTE
+
+    @caso("sim repetido sobre lista já aplicada recebe o recibo")
+    def _(r: _Roteiro) -> None:
+        lista = r.propor()
+        feito = _aplicada(r.confirmar(lista))
+        # A lista nunca foi enviada: a repetição não volta a conferir o envio.
+        sim = ComandoDeDisponibilidade.da_revisao(lista, ViaDaConfirmacao.SIM, c.inicio)
+        repetido = _aplicada(r.impl.comandos.confirmar(sim))
+        assert repetido.repetido and repetido.recibo == feito.recibo
 
     @caso("cada pessoa vê as próprias listas e o próprio recibo")
     def _(r: _Roteiro) -> None:

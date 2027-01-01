@@ -177,7 +177,9 @@ class ComandoDeDisponibilidade(ModeloImutavel):
 
     A revisão é a unidade de idempotência: ela se aplica no máximo uma vez, qualquer que seja a
     ``via``. Quem monta o comando já autenticou a pessoa e verificou a referência (ADR-91).
-    ``dita_em`` é quando o servidor recebeu o "sim", e só existe com essa via.
+    ``dita_em`` só existe com ``sim``: é a hora da mensagem no canal, vinda da origem autenticada,
+    e não a do recebimento, porque um "sim" atrasado não responde à lista enviada depois dele. Se
+    o canal não a informa, ou ela é posterior ao recebimento, vale a do recebimento.
     """
 
     model_config = _SEM_ENTRADA_NO_ERRO
