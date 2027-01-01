@@ -137,6 +137,7 @@ ruff format --check .
 mypy
 lint-imports
 python scripts/check_docs.py
+node --test "**/*.test.{js,cjs,mjs}"   # Node 24, testes das telas
 ```
 
 Sem Postgres configurado, os testes de banco são pulados; [veja como ligá-los](core/base/README.md#testes).
