@@ -362,6 +362,7 @@ Desde a R2 (ADR-87 cumprida), todas as verificações abaixo rodam sempre: a lis
 | Módulos e camadas do core, `api` pública, domínio puro e dono de tabela | contrato de camadas no `pyproject.toml` e `tests/test_core_modulos.py` | Ativa |
 | Conteúdo e metadados do wheel real, construído sem rede nos testes | `tests/test_distribution.py` | Ativa |
 | Core sem nome de segmento | `tests/test_core_neutrality.py` | Ativa |
+| Produção e `scripts/` não importam o ensaio de `evals/` (análise estática, ADR-135) | `tests/test_ensaio_isolado.py` | Ativa |
 | Docs acompanham o código; ADR citada e link relativo não percorrem as worktrees locais em `.claude/worktrees/` e `.codex/worktrees/` | `scripts/check_docs.py` e `tests/test_docs.py` | Ativa |
 | Guia de arquitetura com seções, decisões, diagramas e módulos válidos | `tests/test_arquitetura.py` | Ativa |
 | Cartões de tarefa válidos e pacotes de contexto dentro do orçamento | `scripts/contexto.py --verificar` e `tests/test_contexto.py` | Ativa |
