@@ -207,7 +207,8 @@ Há dois levantamentos só de documentação pública, sem cadastro nem ensaio:
 - Metas, campos de medição pendentes e gates do piloto:
   [`equipes/criterios-piloto.md`](equipes/criterios-piloto.md). Meta documentada não é medição feita.
 - Pausar item pela conversa do gerente (ADR-128 e ADR-143), com a primeira etapa nos cartões C2.13 a
-  C2.15 e X2.6, ainda sem código: [`equipes/proposta-pausa-nos-apps.md`](equipes/proposta-pausa-nos-apps.md).
+  C2.15 e X2.6: só o contrato está publicado (C2.13, ADR-144), sem core, pack nem montagem:
+  [`equipes/proposta-pausa-nos-apps.md`](equipes/proposta-pausa-nos-apps.md).
 - Prompts e ordem das ondas da F0 (entrada do gerador de contexto):
   [`equipes/plano-f0-corda.md`](equipes/plano-f0-corda.md) e
   [`equipes/plano-f0-onda3.md`](equipes/plano-f0-onda3.md), com o complemento
@@ -231,7 +232,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 <!-- gerado:inicio modulos -->
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
-| `contracts/` | claude | 96 | `AGENTS.md` |
+| `contracts/` | claude | 100 | `AGENTS.md` |
 | `core/` | claude | 230 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 51 | — |
@@ -258,6 +259,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `contracts/classificacao.py`
 - `contracts/conta.py`
 - `contracts/dinheiro.py`
+- `contracts/disponibilidade.py`
 - `contracts/entrega.py`
 - `contracts/esquema_json.py`
 - `contracts/ferramentas.py`
@@ -342,7 +344,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 143 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-143.
+- Total: 144 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-144.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

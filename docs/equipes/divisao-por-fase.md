@@ -395,7 +395,8 @@ Core da F2 construído, sem ligar:
 
 Registrado para construir (ADR-128 e ADR-143, pausa pelo gerente):
 
-- C2.13 · contrato do comando de disponibilidade.
+- C2.13 · contrato do comando de disponibilidade, publicado em `contracts/disponibilidade.py`
+  (ADR-144); falta quem o implemente.
 - C2.14 · pausa e volta de item no core, acima da disponibilidade da planilha.
 - X2.6 · comandos do gerente no pack restaurante (equipe Codex).
 - C2.15 · áudio do gerente numa caixa de equipe de teste, com a lista do que pausar à mão.

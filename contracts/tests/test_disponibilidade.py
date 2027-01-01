@@ -86,9 +86,7 @@ def test_comando_incompleto_ou_repetido_e_invalido(mudanca: dict[str, Any]) -> N
 
 def test_aplicada_nao_manda_fazer_no_app_o_que_nao_vale_aqui() -> None:
     aplicada = AlteracaoAplicada.model_validate(exemplos.APLICADA)
-    agora = [
-        {**item.model_dump(), "situacao": SituacaoAqui.DISPONIVEL} for item in aplicada.agora
-    ]
+    agora = [{**item.model_dump(), "situacao": SituacaoAqui.DISPONIVEL} for item in aplicada.agora]
     # Repetição de uma pausa já desfeita: o recibo é antigo, e não há o que pausar nos apps.
     with pytest.raises(ValidationError):
         AlteracaoAplicada.model_validate(
@@ -134,9 +132,7 @@ class _ReaplicaNaRepeticao:
     def propor(self, pedido: PedidoDeAlteracao) -> RevisaoProposta | AlteracaoNegada:
         return self._falso.comandos.propor(pedido)
 
-    def confirmar(
-        self, comando: ComandoDeDisponibilidade
-    ) -> AlteracaoAplicada | AlteracaoNegada:
+    def confirmar(self, comando: ComandoDeDisponibilidade) -> AlteracaoAplicada | AlteracaoNegada:
         resposta = self._falso.comandos.confirmar(comando)
         if isinstance(resposta, AlteracaoAplicada) and resposta.repetido:
             self._falso.reaplicar(comando)
@@ -144,9 +140,7 @@ class _ReaplicaNaRepeticao:
 
 
 class _SemCracha(_ReaplicaNaRepeticao):
-    def confirmar(
-        self, comando: ComandoDeDisponibilidade
-    ) -> AlteracaoAplicada | AlteracaoNegada:
+    def confirmar(self, comando: ComandoDeDisponibilidade) -> AlteracaoAplicada | AlteracaoNegada:
         self._falso.devolver_cracha(comando.pessoa)
         return self._falso.comandos.confirmar(comando)
 
@@ -168,9 +162,7 @@ class _PendentesDeTodaConta:
 
 
 class _SemListaDosApps(_ReaplicaNaRepeticao):
-    def confirmar(
-        self, comando: ComandoDeDisponibilidade
-    ) -> AlteracaoAplicada | AlteracaoNegada:
+    def confirmar(self, comando: ComandoDeDisponibilidade) -> AlteracaoAplicada | AlteracaoNegada:
         resposta = self._falso.comandos.confirmar(comando)
         if not isinstance(resposta, AlteracaoAplicada):
             return resposta
