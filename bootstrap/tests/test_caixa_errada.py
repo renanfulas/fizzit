@@ -28,6 +28,7 @@ from bootstrap.tests.test_rota_do_aviso import CAMINHO, Diretorio
 from connectors.chatwoot.tests.simulado import CAIXA, OUTRA_CAIXA
 
 ALERTA = ("atendimento", "caixa_divergente")
+NAO_CONFERIDA = ("atendimento", "caixa_nao_conferida")
 AMBIENTE = {
     "TOKEN": "token-ficticio",
     "MARCADOR": "chave-ficticia-do-marcador-aaaa-0000",
@@ -101,13 +102,45 @@ def test_caixa_certa_nao_alerta(cenario: Fabrica) -> None:
 
 
 @pytest.mark.banco
-def test_caixa_que_nao_se_le_nao_e_caixa_errada(cenario: Fabrica) -> None:
+@pytest.mark.parametrize("falha", ["http-403", "sem-nome"])
+def test_caixa_que_nao_se_confere_por_5_min_alerta(cenario: Fabrica, falha: str) -> None:
+    """A lista de conversas responde e a consulta da caixa não: a varredura segue saudável."""
     c = cenario()
-    c.a.chatwoot.caixas_visiveis = set()
+    if falha == "http-403":
+        c.a.erro_na_caixa = 403
+    else:
+        c.a.nomes_das_caixas[CAIXA] = cast(str, None)
+    c.atendimento = c.novo_atendimento()
+    rota = _rota(c.a.ligar())
+    c.a.cliente_escreve()
+    c.volta(CONTA_A)
 
-    _vigiar(c, _rota(c.a.ligar()))
+    _vigiar(c, rota)
+    assert c.motivos() == []  # uma falha só pode ser passageira
 
-    assert ALERTA not in c.motivos()  # a varredura parada é quem alerta esse caso
+    c.relogio.avancar(timedelta(minutes=5))
+    c.volta(CONTA_A)
+    _vigiar(c, rota)
+
+    assert c.motivos() == [NAO_CONFERIDA]  # sem acusar caixa errada
+
+
+@pytest.mark.banco
+def test_conferencia_que_volta_zera_a_contagem(cenario: Fabrica) -> None:
+    c = cenario()
+    rota = _rota(c.a.ligar())
+    c.a.erro_na_caixa = 503
+    c.atendimento = c.novo_atendimento()
+    _vigiar(c, rota)
+
+    c.a.erro_na_caixa = None
+    _vigiar(c, rota)
+    c.relogio.avancar(timedelta(minutes=5))
+    c.a.erro_na_caixa = 503
+    c.volta(CONTA_A)
+    _vigiar(c, rota)
+
+    assert NAO_CONFERIDA not in c.motivos()
 
 
 @pytest.mark.parametrize(
@@ -117,7 +150,6 @@ def test_caixa_que_nao_se_le_nao_e_caixa_errada(cenario: Fabrica) -> None:
         (f"  {NOME_DA_CAIXA} ", True),
         ("Chat do site", False),
         (NOME_DA_CAIXA.upper(), False),
-        (None, False),
     ],
 )
 def test_so_o_nome_declarado_confere(no_chatwoot: str | None, confere: bool) -> None:

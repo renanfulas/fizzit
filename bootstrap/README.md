@@ -315,12 +315,21 @@ aviso leva o `inbox_id`) e reinicie o `servir`. Depois, confira na caixa certa q
 resposta: o que foi escrito durante a troca pode não ser respondido pelo bot. Renomear a caixa no
 Chatwoot também alerta: atualize a configuração junto.
 
+Conferência que não completa por 5 minutos (o Chatwoot recusa a consulta, não responde ou responde
+sem o nome) gera `atendimento/caixa_nao_conferida`: não se sabe se a caixa está certa. A varredura
+não cobre esse caso, porque com conversa na lista ela não consulta a caixa.
+
 Limites:
 
 - O alerta não para o atendimento: até a correção, o canal segue atendendo a caixa do `inbox_id`.
 - O Chatwoot aceita duas caixas com o mesmo nome, e a troca entre elas passa. Dê a cada uma um nome.
-- Caixa que não se consegue ler não é caixa errada: fica uma linha no log, e quem alerta é
-  `entrada/varredura_parada`.
+- Há um alerta de cada tipo por conta, não por canal: com dois canais na mesma conta, o log diz
+  qual conferir.
+- O prazo de 5 minutos é contado em memória: processo que reinicia antes disso, toda vez, não gera
+  `caixa_nao_conferida`.
+- O vínculo entre a caixa e o canal é fixo nesta fase. O `preparar` para com
+  `ReatribuicaoDesabilitada` se o `inbox_id` corrigido já ficou gravado para outro canal (dois
+  `inbox_id` trocados entre si, por exemplo), e ainda não há comando que desfaça o vínculo.
 
 ### Alertas
 
@@ -332,6 +341,7 @@ sobe.
 | --- | --- |
 | Credencial recusada ou Chatwoot fora por mais de 5 min | `entrada/varredura_parada` |
 | `inbox_id` de uma caixa com outro nome que o declarado | `atendimento/caixa_divergente` |
+| Nome da caixa que não se consegue ler há mais de 5 min | `atendimento/caixa_nao_conferida` |
 | Cliente esperando há mais de 5 min | `entrada/espera_vencida` |
 | Conversa que não se deixa ler, ou longa demais para saber quem a atende | `entrada/leitura_falhou` |
 | Relógio do Chatwoot adiantado em relação a este servidor | `entrada/relogio_adiantado` |

@@ -32,6 +32,7 @@ from connectors.chatwoot.tests.simulado import (
     OUTRA_CAIXA,
     ChatwootSimulado,
     Resposta,
+    com_status,
 )
 from core.base.api import ChaveDaConta, chave_da_conta, criar_chave_da_conta
 
@@ -82,6 +83,7 @@ class Instalacao:
         self.tempo_esgotado: str | None = None
         self.inbox_id = CAIXA  # o que vai na configuração; o teste troca para errar a caixa
         self.nomes_das_caixas = {CAIXA: NOME_DA_CAIXA, OUTRA_CAIXA: "Chat do site"}
+        self.erro_na_caixa: int | None = None  # status de só `/inboxes/`; o resto responde
         self.segredo_do_aviso = f"segredo-ficticio-do-aviso-{sufixo}"
 
     def abrir_url(self, request: urllib.request.Request, timeout: float) -> Resposta:
@@ -89,8 +91,10 @@ class Instalacao:
             if self.tempo_esgotado == "depois":
                 self.chatwoot(request, timeout)
             raise TimeoutError
-        resposta = self.chatwoot(request, timeout)
         _, achou, caixa = request.full_url.partition("/inboxes/")
+        if achou and self.erro_na_caixa is not None:
+            return com_status(self.erro_na_caixa)(request)
+        resposta = self.chatwoot(request, timeout)
         if not achou:
             return resposta
         # O simulado dá o mesmo nome a toda caixa.

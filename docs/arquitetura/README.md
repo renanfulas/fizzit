@@ -289,7 +289,7 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Webhook repetido ou fora de ordem | Deduplica pela origem; estado do provedor só avança | ADR-02, ADR-71 |
 | Webhook do Chatwoot perdido | A varredura lê a conversa; passado o prazo sem resposta, alerta | ADR-110 |
 | Varredura parada (credencial recusada, Chatwoot fora) | Marca não avança; alerta fora do WhatsApp; retoma de onde parou | ADR-84, ADR-110 |
-| Configuração aponta para outra caixa do Chatwoot | A vigia compara o nome da caixa com o declarado na conta e alerta `caixa_divergente`; o atendimento segue na caixa configurada | ADR-84, ADR-110 |
+| Configuração aponta para outra caixa do Chatwoot | A vigia compara o nome da caixa com o declarado na conta e alerta `caixa_divergente`, ou `caixa_nao_conferida` se não consegue lê-lo por 5 min; o atendimento segue na caixa configurada | ADR-84, ADR-110 |
 | Cliente ou humano escreve antes de a resposta sair | Conferência recusa sem enviar; o core relê e decide de novo, até o limite; depois, alerta | ADR-110 |
 | Relógio do Chatwoot adiantado | A resposta pode ser recusada como fora da janela; alerta `relogio_adiantado` | ADR-110 |
 | Queda entre gravar e chamar o provedor | A outbox retoma a operação com a mesma chave | ADR-50 |
