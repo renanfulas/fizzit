@@ -241,7 +241,8 @@ tarefas:
     equipe: codex
     evidencias:
       - "PR #242 integrado em 68b734de. Os testes de connectors/google_sheets recusam a carga inteira por ID repetido, preço malformado ou moeda inválida e conferem a fábrica sem credencial de ambiente."
-      - "PR #281 (0fc21163) ligou a publicação em desenvolvimento. A leitura de uma planilha real continua pendente."
+      - "PR #281 (0fc21163) ligou a publicação em desenvolvimento."
+      - "Ensaio registrado no PR #357 (503cdf2c) com cinco itens fictícios no Google Sheets. O comando sincronizar-catalogo preservou a versão 2 ao recusar a carga por preço inválido e publicou a versão 3 após a correção. O ensaio não cobriu a releitura pelo comando servir, os alertas nem a planilha de uma loja."
   X1.2:
     estado: concluida
     equipe: codex
