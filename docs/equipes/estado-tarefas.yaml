@@ -328,6 +328,92 @@ tarefas:
     evidencias:
       - "PR #246 integrado: contrato de pedido, revisão, aceite e preparo"
       - "PR #276 integrado: alerta de leitura de cobrança que volta atrás e cobrança alheia reprovada"
+  C1.3:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #249 integrado em 9e36bc2b: nota privada em porta separada do envio ao cliente, com fake e casos de contrato (ADR-125)"
+      - "o #249 não registra veredito do revisor-seguranca; o caminho da nota passou na revisão do #283"
+      - "origin/main@4333812f: CI com sucesso (7737 testes, nenhum pulado); aceite do cartão conferido em 2027-01-01"
+  C1.4:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #249 integrado em 9e36bc2b: fatos de medição com origem deduplicável e sem dado pessoal; aproveitamento_correto segue na issue #308"
+      - "origin/main@4333812f: CI com sucesso (7737 testes, nenhum pulado); aceite do cartão conferido em 2027-01-01"
+  C1.6:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #252 integrado em 97ab8d6f: configuração publicada com volta e registro de decisão cifrado e com retenção; revisor-seguranca aprovou"
+      - "origin/main@4333812f: CI com sucesso (7737 testes, nenhum pulado); aceite do cartão conferido em 2027-01-01"
+  C1.7:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #254 integrado em 84886b73: agente e turno em três etapas; revisor-seguranca aprovou depois de dois bloqueios corrigidos"
+      - "PR #275 integrado em 75f6d0cc: prazo do turno e configuração recusada; revisor-seguranca aprovou"
+      - "origin/main@4333812f: CI com sucesso (7737 testes, nenhum pulado); aceite do cartão conferido em 2027-01-01"
+  C1.8:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PRs #291, #292 e #293 integrados (4a6a58c8, 4ddb8569, 8600b739): transcrição como fala não confiável, desligada por padrão (ADR-138); revisor-seguranca aprovou"
+      - "PR #319 integrado em e8c003b4: cartão ditado; limites aceitos por quem orienta (#320). Falta ensaiar voz real em português e o WhatsApp"
+      - "origin/main@4333812f: CI com sucesso (7737 testes, nenhum pulado); aceite do cartão conferido em 2027-01-01"
+  C1.9:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #283 integrado em b78f8091: sugestão em nota privada sem resposta automática e grupo sem sugestão sem nota; revisor-seguranca aprovou o commit f790bb5"
+      - "ensaiado num Chatwoot de teste com modelo real e dados fictícios; falta o WhatsApp de teste (P0.2)"
+      - "origin/main@4333812f: CI com sucesso (7737 testes, nenhum pulado); aceite do cartão conferido em 2027-01-01"
+  C1.10:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #283 integrado em b78f8091: grupo sorteado e gravado por conversa e nota como efeito próprio da outbox; revisor-seguranca aprovou o commit f790bb5"
+      - "origin/main@4333812f: CI com sucesso (7737 testes, nenhum pulado); aceite do cartão conferido em 2027-01-01"
+  E1.1:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #283 integrado em b78f8091: evals/core/casos_do_copiloto.json, com preço, prazo, desconto e injeção reprovando a candidata; o modelo real roda no publicar-copiloto (ADR-139)"
+      - "origin/main@4333812f: CI com sucesso (7737 testes, nenhum pulado); aceite do cartão conferido em 2027-01-01"
+  C2.2:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #247 integrado em 71539322: contrato de pagamento e base dos provedores; revisor-seguranca aprovou o commit 87299f2"
+      - "PR #276 integrado em 2fdda733: alerta de leitura que volta atrás e cobrança alheia reprovada"
+      - "origin/main@4333812f: CI com sucesso (7737 testes, nenhum pulado); aceite do cartão conferido em 2027-01-01"
+  C2.3:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #289 integrado em 0883dd43: estoque por local e reserva ligada à revisão em core/recursos; revisor-seguranca aprovou com pendências o commit a2cb67f"
+      - "a recontagem abaixo do reservado, pendência do #289, passou a negar o aceite no #301"
+      - "origin/main@4333812f: CI com sucesso (7737 testes, nenhum pulado); aceite do cartão conferido em 2027-01-01"
+  C2.4:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #301 integrado em 1be7122a: core/kernel passa nos casos do contrato de pedido contra Postgres; revisor-seguranca aprovou com pendências o commit 760f0ee"
+      - "nada liga o kernel: prazos e limites por loja e a montagem ficam para a C2.8"
+      - "origin/main@4333812f: CI com sucesso (7737 testes, nenhum pulado); aceite do cartão conferido em 2027-01-01"
+  C2.5:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #304 integrado em 150d513d: emissão, varredura, conferência diária, estorno, exceções e restore em core/pagamentos; revisor-seguranca aprovou o commit fd775af"
+      - "testado só contra provedor falso; falta ligar (C2.8) e ensaiar restore real"
+      - "origin/main@4333812f: CI com sucesso (7737 testes, nenhum pulado); aceite do cartão conferido em 2027-01-01"
+  C3.1:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #248 integrado em cdce42f6: contrato neutro de entrega; revisor-seguranca aprovou o commit b6cd1f2"
+      - "origin/main@4333812f: CI com sucesso (7737 testes, nenhum pulado); aceite do cartão conferido em 2027-01-01"
   C1.0:
     estado: concluida
     equipe: claude

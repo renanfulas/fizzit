@@ -33,8 +33,8 @@ continua aberto, e construir uma fase não é ligá-la (ADR-119, abaixo).
 A fonte do estado de cada tarefa é o registro
 [`equipes/estado-tarefas.yaml`](equipes/estado-tarefas.yaml), lido por
 `python scripts/contexto.py --situacao <ID>`. O comando verifica as dependências para executar o
-cartão. Cada equipe registra suas entregas com evidências. Ainda faltam registros da equipe
-Claude para entregas da F1 à F3 já integradas na `main`. O quadro está em
+cartão. Cada equipe registra suas entregas com evidências. Tarefa construída só em
+parte, como a C2.6 e a C2.7, fica sem registro. O quadro está em
 [`equipes/divisao-por-fase.md`](equipes/divisao-por-fase.md) e a sincronia entre as equipes no issue #16.
 
 **Integrado na `main`:**
