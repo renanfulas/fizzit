@@ -84,7 +84,7 @@ function resumo(balao, r) {
   for (const item of r.itens) {
     const linha = criar(caixa,"div","","linhaItem");
     const nome = criar(linha,"span",item.nome);
-    if (item.id==="PQ") criar(nome,"small",item.descricao);
+    criar(nome,"small",item.descricao);
     if (r.fim) {
       criar(linha,"span","× "+item.qtd);
     } else if (!item.disponivel) {
