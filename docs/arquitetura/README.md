@@ -299,7 +299,7 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Contagem de estoque menor que o já reservado | O aceite é negado, com alerta, até a equipe recusar algum pedido; no preparo, o primeiro leva | ADR-69, ADR-140 |
 | Pedido pago com a loja fechada ou o item pausado | O preparo não começa, com alerta para a loja (a entrega vem na C2.8) | ADR-69, ADR-140 |
 | Planilha publicada ou versão voltada com item pausado pela equipe | O item continua esgotado; só o comando de voltar remove a pausa | ADR-143 |
-| "Sim" para uma lista de pausa que não chegou, ou que já mudou | Nada muda; a recusa diz o motivo e monta-se outra lista | ADR-144 |
+| "Sim" para uma lista de pausa que não chegou, ou que já mudou | Nada muda; a recusa diz o motivo e monta-se outra lista | ADR-145 |
 | Carga de catálogo com linha inválida ou versão esperada antiga | Nada é publicado; a versão anterior segue valendo inteira | ADR-64, ADR-120 |
 | Candidata do copiloto reprovada, modelo sem resposta ou simulação sem aprovação | Nada é publicado; vale a versão anterior, se houver | ADR-22, ADR-139 |
 | Modelo fora, lento ou sem orçamento | Modo sem LLM por botões e listas | ADR-04 |

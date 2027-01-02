@@ -1,4 +1,4 @@
--- Pausa e volta de item pela equipe (ADR-128, ADR-143, ADR-144).
+-- Pausa e volta de item pela equipe (ADR-128, ADR-143, ADR-145).
 --
 -- A pausa fica à parte do catálogo publicado, que é imutável: publicar ou voltar versão não a
 -- toca. A lista mostrada é gravada antes de qualquer efeito, e o recibo, uma vez por lista. Só

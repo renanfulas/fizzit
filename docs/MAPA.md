@@ -207,7 +207,7 @@ Há dois levantamentos só de documentação pública, sem cadastro nem ensaio:
 - Metas, campos de medição pendentes e gates do piloto:
   [`equipes/criterios-piloto.md`](equipes/criterios-piloto.md). Meta documentada não é medição feita.
 - Pausar item pela conversa do gerente (ADR-128 e ADR-143), com a primeira etapa nos cartões C2.13 a
-  C2.15 e X2.6: o contrato (C2.13, ADR-144) e o core (C2.14, em `core/catalogo`) estão prontos,
+  C2.15 e X2.6: o contrato (C2.13, ADR-145) e o core (C2.14, em `core/catalogo`) estão prontos,
   sem pack nem montagem:
   [`equipes/proposta-pausa-nos-apps.md`](equipes/proposta-pausa-nos-apps.md).
 - Prompts e ordem das ondas da F0 (entrada do gerador de contexto):
@@ -347,7 +347,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 145 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-145.
+- Total: 145 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-146.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

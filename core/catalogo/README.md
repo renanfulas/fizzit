@@ -71,7 +71,7 @@ a primeira pode ser publicada. Quantidade e reserva são de `recursos` (ADR-20).
   para uma mais antiga dá `VersaoInexistente`. A trilha em `core.catalogo_publicacao` guarda todas.
   A limpeza roda na própria publicação.
 
-## Pausa pela equipe (ADR-143, ADR-144)
+## Pausa pela equipe (ADR-143, ADR-145)
 
 Garantias em [`contracts/disponibilidade.py`](../../contracts/disponibilidade.py).
 Tabelas em `migrations/core/202701020000_claude_catalogo_pausa.sql`:
@@ -89,7 +89,7 @@ Tabelas em `migrations/core/202701020000_claude_catalogo_pausa.sql`:
   `travar=True` esperam na mesma linha de `core.catalogo_vigente`.
 - **Quem pode.** `autorizacao.acessar` com `alterar_disponibilidade` sobre a loja, conferido depois
   da trava e auditado, inclusive a recusa. Crachá de uma só marca vale só para as listas dela, mesmo
-  na loja que vende outra (`na_marca`, ADR-145). Confirme a transação também na recusa.
+  na loja que vende outra (`na_marca`, ADR-146). Confirme a transação também na recusa.
 - **Configuração.** A validade da lista e os apps chegam pela porta
   `LeituraDaConfiguracaoDePausa`; sem ela nada se propõe. Quem a implementa fica na montagem.
 - **"Sim".** Só vale se `registrar_envio_da_lista` marcou a lista antes da mensagem da pessoa, e se o

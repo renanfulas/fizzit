@@ -1,4 +1,4 @@
-"""Propor, confirmar e consultar a pausa, na transação recebida (ADR-82, ADR-143, ADR-144).
+"""Propor, confirmar e consultar a pausa, na transação recebida (ADR-82, ADR-143, ADR-145).
 
 Quem escreve trava o ponteiro do catálogo do escopo antes de conferir qualquer coisa: a
 autorização, a versão das pausas e a lista lidas depois disso são as que valem no efeito, e a venda

@@ -1,4 +1,4 @@
-"""Aceite da pausa pela equipe no core (C2.14; ADR-128, ADR-143, ADR-144).
+"""Aceite da pausa pela equipe no core (C2.14; ADR-128, ADR-143, ADR-145).
 
 Os casos do contrato rodam contra Postgres; abaixo deles, o que só o banco prova.
 """

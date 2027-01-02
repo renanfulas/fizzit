@@ -129,7 +129,7 @@ def nivel_concedido(
 
     Alvo (empresa, marca ou loja) que não existe na conta, ou pessoa sem crachá que o cubra, dá
     `NENHUM`. `na_marca`, com alvo de loja, é para a ação sobre o que é de uma só marca dela: o
-    crachá de outra marca deixa de cobrir (ADR-145). Os de conta, empresa e loja não mudam.
+    crachá de outra marca deixa de cobrir (ADR-146). Os de conta, empresa e loja não mudam.
     """
     acao = Acao(acao)
     if na_marca is not None and alvo.tipo is not TipoDeEscopo.LOJA:

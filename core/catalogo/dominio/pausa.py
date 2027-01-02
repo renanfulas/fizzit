@@ -1,4 +1,4 @@
-"""Regras da pausa pela equipe, sem banco (ADR-143, ADR-144)."""
+"""Regras da pausa pela equipe, sem banco (ADR-143, ADR-145)."""
 
 from __future__ import annotations
 

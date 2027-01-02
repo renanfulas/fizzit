@@ -15,7 +15,7 @@ publica é de quem chama, antes.
 A sincronia de uma origem (planilha) usa `publicar_se_mudou`, que não está nas portas do contrato.
 Só as `VERSOES_COM_ITENS` últimas versões guardam os itens; a trilha guarda todas (ADR-132).
 
-A pausa pela equipe (ADR-143, ADR-144) cumpre `contracts.disponibilidade`: item pausado sai como
+A pausa pela equipe (ADR-143, ADR-145) cumpre `contracts.disponibilidade`: item pausado sai como
 esgotado em `obter` e `buscar`, qualquer que seja a versão publicada. Ela confere o crachá de quem
 propõe e confirma; a validade da lista e os apps vêm da porta `LeituraDaConfiguracaoDePausa`.
 """
@@ -289,7 +289,7 @@ def registrar_envio_da_lista(
     *,
     agora: datetime,
 ) -> bool:
-    """Marca a lista como vista: sem isso, um "sim" não a confirma (ADR-144).
+    """Marca a lista como vista: sem isso, um "sim" não a confirma (ADR-145).
 
     Chame quando o envio dela for efetivado, com a operação da outbox que o fez e a hora em que o
     core soube. A operação é registrada com `agregado=agregado_da_lista(escopo, revisao)` e
