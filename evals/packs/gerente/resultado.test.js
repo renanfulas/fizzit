@@ -96,3 +96,12 @@ test("o aviso de resultado é focável e exibe um contorno visível", () => {
   assert.match(regra[1], /outline:\s*3px solid #fff/);
   assert.match(regra[1], /outline-offset:\s*3px/);
 });
+
+test("revisões longas rolam dentro do diálogo na altura disponível", () => {
+  const regra = estilos.match(/dialog\\s*\\{([^}]*)\\}/);
+  assert.ok(regra);
+  assert.match(regra[1], /max-height:\\s*calc\\(100vh - 32px\\)/);
+  assert.match(regra[1], /overflow-y:\\s*auto/);
+  assert.match(regra[1], /overscroll-behavior:\\s*contain/);
+  assert.match(estilos, /@supports \\(height:100dvh\\)\\{dialog\\{max-height:calc\\(100dvh - 32px\\)\\}\\}/);
+});
