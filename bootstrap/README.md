@@ -11,9 +11,89 @@ transação (ADR-82) e o único que importa core e conectores juntos.
 | `restauracao.py` | Passos da restauração depois de um restore do banco |
 | `escalados.py` | O gerente lista, reenvia ou descarta o envio que escalou (ADR-131) |
 | `atendimento/` | Conversa do Chatwoot ligada à entrada e à outbox, com resposta fixa (C0.9) |
+| `pagina/` | Página pública de pagamento, em processo próprio (C2.11) |
 
 `fizzit demo` usa o banco de `--url` ou de `FIZZIT_DATABASE_URL` e a conta `conta-000000000000dem03` (ou
 `--conta`). Repetir não duplica nada. Não cria conversas.
+
+## Página pública de pagamento (C2.11; ADR-136)
+
+O cliente abre o link, confere o pedido, toca em `Confirmar pedido` e, depois do aceite da loja, paga
+com Pix ali mesmo. Só roda com `APP_ENV=development` (ADR-119), e ninguém manda o link ainda: falta a
+ligação no atendimento (C2.8).
+
+```text
+GET  /p/<link> ──> core.kernel_pagina ──> tela             só lê, também na prévia do aplicativo
+POST /p/<link> ──> core.kernel_confirmacao, com o e-mail selado ──> 303 para o mesmo endereço
+```
+
+| Arquivo | O que faz |
+| --- | --- |
+| `pagina/rota.py` | As duas rotas, os cabeçalhos de segurança e os limites |
+| `pagina/tela.py` | Todos os textos e o HTML; texto só entra escapado |
+| `pagina/preparo.py` | O que o papel do banco recebe, e a conferência de que não alcança mais nada |
+| `pagina/limites.py` | Contagens em memória e o IP do visitante |
+
+**O que o processo tem.** O segredo do link, a parte pública do selo e um papel do Postgres que lê
+`core.kernel_pagina` e só insere o toque em `core.kernel_confirmacao`, sem ler o e-mail selado. Ele
+não sobe se o papel alcançar outra tabela, nem com a chave mestra, o cofre ou outro banco no ambiente.
+
+### Rodar
+
+1. Crie o papel, com quem administra o Postgres. Ele é só da página:
+
+   ```sql
+   CREATE ROLE fizzit_pagina LOGIN PASSWORD 'troque-aqui' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+   ```
+2. Gere os segredos. A chave privada do selo e o segredo do link vão ao atendimento; à página, só o
+   segredo do link e a parte pública:
+
+   ```sh
+   python -c "import secrets; print(secrets.token_hex(32))"
+   python -c "import sys; from core.base.api import ChaveDoSelo; print(bytes(ChaveDoSelo(bytes.fromhex(sys.stdin.read().strip())).publico).hex())" < chave-do-selo.txt
+   ```
+3. Copie [`pagina.exemplo.json`](pagina/pagina.exemplo.json) para fora do repositório. Todo campo é
+   obrigatório, e os números do exemplo não são recomendação.
+4. Depois do `preparar` do atendimento, `python -m bootstrap.pagina preparar`, com
+   `DATABASE_MIGRATIONS_URL` e `FIZZIT_PAGINA_DATABASE_URL`. Repetir não muda nada.
+5. `python -m bootstrap.pagina servir`, num ambiente **só** com estas variáveis:
+
+| Variável | O que é |
+| --- | --- |
+| `APP_ENV` | `development` |
+| `FIZZIT_PAGINA_CONFIG` | O arquivo JSON |
+| `FIZZIT_PAGINA_DATABASE_URL` | O banco do core, com o papel da página |
+| `FIZZIT_LINK_SEGREDO` | O nome que `segredo_do_link_ref` usar; também aceita `file:` |
+| `FIZZIT_ALERTA_DESTINO` | `log` ou um endereço `https` |
+
+**O proxy da frente** termina o HTTPS. Ele precisa manter o `Host`, acrescentar quem visita ao
+`X-Forwarded-For`, escrever `X-Forwarded-Proto` e estar em `proxies`; sem isso, toda visita recebe
+404. **Desligue nele o log do caminho**: a página não escreve o link em lugar nenhum, mas o log de acesso
+do proxy escreveria. É dele também o limite bruto de pedidos e de conexões lentas.
+
+### Limites e alertas
+
+- Por link e por IP, somando todas as lojas. Não barram nem contam quem já confirmou.
+- `toques_por_link` vale para todos: cada toque respondido deixa gravar outro.
+- Acima do limite, link sem assinatura nossa é recusado antes do corpo e do banco. Com assinatura,
+  a leitura e o toque ainda consultam o banco, porque quem já confirmou precisa ver o Pix e trocar o
+  e-mail recusado: um por link e dois no processo por vez. Os outros recebem 429 na hora, numa
+  página que se recarrega sozinha.
+- A fila do banco é finita: 32 pedidos no processo e 8 por IP, na fila ou em curso. O resto recebe
+  429. Quatro IPs enchem a fila: o limite de conexões do proxy é requisito para publicar.
+- Ficam em memória: reiniciar zera, e dois processos contam em separado. Rode um só.
+
+| Alerta | Quando |
+| --- | --- |
+| `pagina/bloqueio_em_serie` | `bloqueios_ate_alertar` visitas barradas na mesma janela |
+| `pagina/pagina_falhando` | A página respondeu com erro; em geral, o banco caiu |
+
+Saem uma vez por janela, com `?` no lugar da conta. Processo morto não alerta: vigie-o por fora.
+
+**O que ela não protege.** Quem invade o processo lê a página de qualquer conta cujo id conheça e
+pode mostrar o Pix de outra pessoa. As defesas são o nome de quem recebe, na conversa e no banco, e o
+endereço fixo (`docs/equipes/criterios-piloto.md`). Nada no código confere que esse nome já passou por
+um pagamento de teste.
 
 ## Atendimento (C0.9; ADR-96, ADR-110)
 

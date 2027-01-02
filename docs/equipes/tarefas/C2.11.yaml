@@ -24,6 +24,7 @@ adrs:
 - ADR-95
 - ADR-136
 - ADR-140
+- ADR-144
 aceite:
 - Abrir o link, inclusive pela prévia do aplicativo de mensagem, não confirma nem cobra
 - O papel do banco da página não lê conversa nem contato e não grava na outbox

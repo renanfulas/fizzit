@@ -44,13 +44,36 @@ def test_lote_publicado_muda_cardapio_e_item_novo_pode_ser_pedido_pelo_menu() ->
         assert all(p["id"] != "BL" for p in http(urls.cliente, "/cardapio")["cardapio"])
         http(urls.gerente, "/acao", {"acao": "aprovar", "id": proposta["revisar"]})
         assert produto(urls.cliente, "CF")["preco"] == "R$ 7,50"
+        assert produto(urls.cliente, "CF")["descricao"] == "Xícara de 150 ml"
         assert not produto(urls.cliente, "SL")["disponivel"]
         assert produto(urls.cliente, "BL")["preco"] == "R$ 16,00"
         sessao = http(urls.cliente, "/iniciar", {})["sessao"]
         pedido = turno(urls.cliente, sessao, 0, "mais", alvo="BL")
+        assert pedido["itens"][0]["descricao"] == "Fatia"
         assert pedido["total"] == "R$ 16,00" and pedido["confirmar"]
         recibo = turno(urls.cliente, sessao, 1, "confirmar", alvo=pedido["confirmar"])
         assert recibo["pedido"] and "Aguarde o aceite" in recibo["mensagem"]
+
+
+def test_troca_de_unidade_publicada_preserva_a_revisao_ja_exibida() -> None:
+    tabela = "codigo;nome;unidade;preco;disponivel\nCF;Café coado;Copo de 200 ml;5,00;sim\n"
+    with servir() as urls:
+        sessao = http(urls.cliente, "/iniciar", {})["sessao"]
+        original = turno(urls.cliente, sessao, 0, "mais", alvo="CF")
+        assert original["itens"][0]["descricao"] == "Xícara de 150 ml"
+
+        proposta = carregar(urls.gerente, tabela.encode())
+        assert produto(urls.cliente, "CF")["descricao"] == "Xícara de 150 ml"
+        http(urls.gerente, "/acao", {"acao": "aprovar", "id": proposta["revisar"]})
+        assert produto(urls.cliente, "CF")["descricao"] == "Copo de 200 ml"
+
+        consulta = turno(urls.cliente, sessao, 1, "ver")
+        assert consulta["itens"] == original["itens"]
+        assert consulta["confirmar"] == original["confirmar"]
+        editado = turno(urls.cliente, sessao, 2, "mais", alvo="CF")
+        assert editado["itens"][0]["descricao"] == "Copo de 200 ml"
+        assert editado["itens"][0]["qtd"] == 2
+        assert editado["confirmar"] and editado["confirmar"] != original["confirmar"]
 
 
 def test_lote_misto_invalido_nao_publica_nem_abre_revisao_parcial() -> None:

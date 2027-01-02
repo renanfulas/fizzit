@@ -21,6 +21,7 @@ from contracts.provedor_de_modelo import (
     Mensagem,
     UsoDeTokens,
 )
+from core.base.api import redigir_links
 
 
 class DecisaoDoCopiloto(ModeloImutavel):
@@ -108,4 +109,4 @@ def sem_cartao(decisao: DecisaoDoCopiloto) -> DecisaoDoCopiloto:
 
 def _redigir(texto: str, limite: int = 4000) -> str:
     # O marcador pode ser maior que o número: corta para caber no limite do contrato.
-    return redigir_cartoes(texto)[:limite]
+    return redigir_cartoes(redigir_links(texto))[:limite]

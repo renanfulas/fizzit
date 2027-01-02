@@ -205,6 +205,21 @@ class Conversa:
             else None,
         }
 
+    def resposta_vigente(self, versao: int) -> bool:
+        """Confere a resposta recusada sem recriar a oferta nem renovar o prazo da revisão."""
+        if versao != self.versao or self.fim == "humano":
+            return False
+        if self.fim == "confirmado":
+            return True  # O aviso registra uma confirmação que já ocorreu.
+        with self._vitrine() as catalogo:
+            if self.escolha:
+                return all(catalogo.get(k) == p for k, p in self.escolha.referencias)
+            if self.revisao:
+                return monotonic() < self.revisao.limite and all(
+                    k in catalogo and catalogo[k].disponivel for k, _, _ in self.revisao.linhas
+                )
+            return True
+
     def responder(self, entrada: Entrada) -> dict[str, object]:
         if not self.trava.acquire(blocking=False):
             raise ValueError("O atendimento ainda está ocupado.")

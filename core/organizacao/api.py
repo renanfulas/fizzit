@@ -27,6 +27,7 @@ from core.organizacao.dominio.credencial import (
     escopos_aceitos,
 )
 from core.organizacao.dominio.fuso import FusoInvalido, validar_fuso
+from core.organizacao.dominio.nome import contexto_do_nome, validar_nome_cadastral
 from core.organizacao.infra import credenciais, repositorio
 
 __all__ = [
@@ -41,12 +42,15 @@ __all__ = [
     "criar_marca",
     "empresa_da_loja",
     "fuso_da_loja",
+    "gravar_nome_cadastral",
     "guardar_credencial",
     "ligar_local_estoque_a_loja",
     "lojas_da_conta",
     "ligar_marca_a_loja",
+    "ler_nome_cadastral",
     "locais_estoque_da_loja",
     "marcas_da_loja",
+    "nome_da_loja",
     "resolver_credencial",
 ]
 
@@ -54,6 +58,35 @@ __all__ = [
 def criar_empresa(tx: Connection, nome: str) -> uuid.UUID:
     """Cria uma empresa na conta da transação e devolve o id (UUIDv7)."""
     return repositorio.inserir_empresa(tx, nome)
+
+
+def gravar_nome_cadastral(
+    tx: Connection, chave: ChaveDaConta, empresa_id: uuid.UUID, nome: str
+) -> None:
+    """Guarda cifrado o nome de quem recebe, como o banco do pagador o mostra (ADR-136).
+
+    A página de pagamento e a conversa o exibem. Nome fora da forma, ou com número de documento de
+    pessoa, levanta `ValueError` (`validar_nome_cadastral`); empresa fora da conta, `LookupError`.
+    """
+    limpo = validar_nome_cadastral(nome)
+    conta = exigir_chave_da_transacao(tx, chave)
+    cifrado = cifrar(chave, limpo.encode(), associado=contexto_do_nome(empresa_id))
+    if not repositorio.gravar_nome_cadastral(tx, conta, empresa_id, cifrado):
+        raise LookupError("empresa fora da conta da transação")
+
+
+def ler_nome_cadastral(tx: Connection, chave: ChaveDaConta, empresa_id: uuid.UUID) -> str | None:
+    """O nome de quem recebe, ou `None` se a empresa não o cadastrou ou não é da conta."""
+    conta = exigir_chave_da_transacao(tx, chave)
+    cifrado = repositorio.ler_nome_cadastral(tx, conta, empresa_id)
+    if cifrado is None:
+        return None
+    return decifrar(chave, cifrado, associado=contexto_do_nome(empresa_id)).decode()
+
+
+def nome_da_loja(tx: Connection, loja_id: uuid.UUID) -> str | None:
+    """Nome da loja, ou `None` se ela não existe na conta da transação."""
+    return repositorio.ler_nome_da_loja(tx, loja_id)
 
 
 def criar_marca(tx: Connection, nome: str) -> uuid.UUID:
