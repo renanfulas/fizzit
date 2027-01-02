@@ -130,6 +130,8 @@ function responder(r) {
   }
   versao=r.versao;
   el("saldo").textContent = r.itens.length ? r.total : "Meu pedido";
+  el("verPedido").setAttribute("aria-label", r.itens.length
+    ? "Meu pedido, total " + r.total : "Meu pedido");
   const balao = criar(chat,"article","","opcoes");
   criar(balao,"p",r.mensagem);
   if (r.escolha) {
