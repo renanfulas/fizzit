@@ -28,10 +28,11 @@ em desenvolvimento antes dos gates. Para ativação real, valem os
 [critérios do piloto](../docs/equipes/criterios-piloto.md).
 
 Confira o contrato publicado na `main`, o [registro das tarefas](../docs/equipes/estado-tarefas.yaml)
-e a sincronia da equipe. Rode `python scripts/contexto.py --situacao <ID>`. A geração de um pacote
-completo pode ter sucesso com uma dependência ainda sem registro. Cada equipe registra suas próprias
-entregas com evidência. A R3 foi concluída e o transporte X0.4 entrou pelo #146. Os ensaios da
-X0.6 dependem da P0.2.
+e a sincronia da equipe. Rode `python scripts/contexto.py --situacao <ID>`. Se a situação for
+`BLOQUEADA`, não execute a tarefa, mesmo que o pacote completo tenha sido gerado. Código na
+`main` sem registro da dependência não libera o cartão. Cada equipe registra suas próprias
+entregas com evidência. A R3 foi concluída e o transporte X0.4 entrou pelo #146. Os ensaios
+da X0.6 dependem da P0.2.
 
 ## Multiagente e fluxo de trabalho
 
@@ -50,9 +51,10 @@ X0.6 dependem da P0.2.
 - Python 3.12, Pydantic nas fronteiras, `ruff`, `mypy --strict` nas pastas novas e lint de importação.
 - Dinheiro é inteiro em centavos com moeda; timestamps de banco em UTC; exposição no fuso do tenant.
 - Chamadas externas com efeito exigem idempotência; timeout e circuit breaker; retries só via outbox. Webhook é aviso, consultar o recurso do provedor antes de mudar estado.
-- Nos testes de conectores, escreva respostas sintéticas à mão e use um cliente falso sem rede
-  (ADR-112). Os ensaios de sandbox são separados. As credenciais vêm do cofre no escopo da
-  empresa, marca ou loja que as detém (ADR-45).
+- Todo conector exige modo sandbox para evals e staging, conforme a regra 3 de
+  [`connectors/AGENTS.md`](../connectors/AGENTS.md). Nos testes de contrato, escreva respostas
+  sintéticas à mão e use um cliente falso sem rede (ADR-112). As credenciais vêm do cofre no
+  escopo da empresa, marca ou loja que as detém (ADR-45).
 - Packs usam regras puras; renderização usa dados de catálogo/rascunho, nunca texto do modelo para preço ou política. Uma versão de pack por deploy.
 - Eventos de aprendizado são deduplicáveis e sem PII; atribuição determinística, holdout em jornadas e jobs fora do turno. Eventos de uso para cobrança pertencem ao core.
 - Migrations Codex só em `migrations/packs/` e `migrations/learning/`; tabelas têm `tenant_id`, RLS forçada e política adequada.

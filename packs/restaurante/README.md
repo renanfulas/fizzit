@@ -22,13 +22,18 @@ O manifesto do copiloto continua no payload v1. As funções auxiliares de pedid
 
 ## Templates de serviço (X2.4)
 
-`templates.py` declara identificadores semânticos e texto fixo para avisos à equipe e mensagens
-críticas ao cliente. Os nomes efetivamente aprovados pelo provedor são configuração da instalação.
+`templates.py` declara identificadores semânticos e texto fixo para a equipe, o cliente e o
+titular da conta. Os nomes aprovados pelo provedor são configuração da instalação.
 O conector do canal decide como representar os campos e enviar cada template.
 
 Os templates da equipe identificam o pedido e a loja. O aviso de pedido novo e o lembrete de
-aceite também mostram itens e total (ADR-74). O campo `itens` vem dos dados estruturados do pedido.
-Cada campo declara sua classe de dado. O renderizador deve validar e formatar os valores.
+aceite também mostram itens e total (ADR-74). O campo `itens` vem da revisão estruturada do pedido
+e nunca recebe texto livre, nem mesmo nas observações de preparo. Cada campo declara sua classe
+de dado.
+
+Na integração (C2.8), o servidor deve validar e formatar os valores e usar a mesma revisão para
+os itens, o total e a referência de cada botão. Se a mensagem completa ultrapassar o limite do
+provedor, a integração deve gerar um alerta e impedir o envio de um resumo truncado.
 
 O pack declara a ação de cada botão. A revisão vai na referência assinada do botão (ADR-91) e
 fica fora do texto da equipe. Ao receber a ação, o kernel confere estado, revisão e autorização.
@@ -37,15 +42,63 @@ Dados pessoais para entrega ou contato vão pelo acesso autenticado de detalhe d
 Os templates do cliente cobrem o resumo da revisão (itens, modalidade, ajustes, taxas e total), o
 Pix, a confirmação do pagamento, a demora no aceite, a recusa, a expiração antes do aceite, a
 expiração sem pagamento e os cancelamentos antes e depois do pagamento. O de cancelamento antes do
-pagamento orienta quem recebeu o código Pix a descartá-lo e quem já pagou a falar com a loja.
+pagamento vale tanto para cancelamento pelo cliente quanto pela equipe. Orienta quem recebeu o
+código Pix a descartá-lo e quem já pagou a falar com a loja.
 O de cancelamento pago não promete estorno nem valor de compensação.
-
-O aviso de estorno automático é para o cliente que pagou. Só cabe após a confirmação do provedor,
-com o valor que ele confirmou. O aviso ao titular da conta, exigido pela ADR-63, continua pendente.
 
 O texto do Pix termina com uma instrução fixa após o código, conforme a regra de variáveis da
 [documentação de erros da WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes/).
 Nenhum template declara endereço, telefone, documento ou texto livre do cliente.
+
+### Devolução solicitada e estorno confirmado
+
+O pack declara os textos. A integração (C2.8) precisa identificar a cobrança, a conta, a loja,
+o pedido e o destinatário antes de escolher um deles. Um pedido pode ter mais de uma cobrança.
+Hoje `AvisoDaCobranca` informa público, assunto, pedido e chave de idempotência. Faltam os dados
+da operação que comprovam qual texto se aplica (#305).
+
+**Devolução automática (ADR-63).** Conferir o motivo registrado antes de escolher o texto.
+Revalidar o estado atual do pedido no envio dos avisos que declaram esse estado. O cliente
+recebe o número do pedido e orientação para falar com a loja. O titular recebe também a
+identificação da loja. O motivo é fixo em cada texto. Nenhum desses avisos autoriza ou
+interrompe o preparo.
+
+| Motivo registrado | O que conferir antes do envio |
+| --- | --- |
+| `COBRANCA_DUPLICADA` | A devolução se refere só à cobrança duplicada. Os avisos de confirmação não dizem se o pedido segue pago; o estado atual é independente do estorno. |
+| `PAGAMENTO_TARDIO_SEM_RECURSO` | O pagamento chegou fora do prazo e o pedido continua encerrado. |
+
+- **Solicitação** (`DEVOLUCAO_PEDIDA`). O registro pode preceder a chamada ao provedor. Os
+  avisos dizem que a devolução ainda está sem confirmação e omitem o valor. Revalidar essa
+  condição no envio para evitar que uma solicitação atrasada chegue depois do desfecho.
+  Na cobrança duplicada, os dois avisos de solicitação dizem que o pedido continua pago.
+  A C2.8 precisa conferir também esse estado antes de enviar.
+- **Confirmação automática** (`DEVOLUCAO_CONCLUIDA`). Exigir a leitura do provedor para a mesma
+  operação com `Estorno.estado == EstadoDoEstorno.EFETIVADO`. Usar `Estorno.valor` em centavos
+  e com moeda para `valor_estornado`. O acumulado `Cobranca.valor_estornado` pode reunir várias
+  devoluções.
+
+**Devolução confirmada pela cobrança.** Uma devolução pelo painel do provedor pode encerrar
+uma exceção sem um estorno automático. O aviso `devolucao_confirmada_na_cobranca_do_cliente`
+cabe apenas quando a consulta ao provedor mostra a cobrança inteira em
+`EstadoDaCobranca.ESTORNADA` e a conciliação encerra uma exceção de dinheiro a devolver dessa
+cobrança. Esse caminho de `DEVOLUCAO_CONCLUIDA` atende só o cliente. O aviso confirma a
+devolução integral de uma cobrança do pedido. Por exemplo, se a loja devolveu pelo painel
+o valor de uma cobrança duplicada, outra cobrança do mesmo pedido pode continuar paga.
+O aviso orienta o cliente a consultar a loja sobre o pedido. Uma devolução parcial ou a
+simples falta de leitura de um estorno automático não comprova esse caso.
+
+**Pendências da C2.8 antes de ligar o envio (#305)**
+
+- Se os dados divergirem ou faltar prova da operação, bloquear a confirmação e gerar alerta
+  para conferência humana. Em particular, `JA_DEVOLVIDA` sem leitura individual do estorno
+  ainda pode produzir um aviso de conclusão no núcleo. Falta criar o alerta específico.
+- As duas origens da conclusão compartilham a chave do aviso ao cliente por cobrança.
+  Testar que bloquear uma confirmação sem prova preserva a chave para uma confirmação válida
+  posterior e que a repetição desta entrega uma única mensagem.
+- Definir o canal autorizado do titular. Se o provedor recusar o estorno ou a conferência
+  falhar, o núcleo já alerta a operação. Falta decidir como atualizar cliente e titular
+  após a solicitação, por novo aviso ou por contato da pessoa responsável.
 
 ## O que ele responde
 
@@ -100,18 +153,27 @@ ensaiada naquela instalação. Os testes locais usam chamadas simuladas.
   que o cliente já fez. Soma quantidades do mesmo item e recusa a lista inteira se houver
   ambiguidade, item indisponível, catálogo ainda não publicado ou quantidade inválida.
 - `resumir_revisao` recebe a revisão gravada, o estado atual, o escopo, o cliente autenticado
-  e a hora do servidor. Mostra itens, preços unitários, ajustes, taxas, retirada ou entrega e
-  total da revisão.
-  Se o estado ou a versão mudar, ou a revisão expirar, não retorna resumo para confirmação.
+  e a hora do servidor. O resumo comercial mostra o número da revisão, itens, quantidades,
+  preços unitários, ajustes, taxas, retirada ou entrega e total. Se o estado ou a versão mudar
+  ou a revisão expirar, a função retorna `None`. Se faltar o resumo necessário ou ele exceder
+  o limite do canal, a integração (C2.8) deve gerar um alerta, sem truncar o resumo.
+- Na entrega, `destino` é um ID opaco que fica fora do resumo. Ao registrar o envio do
+  endereço, o kernel confere se o destinatário é o cliente do pedido e vincula o envio à revisão.
+  Sem envio efetivado para a revisão vigente (aceito pelo canal e sem falha de entrega conhecida),
+  o kernel nega a confirmação com `MotivoDaNegativa.DESTINO_NAO_MOSTRADO`, mesmo que a taxa
+  não tenha mudado (ADR-140). O fake só simula o resultado. A C2.8 ainda precisa provar que a
+  mensagem enviada na conversa desse cliente contém o endereço dessa revisão. A página pública
+  deve avisar se o destino mudou, sem exibir o endereço (ADR-136).
 - Cada linha do resumo usa o nome e a variação que o kernel gravou na revisão. Revisões antigas
   sem o campo de variação continuam usando o nome armazenado.
 - O kernel ainda precisa montar a referência do botão e fazer a confirmação com revalidação
   de revisão, disponibilidade e autorização. O pack não consulta nem grava.
 
-O catálogo v1 fornece `disponivel` e `esgotado`. Para a pausa do gerente ter efeito aqui, o
-servidor precisa excluir o item da consulta ou expô-lo como indisponível. A precedência entre
-pausa e publicação pela planilha está em aberto na ADR-132. Nenhuma ação de pedido está
-ligada ao atendimento.
+O catálogo v1 fornece `disponivel` e `esgotado`. A ADR-143 definiu que a pausa fica separada
+do catálogo e sobrevive à publicação da planilha e à volta de versão. Só o comando de voltar
+remove a pausa. Se a planilha indica que o item está esgotado, ele continua indisponível.
+Para aplicar essa regra, o servidor (C2.14) ainda precisa excluir o item pausado da consulta
+ou expô-lo como indisponível. Nenhuma ação de pedido está ligada ao atendimento.
 
 ## Testes
 
@@ -122,5 +184,12 @@ python -m pytest packs/restaurante evals/packs -q
 `tests/` roda os casos do contrato (`casos_do_pack`) e as regras deste pack.
 [`evals/packs/restaurante/`](../../evals/packs/restaurante/test_restaurante.py) leva falas fictícias,
 com a proposta gravada, até a resposta, e confere que um pack que inventa preço ou cita id de fora é
-reprovado. `test_pedido.py`, ao lado, cobre a seleção e o resumo do pedido. Nenhum teste chama um
-modelo.
+reprovado. [`test_pedido.py`](../../evals/packs/restaurante/test_pedido.py) cobre a seleção e o
+resumo do pedido. Nenhum teste chama um modelo.
+
+Para reproduzir o limite de texto do canal, rode
+`python -m pytest evals/packs/restaurante/test_pedido.py -k resumo_inteiro -q`.
+Nos dois casos, `len(texto)` retorna 4.062. Trocar uma letra por um emoji no nome de um item
+aumenta a contagem do canal em uma unidade UTF-16. No limite padrão do transporte Chatwoot
+(4.096 unidades), o cliente simulado recebe o texto completo uma vez. Com 4.097, o transporte
+recusa o texto antes de enviá-lo. O alerta da C2.8 ainda precisa de teste na integração.

@@ -33,7 +33,8 @@ continua aberto, e construir uma fase não é ligá-la (ADR-119, abaixo).
 A fonte do estado de cada tarefa é o registro
 [`equipes/estado-tarefas.yaml`](equipes/estado-tarefas.yaml), lido por
 `python scripts/contexto.py --situacao <ID>`. O comando verifica as dependências para executar o
-cartão. O registro traz as evidências das entregas já concluídas por cada equipe. O quadro está em
+cartão. Cada equipe registra suas entregas com evidências. Ainda faltam registros da equipe
+Claude para entregas da F1 à F3 já integradas na `main`. O quadro está em
 [`equipes/divisao-por-fase.md`](equipes/divisao-por-fase.md) e a sincronia entre as equipes no issue #16.
 
 **Integrado na `main`:**
@@ -112,9 +113,9 @@ cartão. O registro traz as evidências das entregas já concluídas por cada eq
   (ADR-114), e o aviso ao cliente que manda cartão (#116).
 - Equipe Codex: spike e ambiente do Chatwoot (X0.1, X0.2), kit de contrato (X0.3 a X0.3d, PRs #128
   e #168), levantamento de canais (X0.5) e transporte Chatwoot (X0.4, #146), com aviso
-  autenticado, leitura de conversas e conferência antes do envio (X0.7); casos de catálogo e nota da
-  F1 no kit (X1.5). O cassete HTTP que acompanhava o kit saiu pela ADR-112 (X0.8): teste de
-  conector usa resposta sintética.
+  autenticado, leitura de conversas, consulta do nome da caixa e conferência antes do envio (X0.7).
+  O kit inclui os casos de catálogo e nota da F1 (X1.5). Os testes de conector usam respostas
+  sintéticas desde a remoção do cassete HTTP pela ADR-112 (X0.8).
 - CI: todas as verificações da tabela abaixo bloqueiam desde a R2 (ADR-87 cumprida).
 
 **Conversa ligada (C0.9):** `bootstrap/atendimento` liga o Chatwoot à entrada por leitura e à
@@ -144,14 +145,18 @@ proposta em texto para o atendente, com preço e disponibilidade do catálogo e 
 loja; ambiguidade vira pergunta e o que falta vai a uma pessoa. Os evals em `evals/packs/restaurante/`
 usam proposta gravada. O `servir` o monta para o canal com copiloto (C1.9), e ele não cria pedido.
 A seleção dos itens e o resumo da revisão do pedido (X2.3) estão prontos no pack, sem quem os chame.
-O catálogo de templates de serviço da equipe e do cliente (X2.4, PR #300 integrado) também está no
+O catálogo de templates de serviço da equipe, do cliente e do titular da conta (X2.4, PR #300 integrado) também está no
 pack, com campos semânticos e ações declaradas. O contrato `Template` já leva os botões, e
 `tests/test_templates_da_equipe.py` passa os templates de equipe do pack pelo validador do core. O
 envio, os nomes aprovados no provedor e um canal que declare botões de template ainda não existem.
 
-No PR #307, o lembrete de aceite mostra itens e total. Os templates do cliente incluem uma
-instrução depois do código Pix e avisos de cancelamento antes do pagamento e de estorno
-confirmado pelo provedor. O aviso ao titular da conta (ADR-63) continua pendente.
+O lembrete de aceite mostra itens e total. O template do Pix explica como copiar o código.
+Os avisos de solicitação e confirmação do estorno automático (ADR-63) informam o cliente e o
+titular sobre o motivo. Na cobrança duplicada, o aviso de confirmação fala apenas da cobrança
+devolvida. No pagamento tardio sem recurso, informa que o pedido continua encerrado. O
+titular vê também a loja. Quando a conciliação confirma a devolução integral de uma cobrança,
+o aviso ao cliente se limita a essa cobrança e orienta a consultar a loja sobre o pedido.
+A montagem, o envio e os alertas por divergência dependem da C2.8.
 
 **Ensaio local com telas** (ADR-135): loja do cliente, gerente, estoque, campanha e relatório em
 [`../evals/packs/`](../evals/packs/README.md), para demonstração com dados fictícios. É protótipo
@@ -202,8 +207,8 @@ Há dois levantamentos só de documentação pública, sem cadastro nem ensaio:
 - System design, regras que não se quebram e pontos em aberto: [`arquitetura/README.md`](arquitetura/README.md).
 - Metas, campos de medição pendentes e gates do piloto:
   [`equipes/criterios-piloto.md`](equipes/criterios-piloto.md). Meta documentada não é medição feita.
-- Proposta ainda não aprovada, pausar item nos apps de venda pela conversa do gerente:
-  [`equipes/proposta-pausa-nos-apps.md`](equipes/proposta-pausa-nos-apps.md).
+- Pausar item pela conversa do gerente (ADR-128 e ADR-143), com a primeira etapa nos cartões C2.13 a
+  C2.15 e X2.6, ainda sem código: [`equipes/proposta-pausa-nos-apps.md`](equipes/proposta-pausa-nos-apps.md).
 - Prompts e ordem das ondas da F0 (entrada do gerador de contexto):
   [`equipes/plano-f0-corda.md`](equipes/plano-f0-corda.md) e
   [`equipes/plano-f0-onda3.md`](equipes/plano-f0-onda3.md), com o complemento
@@ -232,7 +237,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 51 | — |
 | `cli/` | claude | 1 | — |
-| `connectors/` | codex | 51 | `AGENTS.md` |
+| `connectors/` | codex | 52 | `AGENTS.md` |
 | `packs/` | codex | 6 | `AGENTS.md` |
 | `learning/` | codex | 5 | `AGENTS.md` |
 <!-- gerado:fim modulos -->
@@ -340,7 +345,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 ## Decisões
 
 <!-- gerado:inicio decisoes -->
-- Total: 142 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-142.
+- Total: 143 decisões em [`docs/decisoes.md`](decisoes.md); a mais recente é a ADR-143.
 - Ainda propostas: ADR-30.
 <!-- gerado:fim decisoes -->
 

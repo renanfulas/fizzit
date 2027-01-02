@@ -14,6 +14,10 @@ from evals.packs.vendas.atendimento import Produto, Revisao
 Estado = Literal["aguardando", "aceito", "recusado", "expirado"]
 
 
+def _nome_exibido(nome: str, descricao: str) -> str:
+    return f"{nome} ({descricao})"
+
+
 class ItemDaSemana(TypedDict):
     nome: str
     qtd: int
@@ -64,7 +68,11 @@ class Pedido:
             "centavos": self.total,
             "moeda": "BRL",
             "itens": [
-                {"nome": item.nome, "qtd": qtd, "centavos": qtd * item.centavos}
+                {
+                    "nome": _nome_exibido(item.nome, item.descricao),
+                    "qtd": qtd,
+                    "centavos": qtd * item.centavos,
+                }
                 for _, qtd, item in self.linhas
             ],
         }
@@ -136,10 +144,11 @@ class Fila:
         semana = [p for p in pedidos if inicio <= p.criado.date() < fim]
         contagem = Counter(p.estado for p in semana)
         aceitos = [p for p in semana if p.estado == "aceito"]
-        itens: Counter[str] = Counter()
+        # Uma troca de unidade separa as contagens. Um reajuste só muda o valor.
+        itens: Counter[tuple[str, str]] = Counter()
         for pedido in aceitos:
             for _, qtd, item in pedido.linhas:
-                itens[item.nome] += qtd
+                itens[item.nome, item.descricao] += qtd
         return {
             "inicio": inicio.isoformat(),
             "fim": (fim - timedelta(days=1)).isoformat(),
@@ -150,8 +159,8 @@ class Fila:
             "expirados": contagem["expirado"],
             "aceitos_centavos": sum(p.total for p in aceitos),
             "itens_aceitos": [
-                {"nome": nome, "qtd": qtd}
-                for nome, qtd in sorted(itens.items(), key=lambda i: (-i[1], i[0]))
+                {"nome": _nome_exibido(nome, descricao), "qtd": qtd}
+                for (nome, descricao), qtd in sorted(itens.items(), key=lambda i: (-i[1], i[0]))
             ],
         }
 

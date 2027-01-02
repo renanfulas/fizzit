@@ -169,7 +169,13 @@ tarefas:
     evidencias:
       - "PR #168 integrado em 0f6f911 (2026-12-22): o kit passa os ganchos de falha de leitura e de tempo esgotado e exercita o reenvio depois de nao_efetivado; contrato publicado pelo PR #153 (3576261)"
       - "connectors/_testing/tests/test_channel_contract.py: test_casos_de_reconciliacao_exercitam_reenvio_seguro e test_casos_de_reconciliacao_reprovam_transporte_que_bloqueia_reenvio"
-      - "CI do PR #168 no head a2bb986 passou. Tornar os ganchos obrigatórios no contrato fica na issue #121"
+      - "CI do PR #168 no head a2bb986 passou. A #121 foi encerrada com os casos obrigatórios de reconciliação e reenvio."
+  X0.3g:
+    estado: dispensada
+    equipe: codex
+    evidencias:
+      - "O PR #180 integrou a correção da #179 em 1f6a4e36. A ADR-112 substituiu a ADR-106 e retirou o cassete HTTP do escopo."
+      - "X0.3a e X0.3b já tinham sido concluídas. Na X0.3g, a #185 registrou outra falha após o PR #180. A remoção do cassete e dos testes no PR #205 (3891f9e6) encerrou a #185 e dispensou a correção."
   X0.4:
     estado: concluida
     equipe: codex
@@ -282,8 +288,10 @@ tarefas:
     equipe: codex
     evidencias:
       - "PR #300 integrado em 6fd9a1b: templates de serviço do cliente e da equipe no pack restaurante, com campos e ações semânticos"
-      - "O CI passou no commit 937af70 do pack. O PR #307 complementa os avisos e o PR #310 trata dos botões no contrato e do teste com o validador do core (#305)."
-      - "Na simulação com 4af95fba do pack e 6066e0d7 do contrato, os seis avisos da equipe passaram em tests/test_templates_da_equipe.py. O envio depende da C2.8 e de um canal com suporte verificado."
+      - "PR #307 integrado em 6231d2e6: complementa os avisos da equipe e do cliente. A revisão registrou pendências de conteúdo e de integração na #305."
+      - "O PR #324 (a3bc7df9) incluiu avisos de solicitação de devolução para cliente e titular e orientação de ajuda nos dois avisos de estorno ao cliente. O CI passou e a revisão aprovou a entrega com pendências na #305."
+      - "O PR #330 (0a79c47c) separou os avisos por motivo e destinatário. A revisão registrou na #305 pendências de conteúdo e de integração com a C2.8 antes de ativar o envio."
+      - "Os seis avisos da equipe passaram em tests/test_templates_da_equipe.py com o pack 4af95fba e o contrato 4a98e84e do PR #310, integrado em 35de62e8. O envio depende da C2.8 e de um canal com suporte verificado."
   X3.1:
     estado: concluida
     equipe: codex
@@ -320,3 +328,27 @@ tarefas:
     evidencias:
       - "PR #246 integrado: contrato de pedido, revisão, aceite e preparo"
       - "PR #276 integrado: alerta de leitura de cobrança que volta atrás e cobrança alheia reprovada"
+  C1.0:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #235 integrado em a5db530d: planos, cartões e gerador de contexto da F1 à F3"
+      - "origin/main@8c3bef67: CI com sucesso; aceite do cartão conferido em 2026-12-31"
+  C1.1:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #238 integrado em a4f5c8cf: contratos de catálogo, disponibilidade e carga, com portas separadas e fake (ADR-120)"
+      - "origin/main@8c3bef67: CI com sucesso; aceite do cartão conferido em 2026-12-31"
+  C1.2:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #241 integrado em 257667c3: contratos de proposta, pack, modelo e consultas do agente (ADR-121)"
+      - "origin/main@8c3bef67: CI com sucesso; aceite do cartão conferido em 2026-12-31"
+  C1.5:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #250 integrado em 2e3e9bac: publicar, voltar e consultar o catálogo por versão no core; revisor-seguranca aprovou o commit 2c3193c"
+      - "origin/main@8c3bef67: CI com sucesso; aceite do cartão conferido em 2026-12-31"

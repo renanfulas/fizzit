@@ -15,6 +15,19 @@ from pydantic import BaseModel, ConfigDict
 
 type Gerar = Callable[[str, str, dict[str, object]], str]
 
+# Preserve inclusive restrições vazias de GPU. Outras variáveis do terminal podem
+# conter credenciais ou mudar a configuração do servidor local.
+_AMBIENTE_DO_MOTOR = (
+    "SYSTEMROOT",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "CUDA_VISIBLE_DEVICES",
+    "HIP_VISIBLE_DEVICES",
+    "ROCR_VISIBLE_DEVICES",
+    "GGML_VK_VISIBLE_DEVICES",
+)
+
 
 class _Resposta(BaseModel):
     model_config = ConfigDict(strict=True, hide_input_in_errors=True)
@@ -33,7 +46,9 @@ def _porta() -> int:
 def motor(executavel: Path, pesos: Path, *, camadas_gpu: int = 99) -> Iterator[Gerar]:
     porta = _porta()
     chave = secrets.token_urlsafe(32)
+    ambiente = {nome: os.environ[nome] for nome in _AMBIENTE_DO_MOTOR if nome in os.environ}
     # Apenas o processo filho recebe o segredo efêmero. Ele não vai à linha de comando.
+    ambiente["LLAMA_API_KEY"] = chave
     args = [
         str(executavel.resolve(strict=True)),
         "--model",
@@ -55,7 +70,7 @@ def motor(executavel: Path, pesos: Path, *, camadas_gpu: int = 99) -> Iterator[G
     ]
     processo = subprocess.Popen(
         args,
-        env={**os.environ, "LLAMA_API_KEY": chave},
+        env=ambiente,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         stdin=subprocess.DEVNULL,

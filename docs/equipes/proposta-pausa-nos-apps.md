@@ -97,14 +97,21 @@ está na conta; o ensaio local transcreve na própria máquina, testado só com 
 A etapa 1 depende do catálogo, da transcrição e do canal da equipe. Construir é permitido antes dos
 gates; ligar não (ADR-119).
 
+## Construção da etapa 1 (ADR-143)
+
+Cartões, nesta ordem: C2.13 (contrato), depois C2.14 (core) e X2.6 (pack) em paralelo, e por fim C2.15
+(montagem numa caixa de equipe do Chatwoot de teste). Nada é enviado a app de venda.
+
+Fica fora desta etapa: complementos (adicionais), que o catálogo ainda não tem; "só por hoje"; e o
+conector do iFood (etapa 2), que depende de a loja ter o acesso à API.
+
 ## Em aberto, para quem orienta
 
-1. A loja já usa um sistema de caixa ligado a esses apps? Dois sistemas não podem ser a fonte do
-   mesmo cardápio. Integração com PDV está fora do escopo atual.
-2. Por quanto tempo vale a escolha da loja para um áudio solto (ADR-91)?
-3. Quem pode pausar: só dono e gerente, ou qualquer pessoa da equipe?
-4. "Só por hoje" volta sozinho no fim do expediente ou o Fizzit pergunta antes?
-5. Se alguém mexer direto no app, como o Fizzit fica sabendo?
+Respondidas na ADR-143: a loja não usa sistema de caixa ligado aos apps, e só titular e gerente pausam.
+
+1. Por quanto tempo vale a escolha da loja para um áudio solto no número compartilhado (ADR-91)?
+2. "Só por hoje" volta sozinho no fim do expediente ou o Fizzit pergunta antes?
+3. Se alguém mexer direto no app, como o Fizzit fica sabendo?
 
 ## Alternativas descartadas
 

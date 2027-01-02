@@ -5,12 +5,25 @@
 - Adiciona a seleção de itens para revisão e o resumo comercial do pedido (X2.3).
   As duas funções trabalham com dados conferidos pelo servidor. A confirmação permanece
   no kernel. O resumo diz se o pedido é para retirada ou entrega.
+- Testa o resumo completo no limite de texto do canal e a recusa antes do envio quando
+  um emoji faz o texto exceder o limite em uma unidade UTF-16.
 - Exibe a variação gravada na revisão comercial e recusa a seleção quando a loja ainda
   não publicou o catálogo.
 - Mostra itens e total à equipe no lembrete de aceite.
-- Avisa o cliente quando a loja cancela antes do pagamento e quando um estorno automático é
-  confirmado pelo provedor.
-- Mantém texto fixo depois do código Pix, para a variável não terminar o corpo do template.
+- Avisa sobre cancelamento antes do pagamento sem atribuí-lo à loja ou ao cliente.
+- Substitui `estorno_automatico_confirmado_do_cliente` por
+  `estorno_pagamento_tardio_sem_recurso_do_cliente` (pedido encerrado) e
+  `estorno_cobranca_duplicada_do_cliente` (só a cobrança duplicada). Os dois avisos usam o valor
+  do estorno efetivado nessa operação e orientam o cliente a falar com a loja.
+- Substitui `devolucao_pedida_do_cliente`, `devolucao_pedida_do_titular` e
+  `estorno_automatico_confirmado_do_titular` por variantes para cobrança duplicada e pagamento
+  tardio sem recurso. A solicitação informa que a devolução ainda aguarda confirmação. O titular
+  vê a loja, o pedido e o motivo. O valor aparece só na confirmação do estorno automático.
+- Inclui `devolucao_confirmada_na_cobranca_do_cliente` para a devolução integral de uma
+  cobrança, verificada na conciliação de uma exceção. O aviso orienta o cliente a consultar
+  a loja sobre o pedido. Assim como a confirmação de estorno da cobrança duplicada, ele
+  não informa o estado atual do pedido.
+- Explica como usar o Pix Copia e Cola após o código.
 
 ## 0.2.0 (2026-12-29)
 

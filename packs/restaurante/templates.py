@@ -18,6 +18,7 @@ from contracts.pedido import AcaoDoPedido
 class AudienciaDoTemplate(StrEnum):
     EQUIPE = "equipe"
     CLIENTE = "cliente"
+    TITULAR_DA_CONTA = "titular_da_conta"
 
 
 class TipoDeTemplateDeServico(StrEnum):
@@ -38,7 +39,27 @@ class TipoDeTemplateDeServico(StrEnum):
         "pedido_cancelado_antes_do_pagamento_do_cliente"
     )
     PEDIDO_CANCELADO_APOS_PAGAMENTO_DO_CLIENTE = "pedido_cancelado_apos_pagamento_do_cliente"
-    ESTORNO_AUTOMATICO_CONFIRMADO_DO_CLIENTE = "estorno_automatico_confirmado_do_cliente"
+    DEVOLUCAO_PEDIDA_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE = (
+        "devolucao_pedida_pagamento_tardio_sem_recurso_do_cliente"
+    )
+    DEVOLUCAO_PEDIDA_COBRANCA_DUPLICADA_DO_CLIENTE = (
+        "devolucao_pedida_cobranca_duplicada_do_cliente"
+    )
+    DEVOLUCAO_PEDIDA_PAGAMENTO_TARDIO_SEM_RECURSO_DO_TITULAR = (
+        "devolucao_pedida_pagamento_tardio_sem_recurso_do_titular"
+    )
+    DEVOLUCAO_PEDIDA_COBRANCA_DUPLICADA_DO_TITULAR = (
+        "devolucao_pedida_cobranca_duplicada_do_titular"
+    )
+    DEVOLUCAO_CONFIRMADA_NA_COBRANCA_DO_CLIENTE = "devolucao_confirmada_na_cobranca_do_cliente"
+    ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE = (
+        "estorno_pagamento_tardio_sem_recurso_do_cliente"
+    )
+    ESTORNO_COBRANCA_DUPLICADA_DO_CLIENTE = "estorno_cobranca_duplicada_do_cliente"
+    ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_TITULAR = (
+        "estorno_pagamento_tardio_sem_recurso_do_titular"
+    )
+    ESTORNO_COBRANCA_DUPLICADA_DO_TITULAR = "estorno_cobranca_duplicada_do_titular"
 
 
 class CampoDoTemplate(StrEnum):
@@ -52,7 +73,7 @@ class CampoDoTemplate(StrEnum):
     AJUSTES = "ajustes"
     TAXAS = "taxas"
     TOTAL = "total"
-    VALOR_ESTORNADO = "valor_estornado"
+    VALOR_ESTORNADO = "valor_estornado"  # Estorno.valor efetivado, nunca o acumulado da cobrança.
     CODIGO_PIX = "codigo_pix"
 
     @property
@@ -177,7 +198,8 @@ _DEFINICOES = (
         audiencia=AudienciaDoTemplate.CLIENTE,
         texto=(
             "Pagamento Pix do pedido {{numero_pedido}}: {{total}}. "
-            "Código para pagar:\n{{codigo_pix}}\nCopie o código acima no aplicativo do seu banco."
+            "Código para pagar:\n{{codigo_pix}}\n"
+            "Copie o código acima e cole no Pix Copia e Cola do seu banco."
         ),
         campos=(
             CampoDoTemplate.NUMERO_PEDIDO,
@@ -231,7 +253,7 @@ _DEFINICOES = (
         tipo=TipoDeTemplateDeServico.PEDIDO_CANCELADO_ANTES_DO_PAGAMENTO_DO_CLIENTE,
         audiencia=AudienciaDoTemplate.CLIENTE,
         texto=(
-            "A loja cancelou o pedido {{numero_pedido}} antes do pagamento. "
+            "O pedido {{numero_pedido}} foi cancelado antes do pagamento. "
             "Se você recebeu um código Pix, não use. "
             "Se já pagou, fale com a loja por este atendimento para conferirmos."
         ),
@@ -247,13 +269,104 @@ _DEFINICOES = (
         campos=(CampoDoTemplate.NUMERO_PEDIDO,),
     ),
     DefinicaoDeTemplateDeServico(
-        tipo=TipoDeTemplateDeServico.ESTORNO_AUTOMATICO_CONFIRMADO_DO_CLIENTE,
+        tipo=TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE,
         audiencia=AudienciaDoTemplate.CLIENTE,
         texto=(
-            "O estorno de {{valor_estornado}} do pedido {{numero_pedido}} foi confirmado pelo "
-            "provedor de pagamento. Se precisar de ajuda, fale com a loja por este atendimento."
+            "Registramos a solicitação de devolução do pagamento tardio. "
+            "A devolução ainda não foi confirmada. "
+            "O pedido {{numero_pedido}} continua encerrado. "
+            "Se precisar de ajuda, fale com a loja por este atendimento."
+        ),
+        campos=(CampoDoTemplate.NUMERO_PEDIDO,),
+    ),
+    DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_COBRANCA_DUPLICADA_DO_CLIENTE,
+        audiencia=AudienciaDoTemplate.CLIENTE,
+        texto=(
+            "Registramos a solicitação de devolução apenas da cobrança duplicada. "
+            "A devolução ainda não foi confirmada. "
+            "O pedido {{numero_pedido}} continua pago. "
+            "Se precisar de ajuda, fale com a loja por este atendimento."
+        ),
+        campos=(CampoDoTemplate.NUMERO_PEDIDO,),
+    ),
+    DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_PAGAMENTO_TARDIO_SEM_RECURSO_DO_TITULAR,
+        audiencia=AudienciaDoTemplate.TITULAR_DA_CONTA,
+        texto=(
+            "Registramos a solicitação de devolução do pagamento tardio. "
+            "A devolução ainda não foi confirmada. "
+            "O pedido {{numero_pedido}} de {{loja}} continua encerrado."
+        ),
+        campos=(CampoDoTemplate.NUMERO_PEDIDO, CampoDoTemplate.LOJA),
+    ),
+    DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.DEVOLUCAO_PEDIDA_COBRANCA_DUPLICADA_DO_TITULAR,
+        audiencia=AudienciaDoTemplate.TITULAR_DA_CONTA,
+        texto=(
+            "Registramos a solicitação de devolução apenas da cobrança duplicada. "
+            "A devolução ainda não foi confirmada. "
+            "O pedido {{numero_pedido}} de {{loja}} continua pago."
+        ),
+        campos=(CampoDoTemplate.NUMERO_PEDIDO, CampoDoTemplate.LOJA),
+    ),
+    DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.DEVOLUCAO_CONFIRMADA_NA_COBRANCA_DO_CLIENTE,
+        audiencia=AudienciaDoTemplate.CLIENTE,
+        texto=(
+            "O provedor de pagamento confirmou a devolução integral de uma cobrança do pedido "
+            "{{numero_pedido}}. Esta mensagem trata apenas do pagamento. Para saber como está "
+            "o pedido, fale com a loja por este atendimento."
+        ),
+        campos=(CampoDoTemplate.NUMERO_PEDIDO,),
+    ),
+    DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_CLIENTE,
+        audiencia=AudienciaDoTemplate.CLIENTE,
+        texto=(
+            "O provedor de pagamento confirmou o estorno de {{valor_estornado}} "
+            "pelo pagamento tardio. O pedido {{numero_pedido}} continua encerrado. "
+            "Se precisar de ajuda, fale com a loja por este atendimento."
         ),
         campos=(CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO),
+    ),
+    DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.ESTORNO_COBRANCA_DUPLICADA_DO_CLIENTE,
+        audiencia=AudienciaDoTemplate.CLIENTE,
+        texto=(
+            "O provedor de pagamento confirmou o estorno de {{valor_estornado}} "
+            "da cobrança duplicada do pedido {{numero_pedido}}. Esse estorno se refere apenas "
+            "à cobrança duplicada. Se precisar de ajuda sobre o pedido, fale com a loja por "
+            "este atendimento."
+        ),
+        campos=(CampoDoTemplate.VALOR_ESTORNADO, CampoDoTemplate.NUMERO_PEDIDO),
+    ),
+    DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.ESTORNO_PAGAMENTO_TARDIO_SEM_RECURSO_DO_TITULAR,
+        audiencia=AudienciaDoTemplate.TITULAR_DA_CONTA,
+        texto=(
+            "O provedor de pagamento confirmou o estorno automático de {{valor_estornado}} "
+            "pelo pagamento tardio. O pedido {{numero_pedido}} de {{loja}} continua encerrado."
+        ),
+        campos=(
+            CampoDoTemplate.VALOR_ESTORNADO,
+            CampoDoTemplate.NUMERO_PEDIDO,
+            CampoDoTemplate.LOJA,
+        ),
+    ),
+    DefinicaoDeTemplateDeServico(
+        tipo=TipoDeTemplateDeServico.ESTORNO_COBRANCA_DUPLICADA_DO_TITULAR,
+        audiencia=AudienciaDoTemplate.TITULAR_DA_CONTA,
+        texto=(
+            "O provedor de pagamento confirmou o estorno automático de {{valor_estornado}} "
+            "da cobrança duplicada do pedido {{numero_pedido}} de {{loja}}. O estorno se "
+            "refere apenas à cobrança duplicada."
+        ),
+        campos=(
+            CampoDoTemplate.VALOR_ESTORNADO,
+            CampoDoTemplate.NUMERO_PEDIDO,
+            CampoDoTemplate.LOJA,
+        ),
     ),
 )
 

@@ -76,6 +76,34 @@ def test_sem_numero_de_cartao_nao_ha_aviso(textos: list[str | None]) -> None:
 
 
 @pytest.mark.parametrize(
+    "faladas",
+    [
+        # Número colado antes do cartão, ou depois e sem o tamanho de CVV ou validade.
+        ["9 94111 1111", "1111 1111"],
+        ["4111 1111", "1111 11119"],
+        # Palavra na ponta de uma parte.
+        ["4111 1111, aí", "1111 1111"],
+        ["4111 1111", "depois 1111 1111"],
+        ["4111 1111 e aí", "1111 1111"],
+        ["4111 1111", "continuando, 1111 1111"],
+        ["4111 1111, um", "1111 1111"],
+        ["4111 1111 o", "1111 1111"],
+        # Outra letra sozinha, palavra numa fala com número e outro número no meio das partes.
+        ["4111 1111 a", "1111 1111"],
+        ["4111 1111", "são 2", "1111 1111"],
+        ["4111 1111", "5", "1111 1111"],
+        # Número por extenso.
+        ["quatro um um um um um um um", "um um um um um um um um"],
+    ],
+)
+def test_limites_do_cartao_ditado_que_o_readme_lista(faladas: list[str]) -> None:
+    """Passam sem aviso. Se um deles passar a ser achado, tire-o também do README."""
+    transcritas = [FalaDoCliente(texto=texto, transcrita=True) for texto in faladas]
+    envelopes = [_envelope(None, f"{n}-1") for n in range(len(faladas))]
+    assert aviso_de_cartao(envelopes, transcritas) is None
+
+
+@pytest.mark.parametrize(
     "textos",
     [
         [CARTAO[:12], f"{CARTAO[12:]}123"],
@@ -158,7 +186,25 @@ def test_cartao_com_cvv_colado_entra_redigido_e_o_turno_recebe_o_aviso(
         # Palavra entre as partes interrompe a junção (limite registrado no README).
         ([(None, "1-1"), (None, "2-1")], ["4111, 1111, aí", "1111, 1111"], False),
         ([(CARTAO[:8],), (None, "1-1")], ["quero duas tortas"], False),
-        ([(CARTAO[:8],), (None, "1-1"), (CARTAO[8:],)], ["quero duas tortas"], False),
+        # Fala sem algarismo nenhum não interrompe: do lado seguro, mesmo sendo uma frase.
+        ([(CARTAO[:8],), (None, "1-1"), (CARTAO[8:],)], ["quero duas tortas"], True),
+        ([(None, f"{n}-1") for n in range(1, 4)], ["4111 1111", "hum", "1111 1111"], True),
+        (
+            [(None, f"{n}-1") for n in range(1, 5)],
+            ["4111 1111", "hum,", "peraí", "1111 1111"],
+            True,
+        ),
+        # Ordinal depois ou antes do grupo.
+        ([(None, "1-1"), (None, "2-1")], ["4111 1111º", "1111 1111"], True),
+        ([(None, "1-1"), (None, "2-1")], ["4111 1111", "ª 1111 1111"], True),
+        # "e", "é" e "x" sozinhos, na ponta e entre os algarismos.
+        ([(None, "1-1"), (None, "2-1")], ["4111 1111 e", "é 1111 1111"], True),
+        ([(None, "1-1"), (None, "2-1")], ["4111 e 1111", "1111 x 1111"], True),
+        # CVV, validade ou os dois colados ao último grupo.
+        ([(None, "1-1"), (None, "2-1")], ["4111 1111", "1111 1111123"], True),
+        ([(None, "1-1"), (None, "2-1")], ["4111 1111", "11111111227"], True),
+        ([(None, "1-1"), (None, "2-1")], ["4111 1111", "111111111231227"], True),
+        ([(None, "1-1"), (None, "2-1")], ["4111", "1111 1111 1111123"], True),
     ],
 )
 def test_cartao_falado_conta_junto_do_escrito_na_ordem(

@@ -1,0 +1,45 @@
+id: C2.15
+titulo: Gerente pausa por áudio numa caixa de equipe de teste
+onda: 4
+equipe: claude
+agente: integrador
+modelo: forte
+risco: alto
+depende_de:
+- 'C2.14'
+- 'X2.6'
+- 'C1.8'
+- 'C1.9'
+prompt: F2 · Evals e integrador
+anexos:
+- '### F2 · Regras comuns dos executores'
+pode_editar:
+- 'bootstrap/'
+- 'cli/'
+- 'evals/core/'
+- 'tests/'
+- 'docs/MAPA.md'
+- 'docs/equipes/'
+adrs:
+- 'ADR-91'
+- 'ADR-138'
+- 'ADR-143'
+aceite:
+- 'Áudio do gerente vira lista para confirmar, e o sim marca o item como esgotado'
+- 'A resposta lista o que pausar à mão em cada app e nunca diz que pausou no app'
+- 'Quem não está ligado a uma pessoa com crachá não muda nada'
+- 'O copiloto do cliente deixa de oferecer o item pausado'
+comandos:
+- 'python -m pytest bootstrap evals/core -q'
+- 'python -m pytest -m banco -rs'
+- 'ruff check . && ruff format --check . && mypy && lint-imports'
+- 'python scripts/check_docs.py --write && python scripts/check_docs.py'
+pare_se:
+- 'A montagem só funcionar com número real de WhatsApp'
+guia:
+- 'Mandar mensagem à equipe da loja'
+- 'Mexer no áudio do cliente'
+requer_decisoes_de:
+- C1.2
+- C2.1
+- C1.3

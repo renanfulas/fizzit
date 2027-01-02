@@ -1,5 +1,6 @@
 """Fluxo fictício de solicitação, aceite, recusa e resumo semanal."""
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -13,9 +14,9 @@ from .pedidos import Decisao, Fila
 from .test_ambiente import aprovar, http, pedir_revisao, turno
 
 
-def confirmar(cliente: str) -> tuple[str, str]:
+def confirmar(cliente: str, texto: str = "Quero dois cafés.") -> tuple[str, str]:
     sessao = http(cliente, "/iniciar", {})["sessao"]
-    proposta = turno(cliente, sessao, 0, texto="Quero dois cafés.")
+    proposta = turno(cliente, sessao, 0, texto=texto)
     recibo = turno(cliente, sessao, 1, "confirmar", alvo=proposta["confirmar"])
     assert recibo["fim"] == "confirmado"
     return str(sessao), str(recibo["pedido"])
@@ -53,7 +54,22 @@ def test_confirmacao_repetida_so_cria_um_pedido_e_aceite_atualiza_cliente() -> N
         resumo = http(urls.gerente, "/pedidos/estado")["semana"]
         assert resumo["aceitos"] == 1
         assert resumo["aceitos_centavos"] == 1000
-        assert resumo["itens_aceitos"] == [{"nome": "Café coado", "qtd": 2}]
+        assert resumo["itens_aceitos"] == [{"nome": "Café coado (Xícara de 150 ml)", "qtd": 2}]
+
+
+def test_semana_agrupa_a_mesma_unidade_e_soma_os_precos_de_cada_revisao() -> None:
+    agora = datetime(2026, 12, 18, 14, tzinfo=ZoneInfo("America/Sao_Paulo"))
+    fila = Fila(lambda: agora)
+    for chave, qtd, preco in (("antes", 2, 500), ("depois", 1, 700)):
+        cafe = replace(CARDAPIO["CF"], centavos=preco)
+        numero = fila.registrar(Revisao(chave, 60, (("CF", qtd, cafe),)))
+        fila.decidir(
+            Decisao(evento=uuid4().hex, pedido=numero, versao=1, aceitar=True),
+            disponivel=lambda _: True,
+        )
+    semana = fila.semana()
+    assert semana["aceitos_centavos"] == 1700
+    assert semana["itens_aceitos"] == [{"nome": "Café coado (Xícara de 150 ml)", "qtd": 3}]
 
 
 def test_recusa_chega_so_ao_cliente_do_pedido_e_nao_conta_como_aceito() -> None:

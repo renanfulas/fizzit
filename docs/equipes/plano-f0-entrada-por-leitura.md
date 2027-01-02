@@ -224,6 +224,27 @@ Se faltar algo: comportamento do Chatwoot não comprovado fica documentado como 
 Campo que o contrato não oferece vira pedido de contrato, nunca atalho.
 ```
 
+### `dev_conectores` · Encerramento por uma pessoa no Chatwoot (X0.9)
+
+```text
+A X0.9 entrou no PR #236. Para conferir a entrega, use os casos de leitura e os testes
+sintéticos de connectors/chatwoot/tests/test_leitura.py com o contrato de contracts/leitura.py.
+
+- Confira se o leitor devolve Encerramento na posição da atividade, inclusive entre páginas.
+  Exija a frase de resolução por uma pessoa e o nome exato de alguém da equipe. A frase
+  do contato não vale, mesmo com nome igual. Resolução por tempo, pelo próprio Fizzit,
+  por robô ou por regra também não vale. Falha ao consultar a equipe é falha de leitura.
+- Releia a conversa depois de mudar o nome de quem resolveu. Sem reconhecer o nome, o leitor
+  omite o encerramento. A mensagem anterior mantém ID, autor, hora e posição.
+- Simule a exclusão de uma resposta do celular. Confira se ela mantém o ID, a autoria humana
+  e a posição. Compare a hora lida com e sem external_created_at. O core decide quem atende
+  (ADR-115). Na P0.2, confira primeiro se o eco na caixa de WhatsApp traz external_created_at.
+  Compare created_at e a hora lida antes e depois de apagar a mensagem no painel. Se houver
+  hora externa, confira também se ela foi preservada (#256).
+
+Use dados fictícios, sem rede. Não registre nomes, texto ou identificadores pessoais em logs.
+```
+
 ### `dev-core` · entrada por leitura e conferência (C0.20, C0.21)
 
 ```text

@@ -17,9 +17,9 @@ Antes de começar:
 
 Como trabalhar:
 1. Crie a branch codex/<fase>-<conector> a partir de main.
-2. Spike primeiro quando o provedor for novo: registre em docs/spikes/<provedor>.md o que a API
-   realmente faz (requests, respostas, limites, latência, autenticação de webhook). Marque como
-   "não verificado" o que não conseguir testar.
+2. Para um provedor novo, faça o spike primeiro. Em docs/spikes/<provedor>.md, descreva os campos
+   e tipos da requisição e da resposta com exemplos sintéticos (ADR-112). Registre os limites,
+   a latência medida e a autenticação do webhook. Marque como "não verificado" o que não puder testar.
 3. Siga a estrutura de connectors/AGENTS.md e as nove regras de todo conector.
    Efeito com resposta perdida vira resultado desconhecido para consulta/reconciliação; não emita
    uma operação nova. Captura de mídia é tarefa prioritária durável após commit do envelope, sem
@@ -40,8 +40,8 @@ Como trabalhar:
 6. Se tocar dinheiro ou webhook, peça revisão do revisor-seguranca da equipe Claude no PR.
 
 Perfil de spike (X0.1, X0.5 e todo spike):
-- Branch codex/f0-<ids da tarefa> a partir de main.
-- O código do spike fica fora do repositório; o doc registra requests e respostas anonimizados.
+- Crie a branch codex/<fase>-<tarefa> a partir de main.
+- Mantenha o código do spike e o tráfego real fora do repositório. Use apenas exemplos sintéticos.
 - Entrega só de docs: rode pytest tests/test_sem_dados_sensiveis.py e python scripts/check_docs.py;
   pytest de pasta, mypy e testes de contrato não se aplicam.
 - Pode editar docs/spikes/, o próprio quadro em docs/equipes/ e os blocos gerados do mapa (pelo

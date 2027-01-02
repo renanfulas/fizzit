@@ -34,6 +34,13 @@ Ctrl+C. Nunca exponha esta porta ou use dados reais de clientes.
 Para testar o pedido enquanto o gerente muda preços ou disponibilidade, abra o
 [ensaio com o cardápio compartilhado](../loja_cliente/README.md).
 
+Para conferir a unidade de venda, adicione um café. O resumo mostra **Xícara de 150 ml**.
+No gerente, importe e publique uma planilha com o mesmo café (`CF`) e a unidade
+**Copo de 200 ml**. Reabra o cardápio do cliente e confira a nova unidade.
+Toque no total do pedido para rever a xícara da revisão original. Adicione outro café e
+confira que a nova revisão mostra dois copos. Cada item traz a descrição da sua
+revisão, inclusive depois de confirmar.
+
 Itens novos publicados por CSV entram na conversa pelo nome da loja. Com dois
 bolos no cardápio, **Quero dois bolos** pede o sabor antes de criar a revisão.
 **O de limão** completa a escolha preservando a quantidade. A consulta de preço
@@ -90,9 +97,11 @@ O exercício local não valida esses componentes.
 
 ```sh
 python -m pytest -q evals/packs/vendas
+python -m pytest -q evals/packs/loja_cliente/test_planilha_integrada.py
 python -m ruff check evals/packs/vendas
 python -m mypy --strict --explicit-package-bases evals/packs/vendas
 node --check evals/packs/vendas/vendas.js
+node --test evals/packs/vendas/vendas.test.js
 ```
 
 Os testes usam respostas injetadas e HTTP local. Para verificar o reconhecimento e o
@@ -145,3 +154,21 @@ já acessível. A resposta de botão é uma fixture separada de texto e mídia. 
 execução usa uma conversa e um transporte em memória. O teste real, com o número de
 sandbox e o Chatwoot, precisa comprovar captura do áudio, retorno do ID da opção e
 renderização dos botões. O roteiro local não exige credenciais nem publica mensagens.
+
+### Recusa de envio no canal fictício
+
+Se o transporte comprovar que recusou a mensagem por um motivo temporário,
+`CanalFicticio.receber` informa a recusa e guarda o envio numa outbox de uma vaga
+em memória. O roteiro `--canal` chama `despachar_pendente()` uma vez depois do turno.
+Esse passo usa o mesmo conteúdo, destino, horário de entrada e chave. A reentrega
+do evento só consulta o recibo. O áudio e o pedido são processados uma vez.
+
+Uma segunda recusa temporária mantém o envio pendente e interrompe o roteiro.
+Outra entrada aguarda o despacho. A tentativa verifica a versão da conversa,
+o controle humano, a validade da revisão, a disponibilidade e a oferta aplicável.
+Uma resposta desatualizada é descartada com erro. Uma recusa definitiva encerra
+o envio. Se o resultado for desconhecido, o ensaio bloqueia novas entradas porque
+não há reconciliação. O estado dura só até o fim da execução.
+
+Rode `python -m pytest -q evals/packs/vendas/test_canal.py` para simular essas
+falhas sem arquivos de áudio, modelos ou acesso à rede.
