@@ -98,8 +98,8 @@ NEGADAS: dict[MotivoDaNegativa, str] = dict.fromkeys(_M, _NA_CONVERSA) | {
     _M.PRAZO_VENCIDO: "O prazo deste pedido acabou. Peça outro na conversa.",
     _M.DESTINO_NAO_ATENDIDO: "A loja não entrega nesse endereço. Combine outro na conversa.",
     _M.DESTINO_NAO_MOSTRADO: (
-        "Falta você conferir o endereço de entrega, que a loja manda na conversa. Confira lá e "
-        "toque de novo."
+        "Falta conferir o endereço de entrega na conversa com a loja. Confira lá e toque de novo. "
+        "Se não achar o endereço, escreva para a loja."
     ),
     _M.EMAIL_AUSENTE: "Falta o e-mail. Digite e toque de novo.",
     _M.LIMITE_DO_CLIENTE: (
@@ -125,8 +125,8 @@ class _Situacao:
 
 _CONFERENCIA = _Situacao(
     "Pagamento em conferência",
-    "Estamos conferindo o pagamento com o provedor. Não pague de novo. A resposta chega na "
-    "conversa com a loja.",
+    "Estamos conferindo o pagamento com o provedor. Não pague de novo. Se demorar, escreva "
+    "para a loja na conversa.",
     muda_sozinha=True,
 )
 _DO_PAGAMENTO = {
@@ -142,13 +142,11 @@ _DO_PAGAMENTO = {
         muda_sozinha=True,
     ),
     _P.EM_CONFERENCIA: _CONFERENCIA,
-    _P.PAGO: _Situacao(
-        "Pagamento recebido", "A loja já foi avisada. O resto do pedido segue na conversa."
-    ),
+    _P.PAGO: _Situacao("Pagamento recebido", "O resto do pedido segue na conversa com a loja."),
     _P.ENCERRADO: _Situacao(
         "Não há Pix para pagar agora",
-        "Não use um código antigo. Se você já pagou, espere: o pagamento está sendo conferido, e a "
-        "resposta chega na conversa. Se não pagou, escreva para a loja na conversa.",
+        "Não use um código antigo. Se você já pagou, espere: o pagamento está sendo conferido. Se "
+        "não pagou, ou se demorar, escreva para a loja na conversa.",
         muda_sozinha=True,
     ),
 }
@@ -169,8 +167,7 @@ def _situacao(aberta: PaginaAberta) -> _Situacao:
     if pagina.estado is _E.AGUARDANDO_ACEITE:
         return _Situacao(
             "Pedido confirmado. Esperando a loja aceitar",
-            "Ainda não há nada a pagar. Quando a loja aceitar, o Pix aparece aqui, e você recebe "
-            "um aviso na conversa.",
+            "Ainda não há nada a pagar. Quando a loja aceitar, o Pix aparece aqui.",
             muda_sozinha=True,
         )
     if pagina.pede_outro_email:
@@ -190,7 +187,7 @@ def _encerrado(titulo: str, pagamento: EstadoDoPagamentoNaPagina | None) -> _Sit
         return _Situacao(
             titulo,
             "O pedido não vai ser preparado, e o pagamento está em conferência. Não pague de novo. "
-            "A resposta chega na conversa com a loja.",
+            "Escreva para a loja na conversa.",
         )
     return _Situacao(
         titulo,
@@ -306,7 +303,7 @@ def _formulario(pagina: PaginaDoPedido) -> _Html:
         email if pede_email(pagina) else "",
         _tag("input", type="hidden", name="revisao", value=str(pagina.revisao)),
         _tag("input", type="hidden", name="versao", value=str(pagina.versao)),
-        _tag("button", "Trocar o e-mail" if pagina.pede_outro_email else "Confirmar e pagar"),
+        _tag("button", "Trocar o e-mail" if pagina.pede_outro_email else "Confirmar pedido"),
         method="post",
     )
 

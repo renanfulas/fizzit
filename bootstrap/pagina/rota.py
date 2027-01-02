@@ -340,10 +340,14 @@ _NADA = (
     "Confira se abriu o link inteiro ou peça outro à loja, na conversa. Não pague nada por aqui."
 )
 _MUITAS = "Espere alguns minutos e abra o link de novo."
-_CHEIA = ("Só um instante", "A página tenta de novo sozinha.")
+_CHEIA = (
+    "Só um instante",
+    "A página recarrega sozinha. Se você acabou de tocar num botão, o toque não foi registrado: "
+    "toque de novo.",
+)
 _FORA = (
-    "Tente de novo em instantes. Se você já confirmou ou pagou, não repita: a resposta chega na "
-    "conversa com a loja."
+    "Tente de novo em instantes. Se você já confirmou ou pagou, não repita: abra o link de novo "
+    "ou escreva para a loja na conversa."
 )
 
 

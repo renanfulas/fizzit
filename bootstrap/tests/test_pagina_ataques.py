@@ -734,7 +734,7 @@ def test_processo_separado_atende_so_com_o_papel_restrito_e_nada_do_link_sai_no_
                 time.sleep(0.5)
             else:
                 pytest.fail("o processo da página não subiu")
-            assert "Confirmar e pagar" in texto and _toques(cena) == 0
+            assert "Confirmar pedido" in texto and _toques(cena) == 0
             corpo = urlencode({"revisao": "1", "versao": "1", "email": EMAIL}).encode()
             with urllib.request.urlopen(url, data=corpo, timeout=10) as depois:
                 assert "Estamos confirmando" in depois.read().decode()

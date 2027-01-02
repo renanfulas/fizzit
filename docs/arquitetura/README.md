@@ -233,7 +233,7 @@ sequenceDiagram
   actor L as Equipe da loja
   participant MP as Mercado Pago
   F->>C: resumo e link da página da loja
-  C->>F: abre o link e toca Confirmar e pagar na revisão exibida
+  C->>F: abre o link e toca Confirmar pedido na revisão exibida
   F->>F: congela a revisão e reserva com prazo, de forma atômica
   F->>L: template de novo pedido pelo número do operador
   L->>F: toca aceitar

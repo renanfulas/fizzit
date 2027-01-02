@@ -6,6 +6,8 @@ O trabalho do banco é trocado por um que fica parado: o que se mede é quantos 
 from __future__ import annotations
 
 import asyncio
+import inspect
+import re
 import threading
 from collections import Counter
 from collections.abc import Sequence
@@ -15,6 +17,7 @@ from typing import Any, cast
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
+from bootstrap.pagina import rota, tela
 from bootstrap.pagina.configuracao import ConfiguracaoDaPagina
 from bootstrap.pagina.rota import (
     ACIMA_DO_LIMITE,
@@ -133,3 +136,12 @@ def test_a_fila_tem_teto_com_muitos_ips(monkeypatch: pytest.MonkeyPatch) -> None
     ips = [f"203.0.113.{n}" for n in range(1, FILA + 11)]
     chegaram, status = _atacar(monkeypatch, "GET", ips, FILA)
     assert (chegaram, status) == (FILA, Counter({404: FILA, 429: 10}))
+
+
+def test_a_pagina_nao_promete_o_que_nao_confirmou() -> None:
+    """ADR-144: fila cheia perde o toque, e nenhum texto diz que um aviso chegou ou vai chegar."""
+    assert "o toque não foi registrado" in rota._CHEIA[1] and "toque de novo" in rota._CHEIA[1]
+    for modulo in (rota, tela):
+        texto = " ".join(re.findall(r'"([^"\n]*)"', inspect.getsource(modulo)))
+        for promessa in ("avisada", "um aviso", "resposta chega", "tenta de novo"):
+            assert promessa not in texto, (modulo.__name__, promessa)

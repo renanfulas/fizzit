@@ -18,7 +18,7 @@ transação (ADR-82) e o único que importa core e conectores juntos.
 
 ## Página pública de pagamento (C2.11; ADR-136)
 
-O cliente abre o link, confere o pedido, toca em `Confirmar e pagar` e, depois do aceite da loja, paga
+O cliente abre o link, confere o pedido, toca em `Confirmar pedido` e, depois do aceite da loja, paga
 com Pix ali mesmo. Só roda com `APP_ENV=development` (ADR-119), e ninguém manda o link ainda: falta a
 ligação no atendimento (C2.8).
 

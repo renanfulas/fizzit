@@ -23,7 +23,7 @@ from core.kernel.tests.apoio_pagamentos import EMAIL, aplicado
 pytestmark = pytest.mark.banco
 
 A, E, M = AcaoDoPedido, EstadoDoPedido, MotivoDaNegativa
-BOTAO = "Confirmar e pagar"
+BOTAO = "Confirmar pedido"
 ATUALIZA = 'http-equiv="refresh"'
 
 
