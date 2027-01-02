@@ -324,7 +324,7 @@ F1b exige versão utilizável, amostra representativa e ao menos 14 dias (ADR-70
 
 | Cartão | Dono Codex | Dependência específica | Entrega e próximo passo |
 | --- | --- | --- | --- |
-| X1.1 · sync de planilha | `dev_conectores` | C1.1 e C1.5 para publicar | O PR #242 integrou o conector e o #281 ligou a publicação em desenvolvimento (ADR-132). Falta ler uma planilha de teste real. |
+| X1.1 · sync de planilha | `dev_conectores` | C1.1 e C1.5 para publicar | O PR #242 integrou o conector e o #281 ligou a publicação em desenvolvimento (ADR-132). No [ensaio com itens fictícios](../../connectors/google_sheets/README.md#ensaio-com-uma-planilha-de-teste), a versão anterior continuou vigente após a recusa da carga. Falta ensaiar a releitura pelo `servir`, os alertas e a planilha de uma loja. |
 | X1.2 · restaurante v0 | `dev_packs` | Catálogo, proposta e interface de pack | PR #243 integrado: pack e evals cobrem a ambiguidade, item fora da loja e resposta sem inventar preço/prazo/política; o `servir` monta o pack (C1.9); gate com modelo real segue como pendência do ensaio/piloto |
 | X1.3 · notas privadas | `dev_conectores` | C1.3 e X0.4 | O PR #251 integrou a nota no Chatwoot e o #283 ligou o atendimento. Falta conferir a privacidade no WhatsApp de teste (P0.2). |
 | X1.4 · medição do copiloto | `dev_aprendizado` | C1.4 | O PR #253 integrou os fatos e as métricas por grupo de conversas. Falta o dado de revisão de catálogo e política para medir `aproveitamento_correto` (#308). |
