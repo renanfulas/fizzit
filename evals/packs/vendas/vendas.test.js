@@ -57,3 +57,125 @@ for (const fim of ["", "confirmado"]) {
     ]);
   });
 }
+
+
+function buscarElementos(no, seletor) {
+  const achados = [];
+  for (const filho of no.filhos) {
+    if (typeof filho !== "object") continue;
+    const corresponde = seletor === "button" ? filho.tagName === "BUTTON" :
+      seletor.startsWith(".") && filho.className.split(/\s+/).includes(seletor.slice(1));
+    if (corresponde) achados.push(filho);
+    achados.push(...buscarElementos(filho, seletor));
+  }
+  return achados;
+}
+
+function elementoDeInteracao(tag, documento) {
+  const no = {
+    tagName: String(tag).toUpperCase(), namespaceURI: "http://www.w3.org/2000/svg",
+    filhos: [], dataset: {}, className: "", textContent: "", hidden: false,
+    disabled: false, open: false, selectedIndex: 0,
+    classList: {add(nome) {
+      const classes = new Set(no.className.split(/\s+/).filter(Boolean));
+      classes.add(nome);
+      no.className = [...classes].join(" ");
+    }},
+    append(filho) {
+      const parte = typeof filho === "string" ?
+        {tagName: "#TEXT", textContent: filho, filhos: [], parentElement: no} : filho;
+      parte.parentElement = no;
+      no.filhos.push(parte);
+    },
+    replaceChildren() { no.filhos = []; },
+    querySelectorAll(seletor) { return buscarElementos(no, seletor); },
+    querySelector(seletor) { return buscarElementos(no, seletor)[0] || null; },
+    setAttribute(nome, valor) { no[nome] = valor; },
+    focus() { documento.activeElement = no; },
+    remove() {
+      if (no.parentElement) no.parentElement.filhos = no.parentElement.filhos.filter(f => f !== no);
+    },
+    replaceWith(outro) {
+      if (!no.parentElement) return;
+      const pai = no.parentElement, indice = pai.filhos.indexOf(no);
+      outro.parentElement = pai;
+      pai.filhos.splice(indice, 1, outro);
+      no.parentElement = null;
+    },
+  };
+  Object.defineProperty(no, "lastChild", {get: () => no.filhos[no.filhos.length - 1] || null});
+  return no;
+}
+
+async function abrirCompraParaTeste(respostaTurno) {
+  const documento = {
+    activeElement: null, elementos: new Map(),
+    getElementById(id) {
+      if (!this.elementos.has(id)) this.elementos.set(id, elementoDeInteracao("div", this));
+      const no = this.elementos.get(id);
+      no.id = id;
+      if (id === "amostras") no.hidden = true;
+      return no;
+    },
+    createElement(tag) { return elementoDeInteracao(tag, this); },
+    createElementNS(_, tag) { return elementoDeInteracao(tag, this); },
+    querySelectorAll() { return []; },
+    querySelector() { return elementoDeInteracao("div", this); },
+    body: elementoDeInteracao("body", null),
+  };
+  const cardapio = [{id: "CF", nome: "Café coado", descricao: "Xícara", preco: "R$ 5,00", disponivel: true}];
+  const estado = {cardapio, sessao: "sessao-ficticia", sons: [], livre: false, voz: false, pedidos: false};
+  const retorno = dados => ({ok: true, json: async () => dados});
+  const tela = {
+    document: documento, window: {addEventListener() {}},
+    crypto: {randomUUID: () => "evento-ficticio"},
+    configurarVoz() {},
+    async fetch(rota) {
+      if (rota === "/iniciar") return retorno(estado);
+      if (rota === "/turno") return retorno(respostaTurno);
+      throw new Error("Rota inesperada no teste: " + rota);
+    },
+  };
+  await vm.runInNewContext(fonte, tela);
+  await new Promise(resolve => setImmediate(resolve));
+  const chat = documento.getElementById("chat");
+  tela.responder({
+    itens: [{id: "CF", nome: "Café coado", descricao: "Xícara", qtd: 1, disponivel: true, valor: "R$ 5,00"}],
+    cardapio, fim: "", total: "R$ 5,00", confirmar: "", escolha: null,
+    versao: 1, mensagem: "Pedido atualizado.",
+  });
+  return {documento, chat};
+}
+
+test("ao ajustar a quantidade, mantém o foco no mesmo controle da revisão nova", async () => {
+  const cardapio = [{id: "CF", nome: "Café coado", descricao: "Xícara", preco: "R$ 5,00", disponivel: true}];
+  const atualizada = {
+    itens: [{id: "CF", nome: "Café coado", descricao: "Xícara", qtd: 2, disponivel: true, valor: "R$ 10,00"}],
+    cardapio, fim: "", total: "R$ 10,00", confirmar: "", escolha: null,
+    versao: 2, mensagem: "Quantidade atualizada.",
+  };
+  const {documento, chat} = await abrirCompraParaTeste(atualizada);
+  const anterior = chat.querySelectorAll("button").find(botao =>
+    botao.dataset.itemId === "CF" && botao.dataset.acaoQuantidade === "mais");
+  assert.ok(anterior);
+  documento.activeElement = anterior;
+  await anterior.onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.notEqual(documento.activeElement, anterior);
+  assert.equal(documento.activeElement.dataset.itemId, "CF");
+  assert.equal(documento.activeElement.dataset.acaoQuantidade, "mais");
+});
+
+test("quando o ajuste remove o item, devolve o foco ao campo de mensagem", async () => {
+  const cardapio = [{id: "CF", nome: "Café coado", descricao: "Xícara", preco: "R$ 5,00", disponivel: true}];
+  const atualizada = {itens: [], cardapio, fim: "", total: "", confirmar: "", escolha: null,
+    versao: 2, mensagem: "O pedido ficou vazio."};
+  const {documento, chat} = await abrirCompraParaTeste(atualizada);
+  const anterior = chat.querySelectorAll("button").find(botao =>
+    botao.dataset.itemId === "CF" && botao.dataset.acaoQuantidade === "menos");
+  assert.ok(anterior);
+  documento.activeElement = anterior;
+  await anterior.onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(documento.activeElement.id, "frase");
+});
