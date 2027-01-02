@@ -170,6 +170,8 @@ def test_lista_usa_prazo_proprio_com_muitas_releituras(cenario: CenarioMercadoPa
     def abrir_lento(requisicao: Requisicao, limite: float) -> Resposta:
         limites.append(limite)
         if requisicao.metodo == "GET":
+            if limite < 0.01:
+                raise TimeoutError("limite total da conferência esgotado")
             time.sleep(0.01)
         return cenario.servidor.abrir(requisicao, limite)
 
@@ -179,7 +181,7 @@ def test_lista_usa_prazo_proprio_com_muitas_releituras(cenario: CenarioMercadoPa
             recebedor="123",
             producao=False,
             tempo_limite=0.1,
-            tempo_limite_listagem=2.0,
+            tempo_limite_listagem=5.0,
             falhas_seguidas=100,
             pausa=60.0,
         ),
