@@ -18,7 +18,8 @@ fonte. O ensaio é independente dos cartões dessas fases e não define o format
 4. Verifique o resumo, inclusive o café sem mudança e o pão de queijo preservado mesmo
    ausente da nova lista. Use **Editar** para rever uma escolha e **Baixar revisão** no fim.
 
-No celular, abra **Ver lista** para filtrar ou buscar um item. As escolhas confirmadas ficam
+No celular, abra **Ver lista** para filtrar ou buscar um item. Ao trocar de produto ou
+abrir o resumo por teclado, o título recebe foco com contorno visível. As escolhas confirmadas ficam
 na memória da página. Fechar ou recarregar a tela descarta a sessão. O arquivo baixado
 registra os dois valores de origem, o resultado por produto e as versões usadas na revisão.
 
