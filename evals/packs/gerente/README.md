@@ -108,7 +108,7 @@ conecta à planilha original. O sync de produção continua na F1.
 
 Ao usar teclado, a etapa de escolher colunas recebe foco quando aparece; depois de
 conferir, o título da revisão recebe foco. Ao publicar ou descartar, a mensagem com
-o resultado recebe foco e anuncia a conclusão.
+o resultado recebe foco e anuncia a conclusão. O aviso permanece visível enquanto recebe foco e some quando a navegação sai dele.
 Revisões extensas rolam dentro do diálogo na tela móvel, para manter as alterações e as ações finais alcançáveis sem deslocar a página inteira.
 
 1. No clipe, anexe um áudio fictício salvo ou toque no microfone para gravar e de novo
