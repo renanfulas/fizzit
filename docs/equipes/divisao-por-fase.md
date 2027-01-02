@@ -424,7 +424,7 @@ Entregas e pré-requisitos da equipe Codex na F2, sem ativação real:
   O envio entra na C2.8.
 - X2.5 · Mercado Pago: a publicação da C2.9 no PR #351 liberou os ajustes do conector. A branch
   `codex/f2-x25-mercadopago` implementa a recusa neutra para e-mail inválido e a lista paginada de
-  cobranças, com 112 casos do conector passando sem rede. A lista não se liga ao `bootstrap/`; não
+  cobranças, com 113 casos do conector passando sem rede. A lista não se liga ao `bootstrap/`; não
   houve ensaio em sandbox, e a tarefa aguarda revisão e integração do PR.
 
 **Conteúdo da X2.4 (#305, revisões dos PRs #307, #315, #321, #324, #330 e #337)** — O aviso de cancelamento
