@@ -57,7 +57,8 @@ muda. Nomes incompletos ou muito parecidos podem exigir consulta ao cardápio.
    e um pacote com seis pães de queijo, total de R$ 11,50. Abra o pedido anterior para
    comparar. Só a revisão mais recente pode ser confirmada.
 3. Experimente “Quanto deu?”, “Mais um café”, “O que recomenda?” e os botões de quantidade.
-   A sugestão é uma combinação simples da cafeteria. Uma consulta ou sugestão exige uma
+   Depois de ajustar pelo botão, o foco acompanha o mesmo controle na revisão atualizada; se o
+   item sair do pedido, volta ao campo de mensagem. A sugestão é uma combinação simples da cafeteria. Uma consulta ou sugestão exige uma
    escolha para adicionar o item. Dizer “sim” não confirma a compra.
 4. Em **Novo pedido**, tente “Quero uma torta grande e um café”. A grande esgotou. Diga
    “Pode ser a pequena” para manter o café e trocar a torta. O total deve ser R$ 18,50.
