@@ -19,8 +19,14 @@ function avisar(texto, focar = false) {
   el("aviso").hidden = false;
   el("aviso").textContent = texto;
   if (focar) el("aviso").focus();
-  timer = setTimeout(() => el("aviso").hidden = true, 4000);
+  timer = setTimeout(() => {
+    if (document.activeElement !== el("aviso")) el("aviso").hidden = true;
+  }, 4000);
 }
+el("aviso").addEventListener("blur", () => {
+  clearTimeout(timer);
+  el("aviso").hidden = true;
+});
 function foto(item) {
   return '<span class="miniatura" aria-hidden="true">' +
     (imagens[item.id] || (item.nome.toLowerCase().includes("limão") ? "🍋" : "🍽️")) + '</span>';
