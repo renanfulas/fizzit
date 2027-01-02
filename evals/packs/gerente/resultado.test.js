@@ -98,7 +98,7 @@ test("o aviso de resultado é focável e exibe um contorno visível", () => {
 });
 
 test("revisões longas rolam dentro do diálogo na altura disponível", () => {
-  const regra = estilos.match(/dialog\s*\{([^}]*)\}/);
+  const regra = estilos.match(/(?:^|\n)dialog\{([^}]*)\}/);
   assert.ok(regra);
   assert.match(regra[1], /max-height:\s*calc\(100vh - 32px\)/);
   assert.match(regra[1], /overflow-y:\s*auto/);
