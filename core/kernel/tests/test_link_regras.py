@@ -237,6 +237,44 @@ def test_lista_numerada_nao_deixa_mais_que_o_link_partido_por_espaco(
         ), na_lista
 
 
+@pytest.mark.parametrize(
+    "item",
+    [
+        "{n}.",
+        "{n})",
+        "({n})",
+        "{n}:",
+        "{n}-",
+        "a)",
+        "a.",
+        "[{n}]",
+        "#{n} ",
+        "*{n}.*",
+        "{n}\ufe0f\u20e3",
+        "{n}\u00ba) ",
+        "{n}.) ",
+        "{n}/32 ",
+        "00{n}. ",
+    ],
+)
+@pytest.mark.parametrize("tamanho", [6, 8, 12, 16, 24, 32, 48])
+def test_marcador_colado_ao_pedaco_nao_deixa_o_link_passar(tamanho: int, item: str) -> None:
+    for corpo in _corpos(100):
+        pedacos = [corpo[i : i + tamanho] for i in range(0, 96, tamanho)]
+        lista = "".join(f"\n{item.format(n=n)}{p}" for n, p in enumerate(pedacos, 1))
+        na_lista = redigir_links("fzlink1" + lista)
+        corrido = redigir_links("fzlink1 " + " ".join(pedacos))
+        assert sum(len(p) for p in pedacos if p in na_lista) <= max(
+            sum(len(p) for p in pedacos if p in corrido), tamanho
+        ), na_lista
+
+
+@pytest.mark.parametrize("item", ["1. refrigerante", "1) hamburguer-artesanal", "1. 5511999990000"])
+def test_item_de_lista_do_cliente_depois_do_link_cortado_fica(item: str) -> None:
+    link = api.ReferenciasDoLink(SEGREDO).emitir(CONTA)
+    assert redigir_links(f"{link[:60]} {item}") == f"[link de pagamento] {item}"
+
+
 def test_numero_depois_do_link_cortado_fica() -> None:
     link = api.ReferenciasDoLink(SEGREDO).emitir(CONTA)
     for resto in ("1. pizza 2) suco", "2 extraordinariamente", "mesa 12: obrigado"):

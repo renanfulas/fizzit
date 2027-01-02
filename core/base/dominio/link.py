@@ -16,7 +16,14 @@ TAMANHO_DO_CORPO = 96
 
 MARCADOR_DE_LINK = "[link de pagamento]"
 
-_PEDACOS = re.compile(r"\s+|\S+")
+# Marcador de item de lista: "1.", "2)", "(3)", "[4]", "#5", "6/9", "a)", "*7.*", a tecla em emoji.
+_NUMERO_DE_ITEM = r"[\[(#*_~]*[0-9]{1,4}(?:/[0-9]{1,3})?"
+_LETRA_DE_ITEM = r"[\[(*_~]*[A-Za-z](?=[\].)])"
+_FIM_DE_ITEM = r"[\].):\u00ba\u00b0*_~\ufe0f\u20e3-]"
+_ITEM = re.compile(f"(?:{_NUMERO_DE_ITEM}|{_LETRA_DE_ITEM}){_FIM_DE_ITEM}*")
+# Marcador colado ao pedaço ("1.AbCd") é um pedaço à parte.
+_COLADO = f"(?:{_NUMERO_DE_ITEM}|{_LETRA_DE_ITEM}){_FIM_DE_ITEM}+(?=[A-Za-z0-9_-]{{4}})"
+_PEDACOS = re.compile(rf"\s+|{_COLADO}|\S+")
 _MARCA = re.compile(MARCA_DO_LINK, re.IGNORECASE)
 # A marca partida por linha, citação ou caractere invisível.
 _MARCA_PARTIDA = re.compile("[^A-Za-z0-9]*".join(MARCA_DO_LINK), re.IGNORECASE)
@@ -30,9 +37,6 @@ _MAIOR_INTERVALO = 2
 _PONTUACAO = ".,;:!?()[]{}<>\"'*~`|\u2026\u2018\u2019\u201c\u201d"
 _COMUM = re.compile(r"[A-Z]?[a-z]*|[A-Z]+|[0-9]+")
 _MENOR_CORPO_SOLTO = 64
-# Marcador de item de lista ("1.", "2)", "(3)", "a)") ou número curto solto: não é palavra do
-# cliente, e não conta no intervalo entre dois pedaços do link.
-_ITEM = re.compile(r"\(?(?:[0-9]{1,2}[.):\u00ba\u00b0-]?|[A-Za-z]\))")
 
 
 def redigir_links(texto: str) -> str:
@@ -63,9 +67,8 @@ def redigir_links(texto: str) -> str:
         elif corrida is None or not any(x.isalnum() for x in corrida.group()):
             saida.append(pedaco)  # só espaço ou pontuação: o link pode seguir depois
         elif faltam > 0 and _ITEM.fullmatch(limpo):
-            saida.append(pedaco)
-            if limpo.isdigit():
-                seguido = 0  # número solto pode ser do cliente: um pedaço longo não o apaga
+            saida.append(pedaco)  # não conta no intervalo entre dois pedaços do link
+            seguido = 0  # pode ser a lista do cliente: um pedaço longo depois não a apaga
         elif (
             faltam > 0
             and len(corrida.group()) >= _MENOR_CONTINUACAO
