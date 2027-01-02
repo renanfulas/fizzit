@@ -101,8 +101,9 @@ Limites e pendências:
 - `redigir_links(texto)` (`dominio/link.py`): tira o link de pagamento do texto livre, inteiro, com o
   endereço em volta, quebrado em linhas, citado com `>`, com a marca partida ou sem o começo. Vem
   antes de `redigir_cartoes`, que partiria o link ao achar um número nele.
-  Marcador de lista (`1.`, `2)`, `a)`) e número de até dois dígitos entre os pedaços não contam como
-  palavra do cliente: lista numerada vale o mesmo que o link partido por espaço.
+  Marcador de lista (`1.`, `2)`, `(3)`, `[4]`, `a)` e parecidos, separado ou colado ao pedaço) e número
+  solto de até quatro dígitos não contam como palavra do cliente. Marcador com palavra junto
+  (`parte 1:`) conta, e aí passa mais do link.
   **Ainda passa:** link partido em pedaços de 1 a 3 caracteres, sempre, e de 4 e 5, em parte das
   vezes; link partido em três ou mais mensagens; pedaço com cara de palavra ou de número; o resto do link que chega
   em outra mensagem, com menos de 64; e, depois de uma palavra no meio, um pedaço de 12 ou mais que
