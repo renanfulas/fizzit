@@ -28,6 +28,7 @@ aceite:
 - 'Áudio do gerente vira lista para confirmar, e o sim marca o item como esgotado'
 - 'A resposta lista o que pausar à mão em cada app e nunca diz que pausou no app'
 - 'Um sim dito antes de a lista nova chegar não a confirma, mesmo entregue com atraso: vale a hora da mensagem no canal'
+- 'Gerente de uma só marca não pausa nem volta item de outra'
 - 'Quem não está ligado a uma pessoa com crachá não muda nada'
 - 'O copiloto do cliente deixa de oferecer o item pausado'
 comandos:

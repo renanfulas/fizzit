@@ -1,8 +1,8 @@
 """Disponibilidade pela equipe: pausar e voltar item, com confirmação. Versão: v1.
 
 Decisões: ADR-86 (o modelo só propõe), ADR-88 (consulta separada de comando), ADR-90 (repetição),
-ADR-91 (referência do comando), ADR-128 e ADR-143 (pausa pela conversa do gerente) e ADR-144 (as
-regras deste contrato).
+ADR-91 (referência do comando), ADR-128 e ADR-143 (pausa pela conversa do gerente), ADR-144 (as
+regras deste contrato) e ADR-145 (crachá de uma marca).
 
 - **Nada muda antes da confirmação.** ``propor`` só grava a lista que a pessoa vai ver, com os
   nomes do catálogo. ``confirmar`` aplica aquela lista, e só ela.
@@ -12,7 +12,8 @@ regras deste contrato).
   faz à mão em cada app (``ajustes_a_mao``). O app é um id e um nome de configuração: o contrato
   não descreve nenhum.
 - **Recibo não é autorização.** Repetir devolve o recibo antigo e o estado de agora, sem executar.
-- **Quem pode.** Titular e gerente com acesso atual à loja, conferido em cada comando.
+- **Quem pode.** Titular e gerente com acesso atual à loja, conferido em cada comando. Crachá dado
+  a uma só marca vale para as listas dessa marca, mesmo na loja que também vende outra.
 - **Sem prazo no contrato.** A validade da lista é configuração publicada da loja (ADR-119).
 - **Resultado esperado é valor de retorno;** exceção (``ErroDeDisponibilidade``) é uso errado.
 """
@@ -356,7 +357,8 @@ class AlteracaoAplicada(ModeloImutavel):
 class MotivoDaRecusaDaAlteracao(StrEnum):
     """Por que nada mudou. Versão: v1. Conferidos nesta ordem.
 
-    - ``nao_autorizado``: a pessoa não é titular nem gerente com acesso atual à loja. Conta e loja
+    - ``nao_autorizado``: a pessoa não é titular nem gerente com acesso atual à loja, ou o crachá
+      dela é só de outra marca. Conta e loja
       alheias dão a mesma resposta.
     - ``nao_encontrada``: não há essa lista neste escopo, ou ela é de outra pessoa.
     - ``comando_divergente``: ação, itens ou versão diferentes dos da lista, ou validade maior.
