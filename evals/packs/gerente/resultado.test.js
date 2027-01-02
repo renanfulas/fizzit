@@ -23,6 +23,7 @@ function estado() {
 
 async function abrir(respostaAcao) {
   const elementos = new Map();
+  let expirarAviso;
   const documento = {
     activeElement: null,
     getElementById(id) {
@@ -33,7 +34,8 @@ async function abrir(respostaAcao) {
           append(filho) { this.filhos.push(filho); },
           replaceChildren() { this.filhos = []; },
           setAttribute() {}, removeAttribute() {},
-          addEventListener() {},
+          eventos: {},
+          addEventListener(nome, callback) { this.eventos[nome] = callback; },
           showModal() { this.open = true; },
           close() { this.open = false; },
           focus() { documento.activeElement = this; },
@@ -52,7 +54,7 @@ async function abrir(respostaAcao) {
     Revisao: {preco: () => "R$ 0,00"},
     configurarVoz() {},
     clearTimeout() {},
-    setTimeout: () => 1,
+    setTimeout: callback => { expirarAviso = callback; return 1; },
     async fetch(url) {
       if (url === "/estado") return resposta(atual);
       if (url === "/acao") return respostaAcao;
@@ -61,7 +63,7 @@ async function abrir(respostaAcao) {
   };
   await vm.runInNewContext(fonte, tela);
   await new Promise(resolve => setImmediate(resolve));
-  return {documento, tela};
+  return {documento, tela, expirarAviso: () => expirarAviso?.()};
 }
 
 test("depois de confirmar ou descartar, foca a mensagem do resultado", async () => {
@@ -104,4 +106,28 @@ test("revisões longas rolam dentro do diálogo na altura disponível", () => {
   assert.match(regra[1], /overflow-y:\s*auto/);
   assert.match(regra[1], /overscroll-behavior:\s*contain/);
   assert.match(estilos, /@supports \(height:100dvh\)\{dialog\{max-height:calc\(100dvh - 32px\)\}\}/);
+});
+
+
+test("o aviso fica visível enquanto está focado e some ao sair", async () => {
+  const {documento, tela, expirarAviso} = await abrir(resposta({}));
+  tela.avisar("Decisão registrada.", true);
+
+  const aviso = documento.getElementById("aviso");
+  assert.equal(documento.activeElement, aviso);
+  expirarAviso();
+  assert.equal(aviso.hidden, false);
+
+  aviso.eventos.blur();
+  assert.equal(aviso.hidden, true);
+});
+
+test("o aviso sem foco some ao terminar o prazo", async () => {
+  const {documento, tela, expirarAviso} = await abrir(resposta({}));
+  tela.avisar("Estado atualizado.");
+
+  const aviso = documento.getElementById("aviso");
+  assert.equal(aviso.hidden, false);
+  expirarAviso();
+  assert.equal(aviso.hidden, true);
 });
