@@ -1,6 +1,8 @@
 "use strict";
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const {abrir, lerPreco, preco} = require("./revisao.js");
 const exemplo = require("./lote.js");
 
@@ -109,3 +111,11 @@ for (const [nome, mutacao] of [
   ["unidade ausente", d => delete d.atual.itens[1].unidade],
   ["listas vazias", d => { d.entrada.itens = []; d.atual.itens = []; }],
 ]) test("rejeita o lote inteiro com " + nome, () => assert.throws(() => abrir(alterar(mutacao))));
+
+const estilos = fs.readFileSync(path.join(__dirname, "estilos.css"), "utf8");
+test("títulos que recebem foco têm um indicador visual", () => {
+  const regra = estilos.match(/h2:focus\s*\{([^}]*)\}/);
+  assert.ok(regra);
+  assert.match(regra[1], /outline:\s*3px solid var\(--foco\)/);
+  assert.match(regra[1], /outline-offset:\s*4px/);
+});
