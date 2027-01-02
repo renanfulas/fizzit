@@ -75,6 +75,10 @@ async function carregar() {
   if (leituraFalhou) throw new Error("Não consegui ler os pedidos.");
   exibir(dados);
 }
+function focarMensagem() {
+  const mensagem=el("mensagem");
+  if (typeof mensagem.focus==="function") mensagem.focus();
+}
 async function requisitar(url,opcoes={}) {
   const controle=new AbortController();
   const limite=setTimeout(()=>controle.abort(),tempoLimiteMs);
@@ -112,9 +116,11 @@ async function decidir(decisao) {
   try {
     const {r,dados,leituraFalhou}=await requisitar("/pedidos/decisao",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify(decisao)});
-    const mensagem=r.ok ? "Decisão registrada." : leituraFalhou
-      ? "O servidor recusou a decisão, mas não consegui ler o motivo. Atualize a fila."
-      : dados?.erro ?? "O servidor não registrou a decisão.";
+    const mensagem=r.ok ? "Decisão registrada." : r.status >= 500
+      ? "Não consegui confirmar se a decisão foi registrada. Atualize a fila."
+      : leituraFalhou
+        ? "O servidor recusou a decisão, mas não consegui ler o motivo. Atualize a fila."
+        : dados?.erro ?? "O servidor recusou a decisão.";
     el("mensagem").textContent=mensagem;
     try {
       await carregar();
@@ -123,9 +129,11 @@ async function decidir(decisao) {
       filaDesatualizada=true;
       el("mensagem").textContent=mensagem+" Não consegui atualizar a fila. Use Atualizar antes de decidir de novo.";
     }
+    focarMensagem();
   } catch {
     filaDesatualizada=true;
     el("mensagem").textContent="Não consegui confirmar se a decisão foi registrada. Atualize a fila antes de decidir novamente.";
+    focarMensagem();
   } finally {
     ocupada=false;
     travar(false);

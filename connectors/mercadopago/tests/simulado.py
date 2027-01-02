@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import json
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -50,6 +51,8 @@ class ServidorSimulado:
         self.escrita_fora = False
         self.lista_fora = False
         self.busca_atrasada = False
+        self.lista_cortada = False
+        self.lista_total_zero_com_resultados = False
         self.recebedor = RECEBEDOR
 
     def com_efeito(self) -> list[Requisicao]:
@@ -90,15 +93,39 @@ class ServidorSimulado:
         return Resposta(status, json.dumps(dados).encode())
 
     def _buscar(self, filtro: dict[str, list[str]]) -> Resposta:
-        achados = [
-            {campo: valor for campo, valor in p.items() if campo != "point_of_interaction"}
-            for p in self.pagamentos.values()
-            if p["external_reference"] == filtro["external_reference"][0]
-        ]
+        externos = filtro.get("external_reference")
+        inicio = filtro.get("begin_date", [None])[0]
+        fim = filtro.get("end_date", [None])[0]
+        recebedor = filtro.get("collector.id", [None])[0]
+        achados = []
+        for pagamento in self.pagamentos.values():
+            if externos and pagamento["external_reference"] != externos[0]:
+                continue
+            if recebedor and str(pagamento["collector_id"]) != recebedor:
+                continue
+            criada = datetime.fromisoformat(pagamento["date_created"].replace("Z", "+00:00"))
+            if not externos:
+                if inicio and criada < datetime.fromisoformat(inicio.replace("Z", "+00:00")):
+                    continue
+                if fim and criada > datetime.fromisoformat(fim.replace("Z", "+00:00")):
+                    continue
+            achados.append(
+                {
+                    campo: valor
+                    for campo, valor in pagamento.items()
+                    if campo != "point_of_interaction"
+                }
+            )
         if self.busca_atrasada:
             achados = []
-        paginacao = {"total": len(achados), "limit": 30, "offset": 0}
-        return self._json(200, {"paging": paginacao, "results": achados[:30]})
+        achados.sort(key=lambda item: (item.get("date_created", ""), str(item.get("id", ""))))
+        limite = int(filtro.get("limit", [30])[0])
+        offset = int(filtro.get("offset", [0])[0])
+        total = len(achados) + (1 if self.lista_cortada and offset == 0 else 0)
+        if self.lista_total_zero_com_resultados and recebedor is not None and achados:
+            total = 0
+        paginacao = {"total": total, "limit": limite, "offset": offset}
+        return self._json(200, {"paging": paginacao, "results": achados[offset : offset + limite]})
 
     def _efeito(self, requisicao: Requisicao, partes: list[str]) -> Resposta:
         corpo = json.loads(requisicao.corpo or b"{}", parse_float=Decimal)
@@ -121,6 +148,7 @@ class ServidorSimulado:
         numero = str(5_466_310_000 + len(self.pagamentos) + 1)
         self.pagamentos[numero] = {
             "id": int(numero),
+            "date_created": AGORA.isoformat(timespec="milliseconds"),
             "status": "pending",
             "status_detail": "pending_waiting_transfer",
             "live_mode": False,
@@ -190,6 +218,7 @@ class CenarioMercadoPago:
         """Outro processo: o conector esquece as chaves, o provedor não."""
         portas = montar(self.servidor, self.empresa, lambda: self.ligada, self.falhas)
         self.provedor, self.consulta, self.avisos = portas.provedor, portas.consulta, portas.avisos
+        self._listagem = portas.listagem
 
     def perder_resposta(self) -> None:
         self.servidor.perder = True
@@ -229,3 +258,36 @@ class CenarioMercadoPago:
     def aviso_adulterado(self, cobranca: str) -> AvisoRecebido:
         certo = self.aviso(cobranca)
         return replace(certo, consulta={**certo.consulta, "data.id": f"{cobranca}9"})
+
+    @property
+    def listagem(self) -> Any:
+        return self._listagem
+
+    def agora(self) -> datetime:
+        return AGORA
+
+    def recusar_email(self) -> None:
+        self.servidor.recusa = _erro(400, 4050)
+
+    def cortar_lista(self) -> None:
+        self.servidor.lista_cortada = True
+
+    def duplicar(self, cobranca: str) -> str:
+        original = self.servidor.pagamentos[cobranca]
+        novo = str(5_466_310_000 + len(self.servidor.pagamentos) + 1)
+        copia = deepcopy(original)
+        copia["id"] = int(novo)
+        self.servidor.pagamentos[novo] = copia
+        return novo
+
+    def vender_por_fora(self, *, external_reference: str | None = "PDV-ficticio") -> None:
+        original = deepcopy(next(iter(self.servidor.pagamentos.values())))
+        novo = str(5_466_310_000 + len(self.servidor.pagamentos) + 1)
+        original.update(id=int(novo), metadata={}, external_reference=external_reference)
+        self.servidor.pagamentos[novo] = original
+
+    def tornar_ilegivel(self, cobranca: str) -> None:
+        self.servidor.pagamentos[cobranca].update(status="in_mediation", status_detail="pending")
+
+    def contestar(self, cobranca: str) -> None:
+        self.servidor.pagamentos[cobranca].update(status="in_mediation", status_detail="pending")

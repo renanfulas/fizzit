@@ -563,3 +563,51 @@ def test_cli_situacao_bloqueia_tipo_escalar_invalido_sem_excecao(
     saida = capsys.readouterr().out
     assert "T0.1: BLOQUEADA" in saida
     assert f"{campo} deve ser texto" in saida
+
+
+TITULO_VAZIO = "`testador` · T0.1 · Título sem conteúdo"
+
+
+@pytest.mark.parametrize(
+    "plano",
+    [
+        f"### {TITULO_VAZIO}\n### Título seguinte\nMissão de outro cartão.",
+        f"## Prompts\n\n### {TITULO_VAZIO}\n",
+        f"### {TITULO_VAZIO}\n   \n\t\n## Outra parte\nTexto.",
+    ],
+    ids=["titulos-seguidos", "fim-do-arquivo", "so-espacos"],
+)
+def test_prompt_sem_conteudo_recusa_o_cartao_e_a_geracao(
+    plano: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cartao = contexto.Cartao(cartao_minimo(prompt=TITULO_VAZIO), tmp_path / "T0.1.yaml")
+    todos = {cartao.id: cartao}
+    todas = contexto.decisoes()
+    monkeypatch.setattr(contexto, "cartoes", lambda: todos)
+    monkeypatch.setattr(contexto, "texto_dos_planos", lambda: plano)
+
+    erro = f"prompt '{TITULO_VAZIO}' aponta para uma seção sem conteúdo no plano"
+    assert contexto.validar(cartao, todos, todas) == [erro]
+    assert contexto.verificar() == [f"T0.1.yaml: {erro}"]
+    with pytest.raises(ValueError, match="sem conteúdo"):
+        contexto.montar(cartao, previa=True)
+    capsys.readouterr()
+    contexto.main(["--situacao", "T0.1"])
+    assert "T0.1: BLOQUEADA" in capsys.readouterr().out
+
+
+def test_prompt_com_conteudo_continua_valido(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cartao = contexto.Cartao(cartao_minimo(prompt=TITULO_VAZIO), tmp_path / "T0.1.yaml")
+    todos = {cartao.id: cartao}
+    monkeypatch.setattr(contexto, "cartoes", lambda: todos)
+    monkeypatch.setattr(
+        contexto, "texto_dos_planos", lambda: f"### {TITULO_VAZIO}\nMissão preenchida."
+    )
+
+    assert contexto.validar(cartao, todos, contexto.decisoes()) == []
+    assert "Missão preenchida." in contexto.montar(cartao, previa=True)

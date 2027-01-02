@@ -397,7 +397,8 @@ def validar(cartao: Cartao, todos: dict[str, Cartao], todas: dict[str, Decisao])
         if dep not in todos and dep not in plano:
             erros.append(f"depende de {dep}, que não é cartão nem aparece no plano")
     try:
-        secao(plano, f"### {d['prompt']}")
+        if not secao(plano, f"### {d['prompt']}"):
+            erros.append(f"prompt '{d['prompt']}' aponta para uma seção sem conteúdo no plano")
     except KeyError:
         erros.append(f"prompt '{d['prompt']}' não é título do plano")
     for anexo in d.get("anexos", []):

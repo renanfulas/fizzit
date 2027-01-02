@@ -84,6 +84,8 @@ o JavaScript da página com respostas fictícias. Confira se **Atualizar** e a v
 Se a resposta da decisão se perder ou a consulta falhar, **Aceitar** e **Recusar**
 ficam desativados e **Atualizar** continua disponível. Uma nova falha mantém o
 bloqueio. Após uma leitura válida, só pedidos aguardando decisão oferecem as duas ações.
+Depois de uma decisão, a mensagem com o resultado recebe foco; a fila atualizada fica
+em seguida na navegação por teclado.
 
 A suíte simula uma recusa por item indisponível (HTTP 409) e falhas HTTP 500 na
 decisão e na consulta. Confira se a tela só confirma uma decisão aceita pelo
@@ -94,6 +96,12 @@ se perder, o estado fica incerto e os botões de decisão permanecem desativados
 **Atualizar** consultar a fila. Se o servidor já respondeu com HTTP 200 ou 409 e a
 releitura falhar, a tela conserva a confirmação ou a recusa recebida e pede a
 atualização antes de decidir de novo.
+
+Os testes também cobrem corpo de resposta ilegível e interrompido tanto na leitura
+da fila quanto na decisão. Um 5xx não é apresentado como recusa: a fila precisa ser
+consultada para descobrir o estado. Cada teste Node tem limite de cinco segundos;
+se uma regressão deixar de passar o sinal de cancelamento e a promessa ficar parada,
+a suíte falha em vez de travar o CI.
 
 Para verificar a contagem semanal e o que chega ao cliente no servidor local,
 rode `python -m pytest -q evals/packs/loja_cliente/test_pedidos.py evals/packs/loja_cliente/test_roteiro.py`.

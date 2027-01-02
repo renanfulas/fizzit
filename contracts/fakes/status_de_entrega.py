@@ -176,8 +176,8 @@ def casos_de_contrato(
     """Verificações do status de entrega v1 que valem para qualquer implementação.
 
     - ``provocar_falha_de_entrega(impl, id_externo)``: o provedor passa a mostrar a mensagem como
-      falha, como faz depois do recibo (no conector, o cassete com ``status`` ``failed`` e o texto
-      do erro do provedor com um código dentro).
+      falha, como faz depois do recibo (no conector, uma resposta sintética com ``status``
+      ``failed`` e o texto do erro do provedor com um código dentro).
     - ``codigo_da_falha``: o código que essa falha deve dar, ou ``None`` no provedor sem códigos.
       Reprova quem descarta o código e quem devolve outra coisa no lugar.
     - ``provocar_falha_sem_codigo(impl, id_externo)``: a mensagem falha e o provedor só dá texto,

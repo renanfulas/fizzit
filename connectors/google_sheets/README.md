@@ -10,7 +10,22 @@ Lê o catálogo completo de uma loja numa aba de planilha e o entrega pelo contr
 | `CargaRecusada` | a planilha foi lida e tem erro; nenhuma linha é aproveitada |
 | `FonteIndisponivel` | a planilha não foi lida por inteiro; nada se conclui sobre o catálogo |
 
-Testado só com respostas sintéticas, montadas a partir da documentação pública da API. **Nenhuma planilha de verdade foi lida ainda.**
+## Ensaio com uma planilha de teste
+
+Os testes automatizados do conector usam respostas sintéticas, sem rede. Em desenvolvimento, a equipe
+também executou `python -m bootstrap.atendimento sincronizar-catalogo` com uma planilha no Google
+Sheets e cinco itens fictícios ([registro do ensaio](https://github.com/renanfulas/fizzit/pull/357)).
+
+| Leitura | Resultado observado |
+| --- | --- |
+| Primeira carga | O core publicou a versão 1 com os cinco itens. A equipe conferiu os preços no banco. |
+| Mesma planilha | O comando informou que a planilha não mudou. A versão 1 continuou vigente. |
+| Preço alterado | O core publicou a versão 2 com o novo preço. |
+| Preço `a combinar` na linha 4 | A carga inteira foi recusada com `linha=4 campo=preco motivo=invalido`. A versão 2 continuou vigente. |
+| Planilha restaurada | O core publicou a versão 3 com os valores originais. |
+
+Cada execução do comando faz uma leitura. O ensaio deixou de fora a releitura periódica pelo
+`servir`, os alertas e o uso de uma planilha de loja.
 
 ## A planilha
 

@@ -22,7 +22,7 @@ from contracts.conta import EmpresaRef
 
 from .aviso import AvisosMercadoPago
 from .cliente import Abrir, ClienteMercadoPago, Disjuntor, abrir_pela_rede
-from .leitura import ConsultaMercadoPago, ContaNoProvedor
+from .leitura import ConsultaMercadoPago, ContaNoProvedor, ListagemMercadoPago
 from .provedor import ProvedorMercadoPago
 
 
@@ -42,7 +42,8 @@ class ConfiguracaoDoMercadoPago(BaseModel):
 
     - ``recebedor``: id do usuário do Mercado Pago que recebe (``collector_id``).
     - ``producao``: o ``live_mode`` que toda cobrança lida precisa ter.
-    - ``tempo_limite``: segundos para a operação inteira.
+    - ``tempo_limite``: segundos para uma operação comum, e teto de cada chamada HTTP na lista.
+    - ``tempo_limite_listagem``: segundos para a conferência completa, somando páginas e leituras.
     - ``falhas_seguidas`` e ``pausa``: depois de quantas falhas do provedor o conector para de
       chamar, e por quantos segundos.
     """
@@ -53,6 +54,7 @@ class ConfiguracaoDoMercadoPago(BaseModel):
     recebedor: Annotated[str, Field(pattern=r"^[0-9]{1,20}$")]
     producao: Annotated[bool, Field(strict=True)]
     tempo_limite: Annotated[float, Field(gt=0, le=30, allow_inf_nan=False)]
+    tempo_limite_listagem: Annotated[float, Field(gt=0, le=300, allow_inf_nan=False)] = 60.0
     falhas_seguidas: Annotated[int, Field(ge=1, le=100)]
     pausa: Annotated[float, Field(gt=0, le=3600, allow_inf_nan=False)]
 
@@ -94,6 +96,7 @@ class PagamentoMercadoPago:
 
     provedor: ProvedorMercadoPago
     consulta: ConsultaMercadoPago
+    listagem: ListagemMercadoPago
     avisos: AvisosMercadoPago
 
 
@@ -123,10 +126,19 @@ def build_mercadopago(
         configuracao.empresa, configuracao.recebedor, producao=configuracao.producao
     )
     consulta = ConsultaMercadoPago(cliente, conta, tempo_limite=limite, relogio=relogio)
+    listagem = ListagemMercadoPago(
+        cliente,
+        consulta,
+        conta,
+        tempo_limite=limite,
+        tempo_limite_listagem=configuracao.tempo_limite_listagem,
+        relogio=relogio,
+    )
     return PagamentoMercadoPago(
         provedor=ProvedorMercadoPago(
             cliente, consulta, conta, ligada=ligada, tempo_limite=limite, relogio=relogio
         ),
         consulta=consulta,
+        listagem=listagem,
         avisos=AvisosMercadoPago(segredos.segredos_do_aviso),
     )

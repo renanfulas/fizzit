@@ -13,6 +13,7 @@ from contracts.conta import EmpresaRef
 from contracts.dinheiro import Money
 from contracts.pagamento import (
     EMAIL_DO_PAGADOR_AUSENTE,
+    EMAIL_DO_PAGADOR_INVALIDO,
     CapacidadesDePagamento,
     Cobranca,
     EmpresaDivergente,
@@ -50,7 +51,7 @@ MAX_CHAVES = 10_000
 
 _COBRANCA_NAO_CRIADA = frozenset(
     {1, 3, 8, 23, 2034, 2072, 2131, 3028, 4001, 4002, 4003, 4006, 4020, 4022, 4023, 4024, 4037}
-    | {4050, 4051, 4292, 7523}
+    | {4292, 7523}
 )
 """Códigos que a referência descreve como pedido inválido: nada foi criado.
 
@@ -150,6 +151,7 @@ class ProvedorMercadoPago(ProvedorDePagamento):
             localiza_cobranca_por_chave=True,
             localiza_estorno_por_chave=False,
             exige_email_do_pagador=True,
+            lista_cobrancas_por_periodo=True,
             cancela=True,
             estorna=True,
             estorna_em_parte=True,
@@ -161,7 +163,14 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         self._mesma_empresa(pedido.empresa)
         if pedido.pagador is None:
             raise OperacaoRecusada(EMAIL_DO_PAGADOR_AUSENTE, definitiva=True)
-        assinatura = ("cobrar", pedido.pedido, pedido.revisao, pedido.valor, pedido.expira_em)
+        assinatura = (
+            "cobrar",
+            pedido.pedido,
+            pedido.revisao,
+            pedido.valor,
+            pedido.expira_em,
+            pedido.pagador.email,
+        )
         self._chaves.conferir(pedido.chave, assinatura)
         prazo = Prazo(self._tempo_limite)
         existente = self._ler_antes(lambda: self._consulta.localizar(prazo, pedido.chave))
@@ -195,7 +204,10 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         corpo = f'{{"transaction_amount":{_numero(pedido.valor)},{resto[1:]}'.encode()
         antes = self._relogio()
         resposta = self._confirmada(
-            pedido.chave, self._cliente.criar(prazo, corpo, nossa), _COBRANCA_NAO_CRIADA
+            pedido.chave,
+            self._cliente.criar(prazo, corpo, nossa),
+            _COBRANCA_NAO_CRIADA,
+            email_do_pagador=True,
         )
         criada = None
         with suppress(ConsultaIndisponivel):
@@ -322,12 +334,19 @@ class ProvedorMercadoPago(ProvedorDePagamento):
         return atual
 
     def _confirmada(
-        self, chave: str, resposta: Resposta | None, recusas: frozenset[int]
+        self,
+        chave: str,
+        resposta: Resposta | None,
+        recusas: frozenset[int],
+        *,
+        email_do_pagador: bool = False,
     ) -> Resposta:
         if resposta is None:
             raise OperacaoDesconhecida
         if resposta.ok:
             return resposta
+        if email_do_pagador and resposta.status == 400 and _codigos(resposta) in ([4050], [4051]):
+            raise OperacaoRecusada(EMAIL_DO_PAGADOR_INVALIDO, definitiva=True)
         codigo = _prova_de_recusa(resposta, recusas)
         if codigo is None:
             raise OperacaoDesconhecida
