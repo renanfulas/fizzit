@@ -22,8 +22,12 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from pydantic import SecretStr, ValidationError
 
-from connectors.mercadopago import SegredosDoMercadoPago
-from connectors.mercadopago.cliente import Disjuntor, Requisicao, Resposta, abrir_pela_rede
+from connectors.mercadopago import (
+    ConfiguracaoDoMercadoPago,
+    SegredosDoMercadoPago,
+    build_mercadopago,
+)
+from connectors.mercadopago.cliente import Disjuntor, Prazo, Requisicao, Resposta, abrir_pela_rede
 from connectors.mercadopago.leitura import CAMPO_DA_CHAVE, referencia_da_cobranca
 from connectors.mercadopago.tests.simulado import AGORA, SEGREDO, TOKEN, CenarioMercadoPago
 from contracts.conta import EmpresaRef
@@ -116,11 +120,36 @@ def test_lista_pagina_todas_as_cobrancas(cenario: CenarioMercadoPago) -> None:
     assert [int(busca["offset"][0]) for busca in buscas] == [0, 50]
 
 
-def test_lista_marca_cobranca_sem_marcadores_de_origem(cenario: CenarioMercadoPago) -> None:
+def test_lista_ignora_venda_por_fora_sem_marcadores_de_origem(cenario: CenarioMercadoPago) -> None:
     criada = cenario.provedor.cobrar(cobranca_ficticia())
-    dados = cenario.servidor.pagamentos[criada.id_externo]
-    dados.pop("external_reference", None)
-    dados.pop("metadata", None)
+    cenario.vender_por_fora(external_reference=None)
+
+    itens = cenario.listagem.listar(
+        PeriodoDeCobrancas(desde=AGORA, ate=AGORA + timedelta(seconds=1))
+    )
+
+    assert len(itens) == 1
+    assert isinstance(itens[0], Cobranca)
+    assert itens[0].id_externo == criada.id_externo
+
+
+def test_lista_rejeita_total_zero_com_resultados(cenario: CenarioMercadoPago) -> None:
+    cenario.provedor.cobrar(cobranca_ficticia())
+    cenario.servidor.lista_total_zero_com_resultados = True
+
+    with pytest.raises(ConsultaIndisponivel):
+        cenario.listagem.listar(PeriodoDeCobrancas(desde=AGORA, ate=AGORA + timedelta(seconds=1)))
+
+
+def test_lista_marca_404_de_cobranca_com_marcador(
+    cenario: CenarioMercadoPago, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    criada = cenario.provedor.cobrar(cobranca_ficticia())
+
+    def responder_404(_prazo: Prazo, _cobranca: str) -> Resposta:
+        return Resposta(404, b"{}")
+
+    monkeypatch.setattr(cenario.listagem._cliente, "obter", responder_404)
 
     itens = cenario.listagem.listar(
         PeriodoDeCobrancas(desde=AGORA, ate=AGORA + timedelta(seconds=1))
@@ -130,6 +159,44 @@ def test_lista_marca_cobranca_sem_marcadores_de_origem(cenario: CenarioMercadoPa
     assert isinstance(itens[0], CobrancaIlegivel)
     assert itens[0].id_externo == criada.id_externo
     assert itens[0].codigo == "origem_ilegivel"
+
+
+def test_lista_usa_prazo_proprio_com_muitas_releituras(cenario: CenarioMercadoPago) -> None:
+    for indice in range(20):
+        cenario.provedor.cobrar(cobranca_ficticia(f"lista-lenta-{indice:02d}"))
+
+    limites: list[float] = []
+
+    def abrir_lento(requisicao: Requisicao, limite: float) -> Resposta:
+        limites.append(limite)
+        if requisicao.metodo == "GET":
+            time.sleep(0.01)
+        return cenario.servidor.abrir(requisicao, limite)
+
+    portas = build_mercadopago(
+        ConfiguracaoDoMercadoPago(
+            empresa=EMPRESA_FICTICIA,
+            recebedor="123",
+            producao=False,
+            tempo_limite=0.1,
+            tempo_limite_listagem=2.0,
+            falhas_seguidas=100,
+            pausa=60.0,
+        ),
+        SegredosDoMercadoPago(token=SecretStr(TOKEN), segredos_do_aviso=(SecretStr(SEGREDO),)),
+        ligada=lambda: True,
+        abrir=abrir_lento,
+        relogio=lambda: AGORA,
+    )
+
+    itens = portas.listagem.listar(
+        PeriodoDeCobrancas(desde=AGORA, ate=AGORA + timedelta(seconds=1))
+    )
+
+    assert len(itens) == 20
+    assert all(isinstance(item, Cobranca) for item in itens)
+    assert len(limites) == 21
+    assert max(limites) <= 0.1
 
 
 def test_email_recusado_exige_uma_chave_nova(cenario: CenarioMercadoPago) -> None:

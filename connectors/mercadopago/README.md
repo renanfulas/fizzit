@@ -20,7 +20,10 @@ conferido em sandbox** e nada está ligado no `bootstrap/`. A base é a document
   esperado. Cobrança nossa lida em outra conta ou modo é `ConsultaIndisponivel`
   (`recebedor_divergente`, `modo_divergente`). Token trocado aparece já na primeira cobrança, como
   desconhecida e sem entregar o código Pix.
-- `tempo_limite`: segundos para a operação inteira, somadas as chamadas.
+- `tempo_limite`: segundos para a operação comum inteira; também é o teto de cada chamada HTTP da
+  conferência por período.
+- `tempo_limite_listagem`: prazo independente para a conferência por período, somando as páginas e
+  leituras de detalhe; aceita mais que 0 e até 300 segundos (padrão: 60).
 - `falhas_seguidas` e `pausa`: ver "Disjuntor".
 - `ligada`: função que diz se a empresa cobra agora. É lida a cada cobrança, então desligar não pede
   reinício.
@@ -45,7 +48,8 @@ conferido em sandbox** e nada está ligado no `bootstrap/`. A base é a document
   os últimos 12 meses e intervalos menores que 365 dias; fora do limite, com página ausente, total
   inconsistente, corte por offset ou falha de rede, levanta `ConsultaIndisponivel("lista_incompleta")`.
   Cada cobrança que pode ser nossa é relida pelo id para obter a forma completa (incluindo Pix nas
-  abertas); uma cobrança que não se traduz vira `CobrancaIlegivel`, e venda por fora é ignorada.
+  abertas). Sem referência Fizzit nem chave na leitura completa, a venda por fora fica de fora; 404
+  ou item ilegível que ainda pode ser nosso vira `CobrancaIlegivel`.
   As datas são consultadas com margem de um segundo e filtradas localmente como `[desde, ate)`.
 - **Vencimento** entre 30 minutos e 30 dias, contados do envio. Loja que promete exatos 30 minutos deve
   somar uma folga, porque o tempo entre o pedido e o envio já deixa o prazo abaixo do mínimo.

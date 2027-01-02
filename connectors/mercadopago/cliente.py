@@ -69,13 +69,17 @@ def _recusar(_: str) -> None:
 
 
 class Prazo:
-    """Limite único de uma operação, repartido entre as chamadas dela."""
+    """Prazo total de uma operação, repartido entre chamadas e com teto por chamada opcional."""
 
-    def __init__(self, segundos: float) -> None:
+    def __init__(self, segundos: float, *, limite_por_chamada: float | None = None) -> None:
         self._fim = time.monotonic() + segundos
+        self._limite_por_chamada = limite_por_chamada
 
     def resta(self) -> float:
-        return max(0.0, self._fim - time.monotonic())
+        restante = max(0.0, self._fim - time.monotonic())
+        if self._limite_por_chamada is not None:
+            return min(restante, self._limite_por_chamada)
+        return restante
 
 
 class Disjuntor:

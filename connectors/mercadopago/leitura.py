@@ -253,16 +253,21 @@ class ConsultaMercadoPago(ConsultaDePagamento):
         return NaoLocalizado(conclusiva=False)
 
     def obter(self, prazo: Prazo, cobranca: str) -> Cobranca | None:
+        lida, _ = self._obter_para_listagem(prazo, cobranca)
+        return lida
+
+    def _obter_para_listagem(self, prazo: Prazo, cobranca: str) -> tuple[Cobranca | None, bool]:
+        """Distingue 404 de leitura completa sem marcador, que não prova cobrança nossa."""
         antes = (
             self._relogio()
         )  # consulta lenta não pode parecer mais nova que o aviso do pagamento
         resposta = self._cliente.obter(prazo, cobranca)
         if resposta is not None and resposta.status == 404:
-            return None
+            return None, True
         lida = ler_cobranca(_lida(resposta), self._conta, antes)
         if lida is not None and lida.id_externo != cobranca:
             raise ConsultaIndisponivel("cobranca_divergente")
-        return lida
+        return lida, False
 
     def estornos(self, prazo: Prazo, cobranca: str) -> dict[str, Money]:
         """Os estornos feitos ou em andamento na cobrança, por id."""
@@ -296,12 +301,14 @@ class ListagemMercadoPago(ListagemDeCobrancas):
         conta: ContaNoProvedor,
         *,
         tempo_limite: float,
+        tempo_limite_listagem: float,
         relogio: Callable[[], datetime],
     ) -> None:
         self._cliente = cliente
         self._consulta = consulta
         self._conta = conta
         self._tempo_limite = tempo_limite
+        self._tempo_limite_listagem = tempo_limite_listagem
         self._relogio = relogio
 
     def listar(self, periodo: PeriodoDeCobrancas) -> tuple[Cobranca | CobrancaIlegivel, ...]:
@@ -318,7 +325,10 @@ class ListagemMercadoPago(ListagemDeCobrancas):
         if busca_fim - busca_inicio >= self._PERIODO_MAXIMO:
             raise ConsultaIndisponivel(LISTA_INCOMPLETA)
 
-        prazo = Prazo(self._tempo_limite)
+        prazo = Prazo(
+            self._tempo_limite_listagem,
+            limite_por_chamada=self._tempo_limite,
+        )
         itens: list[Any] = []
         total_esperado: int | None = None
         offset = 0
@@ -359,6 +369,8 @@ class ListagemMercadoPago(ListagemDeCobrancas):
                 raise ConsultaIndisponivel(LISTA_INCOMPLETA)
             total_esperado = total
             if offset == 0 and total == 0:
+                if resultados:
+                    raise ConsultaIndisponivel(LISTA_INCOMPLETA)
                 break
             if not resultados or offset + len(resultados) > total:
                 raise ConsultaIndisponivel(LISTA_INCOMPLETA)
@@ -399,8 +411,9 @@ class ListagemMercadoPago(ListagemDeCobrancas):
             falha_de_leitura = False
             cobranca: Cobranca | None = None
             codigo_ilegivel: str | None = None
+            nao_localizada = False
             try:
-                cobranca = self._consulta.obter(prazo, id_externo)
+                cobranca, nao_localizada = self._consulta._obter_para_listagem(prazo, id_externo)
             except ConsultaIndisponivel as erro:
                 if erro.codigo == "sem_resposta" or erro.codigo.startswith("http_"):
                     falha_de_leitura = True
@@ -412,7 +425,8 @@ class ListagemMercadoPago(ListagemDeCobrancas):
                 saida.append(_marcar_ilegivel(item, codigo_ilegivel))
                 continue
             if cobranca is None:
-                saida.append(_marcar_ilegivel(item, "origem_ilegivel"))
+                if nao_localizada or _tem_marcador_de_origem(item):
+                    saida.append(_marcar_ilegivel(item, "origem_ilegivel"))
                 continue
             saida.append(cobranca)
         return tuple(saida)
@@ -449,6 +463,16 @@ def _pode_ser_nossa(item: Any) -> bool:
     if not isinstance(externa, str) or not externa:
         return True
     return externa.startswith(_PREFIXO)
+
+
+def _tem_marcador_de_origem(item: Any) -> bool:
+    """A referência ou a chave da listagem prova que o item pode ser nosso."""
+    if not isinstance(item, dict):
+        return False
+    externa, metadata = item.get("external_reference"), item.get("metadata")
+    return (isinstance(metadata, dict) and CAMPO_DA_CHAVE in metadata) or (
+        isinstance(externa, str) and externa.startswith(_PREFIXO)
+    )
 
 
 def _data_de_criacao(valor: Any) -> datetime:

@@ -52,6 +52,7 @@ class ServidorSimulado:
         self.lista_fora = False
         self.busca_atrasada = False
         self.lista_cortada = False
+        self.lista_total_zero_com_resultados = False
         self.recebedor = RECEBEDOR
 
     def com_efeito(self) -> list[Requisicao]:
@@ -121,6 +122,8 @@ class ServidorSimulado:
         limite = int(filtro.get("limit", [30])[0])
         offset = int(filtro.get("offset", [0])[0])
         total = len(achados) + (1 if self.lista_cortada and offset == 0 else 0)
+        if self.lista_total_zero_com_resultados and recebedor is not None and achados:
+            total = 0
         paginacao = {"total": total, "limit": limite, "offset": offset}
         return self._json(200, {"paging": paginacao, "results": achados[offset : offset + limite]})
 
@@ -277,10 +280,10 @@ class CenarioMercadoPago:
         self.servidor.pagamentos[novo] = copia
         return novo
 
-    def vender_por_fora(self) -> None:
+    def vender_por_fora(self, *, external_reference: str | None = "PDV-ficticio") -> None:
         original = deepcopy(next(iter(self.servidor.pagamentos.values())))
         novo = str(5_466_310_000 + len(self.servidor.pagamentos) + 1)
-        original.update(id=int(novo), metadata={}, external_reference="PDV-ficticio")
+        original.update(id=int(novo), metadata={}, external_reference=external_reference)
         self.servidor.pagamentos[novo] = original
 
     def tornar_ilegivel(self, cobranca: str) -> None:
