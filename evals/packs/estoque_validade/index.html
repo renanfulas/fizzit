@@ -67,9 +67,9 @@
         </fieldset>
         <button id="revisar" class="principal">Revisar entrada</button>
       </form>
-      <p id="mensagem" role="status"></p>
+      <p id="mensagem" role="status" tabindex="-1"></p>
       <div id="revisao" class="revisao" hidden>
-        <h3>Entrada para confirmar</h3>
+        <h3 id="titulo-revisao-entrada" tabindex="-1">Entrada para confirmar</h3>
         <p id="recebido"></p>
         <ul id="lotes-revisados"></ul>
         <button id="confirmar" type="button" class="principal">Confirmar entrada simulada</button>
@@ -99,21 +99,21 @@
     <h2 id="titulo-campanhas">Campanha por validade</h2>
     <div class="cotacoes" id="ofertas-validade"></div>
     <div class="revisao" id="revisao-campanha" hidden>
-      <h3>Revisão da campanha simulada</h3>
+      <h3 id="titulo-revisao-campanha" tabindex="-1">Revisão da campanha simulada</h3>
       <p id="resumo-campanha"></p>
       <p id="prazo-campanha"></p>
       <button id="aprovar-campanha" type="button" class="principal">Aprovar oferta simulada</button>
     </div>
-    <p id="mensagem-campanha" role="status"></p>
+    <p id="mensagem-campanha" role="status" tabindex="-1"></p>
     <div id="andamento-campanha"></div>
   </section>
   <section class="cartao" id="cotacoes" aria-labelledby="titulo-cotacoes">
     <h2 id="titulo-cotacoes">Comparar fornecedores</h2>
     <p>Preços fictícios. Só a quantidade que cabe na validade e no ritmo da loja pode virar pedido.</p>
     <div class="cotacoes" id="fornecedores"></div>
-    <p id="mensagem-compra" role="status"></p>
+    <p id="mensagem-compra" role="status" tabindex="-1"></p>
     <div class="revisao" id="revisao-compra" hidden>
-      <h3>Revisão da compra simulada</h3>
+      <h3 id="titulo-revisao-compra" tabindex="-1">Revisão da compra simulada</h3>
       <p id="resumo-compra"></p>
       <p id="impacto-compra"></p>
       <button type="button" class="principal" id="aprovar-compra">Aprovar pedido simulado</button>
@@ -127,3 +127,4 @@
 </main>
 </body>
 </html>
+

@@ -12,6 +12,9 @@ Informações incertas ficam em branco. Uma soma divergente pede conferência ex
 Quando os dados estiverem completos, aparece a revisão para aprovar. Até esse toque,
 nenhuma unidade entra no saldo.
 
+Com teclado, o título da revisão recebe foco quando a entrada, campanha ou compra
+aparece. Ao confirmar ou aprovar, a mensagem com o resultado recebe foco.
+
 Para gravar ou anexar um WAV de teste, use o reconhecedor local já reutilizado pelo gerente.
 
 ```sh

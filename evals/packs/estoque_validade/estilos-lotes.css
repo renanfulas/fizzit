@@ -28,6 +28,10 @@ textarea{width:100%;min-height:76px;resize:vertical;border:1px solid #a7baad;bor
 .acoes-voz button{background:#ecf4ee;color:#165945}
 .principal{background:var(--verde);color:white}
 :focus-visible{outline:3px solid #27836b;outline-offset:2px}
+#titulo-revisao-entrada:focus,#titulo-revisao-compra:focus,#titulo-revisao-campanha:focus,
+#mensagem:focus,#mensagem-compra:focus,#mensagem-campanha:focus{
+  outline:3px solid #27836b;outline-offset:2px;border-radius:2px
+}
 .dica,footer{color:#455d50;font-size:.88rem}
 #mensagem{color:#245744}
 #mensagem:empty{display:none}
@@ -55,3 +59,4 @@ footer{margin-top:13px}
 @media(max-width:760px){.grade{grid-template-columns:1fr}main{margin-top:21px}}
 @media(max-width:540px){.cotacoes{grid-template-columns:1fr}.cotacao .dica{min-height:0}}
 @media(max-width:380px){.lote{grid-template-columns:1fr 1fr}.lote label:last-child{grid-column:1/-1}}
+
