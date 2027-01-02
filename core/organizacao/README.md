@@ -10,7 +10,7 @@ A conta não é tabela aqui: o diretório de contas é do plano de controle (ADR
 
 | Tabela | Colunas | Observação |
 | --- | --- | --- |
-| `core.organizacao_empresa` | `tenant_id`, `id`, `nome` | CNPJ e razão social ainda não existem; entram em coluna própria, cifrada e com índice cego para o documento |
+| `core.organizacao_empresa` | `tenant_id`, `id`, `nome`, `nome_cadastral_cifrado` | O nome cadastral é o de quem recebe (C2.10), só cifrado. O CNPJ ainda não existe; entra em coluna própria, cifrada e com índice cego |
 | `core.organizacao_marca` | `tenant_id`, `id`, `nome` | O que o consumidor vê |
 | `core.organizacao_loja` | `tenant_id`, `id`, `empresa_id`, `nome`, `fuso` | Fuso IANA; horário e fuso vêm da loja |
 | `core.organizacao_local_estoque` | `tenant_id`, `id`, `nome` | |
@@ -25,13 +25,15 @@ dado por coluna. `tenant_id` tem `CHECK` de formato (id da ADR-105; o `CHECK` an
 antes do banco. Detalhes da política em [`core/base/README.md`](../base/README.md).
 
 `nome` (empresa, marca, loja, local de estoque) é um rótulo interno escolhido pela loja, não dado
-cadastral. A razão social e o CNPJ da empresa entram em tarefa futura, como colunas próprias e
-cifradas (ADR-37, ADR-95).
+cadastral. O nome cadastral da empresa fica cifrado em coluna própria: `gravar_nome_cadastral` e
+`ler_nome_cadastral` recebem a chave da conta. Ele aparece na página de pagamento e na conversa
+(ADR-136), por isso nome com 11 dígitos ou mais, com qualquer separador, é recusado. O CNPJ entra em tarefa futura (ADR-37,
+ADR-95).
 
 ## Api (`core.organizacao.api`)
 
 `criar_empresa`, `criar_marca`, `criar_loja`, `criar_local_estoque`, `ligar_marca_a_loja`,
-`ligar_local_estoque_a_loja`, `fuso_da_loja`, `empresa_da_loja` (`None` fora da conta), `lojas_da_conta` (pares loja e empresa), `marcas_da_loja` e `locais_estoque_da_loja`. Toda
+`ligar_local_estoque_a_loja`, `fuso_da_loja`, `nome_da_loja`, `empresa_da_loja` (`None` fora da conta), `lojas_da_conta` (pares loja e empresa), `marcas_da_loja` e `locais_estoque_da_loja`. Toda
 função recebe a transação aberta pelo ponto de entrada (`core.base.api.transacao`) e nunca
 confirma nem desfaz (ADR-82). A conta é a da transação; não há parâmetro de conta. Fuso inválido
 levanta `FusoInvalido` antes do banco.

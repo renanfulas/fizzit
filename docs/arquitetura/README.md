@@ -233,7 +233,7 @@ sequenceDiagram
   actor L as Equipe da loja
   participant MP as Mercado Pago
   F->>C: resumo e link da página da loja
-  C->>F: abre o link e toca Confirmar e pagar na revisão exibida
+  C->>F: abre o link e toca Confirmar pedido na revisão exibida
   F->>F: congela a revisão e reserva com prazo, de forma atômica
   F->>L: template de novo pedido pelo número do operador
   L->>F: toca aceitar
@@ -259,9 +259,9 @@ encaminhado, a página não mostra nome, telefone nem endereço, e abri-la não 
 cartão vem depois do Pix, sempre na página do provedor (ADR-136). O padrão é o Mercado Pago, e a
 empresa pode escolher outro por configuração (ADR-137). A página da loja roda em processo separado do
 atendimento, e as defesas obrigatórias estão em
-[`plano-f2-corda.md`](../equipes/plano-f2-corda.md). Do fluxo existem o pedido, a reserva e a
-cobrança, em `core/kernel`, `core/recursos` e `core/pagamentos`, sem ligação; faltam o link e a
-página.
+[`plano-f2-corda.md`](../equipes/plano-f2-corda.md). Do fluxo existem o pedido, a reserva, a
+cobrança e o link, em `core/kernel`, `core/recursos` e `core/pagamentos`, e a página, em
+`bootstrap/pagina`. Nada está ligado: faltam a montagem no atendimento e o conector do provedor.
 
 O aviso de pagamento, mesmo recebido uma vez só, pode estar atrasado. A equipe inicia o preparo
 somente após a ação no servidor: ela exige identidade/crachá válidos, revisão e versão de estado
