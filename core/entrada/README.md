@@ -73,7 +73,7 @@ conta (ADR-100), `taxa_namespace`, `taxa_conta` e `backlog_namespace` 429, `back
    levantada fora do `except` (sem `__cause__` nem `__context__` com o corpo; A4); `MemoryError`
    sobe como um novo, sem argumentos nem cadeia. A chamada é medida (`cronometro`, padrão
    `time.perf_counter`) e `entregar` devolve a duração. Ver "Mensagem venenosa" abaixo.
-3. `texto` passa por `redigir_cartoes`. Os campos estruturados, incluindo `opcao_id`,
+3. `texto` passa por `redigir_links` (ADR-136) e depois por `redigir_cartoes`. Os campos estruturados, incluindo `opcao_id`,
    voltam como chegaram (ADR-95). Texto digitado que repete o identificador de um botão continua
    sendo texto.
 4. Grava `core.entrada_envelope` pendente, com remetente, id da mensagem, id do evento, opção e

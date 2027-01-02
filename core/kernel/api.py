@@ -3,8 +3,9 @@
 Outros módulos do core importam só daqui, e só se estiverem numa camada acima (ADR-78).
 
 Registro de decisão do copiloto, cifrado e com retenção (ADR-34), e o pedido: revisão, comandos,
-e-mail do pagador e destino mostrado (ADR-122, ADR-136). Toda função recebe a transação do ponto de
-entrada e nunca confirma nem desfaz (ADR-82). `agora` é o relógio de quem chama, com fuso.
+e-mail do pagador, destino mostrado e link de pagamento (ADR-122, ADR-136). Toda função recebe a
+transação do ponto de entrada e nunca confirma nem desfaz (ADR-82). `agora` é o relógio de quem
+chama, com fuso.
 """
 
 from __future__ import annotations
@@ -31,13 +32,47 @@ from core.kernel.dominio.decisao import (
     DecisaoRegistrada,
     sem_cartao,
 )
+from core.kernel.dominio.link import (
+    Atendimento,
+    AvisoDoLink,
+    EstadoDoPagamentoNaPagina,
+    LinhaNaPagina,
+    LinkEnviado,
+    LinkNegado,
+    MotivoDoLinkNegado,
+    PagamentoNaPagina,
+    PaginaAberta,
+    PaginaDoPedido,
+    PoliticaDoLink,
+    ReferenciasDoLink,
+    RespostaDaConfirmacao,
+    RespostaDoToque,
+    Retorno,
+    ValorNaPagina,
+    chave_da_confirmacao,
+)
 from core.kernel.dominio.pedido import CobrancasDoPedido, DadosDaVenda, LeituraDaCobrancaPaga
 from core.kernel.infra import decisao as repositorio
+from core.kernel.servicos.link import (
+    PortasDoLink,
+    apagar_links_vencidos,
+    atender_confirmacao,
+    conferir_envio_do_link,
+    enviar_link,
+    ha_confirmacao_parada,
+    ler_pagina,
+    listar_confirmacoes,
+    pedir_confirmacao,
+    revogar_link,
+    revogar_links_da_conta,
+)
+from core.kernel.servicos.pagina import atualizar_pagina
 from core.kernel.servicos.pedido import (
     AutorizacaoDoPedido,
     EfeitosDoPedido,
     LeituraDasCobrancas,
     LeituraDaVenda,
+    LeituraDoPagamento,
     PortasDoPedido,
     alertar_pedido,
     apagar_email_do_pagador,
@@ -56,7 +91,9 @@ from core.kernel.servicos.pedido import (
 from core.observabilidade.api import iniciar_span
 
 __all__ = [
+    "Atendimento",
     "AutorizacaoDoPedido",
+    "AvisoDoLink",
     "CobrancasDoPedido",
     "ConfiguracaoNaoPublicada",
     "DadosDaVenda",
@@ -64,26 +101,54 @@ __all__ = [
     "DecisaoDoCopiloto",
     "DecisaoRegistrada",
     "EfeitosDoPedido",
+    "EstadoDoPagamentoNaPagina",
     "LeituraDaCobrancaPaga",
     "LeituraDaVenda",
     "LeituraDasCobrancas",
+    "LeituraDoPagamento",
+    "LinhaNaPagina",
+    "LinkEnviado",
+    "LinkNegado",
+    "MotivoDoLinkNegado",
+    "PagamentoNaPagina",
+    "PaginaAberta",
+    "PaginaDoPedido",
+    "PoliticaDoLink",
+    "PortasDoLink",
     "PortasDoPedido",
+    "ReferenciasDoLink",
+    "RespostaDaConfirmacao",
+    "RespostaDoToque",
+    "Retorno",
+    "ValorNaPagina",
     "alertar_pedido",
     "apagar_decisoes_vencidas",
     "apagar_email_do_pagador",
+    "apagar_links_vencidos",
+    "atender_confirmacao",
+    "atualizar_pagina",
+    "chave_da_confirmacao",
     "conferir_envio_do_destino",
+    "conferir_envio_do_link",
+    "enviar_link",
     "executar_comando_do_pedido",
+    "ha_confirmacao_parada",
     "ha_decisao_vencida",
     "ler_decisao",
     "ler_email_do_pagador",
+    "ler_pagina",
     "ler_revisao_do_pedido",
     "ler_situacao_do_pedido",
+    "listar_confirmacoes",
     "listar_pedidos_sem_aceite",
+    "pedir_confirmacao",
     "referencia_do_pedido",
     "registrar_decisao",
     "registrar_email_recusado",
     "registrar_envio_do_destino",
     "revisar_pedido",
+    "revogar_link",
+    "revogar_links_da_conta",
     "travar_situacao_do_pedido",
 ]
 

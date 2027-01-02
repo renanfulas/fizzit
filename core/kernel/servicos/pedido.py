@@ -40,6 +40,7 @@ from contracts.pedido import EstadoDoPedido as Estado
 from contracts.pedido import MotivoDaNegativa as Motivo
 from core.base.api import ChaveDaConta, conta_da_transacao, exigir_chave_da_transacao
 from core.efeitos import api as efeitos
+from core.kernel.dominio.link import PagamentoNaPagina
 from core.kernel.dominio.pedido import (
     COM_DINHEIRO,
     CobrancasDoPedido,
@@ -50,6 +51,7 @@ from core.kernel.dominio.pedido import (
 from core.kernel.dominio.preco_do_pedido import precificar
 from core.kernel.infra import pedido as repositorio
 from core.kernel.infra.pedido import PedidoGravado
+from core.kernel.servicos.pagina import atualizar_pagina
 from core.observabilidade.api import iniciar_span
 from core.recursos import api as recursos
 
@@ -75,6 +77,9 @@ type EfeitosDoPedido = Callable[
 No aceite e na correção do e-mail, abre a cobrança da reserva, ou o comando inteiro se desfaz.
 """
 
+type LeituraDoPagamento = Callable[[Connection, PedidoRef, datetime], PagamentoNaPagina | None]
+"""O que a página do link mostra do pagamento; `None` se o pedido não tem cobrança."""
+
 
 @dataclass(frozen=True, slots=True)
 class PortasDoPedido:
@@ -84,6 +89,7 @@ class PortasDoPedido:
     ler_cobrancas: LeituraDasCobrancas
     autorizar: AutorizacaoDoPedido
     gravar_efeitos: EfeitosDoPedido
+    ler_pagamento: LeituraDoPagamento
 
 
 # --- Revisão -------------------------------------------------------------------------------------
@@ -176,6 +182,7 @@ def revisar_pedido(
     _alertar_aceite_vencido(tx, atual, agora)
     repositorio.gravar_revisao(tx, chave, revisao)
     repositorio.gravar_recibo(tx, pedido.pedido, pedido.chave, comparavel, revisao.revisao)
+    atualizar_pagina(tx, chave, pedido.pedido, agora=agora, portas=portas)
     return RevisaoCriada(revisao=revisao, atual=nova, repetido=False)
 
 
@@ -289,6 +296,7 @@ def _executar(
         _exigir_cobranca_nova(tx, nova, None if antes is None else antes.cobranca_id)
     else:
         portas.gravar_efeitos(tx, comando, atual, nova, revisao)
+    atualizar_pagina(tx, chave, pedido, agora=agora, portas=portas)
     return ComandoAplicado(recibo=recibo, atual=nova, repetido=False)
 
 

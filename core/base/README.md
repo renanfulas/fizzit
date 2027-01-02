@@ -93,6 +93,27 @@ Limites e pendências:
   rotação gradual fica como issue futura.
 - **Chave de retenção legal (ADR-39):** separada da chave da conta, é tarefa futura.
 
+## Selo e link de pagamento (ADR-136)
+
+- `ChaveDoSelo` e `SeloPublico` (`dominio/selo.py`): a página pública sela com a parte pública, e só o
+  atendimento, que tem a privada, abre. X25519 com par efêmero, HKDF-SHA256 e AES-256-GCM; `associado`
+  é obrigatório, como em `cifrar`.
+- `redigir_links(texto)` (`dominio/link.py`): tira o link de pagamento do texto livre, inteiro, com o
+  endereço em volta, quebrado em linhas, citado com `>`, com a marca partida ou sem o começo. Vem
+  antes de `redigir_cartoes`, que partiria o link ao achar um número nele.
+  Depois da marca, o texto é lido em trechos separados por espaço e pontuação: o que vier colado a
+  um pedaço (`1.`, `>1.`, `-1.`, `1,`, `a:`) não o esconde. Trecho curto, número e rótulo como
+  `linha12` não contam como palavra do cliente.
+  **Ainda passa:** link partido em pedaços de 1 a 3 caracteres, sempre, e de 4 e 5, em parte das
+  vezes; link partido em três ou mais mensagens; pedaço com cara de palavra ou de número; o resto do
+  link que chega em outra mensagem, com menos de 64; rótulo ligado por hífen ou `_` (`parte-`, `a_`)
+  ou com cara de pedaço do link (`abc123x:`), com que passa o fim do link; letra acentuada colada ao
+  pedaço, com que ele pode passar inteiro; palavras do cliente entre os pedaços (`parte 1:`), com que
+  passa mais do link, e o link todo se forem várias por pedaço; e, depois de uma palavra no meio, um
+  pedaço de 12 ou mais que não misture maiúscula, minúscula e número. **Sai a mais:** depois de um
+  link cortado, palavra de 12 letras ou mais e trecho como `300ml`, `18h30`, `iPhone` ou a parte de
+  um e-mail ou endereço.
+
 ## Texto livre fora de log, trace e erro (ADR-112)
 
 Texto livre não chega a log, trace nem mensagem de erro: registra-se o id, por
