@@ -9,6 +9,8 @@ Cada método alterna transação curta e rede, nunca as duas juntas:
     acompanhar(conta)        relê o status dos envios aceitos; recusa depois do aceite vira alerta
     vigiar(conta)            varredura parada, mensagem sem turno, releitura sem fim e limpeza
                              atrasada viram alerta
+    conferir_caixas(conta)   caixa do `inbox_id` que não é a declarada, ou que não se consegue
+                             conferir, vira alerta
     reter(conta)             apaga o que passou do prazo de retenção
     entregar_alertas(conta)  leva os alertas duráveis ao coletor
 
@@ -43,6 +45,7 @@ from bootstrap.atendimento.medicao import Medidor, Momento
 from bootstrap.atendimento.notas import NotasParadas
 from bootstrap.atendimento.provedor import ProvedorDosCanais
 from contracts.canal import CanalRef, ConversaNoCanal, IdentidadeNoCanal, Texto
+from contracts.leitura import FalhaDeLeitura
 from contracts.medicao import RegistroDeFatos
 from contracts.pack import PedidoDeEscolha, Sugestao
 from core.base.api import ChaveDaConta, chave_do_indice, ponto_de_salvamento, transacao
@@ -90,6 +93,8 @@ class LimitesDoAtendimento:
     atraso_do_conector: timedelta = timedelta(seconds=10)
     margem_de_relogio: timedelta = timedelta(seconds=10)
     repetir_alerta: timedelta = timedelta(hours=1)
+    tolerancia_da_caixa: timedelta = timedelta(minutes=5)
+    """Quanto a conferência da caixa pode ficar sem completar antes de alertar."""
     turnos_por_volta: int = 50
     releituras_por_volta: int = 20
 
@@ -138,6 +143,7 @@ class Atendimento:
             raise ValueError("conta sem chave")
         self._local = threading.local()
         self._avisados: dict[tuple[str, uuid.UUID], datetime] = {}
+        self._caixa_sem_conferir: dict[CanalRef, datetime] = {}
         self._leitura = entrada.LeituraDoCanal(
             chaves=self._chave,
             controle=conversas.ControlePeloCanal(),
@@ -344,6 +350,42 @@ class Atendimento:
             self._despachante.vigiar_leituras_de_status(tx)
         with transacao(self._engine, conta) as tx:
             self._vigiar_retencao(tx)
+
+    def conferir_caixas(self, conta: str) -> None:
+        """Fora de `vigiar`: é rede, e Chatwoot fora não conta como vigia que não completa."""
+        for canal in self._canais_da_conta(conta):
+            motivo = self._problema_da_caixa(canal)
+            if motivo is None:
+                continue
+            with transacao(self._engine, conta) as tx:
+                efeitos.registrar_alerta(
+                    tx,
+                    modulo=MODULO,
+                    motivo=motivo.value,
+                    agora=self._relogio(),
+                    silencio=self._limites.repetir_alerta,
+                )
+
+    def _problema_da_caixa(self, canal: CanalLigado) -> MotivoDoAtendimento | None:
+        ref = canal.canal
+        try:
+            confere = canal.caixa.confere()
+        except Exception as erro:  # noqa: BLE001 - o outro canal ainda precisa ser conferido
+            tipo = type(erro).__name__
+            if isinstance(erro, FalhaDeLeitura):  # o código diz o que houve, sem dado pessoal
+                tipo = f"{tipo} ({erro.codigo})"
+            saida.falha(f"conferência da caixa do canal {ref.id}", ref.tenant_id, tipo)
+            # A varredura não cobre: com conversa na lista, ela não consulta a caixa.
+            agora = self._relogio()
+            desde = self._caixa_sem_conferir.setdefault(ref, agora)
+            if agora - desde < self._limites.tolerancia_da_caixa:
+                return None
+            return MotivoDoAtendimento.CAIXA_NAO_CONFERIDA
+        self._caixa_sem_conferir.pop(ref, None)
+        if confere:
+            return None
+        saida.caixa_divergente(ref.tenant_id, ref.id)
+        return MotivoDoAtendimento.CAIXA_DIVERGENTE
 
     # -- retenção -----------------------------------------------------------------------------
 

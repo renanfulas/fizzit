@@ -369,6 +369,8 @@ cliente, mas cada resposta espera a varredura, até um minuto.
 1. Copie `atendimento/atendimento.exemplo.json` para fora do repositório e ajuste conta, caixa e
    endereço. O id da conta vem de `python -m bootstrap.atendimento novo-id` (ADR-105); ninguém o
    escolhe, e ele não muda depois. O arquivo não leva segredo, só a referência (`env:NOME` ou `file:caminho`).
+   `nome_da_caixa` é o nome da caixa como aparece no Chatwoot; escreva o da caixa que quer atender,
+   sem copiá-lo de onde tirou o `inbox_id` ([conferência da caixa](#conferência-da-caixa)).
 2. Preencha as variáveis da seção de atendimento do `.env.example`.
 3. `python -m bootstrap.atendimento preparar` cria schema, permissões, migrations, chave de cada
    conta e vínculo das rotas. Repetir não muda o que já existe.
@@ -380,6 +382,36 @@ cliente, mas cada resposta espera a varredura, até um minuto.
 Mensagem escrita antes da primeira varredura é histórico e nunca é respondida: suba o processo
 antes de anunciar o canal.
 
+### Conferência da caixa
+
+Um `inbox_id` de outra caixa a que o usuário do token também tem acesso não falha em lugar nenhum:
+os avisos da caixa certa recebem 200 como `ignorado`, a varredura lê a errada e os clientes ficam sem
+resposta. Por isso cada conta declara `nome_da_caixa`, e a vigia, na partida e a cada minuto, lê a
+caixa do `inbox_id` (`caixa.py`) e compara os nomes. Maiúscula conta; espaço nas pontas, não.
+
+Nome diferente gera `atendimento/caixa_divergente`, de hora em hora enquanto durar, e uma linha no
+log com o canal a conferir. Corrija o `inbox_id` ou o `nome_da_caixa`, rode `preparar` (a rota do
+aviso leva o `inbox_id`) e reinicie o `servir`. Depois, confira na caixa certa quem ficou sem
+resposta: o que foi escrito durante a troca pode não ser respondido pelo bot. Renomear a caixa no
+Chatwoot também alerta: atualize a configuração junto.
+
+Conferência que não completa por 5 minutos (o Chatwoot recusa a consulta, não responde ou responde
+sem o nome ou com ele em branco) gera `atendimento/caixa_nao_conferida`: não se sabe se a caixa está
+certa. A linha no log traz o código da falha (`http-403`, `sem-resposta`, `resposta-ilegivel`). A
+varredura não cobre esse caso, porque com conversa na lista ela não consulta a caixa.
+
+Limites:
+
+- O alerta não para o atendimento: até a correção, o canal segue atendendo a caixa do `inbox_id`.
+- O Chatwoot aceita duas caixas com o mesmo nome, e a troca entre elas passa. Dê a cada uma um nome.
+- Há um alerta de cada tipo por conta, não por canal: com dois canais na mesma conta, o log diz
+  qual conferir.
+- O prazo de 5 minutos é contado em memória: processo que reinicia antes disso, toda vez, não gera
+  `caixa_nao_conferida`.
+- O vínculo entre a caixa e o canal é fixo nesta fase. O `preparar` para com
+  `ReatribuicaoDesabilitada` se o `inbox_id` corrigido já ficou gravado para outro canal (dois
+  `inbox_id` trocados entre si, por exemplo), e ainda não há comando que desfaça o vínculo.
+
 ### Alertas
 
 Saem para `FIZZIT_ALERTA_DESTINO`: `log` ou um endereço `https` que recebe um POST por alerta, com
@@ -389,6 +421,8 @@ sobe.
 | Situação | Alerta |
 | --- | --- |
 | Credencial recusada ou Chatwoot fora por mais de 5 min | `entrada/varredura_parada` |
+| `inbox_id` de uma caixa com outro nome que o declarado | `atendimento/caixa_divergente` |
+| Nome da caixa que não se consegue ler há mais de 5 min | `atendimento/caixa_nao_conferida` |
 | Cliente esperando há mais de 5 min | `entrada/espera_vencida` |
 | Conversa que não se deixa ler, ou longa demais para saber quem a atende | `entrada/leitura_falhou` |
 | Relógio do Chatwoot adiantado em relação a este servidor | `entrada/relogio_adiantado` |

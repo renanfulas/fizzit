@@ -45,6 +45,11 @@ def falha(etapa: str, conta: str, tipo: str) -> None:
     _processo.error("%s da conta %s falhou: %s", etapa, conta, tipo)
 
 
+def caixa_divergente(conta: str, canal: str) -> None:
+    """Diz qual canal conferir, que o alerta não leva. Sem os nomes das caixas."""
+    _processo.error("a caixa do canal %s da conta %s não tem o nome declarado", canal, conta)
+
+
 def sem_transcricao(conta: str, detalhe: str) -> None:
     """Por que o áudio não virou sugestão: motivo e código fechados, sem nada da conversa."""
     _processo.info("áudio sem sugestão: conta=%s motivo=%s", conta, detalhe)

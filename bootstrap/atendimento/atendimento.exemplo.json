@@ -6,6 +6,7 @@
       "canal": "canal-0001",
       "instalacao": "instalacao-aaaa",
       "marca": "marca-0001",
+      "nome_da_caixa": "WhatsApp da loja",
       "chatwoot": {
         "base_url": "http://127.0.0.1:3000",
         "account_id": "1",

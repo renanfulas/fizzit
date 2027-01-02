@@ -400,6 +400,7 @@ def passo_do_catalogo(sincronia: SincroniaDosCatalogos, conta: str) -> None:
 def passo_da_vigia(montagem: Montagem, conta: str) -> None:
     completou = _tentar("vigia", conta, lambda: montagem.atendimento.vigiar(conta))
     _tentar("alerta direto", conta, lambda: montagem.falhas.registrar(conta, completou))
+    _tentar("conferência da caixa", conta, lambda: montagem.atendimento.conferir_caixas(conta))
     _tentar("rotas", conta, montagem.diretorio.recarregar)
     saida.avisos(montagem.rota.contagem)
 
