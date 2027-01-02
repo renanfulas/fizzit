@@ -46,6 +46,7 @@ from core.base.api import (
     decifrar,
     exigir_chave_da_transacao,
     novo_id,
+    redigir_links,
 )
 from core.entrada.dominio.mensagem import (
     CapturaPendente,
@@ -209,7 +210,8 @@ def gravar_envelope(
         },
         raiz=True,
     ):
-        texto = None if mensagem.texto is None else redigir_cartoes(mensagem.texto)
+        # O link sai antes: achar um cartão dentro dele o partiria, e o resto passaria (ADR-136).
+        texto = None if mensagem.texto is None else redigir_cartoes(redigir_links(mensagem.texto))
         linha = repositorio.EnvelopeCifrado(
             ident=ident,
             namespace=namespace,

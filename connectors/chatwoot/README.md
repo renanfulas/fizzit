@@ -59,7 +59,10 @@ com a grafia original. Cabe à aplicação compará-lo com o nome esperado. Duas
 
 ID diferente do configurado, nome ausente, em branco ou de tipo inválido geram
 `FalhaDeLeitura` com código `resposta-ilegivel`. Nesse caso a conferência fica inconclusiva.
-O nome da caixa e o corpo da resposta ficam fora do erro e do trace.
+
+A consulta gera o span `chatwoot.nome_da_caixa`. O conector omite o nome e o corpo da
+resposta tanto no trace quanto no erro. Em logs e alertas, registre o resultado da
+conferência sem incluir o nome recebido.
 
 | Consulta | Rota do Chatwoot | Fim da lista |
 | --- | --- | --- |
@@ -316,7 +319,7 @@ Falta conferir no ensaio: ver [`docs/spikes/chatwoot.md`](../../docs/spikes/chat
 
 | Falta | Onde entra |
 | --- | --- |
-| Traces das demais operações do conector (ADR-85) | A consulta do nome da caixa já gera o span `chatwoot.nome_da_caixa` |
+| Traces das demais operações do conector (ADR-85) | Instrumentar as chamadas em `connectors/chatwoot/` com a API do OpenTelemetry e integrar os spans à configuração do SDK, do exportador OTLP e da amostragem em [`bootstrap/observabilidade.py`](../../bootstrap/observabilidade.py) |
 | Circuit breaker por provedor e por conta (regra 2 do [`connectors/AGENTS.md`](../AGENTS.md)) | Equipe Codex, antes de produção |
 | Id de correlação nas chamadas (regra 2) e desligamento por conta sem redeploy (regra 8) | C0.9, que liga o conector no `bootstrap/` |
 | Captura de mídia: só o áudio é baixado, na hora de transcrever, e não fica guardado (ADR-138). Imagem e documento seguem sem download | Tarefa futura, com a porta de captura (ADR-55) |

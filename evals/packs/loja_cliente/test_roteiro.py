@@ -6,6 +6,8 @@ from uuid import uuid4
 
 from .ambiente import servir
 from .test_ambiente import http, turno
+from .test_pedidos import confirmar
+from .test_planilha_integrada import carregar
 
 
 def _ler(url: str, rota: str, *, codigo: int = 200, tipo: str = "text/html") -> str:
@@ -61,6 +63,43 @@ def test_pedido_aceito_atualiza_resumo_da_fila_sem_atualizar_recebimentos() -> N
         assert http(urls.gerente, "/pedidos/decisao", decisao)["repetido"]
         apurado = _ler(urls.gerente, "/semana-do-ensaio")
         assert "Aceitos</dt><dd>1</dd>" in apurado
-        assert "Café coado · 2 un." in apurado and "R$ 10,00" in apurado
+        assert "Café coado (Xícara de 150 ml) · 2 un." in apurado and "R$ 10,00" in apurado
         assert "Líquido após estornos" not in apurado
         assert _ler(urls.gerente, "/resumo-semanal") == recebimentos
+
+
+def test_troca_de_unidade_na_planilha_separa_os_cafes_na_fila_e_na_semana() -> None:
+    tabela = "codigo;nome;unidade;preco;disponivel\nCF;Café coado;Copo de 200 ml;5,00;sim\n"
+    with servir() as urls:
+        _, antes = confirmar(urls.cliente, "Quero um café.")
+        proposta = carregar(urls.gerente, tabela.encode())
+        http(urls.gerente, "/acao", {"acao": "aprovar", "id": proposta["revisar"]})
+        _, depois = confirmar(urls.cliente, "Quero um café.")
+        nomes = {antes: "Café coado (Xícara de 150 ml)", depois: "Café coado (Copo de 200 ml)"}
+
+        fila = http(urls.gerente, "/pedidos/estado")
+        assert fila["semana"]["aguardando"] == 2
+        assert not fila["semana"]["itens_aceitos"]
+        for pedido in fila["pedidos"]:
+            numero = pedido["numero"]
+            assert pedido["estado"] == "aguardando"
+            assert pedido["itens"] == [{"nome": nomes[numero], "qtd": 1, "centavos": 500}]
+            decisao = {
+                "evento": uuid4().hex,
+                "pedido": numero,
+                "versao": pedido["versao"],
+                "aceitar": True,
+            }
+            aceito = http(urls.gerente, "/pedidos/decisao", decisao)["pedido"]
+            assert aceito["estado"] == "aceito" and aceito["itens"] == pedido["itens"]
+
+        semana = http(urls.gerente, "/pedidos/estado")["semana"]
+        assert semana["solicitados"] == semana["aceitos"] == 2
+        assert semana["aguardando"] == 0 and semana["aceitos_centavos"] == 1000
+        assert semana["itens_aceitos"] == [
+            {"nome": nome, "qtd": 1} for nome in sorted(nomes.values())
+        ]
+        pagina = _ler(urls.gerente, "/semana-do-ensaio")
+        assert "Aceitos</dt><dd>2</dd>" in pagina and "R$ 10,00" in pagina
+        for nome in nomes.values():
+            assert f"{nome} · 1 un." in pagina

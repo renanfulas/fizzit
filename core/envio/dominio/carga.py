@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from contracts.canal import Conteudo, ConversaNoCanal, Envio, IdentidadeNoCanal
 from contracts.nota import PedidoDeNota
 from contracts.privacidade import redigir_cartoes
+from core.base.api import redigir_links
 
 _SEM_CHAVE = "sem-chave"
 _LIMITE_DA_NOTA = 4000  # o de `contracts.pack.TextoAoAtendente`
@@ -62,11 +63,15 @@ def montar_envio(carga: bytes, chave_idempotencia: str) -> Envio:
 
 
 def carga_da_nota(conversa: ConversaNoCanal, texto: str) -> bytes:
-    """A carga da nota privada, sem número de cartão (ADR-95). Fora do contrato: `CargaInvalida`."""
+    """A carga da nota privada, sem cartão nem link de pagamento (ADR-95, ADR-136).
+
+    Fora do contrato: `CargaInvalida`.
+    """
     try:
         nota = PedidoDeNota(chave=_SEM_CHAVE, conversa=conversa, texto=texto)
         # O marcador pode ser maior que o número: corta para caber no limite do contrato.
-        nota = nota.model_copy(update={"texto": redigir_cartoes(nota.texto)[:_LIMITE_DA_NOTA]})
+        limpo = redigir_cartoes(redigir_links(nota.texto))[:_LIMITE_DA_NOTA]
+        nota = nota.model_copy(update={"texto": limpo})
         return nota.model_dump_json(exclude={"chave"}).encode()
     except ValueError:
         pass

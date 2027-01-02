@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from contracts.canal import Escolha, Texto
+from contracts.canal import ErroDeCanal, Escolha, RecusadoPeloProvedor, Texto
 from contracts.fakes.canal import CONTATO_FICTICIO, CONVERSA_FICTICIA
 from contracts.interpretacao import MensagemRecebida
 from evals.packs.gerente.inferencia import Gerar, motor
@@ -305,7 +305,13 @@ def executar_canal(
             midias=(ids[n - 1],) if audio else (),
         )
         inicio = monotonic()
-        recibo = canal.receber(entrada, opcao=opcao)
+        try:
+            recibo = canal.receber(entrada, opcao=opcao)
+        except RecusadoPeloProvedor:
+            # O turno terminou. Simule um passo da outbox antes da próxima entrada.
+            recibo = canal.despachar_pendente()
+            if recibo is None:
+                raise
         envio = canal.transporte.enviadas[-1].envio
         conteudo = envio.conteudo
         assert isinstance(conteudo, Texto | Escolha)
@@ -345,7 +351,7 @@ def main() -> None:
         try:
             with motor(args.runtime, args.llm, camadas_gpu=args.camadas_gpu) as gerar:
                 resultado = executar_canal(gerar, reconhecedor(args.whisper), args.wav)
-        except (OSError, ValueError, EOFError, wave.Error) as erro:
+        except (ErroDeCanal, OSError, ValueError, EOFError, wave.Error) as erro:
             raise SystemExit(f"Falha no ensaio de canal ({type(erro).__name__}).") from None
         for passo in resultado:
             saida = ", ".join(passo.falhas) or "OK"

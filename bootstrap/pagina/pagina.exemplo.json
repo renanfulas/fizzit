@@ -1,0 +1,19 @@
+{
+  "endereco_publico": "https://pagar.example.com",
+  "escuta": "127.0.0.1",
+  "porta": 8090,
+  "proxies": ["127.0.0.1/32"],
+  "segredo_do_link_ref": "env:FIZZIT_LINK_SEGREDO",
+  "selo_publico": "troque-aqui",
+  "limites": {
+    "segundos_da_janela": 600,
+    "visitas_por_link": 60,
+    "visitas_por_ip": 600,
+    "toques_por_link": 10,
+    "bloqueios_ate_alertar": 50,
+    "bytes_do_corpo": 2048,
+    "segundos_para_o_corpo": 10,
+    "segundos_do_banco": 5,
+    "segundos_entre_atualizacoes": 10
+  }
+}
