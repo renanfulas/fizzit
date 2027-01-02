@@ -75,6 +75,10 @@ async function carregar() {
   if (leituraFalhou) throw new Error("Não consegui ler os pedidos.");
   exibir(dados);
 }
+function focarMensagem() {
+  const mensagem=el("mensagem");
+  if (typeof mensagem.focus==="function") mensagem.focus();
+}
 async function requisitar(url,opcoes={}) {
   const controle=new AbortController();
   const limite=setTimeout(()=>controle.abort(),tempoLimiteMs);
@@ -125,9 +129,11 @@ async function decidir(decisao) {
       filaDesatualizada=true;
       el("mensagem").textContent=mensagem+" Não consegui atualizar a fila. Use Atualizar antes de decidir de novo.";
     }
+    focarMensagem();
   } catch {
     filaDesatualizada=true;
     el("mensagem").textContent="Não consegui confirmar se a decisão foi registrada. Atualize a fila antes de decidir novamente.";
+    focarMensagem();
   } finally {
     ocupada=false;
     travar(false);
