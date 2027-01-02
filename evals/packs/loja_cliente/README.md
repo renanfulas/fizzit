@@ -84,6 +84,8 @@ o JavaScript da página com respostas fictícias. Confira se **Atualizar** e a v
 Se a resposta da decisão se perder ou a consulta falhar, **Aceitar** e **Recusar**
 ficam desativados e **Atualizar** continua disponível. Uma nova falha mantém o
 bloqueio. Após uma leitura válida, só pedidos aguardando decisão oferecem as duas ações.
+Depois de uma decisão, a mensagem com o resultado recebe foco; a fila atualizada fica
+em seguida na navegação por teclado.
 
 A suíte simula uma recusa por item indisponível (HTTP 409) e falhas HTTP 500 na
 decisão e na consulta. Confira se a tela só confirma uma decisão aceita pelo

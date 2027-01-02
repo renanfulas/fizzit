@@ -11,9 +11,10 @@ const fonte = fs.readFileSync(path.join(__dirname, "pedidos.js"), "utf8");
 
 function elemento(tag) {
   return {
-    tag, dataset: {}, filhos: [], disabled: false,
+    tag, dataset: {}, filhos: [], disabled: false, chamadasDeFoco: 0,
     append(filho) { this.filhos.push(filho); },
     replaceChildren() { this.filhos = []; },
+    focus() { this.chamadasDeFoco += 1; },
   };
 }
 
@@ -120,12 +121,14 @@ for (const [botao, estado] of [["Aceitar", "aceito"], ["Recusar", "recusado"]]) 
     assert.match(evento, /^[a-f0-9]{32}$/);
     assert.deepEqual(decisao, {aceitar: botao === "Aceitar", pedido: "P-001", versao: 1});
     assert.match(tela.mensagem.textContent, /atualize a fila/i);
+    assert.equal(tela.mensagem.chamadasDeFoco, 1);
     conferirAcoes(tela, true);
     await tela.atualizar.onclick();
     assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
     assert.equal(tela.estado(), estado);
     assert.equal(tela.botoes().length, 0);
     assert.equal(tela.mensagem.textContent, "");
+    assert.equal(tela.mensagem.chamadasDeFoco, 1);
   });
 }
 
@@ -139,6 +142,7 @@ test("ao receber 409, a fila mostra a recusa e só envia outra decisão por novo
   assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
   assert.equal(tela.mensagem.textContent, erro);
   assert.equal(tela.estado(), "aguardando");
+  assert.equal(tela.mensagem.chamadasDeFoco, 1);
   conferirAcoes(tela, false);
 
   await tela.botoes()[1].onclick();
@@ -152,6 +156,7 @@ test("ao receber 409, a fila mostra a recusa e só envia outra decisão por novo
   assert.equal(tela.mensagem.textContent, "Decisão registrada.");
   assert.equal(tela.estado(), "recusado");
   assert.equal(tela.botoes().length, 0);
+  assert.equal(tela.mensagem.chamadasDeFoco, 2);
 });
 
 test("erro 500 na decisão não confirma o aceite nem repete o envio", async () => {
@@ -161,6 +166,7 @@ test("erro 500 na decisão não confirma o aceite nem repete o envio", async () 
   assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
   assert.equal(tela.mensagem.textContent, erro);
   assert.equal(tela.estado(), "aguardando");
+  assert.equal(tela.mensagem.chamadasDeFoco, 1);
   conferirAcoes(tela, false);
 });
 
@@ -215,6 +221,7 @@ test("se a leitura após o aceite falha, voltar à aba só consulta a fila", asy
   assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
   conferirAcoes(tela, true);
   assert.ok(tela.mensagem.textContent);
+  assert.equal(tela.mensagem.chamadasDeFoco, 1);
   await tela.eventos.focus();
   assert.deepEqual(tela.rotas(), [ler, decidir, ler, ler]);
   assert.equal(tela.estado(), "aceito");
@@ -230,6 +237,7 @@ test("preserva a resposta HTTP 200 quando a releitura falha", async () => {
   assert.match(tela.mensagem.textContent, /Decisão registrada/i);
   assert.doesNotMatch(tela.mensagem.textContent,
     /não consegui confirmar se a decisão foi registrada/i);
+  assert.equal(tela.mensagem.chamadasDeFoco, 1);
   conferirAcoes(tela, true);
 });
 
@@ -242,6 +250,7 @@ test("preserva a recusa HTTP 409 quando a releitura falha", async () => {
   assert.ok(tela.mensagem.textContent.includes(erro));
   assert.doesNotMatch(tela.mensagem.textContent,
     /não consegui confirmar se a decisão foi registrada/i);
+  assert.equal(tela.mensagem.chamadasDeFoco, 1);
   conferirAcoes(tela, true);
 });
 
@@ -273,6 +282,7 @@ test("tempo-limite na decisão mantém a incerteza até atualizar a fila", async
   assert.equal(tela.chamadas[1].sinal?.aborted, true);
   assert.deepEqual(tela.rotas(), [ler, decidir]);
   assert.match(tela.mensagem.textContent, /não consegui confirmar se a decisão foi registrada/i);
+  assert.equal(tela.mensagem.chamadasDeFoco, 1);
   conferirAcoes(tela, true);
   await tela.atualizar.onclick();
   assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
@@ -292,6 +302,7 @@ test("tempo-limite na releitura preserva a resposta HTTP 200", async () => {
 
   assert.equal(tela.chamadas[2].sinal?.aborted, true);
   assert.match(tela.mensagem.textContent, /Decisão registrada/i);
+  assert.equal(tela.mensagem.chamadasDeFoco, 1);
   conferirAcoes(tela, true);
   await tela.atualizar.onclick();
   assert.equal(tela.estado(), "aceito");
@@ -311,6 +322,7 @@ test("tempo-limite na releitura preserva a recusa HTTP 409", async () => {
 
   assert.equal(tela.chamadas[2].sinal?.aborted, true);
   assert.ok(tela.mensagem.textContent.includes(erro));
+  assert.equal(tela.mensagem.chamadasDeFoco, 1);
   conferirAcoes(tela, true);
   await tela.atualizar.onclick();
   assert.equal(tela.estado(), "aguardando");
