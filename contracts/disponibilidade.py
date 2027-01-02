@@ -1,8 +1,8 @@
 """Disponibilidade pela equipe: pausar e voltar item, com confirmação. Versão: v1.
 
 Decisões: ADR-86 (o modelo só propõe), ADR-88 (consulta separada de comando), ADR-90 (repetição),
-ADR-91 (referência do comando), ADR-128 e ADR-143 (pausa pela conversa do gerente), ADR-144 (as
-regras deste contrato) e ADR-145 (crachá de uma marca).
+ADR-91 (referência do comando), ADR-128 e ADR-143 (pausa pela conversa do gerente), ADR-145 (as
+regras deste contrato) e ADR-146 (crachá de uma marca).
 
 - **Nada muda antes da confirmação.** ``propor`` só grava a lista que a pessoa vai ver, com os
   nomes do catálogo. ``confirmar`` aplica aquela lista, e só ela.
@@ -66,7 +66,7 @@ class ViaDaConfirmacao(StrEnum):
 
     ``sim`` é a afirmação limpa reconhecida por código, sobre o texto ou a transcrição (ADR-128);
     uma transcrição errada pode parecer um sim, por isso o recibo diz qual foi. Ele não diz a que
-    responde: só vale para a lista cujo envio foi efetivado antes de a pessoa responder (ADR-144).
+    responde: só vale para a lista cujo envio foi efetivado antes de a pessoa responder (ADR-145).
     O botão carrega a revisão e não precisa disso.
     """
 

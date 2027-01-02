@@ -1,5 +1,5 @@
 """Contrato de disponibilidade v1: modelos, exemplos, fake e os casos contra implementações
-erradas (C2.13; ADR-128, ADR-143, ADR-144)."""
+erradas (C2.13; ADR-128, ADR-143, ADR-145)."""
 
 from __future__ import annotations
 
