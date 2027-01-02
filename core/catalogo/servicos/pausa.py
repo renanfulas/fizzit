@@ -196,6 +196,7 @@ def _autorizada(tx: Connection, pessoa: uuid.UUID, interno: Escopo) -> bool:
         pessoa,
         autorizacao.Acao.ALTERAR_DISPONIBILIDADE,
         autorizacao.Escopo.loja(interno.loja),
+        na_marca=interno.marca,
     ).permitido
 
 

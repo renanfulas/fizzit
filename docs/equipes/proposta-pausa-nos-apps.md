@@ -107,7 +107,8 @@ conector do iFood (etapa 2), que depende de a loja ter o acesso à API.
 
 ## Em aberto, para quem orienta
 
-Respondidas na ADR-143: a loja não usa sistema de caixa ligado aos apps, e só titular e gerente pausam.
+Respondidas na ADR-143: a loja não usa sistema de caixa ligado aos apps, e só titular e gerente pausam. Gerente de uma
+só marca não pausa nem volta item de outra (ADR-145).
 
 1. Por quanto tempo vale a escolha da loja para um áudio solto no número compartilhado (ADR-91)?
 2. "Só por hoje" volta sozinho no fim do expediente ou o Fizzit pergunta antes?

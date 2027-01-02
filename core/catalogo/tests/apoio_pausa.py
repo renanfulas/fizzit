@@ -181,7 +181,7 @@ class PausaNoBanco:
         base = cenario_ficticio()
         conta, outra = nova_conta(), nova_conta()
         self._contas = (conta, outra)
-        gerente, outro, atendente, local = (uuid4() for _ in range(4))
+        gerente, outro, atendente, local, de_marca = (uuid4() for _ in range(5))
         self._pessoas = {conta: (gerente, outro, atendente), outra: (gerente, outro, atendente)}
         self._titular = {conta: uuid4(), outra: uuid4()}
         with transacao(self.engine, conta) as tx:
@@ -201,6 +201,7 @@ class PausaNoBanco:
                     self._conceder(tx, c, pessoa, papel, autorizacao.Escopo.conta())
         with transacao(self.engine, conta) as tx:
             self._conceder(tx, conta, local, _GERENTE, autorizacao.Escopo.loja(norte))
+            self._conceder(tx, conta, de_marca, _GERENTE, autorizacao.Escopo.marca(marca))
 
         def escopo(c: str, m: UUID, loja: UUID) -> EscopoDoCatalogo:
             return EscopoDoCatalogo(
@@ -219,6 +220,7 @@ class PausaNoBanco:
             outro_gerente=str(outro),
             atendente=str(atendente),
             gerente_local=str(local),
+            gerente_de_marca=str(de_marca),
             inicio=base.inicio,
         )
         for publicado in cenario.escopos:
@@ -235,13 +237,6 @@ class PausaNoBanco:
     ) -> None:
         cracha = autorizacao.conceder_cracha(tx, self._titular[conta], pessoa, papel, escopo)
         self._crachas.setdefault((conta, pessoa), []).append(cracha)
-
-    def gerente_de_marca(self, marca: str) -> str:
-        """Pessoa nova com crachá de gerente só na marca."""
-        conta, pessoa = self._contas[0], uuid4()
-        with transacao(self.engine, conta) as tx:
-            self._conceder(tx, conta, pessoa, _GERENTE, autorizacao.Escopo.marca(UUID(marca)))
-        return str(pessoa)
 
     def _publicar(self, escopo: EscopoDoCatalogo, itens: Sequence[ItemDeCatalogo]) -> None:
         with transacao(self.engine, escopo.tenant_id) as tx:
@@ -348,6 +343,13 @@ class PausaNoBanco:
         for conta in self._contas:
             with transacao(self.engine, conta) as tx:
                 self._conceder(tx, conta, UUID(pessoa), _ATENDENTE, autorizacao.Escopo.conta())
+
+    def restringir_a_marca(self, pessoa: str, marca: MarcaRef) -> None:
+        self.revogar(pessoa)
+        conta = self._contas[0]
+        with transacao(self.engine, conta) as tx:
+            escopo = autorizacao.Escopo.marca(UUID(marca.id))
+            self._conceder(tx, conta, UUID(pessoa), _GERENTE, escopo)
 
     def revogar(self, pessoa: str) -> None:
         for conta in self._contas:

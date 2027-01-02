@@ -88,8 +88,8 @@ Tabelas em `migrations/core/202701020000_claude_catalogo_pausa.sql`:
 - **Uma fila por escopo.** Propor, confirmar, registrar o envio, publicar e a venda com
   `travar=True` esperam na mesma linha de `core.catalogo_vigente`.
 - **Quem pode.** `autorizacao.acessar` com `alterar_disponibilidade` sobre a loja, conferido depois
-  da trava e auditado, inclusive a recusa. Como nas demais ações, crachá de marca vale na loja
-  inteira que opera a marca. Confirme a transação também na recusa.
+  da trava e auditado, inclusive a recusa. Crachá de uma só marca vale só para as listas dela, mesmo
+  na loja que vende outra (`na_marca`, ADR-145). Confirme a transação também na recusa.
 - **Configuração.** A validade da lista e os apps chegam pela porta
   `LeituraDaConfiguracaoDePausa`; sem ela nada se propõe. Quem a implementa fica na montagem.
 - **"Sim".** Só vale se `registrar_envio_da_lista` marcou a lista antes da mensagem da pessoa, e se o

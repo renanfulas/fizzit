@@ -22,6 +22,7 @@ adrs:
 - 'ADR-128'
 - 'ADR-143'
 - 'ADR-144'
+- 'ADR-145'
 aceite:
 - 'Item pausado sai como esgotado em toda consulta do catálogo, e continua assim depois de nova publicação da planilha ou de voltar versão'
 - 'Nada muda antes da confirmação; só um sim limpo ou o botão da única revisão pendente da pessoa confirma'

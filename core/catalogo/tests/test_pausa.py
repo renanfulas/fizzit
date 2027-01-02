@@ -240,13 +240,6 @@ def test_o_envio_de_outra_lista_nao_conta(ensaio: PausaNoBanco) -> None:
     assert _motivo(_sim(ensaio, lista)) is _M.LISTA_NAO_MOSTRADA
 
 
-def test_cracha_de_marca_vale_na_loja_inteira(ensaio: PausaNoBanco) -> None:
-    """Fixa a regra geral dos crachás (ADR-21). Restringir à marca é decisão em aberto."""
-    pessoa = ensaio.gerente_de_marca(ensaio.cenario.outra_marca.marca.id)
-    pedido = _pedido(ensaio).model_copy(update={"pessoa": pessoa})
-    assert isinstance(ensaio.comandos.propor(pedido), RevisaoProposta)
-
-
 def test_chave_repetida_com_outro_pedido_e_erro(ensaio: PausaNoBanco) -> None:
     _lista(ensaio)
     with pytest.raises(ChaveDePropostaReutilizada):
@@ -271,9 +264,9 @@ def test_confirmacao_e_recusa_passam_pela_decisao_auditada(
     acessar = autorizacao.acessar
 
     def espiao(
-        tx: Connection, pessoa: UUID, acao: autorizacao.Acao, alvo: autorizacao.Escopo
+        tx: Connection, pessoa: UUID, acao: autorizacao.Acao, alvo: autorizacao.Escopo, **mais: UUID
     ) -> autorizacao.Decisao:
-        decisao = acessar(tx, pessoa, acao, alvo)
+        decisao = acessar(tx, pessoa, acao, alvo, **mais)  # type: ignore[arg-type]
         vistos.append((str(pessoa), acao, decisao.permitido))
         return decisao
 

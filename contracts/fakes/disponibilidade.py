@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from contracts.catalogo import Disponibilidade, EscopoDoCatalogo, ItemDeCatalogo
-from contracts.conta import LojaRef, TenantContext
+from contracts.conta import LojaRef, MarcaRef, TenantContext
 from contracts.disponibilidade import (
     AcaoDeDisponibilidade,
     AjusteAMao,
@@ -55,7 +55,8 @@ class CenarioDeDisponibilidade:
     ``escopo``, ``outra_marca`` (a mesma loja por outra marca), ``outra_loja`` e ``outra_conta``.
     ``sem_catalogo`` é uma loja sem nada publicado. ``gerente`` e ``outro_gerente`` têm crachá de
     gerente em todas as lojas (na outra conta, com o mesmo id: só a conta os separa).
-    ``gerente_local`` só na loja de ``escopo``. ``atendente`` tem crachá de atendente, que não
+    ``gerente_local`` só na loja de ``escopo``. ``gerente_de_marca`` só na marca de ``escopo``, que
+    opera todas essas lojas. ``atendente`` tem crachá de atendente, que não
     pausa. As lojas publicam uma validade de lista de dez minutos.
     """
 
@@ -70,6 +71,7 @@ class CenarioDeDisponibilidade:
     outro_gerente: str
     atendente: str
     gerente_local: str
+    gerente_de_marca: str
     inicio: datetime
 
     @property
@@ -98,6 +100,7 @@ def cenario_ficticio() -> CenarioDeDisponibilidade:
         outro_gerente="pessoa-0002",
         atendente="pessoa-0003",
         gerente_local="pessoa-0004",
+        gerente_de_marca="pessoa-0005",
         inicio=datetime(2027, 1, 15, 12, 0, tzinfo=UTC),
     )
 
@@ -117,6 +120,7 @@ class _Estado:
     agora: datetime
     configurada: bool = True
     revogados: set[str] = field(default_factory=set)
+    so_da_marca: dict[str, MarcaRef] = field(default_factory=dict)
     listas: dict[tuple[EscopoDoCatalogo, int], _Lista] = field(default_factory=dict)
     vigente: dict[tuple[EscopoDoCatalogo, str], int] = field(default_factory=dict)
     chaves: dict[tuple[str, str], tuple[PedidoDeAlteracao, int]] = field(default_factory=dict)
@@ -126,7 +130,8 @@ class _Estado:
     trava: threading.Lock = field(default_factory=threading.Lock)
 
     def pode(self, escopo: EscopoDoCatalogo, pessoa: str) -> bool:
-        return (escopo.loja, pessoa) in self.gestores and pessoa not in self.revogados
+        na_marca = self.so_da_marca.get(pessoa, escopo.marca) == escopo.marca
+        return na_marca and (escopo.loja, pessoa) in self.gestores and pessoa not in self.revogados
 
     def enviada(self, lista: _Lista, ate: datetime) -> bool:
         return lista.enviada_em is not None and lista.enviada_em < ate
@@ -330,6 +335,9 @@ class ImplementacaoDeDisponibilidade(Protocol):
     def revogar(self, pessoa: str) -> None:
         """A pessoa perde o crachá em todas as lojas."""
 
+    def restringir_a_marca(self, pessoa: str, marca: MarcaRef) -> None:
+        """A pessoa troca o crachá de gerente que tinha por um só dessa marca."""
+
     def esgotar(self, item: str) -> None:
         """O catálogo publicado passa a marcar o item como esgotado, em todos os escopos."""
 
@@ -375,6 +383,9 @@ class DisponibilidadeFalsa:
 
     def revogar(self, pessoa: str) -> None:
         self._estado.revogados.add(pessoa)
+
+    def restringir_a_marca(self, pessoa: str, marca: MarcaRef) -> None:
+        self._estado.so_da_marca[pessoa] = marca
 
     def devolver_cracha(self, pessoa: str) -> None:
         """Só para os testes deste contrato: uma implementação que ignora a revogação."""
@@ -423,9 +434,10 @@ def disponibilidade_falsa(
             gestores={
                 (escopo.loja, p)
                 for escopo in (*c.escopos, c.sem_catalogo)
-                for p in (c.gerente, c.outro_gerente)
+                for p in (c.gerente, c.outro_gerente, c.gerente_de_marca)
             }
             | {(c.escopo.loja, c.gerente_local)},
+            so_da_marca={c.gerente_de_marca: c.escopo.marca},
             agora=c.inicio,
         )
     )
@@ -709,6 +721,26 @@ def casos_de_contrato(cenario: CenarioDeDisponibilidade | None = None) -> list[C
         alheio = comando.model_copy(update={"escopo": c.outra_loja})
         assert _motivo(r.impl.comandos.confirmar(alheio)) is _M.NAO_AUTORIZADO
         _aplicada(r.confirmar(lista))
+        # O crachá de loja vale para todas as marcas dela.
+        r.propor(pessoa=c.gerente_local, escopo=c.outra_marca)
+
+    @caso("o crachá de uma marca não pausa nem volta a outra")
+    def _(r: _Roteiro) -> None:
+        alheio = r.pedido(pessoa=c.gerente_de_marca, escopo=c.outra_marca)
+        assert _motivo(r.impl.comandos.propor(alheio)) is _M.NAO_AUTORIZADO
+        _aplicada(r.confirmar(r.propor(pessoa=c.gerente_de_marca)))
+        _aplicada(r.confirmar(r.propor(escopo=c.outra_marca)))
+        volta = r.pedido(_A.VOLTAR, pessoa=c.gerente_de_marca, escopo=c.outra_marca)
+        assert _motivo(r.impl.comandos.propor(volta)) is _M.NAO_AUTORIZADO
+        assert r.pausados(c.outra_marca) == [um]
+
+    @caso("crachá restrito a uma marca depois da lista não confirma a de outra")
+    def _(r: _Roteiro) -> None:
+        lista = r.propor(escopo=c.outra_marca)
+        r.impl.restringir_a_marca(c.gerente, c.escopo.marca)
+        assert _motivo(r.confirmar(lista)) is _M.NAO_AUTORIZADO
+        assert r.pausados(c.outra_marca) == []
+        _aplicada(r.confirmar(r.propor()))
 
     @caso("quem perdeu o crachá não propõe nem repete")
     def _(r: _Roteiro) -> None:

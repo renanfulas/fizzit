@@ -11,7 +11,7 @@ import pytest
 from pydantic import ValidationError
 
 from contracts.catalogo import Disponibilidade
-from contracts.conta import TenantContext
+from contracts.conta import MarcaRef, TenantContext
 from contracts.disponibilidade import (
     AjusteAMao,
     AlteracaoAplicada,
@@ -48,6 +48,23 @@ def _reprova(nome: str, impl: object) -> None:
 @pytest.mark.parametrize("caso", CASOS, ids=lambda c: c.nome)
 def test_o_fake_passa_nos_casos(caso: CasoDeContrato) -> None:
     caso.verificar(caso.executar(disponibilidade_falsa()))
+
+
+@pytest.mark.parametrize(
+    "nome",
+    [
+        "o crachá de uma marca não pausa nem volta a outra",
+        "crachá restrito a uma marca depois da lista não confirma a de outra",
+    ],
+)
+def test_reprova_quem_deixa_o_cracha_de_uma_marca_valer_em_outra(nome: str) -> None:
+    class _SoOlhaALoja(DisponibilidadeFalsa):
+        def restringir_a_marca(self, pessoa: str, marca: MarcaRef) -> None:
+            pass
+
+    estado = disponibilidade_falsa()._estado
+    estado.so_da_marca.clear()
+    _reprova(nome, _SoOlhaALoja(estado))
 
 
 def test_exemplos_validos() -> None:
