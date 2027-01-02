@@ -30,7 +30,10 @@ Como trabalhar:
    tenant, e mudança incompatível vira módulo novo (restaurante_v2). Registre no CHANGELOG.md do pack.
 6. Prompts do pack seguem o formato do plano: papel, missão, regras, formato de saída, critério de
    qualidade e o que fazer quando faltar algo; tools do agente só leem (ADR-86).
-7. Rode pytest da pasta normalmente; desde a R2, a ADR-87 está cumprida e toda a suíte roda no CI.
+7. Rode pytest da pasta. A suíte Python roda no CI desde a R2 (ADR-87). Para as telas do
+   ensaio (ADR-135), rode também node --test evals/packs/*/*.test.js na raiz. Ao testar
+   uma aprovação, varie preço e unidade e confira os valores anteriores e propostos com
+   os formatadores da tela. Diferencie na passagem o que rodou localmente e no CI.
    Rode também ruff, mypy --strict e lint-imports. Rode python
    scripts/check_docs.py. Abra o PR com o bloco de passagem do AGENTS.md, inclusive a linha
    "Ajuste de prompt sugerido".
