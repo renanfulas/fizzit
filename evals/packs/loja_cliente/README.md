@@ -88,7 +88,12 @@ bloqueio. Após uma leitura válida, só pedidos aguardando decisão oferecem as
 A suíte simula uma recusa por item indisponível (HTTP 409) e falhas HTTP 500 na
 decisão e na consulta. Confira se a tela só confirma uma decisão aceita pelo
 servidor e se um novo clique envia a versão da última leitura válida. O teste
-varia essa versão de propósito para detectar um valor fixo no script.
+varia essa versão de propósito para detectar um valor fixo no script. Toda leitura
+e tentativa de decisão tem tempo-limite de dez segundos. Se a resposta da tentativa
+se perder, o estado fica incerto e os botões de decisão permanecem desativados até
+**Atualizar** consultar a fila. Se o servidor já respondeu com HTTP 200 ou 409 e a
+releitura falhar, a tela conserva a confirmação ou a recusa recebida e pede a
+atualização antes de decidir de novo.
 
 Para verificar a contagem semanal e o que chega ao cliente no servidor local,
 rode `python -m pytest -q evals/packs/loja_cliente/test_pedidos.py evals/packs/loja_cliente/test_roteiro.py`.
