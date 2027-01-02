@@ -49,7 +49,8 @@ conferido em sandbox** e nada está ligado no `bootstrap/`. A base é a document
   inconsistente, corte por offset ou falha de rede, levanta `ConsultaIndisponivel("lista_incompleta")`.
   Cada cobrança que pode ser nossa é relida pelo id para obter a forma completa (incluindo Pix nas
   abertas). Sem referência Fizzit nem chave na leitura completa, a venda por fora fica de fora; 404
-  ou item ilegível que ainda pode ser nosso vira `CobrancaIlegivel`.
+  ou item ilegível que ainda pode ser nosso vira `CobrancaIlegivel`. O alerta só inclui id e chave
+  quando a chave e a referência confirmam a empresa da consulta; nos demais casos, é genérico.
   As datas são consultadas com margem de um segundo e filtradas localmente como `[desde, ate)`.
 - **Vencimento** entre 30 minutos e 30 dias, contados do envio. Loja que promete exatos 30 minutos deve
   somar uma folga, porque o tempo entre o pedido e o envio já deixa o prazo abaixo do mínimo.

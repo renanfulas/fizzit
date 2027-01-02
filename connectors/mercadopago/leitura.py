@@ -394,19 +394,19 @@ class ListagemMercadoPago(ListagemDeCobrancas):
             if not _pode_ser_nossa(item):
                 continue
             if not isinstance(item, dict):
-                saida.append(_marcar_ilegivel({}, "item_ilegivel"))
+                saida.append(_marcar_ilegivel({}, "item_ilegivel", self._conta.empresa))
                 continue
             try:
                 criada_em = _data_de_criacao(item.get("date_created"))
             except _Ilegivel as erro:
-                saida.append(_marcar_ilegivel(item, erro.codigo))
+                saida.append(_marcar_ilegivel(item, erro.codigo, self._conta.empresa))
                 continue
             if not inicio <= criada_em < fim:
                 continue
             try:
                 id_externo = _id(item.get("id"))
             except _Ilegivel as erro:
-                saida.append(_marcar_ilegivel(item, erro.codigo))
+                saida.append(_marcar_ilegivel(item, erro.codigo, self._conta.empresa))
                 continue
             falha_de_leitura = False
             cobranca: Cobranca | None = None
@@ -422,11 +422,11 @@ class ListagemMercadoPago(ListagemDeCobrancas):
             if falha_de_leitura:
                 raise ConsultaIndisponivel(LISTA_INCOMPLETA)
             if codigo_ilegivel is not None:
-                saida.append(_marcar_ilegivel(item, codigo_ilegivel))
+                saida.append(_marcar_ilegivel(item, codigo_ilegivel, self._conta.empresa))
                 continue
             if cobranca is None:
                 if nao_localizada or _tem_marcador_de_origem(item):
-                    saida.append(_marcar_ilegivel(item, "origem_ilegivel"))
+                    saida.append(_marcar_ilegivel(item, "origem_ilegivel", self._conta.empresa))
                 continue
             saida.append(cobranca)
         return tuple(saida)
@@ -487,17 +487,21 @@ def _data_de_criacao(valor: Any) -> datetime:
     return data.astimezone(UTC)
 
 
-def _marcar_ilegivel(item: dict[str, Any], codigo: str) -> CobrancaIlegivel:
-    id_externo: str | None = None
-    with suppress(_Ilegivel):
-        id_externo = _id(item.get("id"))
+def _marcar_ilegivel(item: dict[str, Any], codigo: str, empresa: EmpresaRef) -> CobrancaIlegivel:
     metadata = item.get("metadata")
     chave = metadata.get(CAMPO_DA_CHAVE) if isinstance(metadata, dict) else None
-    if (
-        not isinstance(chave, str)
-        or not chave.isascii()
-        or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", chave)
-    ):
+    externa = item.get("external_reference")
+    pertence_a_empresa = (
+        isinstance(chave, str)
+        and chave.isascii()
+        and re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", chave) is not None
+        and externa == referencia_da_cobranca(empresa, chave)
+    )
+    id_externo: str | None = None
+    if pertence_a_empresa:
+        with suppress(_Ilegivel):
+            id_externo = _id(item.get("id"))
+    else:
         chave = None
     return CobrancaIlegivel(id_externo=id_externo, chave=chave, codigo=codigo)
 

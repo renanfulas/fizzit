@@ -133,6 +133,26 @@ def test_lista_ignora_venda_por_fora_sem_marcadores_de_origem(cenario: CenarioMe
     assert itens[0].id_externo == criada.id_externo
 
 
+def test_lista_nao_expoe_identificadores_de_outra_empresa(cenario: CenarioMercadoPago) -> None:
+    propria = cenario.provedor.cobrar(cobranca_ficticia("cobranca-propria-0001"))
+    outra_empresa = EmpresaRef(tenant_id="conta-bbbbbbbbbbbbbbbbr", id="empresa-0001")
+    chave_externa = "chave-externa-0001"
+    id_externo = cenario.vender_por_fora(
+        external_reference=referencia_da_cobranca(outra_empresa, chave_externa)
+    )
+    cenario.servidor.pagamentos[id_externo]["metadata"][CAMPO_DA_CHAVE] = chave_externa
+
+    itens = cenario.listagem.listar(
+        PeriodoDeCobrancas(desde=AGORA, ate=AGORA + timedelta(seconds=1))
+    )
+
+    ilegiveis = [item for item in itens if isinstance(item, CobrancaIlegivel)]
+    assert len(itens) == 2 and len(ilegiveis) == 1
+    assert isinstance(itens[0], Cobranca) and itens[0].id_externo == propria.id_externo
+    assert ilegiveis[0].id_externo is None
+    assert ilegiveis[0].chave is None
+
+
 def test_lista_rejeita_total_zero_com_resultados(cenario: CenarioMercadoPago) -> None:
     cenario.provedor.cobrar(cobranca_ficticia())
     cenario.servidor.lista_total_zero_com_resultados = True
