@@ -172,10 +172,11 @@ no cardápio, passe `--apps CAMINHO.json`, guardado fora do repositório:
    o item depois de confirmado. “Encerrar” só tira o lembrete. “Acabou o café coado”
    cria aviso imediato por ser item crítico. O ensaio calcula a agenda, sem disparar avisos.
 3. **Central.** Escolha “Decidir depois”. Confira em Aprovações. Corrigir substitui a
-   revisão ao reenviar o texto. Descartar cancela a proposta. Abra duas propostas e aprove
-   uma. A outra fica desatualizada, por simplicidade a versão é global da loja. O comando
-   de decisão leva o identificador da proposta armazenada. Repetir a mesma decisão entrega
-   o recibo sem reaplicar. A sessão preserva até 20 pendências e mostra as 20 últimas decisões.
+   revisão ao reenviar o texto. Depois de confirmar ou descartar, a mensagem do resultado
+   recebe foco visível. Abra duas propostas e aprove uma. A outra fica desatualizada, por
+   simplicidade a versão é global da loja. O comando de decisão leva o identificador da
+   proposta armazenada. Repetir a mesma decisão entrega o recibo sem reaplicar. A sessão
+   preserva até 20 pendências e mostra as 20 últimas decisões.
 4. **Perdas e compras.** Dois lotes de latas a R$ 3,20. Com duas saídas por dia faltará
    vender 60 do lote A antes da validade, R$ 192,00 em risco. Com quatro, o risco zera.
    Com seis, a sugestão é de 36 unidades. Se 24 já estão a caminho, cai para 12.
@@ -209,7 +210,7 @@ no cardápio, passe `--apps CAMINHO.json`, guardado fora do repositório:
 
 ```sh
 python -m pytest -q evals/packs/gerente evals/packs/reposicao
-node --test evals/packs/gerente/aprovacao.test.js evals/packs/gerente/planilha.test.js evals/packs/revisao_cardapio/revisao.test.js
+node --test evals/packs/gerente/aprovacao.test.js evals/packs/gerente/planilha.test.js evals/packs/gerente/resultado.test.js evals/packs/revisao_cardapio/revisao.test.js
 python -m ruff check evals/packs/gerente
 python -m mypy --strict --explicit-package-bases evals/packs/gerente
 ```
