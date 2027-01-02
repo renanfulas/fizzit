@@ -55,6 +55,7 @@ def test_o_fake_passa_nos_casos(caso: CasoDeContrato) -> None:
     [
         "o crachá de uma marca não pausa nem volta a outra",
         "crachá restrito a uma marca depois da lista não confirma a de outra",
+        "crachá restrito a uma marca não confirma a volta nem repete na outra",
     ],
 )
 def test_reprova_quem_deixa_o_cracha_de_uma_marca_valer_em_outra(nome: str) -> None:
