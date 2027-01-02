@@ -4,10 +4,14 @@ const assert = require("node:assert/strict");
 const {randomUUID} = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const test = require("node:test");
+const registrarTeste = require("node:test");
 const vm = require("node:vm");
 
 const fonte = fs.readFileSync(path.join(__dirname, "pedidos.js"), "utf8");
+
+function test(nome, acao) {
+  registrarTeste(nome, {timeout: 5_000}, acao);
+}
 
 function elemento(tag) {
   return {
@@ -34,6 +38,10 @@ function fila(estado, versao = estado === "aguardando" ? 1 : 2) {
       itens_aceitos: estado === "aceito" ? itens : [],
     },
   };
+}
+
+function corpoParado(status = 200) {
+  return {corpoParado: true, status};
 }
 
 // Executa o script da página inteira. Cada resposta vem do roteiro, sem servidor nem rede.
@@ -70,6 +78,19 @@ async function abrir(...respostas) {
         corpo: opcoes.body && JSON.parse(opcoes.body), sinal: opcoes.signal});
       const resposta = roteiro.shift();
       if (resposta instanceof Error) throw resposta;
+      if (resposta?.corpoParado) {
+        return {
+          ok: resposta.status >= 200 && resposta.status < 300,
+          status: resposta.status,
+          json() {
+            return new Promise((_, rejeitar) => {
+              const cancelar = () => rejeitar(new Error("leitura interrompida"));
+              if (opcoes.signal?.aborted) cancelar();
+              else opcoes.signal?.addEventListener("abort", cancelar, {once: true});
+            });
+          },
+        };
+      }
       if (resposta?.pendente) {
         return new Promise((_, rejeitar) => {
           const cancelar = () => rejeitar(new Error("requisição interrompida"));
@@ -101,9 +122,13 @@ async function abrir(...respostas) {
 const ler = "GET /pedidos/estado";
 const decidir = "POST /pedidos/decisao";
 
-function conferirAcoes(tela, bloqueadas) {
+function conferirBotoes(tela, bloqueados) {
   assert.deepEqual(tela.botoes().map(b => [b.textContent, b.disabled]),
-    [["Aceitar", bloqueadas], ["Recusar", bloqueadas]]);
+    [["Aceitar", bloqueados], ["Recusar", bloqueados]]);
+}
+
+function conferirAcoes(tela, bloqueadas) {
+  conferirBotoes(tela, bloqueadas);
   assert.equal(tela.atualizar.disabled, false);
 }
 
@@ -159,7 +184,20 @@ test("erro 500 na decisão não confirma o aceite nem repete o envio", async () 
   const tela = await abrir(Response.json({erro}, {status: 500}), fila("aguardando"));
   await tela.botoes()[0].onclick();
   assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
-  assert.equal(tela.mensagem.textContent, erro);
+  assert.match(tela.mensagem.textContent, /não consegui confirmar se a decisão foi registrada/i);
+  assert.notEqual(tela.mensagem.textContent, erro);
+  assert.doesNotMatch(tela.mensagem.textContent, /recusou a decisão/i);
+  assert.equal(tela.estado(), "aguardando");
+  conferirAcoes(tela, false);
+});
+
+test("corpo ilegível de 500 mantém a decisão incerta, sem chamar de recusa", async () => {
+  const tela = await abrir(new Response("resposta ilegível", {status: 500}), fila("aguardando"));
+  await tela.botoes()[0].onclick();
+
+  assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
+  assert.match(tela.mensagem.textContent, /não consegui confirmar se a decisão foi registrada/i);
+  assert.doesNotMatch(tela.mensagem.textContent, /recusou a decisão/i);
   assert.equal(tela.estado(), "aguardando");
   conferirAcoes(tela, false);
 });
@@ -172,6 +210,20 @@ test("consulta com status 500 não substitui a fila mesmo se o corpo parecer vá
   await tela.atualizar.onclick();
   assert.deepEqual(tela.rotas(), [ler, ler, ler]);
   assert.equal(tela.estado(), "expirado");
+  assert.equal(tela.botoes().length, 0);
+});
+
+test("corpo ilegível na leitura bloqueia ações até a próxima resposta válida", async () => {
+  const tela = await abrir(new Response("resposta ilegível", {status: 200}), fila("aceito"));
+  await tela.atualizar.onclick();
+
+  assert.deepEqual(tela.rotas(), [ler, ler]);
+  assert.match(tela.mensagem.textContent, /não consegui atualizar a fila/i);
+  assert.equal(tela.estado(), "aguardando");
+  conferirAcoes(tela, true);
+
+  await tela.atualizar.onclick();
+  assert.equal(tela.estado(), "aceito");
   assert.equal(tela.botoes().length, 0);
 });
 
@@ -249,6 +301,7 @@ test("tempo-limite interrompe a leitura da fila e permite atualizar de novo", as
   const tela = await abrir({pendente: true}, fila("aceito"));
   const tentativa = tela.atualizar.onclick();
   assert.equal(tela.atualizar.disabled, true);
+  conferirBotoes(tela, true);
   assert.equal(tela.temporizadores()[0]?.milissegundos, 10_000);
   await tela.expirar();
   await tentativa;
@@ -266,6 +319,7 @@ test("tempo-limite na decisão mantém a incerteza até atualizar a fila", async
   const tela = await abrir({pendente: true}, fila("aceito"));
   const tentativa = tela.botoes()[0].onclick();
   assert.equal(tela.atualizar.disabled, true);
+  conferirBotoes(tela, true);
   assert.equal(tela.temporizadores()[0]?.milissegundos, 10_000);
   await tela.expirar();
   await tentativa;
@@ -276,6 +330,44 @@ test("tempo-limite na decisão mantém a incerteza até atualizar a fila", async
   conferirAcoes(tela, true);
   await tela.atualizar.onclick();
   assert.deepEqual(tela.rotas(), [ler, decidir, ler]);
+  assert.equal(tela.estado(), "aceito");
+  assert.equal(tela.botoes().length, 0);
+});
+
+test("tempo-limite no corpo da leitura mantém a fila bloqueada até consultar de novo", async () => {
+  const tela = await abrir(corpoParado(), fila("aceito"));
+  const tentativa = tela.atualizar.onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(tela.chamadas.length, 2);
+  assert.equal(tela.atualizar.disabled, true);
+  conferirBotoes(tela, true);
+
+  await tela.expirar();
+  await tentativa;
+
+  assert.equal(tela.chamadas[1].sinal?.aborted, true);
+  assert.match(tela.mensagem.textContent, /não consegui atualizar a fila/i);
+  conferirAcoes(tela, true);
+  await tela.atualizar.onclick();
+  assert.equal(tela.estado(), "aceito");
+  assert.equal(tela.botoes().length, 0);
+});
+
+test("tempo-limite no corpo HTTP 200 da decisão preserva a resposta conhecida", async () => {
+  const aceito = fila("aceito");
+  const tela = await abrir(corpoParado(), aceito);
+  const tentativa = tela.botoes()[0].onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(tela.chamadas.length, 2);
+  assert.equal(tela.atualizar.disabled, true);
+  conferirBotoes(tela, true);
+
+  await tela.expirar();
+  await tentativa;
+
+  assert.equal(tela.chamadas[1].sinal?.aborted, true);
+  assert.equal(tela.chamadas.length, 3);
+  assert.match(tela.mensagem.textContent, /Decisão registrada/i);
   assert.equal(tela.estado(), "aceito");
   assert.equal(tela.botoes().length, 0);
 });

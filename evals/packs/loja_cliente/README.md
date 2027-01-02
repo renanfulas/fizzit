@@ -95,6 +95,12 @@ se perder, o estado fica incerto e os botões de decisão permanecem desativados
 releitura falhar, a tela conserva a confirmação ou a recusa recebida e pede a
 atualização antes de decidir de novo.
 
+Os testes também cobrem corpo de resposta ilegível e interrompido tanto na leitura
+da fila quanto na decisão. Um 5xx não é apresentado como recusa: a fila precisa ser
+consultada para descobrir o estado. Cada teste Node tem limite de cinco segundos;
+se uma regressão deixar de passar o sinal de cancelamento e a promessa ficar parada,
+a suíte falha em vez de travar o CI.
+
 Para verificar a contagem semanal e o que chega ao cliente no servidor local,
 rode `python -m pytest -q evals/packs/loja_cliente/test_pedidos.py evals/packs/loja_cliente/test_roteiro.py`.
 
