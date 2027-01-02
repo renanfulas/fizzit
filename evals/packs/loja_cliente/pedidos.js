@@ -112,9 +112,11 @@ async function decidir(decisao) {
   try {
     const {r,dados,leituraFalhou}=await requisitar("/pedidos/decisao",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify(decisao)});
-    const mensagem=r.ok ? "Decisão registrada." : leituraFalhou
-      ? "O servidor recusou a decisão, mas não consegui ler o motivo. Atualize a fila."
-      : dados?.erro ?? "O servidor não registrou a decisão.";
+    const mensagem=r.ok ? "Decisão registrada." : r.status >= 500
+      ? "Não consegui confirmar se a decisão foi registrada. Atualize a fila."
+      : leituraFalhou
+        ? "O servidor recusou a decisão, mas não consegui ler o motivo. Atualize a fila."
+        : dados?.erro ?? "O servidor recusou a decisão.";
     el("mensagem").textContent=mensagem;
     try {
       await carregar();
