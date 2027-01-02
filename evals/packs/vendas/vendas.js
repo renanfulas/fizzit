@@ -32,6 +32,8 @@ function ajustar(pai, item, mais) {
     if (el("gaveta").open) el("gaveta").close();
     enviar({acao: mais ? "mais" : "menos", alvo:item.id});
   });
+  b.dataset.itemId = item.id;
+  b.dataset.acaoQuantidade = mais ? "mais" : "menos";
   b.setAttribute("aria-label", (mais ? "Adicionar " : "Remover ") + item.nome);
   icone(b, mais ? "mais" : "menos");
 }
@@ -177,6 +179,13 @@ function acompanhar(numero, status) {
   }
   consultar();
 }
+function restaurarFocoAjuste(campos) {
+  if (campos.acao !== "mais" && campos.acao !== "menos") return;
+  const atual = Array.from(chat.querySelectorAll("button")).find(botao =>
+    botao.dataset.itemId === campos.alvo &&
+    botao.dataset.acaoQuantidade === campos.acao);
+  (atual || el("frase")).focus();
+}
 async function recuperarPedido() {
   try {
     const r=await fetch("/meu-pedido",{headers:{"X-Sessao":dados.sessao}});
@@ -214,6 +223,7 @@ async function enviar(campos, legenda="", audio=false, exemplo=false) {
       el("tipoExemplo").onchange();
     }
     responder(r);
+    restaurarFocoAjuste(campos);
   } catch {
     espera.remove();
     // A confirmação pode ter chegado: olhe a fila antes de mandar recomeçar.
