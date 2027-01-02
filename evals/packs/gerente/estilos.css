@@ -75,7 +75,8 @@ em,#falha{font-style:normal;color:#ad3c29;font-weight:600}
 .grafico div{text-align:center;flex:1;font-size:.85rem}
 .grafico svg{display:block;width:75%;height:130px;fill:#69ab8e;stroke:none;margin:5px auto;overflow:hidden}
 .grafico div:nth-child(6) svg{fill:var(--verde)}
-dialog{width:min(94%,490px);color:inherit;box-shadow:0 20px 60px #0f30293b}
+dialog{width:min(94%,490px);max-height:calc(100vh - 32px);overflow-y:auto;overscroll-behavior:contain;color:inherit;box-shadow:0 20px 60px #0f30293b}
+@supports (height:100dvh){dialog{max-height:calc(100dvh - 32px)}}
 dialog::backdrop{background:rgb(9 32 25 / .54)}
 dialog .linha{justify-content:start}
 dialog .grupo{justify-content:space-around}
