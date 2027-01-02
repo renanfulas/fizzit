@@ -79,7 +79,7 @@ INICIAR_PREPARO: dict[str, Any] = {
     "ator": {"tipo": "equipe", "id": "pessoa-0001"},
 }
 
-# O cliente toca "Confirmar e pagar" na página do link. A chave nasce do pedido e da revisão.
+# O cliente toca "Confirmar pedido" na página do link. A chave nasce do pedido e da revisão.
 CONFIRMAR_PELO_LINK: dict[str, Any] = {
     "acao": "confirmar",
     "chave": "confirma-pedido-0001-2",
