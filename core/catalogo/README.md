@@ -93,8 +93,9 @@ Tabelas em `migrations/core/202701020000_claude_catalogo_pausa.sql`:
 - **Configuração.** A validade da lista e os apps chegam pela porta
   `LeituraDaConfiguracaoDePausa`; sem ela nada se propõe. Quem a implementa fica na montagem.
 - **"Sim".** Só vale se `registrar_envio_da_lista` marcou a lista antes da mensagem da pessoa, e se o
-  envio continua efetivado. A função confere a operação na outbox, não se ela levou aquela lista:
-  isso é de quem chama.
+  envio continua efetivado. A operação tem de ser a daquela lista (`agregado_da_lista` e o número);
+  o destinatário é conferido por quem chama. Que a pendente é uma só, quem chama confere na mesma
+  transação da confirmação.
 
 ## Testes
 

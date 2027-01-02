@@ -42,6 +42,15 @@ type LeituraDaConfiguracaoDePausa = Callable[
 ]
 """A validade da lista e os apps publicados pela loja; `None` se ela não publicou."""
 
+_AGREGADO = "pausa_lista"
+_ESPACO_DAS_LISTAS = uuid.uuid5(uuid.NAMESPACE_URL, "fizzit:catalogo:pausa_lista")
+
+
+def agregado_da_lista(escopo: EscopoDoCatalogo, revisao: int) -> efeitos.RefAgregado:
+    """O agregado da operação que leva a lista: único por conta, marca, loja e número."""
+    nome = f"{escopo.tenant_id}:{escopo.marca.id}:{escopo.loja.id}:{revisao}"
+    return efeitos.RefAgregado(tipo=_AGREGADO, id=uuid.uuid5(_ESPACO_DAS_LISTAS, nome))
+
 
 def propor(
     tx: Connection,
@@ -150,7 +159,7 @@ def registrar_envio(
         return False
     catalogo.ler_vigente(tx, interno, travar=True)
     gravada = repositorio.ler_lista(tx, interno, revisao)
-    if gravada is None or not _efetivado(tx, operacao):
+    if gravada is None or not _efetivado(tx, operacao) or not _leva(tx, operacao, gravada.revisao):
         return False
     # O primeiro envio que valeu fica: um reenvio não empurra a hora para depois do "sim".
     if gravada.envio_operacao is None or not _efetivado(tx, gravada.envio_operacao):
@@ -206,6 +215,16 @@ def _mostrada_antes(tx: Connection, gravada: repositorio.ListaGravada, dita_em: 
         and gravada.enviada_em is not None
         and gravada.enviada_em < dita_em
         and _efetivado(tx, gravada.envio_operacao)
+    )
+
+
+def _leva(tx: Connection, operacao: uuid.UUID, lista: RevisaoDaAlteracao) -> bool:
+    """A operação foi registrada para esta lista, e não para outra mensagem da conta."""
+    envio = efeitos.situacao(tx, operacao)
+    return (
+        envio is not None
+        and envio.agregado == agregado_da_lista(lista.escopo, lista.revisao)
+        and envio.revisao == lista.revisao
     )
 
 

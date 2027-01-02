@@ -227,6 +227,26 @@ def test_registrar_o_envio_de_lista_que_nao_existe_e_recusado(ensaio: PausaNoBan
         )
 
 
+def test_o_envio_de_outra_lista_nao_conta(ensaio: PausaNoBanco) -> None:
+    lista = _lista(ensaio)
+    outra_loja = _pedido(ensaio, chave="mensagem-0002").model_copy(
+        update={"escopo": ensaio.cenario.outra_loja}
+    )
+    resposta = ensaio.comandos.propor(outra_loja)
+    assert isinstance(resposta, RevisaoProposta)
+    # Mesmo número, outro escopo: a operação leva a outra lista.
+    assert resposta.revisao.revisao == lista.revisao
+    assert ensaio.enviar(lista, como=resposta.revisao)[1] is False
+    assert _motivo(_sim(ensaio, lista)) is _M.LISTA_NAO_MOSTRADA
+
+
+def test_cracha_de_marca_vale_na_loja_inteira(ensaio: PausaNoBanco) -> None:
+    """Fixa a regra geral dos crachás (ADR-21). Restringir à marca é decisão em aberto."""
+    pessoa = ensaio.gerente_de_marca(ensaio.cenario.outra_marca.marca.id)
+    pedido = _pedido(ensaio).model_copy(update={"pessoa": pessoa})
+    assert isinstance(ensaio.comandos.propor(pedido), RevisaoProposta)
+
+
 def test_chave_repetida_com_outro_pedido_e_erro(ensaio: PausaNoBanco) -> None:
     _lista(ensaio)
     with pytest.raises(ChaveDePropostaReutilizada):

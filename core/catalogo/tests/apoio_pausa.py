@@ -236,6 +236,13 @@ class PausaNoBanco:
         cracha = autorizacao.conceder_cracha(tx, self._titular[conta], pessoa, papel, escopo)
         self._crachas.setdefault((conta, pessoa), []).append(cracha)
 
+    def gerente_de_marca(self, marca: str) -> str:
+        """Pessoa nova com crachá de gerente só na marca."""
+        conta, pessoa = self._contas[0], uuid4()
+        with transacao(self.engine, conta) as tx:
+            self._conceder(tx, conta, pessoa, _GERENTE, autorizacao.Escopo.marca(UUID(marca)))
+        return str(pessoa)
+
     def _publicar(self, escopo: EscopoDoCatalogo, itens: Sequence[ItemDeCatalogo]) -> None:
         with transacao(self.engine, escopo.tenant_id) as tx:
             vigente = catalogo.versao_vigente(tx, escopo)
@@ -259,7 +266,11 @@ class PausaNoBanco:
         assert self.enviar(revisao)[1], "o envio efetivado não foi registrado"
 
     def enviar(
-        self, revisao: RevisaoDaAlteracao, envio: Envio = Envio.EFETIVADO
+        self,
+        revisao: RevisaoDaAlteracao,
+        envio: Envio = Envio.EFETIVADO,
+        *,
+        como: RevisaoDaAlteracao | None = None,
     ) -> tuple[UUID, bool]:
         """Põe a lista na outbox, despacha até o fim pedido e tenta registrá-la como vista."""
         conta = revisao.escopo.tenant_id
@@ -271,8 +282,10 @@ class PausaNoBanco:
                     origem=f"teste:lista:{uuid4()}",
                     acao=_ACAO,
                     classe=efeitos.ClasseDoEfeito.TRANSACIONAL,
-                    agregado=efeitos.RefAgregado(tipo="pausa", id=uuid4()),
-                    revisao=revisao.revisao,
+                    agregado=catalogo.agregado_da_lista(
+                        (como or revisao).escopo, (como or revisao).revisao
+                    ),
+                    revisao=(como or revisao).revisao,
                     versao=1,
                     precondicoes={},
                     versao_controle=None,

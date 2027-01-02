@@ -63,7 +63,7 @@ from core.catalogo.dominio.pausa import ConfiguracaoDaPausa
 from core.catalogo.infra import repositorio
 from core.catalogo.infra.repositorio import Escopo
 from core.catalogo.servicos import pausa
-from core.catalogo.servicos.pausa import LeituraDaConfiguracaoDePausa
+from core.catalogo.servicos.pausa import LeituraDaConfiguracaoDePausa, agregado_da_lista
 from core.observabilidade.api import SpanSeguro, iniciar_span
 from core.organizacao.api import marcas_da_loja
 
@@ -72,6 +72,7 @@ __all__ = [
     "ConfiguracaoDaPausa",
     "LeituraDaConfiguracaoDePausa",
     "SemMudanca",
+    "agregado_da_lista",
     "buscar",
     "confirmar_alteracao",
     "listas_pendentes",
@@ -291,8 +292,10 @@ def registrar_envio_da_lista(
     """Marca a lista como vista: sem isso, um "sim" não a confirma (ADR-144).
 
     Chame quando o envio dela for efetivado, com a operação da outbox que o fez e a hora em que o
-    core soube. Envio enfileirado, recusado, sem resultado ou com entrega falha não conta, e a
-    resposta é `False`. Quem chama garante que a operação levou esta lista a esta pessoa.
+    core soube. A operação é registrada com `agregado=agregado_da_lista(escopo, revisao)` e
+    `revisao` igual à da lista: outra operação, ou envio enfileirado, recusado, sem resultado ou com
+    entrega falha, não conta, e a resposta é `False`. Quem chama garante que o destinatário é a
+    pessoa da lista.
     """
     return pausa.registrar_envio(tx, _escopo(tx, escopo), revisao, operacao, agora=agora)
 
