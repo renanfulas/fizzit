@@ -83,7 +83,7 @@ verdade. Para ligar a um Chatwoot de desenvolvimento, siga o [guia do bootstrap]
 **Já está no código**, com testes, e roda só em ambiente de desenvolvimento:
 
 - Copiloto que sugere a resposta ao atendente no Chatwoot, com o modelo Claude
-- Cardápio lido de uma planilha do Google a cada dois minutos (ainda sem ensaio com planilha real)
+- Cardápio lido de uma planilha do Google a cada dois minutos (ensaiado com uma planilha de teste; falta a de uma loja)
 - Primeiro segmento: restaurante
 - Dados de cada conta isolados no banco e dados pessoais cifrados com a chave da conta
 

@@ -54,7 +54,8 @@ parte, como a C2.6 e a C2.7, fica sem registro. O quadro está em
   Chatwoot (X1.3) e ligada ao atendimento (C1.9).
 - Conector de planilha ([`connectors/google_sheets/`](../connectors/google_sheets/README.md), X1.1): lê o
   catálogo de uma loja e entrega a carga inteira ou a recusa inteira. Testado só com respostas
-  sintéticas; ligado no `bootstrap/`, ainda sem ter lido planilha de verdade.
+  sintéticas; ligado no `bootstrap/` e ensaiado lá com uma planilha de teste no Google, de itens
+  fictícios.
 - Conector do Claude ([`connectors/anthropic/`](../connectors/anthropic/README.md)): implementa o
   provedor de modelo (C1.2). Ensaiado com o modelo real e falas fictícias; o `bootstrap/` o
   monta para o canal com copiloto (C1.9).
