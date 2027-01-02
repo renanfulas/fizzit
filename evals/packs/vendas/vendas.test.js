@@ -144,7 +144,7 @@ async function abrirCompraParaTeste(respostaTurno) {
     cardapio, fim: "", total: "R$ 5,00", confirmar: "", escolha: null,
     versao: 1, mensagem: "Pedido atualizado.",
   });
-  return {documento, chat};
+  return {documento, chat, tela};
 }
 
 test("ao ajustar a quantidade, mantém o foco no mesmo controle da revisão nova", async () => {
@@ -178,4 +178,21 @@ test("quando o ajuste remove o item, devolve o foco ao campo de mensagem", async
   await anterior.onclick();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(documento.activeElement.id, "frase");
+});
+
+
+test("botão do pedido mantém nome acessível quando mostra o total", async () => {
+  const {documento, tela} = await abrirCompraParaTeste({});
+  const botao = documento.getElementById("verPedido");
+
+  assert.equal(documento.getElementById("saldo").textContent, "R$ 5,00");
+  assert.equal(botao["aria-label"], "Meu pedido, total R$ 5,00");
+
+  tela.responder({
+    itens: [], cardapio: [], fim: "", total: "", confirmar: "", escolha: null,
+    versao: 2, mensagem: "Pedido vazio.",
+  });
+
+  assert.equal(documento.getElementById("saldo").textContent, "Meu pedido");
+  assert.equal(botao["aria-label"], "Meu pedido");
 });
