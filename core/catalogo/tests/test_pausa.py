@@ -12,7 +12,7 @@ from datetime import timedelta
 from uuid import UUID
 
 import pytest
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 from contracts.catalogo import (
     Disponibilidade,
@@ -34,6 +34,7 @@ from contracts.disponibilidade import (
 )
 from contracts.fakes.catalogo import carga_ficticia
 from contracts.fakes.disponibilidade import casos_de_contrato
+from core.autorizacao import api as autorizacao
 from core.base.api import transacao
 from core.catalogo import api as catalogo
 from core.catalogo.tests.apoio import outro_engine
@@ -87,8 +88,13 @@ def _pedido(
     )
 
 
-def _lista(e: PausaNoBanco, *itens: str, **kwargs: str) -> RevisaoDaAlteracao:
-    resposta = e.comandos.propor(_pedido(e, *itens, **kwargs))  # type: ignore[arg-type]
+def _lista(
+    e: PausaNoBanco,
+    *itens: str,
+    acao: AcaoDeDisponibilidade = AcaoDeDisponibilidade.PAUSAR,
+    chave: str = "mensagem-0001",
+) -> RevisaoDaAlteracao:
+    resposta = e.comandos.propor(_pedido(e, *itens, acao=acao, chave=chave))
     assert isinstance(resposta, RevisaoProposta), resposta
     return resposta.revisao
 
@@ -188,7 +194,7 @@ def test_a_busca_e_a_volta_de_versao_mantem_a_pausa(ensaio: PausaNoBanco) -> Non
         )
     assert situacoes() == esperado
     # A pausa não é gravada nos itens: voltar a versão depois de voltar o item o devolve à venda.
-    volta = _lista(ensaio, acao=AcaoDeDisponibilidade.VOLTAR, chave="mensagem-0002")  # type: ignore[arg-type]
+    volta = _lista(ensaio, acao=AcaoDeDisponibilidade.VOLTAR, chave="mensagem-0002")
     assert isinstance(ensaio.comandos.confirmar(_botao(volta)), AlteracaoAplicada)
     assert situacoes() == {"M": Disponibilidade.DISPONIVEL, "P": Disponibilidade.DISPONIVEL}
 
@@ -237,22 +243,29 @@ def test_pessoa_ou_loja_que_nao_e_do_cadastro_nao_passa(ensaio: PausaNoBanco) ->
     assert _motivo(ensaio.comandos.propor(maiuscula)) is _M.NAO_AUTORIZADO
 
 
-def test_confirmacao_e_recusa_ficam_na_auditoria(ensaio: PausaNoBanco) -> None:
+def test_confirmacao_e_recusa_passam_pela_decisao_auditada(
+    ensaio: PausaNoBanco, monkeypatch: pytest.MonkeyPatch
+) -> None:
     lista = _lista(ensaio)
+    vistos: list[tuple[str, autorizacao.Acao, bool]] = []
+    acessar = autorizacao.acessar
+
+    def espiao(
+        tx: Connection, pessoa: UUID, acao: autorizacao.Acao, alvo: autorizacao.Escopo
+    ) -> autorizacao.Decisao:
+        decisao = acessar(tx, pessoa, acao, alvo)
+        vistos.append((str(pessoa), acao, decisao.permitido))
+        return decisao
+
+    monkeypatch.setattr(autorizacao, "acessar", espiao)
     alheio = _botao(lista).model_copy(update={"pessoa": ensaio.cenario.atendente})
     assert _motivo(ensaio.comandos.confirmar(alheio)) is _M.NAO_AUTORIZADO
     assert isinstance(ensaio.comandos.confirmar(_botao(lista)), AlteracaoAplicada)
-    with transacao(ensaio.engine, lista.escopo.tenant_id, somente_leitura=True) as tx:
-        trilha = {
-            (str(linha.pessoa_id), linha.permitido)
-            for linha in tx.execute(
-                text(
-                    "SELECT pessoa_id, permitido FROM core.autorizacao_auditoria "
-                    "WHERE acao = 'alterar_disponibilidade'"
-                )
-            )
-        }
-    assert trilha == {(ensaio.cenario.atendente, False), (ensaio.cenario.gerente, True)}
+    acao = autorizacao.Acao.ALTERAR_DISPONIBILIDADE
+    assert vistos == [
+        (ensaio.cenario.atendente, acao, False),
+        (ensaio.cenario.gerente, acao, True),
+    ]
 
 
 def test_outra_conta_nao_ve_nenhuma_linha(ensaio: PausaNoBanco) -> None:

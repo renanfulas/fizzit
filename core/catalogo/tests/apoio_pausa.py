@@ -66,7 +66,7 @@ class _Cofre:
     def __init__(self) -> None:
         self._guardadas: dict[str, bytes] = {}
 
-    def obter(self, conta: str) -> bytes | None:
+    def ler(self, conta: str) -> bytes | None:
         return self._guardadas.get(conta)
 
     def gravar_se_ausente(self, conta: str, embrulhada: bytes) -> bool:
@@ -191,19 +191,16 @@ class PausaNoBanco:
         with transacao(self.engine, outra) as tx:
             marca_alheia = organizacao.criar_marca(tx, "Marca")
             alheia = _loja(tx, marca_alheia)
+        self._crachas: dict[tuple[str, UUID], list[UUID]] = {}
         for c in self._contas:
             with transacao(self.engine, c) as tx:
                 autorizacao.criar_titular_da_conta(tx, self._titular[c])
                 for pessoa, papel in zip(
                     self._pessoas[c], (_GERENTE, _GERENTE, _ATENDENTE), strict=True
                 ):
-                    autorizacao.conceder_cracha(
-                        tx, self._titular[c], pessoa, papel, autorizacao.Escopo.conta()
-                    )
+                    self._conceder(tx, c, pessoa, papel, autorizacao.Escopo.conta())
         with transacao(self.engine, conta) as tx:
-            autorizacao.conceder_cracha(
-                tx, self._titular[conta], local, _GERENTE, autorizacao.Escopo.loja(norte)
-            )
+            self._conceder(tx, conta, local, _GERENTE, autorizacao.Escopo.loja(norte))
 
         def escopo(c: str, m: UUID, loja: UUID) -> EscopoDoCatalogo:
             return EscopoDoCatalogo(
@@ -227,6 +224,17 @@ class PausaNoBanco:
         for publicado in cenario.escopos:
             self._publicar(publicado, cenario.itens)
         return cenario
+
+    def _conceder(
+        self,
+        tx: Connection,
+        conta: str,
+        pessoa: UUID,
+        papel: autorizacao.Papel,
+        escopo: autorizacao.Escopo,
+    ) -> None:
+        cracha = autorizacao.conceder_cracha(tx, self._titular[conta], pessoa, papel, escopo)
+        self._crachas.setdefault((conta, pessoa), []).append(cracha)
 
     def _publicar(self, escopo: EscopoDoCatalogo, itens: Sequence[ItemDeCatalogo]) -> None:
         with transacao(self.engine, escopo.tenant_id) as tx:
@@ -326,19 +334,12 @@ class PausaNoBanco:
         self.revogar(pessoa)
         for conta in self._contas:
             with transacao(self.engine, conta) as tx:
-                autorizacao.conceder_cracha(
-                    tx, self._titular[conta], UUID(pessoa), _ATENDENTE, autorizacao.Escopo.conta()
-                )
+                self._conceder(tx, conta, UUID(pessoa), _ATENDENTE, autorizacao.Escopo.conta())
 
     def revogar(self, pessoa: str) -> None:
         for conta in self._contas:
             with transacao(self.engine, conta) as tx:
-                crachas = tx.exec_driver_sql(
-                    "SELECT id FROM core.autorizacao_cracha "
-                    "WHERE pessoa_id = %(p)s AND revogado_em IS NULL",
-                    {"p": UUID(pessoa)},
-                ).scalars()
-                for cracha in list(crachas):
+                for cracha in self._crachas.pop((conta, UUID(pessoa)), []):
                     autorizacao.revogar_cracha(tx, self._titular[conta], cracha)
 
     def retirar(self, item: str) -> None:

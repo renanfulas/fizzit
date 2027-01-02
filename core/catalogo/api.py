@@ -14,6 +14,10 @@ publica é de quem chama, antes.
 
 A sincronia de uma origem (planilha) usa `publicar_se_mudou`, que não está nas portas do contrato.
 Só as `VERSOES_COM_ITENS` últimas versões guardam os itens; a trilha guarda todas (ADR-132).
+
+A pausa pela equipe (ADR-143, ADR-144) cumpre `contracts.disponibilidade`: item pausado sai como
+esgotado em `obter` e `buscar`, qualquer que seja a versão publicada. Ela confere o crachá de quem
+propõe e confirma; a validade da lista e os apps vêm da porta `LeituraDaConfiguracaoDePausa`.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ import uuid
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from datetime import datetime
 
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import Connection
@@ -42,20 +47,41 @@ from contracts.catalogo import (
     VersaoObsoleta,
 )
 from contracts.conta import ContaDivergente, IdOpaco
+from contracts.disponibilidade import (
+    AlteracaoAplicada,
+    AlteracaoNegada,
+    ComandoDeDisponibilidade,
+    PausasDaLoja,
+    PedidoDeAlteracao,
+    ReciboDaAlteracao,
+    RevisaoDaAlteracao,
+    RevisaoProposta,
+)
 from core.base.api import conta_da_transacao
 from core.catalogo.dominio import listagem
+from core.catalogo.dominio.pausa import ConfiguracaoDaPausa
 from core.catalogo.infra import repositorio
 from core.catalogo.infra.repositorio import Escopo
+from core.catalogo.servicos import pausa
+from core.catalogo.servicos.pausa import LeituraDaConfiguracaoDePausa
 from core.observabilidade.api import SpanSeguro, iniciar_span
 from core.organizacao.api import marcas_da_loja
 
 __all__ = [
     "VERSOES_COM_ITENS",
+    "ConfiguracaoDaPausa",
+    "LeituraDaConfiguracaoDePausa",
     "SemMudanca",
     "buscar",
+    "confirmar_alteracao",
+    "listas_pendentes",
     "obter",
+    "pausas_da_loja",
+    "propor_alteracao",
     "publicar",
     "publicar_se_mudou",
+    "registrar_envio_da_lista",
+    "ultima_alteracao_aplicada",
     "versao_vigente",
     "voltar",
 ]
@@ -218,6 +244,94 @@ def buscar(
         itens=tuple(item for _, item in pagina),
         proxima=listagem.fechar_cursor(consulta, versao, pagina[-1][0]) if ha_mais else None,
     )
+
+
+# --- Pausa pela equipe ---------------------------------------------------------------------------
+
+
+def propor_alteracao(
+    tx: Connection,
+    pedido: PedidoDeAlteracao,
+    *,
+    agora: datetime,
+    configuracao: LeituraDaConfiguracaoDePausa,
+) -> RevisaoProposta | AlteracaoNegada:
+    """Grava a lista que a pessoa vai ver. Garantias de `ComandosDeDisponibilidade.propor`.
+
+    Levanta `ChaveDePropostaReutilizada`; a transação de quem chama se desfaz.
+    """
+    with _span_da_pausa("gravar", pedido.escopo) as span:
+        interno = _escopo(tx, pedido.escopo)
+        saida = pausa.propor(tx, interno, pedido, agora=agora, configuracao=configuracao)
+        _resultado(span, saida)
+        return saida
+
+
+def confirmar_alteracao(
+    tx: Connection, comando: ComandoDeDisponibilidade, *, agora: datetime
+) -> AlteracaoAplicada | AlteracaoNegada:
+    """Aplica a lista inteira, ou nada. Garantias de `ComandosDeDisponibilidade.confirmar`.
+
+    A recusa também grava a auditoria: confirme a transação antes de responder.
+    """
+    with _span_da_pausa("confirmar", comando.escopo) as span:
+        saida = pausa.confirmar(tx, _escopo(tx, comando.escopo), comando, agora=agora)
+        _resultado(span, saida)
+        return saida
+
+
+def registrar_envio_da_lista(
+    tx: Connection,
+    escopo: EscopoDoCatalogo,
+    revisao: int,
+    operacao: uuid.UUID,
+    *,
+    agora: datetime,
+) -> bool:
+    """Marca a lista como vista: sem isso, um "sim" não a confirma (ADR-144).
+
+    Chame quando o envio dela for efetivado, com a operação da outbox que o fez e a hora em que o
+    core soube. Envio enfileirado, recusado, sem resultado ou com entrega falha não conta, e a
+    resposta é `False`. Quem chama garante que a operação levou esta lista a esta pessoa.
+    """
+    return pausa.registrar_envio(tx, _escopo(tx, escopo), revisao, operacao, agora=agora)
+
+
+def pausas_da_loja(tx: Connection, escopo: EscopoDoCatalogo) -> PausasDaLoja:
+    """O que está pausado agora no escopo."""
+    return pausa.pausas(tx, _escopo(tx, escopo), escopo)
+
+
+def listas_pendentes(
+    tx: Connection, pessoa: str, *, agora: datetime
+) -> tuple[RevisaoDaAlteracao, ...]:
+    """As listas da pessoa ainda confirmáveis, uma por escopo, na conta da transação."""
+    return pausa.pendentes(tx, conta_da_transacao(tx), pessoa, agora=agora)
+
+
+def ultima_alteracao_aplicada(tx: Connection, pessoa: str) -> ReciboDaAlteracao | None:
+    """O recibo mais recente da pessoa na conta da transação."""
+    return pausa.ultima_aplicada(tx, conta_da_transacao(tx), pessoa)
+
+
+def _span_da_pausa(operacao: str, escopo: EscopoDoCatalogo) -> AbstractContextManager[SpanSeguro]:
+    return iniciar_span(
+        "catalogo.pausa",
+        {
+            "fizzit.modulo": "catalogo",
+            "fizzit.operacao": operacao,
+            "fizzit.tenant": escopo.tenant_id,
+            "fizzit.loja_id": escopo.loja.id,
+        },
+    )
+
+
+def _resultado(span: SpanSeguro, saida: object) -> None:
+    if isinstance(saida, AlteracaoNegada):
+        resultado = "recusado"
+    else:
+        resultado = "repetido" if getattr(saida, "repetido", False) else "ok"
+    span.definir_atributos({"fizzit.resultado": resultado})
 
 
 def _ids_validos(ids: Sequence[str]) -> tuple[str, ...]:

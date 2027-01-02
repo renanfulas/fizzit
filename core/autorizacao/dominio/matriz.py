@@ -45,6 +45,8 @@ class Acao(StrEnum):
     # Mensagem que o sistema desistiu de enviar sozinho: só o gerente decide (ADR-131).
     REENVIAR_ENVIO = "reenviar_envio"
     DESCARTAR_ENVIO = "descartar_envio"
+    # Pausar e voltar item pela equipe: só titular e gerente (ADR-143).
+    ALTERAR_DISPONIBILIDADE = "alterar_disponibilidade"
 
 
 _C, _S, _A, _N = Nivel.COMPLETO, Nivel.SEM_PESSOAIS, Nivel.AGREGADO, Nivel.NENHUM
@@ -62,6 +64,7 @@ MATRIZ: dict[Papel, dict[Acao, Nivel]] = {
         Acao.GERIR_CRACHAS: _C,
         Acao.REENVIAR_ENVIO: _N,
         Acao.DESCARTAR_ENVIO: _N,
+        Acao.ALTERAR_DISPONIBILIDADE: _C,
     },
     Papel.GERENTE: {
         Acao.LER_CONVERSAS: _C,
@@ -75,6 +78,7 @@ MATRIZ: dict[Papel, dict[Acao, Nivel]] = {
         Acao.GERIR_CRACHAS: _N,
         Acao.REENVIAR_ENVIO: _C,
         Acao.DESCARTAR_ENVIO: _C,
+        Acao.ALTERAR_DISPONIBILIDADE: _C,
     },
     Papel.ATENDENTE: {
         Acao.LER_CONVERSAS: _C,
@@ -88,6 +92,7 @@ MATRIZ: dict[Papel, dict[Acao, Nivel]] = {
         Acao.GERIR_CRACHAS: _N,
         Acao.REENVIAR_ENVIO: _N,
         Acao.DESCARTAR_ENVIO: _N,
+        Acao.ALTERAR_DISPONIBILIDADE: _N,
     },
     Papel.BOT: {
         Acao.LER_CONVERSAS: _C,
@@ -101,11 +106,13 @@ MATRIZ: dict[Papel, dict[Acao, Nivel]] = {
         Acao.GERIR_CRACHAS: _N,
         Acao.REENVIAR_ENVIO: _N,
         Acao.DESCARTAR_ENVIO: _N,
+        Acao.ALTERAR_DISPONIBILIDADE: _N,
     },
 }
 
 # Acesso que gera registro de auditoria sem o dado (ADR-21): dado pessoal, financeiro e exportação.
-# A decisão sobre o envio escalado também: a auditoria é o registro dela (ADR-131).
+# A decisão sobre o envio escalado também: a auditoria é o registro dela (ADR-131). E a pausa de
+# item, que muda o que a loja vende (ADR-143).
 _SEMPRE_AUDITADAS = frozenset(
     {
         Acao.LER_CONVERSAS,
@@ -113,6 +120,7 @@ _SEMPRE_AUDITADAS = frozenset(
         Acao.EXPORTAR,
         Acao.REENVIAR_ENVIO,
         Acao.DESCARTAR_ENVIO,
+        Acao.ALTERAR_DISPONIBILIDADE,
     }
 )
 

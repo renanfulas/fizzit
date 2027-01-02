@@ -22,6 +22,14 @@ _COLUNAS = (
     "item_id, ordem, nome, centavos, moeda, disponibilidade, grupo, variacao, categoria, "
     "descricao, busca_chave, grupo_chave, categoria_chave"
 )
+# Item pausado pela equipe sai como esgotado em toda consulta (ADR-143). Só na leitura: gravado nos
+# itens, uma volta de versão traria a pausa, ou a desfaria.
+_COLUNAS_LIDAS = _COLUNAS.replace(
+    "disponibilidade",
+    "CASE WHEN EXISTS (SELECT 1 FROM core.catalogo_pausa p WHERE p.tenant_id = i.tenant_id "
+    "AND p.marca_id = i.marca_id AND p.loja_id = i.loja_id AND p.item_id = i.item_id) "
+    "THEN 'esgotado' ELSE i.disponibilidade END AS disponibilidade",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,11 +172,13 @@ def copiar_itens(tx: Connection, escopo: Escopo, *, de: int, para: int) -> None:
 
 
 def ler_itens(
-    tx: Connection, escopo: Escopo, versao: int, ids: Sequence[str]
+    tx: Connection, escopo: Escopo, versao: int, ids: Sequence[str], *, publicado: bool = False
 ) -> dict[str, ItemDeCatalogo]:
+    """`publicado`: a disponibilidade como a carga a trouxe, sem a pausa."""
+    colunas = _COLUNAS if publicado else _COLUNAS_LIDAS
     linhas = tx.execute(
         text(
-            f"SELECT {_COLUNAS} FROM core.catalogo_item "
+            f"SELECT {colunas} FROM core.catalogo_item i "
             f"WHERE {_ONDE} AND versao = :v AND item_id = ANY(CAST(:ids AS text[]))"
         ),
         escopo.parametros(v=versao, ids=list(ids)),
@@ -190,7 +200,7 @@ def listar(
     """Itens depois da posição `apos`, na ordem. `strpos` compara texto literal, sem curinga."""
     linhas = tx.execute(
         text(
-            f"SELECT {_COLUNAS} FROM core.catalogo_item i "
+            f"SELECT {_COLUNAS_LIDAS} FROM core.catalogo_item i "
             f"WHERE {_ONDE} AND versao = :v AND ordem > :apos "
             "AND (CAST(:g AS text) IS NULL OR grupo_chave = :g) "
             "AND (CAST(:c AS text) IS NULL OR categoria_chave = :c) "

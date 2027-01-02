@@ -298,6 +298,8 @@ não impedem cópia ou captura pelo destinatário autorizado (ADR-92).
 | Endereço do pedido não chega depois da confirmação | O pedido segue confirmado; alerta `destino_nao_entregue` para a loja conferir (a entrega do alerta vem na C2.8) | ADR-136, ADR-140 |
 | Contagem de estoque menor que o já reservado | O aceite é negado, com alerta, até a equipe recusar algum pedido; no preparo, o primeiro leva | ADR-69, ADR-140 |
 | Pedido pago com a loja fechada ou o item pausado | O preparo não começa, com alerta para a loja (a entrega vem na C2.8) | ADR-69, ADR-140 |
+| Planilha publicada ou versão voltada com item pausado pela equipe | O item continua esgotado; só o comando de voltar remove a pausa | ADR-143 |
+| "Sim" para uma lista de pausa que não chegou, ou que já mudou | Nada muda; a recusa diz o motivo e monta-se outra lista | ADR-144 |
 | Carga de catálogo com linha inválida ou versão esperada antiga | Nada é publicado; a versão anterior segue valendo inteira | ADR-64, ADR-120 |
 | Candidata do copiloto reprovada, modelo sem resposta ou simulação sem aprovação | Nada é publicado; vale a versão anterior, se houver | ADR-22, ADR-139 |
 | Modelo fora, lento ou sem orçamento | Modo sem LLM por botões e listas | ADR-04 |
@@ -453,7 +455,6 @@ O catálogo de tools do agente foi decidido pela ADR-121: `buscar_itens` e `list
 | Ponto | Situação | Bloqueia |
 | --- | --- | --- |
 | Licença | ADR-30 proposta | Tornar o repositório público |
-| Planilha e pausa pela conversa | A planilha substitui o catálogo inteiro quando muda (ADR-132); falta decidir quem vence quando a pausa da ADR-128 existir | Construir a pausa pela conversa |
 | Aceite automático da loja | Toda cobrança espera o aceite de uma pessoa (ADR-136); falta decidir as condições (loja aberta, item disponível, limite de pedidos) e a devolução quando falhar | Ligar cobrança sem aceite de uma pessoa |
 | Pagamento na entrega | O contrato do pedido só inicia preparo de pedido pago (ADR-122); saber da primeira loja quantos pedidos são pagos na entrega | Atender loja que recebe na entrega |
 | Endereço público da página de pagamento | Decidir entre um domínio da instalação e um por loja, e quem cuida do certificado (ADR-136) | Publicar a página de pagamento |

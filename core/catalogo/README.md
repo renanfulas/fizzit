@@ -17,6 +17,10 @@ a primeira pode ser publicada. Quantidade e reserva são de `recursos` (ADR-20).
 | `publicar_se_mudou(tx, carga, *, esperada, autor, forcar=False)` | fora do contrato | Publica a carga da origem só quando ela muda |
 | `obter(tx, escopo, ids)` | `ConsultaDeCatalogo` | Itens pelos ids, da versão vigente |
 | `buscar(tx, escopo, filtro, cursor=None)` | `ConsultaDeCatalogo` | Página por termo, grupo e categoria |
+| `propor_alteracao(tx, pedido, *, agora, configuracao)` | `ComandosDeDisponibilidade` | Grava a lista de pausa ou volta a confirmar |
+| `confirmar_alteracao(tx, comando, *, agora)` | `ComandosDeDisponibilidade` | Aplica a lista, uma vez |
+| `registrar_envio_da_lista(tx, escopo, revisao, operacao, *, agora)` | fora do contrato | Marca a lista como vista, para o "sim" valer |
+| `pausas_da_loja`, `listas_pendentes`, `ultima_alteracao_aplicada` | `ConsultaDeDisponibilidade` | Leitura das pausas e listas |
 
 - Toda função recebe a transação do ponto de entrada e nunca confirma nem desfaz (ADR-82). O
   adaptador que cumpre a porta fica no `bootstrap/`, abre uma transação curta por chamada e, na
@@ -67,7 +71,34 @@ a primeira pode ser publicada. Quantidade e reserva são de `recursos` (ADR-20).
   para uma mais antiga dá `VersaoInexistente`. A trilha em `core.catalogo_publicacao` guarda todas.
   A limpeza roda na própria publicação.
 
+## Pausa pela equipe (ADR-143, ADR-144)
+
+Garantias em [`contracts/disponibilidade.py`](../../contracts/disponibilidade.py).
+Tabelas em `migrations/core/202701020000_claude_catalogo_pausa.sql`:
+
+| Tabela | Uma linha por | Observação |
+| --- | --- | --- |
+| `core.catalogo_pausa_escopo` | escopo | Versão das pausas e numeração das listas |
+| `core.catalogo_pausa` | item pausado | Quem pausou, quando e os textos daquela hora |
+| `core.catalogo_pausa_lista` | lista mostrada | Imutável, menos o registro do envio |
+| `core.catalogo_pausa_recibo` | lista aplicada | A chave primária impede aplicar duas vezes |
+
+- **A pausa entra só na leitura.** `obter` e `buscar` respondem esgotado para item pausado; os itens
+  gravados não mudam, então publicar e voltar versão não a desfazem.
+- **Uma fila por escopo.** Propor, confirmar, registrar o envio, publicar e a venda com
+  `travar=True` esperam na mesma linha de `core.catalogo_vigente`.
+- **Quem pode.** `autorizacao.acessar` com `alterar_disponibilidade` sobre a loja, conferido depois
+  da trava e auditado, inclusive a recusa. Como nas demais ações, crachá de marca vale na loja
+  inteira que opera a marca. Confirme a transação também na recusa.
+- **Configuração.** A validade da lista e os apps chegam pela porta
+  `LeituraDaConfiguracaoDePausa`; sem ela nada se propõe. Quem a implementa fica na montagem.
+- **"Sim".** Só vale se `registrar_envio_da_lista` marcou a lista antes da mensagem da pessoa, e se o
+  envio continua efetivado. A função confere a operação na outbox, não se ela levou aquela lista:
+  isso é de quem chama.
+
 ## Testes
 
+
 `python -m pytest core/catalogo -q`, com Postgres. `tests/test_contrato.py` roda os casos de
-`contracts/fakes/catalogo.py`; `tests/test_publicacao.py` tem os aceites da C1.5.
+`contracts/fakes/catalogo.py`; `tests/test_publicacao.py` tem os aceites da C1.5 e
+`tests/test_pausa.py` os da C2.14, com os casos de `contracts/fakes/disponibilidade.py`.

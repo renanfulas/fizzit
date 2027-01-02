@@ -31,6 +31,7 @@ ESPERADO = [
     (Papel.TITULAR, Acao.GERIR_CRACHAS, C),
     (Papel.TITULAR, Acao.REENVIAR_ENVIO, N),
     (Papel.TITULAR, Acao.DESCARTAR_ENVIO, N),
+    (Papel.TITULAR, Acao.ALTERAR_DISPONIBILIDADE, C),
     (Papel.GERENTE, Acao.LER_CONVERSAS, C),
     (Papel.GERENTE, Acao.LER_PEDIDOS, C),
     (Papel.GERENTE, Acao.LER_ESTOQUE, C),
@@ -42,6 +43,7 @@ ESPERADO = [
     (Papel.GERENTE, Acao.GERIR_CRACHAS, N),
     (Papel.GERENTE, Acao.REENVIAR_ENVIO, C),
     (Papel.GERENTE, Acao.DESCARTAR_ENVIO, C),
+    (Papel.GERENTE, Acao.ALTERAR_DISPONIBILIDADE, C),
     (Papel.ATENDENTE, Acao.LER_CONVERSAS, C),
     (Papel.ATENDENTE, Acao.LER_PEDIDOS, C),
     (Papel.ATENDENTE, Acao.LER_ESTOQUE, A),
@@ -53,6 +55,7 @@ ESPERADO = [
     (Papel.ATENDENTE, Acao.GERIR_CRACHAS, N),
     (Papel.ATENDENTE, Acao.REENVIAR_ENVIO, N),
     (Papel.ATENDENTE, Acao.DESCARTAR_ENVIO, N),
+    (Papel.ATENDENTE, Acao.ALTERAR_DISPONIBILIDADE, N),
     (Papel.BOT, Acao.LER_CONVERSAS, C),
     (Papel.BOT, Acao.LER_PEDIDOS, S),
     (Papel.BOT, Acao.LER_ESTOQUE, C),
@@ -64,6 +67,7 @@ ESPERADO = [
     (Papel.BOT, Acao.GERIR_CRACHAS, N),
     (Papel.BOT, Acao.REENVIAR_ENVIO, N),
     (Papel.BOT, Acao.DESCARTAR_ENVIO, N),
+    (Papel.BOT, Acao.ALTERAR_DISPONIBILIDADE, N),
 ]
 
 
@@ -259,3 +263,7 @@ def test_lista_de_acoes_do_banco_acompanha_a_matriz() -> None:
     ]
     lista = definicoes[-1]
     assert set(re.findall(r"'([a-z_]+)'", lista)) == {acao.value for acao in Acao}
+
+
+def test_mudar_o_que_a_loja_vende_e_auditado() -> None:
+    assert exige_auditoria(Acao.ALTERAR_DISPONIBILIDADE, C)
