@@ -19,6 +19,9 @@ Outros módulos do core importam só daqui, e só se estiverem numa camada acima
 - Cifra por conta (ADR-11, ADR-95): `CofreDeChaves`, `criar_chave_da_conta`, `chave_da_conta`,
   `ChaveDaConta`, `cifrar`, `decifrar`, `chave_do_indice` e as exceções `CifraIlegivel`,
   `ChaveDaContaAusente`, `ChaveJaExiste`, `ChaveDeOutraConta`, `ChaveMestraInvalida`.
+- `ChaveDoSelo` e `SeloPublico`: um processo sela com a parte pública, e só quem tem a privada abre
+  (ADR-136).
+- `redigir_links`, `MARCA_DO_LINK`: tira o link de pagamento de um texto livre (ADR-136).
 - Classe de dado por coluna (ADR-37): `classes_das_colunas(conexao)` e
   `colunas_sem_classe(conexao)`.
 """
@@ -40,6 +43,13 @@ from core.base.dominio.cifra import (
     decifrar,
 )
 from core.base.dominio.ids import novo_id
+from core.base.dominio.link import (
+    MARCA_DO_LINK,
+    MARCADOR_DE_LINK,
+    TAMANHO_DO_CORPO,
+    redigir_links,
+)
+from core.base.dominio.selo import ChaveDoSelo, SeloPublico
 from core.base.infra.classes import classes_das_colunas, colunas_sem_classe
 from core.base.infra.migracoes import MigracaoInvalida, aplicar_migracoes
 from core.base.infra.sessao import (
@@ -56,15 +66,20 @@ from core.base.infra.sessao import (
 
 __all__ = [
     "EXPRESSAO_DA_POLITICA",
+    "MARCADOR_DE_LINK",
+    "MARCA_DO_LINK",
+    "TAMANHO_DO_CORPO",
     "ChaveDaConta",
     "ChaveDaContaAusente",
     "ChaveDeOutraConta",
+    "ChaveDoSelo",
     "ChaveJaExiste",
     "ChaveMestraInvalida",
     "CifraIlegivel",
     "CofreDeChaves",
     "EngineSemLimpeza",
     "MigracaoInvalida",
+    "SeloPublico",
     "SemConta",
     "SemTransacaoAberta",
     "aplicar_migracoes",
@@ -80,5 +95,6 @@ __all__ = [
     "exigir_chave_da_transacao",
     "novo_id",
     "ponto_de_salvamento",
+    "redigir_links",
     "transacao",
 ]

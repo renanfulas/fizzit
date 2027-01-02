@@ -8,6 +8,7 @@ from uuid import UUID
 
 from sqlalchemy import Connection
 
+from contracts.pedido import PedidoRef
 from core.base.api import conta_da_transacao
 from core.efeitos.api import registrar_alerta
 from core.pagamentos.dominio.modelos import (
@@ -85,6 +86,7 @@ def resolver_excecao(
                 sem_solucao_desde=None,
             )
             repo.reler_ja(tx, conta, [cobranca.id], agora)
+            portas.ao_mudar(tx, PedidoRef(tenant_id=conta, id=cobranca.pedido_id), agora)
     if motivo is MotivoDaExcecao.PROVEDOR_SEM_LISTA and linha.restauracao_id is not None:
         for lista in repo.conferencias_por_ler(tx, conta, linha.restauracao_id):
             if (lista.provedor, lista.recebedor) == (linha.provedor, linha.recebedor):

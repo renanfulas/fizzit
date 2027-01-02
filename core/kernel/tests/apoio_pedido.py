@@ -235,6 +235,11 @@ class _Estado:
         if comando.acao is AcaoDoPedido.REGISTRAR_PAGAMENTO:
             self.leituras[comando.pedido] = api.LeituraDaCobrancaPaga.PAGA
 
+    def ler_pagamento(
+        self, tx: Connection, pedido: PedidoRef, agora: datetime
+    ) -> api.PagamentoNaPagina | None:
+        return None
+
     @property
     def portas(self) -> api.PortasDoPedido:
         return api.PortasDoPedido(
@@ -242,6 +247,7 @@ class _Estado:
             ler_cobrancas=self.ler_cobrancas,
             autorizar=self.autorizar,
             gravar_efeitos=self.gravar_efeitos,
+            ler_pagamento=self.ler_pagamento,
         )
 
 

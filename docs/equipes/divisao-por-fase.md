@@ -339,10 +339,12 @@ A **C1.9** liga o copiloto ao atendimento (`bootstrap/`), provada com modelo fal
 simulado. O `servir` o liga pelo arquivo de contas, e `publicar-copiloto` verifica e publica a
 configuração: evals com o modelo da candidata e simulação aprovada por uma pessoa (ADR-139).
 
-Em 2026-12-31 entraram no registro a C1.0, a C1.1, a C1.2 e a C1.5. Continuam sem registro, entre
-outras já integradas, a C1.3 e a C1.4 (#249), a C2.2 (#247) e a C3.1 (#248). Para iniciar trabalho
-novo, confira `python scripts/contexto.py --situacao <ID>`, gere o pacote completo e confirme as
-decisões que o cartão exige.
+Em 2026-12-31 entraram no registro a C1.0, a C1.1, a C1.2 e a C1.5; em 2027-01-01, a C1.3, a C1.4,
+de C1.6 a C1.10, a E1.1, de C2.2 a C2.5 e a C3.1, com o aceite de cada cartão conferido. Ficam sem
+registro a C2.6 (falta o link autenticado; só a referência assinada entrou, #297) e a C2.7 (só o
+recebimento da escolha entrou, #298). Para iniciar trabalho novo, confira
+`python scripts/contexto.py --situacao <ID>`, gere o pacote completo e confirme as decisões que o
+cartão exige.
 
 ### Planos executáveis da F1 à F3 · 2026-12-24
 
@@ -392,6 +394,13 @@ Core da F2 construído, sem ligar:
   para uma pessoa e conferência depois de um restore
   ([`core/pagamentos/README.md`](../../core/pagamentos/README.md)). Falta a ligação (C2.8) e publicar
   por empresa os prazos, limites e o teto de `PoliticaDePagamento`.
+- C2.10 · link de pagamento: `core/kernel`, com o link, a tabela da página, o pedido de confirmação e a
+  execução dele, e o nome cadastral em `core/organizacao`. Faltam a ligação (C2.8) e publicar por loja
+  os prazos de `PoliticaDoLink`.
+- C2.11 · página pública: `bootstrap/pagina`, em processo próprio, com um teste de ataque por item de
+  "Segurança da página pública". A C2.8 manda o link com `endereco_do_link`, atende os toques e alerta
+  se eles param. Para publicar faltam o endereço (ponto em aberto do guia), o proxy com HTTPS, o
+  pagamento de teste que confere quem recebe e o ensaio de ataque por quem não a construiu.
 
 Registrado para construir (ADR-128 e ADR-143, pausa pelo gerente):
 
@@ -415,9 +424,9 @@ Entregas e pré-requisitos da equipe Codex na F2, sem ativação real:
   para equipe, cliente e titular da conta, sem nomes de provedor. O `Template` do contrato leva os botões, e
   `tests/test_templates_da_equipe.py` passa os templates de equipe pelo validador do core (ADR-74).
   O envio entra na C2.8.
-- X2.5 · Mercado Pago: aguarda a publicação do contrato C2.9 e o aviso da equipe Claude antes de
-  ajustar o conector. O #299 cumpriu o primeiro requisito em `1cdf396e`. Faltam o registro
-  da C2.9 em [`estado-tarefas.yaml`](estado-tarefas.yaml) e o aviso na sincronia (#313, #16).
+- X2.5 · Mercado Pago: o contrato C2.9 entrou pelo #299 (`1cdf396e`) e está em
+  [`estado-tarefas.yaml`](estado-tarefas.yaml). Falta o aviso da equipe Claude na sincronia
+  (#313, #16) antes de ajustar o conector.
 
 **Conteúdo da X2.4 (#305, revisões dos PRs #307, #315, #321, #324, #330 e #337)** — O aviso de cancelamento
 antes do pagamento omite quem cancelou. O aviso de Pix explica como usar o código. Na solicitação
