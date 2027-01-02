@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -123,14 +123,20 @@ def nivel_concedido(
     alvo: Escopo,
     *,
     relacoes: Iterable[RelacaoDaAgencia] = (),
+    na_marca: uuid.UUID | None = None,
 ) -> Nivel:
     """Maior nível que os crachás vigentes da pessoa dão na ação, sobre o alvo.
 
     Alvo (empresa, marca ou loja) que não existe na conta, ou pessoa sem crachá que o cubra, dá
-    `NENHUM`.
+    `NENHUM`. `na_marca`, com alvo de loja, é para a ação sobre o que é de uma só marca dela: o
+    crachá de outra marca deixa de cobrir (ADR-146). Os de conta, empresa e loja não mudam.
     """
     acao = Acao(acao)
+    if na_marca is not None and alvo.tipo is not TipoDeEscopo.LOJA:
+        raise ValueError("na_marca só restringe alvo de loja")
     hierarquia = _hierarquia(tx, alvo)
+    if na_marca is not None and hierarquia is not None:
+        hierarquia = replace(hierarquia, marcas=hierarquia.marcas & {na_marca})
     if not _alvo_existe(tx, alvo, hierarquia):
         return Nivel.NENHUM
     return _nivel(_crachas(tx, pessoa_id, relacoes), acao, alvo, hierarquia)
@@ -197,6 +203,7 @@ def acessar(
     objeto_id: uuid.UUID | None = None,
     nivel: Nivel = Nivel.COMPLETO,
     relacoes: Iterable[RelacaoDaAgencia] = (),
+    na_marca: uuid.UUID | None = None,
 ) -> Decisao:
     """Decide como `pode` e, se o acesso é sensível, grava a auditoria na mesma transação.
 
@@ -208,7 +215,7 @@ def acessar(
     """
     acao = Acao(acao)
     pedido = Nivel(nivel)
-    concedido = nivel_concedido(tx, pessoa_id, acao, alvo, relacoes=relacoes)
+    concedido = nivel_concedido(tx, pessoa_id, acao, alvo, relacoes=relacoes, na_marca=na_marca)
     permitido = pedido is not Nivel.NENHUM and concedido >= pedido
     if exige_auditoria(acao, pedido):
         repositorio.inserir_auditoria(tx, pessoa_id, acao.value, alvo, objeto_id, permitido)

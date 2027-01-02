@@ -156,6 +156,36 @@ def test_banco_recusa_papel_de_agencia_titular_de_loja_e_bot_fora_de_loja(
             )
 
 
+def test_na_marca_so_o_cracha_de_outra_marca_deixa_de_cobrir(engine_app: Engine) -> None:
+    m = _mundo(engine_app)
+    with transacao(engine_app, A) as tx:
+        outra = org.criar_marca(tx, "Outra Marca")
+        org.ligar_marca_a_loja(tx, m.loja1, outra)
+    loja, acao = Escopo.loja(m.loja1), Acao.ALTERAR_DISPONIBILIDADE
+    escopos = (Escopo.conta(), Escopo.empresa(m.empresa1), loja, Escopo.marca(m.marca))
+    da_conta, da_empresa, da_loja, da_marca = (
+        _com_cracha(engine_app, m, Papel.GERENTE, e) for e in escopos
+    )
+    # Dois crachás: gerente só da marca e atendente da loja inteira, que não pausa.
+    misto = _com_cracha(engine_app, m, Papel.GERENTE, Escopo.marca(m.marca))
+    agencia = uuid.uuid4()
+    relacoes = [RelacaoDaAgencia(agencia, Papel.GERENTE, Escopo.marca(m.marca))]
+    with transacao(engine_app, A) as tx:
+        api.conceder_cracha(tx, m.titular, misto, Papel.ATENDENTE, loja)
+        for pessoa in (m.titular, da_conta, da_empresa, da_loja):
+            assert api.acessar(tx, pessoa, acao, loja, na_marca=outra).permitido
+        for pessoa in (da_marca, misto):
+            assert api.acessar(tx, pessoa, acao, loja, na_marca=m.marca).permitido
+            assert not api.acessar(tx, pessoa, acao, loja, na_marca=outra).permitido
+            # Sem `na_marca`, como nas outras ações, o crachá de marca vale na loja inteira.
+            assert api.acessar(tx, pessoa, acao, loja).permitido
+        for marca, esperado in ((m.marca, True), (outra, False)):
+            decisao = api.acessar(tx, agencia, acao, loja, relacoes=relacoes, na_marca=marca)
+            assert decisao.permitido is esperado
+        with pytest.raises(ValueError, match="loja"):
+            api.acessar(tx, m.titular, acao, Escopo.marca(m.marca), na_marca=m.marca)
+
+
 def test_cracha_da_agencia_e_derivado_nunca_gravado(engine_app: Engine) -> None:
     m = _mundo(engine_app)
     agencia = uuid.uuid4()

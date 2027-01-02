@@ -211,7 +211,8 @@ Há dois levantamentos só de documentação pública, sem cadastro nem ensaio:
 - Metas, campos de medição pendentes e gates do piloto:
   [`equipes/criterios-piloto.md`](equipes/criterios-piloto.md). Meta documentada não é medição feita.
 - Pausar item pela conversa do gerente (ADR-128 e ADR-143), com a primeira etapa nos cartões C2.13 a
-  C2.15 e X2.6: só o contrato está publicado (C2.13, ADR-145), sem core, pack nem montagem:
+  C2.15 e X2.6: o contrato (C2.13, ADR-145) e o core (C2.14, em `core/catalogo`) estão prontos,
+  sem pack nem montagem:
   [`equipes/proposta-pausa-nos-apps.md`](equipes/proposta-pausa-nos-apps.md).
 - Prompts e ordem das ondas da F0 (entrada do gerador de contexto):
   [`equipes/plano-f0-corda.md`](equipes/plano-f0-corda.md) e
@@ -237,7 +238,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 100 | `AGENTS.md` |
-| `core/` | claude | 243 | `AGENTS.md` |
+| `core/` | claude | 248 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 64 | — |
 | `cli/` | claude | 1 | — |
@@ -342,6 +343,8 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612291310_claude_efeitos_pendencia_da_restauracao.sql`
 - `migrations/core/202612301100_claude_organizacao_nome_cadastral.sql`
 - `migrations/core/202612301200_claude_kernel_link.sql`
+- `migrations/core/202701020000_claude_catalogo_pausa.sql`
+- `migrations/core/202701020010_claude_autorizacao_disponibilidade.sql`
 - `migrations/learning/202612241400_codex_learning_medicao.sql`
 - `migrations/learning/202612242310_codex_learning_formato_do_id.sql`
 - `migrations/learning/202612251600_codex_learning_versoes_dos_fatos.sql`
