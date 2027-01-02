@@ -220,6 +220,29 @@ def test_link_partido_de_6_e_7_quase_nunca_deixa_mais_de_dois(tamanho: int) -> N
     assert sum(s <= 2 * tamanho for s in sobras) >= 0.98 * len(sobras)
 
 
+@pytest.mark.parametrize(
+    "item", ["{n}. ", "{n}) ", "({n}) ", "{n}: ", "{n}- ", "{n} - ", "{n} ", "{n}\u00ba ", "a) "]
+)
+@pytest.mark.parametrize("tamanho", [4, 6, 8, 11])
+def test_lista_numerada_nao_deixa_mais_que_o_link_partido_por_espaco(
+    tamanho: int, item: str
+) -> None:
+    for corpo in _corpos(300):
+        pedacos = [corpo[i : i + tamanho] for i in range(0, 96, tamanho)]
+        lista = "".join(f"\n{item.format(n=n)}{p}" for n, p in enumerate(pedacos, 1))
+        na_lista = redigir_links("fzlink1" + lista).split()
+        corrido = redigir_links("fzlink1 " + " ".join(pedacos)).split()
+        assert sum(len(p) for p in pedacos if p in na_lista) <= sum(
+            len(p) for p in pedacos if p in corrido
+        ), na_lista
+
+
+def test_numero_depois_do_link_cortado_fica() -> None:
+    link = api.ReferenciasDoLink(SEGREDO).emitir(CONTA)
+    for resto in ("1. pizza 2) suco", "2 extraordinariamente", "mesa 12: obrigado"):
+        assert redigir_links(f"{link[:60]} {resto}") == f"[link de pagamento] {resto}"
+
+
 def test_palavras_e_numeros_depois_do_link_cortado_ficam() -> None:
     link = api.ReferenciasDoLink(SEGREDO).emitir(CONTA)
     resto = "Quero 2 pizzas, por favor. Rua das Flores 100, bem-vindo"

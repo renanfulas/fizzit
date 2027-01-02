@@ -17,8 +17,11 @@ transação aberta. Não tem tabela, não guarda arquivo nem texto, não repete 
 - **Baixa tudo antes de transcrever.** Imagem no meio dos áudios não paga transcrição. Por isso os
   áudios do turno ficam juntos em memória, com teto.
 - **Cartão.** O texto passa por `redigir_cartoes` antes de sair daqui (ADR-95), e uma segunda busca
-  acha o número ditado dígito a dígito ("4, 1, 1, 1"), com qualquer pontuação no meio. O cartão dividido em áudios ou mensagens é
-  achado em `core/conversas`, que vê o turno inteiro.
+  acha o número ditado dígito a dígito ("4, 1, 1, 1"). O que pode ficar entre os algarismos é
+  `SEPARADOR_DE_DITADO`: pontuação, espaço, `º`, `ª` e "e", "é" ou "x" sozinhos. O cartão dividido
+  em áudios ou mensagens é achado em `core/conversas`, que vê o turno inteiro e usa a mesma
+  definição. Com outro número antes do cartão, a busca pode deixar o fim dele no texto: quem protege
+  o modelo é o marcador, que para o turno inteiro. O texto redigido sozinho não é garantia.
 - **Prazo.** Cobre todos os anexos. A porta recebe o que resta; quem a abandona se ela passar dele é
   o `bootstrap/`.
 - **`precisa_do_operador`:** credencial ou pedido recusado pelo provedor, ou canal que recusou a
@@ -27,8 +30,9 @@ transação aberta. Não tem tabela, não guarda arquivo nem texto, não repete 
 - **Log.** `str(SemTexto)` só tem motivo e código fechados. O conteúdo não vai a log, erro, `repr`
   nem trace.
 
-**Passa sem ser visto:** número de cartão que o provedor escreva por extenso ("quatro um um um"). A
-redação só conhece algarismos.
+**Passa sem ser visto:** número de cartão que o provedor escreva por extenso ("quatro um um um") ou
+com palavra entre os algarismos. A lista completa dos limites e as taxas de falso positivo estão em
+[`core/conversas`](../conversas/README.md), "Cartão falado".
 
 ## Testes
 

@@ -1,18 +1,18 @@
 id: X0.3b
-titulo: "Fechar achados de segurança do cassete HTTP"
+titulo: "Histórico da revisão de segurança do cassete HTTP removido pela ADR-112"
 onda: 2
 equipe: codex
 agente: testador_contratos
 modelo: forte
 risco: alto
 depende_de: [X0.3a, C0.16]
-prompt: "`testador_contratos` · X0.3b · Fechar achados de segurança do cassete HTTP"
+prompt: "`testador_contratos` · X0.3b · Histórico da revisão de segurança do cassete"
 pode_editar:
   - connectors/_testing/
   - docs/equipes/tarefas/
   - docs/equipes/divisao-por-fase.md
   - docs/equipes/plano-f0-corda.md
-adrs: [ADR-11, ADR-37, ADR-87, ADR-93, ADR-95]
+adrs: [ADR-11, ADR-37, ADR-87, ADR-93, ADR-95, ADR-112]
 guia: []
 etapas:
   - prioridade: P0
@@ -45,7 +45,7 @@ etapas:
     escopo:
       - Redigir e-mail e telefone em toda string e PII por chave estruturada compacta, composta ou plural.
       - Preservar somente id, from, to, wa_id, idempotency_key, customer_id, recipient_type, token_type, error.code inteiro, template.name e language.code.
-      - Redigir profile.name e demais campos de PII estruturados; conforme ADR-95 integrada no PR #59 e complemento humano registrado no comentário do issue #25 em 2026-12-10, qualquer PAN detectado em escalar preservado para replay (incluindo from, to, customer_id e template.name) falha fechado sem eco.
+      - "Redigir profile.name e demais campos de PII estruturados; conforme ADR-95 integrada no PR #59 e complemento humano registrado no comentário do issue #25 em 2026-12-10, qualquer PAN detectado em escalar preservado para replay (incluindo from, to, customer_id e template.name) falha fechado sem eco."
       - Manter a redação de credenciais em qualquer campo e por chave estruturada; nomes explícitos de campos de cartão são proibidos e continuam redigidos.
       - Rejeitar em abrir(...) fixture previamente contaminada em vez de sanitizá-la silenciosamente.
     testes_antes_do_codigo:
@@ -134,7 +134,7 @@ aceite:
   - Cada família de credencial listada em P0 desaparece do objeto sanitizado, de cassetes salvas e de mensagens de erro; valores públicos de controle permanecem intactos.
   - Credenciais e PII por chave continuam redigidas em qualquer estrutura; e-mails e telefones são redigidos em toda string, exceto nos campos da allowlist de replay.
   - Fragmentos compactos de PII redigem chaves concatenadas ou plurais, respeitando primeiro a allowlist de replay explicitamente declarada.
-  - Segundo ADR-95 integrada no PR #59 e complemento humano registrado no comentário do issue #25 em 2026-12-10, PAN detectado pelo `contem_cartao` em qualquer escalar preservado para replay falha fechado com erro genérico, inclusive `from`, `to`, `customer_id`, `template.name` e demais campos da allowlist; valores limpos, telefones e IDs não classificados como PAN mantêm o comportamento de replay existente.
+  - "Segundo ADR-95 integrada no PR #59 e complemento humano registrado no comentário do issue #25 em 2026-12-10, PAN detectado pelo `contem_cartao` em qualquer escalar preservado para replay falha fechado com erro genérico, inclusive `from`, `to`, `customer_id`, `template.name` e demais campos da allowlist; valores limpos, telefones e IDs não classificados como PAN mantêm o comportamento de replay existente."
   - >-
     `abrir()` rejeita fixture v1/v2 contaminada sem persistir nem devolver o valor; fixtures limpas
     v1/v2 continuam reproduzíveis sem rede.
@@ -146,7 +146,7 @@ aceite:
   - Segmentos dinâmicos e segredos curtos de caminho são redigidos; rotas públicas da allowlist e versões `v<dígitos>` permanecem. IDs distintos no mesmo segmento geram a mesma URL sanitizada e podem colidir em replay.
   - "Antes de concluir X0.3b/R3, os dois P1 da issue #74 estão corrigidos em `main`, cobertos por regressões e revalidados pela Codex; o estado permanece pendente enquanto essa evidência faltar."
 comandos:
-  - pytest connectors/_testing/tests/test_cassette.py -q
+  - pytest connectors/_testing -q
   - pytest tests/test_sem_dados_sensiveis.py -q
   - pytest -q
   - ruff check connectors/_testing
@@ -155,6 +155,7 @@ comandos:
   - python scripts/check_docs.py --write
   - python scripts/check_docs.py
 pare_se:
+  - "Cartão histórico. O PR #205 removeu o cassete e seus testes. Não os recrie para cumprir estes critérios."
   - Um caso exigir mudança em contracts/, core/ ou em outro domínio fora da propriedade Codex; abra pedido ao dono e preserve o limite do kit.
   - "Ao avaliar a conclusão de X0.3b/R3, a issue #74 ainda estiver aberta ou os dois P1 do scanner não tiverem sido corrigidos em `main` e revalidados pela Codex; o scanner em `tests/` pertence à Claude."
   - "Um novo slug estático aparecer em cassettes: antes de usá-lo, confirme que é rota pública e acrescente-o à allowlist com teste; segmentos fora dela são tratados como dinâmicos."

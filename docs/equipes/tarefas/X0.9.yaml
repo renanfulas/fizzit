@@ -7,7 +7,7 @@ modelo: forte
 risco: alto
 depende_de: [C0.24, X0.7]
 requer_decisoes_de: [C0.13]
-prompt: "`dev_conectores` · Chatwoot por aviso e leitura (X0.4a, X0.7)"
+prompt: "`dev_conectores` · Encerramento por uma pessoa no Chatwoot (X0.9)"
 pode_editar:
   - connectors/chatwoot/
   - docs/equipes/

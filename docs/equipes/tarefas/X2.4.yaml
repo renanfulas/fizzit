@@ -1,5 +1,5 @@
 id: X2.4
-titulo: Templates de serviço da equipe e do cliente
+titulo: Templates de serviço da equipe, do cliente e do titular da conta
 onda: 3
 equipe: codex
 agente: dev_packs
@@ -8,7 +8,7 @@ risco: normal
 depende_de:
 - C2.1
 - X1.2
-prompt: F2 · Dev packs
+prompt: F2 · Templates de serviço
 anexos:
 - '### F2 · Regras comuns dos executores'
 pode_editar:
@@ -17,12 +17,19 @@ pode_editar:
 - docs/equipes/
 adrs:
 - ADR-62
+- ADR-63
 - ADR-73
 - ADR-74
 aceite:
 - Template da equipe não leva telefone, endereço, documento nem texto livre
+- Campos e botões dos templates da equipe passam pelo validador do core
+- Os textos de cliente e titular distinguem pagamento tardio sem recurso de cobrança duplicada
+- A solicitação omite o valor e informa que a devolução ainda aguarda confirmação
+- A confirmação automática tem o campo valor_estornado e, na duplicidade, trata só da cobrança duplicada
+- A confirmação integral pela cobrança é só para o cliente e omite valor, motivo e estado do pedido
 comandos:
 - python -m pytest packs/restaurante -q
+- python -m pytest tests/test_templates_da_equipe.py -q
 - ruff check . && ruff format --check . && mypy && lint-imports
 - python scripts/check_docs.py --write && python scripts/check_docs.py
 pare_se:

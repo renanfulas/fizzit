@@ -57,8 +57,23 @@ git log -1 --oneline origin/main
 
 Atualize as referências remotas quando houver acesso. Procure o plano e o ID nas outras branches
 com `git log --all -- <caminho>` e leia com `git show <ref>:<caminho>`; `rg` pesquisa apenas o
-checkout atual. Use o worktree existente da tarefa depois de conferir seu estado. Com alterações
-locais de outra tarefa, prepare um worktree separado. Registre o commit da base na passagem.
+checkout atual. Antes de reutilizar o worktree da tarefa, confira seu estado e se outra sessão
+ainda trabalha nele. Um checkout limpo pode estar em uso. Se a sessão estiver ativa ou houver
+dúvida, preserve a branch e os arquivos dela. Confira o escopo no PR e na sincronia. Para uma
+parte independente, abra outra branch em worktree separado a partir da base atualizada.
+Para continuar a mesma alteração, combine a passagem com a sessão responsável. Registre o
+commit da base na passagem.
+
+Antes de distribuir uma correção de revisão e de novo antes de abrir o PR, procure o ID da
+tarefa e o assunto nos PRs abertos e na sincronia da fase. Compare o item da revisão com o
+diff e os testes, pois o título pode destacar só parte da entrega. Se outra sessão já cobrir
+o mesmo caso, indique o PR na sincronia se ainda faltar a referência e avance nos itens restantes.
+Para correções distintas no mesmo arquivo, combine os trechos com quem o edita.
+
+Antes de distribuir uma tarefa, consulte o próprio ID em `docs/equipes/estado-tarefas.yaml`.
+O resultado `LIBERADA` de `--situacao` indica que os pré-requisitos passaram. Um cartão já
+concluído ou dispensado também pode ter esse resultado. Confira a evidência e o item de revisão
+que ainda falta antes de reabrir trabalho.
 
 Código integrado, conclusão no `estado-tarefas.yaml` e gate operacional são verificações distintas.
 Confira o corpo vigente do issue de sincronia e os gates que o semáforo ainda não representa;
@@ -98,8 +113,9 @@ de verificação e avance apenas na preparação que não dependa dele.
   e [F3](../docs/equipes/plano-f3-corda.md) já têm cartões. Use o plano da fase e a
   [revisão do ritmo](../docs/equipes/revisao-ritmo-f1.md). A [proposta inicial da F2](PLANO_F2_CANDIDATO.md)
   e o [prompt de planejamento](PROMPT_PLANEJAMENTO_F2.md) ficam como histórico.
-- Confira `python scripts/contexto.py --situacao <ID>` na base atualizada. Se um contrato já entrou
-  na `main` e falta o registro, leve o PR, o commit e a saída do comando à equipe dona na sincronia.
+- Confira `python scripts/contexto.py --situacao <ID>` na base atualizada. Se a situação for
+  `BLOQUEADA`, não execute a tarefa. Código na `main` sem registro da dependência não libera
+  o cartão. Leve o PR, o commit e a saída do comando à equipe dona na sincronia.
   Ao registrar uma entrega, repita a consulta para o cartão consumidor e confira o que ainda o bloqueia.
 - A ADR-119 permite construir da F1 à F3 em desenvolvimento assim que as dependências do cartão
   estiverem satisfeitas. Os gates continuam valendo para ativação real. Reserve um agente para revisão

@@ -39,13 +39,12 @@ do provedor.
 
 ### Aprovação de templates de serviço no WhatsApp
 
-Para uma mensagem transacional de serviço, o caminho documentado é criar o template no WhatsApp
-Manager/Business Manager ou pela aresta `/{whatsapp_business_account_id}/message_templates`, declarar
-a categoria `UTILITY` e enviar componentes com exemplos de variáveis. A API devolve um status de
-revisão (`PENDING`, `APPROVED`, `REJECTED`, entre outros); só tratar como utilizável para envio
-proativo depois de consultar o estado aprovado na conta dona. A Meta pode reclassificar ou rejeitar
-um template mal categorizado; a categoria e a aprovação de um template concreto da loja piloto
-continuam não verificadas sem conta/sandbox. Fontes: [criação e status de Message Templates](https://developers.facebook.com/docs/graph-api/reference/whats-app-business-account/message_templates/) e [templates interativos](https://developers.facebook.com/docs/whatsapp/api/messages/message-templates/interactive-message-templates/).
+Para criar um [template de serviço](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/utility-templates/utility-templates),
+usar o WhatsApp Manager ou `/{whatsapp_business_account_id}/message_templates`. Declarar a
+categoria `UTILITY` e enviar os componentes com exemplos de variáveis. Consultar o
+[estado do template](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/overview#template-status)
+na conta dona antes de enviar. Só `APPROVED` permite o envio. A Meta pode reclassificar ou
+rejeitar o template. A categoria e a aprovação na conta do piloto continuam sem verificação.
 
 ### Botões do WhatsApp em mensagens individuais
 
@@ -62,13 +61,40 @@ a [Meta](https://developers.facebook.com/documentation/business-messaging/whatsa
 o WhatsApp Desktop pede para abrir a mensagem no celular se o template tiver quatro ou mais
 botões ou combinar resposta rápida com outro tipo de botão.
 
-**Chatwoot no Fizzit — sem suporte declarado.** O [conector](../../connectors/chatwoot/transport.py)
-declara `templates=False` e `max_botoes=0`. A ida e volta do identificador pelo Chatwoot
-continua **não verificada**. O [exemplo de webhook da Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/button)
-usa o rótulo em `button.payload` e `button.text`. Antes de declarar suporte, ensaiar com
-identificadores fictícios distintos dos rótulos e conferir se cada toque em “Aceitar” ou “Recusar”
-devolve o identificador correto, intacto em `opcao_id`. O servidor confere a referência assinada e
-a autorização atual antes de executar a ação (ADR-91).
+**Payload por resposta rápida.** No envio de [carrosséis de marketing](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/marketing-templates/media-card-carousel-templates),
+a Cloud API permite definir um `payload` opcional por botão. O componente `type=button` usa
+`sub_type=quick_reply` e `index` para indicar o botão. O valor enviado em `parameters[].payload`
+com `parameters[].type=payload` volta em `messages[].button.payload` segundo a Meta.
+O [SDK oficial arquivado](https://whatsapp.github.io/WhatsApp-Nodejs-SDK/api-reference/types/button_parameter_object/)
+descreve esse valor como definido pelo desenvolvedor, separado do texto visível. O
+[exemplo de webhook da Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/button)
+repete o rótulo em `button.payload` e `button.text`. Essas fontes não demonstram que a própria
+Cloud API preserve um ID distinto do rótulo em templates de serviço (`UTILITY`).
+
+**Ida e volta do ID via Chatwoot.** O [conector](../../connectors/chatwoot/transport.py)
+trata os formatos separadamente conforme o [contrato](../../contracts/canal.py).
+
+- **Template de serviço (`UTILITY`) — não verificada.** O conector força `templates=False`
+  e mantém o `max_botoes_de_template` recebido (padrão `None`). Esse limite só vale com `templates=True`.
+- **Mensagem interativa livre — não verificada.** O conector declara `max_botoes=0` para `Escolha`.
+
+**Ensaio pendente do provedor.** Na sandbox da P0.2, testar pela API do Chatwoot, separadamente,
+um template `UTILITY` aprovado e uma mensagem interativa livre dentro da janela.
+
+1. Verificar se o envio aceita IDs distintos dos rótulos, por exemplo `q7mx` para “Aceitar” e
+   `v2pk` para “Recusar”. Se o envio não permitir definir o ID, registrar a limitação desse formato.
+2. Após cada toque, reler a conversa pela API do Chatwoot (ADR-110) e comparar o ID na resposta
+   bruta com o enviado. Um rótulo sem ID não comprova o retorno da opção.
+3. Registrar apenas o resultado por formato e etapa, sem gravar o payload bruto nem dados sensíveis.
+
+O ensaio de botões cobre parte das [perguntas 2 e 3 do levantamento do Chatwoot](chatwoot.md#resultado-por-pergunta).
+Ainda é preciso testar as listas (pergunta 2) e conferir as variáveis e a entrega do template
+fora da janela (pergunta 3).
+
+**Verificação futura do conector.** A [leitura atual](../../connectors/chatwoot/leitura.py)
+não preenche `MensagemRecebida.opcao_id`. Quando houver implementação, conferir se cada ID
+chega intacto a esse campo. O servidor confere a referência assinada e a autorização atual
+antes de executar a ação (ADR-91).
 
 ## Decisões de integração para esta fase
 

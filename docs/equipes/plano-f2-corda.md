@@ -86,11 +86,15 @@ C2.9 acrescenta o que o link pede e o contrato ainda não tem.
 | X2.1 | Codex · conectores | C2.2 | Conector Mercado Pago | Casos de contrato sem rede; webhook só indica o recurso a consultar |
 | X2.2 | Codex · conectores | C1.0 | Levantamento de geocoding | Sim, não ou não verificado por pergunta, sem endereço real |
 | X2.3 | Codex · packs | C2.1, X1.2 | Ações de pedido do restaurante | Regras puras; resumo sai da revisão, nunca do modelo |
-| X2.4 | Codex · packs | C2.1, X1.2 | Templates de serviço | Nenhum template da equipe leva dado pessoal |
+| X2.4 | Codex · packs | C2.1, X1.2 | Templates de serviço | Nenhum template da equipe leva dado pessoal. Os avisos distinguem destinatário, solicitação e confirmação da devolução |
 | E2.1 | Claude · evals | C2.5, C2.6, C2.11 | Evals do fluxo pago | Zero violação dos seis critérios |
 | C2.9 | Claude · arquiteto | C2.1 | Ajustes de contrato para o link | E-mail na transação da confirmação; origem "pelo link" no recibo; negativa por limite e por endereço não mostrado; recusa neutra e correção de e-mail; leitura das cobranças por período |
 | C2.10 | Claude · dev-core | C2.4, C2.5, C2.9 | Link de pagamento e execução da confirmação | Dois toques, duas pessoas ou banco restaurado: uma cobrança; pedido forjado ou vencido não executa; link nunca chega ao modelo |
 | C2.11 | Claude · dev-core | C2.10 | Página pública de pagamento, só com Pix | Abrir não confirma nem cobra; processo invadido não alcança outbox nem dado pessoal |
+| C2.13 | Claude · arquiteto | C1.1, C2.1 | Contrato do comando de disponibilidade da equipe (ADR-128, ADR-143) | Comando com revisão e versão; repetição não reaplica; outra conta é recusada |
+| C2.14 | Claude · dev-core | C2.13, C1.5 | Pausa e volta de item no core | A pausa sobrevive à planilha; nada muda sem confirmação; só titular e gerente |
+| X2.6 | Codex · packs | C2.13, X1.2 | Comandos do gerente no pack restaurante | Intenção e ids; ambiguidade vira pergunta |
+| C2.15 | Claude · integrador | C2.14, X2.6, C1.8, C1.9 | Gerente pausa por áudio numa caixa de teste | Lista o que pausar à mão; nunca diz que pausou no app |
 | X2.5 | Codex · conectores | C2.9, X2.1 | Ajustes do conector para o link | E-mail inválido vira recusa neutra; lista por período incompleta é erro |
 | C2.8 | Claude · integrador | C2.3 a C2.7, C2.11, X2.1, X2.3, X2.5, E2.1 | Montagem em desenvolvimento | Fluxo fictício ponta a ponta; efeitos reais desligados |
 | C2.12 | Claude · dev-core | C2.3, C2.6 | Pausa por limite de estoque com aviso à equipe (ADR-141) | No limite, o item não é vendido nem oferecido; um aviso por chegada; sem resposta, segue pausado |
@@ -126,6 +130,33 @@ C2.9 acrescenta o que o link pede e o contrato ainda não tem.
   do provedor no período, para achar a cobrança que um banco restaurado perdeu. Não rodou: alerta.
 - **Banco restaurado.** A conta só é liberada depois de ler no provedor as cobranças desde o ponto
   restaurado e de uma pessoa resolver cada cobrança sem par, com alerta e registro.
+
+### Avisos de estorno: o que a montagem resolve antes de enviar
+
+O pack só declara os textos; quem envia é a montagem. A regra de qual texto cabe, e de quando
+alertar, está no [README do pack](../../packs/restaurante/README.md). Vêm das revisões dos PRs 315,
+321, 324 e 330 (#305). Onde diz "decidir", leve a quem orienta o projeto antes de ligar o envio.
+
+- **Confirmação automática conferida.** Só sai com o estorno da operação efetivado e lido no
+  provedor, e o valor é o dele, não o acumulado da cobrança. Dado divergente ou estorno ausente: não
+  envia e alerta. A exceção é a devolução confirmada pela cobrança inteira estornada, com texto
+  neutro, só ao cliente.
+- **`JA_DEVOLVIDA` não alerta hoje.** O core marca o estorno como efetivado e emite a conclusão. Só
+  bloquear a mensagem faz o caso sumir: o alerta precisa ser criado, com teste.
+- **`JA_DEVOLVIDA` no Mercado Pago (decidir).** O conector não localiza estorno por chave: o que ficou
+  em andamento ou sem resposta nunca ganha leitura individual, e cliente e titular ficam com "ainda
+  não foi confirmada". Aceitar essa leitura como prova do texto neutro, ou o core reemitir o aviso
+  depois da conferência humana.
+- **Chave do aviso.** A devolução lida na cobrança e a do estorno usam a mesma chave de aviso. Um
+  bloqueio não pode consumi-la, senão a confirmação válida que vem depois é descartada como repetida.
+- **Motivo e valor.** `AvisoDaCobranca` não os leva: obter da operação exata.
+- **Desfecho que falta (decidir).** Recusa do provedor passa o caso a uma pessoa e alerta, mas cliente
+  e titular ficam com "ainda não foi confirmada". Se a pessoa devolve pelo painel, só o cliente é
+  avisado.
+- **Texto que não cabe (decidir).** Com o texto neutro, o cliente pode entender que o pedido caiu. Se o
+  pedido muda de estado antes da confirmação, "continua pago" fica falso e nenhum texto serve.
+- **Titular (decidir).** Por qual canal o aviso sai. O validador do canal da equipe recusa
+  `valor_estornado`.
 
 ### Segunda etapa: cartão e carteiras (ADR-137)
 
@@ -249,6 +280,19 @@ repr. Testes com resposta sintética, sem rede; o README diz o que não foi conf
 Ações puras sobre o contrato de pedido: sem banco, rede ou modelo. O pack declara capacidades e não
 conhece conector nem conta. Texto com valor, prazo ou política é montado de dado estruturado.
 Evals em evals/packs/ para item ausente, revisão velha, preço inventado e tentativa de desconto.
+```
+
+### F2 · Templates de serviço
+
+```text
+No pack, declare e teste o destinatário, o texto, os campos e os botões de cada aviso. Use dados
+estruturados, sem banco, rede, modelo ou envio. Confira em packs/restaurante/README.md quais
+dados sustentam cada frase. Nos avisos de devolução, só o titular recebe a identificação da loja.
+Revise um pedido com duas cobranças e só uma devolvida. Na duplicidade, “continua pago” cabe
+apenas na solicitação. A confirmação automática usa o valor do estorno individual. A confirmação
+pela cobrança inteira trata só daquele pagamento.
+Os testes do pack cobrem o conteúdo. Cabe à C2.8 provar a escolha do aviso e a origem dos dados
+no envio simulado e revalidar o estado do pedido quando o texto o declarar.
 ```
 
 ### F2 · Evals e integrador

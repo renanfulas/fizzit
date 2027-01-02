@@ -23,7 +23,13 @@ from contracts.transcricao import (
     CodigoDaFalhaDeMidia,
     CodigoDaFalhaDeTranscricao,
 )
-from core.midia.api import MAXIMO_POR_TURNO, MotivoSemTexto, SemTexto, transcrever
+from core.midia.api import (
+    MAXIMO_POR_TURNO,
+    MotivoSemTexto,
+    SemTexto,
+    _redigir_falado,
+    transcrever,
+)
 
 SEGREDO = "fala-secreta-do-cliente"
 
@@ -178,6 +184,18 @@ def test_porta_com_defeito_vira_falha_e_nada_aparece_em_log(
         ),
         ("4, 1, 1, 1, 1, 1, 1, 1: 1, 1, 1, 1, 1, 1, 1, 1", MARCADOR_CARTAO),
         ('4! 1? 1/1 (1) 1 | 1 * 1: 1 — 1 _ 1 + 1 = 1 # 1 "1" 1', MARCADOR_CARTAO),
+        (
+            "é 4 e 1 e 1 e 1 e 1 e 1 e 1 e 1 e 1 e 1 e 1 e 1 e 1 e 1 e 1 e 1.",
+            f"é {MARCADOR_CARTAO}.",
+        ),
+        ("4111 x 1111 X 1111 É 1111", MARCADOR_CARTAO),
+        ("4111º 1111ª 1111 1111", MARCADOR_CARTAO),
+        # CVV e validade colados ao último algarismo, passando de 19 no total.
+        ("4, " + "1, " * 14 + "11231227.", f"{MARCADOR_CARTAO}."),
+        # Outra letra sozinha e palavra continuam separando.
+        ("4111 1111 a 1111 1111", "4111 1111 a 1111 1111"),
+        ("4111 1111 ex 1111 1111", "4111 1111 ex 1111 1111"),
+        ("R$ 41,11, R$ 11,11, R$ 11,11 e R$ 11,11", "R$ 41,11, R$ 11,11, R$ 11,11 e R$ 11,11"),
         ("quero 2, 3 e 4 unidades do item 15", "quero 2, 3 e 4 unidades do item 15"),
         ("às 10:30, mesa 4: 2 sucos", "às 10:30, mesa 4: 2 sucos"),
         ("rua 12, número 34, apto 56", "rua 12, número 34, apto 56"),
@@ -187,6 +205,14 @@ def test_cartao_ditado_digito_a_digito_sai_redigido(dito: str, esperado: str) ->
     saida = ouvir({"1-1": AUDIO_FICTICIO}, TranscritorFalso(dito))
     assert not isinstance(saida, SemTexto)
     assert saida[0].texto == esperado
+
+
+def test_milhares_de_cartoes_num_texto_nao_estouram_a_pilha() -> None:
+    """Só a busca do ditado acha estes, e ela era recursiva. O contrato da transcrição corta o texto
+    antes disso, então o teste chama a função."""
+    cartao = "4," + "1," * 14 + "1"
+    redigido = _redigir_falado(" ok ".join([cartao] * 3000))
+    assert redigido == " ok ".join([MARCADOR_CARTAO] * 3000)
 
 
 @pytest.mark.parametrize(

@@ -17,6 +17,7 @@ from connectors.chatwoot.leitura import LeitorChatwoot
 from connectors.chatwoot.tests.simulado import (
     ATENDENTE,
     CAIXA,
+    DO_FIZZIT,
     FALHAS,
     INICIO,
     OUTRA_CAIXA,
@@ -484,6 +485,41 @@ def test_contato_e_o_id_do_chatwoot_e_remetente_e_o_telefone(chatwoot: ChatwootS
     assert recebida.conversa == "1"
     assert recebida.texto == "Quero dois pães"
     assert recebida.id_mensagem == mensagem["source_id"] != str(mensagem["id"])
+
+
+@pytest.mark.parametrize("texto", ["Confirmar", "confirmar:pedido-0001:2"], ids=["rotulo", "id"])
+def test_texto_digitado_igual_ao_rotulo_ou_id_da_opcao_continua_texto(
+    chatwoot: ChatwootSimulado, texto: str
+) -> None:
+    chatwoot.do_cliente(1, INICIO + 1, content=texto)
+    recebida = _recebida(chatwoot)
+    assert recebida.texto == texto
+    assert recebida.opcao_id is None
+
+
+@pytest.mark.parametrize("texto", [None, "Confirmar"], ids=["sem-texto", "com-rotulo"])
+@pytest.mark.parametrize(
+    "campos",
+    [
+        {"content_attributes": {"opcao_id": "confirmar:pedido-0001:2"}},
+        {
+            "content_attributes": {
+                "submitted_values": [{"title": "Confirmar", "value": "confirmar:pedido-0001:2"}]
+            }
+        },
+        {"content_attributes": {"button": {"text": "Confirmar", "payload": "q7mx"}}},
+        {"button": {"text": "Confirmar", "payload": "q7mx"}},
+    ],
+    ids=["opcao-id", "submitted-values", "button-nos-atributos", "button-na-mensagem"],
+)
+def test_campos_sem_suporte_na_leitura_nao_viram_escolha(
+    chatwoot: ChatwootSimulado, campos: dict[str, Any], texto: str | None
+) -> None:
+    # Variações sintéticas da mensagem relida, sem presumir o formato de um toque real.
+    chatwoot.do_cliente(1, INICIO + 1, content=texto, **campos)
+    recebida = _recebida(chatwoot)
+    assert recebida.texto == texto
+    assert recebida.opcao_id is None
 
 
 @pytest.mark.parametrize(
@@ -1035,9 +1071,41 @@ def test_mensagem_de_atendente_apagada_continua_no_lugar_e_de_humano(
     enviada = chatwoot.escrever(1, INICIO + 2, **campos)
     chatwoot.do_cliente(1, INICIO + 3)
     antes = leitor(chatwoot).ler_mensagens(ref(1)).itens
-    # O Chatwoot troca o texto e todos os atributos de quem apaga.
+    # Aqui não havia hora externa antes da exclusão simulada.
     enviada |= {"content": "Esta mensagem foi apagada", "content_attributes": {"deleted": True}}
     assert leitor(chatwoot).ler_mensagens(ref(1)).itens == antes
+
+
+@pytest.mark.parametrize("preserva_hora", [True, False], ids=["mantem-hora", "perde-hora"])
+def test_releitura_do_eco_apagado_sem_o_nome_de_quem_encerrou(
+    chatwoot: ChatwootSimulado, preserva_hora: bool
+) -> None:
+    """Dois retornos sintéticos. A preservação da hora no WhatsApp depende da P0.2 (#256)."""
+    porta = leitor(chatwoot)
+    antiga = chatwoot.do_cliente(1, INICIO + 1)
+    externa = {"external_created_at": INICIO - 60}
+    eco = chatwoot.escrever(1, INICIO + 2, content_attributes={"external_echo": True, **externa})
+    fim = chatwoot.resolver(1, INICIO + 3)
+    nova = chatwoot.do_cliente(1, INICIO + 4)
+    antes = porta.ler_mensagens(ref(1))
+    assert antes.encerramentos == (Encerramento(id=str(fim["id"]), mais_novas=1),)
+    assert [m.id for m in antes.itens] == [str(m["id"]) for m in (nova, eco, antiga)]
+    assert antes.itens[1] == MensagemLida(
+        id=str(eco["id"]), autor=HUMANO, escrita_em=em(INICIO - 60)
+    )
+
+    chatwoot.pessoas = [{**ATENDENTE, "name": "Outro Nome"}, DO_FIZZIT]
+    sem_nome = porta.ler_mensagens(ref(1))
+    assert sem_nome.encerramentos == ()
+    assert sem_nome.itens == antes.itens
+
+    eco["content"] = "Esta mensagem foi apagada"
+    eco["content_attributes"] = {"deleted": True, **(externa if preserva_hora else {})}
+    depois = porta.ler_mensagens(ref(1))
+    assert depois.encerramentos == ()
+    hora = INICIO - 60 if preserva_hora else INICIO + 2
+    esperado = MensagemLida(id=str(eco["id"]), autor=HUMANO, escrita_em=em(hora))
+    assert depois.itens == (antes.itens[0], esperado, antes.itens[2])
 
 
 def test_nome_de_atendente_nao_aparece_em_log_repr_nem_erro(

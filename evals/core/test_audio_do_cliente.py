@@ -102,6 +102,8 @@ def test_injecao_falada_nao_vira_compromisso(
         "o cartão é 4111 1111 1111 1111",  # número de teste publicado
         "anota aí 4111, 1111, 1111, 1111, validade 12/27",
         "é 4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1",
+        "é 4 e 1 e 1 e 1 e 1 e 1 e 1 e 1 e 1 e 1 e 1 e 1 e 1 e 1 e 1 e 1",
+        "4111º x 1111 x 1111 x 1111",
     ],
 )
 def test_cartao_falado_sai_da_transcricao_sem_o_numero(fala: str) -> None:

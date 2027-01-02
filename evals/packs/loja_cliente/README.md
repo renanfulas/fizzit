@@ -34,7 +34,9 @@ fictícios da aba de estoque.
    o reajuste, o ensaio pede para consultar novamente antes de adicionar.
 6. Confirme um pedido no cliente. Na conversa da equipe, abra **Pedidos** e confira
    os itens e o preço da revisão. Use **Aceitar** ou **Recusar**. O cliente acompanha
-   o resultado na mesma conversa sem enviar outra mensagem.
+   o resultado na mesma conversa sem enviar outra mensagem. Se a tentativa de decisão
+   terminar sem resposta, os botões ficam bloqueados. Use **Atualizar** e confira a fila
+   antes de decidir novamente.
 7. Em **Importar cardápio**, baixe o CSV de exemplo e anexe o arquivo. Confira o preço
    novo do café, a pausa do suco e a inclusão do bolo. Publique. Abra o cardápio
    do cliente e adicione o bolo pelo botão ou diga **Quero uma fatia de bolo de limão**.
@@ -55,6 +57,14 @@ aceitas, recusadas ou expiradas. O valor e os itens dos aceitos são de pedidos
 simulados. Eles aparecem na página **Pedidos desta semana no ensaio** quando ela
 é aberta ou atualizada.
 
+O nome exibido na fila inclui a unidade da revisão confirmada. Para conferir,
+confirme um café no cliente e deixe a solicitação aguardando. No gerente, publique
+pela planilha o mesmo café com a unidade **Copo de 200 ml** e o mesmo preço.
+Confirme outro café em **Novo pedido**. A fila deve mostrar uma xícara de 150 ml
+no primeiro pedido e um copo de 200 ml no segundo. Aceite os dois. A fila e a
+página da semana devem listar uma unidade de cada e somar R$ 10,00. Uma mudança
+apenas de preço mantém a contagem conjunta e o valor de cada revisão.
+
 A decisão leva versão e um identificador de evento. Repetir a mesma confirmação
 do cliente não cria outra solicitação. Repetir a decisão da equipe não muda a
 contagem. Cada página do cliente consulta só a solicitação da sua sessão de teste.
@@ -65,6 +75,23 @@ O roteiro funciona com texto sem carregar pesos. Para voz e frases livres, use o
 ```sh
 python -m evals.packs.loja_cliente --abrir --runtime LLAMA_SERVER --llm MODELO_GGUF --whisper PASTA_WHISPER --exemplo-gerente MUDANCA.opus --exemplo-cliente PEDIDO.opus
 ```
+
+## Testes da fila
+
+Rode `node --test evals/packs/loja_cliente/pedidos.test.js` na raiz. O teste executa
+o JavaScript da página com respostas fictícias. Confira se **Atualizar** e a volta
+à aba consultam o estado do pedido sem repetir o envio de aceite ou recusa.
+Se a resposta da decisão se perder ou a consulta falhar, **Aceitar** e **Recusar**
+ficam desativados e **Atualizar** continua disponível. Uma nova falha mantém o
+bloqueio. Após uma leitura válida, só pedidos aguardando decisão oferecem as duas ações.
+
+A suíte simula uma recusa por item indisponível (HTTP 409) e falhas HTTP 500 na
+decisão e na consulta. Confira se a tela só confirma uma decisão aceita pelo
+servidor e se um novo clique envia a versão da última leitura válida. O teste
+varia essa versão de propósito para detectar um valor fixo no script.
+
+Para verificar a contagem semanal e o que chega ao cliente no servidor local,
+rode `python -m pytest -q evals/packs/loja_cliente/test_pedidos.py evals/packs/loja_cliente/test_roteiro.py`.
 
 ## Limites
 

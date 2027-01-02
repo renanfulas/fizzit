@@ -1,4 +1,4 @@
-"""Ensaios de seleção e resumo do pedido em memória. Nenhum envio ou cobrança."""
+"""Ensaios de seleção e resumo do pedido em memória, com cliente de canal simulado."""
 
 from __future__ import annotations
 
@@ -8,16 +8,22 @@ from typing import Any
 
 import pytest
 
+from connectors.chatwoot.tests import apoio_transporte as chatwoot
+from contracts.canal import Envio, RecusadoPeloProvedor
 from contracts.catalogo import ItensConsultados, SemCatalogo
 from contracts.conta import MarcaRef
 from contracts.examples.pedido import REVISAO
 from contracts.fakes.catalogo import AUTOR_FICTICIO, CatalogoFalso, carga_ficticia, item_ficticio
-from contracts.fakes.pedido import Roteiro, cenario_ficticio, pedido_falso
+from contracts.fakes.pedido import LojaFalsa, PedidoFalso, Roteiro, cenario_ficticio, pedido_falso
 from contracts.pedido import (
     AcaoDoPedido,
+    ComandoAplicado,
+    ComandoNegado,
     EstadoDoPedido,
     ItemPedido,
     ModalidadeDoPedido,
+    MotivoDaNegativa,
+    OrigemDoComando,
     RevisaoCriada,
     RevisaoDoPedido,
     SituacaoDoPedido,
@@ -93,6 +99,57 @@ def test_resumo_mostra_o_preco_gravado_e_todas_as_parcelas() -> None:
     )
 
 
+@pytest.mark.parametrize(("emojis", "unidades"), [(34, 4096), (35, 4097)])
+def test_resumo_inteiro_no_limite_do_canal(emojis: int, unidades: int) -> None:
+    canal, cliente = chatwoot.transporte()
+    envio = chatwoot.envio()
+    agora = envio.ultima_entrada_em
+    assert agora is not None
+    dados = deepcopy(REVISAO)
+    dados["cliente"] = envio.destinatario.id_no_canal
+    dados["criada_em"] = agora
+    dados["valida_ate"] = agora + timedelta(minutes=30)
+    preco = dados["preco"]
+    linha = preco["linhas"][0]
+    preco["linhas"] = []
+    for i in range(1, 46):
+        item = f"torta-{i:02}"
+        # Trocar um A por um emoji mantém len(texto) e soma uma unidade UTF-16.
+        sinal = "\U0001f370" if i <= emojis else "A"
+        nome = f"Porção individual de torta de cenoura com cobertura {i:02} {sinal}"
+        origem = linha["origem"] | {"id": item}
+        preco["linhas"].append(linha | {"item": item, "nome": nome, "origem": origem})
+    preco["total"]["centavos"] = 45 * 2 * 1250 - 500 + 600
+    revisao = RevisaoDoPedido.model_validate(dados)
+    texto = resumir_revisao(
+        revisao.escopo,
+        revisao,
+        _situacao_do_rascunho(revisao),
+        cliente=revisao.cliente,
+        agora=agora,
+    )
+    assert texto is not None
+    assert len(texto) == 4062
+    assert len(texto.encode("utf-16-le")) // 2 == unidades
+    assert texto.splitlines()[-4:] == [
+        "Cupom de estreia · -R$ 5,00",
+        "Entrega no bairro · R$ 6,00",
+        "Entrega",
+        "Total · R$ 1.126,00",
+    ]
+    mensagem = Envio.model_validate(
+        envio.model_dump() | {"conteudo": {"tipo": "texto", "corpo": texto}}
+    )
+    if unidades == 4096:
+        canal.enviar(mensagem)
+        assert [corpo for _, corpo, _ in cliente.posts] == [texto]
+    else:
+        with pytest.raises(RecusadoPeloProvedor) as erro:
+            canal.enviar(mensagem)
+        assert (erro.value.codigo, erro.value.definitivo) == ("texto-acima-do-limite", True)
+        assert cliente.posts == []
+
+
 def test_resumo_distingue_variacoes_gravadas_com_o_mesmo_nome() -> None:
     dados = deepcopy(REVISAO)
     linhas = dados["preco"]["linhas"]
@@ -144,6 +201,58 @@ def test_nova_revisao_substitui_o_resumo_anterior() -> None:
         ).tipo
         == "negado"
     )
+
+
+def test_troca_de_destino_com_a_mesma_taxa_exige_mostrar_o_novo_endereco() -> None:
+    c = cenario_ficticio()
+    novo_destino = "endereco-0002"
+    loja = LojaFalsa(
+        itens=c.itens,
+        validade_da_revisao=timedelta(minutes=30),
+        prazo_de_aceite=timedelta(minutes=10),
+        prazo_de_pagamento=timedelta(minutes=15),
+        taxas={c.destino: c.taxa, novo_destino: c.taxa},
+        limite_por_cliente=10,
+        limite_por_loja=10,
+        limite_de_correcoes=10,
+    )
+    fake = PedidoFalso({c.escopo: loja}, c.inicio)
+    fake.exigir_destino_mostrado()
+    r = Roteiro(fake, c)
+    primeira = fake.comandos.revisar(r.pedir())
+    assert isinstance(primeira, RevisaoCriada)
+    r.mostrar_destino()
+
+    segunda = fake.comandos.revisar(
+        r.pedir("rev-2", versao_esperada=primeira.atual.versao, destino=novo_destino)
+    )
+    assert isinstance(segunda, RevisaoCriada)
+    assert primeira.revisao.destino == c.destino
+    assert segunda.revisao.destino == novo_destino
+    assert segunda.revisao.destino != primeira.revisao.destino
+    assert segunda.revisao.preco == primeira.revisao.preco
+
+    def resumo(revisao: RevisaoDoPedido) -> str | None:
+        return resumir_revisao(
+            c.escopo, revisao, segunda.atual, cliente=c.cliente.id, agora=c.inicio
+        )
+
+    assert resumo(primeira.revisao) is None
+    texto = resumo(segunda.revisao)
+    assert texto is not None
+    assert texto.splitlines()[0] == f"Pedido · revisão {segunda.revisao.revisao}"
+    assert c.destino not in texto and novo_destino not in texto
+
+    # Roteiro.fazer mostraria automaticamente o destino antes de confirmar.
+    confirmar = r.comando(AcaoDoPedido.CONFIRMAR, origem=OrigemDoComando.LINK)
+    negado = fake.comandos.executar(confirmar)
+    assert isinstance(negado, ComandoNegado)
+    assert negado.motivo is MotivoDaNegativa.DESTINO_NAO_MOSTRADO
+    assert r.atual() == segunda.atual
+    r.mostrar_destino()
+    aplicado = fake.comandos.executar(confirmar)
+    assert isinstance(aplicado, ComandoAplicado)
+    assert aplicado.atual.estado is EstadoDoPedido.AGUARDANDO_ACEITE
 
 
 @pytest.mark.parametrize("falha", ["escopo", "cliente", "versao", "vencimento", "estado"])

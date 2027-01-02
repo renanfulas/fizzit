@@ -30,6 +30,9 @@ _MAIOR_INTERVALO = 2
 _PONTUACAO = ".,;:!?()[]{}<>\"'*~`|\u2026\u2018\u2019\u201c\u201d"
 _COMUM = re.compile(r"[A-Z]?[a-z]*|[A-Z]+|[0-9]+")
 _MENOR_CORPO_SOLTO = 64
+# Marcador de item de lista ("1.", "2)", "(3)", "a)") ou número curto solto: não é palavra do
+# cliente, e não conta no intervalo entre dois pedaços do link.
+_ITEM = re.compile(r"\(?(?:[0-9]{1,2}[.):\u00ba\u00b0-]?|[A-Za-z]\))")
 
 
 def redigir_links(texto: str) -> str:
@@ -59,6 +62,10 @@ def redigir_links(texto: str) -> str:
             comuns = 0
         elif corrida is None or not any(x.isalnum() for x in corrida.group()):
             saida.append(pedaco)  # só espaço ou pontuação: o link pode seguir depois
+        elif faltam > 0 and _ITEM.fullmatch(limpo):
+            saida.append(pedaco)
+            if limpo.isdigit():
+                seguido = 0  # número solto pode ser do cliente: um pedaço longo não o apaga
         elif (
             faltam > 0
             and len(corrida.group()) >= _MENOR_CONTINUACAO
