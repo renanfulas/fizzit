@@ -104,11 +104,13 @@ Limites e pendências:
   Marcador de lista (`1.`, `2)`, `(3)`, `[4]`, `a)` e parecidos, separado ou colado ao pedaço) e número
   solto de até quatro dígitos não contam como palavra do cliente. Marcador com palavra junto
   (`parte 1:`) conta, e aí passa mais do link.
+  **Passa inteiro** quando cada pedaço vem colado a outro prefixo, como `>1.`, `-1.`, `•1.`, `1,`,
+  `1/`, `1.1.`, `a:` ou `ii)`: só os marcadores acima são separados do pedaço.
   **Ainda passa:** link partido em pedaços de 1 a 3 caracteres, sempre, e de 4 e 5, em parte das
   vezes; link partido em três ou mais mensagens; pedaço com cara de palavra ou de número; o resto do link que chega
   em outra mensagem, com menos de 64; e, depois de uma palavra no meio, um pedaço de 12 ou mais que
   não misture maiúscula, minúscula e número. **Sai a mais:** depois de um link cortado, palavra de
-  12 letras ou mais e token como `300ml`, `15h30` ou `iPhone`.
+  12 letras ou mais e token como `300ml`, `15h30` ou `iPhone`, junto com a quantidade antes dele.
 
 ## Texto livre fora de log, trace e erro (ADR-112)
 
