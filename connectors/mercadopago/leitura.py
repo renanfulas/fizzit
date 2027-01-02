@@ -412,7 +412,8 @@ class ListagemMercadoPago(ListagemDeCobrancas):
                 saida.append(_marcar_ilegivel(item, codigo_ilegivel))
                 continue
             if cobranca is None:
-                raise ConsultaIndisponivel(LISTA_INCOMPLETA)
+                saida.append(_marcar_ilegivel(item, "origem_ilegivel"))
+                continue
             saida.append(cobranca)
         return tuple(saida)
 

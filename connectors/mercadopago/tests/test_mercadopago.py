@@ -129,6 +129,7 @@ def test_lista_marca_cobranca_sem_marcadores_de_origem(cenario: CenarioMercadoPa
     assert len(itens) == 1
     assert isinstance(itens[0], CobrancaIlegivel)
     assert itens[0].id_externo == criada.id_externo
+    assert itens[0].codigo == "origem_ilegivel"
 
 
 def test_email_recusado_exige_uma_chave_nova(cenario: CenarioMercadoPago) -> None:
