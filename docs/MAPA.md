@@ -360,6 +360,7 @@ Desde a R2 (ADR-87 cumprida), todas as verificações abaixo rodam sempre: a lis
 | Verificação | Onde | Estado |
 | --- | --- | --- |
 | Lint, formatação e tipos | `ruff check`, `ruff format --check` e `mypy` | Ativa |
+| Telas dos ensaios (`*.test.js`, `.cjs` e `.mjs`) | `node --test` no workflow `ci`, Node 24, e `tests/test_ci_node.py` | Ativa |
 | Nenhum dado sensível ou nome real | `tests/test_sem_dados_sensiveis.py` | Ativa |
 | Artefatos locais, arquivos forçados no Git e marcadores de merge | `tests/test_repository_hygiene.py` | Ativa |
 | Donos de pasta | `scripts/check_ownership.py` e `tests/test_ownership.py` | Ativa |

@@ -46,3 +46,11 @@ jobs:
       # Roda toda a suíte; nenhum teste está adiado (ADR-87 cumprida na R2).
       - name: Testes
         run: pytest -q
+      # O pytest não alcança os testes de Node das telas de ensaio (ADR-135).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      # Roda mesmo se o pytest falhar, para as duas suítes aparecerem no CI.
+      - name: Testes de Node
+        if: ${{ !cancelled() }}
+        run: node --test "**/*.test.{js,cjs,mjs}"
