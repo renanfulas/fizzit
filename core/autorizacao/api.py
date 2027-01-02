@@ -132,6 +132,8 @@ def nivel_concedido(
     crachá de outra marca deixa de cobrir (ADR-145). Os de conta, empresa e loja não mudam.
     """
     acao = Acao(acao)
+    if na_marca is not None and alvo.tipo is not TipoDeEscopo.LOJA:
+        raise ValueError("na_marca só restringe alvo de loja")
     hierarquia = _hierarquia(tx, alvo)
     if na_marca is not None and hierarquia is not None:
         hierarquia = replace(hierarquia, marcas=hierarquia.marcas & {na_marca})
