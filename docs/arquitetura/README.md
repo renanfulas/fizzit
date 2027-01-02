@@ -260,8 +260,10 @@ cartão vem depois do Pix, sempre na página do provedor (ADR-136). O padrão é
 empresa pode escolher outro por configuração (ADR-137). A página da loja roda em processo separado do
 atendimento, e as defesas obrigatórias estão em
 [`plano-f2-corda.md`](../equipes/plano-f2-corda.md). Do fluxo existem o pedido, a reserva, a
-cobrança e o link, em `core/kernel`, `core/recursos` e `core/pagamentos`, e a página, em
-`bootstrap/pagina`. Nada está ligado: faltam a montagem no atendimento e o conector do provedor.
+cobrança e o link, em `core/kernel`, `core/recursos` e `core/pagamentos`, a página, em
+`bootstrap/pagina`, e o conector do Mercado Pago, em `connectors/mercadopago/`, não conferido em
+sandbox. Nada está ligado: faltam a montagem no atendimento e a ligação do conector pelo
+`bootstrap/` (C2.8).
 
 O aviso de pagamento, mesmo recebido uma vez só, pode estar atrasado. A equipe inicia o preparo
 somente após a ação no servidor: ela exige identidade/crachá válidos, revisão e versão de estado
@@ -450,16 +452,16 @@ corrigido antes de a situação ser considerada liberada.
 O catálogo de tools do agente foi decidido pela ADR-121: `buscar_itens` e `listar_informacoes`, em
 `contracts/ferramentas.py`.
 
+O cassete HTTP saiu pela ADR-112: teste de conector usa resposta sintética escrita à mão.
+
 | Ponto | Situação | Bloqueia |
 | --- | --- | --- |
 | Licença | ADR-30 proposta | Tornar o repositório público |
-| Planilha e pausa pela conversa | A planilha substitui o catálogo inteiro quando muda (ADR-132); falta decidir quem vence quando a pausa da ADR-128 existir | Construir a pausa pela conversa |
 | Aceite automático da loja | Toda cobrança espera o aceite de uma pessoa (ADR-136); falta decidir as condições (loja aberta, item disponível, limite de pedidos) e a devolução quando falhar | Ligar cobrança sem aceite de uma pessoa |
 | Pagamento na entrega | O contrato do pedido só inicia preparo de pedido pago (ADR-122); saber da primeira loja quantos pedidos são pagos na entrega | Atender loja que recebe na entrega |
 | Endereço público da página de pagamento | Decidir entre um domínio da instalação e um por loja, e quem cuida do certificado (ADR-136) | Publicar a página de pagamento |
 | Apple Pay e Google Pay | Conferir com um link de teste do Mercado Pago, em iPhone e Android (ADR-137) | Prometer as carteiras a uma loja |
 | Hospedagem do Langfuse | Adiada e desligada (ADR-94); decidir com custo, região e retenção antes de enviar conteúdo (ADR-85) | Envio de conteúdo de prompt ao Langfuse |
-| Cassete HTTP | ADR-112 aceita: remover; teste de conector usa resposta sintética escrita à mão | X0.8; não corrigir mais casos dele |
 | Cadastro lido como cartão | A ADR-114 resolve o cadastro com pontuação. Só com dígitos, na mesma mensagem, ainda sai redigido em 5% a 8% das vezes; decidir se a F1 pede um dado por mensagem | Coleta de cadastro por texto livre (F1) |
 
 ## 8. Como manter este guia

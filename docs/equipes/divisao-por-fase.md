@@ -324,7 +324,7 @@ F1b exige versão utilizável, amostra representativa e ao menos 14 dias (ADR-70
 
 | Cartão | Dono Codex | Dependência específica | Entrega e próximo passo |
 | --- | --- | --- | --- |
-| X1.1 · sync de planilha | `dev_conectores` | C1.1 e C1.5 para publicar | O PR #242 integrou o conector e o #281 ligou a publicação em desenvolvimento (ADR-132). Falta ler uma planilha de teste real. |
+| X1.1 · sync de planilha | `dev_conectores` | C1.1 e C1.5 para publicar | O PR #242 integrou o conector e o #281 ligou a publicação em desenvolvimento (ADR-132). No [ensaio com itens fictícios](../../connectors/google_sheets/README.md#ensaio-com-uma-planilha-de-teste), a versão anterior continuou vigente após a recusa da carga. Falta ensaiar a releitura pelo `servir`, os alertas e a planilha de uma loja. |
 | X1.2 · restaurante v0 | `dev_packs` | Catálogo, proposta e interface de pack | PR #243 integrado: pack e evals cobrem a ambiguidade, item fora da loja e resposta sem inventar preço/prazo/política; o `servir` monta o pack (C1.9); gate com modelo real segue como pendência do ensaio/piloto |
 | X1.3 · notas privadas | `dev_conectores` | C1.3 e X0.4 | O PR #251 integrou a nota no Chatwoot e o #283 ligou o atendimento. Falta conferir a privacidade no WhatsApp de teste (P0.2). |
 | X1.4 · medição do copiloto | `dev_aprendizado` | C1.4 | O PR #253 integrou os fatos e as métricas por grupo de conversas. Falta o dado de revisão de catálogo e política para medir `aproveitamento_correto` (#308). |
@@ -423,9 +423,10 @@ Entregas e pré-requisitos da equipe Codex na F2, sem ativação real:
   para equipe, cliente e titular da conta, sem nomes de provedor. O `Template` do contrato leva os botões, e
   `tests/test_templates_da_equipe.py` passa os templates de equipe pelo validador do core (ADR-74).
   O envio entra na C2.8.
-- X2.5 · Mercado Pago: o contrato C2.9 entrou pelo #299 (`1cdf396e`) e está em
-  [`estado-tarefas.yaml`](estado-tarefas.yaml). Falta o aviso da equipe Claude na sincronia
-  (#313, #16) antes de ajustar o conector.
+- X2.5 · Mercado Pago: a publicação da C2.9 no PR #351 liberou os ajustes do conector. A branch
+  `codex/f2-x25-mercadopago` implementa a recusa neutra para e-mail inválido e a lista paginada de
+  cobranças, com 113 casos do conector passando sem rede. A lista não se liga ao `bootstrap/`; não
+  houve ensaio em sandbox, e a tarefa aguarda revisão e integração do PR.
 
 **Conteúdo da X2.4 (#305, revisões dos PRs #307, #315, #321, #324, #330 e #337)** — O aviso de cancelamento
 antes do pagamento omite quem cancelou. O aviso de Pix explica como usar o código. Na solicitação

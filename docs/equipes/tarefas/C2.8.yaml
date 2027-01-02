@@ -39,6 +39,8 @@ aceite:
 - Aviso de pagamento sem assinatura válida é recusado, e o repetido não gera rajada de consultas, mas "paga" depois de "criada" é lida
 - Confirmação de estorno automático sem o estorno efetivado da operação não é enviada e gera alerta, e o bloqueio não descarta a confirmação válida posterior
 - A mensagem de entrega enviada na conversa do cliente traz o endereço da revisão vigente, mesmo quando a taxa não muda
+- Resumo do pedido ausente ou acima do limite de texto do canal não é enviado truncado e gera alerta
+- Aviso que declara o estado do pedido tem esse estado conferido no envio; se mudou, não é enviado e gera alerta
 comandos:
 - python -m pytest bootstrap evals/core -q
 - python -m pytest -m banco -rs

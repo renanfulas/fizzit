@@ -423,7 +423,9 @@ esperando. Quem opera precisa vigiar o processo e o banco por fora.
   WhatsApp (P0.2), **antes do primeiro cliente real**.
 - Cofre de chaves de produção: hoje é um arquivo local, e o processo só sobe com
   `APP_ENV=development`.
-- Planilha do cardápio: nunca foi lida uma de verdade. Os alertas vão a quem opera, não à loja, e
+- Planilha do cardápio: `sincronizar-catalogo` foi ensaiado com uma planilha de teste no Google, com
+  itens fictícios (publicação, planilha sem mudança, preço novo e linha recusada com o catálogo
+  anterior mantido). Não ensaiou a releitura do `servir`, os alertas nem a planilha de uma loja. Os alertas vão a quem opera, não à loja, e
   a credencial fica em arquivo, como os demais segredos de desenvolvimento (ADR-45).
 - Calibrar `VAGAS_POR_CONTA` com carga medida (ADR-70): o valor de hoje é um padrão, e a medição
   pedida no #159 não foi feita.

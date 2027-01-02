@@ -54,7 +54,8 @@ parte, como a C2.6 e a C2.7, fica sem registro. O quadro está em
   Chatwoot (X1.3) e ligada ao atendimento (C1.9).
 - Conector de planilha ([`connectors/google_sheets/`](../connectors/google_sheets/README.md), X1.1): lê o
   catálogo de uma loja e entrega a carga inteira ou a recusa inteira. Testado só com respostas
-  sintéticas; ligado no `bootstrap/`, ainda sem ter lido planilha de verdade.
+  sintéticas; ligado no `bootstrap/` e ensaiado lá com uma planilha de teste no Google, de itens
+  fictícios.
 - Conector do Claude ([`connectors/anthropic/`](../connectors/anthropic/README.md)): implementa o
   provedor de modelo (C1.2). Ensaiado com o modelo real e falas fictícias; o `bootstrap/` o
   monta para o canal com copiloto (C1.9).
@@ -92,9 +93,9 @@ parte, como a C2.6 e a C2.7, fica sem registro. O quadro está em
   conferência com o provedor e estorno estão em
   [`core/pagamentos`](../core/pagamentos/README.md) (C2.5). Ninguém os chama ainda: falta a ligação no
   `bootstrap/` (C2.8).
-- Conector do Mercado Pago ([`connectors/mercadopago/`](../connectors/mercadopago/README.md), X2.1):
-  cobrança Pix, consulta e aviso pelas portas de pagamento. Nada foi conferido em sandbox, e o
-  `bootstrap/` não o liga.
+- Conector do Mercado Pago ([`connectors/mercadopago/`](../connectors/mercadopago/README.md), X2.1 e
+  X2.5): cobrança Pix, consulta, aviso, recusa neutra de e-mail inválido e listagem paginada por
+  período, com falha explícita quando incompleta. Nada foi conferido em sandbox, e o `bootstrap/` não o liga.
 - Contrato da F3: entrega, neutro, com cotação, despacho, consulta e aviso (C3.1, ADR-124). O
   provedor não foi escolhido, e nada o implementa ainda.
 - Decisão da F2: o cliente confirma e paga por um link com a página da loja, primeiro com Pix (ADR-136).
@@ -102,8 +103,8 @@ parte, como a C2.6 e a C2.7, fica sem registro. O quadro está em
   O contrato já descreve o que o link pede (C2.9). O link, a tabela da página e a execução da
   confirmação estão em [`core/kernel`](../core/kernel/README.md) (C2.10), sem ligação. A página pública
   roda em processo próprio, com papel restrito no banco e só em desenvolvimento
-  ([`bootstrap/`](../bootstrap/README.md), C2.11). Faltam a ligação (C2.8), o conector (X2.5) e, para
-  publicar, o endereço público e o ensaio de ataque.
+  ([`bootstrap/`](../bootstrap/README.md), C2.11). A ligação (C2.8) e, para publicar, o endereço público
+  e o ensaio de ataque ainda faltam; X2.5 ajusta o conector sem ligá-lo.
 - Core: organização com RLS forçada e `SET LOCAL` (C0.4a), cifra por conta, índice cego e
   credencial no escopo dono (C0.4b), diretório de rotas e quarentena cifrada em `controle/` e
   `core/entrada` (C0.4c), operações, outbox e despacho por classe com alerta durável (C0.4d),
@@ -197,8 +198,8 @@ equipe Claude cobrindo a Codex. Há planos, prompts e cartões (`python scripts/
 para [F1](equipes/plano-f1-corda.md), [F2](equipes/plano-f2-corda.md) e
 [F3](equipes/plano-f3-corda.md). Construir não é ligar: cliente, modelo, cobrança e despacho reais
 continuam dependendo dos gates. A equipe Codex registrou as entregas técnicas X1.1 a X1.5,
-X2.1 a X2.4 e X3.1. O contrato da C2.9 entrou na `main` pelo #299. A C2.9 está no registro, e a X2.5
-espera o aviso da equipe Claude (#313). A X3.2 depende da escolha do provedor em uma ADR
+X2.1 a X2.5 e X3.1. A C2.9 foi publicada para a X2.5 no PR #351; o ajuste do conector continua sem
+ligação no `bootstrap/`. A X3.2 depende da escolha do provedor em uma ADR
 e do registro da C3.1.
 Há dois levantamentos só de documentação pública, sem cadastro nem ensaio:
 [entrega com Uber Direct e iFood](spikes/entrega.md) (X3.1) e [geocoding](spikes/geocoding.md)
@@ -361,6 +362,7 @@ Desde a R2 (ADR-87 cumprida), todas as verificações abaixo rodam sempre: a lis
 | Verificação | Onde | Estado |
 | --- | --- | --- |
 | Lint, formatação e tipos | `ruff check`, `ruff format --check` e `mypy` | Ativa |
+| Telas dos ensaios (`*.test.js`, `.cjs` e `.mjs`) | `node --test` no workflow `ci`, Node 24, e `tests/test_ci_node.py` | Ativa |
 | Nenhum dado sensível ou nome real | `tests/test_sem_dados_sensiveis.py` | Ativa |
 | Artefatos locais, arquivos forçados no Git e marcadores de merge | `tests/test_repository_hygiene.py` | Ativa |
 | Donos de pasta | `scripts/check_ownership.py` e `tests/test_ownership.py` | Ativa |
@@ -369,7 +371,8 @@ Desde a R2 (ADR-87 cumprida), todas as verificações abaixo rodam sempre: a lis
 | Módulos e camadas do core, `api` pública, domínio puro e dono de tabela | contrato de camadas no `pyproject.toml` e `tests/test_core_modulos.py` | Ativa |
 | Conteúdo e metadados do wheel real, construído sem rede nos testes | `tests/test_distribution.py` | Ativa |
 | Core sem nome de segmento | `tests/test_core_neutrality.py` | Ativa |
+| Produção e `scripts/` não importam o ensaio de `evals/` (análise estática, ADR-135) | `tests/test_ensaio_isolado.py` | Ativa |
 | Docs acompanham o código; ADR citada e link relativo não percorrem as worktrees locais em `.claude/worktrees/` e `.codex/worktrees/` | `scripts/check_docs.py` e `tests/test_docs.py` | Ativa |
 | Guia de arquitetura com seções, decisões, diagramas e módulos válidos | `tests/test_arquitetura.py` | Ativa |
-| Cartões de tarefa válidos e pacotes de contexto dentro do orçamento | `scripts/contexto.py --verificar` e `tests/test_contexto.py` | Ativa |
+| Cartões de tarefa válidos (o prompt aponta para uma seção com conteúdo) e pacotes de contexto dentro do orçamento | `scripts/contexto.py --verificar` e `tests/test_contexto.py` | Ativa |
 | Título do PR cita a tarefa ou declara `sem-tarefa` | `scripts/check_pr_titulo.py` (workflow `pr-titulo`) e `tests/test_pr_titulo.py` | Ativa |

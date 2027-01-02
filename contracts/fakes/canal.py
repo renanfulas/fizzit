@@ -627,10 +627,10 @@ def casos_de_contrato(
     Os padrões de ``provocar_falha_ao_conferir`` e ``contar_enviadas`` servem só ao
     ``TransporteFalso``.
 
-    ``id_no_canal`` é o contato fictício que a implementação aceita (no conector real, o do
-    cassete). ``relogio`` precisa andar junto com o da implementação; o padrão é o relógio real,
-    e o fake usado com ele deve receber o mesmo relógio. Os casos se adaptam às capacidades que
-    a implementação declara: o que ela não declara precisa ser recusado.
+    ``id_no_canal`` é o contato fictício que a implementação aceita (no conector real, o da
+    resposta sintética). ``relogio`` precisa andar junto com o da implementação; o padrão é o
+    relógio real, e o fake usado com ele deve receber o mesmo relógio. Os casos se adaptam às
+    capacidades que a implementação declara: o que ela não declara precisa ser recusado.
 
     Os casos de chave (repetição, reutilização e nova tentativa depois de recusa) valem dentro
     de uma instância, ou seja, de um processo: rodam as chamadas na mesma ``impl``. Nenhum caso
@@ -642,10 +642,10 @@ def casos_de_contrato(
 
     ``provocar_recusa_transitoria``, obrigatório, arma a implementação para que a próxima
     tentativa que passar das conferências termine em ``RecusadoPeloProvedor(definitivo=False)``
-    sem a mensagem sair (no conector, o cassete com 429 ou 503 que o provedor documenta como não
-    admitido). ``CASO_DEPOIS_DA_RECUSA`` reprova quem reserva a chave antes do POST ou devolve a
-    recusa guardada sem tentar: a mesma chave com o mesmo envio é tentada de novo e devolve
-    recibo, e só então a chave fica memorizada.
+    sem a mensagem sair (no conector, a resposta sintética com o 429 ou 503 que o provedor
+    documenta como não admitido). ``CASO_DEPOIS_DA_RECUSA`` reprova quem reserva a chave antes
+    do POST ou devolve a recusa guardada sem tentar: a mesma chave com o mesmo envio é tentada de
+    novo e devolve recibo, e só então a chave fica memorizada.
 
     Botões de template: ``CASO_BOTOES_ACIMA`` vale para todos (um botão a mais que o declarado, ou
     um botão em canal sem ``templates`` ou sem ``max_botoes_de_template``, é
