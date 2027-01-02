@@ -137,9 +137,9 @@ def test_lista_nao_expoe_identificadores_de_outra_empresa(cenario: CenarioMercad
     propria = cenario.provedor.cobrar(cobranca_ficticia("cobranca-propria-0001"))
     outra_empresa = EmpresaRef(tenant_id="conta-bbbbbbbbbbbbbbbbr", id="empresa-0001")
     chave_externa = "chave-externa-0001"
-    id_externo = cenario.vender_por_fora(
-        external_reference=referencia_da_cobranca(outra_empresa, chave_externa)
-    )
+    pagamentos_anteriores = set(cenario.servidor.pagamentos)
+    cenario.vender_por_fora(external_reference=referencia_da_cobranca(outra_empresa, chave_externa))
+    (id_externo,) = set(cenario.servidor.pagamentos) - pagamentos_anteriores
     cenario.servidor.pagamentos[id_externo]["metadata"][CAMPO_DA_CHAVE] = chave_externa
 
     itens = cenario.listagem.listar(

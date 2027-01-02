@@ -280,12 +280,11 @@ class CenarioMercadoPago:
         self.servidor.pagamentos[novo] = copia
         return novo
 
-    def vender_por_fora(self, *, external_reference: str | None = "PDV-ficticio") -> str:
+    def vender_por_fora(self, *, external_reference: str | None = "PDV-ficticio") -> None:
         original = deepcopy(next(iter(self.servidor.pagamentos.values())))
         novo = str(5_466_310_000 + len(self.servidor.pagamentos) + 1)
         original.update(id=int(novo), metadata={}, external_reference=external_reference)
         self.servidor.pagamentos[novo] = original
-        return novo
 
     def tornar_ilegivel(self, cobranca: str) -> None:
         self.servidor.pagamentos[cobranca].update(status="in_mediation", status_detail="pending")
