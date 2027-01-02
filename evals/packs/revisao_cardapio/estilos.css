@@ -32,7 +32,7 @@ button.leve:hover { background: #e9f0eb; }
 button.principal { color: white; border-color: var(--verde); background: var(--verde); }
 button.principal:hover { background: #054c3d; }
 :focus-visible, .opcao:has(:focus-visible) { outline: 3px solid var(--foco); outline-offset: 3px; }
-h2:focus { outline: none; }
+h2:focus { outline: 3px solid var(--foco); outline-offset: 4px; border-radius: 4px; }
 .icone { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; vertical-align: middle; }
 .limite { width: min(1120px, 92%); margin-inline: auto; }
