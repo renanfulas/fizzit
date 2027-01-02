@@ -12,6 +12,7 @@ import traceback
 from collections.abc import Callable, Iterator
 from datetime import timedelta
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from opentelemetry import trace
@@ -21,8 +22,12 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from pydantic import SecretStr, ValidationError
 
-from connectors.mercadopago import SegredosDoMercadoPago
-from connectors.mercadopago.cliente import Disjuntor, Requisicao, Resposta, abrir_pela_rede
+from connectors.mercadopago import (
+    ConfiguracaoDoMercadoPago,
+    SegredosDoMercadoPago,
+    build_mercadopago,
+)
+from connectors.mercadopago.cliente import Disjuntor, Prazo, Requisicao, Resposta, abrir_pela_rede
 from connectors.mercadopago.leitura import CAMPO_DA_CHAVE, referencia_da_cobranca
 from connectors.mercadopago.tests.simulado import AGORA, SEGREDO, TOKEN, CenarioMercadoPago
 from contracts.conta import EmpresaRef
@@ -31,16 +36,21 @@ from contracts.fakes.canal import CasoDeContrato
 from contracts.fakes.pagamento import (
     EMPRESA_FICTICIA,
     ImplementacaoDePagamento,
+    ImplementacaoDoLink,
     casos_de_contrato,
+    casos_do_link,
     cobranca_ficticia,
 )
+from contracts.pagador import Pagador
 from contracts.pagamento import (
     Cobranca,
+    CobrancaIlegivel,
     EstadoDaCobranca,
     EstadoDoEstorno,
     EstornoPorPessoa,
     PedidoDeCancelamento,
     PedidoDeEstorno,
+    PeriodoDeCobrancas,
 )
 from contracts.provedor import (
     AvisoNaoAutenticado,
@@ -83,6 +93,144 @@ def _paga(cenario: CenarioMercadoPago) -> str:
 def test_contrato(caso: CasoDeContrato, cenario: CenarioMercadoPago) -> None:
     implementacao: ImplementacaoDePagamento = cenario
     caso.verificar(caso.executar(implementacao))
+
+
+@pytest.mark.parametrize("caso", casos_do_link(), ids=lambda caso: caso.nome)
+def test_contrato_do_link(caso: CasoDeContrato, cenario: CenarioMercadoPago) -> None:
+    implementacao: ImplementacaoDoLink = cenario
+    caso.verificar(caso.executar(implementacao))
+
+
+def test_lista_pagina_todas_as_cobrancas(cenario: CenarioMercadoPago) -> None:
+    primeira = cenario.provedor.cobrar(cobranca_ficticia())
+    for _ in range(50):
+        cenario.duplicar(primeira.id_externo)
+
+    periodo = PeriodoDeCobrancas(
+        desde=AGORA - timedelta(seconds=1), ate=AGORA + timedelta(seconds=1)
+    )
+    itens = cenario.listagem.listar(periodo)
+    buscas = [
+        parse_qs(urlsplit(pedido.url).query)
+        for pedido in cenario.servidor.pedidos
+        if "/v1/payments/search?" in pedido.url and "collector.id=" in pedido.url
+    ]
+
+    assert len(itens) == 51
+    assert [int(busca["offset"][0]) for busca in buscas] == [0, 50]
+
+
+def test_lista_ignora_venda_por_fora_sem_marcadores_de_origem(cenario: CenarioMercadoPago) -> None:
+    criada = cenario.provedor.cobrar(cobranca_ficticia())
+    cenario.vender_por_fora(external_reference=None)
+
+    itens = cenario.listagem.listar(
+        PeriodoDeCobrancas(desde=AGORA, ate=AGORA + timedelta(seconds=1))
+    )
+
+    assert len(itens) == 1
+    assert isinstance(itens[0], Cobranca)
+    assert itens[0].id_externo == criada.id_externo
+
+
+def test_lista_nao_expoe_identificadores_de_outra_empresa(cenario: CenarioMercadoPago) -> None:
+    propria = cenario.provedor.cobrar(cobranca_ficticia("cobranca-propria-0001"))
+    outra_empresa = EmpresaRef(tenant_id="conta-bbbbbbbbbbbbbbbbr", id="empresa-0001")
+    chave_externa = "chave-externa-0001"
+    pagamentos_anteriores = set(cenario.servidor.pagamentos)
+    cenario.vender_por_fora(external_reference=referencia_da_cobranca(outra_empresa, chave_externa))
+    (id_externo,) = set(cenario.servidor.pagamentos) - pagamentos_anteriores
+    cenario.servidor.pagamentos[id_externo]["metadata"][CAMPO_DA_CHAVE] = chave_externa
+
+    itens = cenario.listagem.listar(
+        PeriodoDeCobrancas(desde=AGORA, ate=AGORA + timedelta(seconds=1))
+    )
+
+    ilegiveis = [item for item in itens if isinstance(item, CobrancaIlegivel)]
+    assert len(itens) == 2 and len(ilegiveis) == 1
+    assert isinstance(itens[0], Cobranca) and itens[0].id_externo == propria.id_externo
+    assert ilegiveis[0].id_externo is None
+    assert ilegiveis[0].chave is None
+
+
+def test_lista_rejeita_total_zero_com_resultados(cenario: CenarioMercadoPago) -> None:
+    cenario.provedor.cobrar(cobranca_ficticia())
+    cenario.servidor.lista_total_zero_com_resultados = True
+
+    with pytest.raises(ConsultaIndisponivel):
+        cenario.listagem.listar(PeriodoDeCobrancas(desde=AGORA, ate=AGORA + timedelta(seconds=1)))
+
+
+def test_lista_marca_404_de_cobranca_com_marcador(
+    cenario: CenarioMercadoPago, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    criada = cenario.provedor.cobrar(cobranca_ficticia())
+
+    def responder_404(_prazo: Prazo, _cobranca: str) -> Resposta:
+        return Resposta(404, b"{}")
+
+    monkeypatch.setattr(cenario.listagem._cliente, "obter", responder_404)
+
+    itens = cenario.listagem.listar(
+        PeriodoDeCobrancas(desde=AGORA, ate=AGORA + timedelta(seconds=1))
+    )
+
+    assert len(itens) == 1
+    assert isinstance(itens[0], CobrancaIlegivel)
+    assert itens[0].id_externo == criada.id_externo
+    assert itens[0].codigo == "origem_ilegivel"
+
+
+def test_lista_usa_prazo_proprio_com_muitas_releituras(cenario: CenarioMercadoPago) -> None:
+    for indice in range(20):
+        cenario.provedor.cobrar(cobranca_ficticia(f"lista-lenta-{indice:02d}"))
+
+    limites: list[float] = []
+
+    def abrir_lento(requisicao: Requisicao, limite: float) -> Resposta:
+        limites.append(limite)
+        if requisicao.metodo == "GET":
+            if limite < 0.01:
+                raise TimeoutError("limite total da conferência esgotado")
+            time.sleep(0.01)
+        return cenario.servidor.abrir(requisicao, limite)
+
+    portas = build_mercadopago(
+        ConfiguracaoDoMercadoPago(
+            empresa=EMPRESA_FICTICIA,
+            recebedor="123",
+            producao=False,
+            tempo_limite=0.1,
+            tempo_limite_listagem=5.0,
+            falhas_seguidas=100,
+            pausa=60.0,
+        ),
+        SegredosDoMercadoPago(token=SecretStr(TOKEN), segredos_do_aviso=(SecretStr(SEGREDO),)),
+        ligada=lambda: True,
+        abrir=abrir_lento,
+        relogio=lambda: AGORA,
+    )
+
+    itens = portas.listagem.listar(
+        PeriodoDeCobrancas(desde=AGORA, ate=AGORA + timedelta(seconds=1))
+    )
+
+    assert len(itens) == 20
+    assert all(isinstance(item, Cobranca) for item in itens)
+    assert len(limites) == 21
+    assert max(limites) <= 0.1
+
+
+def test_email_recusado_exige_uma_chave_nova(cenario: CenarioMercadoPago) -> None:
+    pedido = cobranca_ficticia()
+    cenario.recusar_email()
+    with pytest.raises(OperacaoRecusada):
+        cenario.provedor.cobrar(pedido)
+
+    corrigido = pedido.model_copy(update={"pagador": Pagador(email="outro@example.com")})
+    with pytest.raises(ChaveDeOperacaoReutilizada):
+        cenario.provedor.cobrar(corrigido)
+    assert cenario.cobrancas_criadas() == 0
 
 
 # --- chave e referência ----------------------------------------------------------------------
@@ -166,6 +314,7 @@ def test_sem_leitura_nada_e_enviado(cenario: CenarioMercadoPago) -> None:
         Resposta(400, b'{"cause":[]}'),
         Resposta(400, b'{"cause":[{"code":2004}]}'),
         Resposta(400, b'{"cause":[{"code":4037},{"code":2001}]}'),
+        Resposta(400, b'{"cause":[{"code":4050},{"code":4037}]}'),
         Resposta(201, b"{}"),
         Resposta(201, b"nada"),
     ],
@@ -178,21 +327,25 @@ def test_resposta_sem_prova_e_desconhecida(cenario: CenarioMercadoPago, resposta
 
 
 @pytest.mark.parametrize(
-    ("resposta", "codigo"),
+    ("resposta", "codigo", "libera_chave"),
     [
-        (Resposta(400, b'{"cause":[{"code":4050}]}'), "mp_4050"),
-        (Resposta(400, b'{"cause":[{"code":"4050"}]}'), "mp_4050"),
-        (Resposta(401, b""), "credencial_recusada_401"),
+        (Resposta(400, b'{"cause":[{"code":4050}]}'), "email_do_pagador_invalido", False),
+        (Resposta(400, b'{"cause":[{"code":"4051"}]}'), "email_do_pagador_invalido", False),
+        (Resposta(401, b""), "credencial_recusada_401", True),
     ],
 )
 def test_recusa_provada_deixa_tentar_de_novo(
-    cenario: CenarioMercadoPago, resposta: Resposta, codigo: str
+    cenario: CenarioMercadoPago, resposta: Resposta, codigo: str, libera_chave: bool
 ) -> None:
     cenario.servidor.recusa = resposta
     with pytest.raises(OperacaoRecusada) as recusa:
         cenario.provedor.cobrar(cobranca_ficticia())
     assert recusa.value.codigo == codigo
-    assert cenario.provedor.cobrar(cobranca_ficticia()).estado is EstadoDaCobranca.ABERTA
+    if libera_chave:
+        assert cenario.provedor.cobrar(cobranca_ficticia()).estado is EstadoDaCobranca.ABERTA
+    else:
+        with pytest.raises(OperacaoDesconhecida):
+            cenario.provedor.cobrar(cobranca_ficticia())
 
 
 def test_a_hora_da_leitura_e_a_de_antes_da_chamada(
@@ -400,8 +553,8 @@ def test_vencimento_nao_e_ajustado(
 @pytest.mark.parametrize(
     ("mudanca", "codigo"),
     [
-        ({"status": "in_mediation"}, "estado_sem_traducao"),
-        ({"status": "charged_back"}, "estado_sem_traducao"),
+        ({"status": "in_mediation"}, "cobranca_contestada"),
+        ({"status": "charged_back"}, "cobranca_contestada"),
         ({"status": "cancelled", "status_detail": "novo"}, "estado_sem_traducao"),
         ({"status": "approved", "status_detail": "partially_bpp_refunded"}, "estado_sem_traducao"),
         ({"currency_id": "ARS"}, "moeda_divergente"),
