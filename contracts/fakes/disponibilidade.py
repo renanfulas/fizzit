@@ -733,6 +733,8 @@ def casos_de_contrato(cenario: CenarioDeDisponibilidade | None = None) -> list[C
         volta = r.pedido(_A.VOLTAR, pessoa=c.gerente_de_marca, escopo=c.outra_marca)
         assert _motivo(r.impl.comandos.propor(volta)) is _M.NAO_AUTORIZADO
         assert r.pausados(c.outra_marca) == [um]
+        # A marca dele vale em todas as lojas que a operam.
+        r.propor(pessoa=c.gerente_de_marca, escopo=c.outra_loja)
 
     @caso("crachá restrito a uma marca depois da lista não confirma a de outra")
     def _(r: _Roteiro) -> None:
@@ -741,6 +743,19 @@ def casos_de_contrato(cenario: CenarioDeDisponibilidade | None = None) -> list[C
         assert _motivo(r.confirmar(lista)) is _M.NAO_AUTORIZADO
         assert r.pausados(c.outra_marca) == []
         _aplicada(r.confirmar(r.propor()))
+
+    @caso("crachá restrito a uma marca não confirma a volta nem repete na outra")
+    def _(r: _Roteiro) -> None:
+        pausa = r.pedido(escopo=c.outra_marca)
+        resposta = r.impl.comandos.propor(pausa)
+        assert isinstance(resposta, RevisaoProposta), resposta
+        _aplicada(r.confirmar(resposta.revisao))
+        volta = r.propor(_A.VOLTAR, escopo=c.outra_marca)
+        r.impl.restringir_a_marca(c.gerente, c.escopo.marca)
+        assert _motivo(r.confirmar(volta)) is _M.NAO_AUTORIZADO
+        assert _motivo(r.confirmar(resposta.revisao)) is _M.NAO_AUTORIZADO
+        assert _motivo(r.impl.comandos.propor(pausa)) is _M.NAO_AUTORIZADO
+        assert r.pausados(c.outra_marca) == [um]
 
     @caso("quem perdeu o crachá não propõe nem repete")
     def _(r: _Roteiro) -> None:
