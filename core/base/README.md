@@ -101,16 +101,16 @@ Limites e pendências:
 - `redigir_links(texto)` (`dominio/link.py`): tira o link de pagamento do texto livre, inteiro, com o
   endereço em volta, quebrado em linhas, citado com `>`, com a marca partida ou sem o começo. Vem
   antes de `redigir_cartoes`, que partiria o link ao achar um número nele.
-  Marcador de lista (`1.`, `2)`, `(3)`, `[4]`, `a)` e parecidos, separado ou colado ao pedaço) e número
-  solto de até quatro dígitos não contam como palavra do cliente. Marcador com palavra junto
-  (`parte 1:`) conta, e aí passa mais do link.
-  **Passa inteiro** quando cada pedaço vem colado a outro prefixo, como `>1.`, `-1.`, `•1.`, `1,`,
-  `1/`, `1.1.`, `a:` ou `ii)`: só os marcadores acima são separados do pedaço.
+  Depois da marca, o texto é lido em trechos separados por espaço e pontuação: o que vier colado a
+  um pedaço (`1.`, `>1.`, `-1.`, `1,`, `a:`) não o esconde. Trecho curto, número e rótulo como
+  `linha12` não contam como palavra do cliente.
   **Ainda passa:** link partido em pedaços de 1 a 3 caracteres, sempre, e de 4 e 5, em parte das
-  vezes; link partido em três ou mais mensagens; pedaço com cara de palavra ou de número; o resto do link que chega
-  em outra mensagem, com menos de 64; e, depois de uma palavra no meio, um pedaço de 12 ou mais que
-  não misture maiúscula, minúscula e número. **Sai a mais:** depois de um link cortado, palavra de
-  12 letras ou mais e token como `300ml`, `15h30` ou `iPhone`, junto com a quantidade antes dele.
+  vezes; link partido em três ou mais mensagens; pedaço com cara de palavra ou de número; o resto do
+  link que chega em outra mensagem, com menos de 64; palavra do cliente entre os pedaços
+  (`parte 1:`), com que passa mais do link; e, depois de uma palavra no meio, um pedaço de 12 ou mais
+  que não misture maiúscula, minúscula e número. **Sai a mais:** depois de um link cortado, palavra
+  de 12 letras ou mais e trecho como `300ml`, `18h30`, `iPhone` ou a parte de um e-mail ou endereço,
+  junto com o que houver de curto antes dele.
 
 ## Texto livre fora de log, trace e erro (ADR-112)
 

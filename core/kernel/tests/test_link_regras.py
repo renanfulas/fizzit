@@ -269,6 +269,61 @@ def test_marcador_colado_ao_pedaco_nao_deixa_o_link_passar(tamanho: int, item: s
         ), na_lista
 
 
+@pytest.mark.parametrize(
+    "item",
+    [
+        ">{n}.",
+        "-{n}.",
+        "\u2022{n}.",
+        '"{n}.',
+        "{n},",
+        "{n};",
+        "{n}=",
+        "{n}|",
+        "{n}/",
+        "{n}\u2013",
+        "{n}\u00aa",
+        "{n}.{n}.",
+        '{n}."',
+        "{n}.(",
+        "a:",
+        "ii)",
+        "parte{n}:",
+        "{n}2345.",
+        "{n}.\u200b",
+        "\u2022",
+        "\u2460",
+        ">>",
+        "=>",
+        "{n}.-",
+        "{n}_",
+        "{n}-",
+        "-",
+        "--",
+    ],
+)
+@pytest.mark.parametrize("tamanho", [8, 12, 16, 32])
+def test_nenhum_prefixo_colado_ao_pedaco_deixa_o_link_passar(tamanho: int, item: str) -> None:
+    for corpo in _corpos(100):
+        pedacos = [corpo[i : i + tamanho] for i in range(0, 96, tamanho)]
+        lista = "".join(f"\n{item.format(n=n)}{p}" for n, p in enumerate(pedacos, 1))
+        na_lista = redigir_links("fzlink1" + lista)
+        corrido = redigir_links("fzlink1 " + " ".join(pedacos))
+        assert sum(len(p) for p in pedacos if p in na_lista) <= max(
+            sum(len(p) for p in pedacos if p in corrido), tamanho
+        ), na_lista
+
+
+def test_palavra_com_acento_e_pontuacao_depois_do_link_cortado_fica() -> None:
+    link = api.ReferenciasDoLink(SEGREDO).emitir(CONTA)
+    for resto in (
+        "não abre, informação: ração e maçã.",
+        "Ótimo! Pode mandar (de novo)? Obrigação nenhuma...",
+        "são R$ 25,90 às 18h, 2x sem juros",
+    ):
+        assert redigir_links(f"{link[:60]} {resto}") == f"[link de pagamento] {resto}"
+
+
 @pytest.mark.parametrize("item", ["1. refrigerante", "1) hamburguer-artesanal", "1. 5511999990000"])
 def test_item_de_lista_do_cliente_depois_do_link_cortado_fica(item: str) -> None:
     link = api.ReferenciasDoLink(SEGREDO).emitir(CONTA)
