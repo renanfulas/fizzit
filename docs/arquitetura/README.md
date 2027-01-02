@@ -260,8 +260,10 @@ cartão vem depois do Pix, sempre na página do provedor (ADR-136). O padrão é
 empresa pode escolher outro por configuração (ADR-137). A página da loja roda em processo separado do
 atendimento, e as defesas obrigatórias estão em
 [`plano-f2-corda.md`](../equipes/plano-f2-corda.md). Do fluxo existem o pedido, a reserva, a
-cobrança e o link, em `core/kernel`, `core/recursos` e `core/pagamentos`, e a página, em
-`bootstrap/pagina`. Nada está ligado: faltam a montagem no atendimento e o conector do provedor.
+cobrança e o link, em `core/kernel`, `core/recursos` e `core/pagamentos`, a página, em
+`bootstrap/pagina`, e o conector do Mercado Pago, em `connectors/mercadopago/`, não conferido em
+sandbox. Nada está ligado: faltam a montagem no atendimento e a ligação do conector pelo
+`bootstrap/` (C2.8).
 
 O aviso de pagamento, mesmo recebido uma vez só, pode estar atrasado. A equipe inicia o preparo
 somente após a ação no servidor: ela exige identidade/crachá válidos, revisão e versão de estado
