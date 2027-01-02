@@ -10,6 +10,10 @@ function mensagem(texto,erro=false) {
   el("mensagem").textContent=texto;
   el("mensagem").classList.toggle("erro",erro);
 }
+function focar(id) {
+  const alvo=el(id);
+  if(typeof alvo.focus==="function") alvo.focus();
+}
 function criar(pai,tag,texto) {
   const item=document.createElement(tag);
   item.textContent=texto;
@@ -70,6 +74,7 @@ function mostrar(dados) {
   el("mapear").hidden=true;
   el("revisao").hidden=false;
   mensagem("Confira este lote. A loja continua com o cardápio atual.");
+  focar("revisao-titulo");
 }
 
 async function lerRota(rota,colunas) {
@@ -95,6 +100,7 @@ function mapear({colunas,sugestoes}) {
   }
   el("mapear").hidden=false;
   mensagem("Encontrei os títulos. Confirme as colunas para ler os produtos.");
+  focar("mapear-titulo");
 }
 
 el("importar").onsubmit=async evento=>{
@@ -173,7 +179,9 @@ async function decidir(acao) {
   } finally {
     ocupada=false;
     travar();
+    focar("mensagem");
   }
 }
 el("aprovar").onclick=()=>decidir("aprovar");
 el("recusar").onclick=()=>decidir("recusar");
+

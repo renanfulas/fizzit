@@ -16,6 +16,9 @@ button { cursor:pointer; min-height:42px; padding:6px 12px; border:1px solid #b8
 button:disabled { opacity:.65; cursor:default; }
 .primario { background:#176b52; color:white; border-color:#176b52; }
 :focus-visible { outline:3px solid #19856b; outline-offset:3px; }
+#mapear-titulo:focus, #revisao-titulo:focus, #mensagem:focus {
+  outline:3px solid #19856b; outline-offset:3px; border-radius:2px;
+}
 section { background:white; border:1px solid #d7e2d9; border-radius:14px; padding:17px; margin-top:14px; }
 form { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin:13px 0 5px; }
 label { grid-column:1/-1; font-weight:650; }
@@ -40,3 +43,4 @@ article p { margin:3px 0; overflow-wrap:anywhere; }
   form { grid-template-columns:1fr; }
   #campos-mapeamento { grid-template-columns:1fr; }
 }
+

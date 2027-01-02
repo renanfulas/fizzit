@@ -106,6 +106,10 @@ removidos. O servidor gera a revisão na versão atual e só aplica o lote por i
 após confirmação, usando a mesma trilha das mudanças por voz. O ensaio não se
 conecta à planilha original. O sync de produção continua na F1.
 
+Ao usar teclado, a etapa de escolher colunas recebe foco quando aparece; depois de
+conferir, o título da revisão recebe foco. Ao publicar ou descartar, a mensagem com
+o resultado recebe foco e anuncia a conclusão.
+
 1. No clipe, anexe um áudio fictício salvo ou toque no microfone para gravar e de novo
    para enviar. Também dá para escrever. O comando aceita amostras `--exemplo` em WAV,
    OGG ou Opus. O teste local usou OGG com Opus mono, formato da
@@ -205,7 +209,7 @@ no cardápio, passe `--apps CAMINHO.json`, guardado fora do repositório:
 
 ```sh
 python -m pytest -q evals/packs/gerente evals/packs/reposicao
-node --test evals/packs/gerente/aprovacao.test.js evals/packs/revisao_cardapio/revisao.test.js
+node --test evals/packs/gerente/aprovacao.test.js evals/packs/gerente/planilha.test.js evals/packs/revisao_cardapio/revisao.test.js
 python -m ruff check evals/packs/gerente
 python -m mypy --strict --explicit-package-bases evals/packs/gerente
 ```
