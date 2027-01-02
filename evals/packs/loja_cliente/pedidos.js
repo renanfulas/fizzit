@@ -6,6 +6,7 @@ const rotulos={
   recusado:"Recusado", expirado:"Prazo encerrado"
 };
 const brl=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
+const tempoLimiteMs=10_000;
 let ocupada=false;
 let filaDesatualizada=false;
 
@@ -69,9 +70,24 @@ function travar(valor) {
   el("atualizar").disabled=valor;
 }
 async function carregar() {
-  const r=await fetch("/pedidos/estado");
+  const {r,dados,leituraFalhou}=await requisitar("/pedidos/estado");
   if (!r.ok) throw new Error("Não consegui carregar os pedidos.");
-  exibir(await r.json());
+  if (leituraFalhou) throw new Error("Não consegui ler os pedidos.");
+  exibir(dados);
+}
+async function requisitar(url,opcoes={}) {
+  const controle=new AbortController();
+  const limite=setTimeout(()=>controle.abort(),tempoLimiteMs);
+  try {
+    const r=await fetch(url,{...opcoes,signal:controle.signal});
+    try {
+      return {r,dados:await r.json(),leituraFalhou:false};
+    } catch {
+      return {r,dados:undefined,leituraFalhou:true};
+    }
+  } finally {
+    clearTimeout(limite);
+  }
 }
 async function atualizar() {
   if (ocupada) return;
@@ -94,11 +110,19 @@ async function decidir(decisao) {
   ocupada=true;
   travar(true);
   try {
-    const r=await fetch("/pedidos/decisao",{method:"POST",headers:{"Content-Type":"application/json"},
+    const {r,dados,leituraFalhou}=await requisitar("/pedidos/decisao",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify(decisao)});
-    const dados=await r.json();
-    el("mensagem").textContent=r.ok ? "Decisão registrada." : dados.erro;
-    await carregar();
+    const mensagem=r.ok ? "Decisão registrada." : leituraFalhou
+      ? "O servidor recusou a decisão, mas não consegui ler o motivo. Atualize a fila."
+      : dados?.erro ?? "O servidor não registrou a decisão.";
+    el("mensagem").textContent=mensagem;
+    try {
+      await carregar();
+      filaDesatualizada=false;
+    } catch {
+      filaDesatualizada=true;
+      el("mensagem").textContent=mensagem+" Não consegui atualizar a fila. Use Atualizar antes de decidir de novo.";
+    }
   } catch {
     filaDesatualizada=true;
     el("mensagem").textContent="Não consegui confirmar se a decisão foi registrada. Atualize a fila antes de decidir novamente.";

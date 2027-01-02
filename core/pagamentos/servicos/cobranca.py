@@ -712,6 +712,7 @@ def concluir_etapa(
         assert resultado.falha is not None
         c.sem_leitura(tentativa, resultado.falha, resultado.codigo)
     c.agendar(cruzada=linha.releituras != tentativa.releituras)
+    portas.ao_mudar(tx, atual.pedido, agora)
     return True
 
 

@@ -49,6 +49,8 @@ class PortasDaCobranca:
     - `ler_email`, `apagar_email` e `recusar_email`: o e-mail do pagador, guardado pelo kernel.
     - `ler_inicio`: quando a primeira revisão do pedido foi criada. `None` conta como antigo.
     - `avisar`: põe na outbox o aviso ao cliente ou ao titular; repetir a chave não manda de novo.
+    - `ao_mudar`: chamada com o pedido travado, depois de gravar o que a cobrança passou a mostrar a
+      quem paga. Refaz a página do link.
     """
 
     travar_pedido: Callable[[Connection, LojaRef, PedidoRef, str], SituacaoDoPedido | None]
@@ -61,6 +63,7 @@ class PortasDaCobranca:
     ler_inicio: Callable[[Connection, LojaRef, PedidoRef], datetime | None]
     ler_politica: LerPolitica
     avisar: Callable[[Connection, AvisoDaCobranca], None]
+    ao_mudar: Callable[[Connection, PedidoRef, datetime], None]
 
 
 def utc(instante: datetime) -> datetime:

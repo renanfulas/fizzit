@@ -92,7 +92,8 @@ reabre na leitura seguinte.
 os outros, e nenhuma falha derruba `rodar`. `em_voo` precisa ser maior que o tempo-limite somado das
 chamadas de uma etapa: até uma busca por tentativa de cada revisão do pedido, mais a emissão.
 
-Quem monta (C2.8) chama também:
+Quem monta (C2.8) liga `PortasDaCobranca.ao_mudar` a `core.kernel.api.atualizar_pagina`: é o que deixa
+a página do link em dia com a cobrança (ADR-136). E chama também:
 
 - `Vigia.reler_pedido`, fora de transação, antes de `iniciar_preparo`. Sem isso o kernel decide pela
   última leitura, que pode ter a idade de `intervalo_de_releitura`.
