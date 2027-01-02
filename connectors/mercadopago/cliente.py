@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from decimal import Decimal
 from threading import Lock, Thread
 from typing import Any
@@ -68,13 +69,17 @@ def _recusar(_: str) -> None:
 
 
 class Prazo:
-    """Limite único de uma operação, repartido entre as chamadas dela."""
+    """Prazo total de uma operação, repartido entre chamadas e com teto por chamada opcional."""
 
-    def __init__(self, segundos: float) -> None:
+    def __init__(self, segundos: float, *, limite_por_chamada: float | None = None) -> None:
         self._fim = time.monotonic() + segundos
+        self._limite_por_chamada = limite_por_chamada
 
     def resta(self) -> float:
-        return max(0.0, self._fim - time.monotonic())
+        restante = max(0.0, self._fim - time.monotonic())
+        if self._limite_por_chamada is not None:
+            return min(restante, self._limite_por_chamada)
+        return restante
 
 
 class Disjuntor:
@@ -243,6 +248,31 @@ class ClienteMercadoPago:
             }
         )
         return self._pedir(prazo, "consultar", "GET", "/v1/payments/search", filtro=f"?{filtro}")
+
+    def buscar_periodo(
+        self,
+        prazo: Prazo,
+        *,
+        recebedor: str,
+        desde: datetime,
+        ate: datetime,
+        offset: int,
+        limite: int,
+    ) -> Resposta | None:
+        """Uma página da busca por data de criação, na conta recebedora configurada."""
+        filtro = urlencode(
+            {
+                "sort": "date_created",
+                "criteria": "asc",
+                "range": "date_created",
+                "begin_date": desde.astimezone(UTC).isoformat(timespec="milliseconds"),
+                "end_date": ate.astimezone(UTC).isoformat(timespec="milliseconds"),
+                "collector.id": recebedor,
+                "limit": limite,
+                "offset": offset,
+            }
+        )
+        return self._pedir(prazo, "listar", "GET", "/v1/payments/search", filtro=f"?{filtro}")
 
     def cancelar(self, prazo: Prazo, pagamento: str, idempotencia: str) -> Resposta | None:
         return self._pedir(

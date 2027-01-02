@@ -55,6 +55,30 @@ janelas de até 30 dias.
 `PedidoDeCobranca.pagador` leva o e-mail, `ler` recebe a query da URL, as capacidades de localizar
 cobrança e estorno são separadas e a referência no provedor pode ser derivada da chave.
 
+## X2.5 · rechecagem da documentação pública (2027-01-02)
+
+- **E-mail inválido:** a [referência de criar pagamento][criar] descreve 4050 como e-mail inválido e
+  4051 como e-mail maior que 254 caracteres. A integração lê a lista `cause` (formato mostrado no
+  [SDK oficial][sdk]) e só emite `EMAIL_DO_PAGADOR_INVALIDO` quando a resposta 400 traz exatamente um
+  desses códigos, sem outra causa. As demais recusas mantêm o tratamento anterior.
+- **Listagem:** a [referência de buscar pagamentos][buscar-pagamento] permite selecionar
+  `range=date_created` e enviar `begin_date`/`end_date` em ISO 8601. A resposta documenta
+  `paging.total`, `paging.limit`, `paging.offset` e `results`. A referência informa que a busca cobre
+  os últimos doze meses e lista o erro 9062 para intervalo de 365 dias ou mais; o [guia de busca][guia-busca]
+  informa limite de 50 itens por página e `offset` máximo de 10.000. A implementação rejeita o período
+  que ultrapasse a janela e não retorna um prefixo quando o total, uma página, o offset ou a leitura
+  de um recurso não fecha.
+- **Forma completa:** a resposta de busca não documenta o código Pix; cada item que pode ser nosso é
+  relido pelo endpoint [obter pagamento][obter], para manter o código Pix nas cobranças abertas. Um
+  estado que não se traduz continua marcado como `CobrancaIlegivel`; `in_mediation` e `charged_back`
+  recebem `cobranca_contestada`.
+- **Fronteiras:** a referência não define se as duas datas da busca são inclusivas. A chamada amplia
+  cada ponta em um segundo e filtra os itens pela janela do contrato `[desde, ate)`, para não depender
+  dessa convenção.
+
+Nada foi ensaiado em sandbox. A leitura continua sendo somente da documentação pública; a forma da
+lista e as respostas usadas nos testes são sintéticas.
+
 ## Antes de ligar
 
 1. Decidir de onde vem o e-mail do cliente final: muda a conversa e a base legal (LGPD).
@@ -67,6 +91,8 @@ cobrança e estorno são separadas e a referência no provedor pode ser derivada
 [webhook]: https://www.mercadopago.com.br/developers/pt/docs/your-integrations/notifications/webhooks
 [pix]: https://www.mercadopago.com.br/developers/pt/docs/checkout-api-payments/integration-configuration/integrate-pix
 [buscar]: https://www.mercadopago.com.br/developers/pt/reference/online-payments/checkout-api-payments/search-payments/get
+[buscar-pagamento]: https://www.mercadopago.com.br/developers/en/reference/online-payments/subscriptions/search-payments/get
+[guia-busca]: https://www.mercadopago.com.br/developers/en/docs/subscriptions/additional-content/payment-management
 [obter]: https://www.mercadopago.com.br/developers/pt/reference/online-payments/checkout-api-payments/get-payment/get
 [cancelar]: https://www.mercadopago.com.br/developers/pt/reference/online-payments/checkout-api-payments/create-cancellation/put
 [estornar]: https://www.mercadopago.com.br/developers/pt/reference/online-payments/checkout-api-payments/create-refund/post

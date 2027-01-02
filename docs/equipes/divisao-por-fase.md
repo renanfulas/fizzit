@@ -425,9 +425,10 @@ Entregas e pré-requisitos da equipe Codex na F2, sem ativação real:
   para equipe, cliente e titular da conta, sem nomes de provedor. O `Template` do contrato leva os botões, e
   `tests/test_templates_da_equipe.py` passa os templates de equipe pelo validador do core (ADR-74).
   O envio entra na C2.8.
-- X2.5 · Mercado Pago: o contrato C2.9 entrou pelo #299 (`1cdf396e`) e está em
-  [`estado-tarefas.yaml`](estado-tarefas.yaml). Falta o aviso da equipe Claude na sincronia
-  (#313, #16) antes de ajustar o conector.
+- X2.5 · Mercado Pago: a publicação da C2.9 no PR #351 liberou os ajustes do conector. A branch
+  `codex/f2-x25-mercadopago` implementa a recusa neutra para e-mail inválido e a lista paginada de
+  cobranças, com 113 casos do conector passando sem rede. A lista não se liga ao `bootstrap/`; não
+  houve ensaio em sandbox, e a tarefa aguarda revisão e integração do PR.
 
 **Conteúdo da X2.4 (#305, revisões dos PRs #307, #315, #321, #324, #330 e #337)** — O aviso de cancelamento
 antes do pagamento omite quem cancelou. O aviso de Pix explica como usar o código. Na solicitação
