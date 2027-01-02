@@ -66,6 +66,7 @@ __all__ = [
     "nivel_concedido",
     "participa_do_canal_da_equipe",
     "pode",
+    "registrar_recusa",
     "revogar_cracha",
     "validar_modelo_da_equipe",
     "validar_template_da_equipe",
@@ -213,6 +214,19 @@ def acessar(
     if exige_auditoria(acao, pedido):
         repositorio.inserir_auditoria(tx, pessoa_id, acao.value, alvo, objeto_id, permitido)
     return Decisao(permitido)
+
+
+def registrar_recusa(
+    tx: Connection,
+    pessoa_id: uuid.UUID,
+    acao: Acao,
+    alvo: Escopo,
+    *,
+    objeto_id: uuid.UUID | None = None,
+) -> None:
+    """Audita a recusa que a matriz não vê: o crachá pode até cobrir o alvo, mas aquele pedido de
+    acesso não vale, como o link de outra pessoa, vencido ou já usado (ADR-92)."""
+    repositorio.inserir_auditoria(tx, pessoa_id, Acao(acao).value, alvo, objeto_id, False)
 
 
 def participa_do_canal_da_equipe(

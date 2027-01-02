@@ -90,8 +90,10 @@ parte, como a C2.6 e a C2.7, fica sem registro. O quadro está em
   local e a reserva ligada à revisão estão em [`core/recursos`](../core/recursos/README.md) (C2.3),
   e o pedido, da revisão ao preparo, em [`core/kernel`](../core/kernel/README.md) (C2.4). Cobrança,
   conferência com o provedor e estorno estão em
-  [`core/pagamentos`](../core/pagamentos/README.md) (C2.5). Ninguém os chama ainda: falta a ligação no
-  `bootstrap/` (C2.8).
+  [`core/pagamentos`](../core/pagamentos/README.md) (C2.5). O canal da equipe tem a referência
+  assinada de comando e o link de uso único para o detalhe do pedido, em
+  [`core/envio`](../core/envio/README.md) (C2.6), ainda sem a rota HTTP que exige o login. Ninguém
+  os chama ainda: falta a ligação no `bootstrap/` (C2.8).
 - Conector do Mercado Pago ([`connectors/mercadopago/`](../connectors/mercadopago/README.md), X2.1 e
   X2.5): cobrança Pix, consulta, aviso, recusa neutra de e-mail inválido e listagem paginada por
   período, com falha explícita quando incompleta. Nada foi conferido em sandbox, e o `bootstrap/` não o liga.
@@ -235,7 +237,7 @@ dependência de infraestrutura e tabela sem dono. O que cada módulo já faz est
 | Pasta | Equipe dona | Arquivos Python | Regras da pasta |
 | --- | --- | --- | --- |
 | `contracts/` | claude | 96 | `AGENTS.md` |
-| `core/` | claude | 243 | `AGENTS.md` |
+| `core/` | claude | 247 | `AGENTS.md` |
 | `controle/` | claude | 7 | `AGENTS.md` |
 | `bootstrap/` | claude | 64 | — |
 | `cli/` | claude | 1 | — |
@@ -339,6 +341,7 @@ O histórico de cada contrato fica em [`contracts/CHANGELOG.md`](../contracts/CH
 - `migrations/core/202612291310_claude_efeitos_pendencia_da_restauracao.sql`
 - `migrations/core/202612301100_claude_organizacao_nome_cadastral.sql`
 - `migrations/core/202612301200_claude_kernel_link.sql`
+- `migrations/core/202701011200_claude_envio_link.sql`
 - `migrations/learning/202612241400_codex_learning_medicao.sql`
 - `migrations/learning/202612242310_codex_learning_formato_do_id.sql`
 - `migrations/learning/202612251600_codex_learning_versoes_dos_fatos.sql`
