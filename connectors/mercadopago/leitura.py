@@ -443,9 +443,11 @@ def _pode_ser_nossa(item: Any) -> bool:
     if not isinstance(item, dict):
         return True
     externa, metadata = item.get("external_reference"), item.get("metadata")
-    return (isinstance(externa, str) and externa.startswith(_PREFIXO)) or (
-        isinstance(metadata, dict) and CAMPO_DA_CHAVE in metadata
-    )
+    if isinstance(metadata, dict) and CAMPO_DA_CHAVE in metadata:
+        return True
+    if not isinstance(externa, str) or not externa:
+        return True
+    return externa.startswith(_PREFIXO)
 
 
 def _data_de_criacao(valor: Any) -> datetime:

@@ -40,6 +40,7 @@ from contracts.fakes.pagamento import (
 from contracts.pagador import Pagador
 from contracts.pagamento import (
     Cobranca,
+    CobrancaIlegivel,
     EstadoDaCobranca,
     EstadoDoEstorno,
     EstornoPorPessoa,
@@ -113,6 +114,21 @@ def test_lista_pagina_todas_as_cobrancas(cenario: CenarioMercadoPago) -> None:
 
     assert len(itens) == 51
     assert [int(busca["offset"][0]) for busca in buscas] == [0, 50]
+
+
+def test_lista_marca_cobranca_sem_marcadores_de_origem(cenario: CenarioMercadoPago) -> None:
+    criada = cenario.provedor.cobrar(cobranca_ficticia())
+    dados = cenario.servidor.pagamentos[criada.id_externo]
+    dados.pop("external_reference", None)
+    dados.pop("metadata", None)
+
+    itens = cenario.listagem.listar(
+        PeriodoDeCobrancas(desde=AGORA, ate=AGORA + timedelta(seconds=1))
+    )
+
+    assert len(itens) == 1
+    assert isinstance(itens[0], CobrancaIlegivel)
+    assert itens[0].id_externo == criada.id_externo
 
 
 def test_email_recusado_exige_uma_chave_nova(cenario: CenarioMercadoPago) -> None:
