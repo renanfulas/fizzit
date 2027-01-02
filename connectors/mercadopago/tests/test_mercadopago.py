@@ -12,6 +12,7 @@ import traceback
 from collections.abc import Callable, Iterator
 from datetime import timedelta
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from opentelemetry import trace
@@ -31,9 +32,12 @@ from contracts.fakes.canal import CasoDeContrato
 from contracts.fakes.pagamento import (
     EMPRESA_FICTICIA,
     ImplementacaoDePagamento,
+    ImplementacaoDoLink,
     casos_de_contrato,
+    casos_do_link,
     cobranca_ficticia,
 )
+from contracts.pagador import Pagador
 from contracts.pagamento import (
     Cobranca,
     EstadoDaCobranca,
@@ -41,6 +45,7 @@ from contracts.pagamento import (
     EstornoPorPessoa,
     PedidoDeCancelamento,
     PedidoDeEstorno,
+    PeriodoDeCobrancas,
 )
 from contracts.provedor import (
     AvisoNaoAutenticado,
@@ -83,6 +88,43 @@ def _paga(cenario: CenarioMercadoPago) -> str:
 def test_contrato(caso: CasoDeContrato, cenario: CenarioMercadoPago) -> None:
     implementacao: ImplementacaoDePagamento = cenario
     caso.verificar(caso.executar(implementacao))
+
+
+@pytest.mark.parametrize("caso", casos_do_link(), ids=lambda caso: caso.nome)
+def test_contrato_do_link(caso: CasoDeContrato, cenario: CenarioMercadoPago) -> None:
+    implementacao: ImplementacaoDoLink = cenario
+    caso.verificar(caso.executar(implementacao))
+
+
+def test_lista_pagina_todas_as_cobrancas(cenario: CenarioMercadoPago) -> None:
+    primeira = cenario.provedor.cobrar(cobranca_ficticia())
+    for _ in range(50):
+        cenario.duplicar(primeira.id_externo)
+
+    periodo = PeriodoDeCobrancas(
+        desde=AGORA - timedelta(seconds=1), ate=AGORA + timedelta(seconds=1)
+    )
+    itens = cenario.listagem.listar(periodo)
+    buscas = [
+        parse_qs(urlsplit(pedido.url).query)
+        for pedido in cenario.servidor.pedidos
+        if "/v1/payments/search?" in pedido.url and "collector.id=" in pedido.url
+    ]
+
+    assert len(itens) == 51
+    assert [int(busca["offset"][0]) for busca in buscas] == [0, 50]
+
+
+def test_email_recusado_exige_uma_chave_nova(cenario: CenarioMercadoPago) -> None:
+    pedido = cobranca_ficticia()
+    cenario.recusar_email()
+    with pytest.raises(OperacaoRecusada):
+        cenario.provedor.cobrar(pedido)
+
+    corrigido = pedido.model_copy(update={"pagador": Pagador(email="outro@example.com")})
+    with pytest.raises(ChaveDeOperacaoReutilizada):
+        cenario.provedor.cobrar(corrigido)
+    assert cenario.cobrancas_criadas() == 0
 
 
 # --- chave e referência ----------------------------------------------------------------------
@@ -166,6 +208,7 @@ def test_sem_leitura_nada_e_enviado(cenario: CenarioMercadoPago) -> None:
         Resposta(400, b'{"cause":[]}'),
         Resposta(400, b'{"cause":[{"code":2004}]}'),
         Resposta(400, b'{"cause":[{"code":4037},{"code":2001}]}'),
+        Resposta(400, b'{"cause":[{"code":4050},{"code":4037}]}'),
         Resposta(201, b"{}"),
         Resposta(201, b"nada"),
     ],
@@ -178,21 +221,25 @@ def test_resposta_sem_prova_e_desconhecida(cenario: CenarioMercadoPago, resposta
 
 
 @pytest.mark.parametrize(
-    ("resposta", "codigo"),
+    ("resposta", "codigo", "libera_chave"),
     [
-        (Resposta(400, b'{"cause":[{"code":4050}]}'), "mp_4050"),
-        (Resposta(400, b'{"cause":[{"code":"4050"}]}'), "mp_4050"),
-        (Resposta(401, b""), "credencial_recusada_401"),
+        (Resposta(400, b'{"cause":[{"code":4050}]}'), "email_do_pagador_invalido", False),
+        (Resposta(400, b'{"cause":[{"code":"4051"}]}'), "email_do_pagador_invalido", False),
+        (Resposta(401, b""), "credencial_recusada_401", True),
     ],
 )
 def test_recusa_provada_deixa_tentar_de_novo(
-    cenario: CenarioMercadoPago, resposta: Resposta, codigo: str
+    cenario: CenarioMercadoPago, resposta: Resposta, codigo: str, libera_chave: bool
 ) -> None:
     cenario.servidor.recusa = resposta
     with pytest.raises(OperacaoRecusada) as recusa:
         cenario.provedor.cobrar(cobranca_ficticia())
     assert recusa.value.codigo == codigo
-    assert cenario.provedor.cobrar(cobranca_ficticia()).estado is EstadoDaCobranca.ABERTA
+    if libera_chave:
+        assert cenario.provedor.cobrar(cobranca_ficticia()).estado is EstadoDaCobranca.ABERTA
+    else:
+        with pytest.raises(OperacaoDesconhecida):
+            cenario.provedor.cobrar(cobranca_ficticia())
 
 
 def test_a_hora_da_leitura_e_a_de_antes_da_chamada(
@@ -400,8 +447,8 @@ def test_vencimento_nao_e_ajustado(
 @pytest.mark.parametrize(
     ("mudanca", "codigo"),
     [
-        ({"status": "in_mediation"}, "estado_sem_traducao"),
-        ({"status": "charged_back"}, "estado_sem_traducao"),
+        ({"status": "in_mediation"}, "cobranca_contestada"),
+        ({"status": "charged_back"}, "cobranca_contestada"),
         ({"status": "cancelled", "status_detail": "novo"}, "estado_sem_traducao"),
         ({"status": "approved", "status_detail": "partially_bpp_refunded"}, "estado_sem_traducao"),
         ({"currency_id": "ARS"}, "moeda_divergente"),

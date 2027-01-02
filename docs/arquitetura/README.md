@@ -261,7 +261,8 @@ empresa pode escolher outro por configuração (ADR-137). A página da loja roda
 atendimento, e as defesas obrigatórias estão em
 [`plano-f2-corda.md`](../equipes/plano-f2-corda.md). Do fluxo existem o pedido, a reserva, a
 cobrança e o link, em `core/kernel`, `core/recursos` e `core/pagamentos`, e a página, em
-`bootstrap/pagina`. Nada está ligado: faltam a montagem no atendimento e o conector do provedor.
+`bootstrap/pagina`. Nada está ligado: falta a montagem no atendimento. O conector Mercado Pago está
+em `connectors/mercadopago/`; ainda depende de ligação e dos gates de ativação.
 
 O aviso de pagamento, mesmo recebido uma vez só, pode estar atrasado. A equipe inicia o preparo
 somente após a ação no servidor: ela exige identidade/crachá válidos, revisão e versão de estado

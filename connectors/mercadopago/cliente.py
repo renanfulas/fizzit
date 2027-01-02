@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from decimal import Decimal
 from threading import Lock, Thread
 from typing import Any
@@ -243,6 +244,31 @@ class ClienteMercadoPago:
             }
         )
         return self._pedir(prazo, "consultar", "GET", "/v1/payments/search", filtro=f"?{filtro}")
+
+    def buscar_periodo(
+        self,
+        prazo: Prazo,
+        *,
+        recebedor: str,
+        desde: datetime,
+        ate: datetime,
+        offset: int,
+        limite: int,
+    ) -> Resposta | None:
+        """Uma página da busca por data de criação, na conta recebedora configurada."""
+        filtro = urlencode(
+            {
+                "sort": "date_created",
+                "criteria": "asc",
+                "range": "date_created",
+                "begin_date": desde.astimezone(UTC).isoformat(timespec="milliseconds"),
+                "end_date": ate.astimezone(UTC).isoformat(timespec="milliseconds"),
+                "collector.id": recebedor,
+                "limit": limite,
+                "offset": offset,
+            }
+        )
+        return self._pedir(prazo, "listar", "GET", "/v1/payments/search", filtro=f"?{filtro}")
 
     def cancelar(self, prazo: Prazo, pagamento: str, idempotencia: str) -> Resposta | None:
         return self._pedir(

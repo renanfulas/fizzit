@@ -5,21 +5,28 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 from contracts.conta import EmpresaRef
 from contracts.dinheiro import Moeda, Money
 from contracts.pagamento import (
+    COBRANCA_CONTESTADA,
+    LISTA_INCOMPLETA,
     Cobranca,
+    CobrancaIlegivel,
     ConsultaDePagamento,
     EstadoDaCobranca,
     EstadoDoEstorno,
     Estorno,
+    ListagemDeCobrancas,
     PedidoDeEstorno,
+    PeriodoDeCobrancas,
 )
 from contracts.provedor import ConsultaIndisponivel, NaoLocalizado
 
@@ -98,6 +105,8 @@ def _id(valor: object) -> str:
 
 def _estado(dados: dict[str, Any], estornado: int) -> EstadoDaCobranca:
     status, detalhe = dados.get("status"), dados.get("status_detail")
+    if status in ("in_mediation", "charged_back"):
+        raise _Ilegivel(COBRANCA_CONTESTADA)
     if status == "pending" and not estornado:
         return EstadoDaCobranca.ABERTA
     if status == "cancelled" and not estornado and detalhe in _CANCELADAS:
@@ -271,6 +280,199 @@ class ConsultaMercadoPago(ConsultaDePagamento):
         if cobranca is None or cobranca.chave != chave:
             raise ConsultaIndisponivel("cobranca_divergente")
         return cobranca
+
+
+class ListagemMercadoPago(ListagemDeCobrancas):
+    """Conferência de cobranças da conta, paginada sem aceitar uma lista cortada."""
+
+    _TAMANHO_DA_PAGINA = 50
+    _OFFSET_MAXIMO = 10_000
+    _PERIODO_MAXIMO = timedelta(days=365)
+
+    def __init__(
+        self,
+        cliente: ClienteMercadoPago,
+        consulta: ConsultaMercadoPago,
+        conta: ContaNoProvedor,
+        *,
+        tempo_limite: float,
+        relogio: Callable[[], datetime],
+    ) -> None:
+        self._cliente = cliente
+        self._consulta = consulta
+        self._conta = conta
+        self._tempo_limite = tempo_limite
+        self._relogio = relogio
+
+    def listar(self, periodo: PeriodoDeCobrancas) -> tuple[Cobranca | CobrancaIlegivel, ...]:
+        inicio = periodo.desde.astimezone(UTC)
+        fim = periodo.ate.astimezone(UTC)
+        agora = self._relogio().astimezone(UTC)
+        # A API cobre os últimos doze meses e recusa intervalos de 365 dias ou mais. A margem
+        # de um segundo em cada ponta torna a fronteira inclusiva/exclusiva do provedor irrelevante;
+        # os resultados são filtrados de novo pelo intervalo [desde, ate) do contrato.
+        if inicio < agora - self._PERIODO_MAXIMO + timedelta(seconds=1):
+            raise ConsultaIndisponivel(LISTA_INCOMPLETA)
+        busca_inicio = inicio - timedelta(seconds=1)
+        busca_fim = fim + timedelta(seconds=1)
+        if busca_fim - busca_inicio >= self._PERIODO_MAXIMO:
+            raise ConsultaIndisponivel(LISTA_INCOMPLETA)
+
+        prazo = Prazo(self._tempo_limite)
+        itens: list[Any] = []
+        total_esperado: int | None = None
+        offset = 0
+        ids_vistos: set[str] = set()
+        while total_esperado is None or offset < total_esperado:
+            falha_de_pagina = False
+            try:
+                resposta = self._cliente.buscar_periodo(
+                    prazo,
+                    recebedor=self._conta.recebedor,
+                    desde=busca_inicio,
+                    ate=busca_fim,
+                    offset=offset,
+                    limite=self._TAMANHO_DA_PAGINA,
+                )
+
+                def ler_pagina(
+                    resposta_da_pagina: Resposta | None = resposta,
+                ) -> tuple[int, int, int, list[Any]]:
+                    return _dados_da_pagina(_lida(resposta_da_pagina).json())
+
+                pagina = _sem_cadeia(ler_pagina)
+            except ConsultaIndisponivel:
+                falha_de_pagina = True
+            if falha_de_pagina:
+                raise ConsultaIndisponivel(LISTA_INCOMPLETA)
+
+            total, limite, pagina_offset, resultados = pagina
+            if (
+                total_esperado is not None
+                and total != total_esperado
+                or pagina_offset != offset
+                or limite < 1
+                or limite > self._TAMANHO_DA_PAGINA
+                or len(resultados) > limite
+                or total > self._OFFSET_MAXIMO + self._TAMANHO_DA_PAGINA
+            ):
+                raise ConsultaIndisponivel(LISTA_INCOMPLETA)
+            total_esperado = total
+            if offset == 0 and total == 0:
+                break
+            if not resultados or offset + len(resultados) > total:
+                raise ConsultaIndisponivel(LISTA_INCOMPLETA)
+            for item in resultados:
+                if isinstance(item, dict):
+                    try:
+                        id_externo = _id(item.get("id"))
+                    except _Ilegivel:
+                        pass
+                    else:
+                        if id_externo in ids_vistos:
+                            raise ConsultaIndisponivel(LISTA_INCOMPLETA)
+                        ids_vistos.add(id_externo)
+            itens.extend(resultados)
+            offset += len(resultados)
+            if offset < total and offset > self._OFFSET_MAXIMO:
+                raise ConsultaIndisponivel(LISTA_INCOMPLETA)
+
+        saida: list[Cobranca | CobrancaIlegivel] = []
+        for item in itens:
+            if not _pode_ser_nossa(item):
+                continue
+            if not isinstance(item, dict):
+                saida.append(_marcar_ilegivel({}, "item_ilegivel"))
+                continue
+            try:
+                criada_em = _data_de_criacao(item.get("date_created"))
+            except _Ilegivel as erro:
+                saida.append(_marcar_ilegivel(item, erro.codigo))
+                continue
+            if not inicio <= criada_em < fim:
+                continue
+            try:
+                id_externo = _id(item.get("id"))
+            except _Ilegivel as erro:
+                saida.append(_marcar_ilegivel(item, erro.codigo))
+                continue
+            falha_de_leitura = False
+            cobranca: Cobranca | None = None
+            codigo_ilegivel: str | None = None
+            try:
+                cobranca = self._consulta.obter(prazo, id_externo)
+            except ConsultaIndisponivel as erro:
+                if erro.codigo == "sem_resposta" or erro.codigo.startswith("http_"):
+                    falha_de_leitura = True
+                else:
+                    codigo_ilegivel = erro.codigo
+            if falha_de_leitura:
+                raise ConsultaIndisponivel(LISTA_INCOMPLETA)
+            if codigo_ilegivel is not None:
+                saida.append(_marcar_ilegivel(item, codigo_ilegivel))
+                continue
+            if cobranca is None:
+                raise ConsultaIndisponivel(LISTA_INCOMPLETA)
+            saida.append(cobranca)
+        return tuple(saida)
+
+
+def _dados_da_pagina(dados: Any) -> tuple[int, int, int, list[Any]]:
+    """Valida a forma da página antes de confiar em total, offset ou resultados."""
+    if isinstance(dados, list) and len(dados) == 1:
+        dados = dados[0]
+    if not isinstance(dados, dict):
+        raise _Ilegivel("lista_ilegivel")
+    pagina, resultados = dados.get("paging"), dados.get("results")
+    if not isinstance(pagina, dict) or not isinstance(resultados, list):
+        raise _Ilegivel("lista_ilegivel")
+    total, limite, offset = pagina.get("total"), pagina.get("limit"), pagina.get("offset")
+    if (
+        type(total) is not int
+        or total < 0
+        or type(limite) is not int
+        or limite < 0
+        or type(offset) is not int
+        or offset < 0
+    ):
+        raise _Ilegivel("lista_ilegivel")
+    return total, limite, offset, resultados
+
+
+def _pode_ser_nossa(item: Any) -> bool:
+    if not isinstance(item, dict):
+        return True
+    externa, metadata = item.get("external_reference"), item.get("metadata")
+    return (isinstance(externa, str) and externa.startswith(_PREFIXO)) or (
+        isinstance(metadata, dict) and CAMPO_DA_CHAVE in metadata
+    )
+
+
+def _data_de_criacao(valor: Any) -> datetime:
+    if not isinstance(valor, str):
+        raise _Ilegivel("data_criacao_ilegivel")
+    try:
+        data = datetime.fromisoformat(valor.replace("Z", "+00:00"))
+    except ValueError:
+        raise _Ilegivel("data_criacao_ilegivel") from None
+    if data.tzinfo is None or data.utcoffset() is None:
+        raise _Ilegivel("data_criacao_ilegivel")
+    return data.astimezone(UTC)
+
+
+def _marcar_ilegivel(item: dict[str, Any], codigo: str) -> CobrancaIlegivel:
+    id_externo: str | None = None
+    with suppress(_Ilegivel):
+        id_externo = _id(item.get("id"))
+    metadata = item.get("metadata")
+    chave = metadata.get(CAMPO_DA_CHAVE) if isinstance(metadata, dict) else None
+    if (
+        not isinstance(chave, str)
+        or not chave.isascii()
+        or not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", chave)
+    ):
+        chave = None
+    return CobrancaIlegivel(id_externo=id_externo, chave=chave, codigo=codigo)
 
 
 def _lida(resposta: Resposta | None) -> Resposta:

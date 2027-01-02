@@ -22,7 +22,7 @@ from contracts.conta import EmpresaRef
 
 from .aviso import AvisosMercadoPago
 from .cliente import Abrir, ClienteMercadoPago, Disjuntor, abrir_pela_rede
-from .leitura import ConsultaMercadoPago, ContaNoProvedor
+from .leitura import ConsultaMercadoPago, ContaNoProvedor, ListagemMercadoPago
 from .provedor import ProvedorMercadoPago
 
 
@@ -94,6 +94,7 @@ class PagamentoMercadoPago:
 
     provedor: ProvedorMercadoPago
     consulta: ConsultaMercadoPago
+    listagem: ListagemMercadoPago
     avisos: AvisosMercadoPago
 
 
@@ -123,10 +124,12 @@ def build_mercadopago(
         configuracao.empresa, configuracao.recebedor, producao=configuracao.producao
     )
     consulta = ConsultaMercadoPago(cliente, conta, tempo_limite=limite, relogio=relogio)
+    listagem = ListagemMercadoPago(cliente, consulta, conta, tempo_limite=limite, relogio=relogio)
     return PagamentoMercadoPago(
         provedor=ProvedorMercadoPago(
             cliente, consulta, conta, ligada=ligada, tempo_limite=limite, relogio=relogio
         ),
         consulta=consulta,
+        listagem=listagem,
         avisos=AvisosMercadoPago(segredos.segredos_do_aviso),
     )

@@ -37,6 +37,16 @@ conferido em sandbox** e nada está ligado no `bootstrap/`. A base é a document
   `ChaveDeOperacaoReutilizada` se o valor ou o vencimento é outro. Não conseguiu ler: não envia.
 - **Ausência nunca é conclusiva:** a documentação não diz quando a cobrança nova aparece na busca.
 - **Recusa** só com código documentado de pedido inválido, 401 ou 403. O resto é desconhecido.
+- **E-mail inválido:** os códigos documentados 4050 e 4051 viram a recusa neutra do contrato só
+  quando um deles aparece sozinho em `cause`. Se a resposta traz outra causa, não pede correção do
+  e-mail. Corrigir o e-mail exige outra operação, com chave nova.
+- **Conferência por período:** `listagem` declara `lista_cobrancas_por_periodo`, busca pela data de
+  criação e percorre todas as páginas antes de devolver resultados. O provedor só permite consultar
+  os últimos 12 meses e intervalos menores que 365 dias; fora do limite, com página ausente, total
+  inconsistente, corte por offset ou falha de rede, levanta `ConsultaIndisponivel("lista_incompleta")`.
+  Cada cobrança que pode ser nossa é relida pelo id para obter a forma completa (incluindo Pix nas
+  abertas); uma cobrança que não se traduz vira `CobrancaIlegivel`, e venda por fora é ignorada.
+  As datas são consultadas com margem de um segundo e filtradas localmente como `[desde, ate)`.
 - **Vencimento** entre 30 minutos e 30 dias, contados do envio. Loja que promete exatos 30 minutos deve
   somar uma folga, porque o tempo entre o pedido e o envio já deixa o prazo abaixo do mínimo.
 - **Cancelar** confirma o resultado com uma leitura; se o cliente pagou antes, devolve `paga`.
