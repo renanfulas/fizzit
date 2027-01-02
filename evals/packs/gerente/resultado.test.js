@@ -103,7 +103,7 @@ test("revisões longas rolam dentro do diálogo na altura disponível", () => {
   const regra = estilos.match(/(?:^|\n)dialog\{([^}]*)\}/);
   assert.ok(regra);
   assert.match(regra[1], /max-height:\s*calc\(100vh - 32px\)/);
-  assert.match(regra[1], /overflow-y:\s*auto/);
+  assert.match(regra[1], /overflow-y:[ \t]*auto/);
   assert.match(regra[1], /overscroll-behavior:\s*contain/);
   assert.match(estilos, /@supports \(height:100dvh\)\{dialog\{max-height:calc\(100dvh - 32px\)\}\}/);
 });
