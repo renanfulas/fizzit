@@ -13,11 +13,12 @@ const quando = a => new Date(a.data).toLocaleString("pt-BR",{timeZone:"America/S
 const motivo = a => a.motivo === "comprar" ? "Comprar" : "Conferir entrega";
 let estado, timer, editando = "", origem = "texto", ocupada = false;
 let aba = "inicio";
-function avisar(texto) {
+function avisar(texto, focar = false) {
   if (el("dialogo").open) { el("falha").textContent = texto; return; }
   clearTimeout(timer);
   el("aviso").hidden = false;
   el("aviso").textContent = texto;
+  if (focar) el("aviso").focus();
   timer = setTimeout(() => el("aviso").hidden = true, 4000);
 }
 function foto(item) {
@@ -286,7 +287,7 @@ async function enviar(pedido) {
           mostrar("central");
         }
       }
-      return avisar(d.erro||"Tente novamente.");
+      return avisar(d.erro||"Tente novamente.", r.status===409 && Boolean(pedido.id));
     }
     estado=d.estado;
     pintar();
@@ -299,7 +300,7 @@ async function enviar(pedido) {
       el("dialogo").close();
       if (editando===pedido.id) editando="";
       if (d.recibo.origem==="compra" && aba==="estoque") el("projecao").textContent="Calcule novamente para comparar cenários.";
-      avisar(d.recibo.aprovado ? "Decisão registrada na simulação." : "Proposta descartada. Nada mudou.");
+      avisar(d.recibo.aprovado ? "Decisão registrada na simulação." : "Proposta descartada. Nada mudou.", true);
     }
   } catch { avisar("Sem resposta. Recarregue para conferir o estado antes de repetir."); }
   finally {
