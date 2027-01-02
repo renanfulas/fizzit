@@ -27,11 +27,17 @@ function botao(pai, texto, acao, classe) {
   b.onclick = acao;
   return b;
 }
-function ajustar(pai, item, mais) {
+function ajustar(pai, item, mais, area="pedido") {
+  const acao = mais ? "mais" : "menos";
   const b = botao(pai, "", () => {
-    if (el("gaveta").open) el("gaveta").close();
-    enviar({acao: mais ? "mais" : "menos", alvo:item.id});
+    if (area !== "menu" && el("gaveta").open) el("gaveta").close();
+    enviar({acao, alvo:item.id}, "", false, false, area);
   });
+  b.dataset.itemId = item.id;
+  b.dataset.acaoQuantidade = acao;
+  b.onkeydown = evento => {
+    if (evento.key === "Enter" && evento.repeat) evento.preventDefault();
+  };
   b.setAttribute("aria-label", (mais ? "Adicionar " : "Remover ") + item.nome);
   icone(b, mais ? "mais" : "menos");
 }
@@ -45,7 +51,7 @@ function cardapio() {
     criar(info,"h3",item.nome);
     criar(info,"p",item.descricao);
     criar(info,"b",item.disponivel ? item.preco : "Indisponível");
-    if (item.disponivel) ajustar(bloco,item,true);
+    if (item.disponivel) ajustar(bloco,item,true,"menu");
   }
 }
 function mostrarCardapio(itens) {
@@ -89,7 +95,10 @@ function resumo(balao, r) {
       criar(linha,"span","× "+item.qtd);
     } else if (!item.disponivel) {
       criar(nome,"small","Indisponível");
-      botao(linha,"Remover",()=>enviar({acao:"remover",alvo:item.id},"Remover "+item.nome));
+      const remover = botao(linha,"Remover",()=>enviar(
+        {acao:"remover",alvo:item.id},"Remover "+item.nome,false,false,"pedido"));
+      remover.dataset.itemId = item.id;
+      remover.dataset.acaoQuantidade = "remover";
     } else {
       const qtd = criar(linha,"div","","quantidade");
       ajustar(qtd,item,false);
@@ -128,6 +137,8 @@ function responder(r) {
   }
   versao=r.versao;
   el("saldo").textContent = r.itens.length ? r.total : "Meu pedido";
+  el("verPedido").setAttribute("aria-label", r.itens.length
+    ? "Meu pedido, total " + r.total : "Meu pedido");
   const balao = criar(chat,"article","","opcoes");
   criar(balao,"p",r.mensagem);
   if (r.escolha) {
@@ -177,6 +188,22 @@ function acompanhar(numero, status) {
   }
   consultar();
 }
+function restaurarFocoAjuste(campos, area) {
+  if (!["mais", "menos", "remover"].includes(campos.acao)) return;
+  const painel = area === "menu" ? el("produtos") : chat;
+  const atual = Array.from(painel.querySelectorAll("button")).find(botao =>
+    botao.dataset.itemId === campos.alvo &&
+    botao.dataset.acaoQuantidade === campos.acao);
+  if (atual) {
+    atual.focus();
+  } else if (area === "menu" && el("gaveta").open) {
+    el("fecharMenu").focus();
+  } else if (area === "menu") {
+    el("abrirMenu").focus();
+  } else {
+    el("frase").focus();
+  }
+}
 async function recuperarPedido() {
   try {
     const r=await fetch("/meu-pedido",{headers:{"X-Sessao":dados.sessao}});
@@ -193,7 +220,7 @@ async function recuperarPedido() {
     return false;
   }
 }
-async function enviar(campos, legenda="", audio=false, exemplo=false) {
+async function enviar(campos, legenda="", audio=false, exemplo=false, areaFoco=null) {
   if (enviando || terminou) return;
   enviando=true;
   travar(true);
@@ -224,6 +251,7 @@ async function enviar(campos, legenda="", audio=false, exemplo=false) {
   } finally {
     enviando=false;
     travar(terminou);
+    if (areaFoco) restaurarFocoAjuste(campos, areaFoco);
   }
 }
 async function iniciar() {

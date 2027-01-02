@@ -57,8 +57,11 @@ muda. Nomes incompletos ou muito parecidos podem exigir consulta ao cardápio.
    e um pacote com seis pães de queijo, total de R$ 11,50. Abra o pedido anterior para
    comparar. Só a revisão mais recente pode ser confirmada.
 3. Experimente “Quanto deu?”, “Mais um café”, “O que recomenda?” e os botões de quantidade.
-   A sugestão é uma combinação simples da cafeteria. Uma consulta ou sugestão exige uma
-   escolha para adicionar o item. Dizer “sim” não confirma a compra.
+   Depois de ajustar pelo botão, o foco acompanha o controle equivalente na revisão atualizada.
+   No cardápio, o menu permanece aberto e o foco acompanha a mesma ação. Se o item sair
+   do pedido, o foco volta ao campo de mensagem. A sugestão é uma combinação
+   simples da cafeteria. Uma consulta ou sugestão exige uma escolha para adicionar o item.
+   Dizer “sim” não confirma a compra.
 4. Em **Novo pedido**, tente “Quero uma torta grande e um café”. A grande esgotou. Diga
    “Pode ser a pequena” para manter o café e trocar a torta. O total deve ser R$ 18,50.
    Recusar a alternativa preserva o pedido anterior. Outro caso de consulta é “Queria
@@ -67,8 +70,9 @@ muda. Nomes incompletos ou muito parecidos podem exigir consulta ao cardápio.
 5. Tente pedir desconto, prazo de entrega ou confirmação de ingredientes. O ensaio
    não autoriza essas promessas. Pedir uma pessoa encerra a simulação automática e
    avisa que não há atendente conectado.
-6. Toque em **Confirmar pedido**. O recibo encerra a simulação. Para recomeçar,
-   abra uma página nova ou recarregue. Cada carregamento cria uma conversa vazia.
+6. Toque em **Confirmar pedido**. O recibo encerra a simulação. Para continuar na mesma
+   aba, use **Começar outro pedido** no recibo; **Novo pedido** na barra superior também
+   abre uma conversa vazia. Cada carregamento cria uma conversa nova.
 
 ## Limites e integração
 
