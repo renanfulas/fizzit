@@ -106,11 +106,13 @@ Limites e pendências:
   `linha12` não contam como palavra do cliente.
   **Ainda passa:** link partido em pedaços de 1 a 3 caracteres, sempre, e de 4 e 5, em parte das
   vezes; link partido em três ou mais mensagens; pedaço com cara de palavra ou de número; o resto do
-  link que chega em outra mensagem, com menos de 64; palavra do cliente entre os pedaços
-  (`parte 1:`), com que passa mais do link; e, depois de uma palavra no meio, um pedaço de 12 ou mais
-  que não misture maiúscula, minúscula e número. **Sai a mais:** depois de um link cortado, palavra
-  de 12 letras ou mais e trecho como `300ml`, `18h30`, `iPhone` ou a parte de um e-mail ou endereço,
-  junto com o que houver de curto antes dele.
+  link que chega em outra mensagem, com menos de 64; rótulo ligado por hífen ou `_` (`parte-`, `a_`)
+  ou com cara de pedaço do link (`abc123x:`), com que passa o fim do link; letra acentuada colada ao
+  pedaço, com que ele pode passar inteiro; palavras do cliente entre os pedaços (`parte 1:`), com que
+  passa mais do link, e o link todo se forem várias por pedaço; e, depois de uma palavra no meio, um
+  pedaço de 12 ou mais que não misture maiúscula, minúscula e número. **Sai a mais:** depois de um
+  link cortado, palavra de 12 letras ou mais e trecho como `300ml`, `18h30`, `iPhone` ou a parte de
+  um e-mail ou endereço.
 
 ## Texto livre fora de log, trace e erro (ADR-112)
 

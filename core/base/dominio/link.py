@@ -22,7 +22,11 @@ _PEDACOS = re.compile(r"\s+|\S+")
 # ("1.", ">", "a:") não o esconde. Letra acentuada não parte a palavra. "-" e "_" na frente, com ou
 # sem número curto, são do alfabeto do link e também se separam.
 _LETRA = r"A-Za-z0-9_\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff-"
-_TRECHOS = re.compile(rf"[0-9]{{0,4}}[-_]+(?=[A-Za-z0-9]{{4}})|\s+|[{_LETRA}]+|[^{_LETRA}\s]+")
+_POR_PONTUACAO = rf"\s+|[{_LETRA}]+|[^{_LETRA}\s]+"
+_TRECHOS = re.compile(rf"[0-9]{{0,4}}[-_]+(?=[A-Za-z0-9]{{4}})|{_POR_PONTUACAO}")
+# Quando o pedaço logo depois da marca tem justo o que falta, é o fim de um link partido em dois: o
+# começo não se separa, para a contagem fechar.
+_TRECHOS_INTEIROS = re.compile(_POR_PONTUACAO)
 _MARCA = re.compile(MARCA_DO_LINK, re.IGNORECASE)
 # A marca partida por linha, citação ou caractere invisível.
 _MARCA_PARTIDA = re.compile("[^A-Za-z0-9]*".join(MARCA_DO_LINK), re.IGNORECASE)
@@ -57,20 +61,23 @@ def redigir_links(texto: str) -> str:
     comuns = 0  # palavras desde esse pedaço
     pendentes: deque[str] = deque()  # trechos do pedaço em avaliação
     inteiros = iter(_PEDACOS.findall(_MARCA_PARTIDA.sub(MARCA_DO_LINK, texto)))
+    logo_apos = False  # o último pedaço com letra ou número foi o da marca
     while True:
         if not pendentes:
             bruto = next(inteiros, None)
             if bruto is None:
                 break
             sem_invisivel = _INVISIVEL.sub("", bruto)
-            if (
-                faltam > 0
-                and _LETRA_OU_NUMERO.search(sem_invisivel)
-                and not _MARCA.search(sem_invisivel)
-            ):
-                pendentes.extend(_TRECHOS.findall(sem_invisivel) or [bruto])
+            tem_texto = _LETRA_OU_NUMERO.search(sem_invisivel) is not None
+            com_marca = _MARCA.search(sem_invisivel) is not None
+            if faltam > 0 and tem_texto and not com_marca:
+                fecha = logo_apos and any(len(c) == faltam for c in _CORRIDA.findall(sem_invisivel))
+                trechos = _TRECHOS_INTEIROS if fecha else _TRECHOS
+                pendentes.extend(trechos.findall(sem_invisivel))
             else:
                 pendentes.append(bruto)
+            if tem_texto:
+                logo_apos = com_marca
         pedaco = pendentes.popleft()
         limpo = _INVISIVEL.sub("", pedaco)
         marcas = list(_MARCA.finditer(limpo))
@@ -98,8 +105,8 @@ def redigir_links(texto: str) -> str:
             corte, comuns = len(saida), 0
             faltam -= len(corrida.group())
         elif faltam > 0 and corte and comuns <= _MAIOR_INTERVALO and _fragmento(limpo):
-            if comuns:
-                saida.append(MARCADOR_DE_LINK)  # as palavras do intervalo são do cliente
+            if comuns or any(x.isalnum() for trecho in saida[corte:] for x in trecho):
+                saida.append(MARCADOR_DE_LINK)  # o que há no intervalo é do cliente
             else:
                 del saida[corte:]
             seguido = corte = len(saida)

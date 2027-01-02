@@ -330,6 +330,29 @@ def test_item_de_lista_do_cliente_depois_do_link_cortado_fica(item: str) -> None
     assert redigir_links(f"{link[:60]} {item}") == f"[link de pagamento] {item}"
 
 
+@pytest.mark.parametrize(
+    "fala",
+    [
+        "sem sal, sem ovo, com mel, 2 un, às",
+        "não, só R$ 25,90 e",
+        "manda 100",
+    ],
+)
+@pytest.mark.parametrize("estranho", ["18h30", "300ml", "CocaCola"])
+def test_frase_curta_antes_de_um_trecho_estranho_fica(fala: str, estranho: str) -> None:
+    link = api.ReferenciasDoLink(SEGREDO).emitir(CONTA)
+    limpo = redigir_links(f"{link[:60]} {fala} {estranho}")
+    assert limpo.startswith(f"[link de pagamento] {fala} "), limpo
+
+
+@pytest.mark.parametrize("comeco", ["-", "_", "41-", "7_"])
+def test_link_partido_em_dois_conta_o_comeco_separado(comeco: str) -> None:
+    corpo = ("Ab1x" * 24)[:60] + comeco + ("Cd2y" * 12)
+    link = "fzlink1" + corpo[:96]
+    limpo = redigir_links(f"{link[:67]} {link[67:]} 300ml")
+    assert limpo == "[link de pagamento] 300ml"
+
+
 def test_numero_depois_do_link_cortado_fica() -> None:
     link = api.ReferenciasDoLink(SEGREDO).emitir(CONTA)
     for resto in ("1. pizza 2) suco", "2 extraordinariamente", "mesa 12: obrigado"):
