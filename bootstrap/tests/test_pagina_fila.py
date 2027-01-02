@@ -45,6 +45,7 @@ def _atacar(
     ips: Sequence[str],
     esperados: int,
     links: Sequence[str] = (),
+    textos: list[str] | None = None,
     **limites: Any,
 ) -> tuple[int, Counter[int]]:
     """Os pedidos juntos: quantos chegaram ao banco e os status respondidos."""
@@ -83,6 +84,8 @@ def _atacar(
                     headers=cabecalhos,
                     data=corpo,
                 )
+                if textos is not None and resposta.status == 429:
+                    textos.append(await resposta.text())
                 return resposta.status
 
             pedidos = [asyncio.create_task(pedir(n, ip)) for n, ip in enumerate(ips)]
@@ -139,9 +142,21 @@ def test_a_fila_tem_teto_com_muitos_ips(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_a_pagina_nao_promete_o_que_nao_confirmou() -> None:
-    """ADR-144: fila cheia perde o toque, e nenhum texto diz que um aviso chegou ou vai chegar."""
-    assert "o toque não foi registrado" in rota._CHEIA[1] and "toque de novo" in rota._CHEIA[1]
+    """ADR-144: nenhum texto diz que um aviso chegou ou vai chegar."""
     for modulo in (rota, tela):
         texto = " ".join(re.findall(r'"([^"\n]*)"', inspect.getsource(modulo)))
         for promessa in ("avisada", "um aviso", "resposta chega", "tenta de novo"):
             assert promessa not in texto, (modulo.__name__, promessa)
+
+
+@pytest.mark.parametrize(("metodo", "recarrega"), [("GET", True), ("POST", False)])
+def test_com_a_fila_cheia_o_aviso_do_toque_perdido_fica_na_tela(
+    monkeypatch: pytest.MonkeyPatch, metodo: str, recarrega: bool
+) -> None:
+    textos: list[str] = []
+    ips = ["203.0.113.10"] * 20
+    _atacar(monkeypatch, metodo, ips, FILA_POR_IP, textos=textos, visitas_por_ip=100)
+    assert textos
+    for texto in textos:
+        assert ('http-equiv="refresh"' in texto) is recarrega
+        assert ("Seu toque não foi registrado" in texto) is (metodo == "POST")

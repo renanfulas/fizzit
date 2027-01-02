@@ -152,7 +152,11 @@ class PaginaPublica:
                 resposta.headers["Retry-After"] = str(self.limites.segundos_da_janela)
             except _Cheia:
                 self._alertar(self._bloqueios)
-                resposta = _html(429, tela.simples(*_CHEIA, recarrega=SEGUNDOS_COM_A_FILA_CHEIA))
+                if metodo == "POST":  # a recarga seria um GET e apagaria o aviso do toque perdido
+                    resposta = _simples(429, *_CHEIA_NO_TOQUE)
+                else:
+                    segundos = SEGUNDOS_COM_A_FILA_CHEIA
+                    resposta = _html(429, tela.simples(*_CHEIA, recarrega=segundos))
                 resposta.headers["Retry-After"] = str(SEGUNDOS_COM_A_FILA_CHEIA)
             except web.HTTPException as erro:
                 resposta = _erro(erro.status)
@@ -340,10 +344,10 @@ _NADA = (
     "Confira se abriu o link inteiro ou peça outro à loja, na conversa. Não pague nada por aqui."
 )
 _MUITAS = "Espere alguns minutos e abra o link de novo."
-_CHEIA = (
-    "Só um instante",
-    "A página recarrega sozinha. Se você acabou de tocar num botão, o toque não foi registrado: "
-    "toque de novo.",
+_CHEIA = ("Só um instante", "A página recarrega sozinha.")
+_CHEIA_NO_TOQUE = (
+    "Seu toque não foi registrado",
+    "Espere alguns segundos, abra o link de novo e toque outra vez.",
 )
 _FORA = (
     "Tente de novo em instantes. Se você já confirmou ou pagou, não repita: abra o link de novo "
