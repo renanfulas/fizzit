@@ -75,13 +75,15 @@ em,#falha{font-style:normal;color:#ad3c29;font-weight:600}
 .grafico div{text-align:center;flex:1;font-size:.85rem}
 .grafico svg{display:block;width:75%;height:130px;fill:#69ab8e;stroke:none;margin:5px auto;overflow:hidden}
 .grafico div:nth-child(6) svg{fill:var(--verde)}
-dialog{width:min(94%,490px);color:inherit;box-shadow:0 20px 60px #0f30293b}
+dialog{width:min(94%,490px);max-height:calc(100vh - 32px);overflow-y:auto;overscroll-behavior:contain;color:inherit;box-shadow:0 20px 60px #0f30293b}
+@supports (height:100dvh){dialog{max-height:calc(100dvh - 32px)}}
 dialog::backdrop{background:rgb(9 32 25 / .54)}
 dialog .linha{justify-content:start}
 dialog .grupo{justify-content:space-around}
 #fechar{font-size:24px;padding:0;width:40px}
 #recusar{color:#953f2a}
 #aviso{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#183b32;color:white;padding:14px 22px;border-radius:14px;box-shadow:0 5px 20px #071f1830;max-width:92%;width:max-content}
+#aviso:focus{outline:3px solid #fff;outline-offset:3px}
 footer{text-align:center;margin:28px 0;font-size:.79rem}
 @media(max-width:910px){nav button{padding:7px;font-size:.85rem}.grade{grid-template-columns:1fr 1fr;gap:14px}.painel{padding:19px}.voz{flex-wrap:wrap}#arquivo{margin:0}.barra{gap:8px}}
 @media(max-width:780px){

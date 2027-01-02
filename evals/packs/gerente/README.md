@@ -106,6 +106,11 @@ removidos. O servidor gera a revisão na versão atual e só aplica o lote por i
 após confirmação, usando a mesma trilha das mudanças por voz. O ensaio não se
 conecta à planilha original. O sync de produção continua na F1.
 
+Ao usar teclado, a etapa de escolher colunas recebe foco quando aparece; depois de
+conferir, o título da revisão recebe foco. Ao publicar ou descartar, a mensagem com
+o resultado recebe foco e anuncia a conclusão. O aviso permanece visível enquanto recebe foco e some quando a navegação sai dele.
+Revisões extensas rolam dentro do diálogo na tela móvel, para manter as alterações e as ações finais alcançáveis sem deslocar a página inteira.
+
 1. No clipe, anexe um áudio fictício salvo ou toque no microfone para gravar e de novo
    para enviar. Também dá para escrever. O comando aceita amostras `--exemplo` em WAV,
    OGG ou Opus. O teste local usou OGG com Opus mono, formato da
@@ -168,10 +173,11 @@ no cardápio, passe `--apps CAMINHO.json`, guardado fora do repositório:
    o item depois de confirmado. “Encerrar” só tira o lembrete. “Acabou o café coado”
    cria aviso imediato por ser item crítico. O ensaio calcula a agenda, sem disparar avisos.
 3. **Central.** Escolha “Decidir depois”. Confira em Aprovações. Corrigir substitui a
-   revisão ao reenviar o texto. Descartar cancela a proposta. Abra duas propostas e aprove
-   uma. A outra fica desatualizada, por simplicidade a versão é global da loja. O comando
-   de decisão leva o identificador da proposta armazenada. Repetir a mesma decisão entrega
-   o recibo sem reaplicar. A sessão preserva até 20 pendências e mostra as 20 últimas decisões.
+   revisão ao reenviar o texto. Depois de confirmar ou descartar, a mensagem do resultado
+   recebe foco visível. Abra duas propostas e aprove uma. A outra fica desatualizada, por
+   simplicidade a versão é global da loja. O comando de decisão leva o identificador da
+   proposta armazenada. Repetir a mesma decisão entrega o recibo sem reaplicar. A sessão
+   preserva até 20 pendências e mostra as 20 últimas decisões.
 4. **Perdas e compras.** Dois lotes de latas a R$ 3,20. Com duas saídas por dia faltará
    vender 60 do lote A antes da validade, R$ 192,00 em risco. Com quatro, o risco zera.
    Com seis, a sugestão é de 36 unidades. Se 24 já estão a caminho, cai para 12.
@@ -205,7 +211,7 @@ no cardápio, passe `--apps CAMINHO.json`, guardado fora do repositório:
 
 ```sh
 python -m pytest -q evals/packs/gerente evals/packs/reposicao
-node --test evals/packs/gerente/aprovacao.test.js evals/packs/revisao_cardapio/revisao.test.js
+node --test evals/packs/gerente/aprovacao.test.js evals/packs/gerente/planilha.test.js evals/packs/gerente/resultado.test.js evals/packs/revisao_cardapio/revisao.test.js
 python -m ruff check evals/packs/gerente
 python -m mypy --strict --explicit-package-bases evals/packs/gerente
 ```

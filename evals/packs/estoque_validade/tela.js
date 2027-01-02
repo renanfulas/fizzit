@@ -23,6 +23,10 @@ function aviso(texto,erro=false) {
   el("mensagem").textContent=texto;
   el("mensagem").classList.toggle("erro",erro);
 }
+function focar(id) {
+  const alvo=el(id);
+  if(typeof alvo.focus==="function") alvo.focus();
+}
 
 function mostrarSaldo(lotes) {
   const painel=el("saldo");
@@ -185,8 +189,10 @@ function revisarCampanha(lote) {
       data(o.validade)+". A aprovação registra a oferta só nesta aba.";
     el("revisao-campanha").hidden=false;
     avisoCampanha("");
+    focar("titulo-revisao-campanha");
   } catch(erro) {
     avisoCampanha(erro.message,true);
+    focar("mensagem-campanha");
   }
 }
 
@@ -201,6 +207,7 @@ el("aprovar-campanha").onclick=()=>{
   } finally {
     campanhaPendente=null;
     el("revisao-campanha").hidden=true;
+    focar("mensagem-campanha");
   }
 };
 
@@ -255,8 +262,10 @@ function revisarCompra(id) {
       ". Falta projetada até a revisão · "+o.falta+" → "+o.depois+" latas.";
     el("revisao-compra").hidden=false;
     avisoCompra("Confira a quantidade e o total da compra fictícia.");
+    focar("titulo-revisao-compra");
   } catch(erro) {
     avisoCompra(erro.message,true);
+    focar("mensagem-compra");
   }
 }
 
@@ -273,6 +282,7 @@ el("aprovar-compra").onclick=()=>{
     el("revisao-compra").hidden=true;
     avisoCompra(erro.message,true);
   }
+  focar("mensagem-compra");
 };
 
 function mostrarSegundo() {
@@ -313,8 +323,10 @@ el("recebimento").onsubmit=evento=>{
     aviso(resultado.validadeMenor ?
       "Um lote vence antes do previsto na compra. Confira a validade antes de confirmar." :
       "Conferência pronta. A entrega só entra no saldo após a confirmação.");
+    focar("titulo-revisao-entrada");
   } catch(erro) {
     aviso(erro.message,true);
+    focar("mensagem");
   }
 };
 
@@ -329,6 +341,7 @@ el("confirmar").onclick=()=>{
   } catch(erro) {
     aviso(erro.message,true);
   }
+  focar("mensagem");
 };
 
 function conferirDescricao() {
@@ -374,3 +387,4 @@ el("fala").oninput=()=>{
 el("ritmo").onchange=projetar;
 el("cobertura").onchange=projetar;
 projetar();
+
