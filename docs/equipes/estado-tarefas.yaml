@@ -352,3 +352,9 @@ tarefas:
     evidencias:
       - "PR #250 integrado em 2e3e9bac: publicar, voltar e consultar o catálogo por versão no core; revisor-seguranca aprovou o commit 2c3193c"
       - "origin/main@8c3bef67: CI com sucesso; aceite do cartão conferido em 2026-12-31"
+  C2.9:
+    estado: concluida
+    equipe: claude
+    evidencias:
+      - "PR #299 integrado em 1cdf396e: e-mail do pagador, origem no recibo, correção de e-mail, negativas novas e leitura de cobranças por período, com casos_do_link nos fakes; revisor-seguranca aprovou com pendências"
+      - "origin/main@b8c1be9a: CI com sucesso; python -m pytest contracts com 2741 aprovados em 2026-12-31"
